@@ -1,14 +1,25 @@
 use anyhow::ensure;
 use serde_json::Value;
 
+use crate::orchestration::projection::{ProjectionSender, publish_usage};
+use crate::orchestration::usage_update::UsagePatch;
 use crate::session::Session;
 
 const ANSWER_LIMIT_BYTES: usize = 64 * 1024;
 
-pub async fn collect_answer(session: &mut Session, prompt: &str) -> anyhow::Result<String> {
+pub(super) async fn collect_answer(
+    session: &mut Session,
+    prompt: &str,
+    scope: &str,
+    sender: &ProjectionSender,
+) -> anyhow::Result<String> {
     let mut collector = AnswerCollector::default();
+    let version = session.negotiated.version;
     session
         .prompt(prompt, async |update| -> anyhow::Result<()> {
+            if let Some(patch) = UsagePatch::parse(&update, version) {
+                publish_usage(sender, scope, patch).await?;
+            }
             collector.push(&update)
         })
         .await?;

@@ -43,6 +43,14 @@ def notify(session, update):
     write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}})
 
 
+def notify_usage(session, used, size, **fields):
+    notify(session, {"sessionUpdate": "usage_update", "used": used, "size": size, **fields})
+
+
+def reported_cost(amount, currency="USD"):
+    return {"amount": amount, "currency": currency}
+
+
 def payload_task(text):
     try:
         line = text.strip().splitlines()[-1]
@@ -169,8 +177,17 @@ def mock():
             task = payload_task(text)
             record({"role": role, "kind": "prompt", "instance": INSTANCE, "sessionId": params.get("sessionId"), "promptCount": prompt_count, "task": task, "text": text})
             if role == "lead":
+                if scenario == "tier2":
+                    notify_usage(session, 100 + prompt_count, 1000, cost=reported_cost(10))
+                elif scenario == "tier3":
+                    if prompt_count == 1:
+                        notify_usage(session, 51, 500, cost=reported_cost(10))
+                    else:
+                        notify_usage(session, 52, 500)
                 answer(request_id, params.get("sessionId"), lead_answer(prompt_count, scenario), version, split=True)
             elif role == "middle":
+                if scenario == "tier3":
+                    notify_usage(session, 25, 250, cost=reported_cost(2))
                 if scenario == "tier3" and prompt_count == 1:
                     answer(request_id, params.get("sessionId"), dispatch([{"action": "spawn", "worker": "worker", "task": "worker-task"}]), version, split=True)
                 else:
@@ -178,6 +195,14 @@ def mock():
             else:
                 synchronize_workers(task)
                 hold_workers(task)
+                if scenario == "tier2":
+                    notify_usage(session, 6, 100, cost=reported_cost({"alpha-task": 2, "alpha-follow-up": 3, "beta-task": 4}[task]))
+                elif scenario == "tier3":
+                    notify_usage(session, 5, 50, cost=reported_cost(1))
+                    notify_usage(session, 6, 50)
+                    notify_usage(session, 7, 50, cost=reported_cost(1, "EUR"))
+                    notify_usage(session, 8, 50, cost=None)
+                    notify_usage(session, 9, 50, cost=reported_cost(2))
                 if scenario == "tier2" and task == "beta-task":
                     text = 'ACPC_DISPATCH {"actions":[{"action":"spawn","worker":"gamma","task":"nested-task"}]}'
                 else:
@@ -268,6 +293,10 @@ def orchestration_events(events):
     return [event for event in events if event.get("kind") == "orchestration_update"]
 
 
+def usage_of(updates, session_id):
+    return [update for scope, update in updates if scope == session_id and update.get("sessionUpdate") == "usage_update"]
+
+
 def tier2_case():
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -318,6 +347,15 @@ def tier2_case():
             raise AssertionError(f"child projection ids mismatch: {projected}")
         alpha_id = titles["alpha"]
         beta_id = titles["beta"]
+        root_usage = usage_of(updates, root_scope)
+        if root_usage[-1] != {"sessionUpdate": "usage_update", "used": 103, "size": 1000, "cost": reported_cost(17)}:
+            raise AssertionError(f"tier2 root usage rollup mismatch: {root_usage}")
+        alpha_costs = [update.get("cost") for update in usage_of(updates, alpha_id)]
+        if alpha_costs != [reported_cost(2), reported_cost(3)]:
+            raise AssertionError(f"alpha usage cost sequence mismatch: {alpha_costs}")
+        beta_usage = usage_of(updates, beta_id)
+        if beta_usage[-1].get("cost") != reported_cost(4):
+            raise AssertionError(f"beta final usage cost mismatch: {beta_usage}")
         if not any(update.get("sessionUpdate") == "subagent_update" and update.get("sessionId") == beta_id and state_matches(update, "idle", "cancelled") for _, update in updates):
             raise AssertionError(f"beta cancellation projection missing: {projected}")
         messages = [(scope, update) for scope, update in updates if update.get("sessionUpdate") == "session_message"]
@@ -431,6 +469,26 @@ def tier3_case():
         middle_id = coordinator["sessionId"]
         if not any(scope == middle_id and update.get("sessionUpdate") == "subagent_update" and update.get("sessionId") == worker.get("sessionId") and state_matches(update, "running") for scope, update in updates):
             raise AssertionError(f"worker projection was not scoped to middle: {projected}")
+        lead_prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
+        root_scope = lead_prompts[0]["sessionId"]
+        root_usage = usage_of(updates, root_scope)
+        if root_usage[-1] != {"sessionUpdate": "usage_update", "used": 52, "size": 500, "cost": reported_cost(14)}:
+            raise AssertionError(f"tier3 root usage rollup mismatch: {root_usage}")
+        middle_usage = usage_of(updates, middle_id)
+        if middle_usage[-1] != {"sessionUpdate": "usage_update", "used": 25, "size": 250, "cost": reported_cost(4)}:
+            raise AssertionError(f"tier3 middle usage rollup mismatch: {middle_usage}")
+        worker_usage = usage_of(updates, worker["sessionId"])
+        worker_sequence = [(update.get("used"), update.get("cost")) for update in worker_usage]
+        expected_worker_sequence = [(5, reported_cost(1)), (6, reported_cost(1)), (7, reported_cost(1, "EUR")), (8, None), (9, reported_cost(2))]
+        if worker_sequence != expected_worker_sequence or any(update.get("size") != 50 for update in worker_usage):
+            raise AssertionError(f"tier3 worker usage sequence mismatch: {worker_usage}")
+        root_costs = [update.get("cost") for update in root_usage]
+        expected_root_costs = [
+            reported_cost(10), None, reported_cost(12), None,
+            reported_cost(13), None, reported_cost(14), reported_cost(14),
+        ]
+        if root_costs != expected_root_costs:
+            raise AssertionError(f"tier3 root cost sequence mismatch: {root_costs}")
         messages = [(scope, update) for scope, update in updates if update.get("sessionUpdate") == "session_message"]
         if not any(scope == middle_id and update.get("recipientSessionId") == worker.get("sessionId") for scope, update in messages):
             raise AssertionError(f"middle-to-worker scoped message missing: {projected}")

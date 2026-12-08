@@ -9,8 +9,9 @@ use crate::orchestration::batch::{execute_middle_batch, execute_worker_batch};
 use crate::orchestration::child::ChildSession;
 use crate::orchestration::messages::{LEAD_ROLE, MIDDLE_ROLE, reports_payload, task_payload};
 use crate::orchestration::projection::{
-    OrchestrationUpdate, ProjectionSender, agent_text, publish, scoped,
+    OrchestrationUpdate, ProjectionSender, agent_text, deliver, publish, scoped,
 };
+use crate::orchestration::usage_rollup::UsageRollup;
 use crate::registry::Registry;
 use crate::session::Session;
 
@@ -28,7 +29,7 @@ pub async fn orchestrate_turn(
     lead: &mut Session,
     config: OrchestrationConfig<'_>,
     text: &str,
-    output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
+    mut output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     config.registry.harness(config.worker)?;
     if let Some(middle) = config.middle {
@@ -36,7 +37,7 @@ pub async fn orchestrate_turn(
     }
     let mut children = BTreeMap::new();
     let (sender, mut receiver) = tokio::sync::mpsc::channel(32);
-    let mut output = output;
+    let mut usage = UsageRollup::new(lead.native_id.clone());
     let result = {
         let cycle = run_root_cycle(lead, config, text, &mut children, sender);
         tokio::pin!(cycle);
@@ -45,7 +46,7 @@ pub async fn orchestrate_turn(
                 biased;
                 event = receiver.recv() => match event {
                     Some(event) => {
-                        if let Err(error) = output(event).await {
+                        if let Err(error) = deliver(event, &mut usage, &mut output).await {
                             break 'delivery Err(error);
                         }
                     }
@@ -53,7 +54,7 @@ pub async fn orchestrate_turn(
                 },
                 result = &mut cycle => {
                     while let Ok(event) = receiver.try_recv() {
-                        if let Err(error) = output(event).await {
+                        if let Err(error) = deliver(event, &mut usage, &mut output).await {
                             break 'delivery Err(error);
                         }
                     }
@@ -79,7 +80,7 @@ async fn run_root_cycle(
     let mut prompt = task_payload(LEAD_ROLE, text)?;
     let mut rounds = 0;
     loop {
-        let answer = collect_answer(lead, &prompt).await?;
+        let answer = collect_answer(lead, &prompt, &root_scope, &sender).await?;
         match parse_directives(&answer)? {
             LeadOutput::Final => {
                 publish(&sender, scoped(&root_scope, agent_text(&answer))).await?;
@@ -114,7 +115,7 @@ pub(super) async fn run_middle_inner(
                 .native
                 .as_mut()
                 .ok_or_else(|| anyhow!("orchestrated child is closed"))?;
-            collect_answer(native, &prompt).await?
+            collect_answer(native, &prompt, &scope, sender).await?
         };
         match parse_directives(&answer)? {
             LeadOutput::Final => return Ok(answer),

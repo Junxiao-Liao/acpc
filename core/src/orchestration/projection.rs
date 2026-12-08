@@ -2,15 +2,70 @@ use acpc_protocol::session_path::absolute_wire_path;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-pub(super) type ProjectionSender = tokio::sync::mpsc::Sender<OrchestrationUpdate>;
+use crate::orchestration::usage_rollup::UsageRollup;
+use crate::orchestration::usage_update::UsagePatch;
+
+pub(super) type ProjectionSender = tokio::sync::mpsc::Sender<ProjectionMessage>;
+
+pub(super) enum ProjectionMessage {
+    Update(OrchestrationUpdate),
+    Usage {
+        session_id: String,
+        patch: UsagePatch,
+    },
+}
 
 pub(super) async fn publish(
     sink: &ProjectionSender,
     update: OrchestrationUpdate,
 ) -> anyhow::Result<()> {
-    sink.send(update)
+    sink.send(ProjectionMessage::Update(update))
         .await
         .map_err(|_| anyhow::anyhow!("orchestration projection closed"))
+}
+
+pub(super) async fn publish_usage(
+    sink: &ProjectionSender,
+    session_id: &str,
+    patch: UsagePatch,
+) -> anyhow::Result<()> {
+    sink.send(ProjectionMessage::Usage {
+        session_id: session_id.to_owned(),
+        patch,
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("orchestration projection closed"))
+}
+
+pub(super) async fn deliver(
+    message: ProjectionMessage,
+    usage: &mut UsageRollup,
+    output: &mut impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let changes = match message {
+        ProjectionMessage::Usage { session_id, patch } => usage.apply(&session_id, patch),
+        ProjectionMessage::Update(update) => {
+            let changes = if update.update.get("sessionUpdate").and_then(Value::as_str)
+                == Some("subagent_update")
+            {
+                update
+                    .update
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .map_or_else(Vec::new, |child_id| {
+                        usage.register_child(&update.session_id, child_id)
+                    })
+            } else {
+                Vec::new()
+            };
+            output(update).await?;
+            changes
+        }
+    };
+    for change in changes {
+        output(change).await?;
+    }
+    Ok(())
 }
 
 pub struct OrchestrationUpdate {

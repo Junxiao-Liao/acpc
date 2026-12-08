@@ -5,6 +5,8 @@ mod child;
 mod driver;
 pub mod messages;
 mod projection;
+mod usage_rollup;
+mod usage_update;
 
 pub use driver::{OrchestrationConfig, orchestrate_turn};
 pub use projection::OrchestrationUpdate;

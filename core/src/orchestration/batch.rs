@@ -35,7 +35,7 @@ pub enum ActionPlan {
     },
 }
 
-pub async fn execute_worker_batch(
+pub(super) async fn execute_worker_batch(
     children: &mut BTreeMap<String, ChildSession>,
     batch: DispatchBatch,
     config: OrchestrationConfig<'_>,
@@ -53,7 +53,7 @@ pub async fn execute_worker_batch(
     .await
 }
 
-pub async fn execute_middle_batch(
+pub(super) async fn execute_middle_batch(
     children: &mut BTreeMap<String, ChildSession>,
     batch: DispatchBatch,
     config: OrchestrationConfig<'_>,

@@ -15,7 +15,7 @@ pub enum ChildLayer<'a> {
     Worker,
 }
 
-pub async fn execute_action(
+pub(super) async fn execute_action(
     plan: ActionPlan,
     config: OrchestrationConfig<'_>,
     parent_scope: &str,
@@ -112,18 +112,22 @@ async fn complete_assignment(
         ChildLayer::Middle(_) => {
             Box::pin(run_middle_inner(&mut child, config, &task, sender)).await
         }
-        ChildLayer::Worker => run_worker_inner(&mut child, &task).await,
+        ChildLayer::Worker => run_worker_inner(&mut child, &task, sender).await,
     };
     finish_assignment(child, worker, result, parent_scope, sender).await
 }
 
-pub async fn run_worker_inner(child: &mut ChildSession, task: &str) -> anyhow::Result<String> {
+async fn run_worker_inner(
+    child: &mut ChildSession,
+    task: &str,
+    sender: &ProjectionSender,
+) -> anyhow::Result<String> {
     let prompt = task_payload(WORKER_ROLE, task)?;
     let native = child
         .native
         .as_mut()
         .ok_or_else(|| anyhow::anyhow!("orchestrated child is closed"))?;
-    collect_answer(native, &prompt).await
+    collect_answer(native, &prompt, &child.projection_id, sender).await
 }
 
 async fn finish_assignment(
