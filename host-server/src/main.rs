@@ -23,11 +23,16 @@ struct Arguments {
     workspace_root: Option<PathBuf>,
     #[arg(long, default_value_t = 0)]
     port: u16,
+    #[arg(long, conflicts_with_all = ["auth_config", "registry", "data_dir", "workspace_root", "port"])]
+    check_hosted_runtime: Option<PathBuf>,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Arguments::parse();
+    if let Some(config) = args.check_hosted_runtime {
+        return check_hosted_runtime(&config).await;
+    }
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     if let Some(auth_config) = args.auth_config {
         ensure!(
@@ -63,6 +68,18 @@ async fn main() -> anyhow::Result<()> {
     std::io::stdout().flush()?;
     axum::serve(listener, router(state)).await?;
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+async fn check_hosted_runtime(path: &std::path::Path) -> anyhow::Result<()> {
+    acpc_host_server::hosted_runtime::check(path).await?;
+    println!("Hosted runtime ready");
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn check_hosted_runtime(_: &std::path::Path) -> anyhow::Result<()> {
+    Err(anyhow!("hosted runtime checks require Linux"))
 }
 
 fn read_operator_token() -> anyhow::Result<String> {

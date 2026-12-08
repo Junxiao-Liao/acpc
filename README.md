@@ -126,6 +126,25 @@ Build catalog support with `cargo build -p acpc-host-server --features cloud-cat
 
 The referenced environment variables supply secrets without placing them in the configuration file. `delivery.kind` can also be `resend` or `brevo` with an `api_key_env` field. The browser flow uses a Secure, HttpOnly, SameSite=Lax session cookie; native clients without an Origin header can explicitly request the JWT value after OTP verification.
 
+### Hosted runtime probe
+
+On Linux, an operator can smoke-check a rootless Podman-backed ACP runtime without starting the host service:
+
+```sh
+acpc-host --check-hosted-runtime runtime.json
+```
+
+```json
+{
+  "podman": "/usr/bin/podman",
+  "image": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "command": "/usr/local/bin/python",
+  "args": ["-u", "-c", "...ACP fixture..."]
+}
+```
+
+Replace the example image ID with the full local `sha256:` image ID reported by `podman image inspect`. The probe requires a trusted Linux Podman installation configured for rootless execution. It starts one named container without network access, user-supplied mounts, or inherited credential variables; opens an ACP session at `/workspace`; and attempts exact-name cleanup on shutdown. The runtime also imposes a hard time limit. This probe does not enable hosted sessions and is not used by the local host or TUI.
+
 ## Automated one-shot delegation
 
 A one-shot prompt can delegate through explicitly configured harnesses only when the operator opts in to automated downstream credentials:

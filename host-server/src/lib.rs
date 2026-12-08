@@ -3,6 +3,8 @@ pub(crate) mod cloud_catalog;
 mod event_cursor;
 mod extract;
 pub mod hosted_auth;
+#[cfg(target_os = "linux")]
+pub mod hosted_runtime;
 mod local_catalog;
 mod mutation;
 mod resume_session;

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::path::Path;
 use std::process::Stdio;
 
@@ -31,14 +32,7 @@ pub(crate) fn connect_stdio(
     cwd: &Path,
 ) -> anyhow::Result<WireTransport> {
     let mut process = Command::new(command);
-    process
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .env_clear();
+    process.args(args).current_dir(cwd).env_clear();
     for &name in PASSED_ENVIRONMENT {
         if let Some(value) = std::env::var_os(name) {
             process.env(name, value);
@@ -48,6 +42,18 @@ pub(crate) fn connect_stdio(
         process.env(name, value);
     }
 
+    connect_process(process, std::future::ready(()))
+}
+
+pub fn connect_process(
+    mut process: Command,
+    on_shutdown: impl Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<WireTransport> {
+    process
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
     let mut child = process.spawn().context("failed to spawn harness process")?;
     let stdin = child
         .stdin
@@ -59,13 +65,10 @@ pub(crate) fn connect_stdio(
         .ok_or_else(|| anyhow!("harness stdout was unavailable"))?;
     let (outgoing_sender, outgoing_receiver) = mpsc::channel(CHANNEL_CAPACITY);
     let (incoming_sender, incoming_receiver) = mpsc::channel(CHANNEL_CAPACITY);
-    let shutdown = tokio::spawn(supervise_process(
-        child,
-        stdin,
-        stdout,
-        outgoing_receiver,
-        incoming_sender,
-    ));
+    let shutdown = tokio::spawn(async move {
+        supervise_process(child, stdin, stdout, outgoing_receiver, incoming_sender).await;
+        on_shutdown.await;
+    });
     Ok(WireTransport {
         outgoing: outgoing_sender,
         incoming: incoming_receiver,

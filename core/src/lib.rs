@@ -28,4 +28,5 @@ pub use logical_resume::resume_logical_session;
 pub use native_connection::NativeConnection;
 pub use peer::Peer;
 pub use session::Session;
+pub use stdio::connect_process;
 pub use transport::connect;
