@@ -18,6 +18,11 @@ pub enum Event {
         harness_id: String,
         native_session_id: String,
     },
+    HandoffCompiled {
+        from_harness: String,
+        to_harness: String,
+        summarized: bool,
+    },
     PromptSubmitted {
         text: String,
     },

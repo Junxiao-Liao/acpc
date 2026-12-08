@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use acpc_protocol::native_sessions::{NativeSession, NativeSessionPage};
-use acpc_protocol::negotiation::{self, Negotiated, Version};
+use acpc_protocol::negotiation::{self, Capabilities, Negotiated, Version};
 use acpc_protocol::session_path::absolute_wire_path;
 use anyhow::{anyhow, bail, ensure};
 use serde_json::{Value, json};
@@ -40,6 +40,10 @@ impl NativeConnection {
             bail!("agent does not support sessions");
         }
         Ok(Self { peer, negotiated })
+    }
+
+    pub fn capabilities(&self) -> Capabilities {
+        self.negotiated.capabilities
     }
 
     pub async fn shutdown(self) {
@@ -89,17 +93,39 @@ impl NativeConnection {
     }
 
     pub async fn new_session(self, wire_cwd: &str) -> anyhow::Result<Session> {
-        if !absolute_wire_path(wire_cwd) {
+        self.new_session_with_context(wire_cwd, None, &[]).await
+    }
+
+    pub async fn new_session_with_context(
+        self,
+        wire_cwd: &str,
+        handoff: Option<&str>,
+        additional_dirs: &[String],
+    ) -> anyhow::Result<Session> {
+        if !absolute_wire_path(wire_cwd)
+            || additional_dirs.iter().any(|path| !absolute_wire_path(path))
+        {
             self.shutdown().await;
             bail!("session cwd must be an absolute wire path");
         }
+        if handoff.is_some() && !self.negotiated.capabilities.system_prompt {
+            self.shutdown().await;
+            bail!("agent does not support handoff context");
+        }
+        let capabilities = self.negotiated.capabilities;
         let Self {
             mut peer,
             negotiated,
         } = self;
-        let created = peer
-            .call("session/new", json!({"cwd":wire_cwd,"mcpServers":[]}))
-            .await;
+        let mut params = json!({"cwd":wire_cwd,"mcpServers":[]});
+        if let Some(handoff) = handoff {
+            params["systemPrompt"] =
+                json!({"mode":"append","content":[{"type":"text","text":handoff}]});
+        }
+        if capabilities.additional_directories && !additional_dirs.is_empty() {
+            params["additionalDirectories"] = json!(additional_dirs);
+        }
+        let created = peer.call("session/new", params).await;
         match created {
             Ok(created) => {
                 let native_id = created

@@ -3,12 +3,14 @@ mod native_session;
 mod replay;
 mod session_output;
 mod terminal;
+mod terminal_session;
 
 use std::path::PathBuf;
 
 use anyhow::{Context, anyhow};
 use arguments::Arguments;
 use clap::Parser;
+use terminal_session::TerminalSessionContext;
 use uuid::Uuid;
 
 use acpc_core::NativeConnection;
@@ -38,22 +40,13 @@ async fn main() -> anyhow::Result<()> {
         return replay::run(&store, logical_session_id, after_seq.unwrap_or(0)).await;
     }
 
-    let registry = registry.ok_or_else(|| anyhow!("registry argument is required"))?;
+    let registry_path = registry.ok_or_else(|| anyhow!("registry argument is required"))?;
     let harness_id = harness.ok_or_else(|| anyhow!("harness argument is required"))?;
     let cwd = std::fs::canonicalize(&cwd)
         .with_context(|| format!("failed to resolve {}", cwd.display()))?;
-    let registry = load_registry(&registry).await?;
-    let harness = registry
-        .harnesses
-        .get(&harness_id)
-        .ok_or_else(|| anyhow!("harness is not registered"))?;
-    let wire_cwd = match harness {
-        Harness::Stdio { .. } => cwd
-            .to_str()
-            .ok_or_else(|| anyhow!("session cwd is not valid UTF-8"))?
-            .to_owned(),
-        Harness::Remote { cwd, .. } => cwd.clone(),
-    };
+    let registry = load_registry(&registry_path).await?;
+    let harness = registry.harness(&harness_id)?;
+    let wire_cwd = harness.wire_cwd(&cwd)?.to_owned();
     let transport = connect(harness, &cwd).await?;
     let mut connection = NativeConnection::open(Peer::new(transport)).await?;
     if list_native {
@@ -74,7 +67,7 @@ async fn main() -> anyhow::Result<()> {
             .append(
                 logical_session_id,
                 Event::HarnessBound {
-                    harness_id,
+                    harness_id: harness_id.clone(),
                     native_session_id: session.native_id.clone(),
                 },
             )
@@ -85,7 +78,21 @@ async fn main() -> anyhow::Result<()> {
                 .await?;
         }
         eprintln!("Session: {logical_session_id}");
-        terminal::run(&mut session, &store, logical_session_id, prompt).await
+        let mut current_harness = harness_id.clone();
+        let mut context = TerminalSessionContext {
+            registry_path: &registry_path,
+            local_cwd: &cwd,
+            current_harness: &mut current_harness,
+            current_is_local: matches!(harness, Harness::Stdio { .. }),
+        };
+        terminal::run(
+            &mut session,
+            &store,
+            logical_session_id,
+            prompt,
+            &mut context,
+        )
+        .await
     }
     .await;
     session.shutdown().await;

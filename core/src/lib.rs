@@ -1,3 +1,4 @@
+pub mod handoff;
 pub mod local_events;
 pub mod peer;
 pub mod registry;

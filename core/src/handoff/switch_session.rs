@@ -1,0 +1,121 @@
+use std::path::{Path, PathBuf};
+
+use acpc_protocol::events::Event;
+use anyhow::anyhow;
+use uuid::Uuid;
+
+use crate::handoff::HandoffSource;
+use crate::handoff::compile::{compile_handoff, format_handoff};
+use crate::handoff::summary::summarize;
+use crate::local_events::LocalEventStore;
+use crate::native_connection::NativeConnection;
+use crate::peer::Peer;
+use crate::registry::{Harness, Registry};
+use crate::session::Session;
+use crate::transport::connect;
+
+pub async fn prepare_switch(
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    registry: &Registry,
+    local_cwd: &Path,
+    source: HandoffSource<'_>,
+    to_harness: &str,
+) -> anyhow::Result<Session> {
+    let target = registry.harness(to_harness)?;
+    let compile_cwd =
+        (source.is_local && matches!(target, Harness::Stdio { .. })).then_some(local_cwd);
+    let (artifact, event_count) = compile_handoff(store, logical_session_id, compile_cwd).await?;
+    let mut summarized = false;
+    let mut summary = None;
+    let policy = registry
+        .handoff
+        .as_ref()
+        .filter(|policy| event_count >= policy.minimum_events);
+    if let Some(policy) = policy
+        && let Ok(text) = summarize(registry, local_cwd, &policy.summarize_with, &artifact).await
+    {
+        summarized = true;
+        summary = Some(text);
+    }
+    let handoff = format_handoff(&artifact, summary.as_deref())?;
+    let wire_cwd = target.wire_cwd(local_cwd)?.to_owned();
+    let transport = connect(target, local_cwd).await?;
+    let connection = NativeConnection::open(Peer::new(transport)).await?;
+    let capabilities = connection.capabilities();
+    let additional_directories = if capabilities.additional_directories {
+        match target_directories(registry, target, local_cwd).await {
+            Ok(directories) => directories,
+            Err(error) => {
+                connection.shutdown().await;
+                return Err(error);
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    let session = if capabilities.system_prompt {
+        connection
+            .new_session_with_context(&wire_cwd, Some(&handoff), &additional_directories)
+            .await?
+    } else {
+        let mut session = connection
+            .new_session_with_context(&wire_cwd, None, &additional_directories)
+            .await?;
+        if let Err(error) = session
+            .prompt(&handoff, async |_| -> anyhow::Result<()> { Ok(()) })
+            .await
+        {
+            session.shutdown().await;
+            return Err(error);
+        }
+        session
+    };
+    let events = vec![
+        Event::HandoffCompiled {
+            from_harness: source.harness_id.to_owned(),
+            to_harness: to_harness.to_owned(),
+            summarized,
+        },
+        Event::HarnessBound {
+            harness_id: to_harness.to_owned(),
+            native_session_id: session.native_id.clone(),
+        },
+    ];
+    if let Err(error) = store.append_batch(logical_session_id, events).await {
+        session.shutdown().await;
+        return Err(error);
+    }
+    Ok(session)
+}
+
+async fn target_directories(
+    registry: &Registry,
+    target: &Harness,
+    local_cwd: &Path,
+) -> anyhow::Result<Vec<String>> {
+    if !matches!(target, Harness::Stdio { .. }) {
+        return Ok(Vec::new());
+    }
+    let mut directories = Vec::new();
+    for directory in &registry.additional_directories {
+        let path = PathBuf::from(directory);
+        let path = if path.is_absolute() {
+            path
+        } else {
+            local_cwd.join(path)
+        };
+        let path = tokio::fs::canonicalize(path)
+            .await
+            .map_err(|_| anyhow!("additional directory cannot be resolved"))?;
+        if !path.is_dir() {
+            return Err(anyhow!("additional directory cannot be resolved"));
+        }
+        directories.push(
+            path.to_str()
+                .ok_or_else(|| anyhow!("additional directory is not valid UTF-8"))?
+                .to_owned(),
+        );
+    }
+    Ok(directories)
+}

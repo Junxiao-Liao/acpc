@@ -1,0 +1,227 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = Path(__file__).resolve()
+SECRET = "RAW-SECRET-SENTINEL"
+
+
+def write(message):
+    sys.stdout.write(json.dumps(message, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def read():
+    line = sys.stdin.readline()
+    return json.loads(line) if line else None
+
+
+def record(message):
+    path = os.environ.get("ACPC_HANDOFF_LOG", "")
+    if path:
+        with open(path, "a", encoding="utf-8") as log:
+            log.write(json.dumps(message, separators=(",", ":")) + "\n")
+
+
+def notify(session, update):
+    write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}})
+
+
+def answer_v1(request_id, session, text):
+    notify(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+    write({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
+
+
+def answer_v2(request_id, session, text):
+    notify(session, {"sessionUpdate": "state_update", "state": "running"})
+    write({"jsonrpc": "2.0", "id": request_id, "result": {}})
+    notify(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+    notify(session, {"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"})
+
+
+def mock():
+    role = os.environ["ACPC_ROLE"]
+    sessions = 0
+    while True:
+        message = read()
+        if message is None:
+            return
+        method = message.get("method")
+        request_id = message.get("id")
+        params = message.get("params") or {}
+        if method == "initialize":
+            if role == "append":
+                result = {"protocolVersion": 2, "info": {"name": role, "version": "0"}, "capabilities": {"session": {"systemPrompt": {}}}}
+            else:
+                session_capabilities = {"additionalDirectories": {}} if role == "fallback" else {}
+                result = {"protocolVersion": 1, "agentInfo": {"name": role, "version": "0"}, "agentCapabilities": {"sessionCapabilities": session_capabilities}}
+            write({"jsonrpc": "2.0", "id": request_id, "result": result})
+        elif method == "session/new":
+            record({"role": role, "kind": "new", "params": params})
+            if role == "error":
+                write({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": "fixture refusal"}})
+                continue
+            sessions += 1
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": role + "-session"}})
+        elif method == "session/prompt":
+            text = "".join(part.get("text", "") for part in params.get("prompt", []) if isinstance(part, dict))
+            handoff = text.startswith("ACPC HANDOFF:")
+            record({"role": role, "kind": "prompt", "sessionId": params.get("sessionId"), "text": text, "handoff": handoff})
+            session = params.get("sessionId")
+            if role == "summarizer":
+                if text.startswith("Summarize the following session handoff data."):
+                    answer_v1(request_id, session, "fixture summary")
+                else:
+                    answer_v1(request_id, session, "target answer")
+            elif role == "summarizer_error":
+                write({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": "summary failure"}})
+            elif role == "source":
+                if text == "hello":
+                    notify(session, {"sessionUpdate": "tool_call", "status": "failed", "rawInput": {"secret": SECRET}})
+                answer_v1(request_id, session, "source answer")
+            elif role == "append":
+                answer_v2(request_id, session, "target answer")
+            else:
+                answer_v1(request_id, session, "target answer")
+
+
+def executable():
+    return ROOT / "target" / "debug" / "acpc"
+
+
+def registry(path, log, secondary, summarizer=None):
+    entries = {}
+    for key, role in (("source", "source"), ("secondary", secondary)):
+        entries[key] = {"transport": "stdio", "command": sys.executable, "args": [str(SCRIPT), "--mock"], "env": {"ACPC_ROLE": role, "ACPC_HANDOFF_LOG": str(log)}}
+    for role in ("summarizer", "summarizer_error"):
+        entries[role] = {"transport": "stdio", "command": sys.executable, "args": [str(SCRIPT), "--mock"], "env": {"ACPC_ROLE": role, "ACPC_HANDOFF_LOG": str(log)}}
+    document = {"harnesses": entries, "additional_directories": ["shared"]}
+    if summarizer:
+        document["handoff"] = {"summarize_with": summarizer, "minimum_events": 1}
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+
+def run_case(secondary, summarizer=None):
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        workspace = root / "workspace"
+        (workspace / "shared").mkdir(parents=True)
+        log = root / "fixture.jsonl"
+        reg = root / "registry.json"
+        data = root / "data"
+        registry(reg, log, secondary, summarizer)
+        command = [str(executable()), "--registry", str(reg), "--harness", "source", "--cwd", str(workspace), "--data-dir", str(data)]
+        completed = subprocess.run(command, input="hello\n/switch secondary\ncontinue\n/quit\n", capture_output=True, text=True, timeout=30)
+        records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+        session_id = None
+        for line in completed.stderr.splitlines():
+            if line.startswith("Session: "):
+                session_id = line.removeprefix("Session: ")
+        events = []
+        if session_id:
+            replay = subprocess.run([str(executable()), "--data-dir", str(data), "--replay", session_id], capture_output=True, text=True, timeout=15)
+            events = [json.loads(line) for line in replay.stdout.splitlines()]
+        return completed, records, events, str((workspace / "shared").resolve())
+
+
+def assert_positive(secondary, summarizer, expect_summary):
+    completed, records, events, shared = run_case(secondary, summarizer)
+    if completed.returncode != 0:
+        raise AssertionError(f"{secondary} switch failed: {completed.stderr}")
+    if "Harness: secondary" not in completed.stderr:
+        raise AssertionError(f"switch success missing: {completed.stderr}")
+    target_news = [row for row in records if row["role"] == secondary and row["kind"] == "new"]
+    if len(target_news) != 1:
+        raise AssertionError(f"target new count mismatch: {records}")
+    prompts = [row for row in records if row["role"] == secondary and row["kind"] == "prompt"]
+    if secondary == "append":
+        system = target_news[0]["params"].get("systemPrompt")
+        if not system or system.get("mode") != "append":
+            raise AssertionError(f"systemPrompt append missing: {target_news[0]}")
+        artifact = system["content"][0]["text"]
+        if prompts and prompts[0]["handoff"]:
+            raise AssertionError("append target received fallback bootstrap prompt")
+    else:
+        if "systemPrompt" in target_news[0]["params"]:
+            raise AssertionError("fallback target unexpectedly received systemPrompt")
+        if not prompts or not prompts[0]["handoff"]:
+            raise AssertionError(f"fallback bootstrap prompt missing: {prompts}")
+        artifact = prompts[0]["text"]
+    if "hello" not in artifact or "source answer" not in artifact or SECRET in artifact:
+        raise AssertionError("artifact evidence or secret boundary mismatch")
+    payload = json.loads(artifact.split("\n", 1)[1])
+    expected_evidence = {
+        "objective": "hello",
+        "recent_user_requests": ["hello"],
+        "recent_agent_messages": ["source answer"],
+        "open_errors": ["A tool call failed"],
+        "workspace_status": None,
+        "workspace_diff_summary": None,
+        "next_step": "Review the previous objective and workspace status before continuing. Do not assume prior actions succeeded.",
+    }
+    if payload.get("evidence") != expected_evidence:
+        raise AssertionError(f"handoff evidence mismatch: {payload.get('evidence')}")
+    if payload.get("summary") != ("fixture summary" if expect_summary else None):
+        raise AssertionError(f"handoff summary mismatch: {payload.get('summary')!r}")
+    summarizer_news = [row for row in records if row["role"] == summarizer and row["kind"] == "new"]
+    summarizer_prompts = [row for row in records if row["role"] == summarizer and row["kind"] == "prompt"]
+    if len(summarizer_news) != 1 or len(summarizer_prompts) != 1 or not summarizer_prompts[0]["text"].startswith("Summarize the following session handoff data."):
+        raise AssertionError(f"summarizer invocation mismatch: {records}")
+    if summarizer_prompts[0]["sessionId"] != summarizer + "-session":
+        raise AssertionError("summarizer did not use its distinct session")
+    if "source answer" not in summarizer_prompts[0]["text"] or SECRET in summarizer_prompts[0]["text"]:
+        raise AssertionError("summarizer received wrong evidence boundary")
+    directories = target_news[0]["params"].get("additionalDirectories")
+    if secondary == "fallback" and directories != [shared]:
+        raise AssertionError(f"fallback additionalDirectories mismatch: {directories}")
+    if secondary == "append" and directories is not None:
+        raise AssertionError("append target received unadvertised additionalDirectories")
+    if target_news[0]["params"].get("mcpServers") != []:
+        raise AssertionError("target MCP servers were not empty")
+    if not any(row["sessionId"] == secondary + "-session" and row["text"] == "continue" for row in prompts):
+        raise AssertionError(f"continue did not stay on target: {prompts}")
+    if events and len({event.get("logical_session_id") for event in events}) != 1:
+        raise AssertionError("handoff events crossed logical sessions")
+    kinds = [event.get("kind") for event in events]
+    if "handoff_compiled" not in kinds or "harness_bound" not in kinds:
+        raise AssertionError(f"handoff events missing: {events}")
+    handoff_index = kinds.index("handoff_compiled")
+    if kinds[handoff_index + 1] != "harness_bound" or events[handoff_index + 1].get("harness_id") != "secondary":
+        raise AssertionError(f"atomic handoff binding mismatch: {events}")
+    if events[handoff_index].get("summarized") is not expect_summary:
+        raise AssertionError(f"persisted summarized flag mismatch: {events[handoff_index]}")
+    if not any(event.get("kind") == "prompt_submitted" and event.get("text") == "continue" for event in events):
+        raise AssertionError(f"continue prompt missing from canonical replay: {events}")
+    if any(event.get("kind") == "prompt_submitted" and str(event.get("text", "")).startswith("ACPC HANDOFF:") for event in events):
+        raise AssertionError("bootstrap prompt leaked into canonical prompts")
+
+
+def assert_negative():
+    completed, records, events, _ = run_case("error")
+    if completed.returncode != 0:
+        raise AssertionError(f"old harness did not survive failed switch: {completed.stderr}")
+    if "Switch failed:" not in completed.stderr:
+        raise AssertionError(f"switch failure was not reported: {completed.stderr}")
+    if completed.stdout.count("source answer") < 2:
+        raise AssertionError(f"old harness did not continue: {completed.stdout!r}")
+    if any(event.get("kind") == "harness_bound" and event.get("harness_id") == "secondary" for event in events):
+        raise AssertionError(f"failed target was bound: {events}")
+    if any(event.get("kind") == "handoff_compiled" for event in events):
+        raise AssertionError(f"failed target recorded handoff: {events}")
+
+
+def main():
+    if "--mock" in sys.argv:
+        mock()
+        return
+    assert_positive("append", "summarizer", True)
+    assert_positive("fallback", "summarizer_error", False)
+    assert_negative()
+
+
+if __name__ == "__main__":
+    main()

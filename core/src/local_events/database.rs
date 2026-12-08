@@ -57,8 +57,21 @@ impl LocalEventStore {
         logical_session_id: Uuid,
         event: Event,
     ) -> anyhow::Result<SessionEvent> {
+        let mut events = self.append_batch(logical_session_id, vec![event]).await?;
+        events
+            .pop()
+            .ok_or_else(|| anyhow!("event batch did not return an event"))
+    }
+
+    pub async fn append_batch(
+        &self,
+        logical_session_id: Uuid,
+        events: Vec<Event>,
+    ) -> anyhow::Result<Vec<SessionEvent>> {
         ensure!(
-            !matches!(event, Event::SessionCreated),
+            events
+                .iter()
+                .all(|event| !matches!(event, Event::SessionCreated)),
             "SessionCreated is only written by create"
         );
         let connection = Arc::clone(&self.connection);
@@ -78,18 +91,22 @@ impl LocalEventStore {
                     |row| row.get(0),
                 )
                 .optional()?;
-            let seq = last
-                .unwrap_or(0)
-                .checked_add(1)
-                .ok_or_else(|| anyhow!("session event sequence overflow"))?;
-            let event = SessionEvent {
-                logical_session_id,
-                seq,
-                event,
-            };
-            insert_event(&transaction, &key, &event)?;
+            let mut last_seq = last.unwrap_or(0);
+            let mut committed = Vec::new();
+            for event in events {
+                last_seq = last_seq
+                    .checked_add(1)
+                    .ok_or_else(|| anyhow!("session event sequence overflow"))?;
+                let event = SessionEvent {
+                    logical_session_id,
+                    seq: last_seq,
+                    event,
+                };
+                insert_event(&transaction, &key, &event)?;
+                committed.push(event);
+            }
             transaction.commit()?;
-            Ok(event)
+            Ok(committed)
         })
         .await
     }

@@ -1,0 +1,13 @@
+mod compile;
+mod summary;
+mod switch_session;
+mod workspace_git;
+
+pub use compile::{compile_handoff, format_handoff};
+
+pub struct HandoffSource<'a> {
+    pub harness_id: &'a str,
+    pub is_local: bool,
+}
+
+pub use switch_session::prepare_switch;
