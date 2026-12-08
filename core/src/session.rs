@@ -1,9 +1,8 @@
 use std::time::Duration;
 
-use acpc_protocol::negotiation::{self, Negotiated, Version};
+use acpc_protocol::negotiation::{Negotiated, Version};
 use acpc_protocol::rpc::RpcMessage;
-use acpc_protocol::session_path::absolute_wire_path;
-use anyhow::{Context, anyhow, ensure};
+use anyhow::{anyhow, ensure};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -16,32 +15,12 @@ pub struct Session {
 }
 
 impl Session {
-    pub async fn open(mut peer: Peer, wire_cwd: &str) -> anyhow::Result<Self> {
-        ensure!(
-            absolute_wire_path(wire_cwd),
-            "session cwd must be an absolute wire path"
-        );
-        let initialize_response = peer.call("initialize", negotiation::initialize()).await?;
-        let negotiated =
-            negotiation::negotiate(&initialize_response).map_err(anyhow::Error::msg)?;
-        ensure!(
-            negotiated.capabilities.sessions,
-            "agent does not support sessions"
-        );
-        let created = peer
-            .call("session/new", json!({"cwd":wire_cwd,"mcpServers":[]}))
-            .await?;
-        let native_id = created
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .filter(|session_id| !session_id.is_empty())
-            .context("session/new did not return a nonempty sessionId")?
-            .to_owned();
-        Ok(Self {
+    pub(crate) fn new(peer: Peer, negotiated: Negotiated, native_id: String) -> Self {
+        Self {
             peer,
             negotiated,
             native_id,
-        })
+        }
     }
 
     pub async fn prompt(

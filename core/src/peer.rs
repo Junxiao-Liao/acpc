@@ -45,6 +45,16 @@ impl Peer {
     }
 
     pub async fn call(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
+        self.call_with_updates(method, params, |_, _| -> anyhow::Result<()> { Ok(()) })
+            .await
+    }
+
+    pub(crate) async fn call_with_updates(
+        &mut self,
+        method: &str,
+        params: Value,
+        mut update: impl FnMut(&str, &Value) -> anyhow::Result<()>,
+    ) -> anyhow::Result<Value> {
         let result = timeout(Duration::from_secs(30), async {
             let id = self.start_request(method, params).await?;
             let expected_id = Value::from(id);
@@ -55,7 +65,7 @@ impl Peer {
                             .map_err(|error| anyhow!("agent returned error code {}", error.code));
                     }
                     RpcMessage::Response { .. } => {}
-                    RpcMessage::Notification { .. } => {}
+                    RpcMessage::Notification { method, params } => update(&method, &params)?,
                     RpcMessage::Request { id, method, .. } => {
                         reject_agent_request(self, id, &method).await?;
                     }

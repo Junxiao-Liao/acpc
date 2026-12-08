@@ -1,4 +1,5 @@
 mod arguments;
+mod native_session;
 mod replay;
 mod session_output;
 mod terminal;
@@ -10,12 +11,12 @@ use arguments::Arguments;
 use clap::Parser;
 use uuid::Uuid;
 
+use acpc_core::NativeConnection;
 use acpc_core::connect;
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::peer::Peer;
 use acpc_core::registry::Harness;
 use acpc_core::registry_file::load_registry;
-use acpc_core::session::Session;
 use acpc_protocol::events::Event;
 
 #[tokio::main]
@@ -25,16 +26,15 @@ async fn main() -> anyhow::Result<()> {
         harness,
         cwd,
         prompt,
+        list_native,
+        import_native,
         replay,
         after_seq,
         data_dir,
     } = Arguments::parse();
-    let data_dir = match data_dir {
-        Some(data_dir) => data_dir,
-        None => default_data_dir()?,
-    };
-    let store = LocalEventStore::open(&data_dir).await?;
     if let Some(logical_session_id) = replay {
+        let data_dir = resolve_data_dir(data_dir)?;
+        let store = LocalEventStore::open(&data_dir).await?;
         return replay::run(&store, logical_session_id, after_seq.unwrap_or(0)).await;
     }
 
@@ -55,8 +55,19 @@ async fn main() -> anyhow::Result<()> {
         Harness::Remote { cwd, .. } => cwd.clone(),
     };
     let transport = connect(harness, &cwd).await?;
-    let mut session = Session::open(Peer::new(transport), &wire_cwd).await?;
+    let mut connection = NativeConnection::open(Peer::new(transport)).await?;
+    if list_native {
+        let listed = connection.list_sessions(&wire_cwd).await;
+        connection.shutdown().await;
+        let sessions = listed?;
+        return native_session::write_native_list(&sessions);
+    }
+
+    let (mut session, imported_updates) =
+        native_session::select_session(connection, &wire_cwd, import_native.as_deref()).await?;
     let result = async {
+        let data_dir = resolve_data_dir(data_dir)?;
+        let store = LocalEventStore::open(&data_dir).await?;
         let logical_session_id = Uuid::new_v4();
         store.create(logical_session_id, &wire_cwd).await?;
         store
@@ -68,12 +79,24 @@ async fn main() -> anyhow::Result<()> {
                 },
             )
             .await?;
+        for update in imported_updates {
+            store
+                .append(logical_session_id, Event::AgentUpdate { update })
+                .await?;
+        }
         eprintln!("Session: {logical_session_id}");
         terminal::run(&mut session, &store, logical_session_id, prompt).await
     }
     .await;
     session.shutdown().await;
     result
+}
+
+fn resolve_data_dir(data_dir: Option<PathBuf>) -> anyhow::Result<PathBuf> {
+    match data_dir {
+        Some(data_dir) => Ok(data_dir),
+        None => default_data_dir(),
+    }
 }
 
 fn default_data_dir() -> anyhow::Result<PathBuf> {

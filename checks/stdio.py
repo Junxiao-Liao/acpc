@@ -54,19 +54,28 @@ def mock_harness():
     version = int(os.environ.get("ACPC_MOCK_VERSION", "0"))
     behavior = os.environ.get("ACPC_MOCK_BEHAVIOR", "normal")
     log_path = os.environ.get("ACPC_MOCK_LOG", "")
+    pid_path = os.environ.get("ACPC_MOCK_PID", "")
     require_fixture(version in (1, 2), log_path, "missing mock version")
     require_fixture(
         os.environ.get(CREDENTIAL_NAME) == CREDENTIAL_VALUE,
         log_path,
         "registry credential was not visible inside the child",
     )
+    if pid_path:
+        try:
+            Path(pid_path).write_text(str(os.getpid()), encoding="utf-8")
+        except OSError:
+            pass
 
     initialize_count = 0
     prompt_seen = False
+    list_pages = 0
+    import_seen = False
+    active_session_id = None
     while True:
         message = read_message()
         if message is None:
-            return
+            break
         method = message.get("method")
         request_id = message.get("id")
         params = message.get("params") or {}
@@ -93,13 +102,19 @@ def mock_harness():
                     "capabilities": {"session": {}},
                 }
             else:
+                session_capabilities = {}
+                agent_capabilities = {"sessionCapabilities": session_capabilities}
+                if behavior == "native_import":
+                    session_capabilities["list"] = {}
+                    agent_capabilities["loadSession"] = True
                 result = {
                     "protocolVersion": 1,
                     "agentInfo": {"name": "mock", "version": "0"},
-                    "agentCapabilities": {"sessionCapabilities": {}},
+                    "agentCapabilities": agent_capabilities,
                 }
             write_message({"jsonrpc": "2.0", "id": request_id, "result": result})
         elif method == "session/new":
+            require_fixture(behavior != "native_import", log_path, "session/new was called during native import")
             require_fixture(initialize_count == 1, log_path, "session/new arrived before initialize")
             cwd = params.get("cwd")
             require_fixture(
@@ -109,16 +124,80 @@ def mock_harness():
             )
             require_fixture(params.get("mcpServers") == [], log_path, "mcpServers was not empty")
             session_id = "mock-session"
+            active_session_id = session_id
             write_message({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": session_id}})
             if version == 2:
                 notify_session_update(
                     session_id,
                     {"sessionUpdate": "state_update", "state": "idle"},
                 )
+        elif method == "session/list":
+            require_fixture(behavior == "native_import", log_path, "session/list reached an unsupported fixture")
+            cwd = params.get("cwd")
+            require_fixture(
+                isinstance(cwd, str) and os.path.isabs(cwd),
+                log_path,
+                "session/list cwd was not absolute",
+            )
+            if list_pages == 0:
+                require_fixture("cursor" not in params, log_path, "first session/list page included a cursor")
+                result = {"sessions": [], "nextCursor": "second"}
+            elif list_pages == 1:
+                require_fixture(params.get("cursor") == "second", log_path, "second session/list cursor missing")
+                result = {
+                    "sessions": [
+                        {
+                            "sessionId": "native-import",
+                            "cwd": cwd,
+                            "title": "Saved",
+                        }
+                    ]
+                }
+            else:
+                fail_fixture(log_path, "session/list pagination did not terminate")
+            list_pages += 1
+            write_message({"jsonrpc": "2.0", "id": request_id, "result": result})
+        elif method in ("session/load", "session/resume"):
+            require_fixture(behavior == "native_import", log_path, "native import reached a normal fixture")
+            require_fixture(not import_seen, log_path, "native import was sent more than once")
+            import_seen = True
+            require_fixture(params.get("sessionId") == "native-import", log_path, "wrong native import session id")
+            cwd = params.get("cwd")
+            require_fixture(
+                isinstance(cwd, str) and os.path.isabs(cwd),
+                log_path,
+                "native import cwd was not absolute",
+            )
+            require_fixture(params.get("mcpServers") == [], log_path, "native import mcpServers was not empty")
+            if version == 1:
+                require_fixture(method == "session/load", log_path, "v1 did not use session/load")
+                require_fixture("replayFrom" not in params, log_path, "v1 import included replayFrom")
+            else:
+                require_fixture(method == "session/resume", log_path, "v2 did not use session/resume")
+                require_fixture(
+                    params.get("replayFrom") == {"type": "start"},
+                    log_path,
+                    "v2 replayFrom mismatch",
+                )
+            active_session_id = "native-import"
+            notify_session_update(
+                active_session_id,
+                {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": "older answer"},
+                },
+            )
+            write_message({"jsonrpc": "2.0", "id": request_id, "result": {}})
+            if version == 2:
+                notify_session_update(
+                    active_session_id,
+                    {"sessionUpdate": "state_update", "state": "idle"},
+                )
         elif method == "session/prompt":
             require_fixture(not prompt_seen, log_path, "prompt was sent more than once")
             prompt_seen = True
-            require_fixture(params.get("sessionId") == "mock-session", log_path, "wrong session id")
+            require_fixture(active_session_id is not None, log_path, "prompt arrived before a session")
+            require_fixture(params.get("sessionId") == active_session_id, log_path, "wrong session id")
             require_fixture(
                 params.get("prompt") == [{"type": "text", "text": "hello"}],
                 log_path,
@@ -133,7 +212,7 @@ def mock_harness():
                         "jsonrpc": "2.0",
                         "id": permission_id,
                         "method": "session/request_permission",
-                        "params": {"sessionId": "mock-session"},
+                        "params": {"sessionId": active_session_id},
                     }
                 )
                 decision = read_message()
@@ -145,7 +224,7 @@ def mock_harness():
                     "permission did not fail closed as cancelled",
                 )
                 notify_session_update(
-                    "mock-session",
+                    active_session_id,
                     {
                         "sessionUpdate": "agent_message_chunk",
                         "content": {"type": "text", "text": "echo hello"},
@@ -160,26 +239,26 @@ def mock_harness():
                 )
             else:
                 notify_session_update(
-                    "mock-session",
+                    active_session_id,
                     {"sessionUpdate": "state_update", "state": "running"},
                 )
                 write_message({"jsonrpc": "2.0", "id": request_id, "result": {}})
                 notify_session_update(
-                    "mock-session",
+                    active_session_id,
                     {
                         "sessionUpdate": "agent_message_chunk",
                         "content": {"type": "text", "text": "echo "},
                     },
                 )
                 notify_session_update(
-                    "mock-session",
+                    active_session_id,
                     {
                         "sessionUpdate": "agent_message_chunk",
                         "content": {"type": "text", "text": "hello"},
                     },
                 )
                 notify_session_update(
-                    "mock-session",
+                    active_session_id,
                     {
                         "sessionUpdate": "state_update",
                         "state": "idle",
@@ -188,6 +267,9 @@ def mock_harness():
                 )
                 if behavior == "exit_after_prompt":
                     return
+
+    if behavior == "native_import" and list_pages == 1:
+        fail_fixture(log_path, "session/list pagination incomplete")
 
 
 def session_id_from_stderr(stderr):
@@ -214,7 +296,7 @@ def replay_events(completed):
     return [json.loads(line) for line in completed.stdout.splitlines()]
 
 
-def registry_text(version, behavior, log_path):
+def registry_text(version, behavior, log_path, pid_path):
     registry = {
         "harnesses": {
             "mock": {
@@ -226,6 +308,7 @@ def registry_text(version, behavior, log_path):
                     "ACPC_MOCK_VERSION": str(version),
                     "ACPC_MOCK_BEHAVIOR": behavior,
                     "ACPC_MOCK_LOG": str(log_path),
+                    "ACPC_MOCK_PID": str(pid_path),
                 },
             }
         }
@@ -238,15 +321,16 @@ def executable_path():
     return ROOT / "target" / "debug" / ("acpc" + suffix)
 
 
-def run_cli(version, behavior="normal"):
+def run_cli(version, behavior="normal", extra_args=None):
     with tempfile.TemporaryDirectory() as temporary:
         temporary_path = Path(temporary)
         workspace = temporary_path / "workspace"
         workspace.mkdir()
         registry = temporary_path / "registry.json"
         log_path = temporary_path / "fixture.log"
+        pid_path = temporary_path / "harness.pid"
         data_dir = temporary_path / "data"
-        registry.write_text(registry_text(version, behavior, log_path), encoding="utf-8")
+        registry.write_text(registry_text(version, behavior, log_path, pid_path), encoding="utf-8")
         environment = os.environ.copy()
         environment.pop(CREDENTIAL_NAME, None)
         command = [
@@ -257,11 +341,10 @@ def run_cli(version, behavior="normal"):
             "mock",
             "--cwd",
             str(workspace),
-            "--prompt",
-            "hello",
             "--data-dir",
             str(data_dir),
         ]
+        command.extend(extra_args if extra_args is not None else ["--prompt", "hello"])
         completed = subprocess.run(
             command,
             capture_output=True,
@@ -276,7 +359,44 @@ def run_cli(version, behavior="normal"):
         if session_id is not None:
             replay = run_replay(data_dir, session_id)
             replay_after = run_replay(data_dir, session_id, 2)
-        return completed, fixture_log, replay, replay_after
+        return (
+            completed,
+            fixture_log,
+            replay,
+            replay_after,
+            data_dir.exists(),
+            harness_is_closed(pid_path),
+        )
+
+
+def process_exists(pid):
+    if os.name == "nt":
+        import ctypes
+
+        query_limited_information = 0x1000
+        kernel32 = ctypes.windll.kernel32
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = kernel32.OpenProcess(query_limited_information, False, pid)
+        if not handle:
+            return False
+        kernel32.CloseHandle(handle)
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def harness_is_closed(pid_path):
+    try:
+        pid = int(pid_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return not process_exists(pid)
 
 
 def validate_replay(replay, replay_after, session_id):
@@ -315,6 +435,50 @@ def validate_replay(replay, replay_after, session_id):
     return events
 
 
+def validate_native_import_replay(replay, session_id):
+    if replay.returncode != 0:
+        raise AssertionError(f"native import replay failed: rc={replay.returncode}\nstderr={replay.stderr}")
+    events = replay_events(replay)
+    if [event.get("seq") for event in events] != list(range(1, len(events) + 1)):
+        raise AssertionError(f"native import sequence mismatch: {events}")
+    if not events or any(event.get("logical_session_id") != session_id for event in events):
+        raise AssertionError("native import logical session id mismatch")
+    if len(events) < 4:
+        raise AssertionError(f"native import replay is too short: {events}")
+    if events[1].get("kind") != "harness_bound" or events[1].get("native_session_id") != "native-import":
+        raise AssertionError(f"native import binding mismatch: {events[1]}")
+    if events[2].get("kind") != "agent_update":
+        raise AssertionError(f"imported history was not recorded before prompting: {events[2]}")
+    if (events[2].get("update", {}).get("content") or {}).get("text") != "older answer":
+        raise AssertionError(f"imported history mismatch: {events[2]}")
+    if events[3].get("kind") != "prompt_submitted" or events[3].get("text") != "hello":
+        raise AssertionError(f"native import prompt order mismatch: {events[3]}")
+    if events[-1].get("kind") != "prompt_finished":
+        raise AssertionError(f"native import did not finish cleanly: {events[-1]}")
+    return events
+
+
+def validate_native_list(completed, fixture_log, data_dir_existed, harness_closed):
+    if completed.returncode != 0:
+        raise AssertionError(f"native list failed: rc={completed.returncode}\nstderr={completed.stderr}")
+    rows = replay_events(completed)
+    if len(rows) != 1:
+        raise AssertionError(f"native list row count mismatch: {rows}")
+    row = rows[0]
+    if row.get("sessionId") != "native-import" or row.get("title") != "Saved":
+        raise AssertionError(f"native list row mismatch: {row}")
+    if not isinstance(row.get("cwd"), str) or not os.path.isabs(row["cwd"]):
+        raise AssertionError(f"native list cwd mismatch: {row}")
+    if row.get("updatedAt") is not None:
+        raise AssertionError(f"native list updatedAt mismatch: {row}")
+    if fixture_log:
+        raise AssertionError(f"native list fixture diagnostic was not empty: {fixture_log}")
+    if data_dir_existed:
+        raise AssertionError("native list opened the local event store")
+    if not harness_closed:
+        raise AssertionError("native list harness did not close after disconnect")
+
+
 def main():
     if "--mock-harness" in sys.argv:
         mock_harness()
@@ -322,7 +486,7 @@ def main():
 
     require_fixture(CREDENTIAL_NAME not in os.environ, "", "test runner already contains credential key")
     for version, behavior in [(1, "normal"), (2, "normal"), (2, "exit_after_prompt")]:
-        completed, fixture_log, replay, replay_after = run_cli(version, behavior)
+        completed, fixture_log, replay, replay_after, data_dir_existed, harness_closed = run_cli(version, behavior)
         if completed.returncode != 0:
             raise AssertionError(
                 f"acpc failed for protocol v{version}/{behavior}: rc={completed.returncode}\n"
@@ -332,6 +496,8 @@ def main():
             raise AssertionError(
                 f"unexpected stdout for protocol v{version}/{behavior}: {completed.stdout!r}\nfixture={fixture_log}"
             )
+        if not data_dir_existed or not harness_closed:
+            raise AssertionError("successful run did not use local storage or close its harness")
         session_id = session_id_from_stderr(completed.stderr)
         if session_id is None:
             raise AssertionError(f"successful run did not print a session id: {completed.stderr!r}")
@@ -339,7 +505,48 @@ def main():
             raise AssertionError("successful run did not produce replay output")
         validate_replay(replay, replay_after, session_id)
 
-    completed, fixture_log, replay, _ = run_cli(2, "exit_during_prompt")
+    for version in (1, 2):
+        completed, fixture_log, _, _, data_dir_existed, harness_closed = run_cli(
+            version, "native_import", ["--list-native"]
+        )
+        validate_native_list(completed, fixture_log, data_dir_existed, harness_closed)
+
+        completed, fixture_log, replay, _, data_dir_existed, harness_closed = run_cli(
+            version,
+            "native_import",
+            ["--import-native", "native-import", "--prompt", "hello"],
+        )
+        if completed.returncode != 0:
+            raise AssertionError(
+                f"native import failed for v{version}: rc={completed.returncode}\n"
+                f"stderr={completed.stderr}\nfixture={fixture_log}"
+            )
+        if completed.stdout != "echo hello":
+            raise AssertionError(f"native import stdout mismatch for v{version}: {completed.stdout!r}")
+        if fixture_log:
+            raise AssertionError(f"native import fixture diagnostic was not empty: {fixture_log}")
+        if not data_dir_existed or not harness_closed:
+            raise AssertionError("native import did not use local storage or close its harness")
+        session_id = session_id_from_stderr(completed.stderr)
+        if session_id is None or replay is None:
+            raise AssertionError("native import did not produce a replayable logical session")
+        validate_native_import_replay(replay, session_id)
+
+    completed, fixture_log, _, _, data_dir_existed, harness_closed = run_cli(
+        1, "normal", ["--list-native"]
+    )
+    if completed.returncode == 0:
+        raise AssertionError("unsupported native list unexpectedly succeeded")
+    if "agent does not support native session listing" not in completed.stderr:
+        raise AssertionError(f"unsupported native list diagnostic mismatch: {completed.stderr!r}")
+    if fixture_log:
+        raise AssertionError(f"unsupported native list fixture diagnostic was not empty: {fixture_log}")
+    if data_dir_existed:
+        raise AssertionError("unsupported native list opened the local event store")
+    if not harness_closed:
+        raise AssertionError("unsupported native list harness did not close after disconnect")
+
+    completed, fixture_log, replay, _, _, _ = run_cli(2, "exit_during_prompt")
     if completed.returncode == 0:
         raise AssertionError("acpc unexpectedly succeeded when the child exited during an active prompt")
     if "harness connection closed" not in completed.stderr:
