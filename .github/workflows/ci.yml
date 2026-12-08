@@ -24,3 +24,7 @@ jobs:
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - run: cargo build --workspace --locked
       - run: python checks/stdio.py
+      - if: matrix.os == 'ubuntu-latest'
+        run: python -m pip install websockets==16.0
+      - if: matrix.os == 'ubuntu-latest'
+        run: python checks/remote.py

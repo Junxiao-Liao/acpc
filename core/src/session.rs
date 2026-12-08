@@ -1,8 +1,8 @@
-use std::path::Path;
 use std::time::Duration;
 
 use acpc_protocol::negotiation::{self, Negotiated, Version};
 use acpc_protocol::rpc::RpcMessage;
+use acpc_protocol::session_path::absolute_wire_path;
 use anyhow::{Context, anyhow, ensure};
 use serde_json::{Value, json};
 use tokio::time::timeout;
@@ -16,8 +16,11 @@ pub struct Session {
 }
 
 impl Session {
-    pub async fn open(mut peer: Peer, cwd: &Path) -> anyhow::Result<Self> {
-        ensure!(cwd.is_absolute(), "session cwd must be absolute");
+    pub async fn open(mut peer: Peer, wire_cwd: &str) -> anyhow::Result<Self> {
+        ensure!(
+            absolute_wire_path(wire_cwd),
+            "session cwd must be an absolute wire path"
+        );
         let initialize_response = peer.call("initialize", negotiation::initialize()).await?;
         let negotiated =
             negotiation::negotiate(&initialize_response).map_err(anyhow::Error::msg)?;
@@ -25,11 +28,8 @@ impl Session {
             negotiated.capabilities.sessions,
             "agent does not support sessions"
         );
-        let cwd = cwd
-            .to_str()
-            .ok_or_else(|| anyhow!("session cwd is not valid UTF-8"))?;
         let created = peer
-            .call("session/new", json!({"cwd":cwd,"mcpServers":[]}))
+            .call("session/new", json!({"cwd":wire_cwd,"mcpServers":[]}))
             .await?;
         let native_id = created
             .get("sessionId")

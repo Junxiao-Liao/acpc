@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Stdio;
 
@@ -8,10 +9,8 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
-use crate::registry::Harness;
+use crate::transport::{CHANNEL_CAPACITY, MAX_FRAME_BYTES, WireTransport};
 
-const CHANNEL_CAPACITY: usize = 64;
-const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 const PASSED_ENVIRONMENT: &[&str] = &[
     "PATH",
     "HOME",
@@ -25,14 +24,12 @@ const PASSED_ENVIRONMENT: &[&str] = &[
     "LOCALAPPDATA",
 ];
 
-pub struct WireTransport {
-    pub outgoing: mpsc::Sender<Value>,
-    pub incoming: mpsc::Receiver<anyhow::Result<Value>>,
-    pub(crate) shutdown: tokio::task::JoinHandle<()>,
-}
-
-pub fn connect_stdio(harness: &Harness, cwd: &Path) -> anyhow::Result<WireTransport> {
-    let Harness::Stdio { command, args, env } = harness;
+pub(crate) fn connect_stdio(
+    command: &str,
+    args: &[String],
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+) -> anyhow::Result<WireTransport> {
     let mut process = Command::new(command);
     process
         .args(args)

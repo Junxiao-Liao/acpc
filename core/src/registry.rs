@@ -18,4 +18,10 @@ pub enum Harness {
         #[serde(default)]
         env: BTreeMap<String, String>,
     },
+    Remote {
+        endpoint: String,
+        cwd: String,
+        #[serde(default)]
+        bearer_token: Option<String>,
+    },
 }

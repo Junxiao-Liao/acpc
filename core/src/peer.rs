@@ -5,7 +5,7 @@ use anyhow::anyhow;
 use serde_json::Value;
 use tokio::time::timeout;
 
-use crate::stdio::WireTransport;
+use crate::transport::WireTransport;
 
 pub struct Peer {
     io: WireTransport,
