@@ -41,6 +41,19 @@ pub struct LiveSession {
 
 impl LiveSession {
     pub fn start(session: Session, store: LocalEventStore, id: Uuid, lease: SessionLease) -> Self {
+        Self::start_driver(session, store, id, Some(lease))
+    }
+
+    pub fn start_ephemeral(session: Session, store: LocalEventStore, id: Uuid) -> Self {
+        Self::start_driver(session, store, id, None)
+    }
+
+    fn start_driver(
+        session: Session,
+        store: LocalEventStore,
+        id: Uuid,
+        lease: Option<SessionLease>,
+    ) -> Self {
         let queue = TurnQueue::new(store.clone(), id);
         let broker = DecisionBroker::new(store.clone(), id);
         let shared = Shared {

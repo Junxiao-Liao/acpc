@@ -23,7 +23,9 @@ struct Arguments {
     workspace_root: Option<PathBuf>,
     #[arg(long, default_value_t = 0)]
     port: u16,
-    #[arg(long, conflicts_with_all = ["auth_config", "registry", "data_dir", "workspace_root", "port"])]
+    #[arg(long, requires = "auth_config")]
+    secret_chat_runtime: Option<PathBuf>,
+    #[arg(long, conflicts_with_all = ["auth_config", "registry", "data_dir", "workspace_root", "port", "secret_chat_runtime"])]
     check_hosted_runtime: Option<PathBuf>,
 }
 
@@ -39,7 +41,7 @@ async fn main() -> anyhow::Result<()> {
             args.registry.is_none() && args.data_dir.is_none() && args.workspace_root.is_none(),
             "auth mode cannot be combined with local mode"
         );
-        let hosted = HostedAuth::open(&auth_config).await?;
+        let hosted = open_hosted_auth(&auth_config, args.secret_chat_runtime.as_deref()).await?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;
         let address = listener.local_addr()?;
         println!("Listening: http://{address}");
@@ -68,6 +70,32 @@ async fn main() -> anyhow::Result<()> {
     std::io::stdout().flush()?;
     axum::serve(listener, router(state)).await?;
     Ok(())
+}
+
+async fn open_hosted_auth(
+    path: &std::path::Path,
+    runtime: Option<&std::path::Path>,
+) -> anyhow::Result<HostedAuth> {
+    match runtime {
+        Some(runtime) => open_secret_chat_hosting(path, runtime).await,
+        None => HostedAuth::open(path).await,
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn open_secret_chat_hosting(
+    path: &std::path::Path,
+    runtime: &std::path::Path,
+) -> anyhow::Result<HostedAuth> {
+    HostedAuth::open_with_secret_chats(path, runtime).await
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn open_secret_chat_hosting(
+    _: &std::path::Path,
+    _: &std::path::Path,
+) -> anyhow::Result<HostedAuth> {
+    Err(anyhow!("secret chat hosting requires Linux"))
 }
 
 #[cfg(target_os = "linux")]

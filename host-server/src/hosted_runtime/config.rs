@@ -7,7 +7,7 @@ use tokio::io::AsyncReadExt;
 const CONFIG_LIMIT: u64 = 64 * 1024;
 const ARGS_LIMIT: usize = 32 * 1024;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RuntimeConfig {
     pub podman: PathBuf,

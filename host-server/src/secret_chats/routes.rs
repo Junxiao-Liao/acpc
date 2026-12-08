@@ -1,0 +1,97 @@
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::{Json, Router};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::event_cursor::EventsQuery;
+use crate::extract::{json_body, path_value, query_value, replay_error};
+use crate::hosted_auth::{self, HostedAuth};
+use crate::mutation::commit;
+use crate::routes::PromptBody;
+use crate::{ApiError, secret_chats::SecretChats};
+
+pub(crate) fn router() -> Router<HostedAuth> {
+    Router::new()
+        .route("/api/secret-chats", axum::routing::post(create_chat))
+        .route("/api/secret-chats/{id}", axum::routing::delete(close_chat))
+        .route(
+            "/api/secret-chats/{id}/prompts",
+            axum::routing::post(submit_prompt),
+        )
+        .route("/api/secret-chats/{id}/events", axum::routing::get(events))
+}
+
+fn chats(auth: &HostedAuth) -> Result<SecretChats, ApiError> {
+    auth.secret_chats
+        .clone()
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "secret chats unavailable"))
+}
+
+async fn create_chat(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let chats = chats(&auth)?;
+    commit(async move {
+        let id = chats.create(owner).await?;
+        Ok((StatusCode::CREATED, Json(json!({"id":id}))))
+    })
+    .await
+}
+
+async fn close_chat(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<StatusCode, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let chats = chats(&auth)?;
+    commit(async move {
+        chats.close(id, &owner).await?;
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
+}
+
+async fn submit_prompt(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<PromptBody>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    let chats = chats(&auth)?;
+    commit(async move {
+        let (session, _) = chats.find(id, &owner).await?;
+        let turn = session
+            .submit(body.text)
+            .await
+            .map_err(|_| ApiError(StatusCode::CONFLICT, "prompt not accepted"))?;
+        Ok((StatusCode::ACCEPTED, Json(json!({"turn_id":turn}))))
+    })
+    .await
+}
+
+async fn events(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<EventsQuery>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let query = query_value(query)?;
+    let after_seq = query.after_seq.unwrap_or(0);
+    if after_seq < 0 {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid replay cursor"));
+    }
+    let (_, store) = chats(&auth)?.find(id, &owner).await?;
+    let events = store.replay(id, after_seq).await.map_err(replay_error)?;
+    Ok(Json(json!(events)))
+}

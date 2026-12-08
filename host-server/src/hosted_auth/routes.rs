@@ -46,6 +46,12 @@ pub(crate) fn router(auth: HostedAuth) -> Router {
         .route("/api/auth/otp/verify", axum::routing::post(verify_otp))
         .route("/api/auth/session", axum::routing::get(session))
         .route("/api/auth/logout", axum::routing::post(logout));
+    #[cfg(target_os = "linux")]
+    let router = if auth.secret_chats.is_some() {
+        router.merge(crate::secret_chats::router())
+    } else {
+        router
+    };
     auth.catalog
         .merge(router)
         .route_layer(middleware::from_fn_with_state(
@@ -56,7 +62,7 @@ pub(crate) fn router(auth: HostedAuth) -> Router {
         .with_state(auth)
 }
 
-#[cfg(feature = "cloud-catalog")]
+#[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
 pub(crate) async fn authenticated_email(
     auth: &HostedAuth,
     headers: &HeaderMap,

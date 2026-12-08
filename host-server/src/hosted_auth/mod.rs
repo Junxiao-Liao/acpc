@@ -12,6 +12,8 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, mpsc};
 
 use crate::cloud_catalog::CatalogRoutes;
+#[cfg(target_os = "linux")]
+use crate::secret_chats::SecretChats;
 
 use self::delivery::OtpDelivery;
 use self::state::AuthState;
@@ -26,6 +28,8 @@ pub struct HostedAuth {
     pub(crate) public_origin: Arc<str>,
     pub(crate) authority: Arc<str>,
     catalog: CatalogRoutes,
+    #[cfg(target_os = "linux")]
+    pub(crate) secret_chats: Option<SecretChats>,
 }
 
 impl HostedAuth {
@@ -48,7 +52,18 @@ impl HostedAuth {
             public_origin: Arc::from(settings.public_origin),
             authority: Arc::from(settings.authority),
             catalog,
+            #[cfg(target_os = "linux")]
+            secret_chats: None,
         })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub async fn open_with_secret_chats(path: &Path, runtime_path: &Path) -> anyhow::Result<Self> {
+        let mut auth = Self::open(path).await?;
+        auth.secret_chats = Some(SecretChats::new(
+            crate::hosted_runtime::HostedRuntime::open(runtime_path).await?,
+        ));
+        Ok(auth)
     }
 }
 
@@ -62,7 +77,7 @@ async fn deliver(
     }
 }
 
-#[cfg(feature = "cloud-catalog")]
+#[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
 pub(crate) use routes::authenticated_email;
 
 pub fn router(auth: HostedAuth) -> axum::Router {

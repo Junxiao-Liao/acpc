@@ -17,7 +17,7 @@ use crate::{ApiError, HostState};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PromptBody {
-    text: String,
+    pub(crate) text: String,
 }
 
 #[derive(Deserialize)]

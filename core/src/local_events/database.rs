@@ -19,7 +19,7 @@ const SCHEMA: &str = include_str!("schema.sql");
 pub struct LocalEventStore {
     connection: Arc<Mutex<Connection>>,
     changes: tokio::sync::watch::Sender<()>,
-    data_dir: std::path::PathBuf,
+    data_dir: Option<std::path::PathBuf>,
 }
 
 impl LocalEventStore {
@@ -28,12 +28,36 @@ impl LocalEventStore {
         blocking(move || open_store(&data_dir)).await
     }
 
+    pub async fn open_ephemeral() -> anyhow::Result<Self> {
+        blocking(|| {
+            let connection = Connection::open_in_memory()?;
+            connection.execute_batch(
+                "PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA max_page_count = 2048;",
+            )?;
+            connection.execute_batch(SCHEMA)?;
+            Ok(Self::from_connection(connection, None))
+        })
+        .await
+    }
+
+    fn from_connection(connection: Connection, data_dir: Option<std::path::PathBuf>) -> Self {
+        let (changes, _) = tokio::sync::watch::channel(());
+        Self {
+            connection: Arc::new(Mutex::new(connection)),
+            changes,
+            data_dir,
+        }
+    }
+
     pub fn watch(&self) -> tokio::sync::watch::Receiver<()> {
         self.changes.subscribe()
     }
 
     pub async fn try_claim(&self, id: Uuid) -> anyhow::Result<Option<SessionLease>> {
-        let root = self.data_dir.clone();
+        let root = self
+            .data_dir
+            .clone()
+            .ok_or_else(|| anyhow!("ephemeral stores do not use file leases"))?;
         blocking(move || session_lease::try_claim(&root, id)).await
     }
 
@@ -362,10 +386,5 @@ fn open_store(data_dir: &Path) -> anyhow::Result<LocalEventStore> {
         _ => bail!("unknown local event schema version"),
     }
     let data_dir = std::fs::canonicalize(data_dir)?;
-    let (changes, _) = tokio::sync::watch::channel(());
-    Ok(LocalEventStore {
-        connection: Arc::new(Mutex::new(connection)),
-        changes,
-        data_dir,
-    })
+    Ok(LocalEventStore::from_connection(connection, Some(data_dir)))
 }

@@ -102,7 +102,7 @@ Replay uses `?after_seq=0` on `/api/sessions/{id}/events` (JSON), `/stream` (SSE
 
 ### Hosted auth and catalog
 
-`acpc-host --auth-config auth.json --port 0` starts the email-OTP API and optionally the cloud catalog. It binds only IPv4 loopback and never opens the local event store, launches harnesses, or exposes local session control routes. TLS termination, public ingress and trusted client-IP forwarding are not included. OTP challenges and authentication sessions disappear on restart.
+`acpc-host --auth-config auth.json --port 0` starts the email-OTP API and optionally the cloud catalog. It binds only IPv4 loopback and does not open the local event store or expose local session control routes. It does not launch a harness unless the operator enables Secret Chats. TLS termination, public ingress and trusted client-IP forwarding are not included. OTP challenges and authentication sessions disappear on restart.
 
 ```json
 {
@@ -144,6 +144,12 @@ acpc-host --check-hosted-runtime runtime.json
 ```
 
 Replace the example image ID with the full local `sha256:` image ID reported by `podman image inspect`. The probe requires a trusted Linux Podman installation configured for rootless execution. It starts one named container without network access, user-supplied mounts, or inherited credential variables; opens an ACP session at `/workspace`; and attempts exact-name cleanup on shutdown. The runtime also imposes a hard time limit. This probe does not enable hosted sessions and is not used by the local host or TUI.
+
+### Secret Chats
+
+On Linux, `--auth-config auth.json --secret-chat-runtime runtime.json` adds operator-hosted secret chats using the pinned offline runtime described above. The runtime image must already be local; containers receive no network, host credential environment, TTY, or host mounts.
+
+Signed-in users can use `POST /api/secret-chats`, `GET /api/secret-chats/{id}/events?after_seq=`, `POST /api/secret-chats/{id}/prompts`, and `DELETE /api/secret-chats/{id}`. Chats are memory-only canonical event logs, are not written to the hosted cloud database or local event files, expire after 90 seconds, and are capped at eight active chats across the host. Only the owning account can read, prompt, or close a chat; closing prevents later prompts. This slice provides JSON replay and prompt submission only. It does not provide streaming, approvals, durable chats, public ingress, or a live public deployment.
 
 ## Automated one-shot delegation
 

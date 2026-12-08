@@ -9,6 +9,8 @@ mod local_catalog;
 mod mutation;
 mod resume_session;
 mod routes;
+#[cfg(target_os = "linux")]
+mod secret_chats;
 mod sessions;
 mod stream;
 mod websocket;
