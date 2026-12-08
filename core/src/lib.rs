@@ -1,5 +1,6 @@
 pub mod approvals;
 pub mod handoff;
+pub mod live_session;
 pub mod local_events;
 mod logical_resume;
 pub mod orchestration;
@@ -21,6 +22,7 @@ mod remote_http;
 mod remote_websocket;
 mod stdio;
 
+pub use live_session::LiveSession;
 pub use local_events::LocalEventStore;
 pub use logical_resume::resume_logical_session;
 pub use native_connection::NativeConnection;

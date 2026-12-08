@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use acpc_protocol::elicitation::ElicitationCard;
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 const MAX_PROPERTIES: usize = 16;
@@ -9,13 +10,13 @@ const MAX_RESPONSE_BYTES: usize = 16 * 1024;
 const MAX_STRING_BYTES: usize = 4096;
 const MAX_SAFE_BINARY64_INTEGER: f64 = 9_007_199_254_740_991.0;
 
-#[derive(Clone)]
+#[derive(Clone, Serialize)]
 pub struct FormView {
     pub card: ElicitationCard,
     pub fields: Vec<FormFieldView>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize)]
 pub struct FormFieldView {
     pub name: String,
     pub kind: &'static str,

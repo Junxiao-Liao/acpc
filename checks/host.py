@@ -1,0 +1,426 @@
+import json
+import os
+import select
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = Path(__file__).resolve()
+
+
+def write(message):
+    try:
+        sys.stdout.write(json.dumps(message, separators=(",", ":")) + "\n")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        raise SystemExit(0)
+
+
+def read():
+    line = sys.stdin.readline()
+    return json.loads(line) if line else None
+
+
+def log_entry(entry):
+    path = os.environ.get("ACPC_HOST_FIXTURE_LOG", "")
+    if path:
+        with open(path, "a", encoding="utf-8") as log:
+            log.write(json.dumps(entry, separators=(",", ":")) + "\n")
+
+
+def notify(session, update):
+    write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}})
+
+
+def permission_request(session):
+    return {
+        "jsonrpc": "2.0",
+        "id": "permission-1",
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": session,
+            "toolCall": {
+                "toolCallId": "call-1",
+                "kind": "edit",
+                "title": "Update notes",
+                "rawInput": {"path": "notes.txt"},
+            },
+            "options": [
+                {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+            ],
+        },
+    }
+
+
+def finish_prompt(session, prompt_id, text, count):
+    log_entry({"kind": "finish", "count": count})
+    notify(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+    write({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn"}})
+
+
+def mock():
+    session = "host-session"
+    prompts = 0
+    pending_first = None
+    while True:
+        message = read()
+        if message is None:
+            return
+        method = message.get("method")
+        request_id = message.get("id")
+        if method == "initialize":
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "host-fixture", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}}}})
+        elif method == "session/new":
+            params = message.get("params") or {}
+            log_entry({"kind": "session_new", "workspace": params.get("cwd")})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": session}})
+        elif method == "session/prompt":
+            prompts += 1
+            params = message.get("params") or {}
+            text = ""
+            for part in params.get("prompt") or []:
+                if part.get("type") == "text":
+                    text += part.get("text") or ""
+            log_entry({"kind": "prompt", "count": prompts, "text": text})
+            if prompts == 1:
+                pending_first = request_id
+                write(permission_request(session))
+            else:
+                finish_prompt(session, request_id, "finished " + str(prompts), prompts)
+        elif method is None and request_id == "permission-1":
+            result = message.get("result") or {}
+            log_entry({"kind": "permission_response", "result": result})
+            if pending_first is not None:
+                finish_prompt(session, pending_first, "first finished", 1)
+                pending_first = None
+
+
+def executable():
+    return ROOT / "target" / "debug" / "acpc-host"
+
+
+def write_registry(path, log):
+    document = {
+        "harnesses": {
+            "fixture": {
+                "transport": "stdio",
+                "command": sys.executable,
+                "args": [str(SCRIPT), "--mock"],
+                "env": {"ACPC_HOST_FIXTURE_LOG": str(log)},
+            }
+        }
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+
+def read_log(path):
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def http_request(method, url, token, body=None, headers=None):
+    data = None
+    request_headers = {"Authorization": "Bearer " + token}
+    if body is not None:
+        data = json.dumps(body, separators=(",", ":")).encode("utf-8")
+        request_headers["Content-Type"] = "application/json"
+    if headers:
+        request_headers.update(headers)
+    request = urllib.request.Request(url, data=data, headers=request_headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            payload = response.read()
+            if payload:
+                return response.status, json.loads(payload)
+            return response.status, None
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode("utf-8", errors="replace")
+
+
+def open_stream(url, token, headers=None):
+    request_headers = {"Authorization": "Bearer " + token}
+    if headers:
+        request_headers.update(headers)
+    request = urllib.request.Request(url, headers=request_headers, method="GET")
+    return urllib.request.urlopen(request, timeout=10)
+
+
+def read_sse_event(response, deadline):
+    fields = {}
+    data = []
+    while time.monotonic() < deadline:
+        try:
+            raw = response.readline()
+        except socket.timeout:
+            continue
+        if not raw:
+            raise AssertionError("SSE stream closed")
+        line = raw.decode("utf-8").rstrip("\r\n")
+        if line == "":
+            if data:
+                fields["data"] = json.loads("".join(data))
+                return fields
+            fields = {}
+            data = []
+            continue
+        if line.startswith(":"):
+            continue
+        field, _, value = line.partition(":")
+        if value.startswith(" "):
+            value = value[1:]
+        if field == "data":
+            data.append(value)
+        else:
+            fields[field] = value
+    raise AssertionError("timed out waiting for SSE event")
+
+
+def read_sse_until(response, predicate, description, timeout=10):
+    deadline = time.monotonic() + timeout
+    events = []
+    while not predicate(events):
+        events.append(read_sse_event(response, deadline))
+    if not events:
+        raise AssertionError("no SSE events while waiting for " + description)
+    return events
+
+
+def assert_contiguous_sse(events, first_id):
+    ids = [int(event["id"]) for event in events]
+    assert ids == list(range(first_id, first_id + len(ids))), ids
+
+
+def wait_for(predicate, description, timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = predicate()
+        if value:
+            return value
+        time.sleep(0.05)
+    raise AssertionError("timed out waiting for " + description)
+
+
+def read_stdout_line(process):
+    deadline = time.monotonic() + 10
+    fd = process.stdout.fileno()
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([fd], [], [], deadline - time.monotonic())
+        if not ready:
+            break
+        return process.stdout.readline().decode("utf-8")
+    raise AssertionError("timed out waiting for host listener line")
+
+
+def host_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        workspace_root = root / "workspaces"
+        workspace = workspace_root / "project"
+        workspace.mkdir(parents=True)
+        outside = root / "outside"
+        outside.mkdir()
+        escape_link = workspace_root / "escape-link"
+        escape_link.symlink_to(outside, target_is_directory=True)
+        registry = root / "registry.json"
+        data = root / "data"
+        log = root / "fixture.log"
+        write_registry(registry, log)
+        token = os.urandom(32).hex()
+        command = [
+            str(executable()),
+            "--registry",
+            str(registry),
+            "--data-dir",
+            str(data),
+            "--workspace-root",
+            str(workspace_root),
+            "--port",
+            "0",
+        ]
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        session_id = None
+        stream = None
+        reconnected = None
+        try:
+            process.stdin.write((token + "\n").encode("utf-8"))
+            process.stdin.flush()
+            line = read_stdout_line(process)
+            prefix = "Listening: http://127.0.0.1:"
+            if not line.startswith(prefix):
+                raise AssertionError("unexpected listener line: " + line)
+            port = int(line.strip().removeprefix(prefix))
+            base = "http://127.0.0.1:" + str(port)
+            create_body = {"harness": "fixture", "workspace": "project"}
+            wrong_token = "0" * 64 if token != "0" * 64 else "1" * 64
+
+            status, body = http_request("POST", base + "/api/sessions", wrong_token, create_body)
+            assert status == 401, (status, body)
+            status, body = http_request("POST", base + "/api/sessions", token, create_body, {"Origin": "https://invalid.test"})
+            assert status == 403, (status, body)
+            status, body = http_request("POST", base + "/api/sessions", token, create_body, {"Host": "localhost:" + str(port)})
+            assert status == 400, (status, body)
+            status, body = http_request("POST", base + "/api/sessions", token, {"harness": "fixture", "workspace": "../outside"})
+            assert status == 400, (status, body)
+            status, body = http_request("POST", base + "/api/sessions", token, {"harness": "fixture", "workspace": "escape-link"})
+            assert status == 400, (status, body)
+            assert read_log(log) == [], read_log(log)
+
+            status, body = http_request("POST", base + "/api/sessions", token, create_body)
+            assert status == 201, (status, body)
+            session_id = body["id"]
+            session_base = base + "/api/sessions/" + session_id
+
+            stream = open_stream(session_base + "/stream?after_seq=0", token)
+            initial = read_sse_until(stream, lambda events: len(events) >= 2, "initial session events")
+            assert initial[0]["event"] == "session_event" and initial[0]["data"]["kind"] == "session_created", initial
+            assert initial[1]["data"]["kind"] == "harness_bound", initial
+            stream_events = list(initial)
+            assert_contiguous_sse(stream_events, 1)
+
+            status, first_turn = http_request("POST", session_base + "/prompts", token, {"text": "first prompt"})
+            assert status == 202, (status, first_turn)
+
+            def permission_seen(events):
+                return any(event["data"]["kind"] == "permission_requested" for event in events)
+
+            permission_events = read_sse_until(stream, permission_seen, "permission request")
+            stream_events.extend(permission_events)
+            permission = next(event["data"] for event in permission_events if event["data"]["kind"] == "permission_requested")
+            decision_id = permission["card"]["decision_id"]
+            decision_url = session_base + "/permissions/" + decision_id
+
+            status, second_turn = http_request("POST", session_base + "/prompts", token, {"text": "second prompt"})
+            assert status == 202, (status, second_turn)
+            assert first_turn["turn_id"] != second_turn["turn_id"]
+
+            status, cards = http_request("GET", session_base + "/decisions", token)
+            assert status == 200, (status, cards)
+            assert len(cards) == 1 and cards[0]["type"] == "permission" and cards[0]["card"]["decision_id"] == decision_id, cards
+
+            barrier = threading.Barrier(2)
+            outcomes = [None, None]
+
+            def decide(index):
+                barrier.wait()
+                outcomes[index] = http_request("POST", decision_url, token, {"decision": "approve"})
+
+            threads = [threading.Thread(target=decide, args=(index,)) for index in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+            assert all(not thread.is_alive() for thread in threads)
+            assert all(outcome is not None and outcome[0] == 200 for outcome in outcomes), outcomes
+            statuses = sorted((outcome[1]["status"] for outcome in outcomes), reverse=True)
+            assert statuses == ["resolved", "already_resolved"], outcomes
+
+            def second_finished(events):
+                return any(
+                    event["data"]["kind"] == "prompt_finished" and event["data"].get("turn_id") == second_turn["turn_id"]
+                    for event in events
+                )
+
+            completion_events = read_sse_until(stream, second_finished, "second prompt completion", 15)
+            stream_events.extend(completion_events)
+            assert_contiguous_sse(stream_events, 1)
+
+            entries = wait_for(
+                lambda: read_log(log)
+                if len([entry for entry in read_log(log) if entry["kind"] == "finish" and entry["count"] == 2]) == 1
+                else None,
+                "second native completion",
+            )
+            prompts = [entry for entry in entries if entry["kind"] == "prompt"]
+            permission_responses = [entry for entry in entries if entry["kind"] == "permission_response"]
+            session_new = [entry for entry in entries if entry["kind"] == "session_new"]
+            assert entries[0]["kind"] == "session_new", entries
+            assert len(session_new) == 1 and session_new[0]["workspace"] == os.path.realpath(workspace), session_new
+            assert len(permission_responses) == 1, permission_responses
+            assert len(prompts) == 2, prompts
+            assert [entry["count"] for entry in prompts] == [1, 2], prompts
+            assert [entry["text"] for entry in prompts] == ["first prompt", "second prompt"], prompts
+            first_finish = next(index for index, entry in enumerate(entries) if entry["kind"] == "finish" and entry["count"] == 1)
+            second_prompt = next(index for index, entry in enumerate(entries) if entry["kind"] == "prompt" and entry["count"] == 2)
+            assert first_finish < second_prompt, entries
+
+            status, page = http_request("GET", session_base + "/events?after_seq=0", token)
+            assert status == 200, (status, page)
+            stream_payloads = [event["data"] for event in stream_events]
+            assert page == stream_payloads, (page, stream_payloads)
+            sequences = [event["seq"] for event in page]
+            assert sequences == list(range(1, len(page) + 1)), sequences
+
+            stream.close()
+            stream = None
+            reconnected = open_stream(session_base + "/stream", token, {"Last-Event-ID": "2"})
+            expected_suffix = page[2:]
+
+            def suffix_complete(events):
+                return len(events) >= len(expected_suffix)
+
+            suffix = read_sse_until(reconnected, suffix_complete, "reconnect replay suffix")
+            assert_contiguous_sse(suffix, 3)
+            assert [event["data"] for event in suffix] == expected_suffix, (suffix, expected_suffix)
+            reconnected.close()
+            reconnected = None
+
+            all_events = page
+            assert len([event for event in all_events if event["kind"] == "permission_resolved"]) == 1, all_events
+            submitted = next(index for index, event in enumerate(all_events) if event["kind"] == "prompt_submitted" and event.get("turn_id") == first_turn["turn_id"])
+            second_queued = next(index for index, event in enumerate(all_events) if event["kind"] == "prompt_queued" and event["turn_id"] == second_turn["turn_id"])
+            resolved = next(index for index, event in enumerate(all_events) if event["kind"] == "permission_resolved")
+            assert submitted < second_queued < resolved, all_events
+
+            status, _ = http_request("DELETE", session_base, token)
+            assert status == 204, status
+            session_id = None
+            status, replay = http_request("GET", session_base + "/events?after_seq=0", token)
+            assert status == 200 and replay == page, (status, replay, page)
+        finally:
+            if session_id is not None:
+                try:
+                    if "base" in locals():
+                        http_request("DELETE", base + "/api/sessions/" + session_id, token)
+                except Exception:
+                    pass
+            for response in (stream, reconnected):
+                if response is not None:
+                    try:
+                        response.close()
+                    except Exception:
+                        pass
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    process.wait(timeout=5)
+                except Exception:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except Exception:
+                        pass
+                    process.wait(timeout=5)
+            stderr = process.stderr.read().decode("utf-8", errors="replace") if process.stderr else ""
+            if process.returncode not in (0, -signal.SIGTERM, -signal.SIGKILL, None):
+                raise AssertionError("host failed: " + stderr)
+
+
+def main():
+    if "--mock" in sys.argv:
+        mock()
+        return
+    host_case()
+    print("host ok")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,122 @@
+use acpc_core::registry::Harness;
+use acpc_core::{LiveSession, NativeConnection, Peer, connect};
+use acpc_protocol::events::Event;
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::extract::{json_body, path_value};
+use crate::mutation::commit;
+use crate::workspace::workspace_path;
+use crate::{ApiError, HostState};
+
+const SESSION_LIMIT: usize = 16;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateSessionBody {
+    harness: String,
+    workspace: String,
+}
+
+pub(crate) async fn create_session(
+    State(state): State<HostState>,
+    body: Result<Json<CreateSessionBody>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let Json(body) = json_body(body)?;
+    commit(async move { create_session_inner(state, body).await }).await
+}
+
+async fn create_session_inner(
+    state: HostState,
+    body: CreateSessionBody,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let workspace = workspace_path(&state.workspace_root, &body.workspace)
+        .await
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?;
+    let mut sessions = state.sessions.lock().await;
+    if sessions.len() >= SESSION_LIMIT {
+        return Err(ApiError(StatusCode::CONFLICT, "session limit reached"));
+    }
+    let registry = state
+        .registry
+        .refresh()
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable"))?;
+    let harness = registry
+        .harness(&body.harness)
+        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "unknown harness"))?;
+    if !matches!(harness, Harness::Stdio { .. }) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "unsupported harness"));
+    }
+    let wire_cwd = harness
+        .wire_cwd(&workspace)
+        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?
+        .to_owned();
+    let transport = connect(harness, &workspace)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?;
+    let connection = NativeConnection::open_with_forms(Peer::new(transport), true)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?;
+    let session = connection
+        .new_session(&wire_cwd)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?;
+    let logical_session_id = Uuid::new_v4();
+    let binding = Event::HarnessBound {
+        harness_id: body.harness.clone(),
+        native_session_id: session.native_id.clone(),
+        cwd: Some(wire_cwd.clone()),
+    };
+    let recorded = async {
+        state.store.create(logical_session_id, &wire_cwd).await?;
+        state.store.append(logical_session_id, binding).await?;
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
+    if recorded.is_err() {
+        session.shutdown().await;
+        return Err(ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "session recording failed",
+        ));
+    }
+    let live = LiveSession::start(session, state.store.clone(), logical_session_id);
+    sessions.insert(logical_session_id, live);
+    Ok((StatusCode::CREATED, Json(json!({"id":logical_session_id}))))
+}
+
+pub(crate) async fn delete_session(
+    State(state): State<HostState>,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Path(id) = path_value(id)?;
+    commit(async move { delete_session_inner(state, id).await }).await
+}
+
+async fn delete_session_inner(state: HostState, id: Uuid) -> Result<StatusCode, ApiError> {
+    let session = {
+        let mut sessions = state.sessions.lock().await;
+        sessions.remove(&id)
+    };
+    let Some(session) = session else {
+        return Err(ApiError(StatusCode::NOT_FOUND, "unknown session"));
+    };
+    session.stop().await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn live_session(state: &HostState, id: Uuid) -> Result<LiveSession, ApiError> {
+    state
+        .sessions
+        .lock()
+        .await
+        .get(&id)
+        .cloned()
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "unknown session"))
+}

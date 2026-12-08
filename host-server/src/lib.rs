@@ -1,0 +1,102 @@
+mod auth;
+mod extract;
+mod mutation;
+mod routes;
+mod sessions;
+mod stream;
+mod workspace;
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use acpc_core::registry_file::RegistrySource;
+use acpc_core::{LiveSession, LocalEventStore};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::{Router, middleware};
+use tokio::sync::Mutex;
+use uuid::Uuid;
+
+use crate::auth::authorize;
+
+#[derive(Clone)]
+pub struct HostState {
+    registry: Arc<RegistrySource>,
+    store: LocalEventStore,
+    workspace_root: PathBuf,
+    sessions: Arc<Mutex<BTreeMap<Uuid, LiveSession>>>,
+    token: Arc<str>,
+    authority: Arc<str>,
+}
+
+impl HostState {
+    pub fn new(
+        registry: RegistrySource,
+        store: LocalEventStore,
+        workspace_root: PathBuf,
+        token: String,
+        address: SocketAddr,
+    ) -> Self {
+        Self {
+            registry: Arc::new(registry),
+            store,
+            workspace_root,
+            sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            token: Arc::from(token),
+            authority: Arc::from(address.to_string()),
+        }
+    }
+}
+
+pub struct ApiError(pub StatusCode, pub &'static str);
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, self.1).into_response()
+    }
+}
+
+pub fn router(state: HostState) -> Router {
+    Router::new()
+        .route(
+            "/api/sessions",
+            axum::routing::post(sessions::create_session),
+        )
+        .route(
+            "/api/sessions/{id}",
+            axum::routing::delete(sessions::delete_session),
+        )
+        .route(
+            "/api/sessions/{id}/prompts",
+            axum::routing::post(routes::submit_prompt),
+        )
+        .route(
+            "/api/sessions/{id}/turns/{turn_id}/cancel",
+            axum::routing::post(routes::cancel_turn),
+        )
+        .route(
+            "/api/sessions/{id}/decisions",
+            axum::routing::get(routes::decisions),
+        )
+        .route(
+            "/api/sessions/{id}/permissions/{decision_id}",
+            axum::routing::post(routes::resolve_permission),
+        )
+        .route(
+            "/api/sessions/{id}/forms/{decision_id}",
+            axum::routing::post(routes::resolve_form),
+        )
+        .route(
+            "/api/sessions/{id}/events",
+            axum::routing::get(routes::events),
+        )
+        .route(
+            "/api/sessions/{id}/stream",
+            axum::routing::get(stream::stream_events),
+        )
+        .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
+        .layer(axum::extract::DefaultBodyLimit::max(80 * 1024))
+        .with_state(state)
+}

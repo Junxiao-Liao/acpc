@@ -16,6 +16,7 @@ const SCHEMA: &str = include_str!("schema.sql");
 #[derive(Clone)]
 pub struct LocalEventStore {
     connection: Arc<Mutex<Connection>>,
+    changes: tokio::sync::watch::Sender<()>,
 }
 
 impl LocalEventStore {
@@ -24,12 +25,17 @@ impl LocalEventStore {
         blocking(move || open_store(&data_dir)).await
     }
 
+    pub fn watch(&self) -> tokio::sync::watch::Receiver<()> {
+        self.changes.subscribe()
+    }
+
     pub async fn create(
         &self,
         logical_session_id: Uuid,
         cwd: &str,
     ) -> anyhow::Result<SessionEvent> {
         let connection = Arc::clone(&self.connection);
+        let changes = self.changes.clone();
         let cwd = cwd.to_owned();
         blocking(move || {
             let mut connection = lock_connection(&connection)?;
@@ -49,6 +55,7 @@ impl LocalEventStore {
             };
             insert_event(&transaction, &key, &event)?;
             transaction.commit()?;
+            changes.send_replace(());
             Ok(event)
         })
         .await
@@ -77,6 +84,8 @@ impl LocalEventStore {
             "SessionCreated is only written by create"
         );
         let connection = Arc::clone(&self.connection);
+        let changes = self.changes.clone();
+        let notify = !events.is_empty();
         blocking(move || {
             let mut connection = lock_connection(&connection)?;
             let key = logical_session_id.to_string();
@@ -108,6 +117,9 @@ impl LocalEventStore {
                 committed.push(event);
             }
             transaction.commit()?;
+            if notify {
+                changes.send_replace(());
+            }
             Ok(committed)
         })
         .await
@@ -169,6 +181,16 @@ impl LocalEventStore {
                 native_session_id,
                 cwd,
             })
+        })
+        .await
+    }
+
+    pub async fn exists(&self, logical_session_id: Uuid) -> anyhow::Result<bool> {
+        let connection = Arc::clone(&self.connection);
+        blocking(move || {
+            let connection = lock_connection(&connection)?;
+            let key = logical_session_id.to_string();
+            Ok(session_exists(&connection, &key)?)
         })
         .await
     }
@@ -305,7 +327,9 @@ fn open_store(data_dir: &Path) -> anyhow::Result<LocalEventStore> {
         1 => {}
         _ => bail!("unknown local event schema version"),
     }
+    let (changes, _) = tokio::sync::watch::channel(());
     Ok(LocalEventStore {
         connection: Arc::new(Mutex::new(connection)),
+        changes,
     })
 }

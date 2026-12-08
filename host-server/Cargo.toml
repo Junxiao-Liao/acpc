@@ -1,0 +1,21 @@
+[package]
+name = "acpc-host-server"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "acpc-host"
+path = "src/main.rs"
+
+[dependencies]
+acpc-core = { path = "../core" }
+acpc-protocol = { path = "../protocol" }
+anyhow.workspace = true
+axum.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+subtle.workspace = true
+tokio.workspace = true
+uuid.workspace = true

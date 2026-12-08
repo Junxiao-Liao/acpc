@@ -4,6 +4,7 @@ use std::sync::Arc;
 use acpc_protocol::approvals::{DecisionAcknowledgment, PermissionCard, PermissionDecision};
 use acpc_protocol::elicitation::{ElicitationCard, FormDecision, FormOutcome};
 use acpc_protocol::events::{Event, SessionEvent};
+use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{Mutex, broadcast, oneshot};
 use uuid::Uuid;
@@ -53,7 +54,8 @@ struct PendingForm {
     sequence: u64,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize)]
+#[serde(tag = "type", content = "card", rename_all = "snake_case")]
 pub enum BrokerCard {
     Permission(PermissionCard),
     Form(FormView),

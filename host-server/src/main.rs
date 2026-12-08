@@ -1,0 +1,90 @@
+use std::io::Read;
+use std::io::Write;
+use std::net::Ipv4Addr;
+use std::path::PathBuf;
+
+use acpc_core::local_events::LocalEventStore;
+use acpc_core::registry_file::RegistrySource;
+use acpc_host_server::{HostState, router};
+use anyhow::{anyhow, bail, ensure};
+use clap::Parser;
+use tokio::net::TcpListener;
+
+#[derive(Parser)]
+struct Arguments {
+    #[arg(long)]
+    registry: PathBuf,
+    #[arg(long)]
+    data_dir: PathBuf,
+    #[arg(long)]
+    workspace_root: PathBuf,
+    #[arg(long, default_value_t = 0)]
+    port: u16,
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let args = Arguments::parse();
+    let token = read_operator_token()?;
+    let registry = canonical_file(&args.registry).await?;
+    let workspace_root = canonical_directory(&args.workspace_root).await?;
+    let registry = RegistrySource::open(&registry).await?;
+    let store = LocalEventStore::open(&args.data_dir).await?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;
+    let address = listener.local_addr()?;
+    let state = HostState::new(registry, store, workspace_root, token, address);
+    println!("Listening: http://{address}");
+    std::io::stdout().flush()?;
+    axum::serve(listener, router(state)).await?;
+    Ok(())
+}
+
+fn read_operator_token() -> anyhow::Result<String> {
+    let stdin = std::io::stdin();
+    let mut input = stdin.lock();
+    let mut bytes = Vec::new();
+    loop {
+        let mut byte = [0_u8; 1];
+        let read = input.read(&mut byte)?;
+        if read == 0 {
+            break;
+        }
+        bytes.push(byte[0]);
+        if bytes.len() > 66 {
+            bail!("operator token line exceeds the length limit");
+        }
+        if byte[0] == b'\n' {
+            break;
+        }
+    }
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    }
+    if bytes.last() == Some(&b'\r') {
+        bytes.pop();
+    }
+    let token = String::from_utf8(bytes).map_err(|_| anyhow!("operator token is invalid"))?;
+    ensure!(
+        token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "operator token is invalid"
+    );
+    Ok(token)
+}
+
+async fn canonical_file(path: &std::path::Path) -> anyhow::Result<PathBuf> {
+    let path = tokio::fs::canonicalize(path).await?;
+    ensure!(
+        tokio::fs::metadata(&path).await?.is_file(),
+        "invalid registry"
+    );
+    Ok(path)
+}
+
+async fn canonical_directory(path: &std::path::Path) -> anyhow::Result<PathBuf> {
+    let path = tokio::fs::canonicalize(path).await?;
+    ensure!(
+        tokio::fs::metadata(&path).await?.is_dir(),
+        "invalid workspace root"
+    );
+    Ok(path)
+}

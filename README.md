@@ -83,6 +83,17 @@ Useful commands in the interactive terminal are `/switch <harness>`, `/cancel-tu
 
 Interactive ACP v2 sessions can present session-scoped, non-secret form requests. `/answer` submits a JSON object for the displayed form, while `/decline` and `/cancel` dismiss it. Do not enter credentials or other secrets in these forms. Only the sanitized request message is written to the local event ledger; submitted answers and requested schemas are not canonical events. URL-mode, request-scoped, and authentication elicitation are not yet supported; one-shot and automated sessions do not advertise form handling.
 
+## Local host server
+
+`acpc-host` exposes a narrow loopback HTTP API for sessions launched and owned by that host process. It is a single-operator local mode, not a sandbox, deployment server, cloud chat service, or public API boundary. Bindings are restricted to IPv4 loopback, requests require the per-launch bearer token supplied on the first stdin line, and workspace selection is confined to the configured workspace root. Agents launched through the host retain the access of the local operator.
+
+```sh
+token="$(python -c 'import os; print(os.urandom(32).hex())')"
+printf '%s\n' "$token" | acpc-host --registry registry.json --data-dir /path/to/acpc-data --workspace-root /path/to/workspaces --port 0
+```
+
+The local launching process passes the token on stdin, never as a command-line argument, and the caller must retain it securely for authenticated requests. The process prints only `Listening: http://127.0.0.1:<port>` after binding. Clients send `Authorization: Bearer <token>` and the exact loopback Host value. New sessions are created with `POST /api/sessions` using `{"harness":"name","workspace":"relative/path"}`. Host-owned sessions accept `POST /api/sessions/{id}/prompts`, `POST /api/sessions/{id}/turns/{turn_id}/cancel`, decision enumeration at `GET /api/sessions/{id}/decisions`, and matching permission or form decision posts. `DELETE /api/sessions/{id}` closes the host-owned live handle without deleting transcripts. Canonical history is available through `GET /api/sessions/{id}/events?after_seq=0` or server-sent events at `GET /api/sessions/{id}/stream?after_seq=0`. This slice controls only sessions created by the host; existing local transcripts remain replayable.
+
 ## Automated one-shot delegation
 
 A one-shot prompt can delegate through explicitly configured harnesses only when the operator opts in to automated downstream credentials:
