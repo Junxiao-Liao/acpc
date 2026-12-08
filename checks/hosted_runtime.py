@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -82,10 +83,13 @@ while True:
             if message_text == "cloud failing test":
                 raise SystemExit(9)
             if message_text == "cloud first test":
+                require(not Path("durable-marker").exists())
+                Path("durable-marker").write_text("chat-only", encoding="utf-8")
                 require(context.get("project_instructions") == "Prefer plain text")
                 require(context.get("history") == [])
                 answer = "cloud first answer"
             elif message_text == "cloud follow-up test":
+                require(Path("durable-marker").read_text(encoding="utf-8") == "chat-only")
                 require(context.get("history") == [{"role": "user", "text": "cloud first test"}, {"role": "assistant", "text": "cloud first answer"}])
                 answer = "cloud follow-up answer"
             else:
@@ -139,13 +143,15 @@ def assert_container_set(expected):
         raise AssertionError("hosted runtime container set changed")
 
 
-def write_config(path, podman, image, args):
+def write_config(path, podman, image, args, workspace_root=None):
     config = {
         "podman": podman,
         "image": image,
         "command": "/usr/local/bin/python",
         "args": args,
     }
+    if workspace_root is not None:
+        config["workspace_root"] = str(workspace_root)
     path.write_text(json.dumps(config), encoding="utf-8")
 
 
@@ -318,7 +324,7 @@ def assert_cloud_turn(events, chat_id, first_seq, text, answer):
         raise AssertionError("cloud turn canonical content mismatch")
 
 
-def durable_case(root, valid_config, initial_containers):
+def durable_case(root, workspace_root, valid_config, initial_containers):
     with auth.auth_fixture(catalog=True) as (auth_root, smtp, command, environment):
         runtime_command = command + ["--secret-chat-runtime", str(valid_config)]
         with auth.running_host(command, environment) as port:
@@ -379,6 +385,13 @@ def durable_case(root, valid_config, initial_containers):
             response = open_hosted_stream(port, "/api/cloud/chats/" + chat_id + "/stream?after_seq=0", first, after=2)
             if read_stream_events(response, 1) != [first_events[2]]:
                 raise AssertionError("cloud stream replay event mismatch")
+            lock_path = workspace_root / (chat_id + ".lock")
+            with open(lock_path, "rb") as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                status, busy, _ = post_cloud_turn(port, chat_id, first, "cloud follow-up test", 3)
+                if status != 409 or busy != "hosted chat workspace busy":
+                    raise AssertionError("locked cloud workspace did not return the fixed 409")
+                fcntl.flock(held, fcntl.LOCK_UN)
             status, follow_events, _ = post_cloud_turn(port, chat_id, first, "cloud follow-up test", 3)
             if status != 200:
                 raise AssertionError("follow-up cloud turn failed with status " + str(status))
@@ -387,6 +400,47 @@ def durable_case(root, valid_config, initial_containers):
                 raise AssertionError("cloud stream committed events mismatch")
             if cloud_events(port, chat_id, first, after_seq=3) != follow_events:
                 raise AssertionError("cloud follow-up replay slice mismatch")
+            status, second_project, _ = auth.request(
+                port,
+                "POST",
+                "/api/cloud/projects",
+                {"title": "cloud project", "instructions": "Prefer plain text"},
+                second,
+            )
+            if status != 201:
+                raise AssertionError("second cloud project creation failed")
+            status, second_chat, _ = auth.request(
+                port,
+                "POST",
+                "/api/cloud/chats",
+                {"title": "cloud chat", "project_id": second_project["id"]},
+                second,
+            )
+            if status != 201:
+                raise AssertionError("second cloud chat creation failed")
+            second_chat_id = second_chat["id"]
+            sibling = workspace_root / "sibling-fixture"
+            sibling.mkdir()
+            (sibling / "durable-marker").write_text("chat-only", encoding="utf-8")
+            symlink = workspace_root / second_chat_id
+            symlink.symlink_to(sibling)
+            status, _, _ = post_cloud_turn(port, second_chat_id, second, "cloud first test", 0)
+            if status != 503:
+                raise AssertionError("symlinked cloud workspace did not return 503")
+            if cloud_events(port, second_chat_id, second) != []:
+                raise AssertionError("rejected workspace turn was committed")
+            symlink.unlink()
+            status, second_events, _ = post_cloud_turn(port, second_chat_id, second, "cloud first test", 0)
+            if status != 200:
+                raise AssertionError("second cloud turn failed with status " + str(status))
+            assert_cloud_turn(second_events, second_chat_id, 1, "cloud first test", "cloud first answer")
+            first_marker = workspace_root / chat_id / "durable-marker"
+            second_marker = workspace_root / second_chat_id / "durable-marker"
+            if first_marker.read_text(encoding="utf-8") != "chat-only" or second_marker.read_text(encoding="utf-8") != "chat-only":
+                raise AssertionError("cloud workspace markers are not separate per chat")
+            status, _, _ = post_cloud_turn(port, chat_id, second, "cloud first test", 0)
+            if status != 404:
+                raise AssertionError("foreign cloud turn did not return 404")
             status, _, _ = auth.request(port, "POST", "/api/auth/logout", headers=first)
             if status != 204:
                 raise AssertionError("cloud stream test logout failed")
@@ -438,8 +492,15 @@ def main():
         if completed.returncode == 0:
             raise AssertionError("early-exiting hosted runtime unexpectedly succeeded")
         assert_container_set(initial_containers)
-        secret_case(root, valid_config, initial_containers)
-        durable_case(root, valid_config, initial_containers)
+        workspace_root = root / "workspaces"
+        workspace_root.mkdir()
+        workspace_root.chmod(0o700)
+        workspace_config = root / "workspace-runtime.json"
+        write_config(workspace_config, podman, image_id, ["-u", "-c", AGENT_SCRIPT], workspace_root=workspace_root)
+        secret_case(root, workspace_config, initial_containers)
+        if any(workspace_root.iterdir()):
+            raise AssertionError("secret chats unexpectedly used hosted workspaces")
+        durable_case(root, workspace_root, workspace_config, initial_containers)
 
 
 if __name__ == "__main__":

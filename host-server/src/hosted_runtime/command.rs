@@ -1,3 +1,5 @@
+#[cfg(feature = "cloud-catalog")]
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -6,10 +8,20 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::hosted_runtime::config::RuntimeConfig;
+#[cfg(feature = "cloud-catalog")]
+use crate::hosted_runtime::workspace::WorkspaceLease;
+
+#[cfg(feature = "cloud-catalog")]
+struct WorkspaceMount {
+    mount: PathBuf,
+    cidfile: PathBuf,
+}
 
 pub(super) struct ContainerCommands {
     runtime: RuntimeConfig,
     name: String,
+    #[cfg(feature = "cloud-catalog")]
+    workspace: Option<WorkspaceMount>,
 }
 
 impl ContainerCommands {
@@ -17,7 +29,19 @@ impl ContainerCommands {
         Self {
             runtime,
             name: format!("acpc-hosted-{}", Uuid::new_v4()),
+            #[cfg(feature = "cloud-catalog")]
+            workspace: None,
         }
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(super) fn with_workspace(mut self, lease: &WorkspaceLease) -> Self {
+        self.name = format!("acpc-workspace-{}", lease.chat);
+        self.workspace = Some(WorkspaceMount {
+            mount: lease.mount.clone(),
+            cidfile: lease.cidfile.clone(),
+        });
+        self
     }
 
     fn podman(&self) -> Command {
@@ -74,7 +98,22 @@ impl ContainerCommands {
             "--cpus=1",
             "--timeout=120",
             "--tmpfs=/tmp:rw,nosuid,nodev,noexec,mode=1777,size=64m",
-            "--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=64m",
+        ]);
+        #[cfg(feature = "cloud-catalog")]
+        if let Some(workspace) = &self.workspace {
+            process
+                .arg(format!(
+                    "--volume={}:/workspace:rw,Z,nodev,nosuid,noexec",
+                    workspace.mount.display()
+                ))
+                .arg("--cidfile")
+                .arg(&workspace.cidfile);
+        } else {
+            process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=64m");
+        }
+        #[cfg(not(feature = "cloud-catalog"))]
+        process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=64m");
+        process.args([
             "--env=HOME=/tmp",
             "--workdir=/workspace",
             "--entrypoint",
@@ -86,8 +125,29 @@ impl ContainerCommands {
     }
 
     pub(super) async fn remove(self) {
+        #[cfg(feature = "cloud-catalog")]
+        if let Some(workspace) = &self.workspace {
+            let path = &workspace.cidfile;
+            let stored = tokio::fs::read_to_string(path).await;
+            let _ = tokio::fs::remove_file(path).await;
+            let Ok(id) = stored else { return };
+            let id = id.trim();
+            if id.len() != 64
+                || !id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            {
+                return;
+            }
+            self.remove_exact(id).await;
+            return;
+        }
+        self.remove_exact(&self.name).await;
+    }
+
+    async fn remove_exact(&self, id: &str) {
         let mut cli = self.podman();
-        cli.args(["rm", "--force", "--ignore", self.name.as_str()])
+        cli.args(["rm", "--force", "--ignore", id])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());

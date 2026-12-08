@@ -16,7 +16,7 @@ use super::turn_payload;
 use crate::ApiError;
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
-use crate::hosted_runtime::HostedRuntime;
+use crate::hosted_runtime::{HostedRuntime, WorkspaceLease};
 use crate::mutation::commit;
 
 #[derive(Clone)]
@@ -62,8 +62,17 @@ pub(super) async fn submit(
         let _slot = admission.0.clone().try_acquire_owned().map_err(|_| {
             ApiError(StatusCode::TOO_MANY_REQUESTS, "hosted chat runtime busy")
         })?;
+        let lease = runtime.acquire_workspace(id).await?;
+        let (instructions, history) = if lease.is_some() {
+            catalog
+                .clone()
+                .turn_context(owner.clone(), id, body.after_seq)
+                .await?
+        } else {
+            (instructions, history)
+        };
         let prompt = turn_payload::build(&instructions, history, &body.text);
-        let text = run_prompt(runtime, prompt).await?;
+        let text = run_prompt(runtime, prompt, lease.as_ref()).await?;
         if text.trim().is_empty() {
             return Err(runtime_error());
         }
@@ -87,8 +96,16 @@ pub(super) async fn submit(
     .await
 }
 
-async fn run_prompt(runtime: HostedRuntime, prompt: String) -> Result<String, ApiError> {
-    let mut session = runtime.start().await.map_err(|_| runtime_error())?;
+async fn run_prompt(
+    runtime: HostedRuntime,
+    prompt: String,
+    lease: Option<&WorkspaceLease>,
+) -> Result<String, ApiError> {
+    let mut session = match lease {
+        Some(lease) => runtime.start_workspace(lease).await,
+        None => runtime.start().await,
+    }
+    .map_err(|_| runtime_error())?;
     let answer = Arc::new(std::sync::Mutex::new(AnswerCollector::default()));
     let collector = Arc::clone(&answer);
     let collect = async move |update| {

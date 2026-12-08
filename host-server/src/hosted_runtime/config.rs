@@ -15,6 +15,8 @@ pub(super) struct RuntimeConfig {
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
+    #[cfg(feature = "cloud-catalog")]
+    pub workspace_root: Option<PathBuf>,
 }
 
 pub(super) async fn read(path: &Path) -> anyhow::Result<RuntimeConfig> {
@@ -88,5 +90,9 @@ async fn validate(config: &mut RuntimeConfig) -> anyhow::Result<()> {
         total.is_some_and(|total| total <= ARGS_LIMIT),
         "invalid hosted runtime configuration"
     );
+    #[cfg(feature = "cloud-catalog")]
+    if let Some(root) = &config.workspace_root {
+        super::workspace::validate_root(root).await?;
+    }
     Ok(())
 }
