@@ -305,6 +305,14 @@ def host_case():
 
             status, body = http_request("POST", base + "/api/sessions", wrong_token, create_body)
             assert status == 401, (status, body)
+            status, body = http_request("GET", base + "/api/sessions", wrong_token)
+            assert status == 401, (status, body)
+            status, body = http_request("GET", base + "/api/harnesses", wrong_token)
+            assert status == 401, (status, body)
+            status, body = http_request("GET", base + "/api/sessions", token)
+            assert status == 200 and body == [], (status, body)
+            status, body = http_request("GET", base + "/api/harnesses", token)
+            assert status == 200 and body == [{"id": "fixture"}], (status, body)
             status, body = http_request("POST", base + "/api/sessions", token, create_body, {"Origin": "https://invalid.test"})
             assert status == 403, (status, body)
             status, body = http_request("POST", base + "/api/sessions", token, create_body, {"Host": "localhost:" + str(port)})
@@ -319,6 +327,11 @@ def host_case():
             assert status == 201, (status, body)
             session_id = body["id"]
             session_base = base + "/api/sessions/" + session_id
+            status, listed = http_request("GET", base + "/api/sessions", token)
+            assert status == 200 and len(listed) == 1, (status, listed)
+            assert listed[0]["id"] == session_id, listed
+            assert listed[0]["cwd"] == str(workspace.resolve()), listed
+            assert isinstance(listed[0]["created_at_ms"], int) and listed[0]["created_at_ms"] > 0, listed
 
             stream = open_stream(session_base + "/stream?after_seq=0", token)
             initial = read_sse_until(stream, lambda events: len(events) >= 2, "initial session events")
@@ -505,6 +518,10 @@ def host_case():
             assert kinds.count("session_new") == 1 and kinds.count("session_load") == 1, read_log(log)
             status, _ = http_request("DELETE", session_base, token)
             assert status == 204, status
+            status, listed_after_delete = http_request("GET", base + "/api/sessions", token)
+            assert status == 200 and len(listed_after_delete) == 1, (status, listed_after_delete)
+            assert listed_after_delete[0]["id"] == session_id, listed_after_delete
+            assert listed_after_delete[0]["cwd"] == str(workspace.resolve()), listed_after_delete
             session_id = None
         finally:
             if session_id is not None:

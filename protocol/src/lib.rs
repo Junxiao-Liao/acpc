@@ -2,6 +2,7 @@ pub mod approvals;
 pub mod elicitation;
 pub mod events;
 pub mod handoff;
+pub mod local_sessions;
 pub mod native_sessions;
 pub mod negotiation;
 pub mod orchestration;

@@ -3,6 +3,7 @@ pub(crate) mod cloud_catalog;
 mod event_cursor;
 mod extract;
 pub mod hosted_auth;
+mod local_catalog;
 mod mutation;
 mod resume_session;
 mod routes;
@@ -67,7 +68,11 @@ pub fn router(state: HostState) -> Router {
     Router::new()
         .route(
             "/api/sessions",
-            axum::routing::post(sessions::create_session),
+            axum::routing::post(sessions::create_session).get(local_catalog::local_sessions),
+        )
+        .route(
+            "/api/harnesses",
+            axum::routing::get(local_catalog::harnesses),
         )
         .route(
             "/api/sessions/{id}",

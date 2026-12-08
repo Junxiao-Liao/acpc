@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::local_sessions::LocalSessionSummary;
 use acpc_protocol::session_path::absolute_wire_path;
 use anyhow::{Context, anyhow, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -198,6 +199,32 @@ impl LocalEventStore {
             let connection = lock_connection(&connection)?;
             let key = logical_session_id.to_string();
             Ok(session_exists(&connection, &key)?)
+        })
+        .await
+    }
+
+    pub async fn recent_sessions(&self) -> anyhow::Result<Vec<LocalSessionSummary>> {
+        let connection = Arc::clone(&self.connection);
+        blocking(move || {
+            let connection = lock_connection(&connection)?;
+            let mut statement = connection.prepare(include_str!("recent_sessions.sql"))?;
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })?;
+            let mut sessions = Vec::new();
+            for row in rows {
+                let (id, cwd, created_at_ms) = row?;
+                sessions.push(LocalSessionSummary {
+                    id: Uuid::parse_str(&id)?,
+                    cwd,
+                    created_at_ms,
+                });
+            }
+            Ok(sessions)
         })
         .await
     }
