@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "name": "acpc",
+  "short_name": "acpc",
+  "display": "standalone",
+  "background_color": "#f6f0e5",
+  "theme_color": "#eae3d3",
+  "icons": [
+    {
+      "src": "/acpc.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

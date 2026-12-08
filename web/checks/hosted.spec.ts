@@ -1,0 +1,97 @@
+import { expect, test } from '@playwright/test'
+
+test('signs in, continues a durable chat and clears it on sign-out', async ({ page }) => {
+  const email = 'reader@example.test'
+  const project = { id: '6cf13a75-b566-4af7-9e79-4ab6147fc6ca', title: 'Station notes', instructions: '', created_at_ms: 1 }
+  const chat = { id: '3dce6441-f26e-49ec-a4f2-a492ef971ced', title: 'First conversation', project_id: project.id, created_at_ms: 2 }
+  const event = (seq: number, value: Record<string, unknown>) => ({ logical_session_id: chat.id, seq, ...value })
+  const answer = (text: string) => ({ kind: 'agent_update', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } })
+  let events = [
+    event(1, { kind: 'prompt_submitted', text: 'What is on the board?' }),
+    event(2, answer('A note from yesterday.')),
+    event(3, { kind: 'prompt_finished' }),
+  ]
+  let requested = false
+  const requests: string[] = []
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.route('**/api/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const method = request.method()
+    requests.push(`${method} ${url.pathname}`)
+    expect(await request.headerValue('authorization')).toBeNull()
+    if (url.pathname === '/api/auth/otp/request' && method === 'POST') {
+      expect(request.postDataJSON()).toEqual({ email })
+      requested = true
+      return route.fulfill({ status: 202, json: { status: 'accepted' } })
+    }
+    if (url.pathname === '/api/auth/otp/verify' && method === 'POST') {
+      expect(requested).toBe(true)
+      expect(request.postDataJSON()).toEqual({ email, code: '123456' })
+      return route.fulfill({
+        json: { email },
+        headers: { 'set-cookie': '__Host-acpc=browser-fixture; Path=/; Secure; HttpOnly; SameSite=Lax' },
+      })
+    }
+    const cookie = await request.headerValue('cookie')
+    if (!cookie?.includes('__Host-acpc=browser-fixture')) {
+      return route.fulfill({ status: 401, body: 'unauthorized' })
+    }
+    if (url.pathname === '/api/auth/logout' && method === 'POST') {
+      return route.fulfill({
+        status: 204,
+        headers: { 'set-cookie': '__Host-acpc=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0' },
+      })
+    }
+    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email } })
+    if (url.pathname === '/api/cloud/projects') return route.fulfill({ json: url.searchParams.has('before') ? [] : [project] })
+    if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: url.searchParams.has('before') ? [] : [chat] })
+    const selected = `/api/cloud/chats/${chat.id}`
+    const after = Number(url.searchParams.get('after_seq') ?? 0)
+    if (url.pathname === `${selected}/events`) return route.fulfill({ json: events.filter((entry) => entry.seq > after) })
+    if (url.pathname === `${selected}/stream`) {
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: events.filter((entry) => entry.seq > after).map((entry) =>
+          `id: ${entry.seq}\nevent: session_event\ndata: ${JSON.stringify(entry)}\n\n`).join(''),
+      })
+    }
+    if (url.pathname === `${selected}/prompts` && method === 'POST') {
+      expect(request.postDataJSON()).toEqual({ text: 'Add the next note.', after_seq: 3 })
+      const batch = [
+        event(4, { kind: 'prompt_submitted', text: 'Add the next note.' }),
+        event(5, answer('<b>Saved as text.</b>')),
+        event(6, { kind: 'prompt_finished' }),
+      ]
+      events = [...events, ...batch]
+      return route.fulfill({ json: batch })
+    }
+    return route.fulfill({ status: 404, body: 'not found' })
+  })
+
+  await page.goto('/')
+  await page.getByLabel('Email address').fill(email)
+  await page.getByRole('button', { name: 'Send code' }).click()
+  await page.getByLabel('Verification code').fill('123456')
+  await page.getByRole('button', { name: 'Verify code' }).click()
+  await expect(page.getByText('Station notes')).toBeVisible()
+  await page.getByRole('button', { name: 'First conversation' }).click()
+  await expect(page.getByText('A note from yesterday.')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Message' }).fill('Add the next note.')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByText('<b>Saved as text.</b>', { exact: true })).toHaveCount(1)
+  expect(requests).toContain(`GET /api/cloud/chats/${chat.id}/stream`)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+  expect(overflow).toBe(false)
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByLabel('Email address')).toBeVisible()
+  await expect(page.getByText('A note from yesterday.')).toHaveCount(0)
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  await page.reload()
+  await expect(page.getByLabel('Email address')).toBeVisible()
+  expect(errors).toEqual([])
+})

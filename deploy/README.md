@@ -78,14 +78,25 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
    Set the same value as a secret in the Pages project so the two ends match.
 3. Keep `auth.json` and `host.env` exactly as in the tunnel template, except that `public_origin` in `auth.json` must be the Pages origin, for example `https://example.pages.dev` — not the VPS origin hostname.
 4. In the already-created operator Pages project, configure the variable `ACPC_ORIGIN` as `https://<ACPC_ORIGIN_HOST>` and the secret `ACPC_ORIGIN_SECRET` identical to the private Caddy env value. The middleware validates both before proxying.
-5. Deploy the static asset root plus functions from `deploy/pages` using the Wrangler CLI with your operator authentication:
+5. Deploy either the API-only placeholder or the web app build using the Wrangler CLI with your operator authentication.
+
+   API-only placeholder:
 
    ```sh
    cd deploy/pages
    wrangler pages deploy public --project-name <project>
    ```
 
-   The Pages project root must include `functions/`; `_routes.json` limits middleware execution to `/api/*` and `/ws`.
+   Web app build:
+
+   ```sh
+   npm --prefix web ci && npm --prefix web run build
+   cp deploy/pages/public/_routes.json web/dist/_routes.json
+   cd deploy/pages
+   wrangler pages deploy ../../web/dist --project-name <project>
+   ```
+
+   The Pages project root must include `functions/`; `_routes.json` limits middleware execution to `/api/*` and `/ws`. The deployed static copy is served same-origin behind the existing proxy middleware; no cross-origin configuration is added.
 6. Validate the Compose file and start the stack from `deploy`:
 
    ```sh
@@ -97,7 +108,7 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 
 - The middleware strips client-supplied forwarding headers, never follows redirects, and fails closed on any redirect, invalid configuration, or origin error. Never bypass this by pointing clients at the raw origin: the OTP flow, Origin checks, and cookie security depend on the Pages origin.
 - Hosted replay WebSockets use `/api/.../ws`. The bare `/ws` path is reserved; no remote control channel is provided. SSE and upgrade traffic pass through without buffering.
-- This is API-only: the published `index.html` is an informational placeholder for a planned web client. There is no interactive UI, no agent runtime, no OTP bypass, and no live Cloudflare verification in this repository yet.
+- The placeholder remains API-only; the optional Web build adds the client. These Compose templates still do not launch agents, bypass OTP, or provide a live deployment, and there is no live Cloudflare verification in this repository yet.
 - Caddy terminates TLS with automatic certificates; do not disable TLS verification or expose additional ports.
 
 ## OpenTofu or Terraform

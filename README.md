@@ -130,7 +130,7 @@ With catalog support built in, the runtime JSON may add an optional `workspace_r
 
 The referenced environment variables supply secrets without placing them in the configuration file. `delivery.kind` can also be `resend` or `brevo` with an `api_key_env` field. The browser flow uses a Secure, HttpOnly, SameSite=Lax session cookie; native clients without an Origin header can explicitly request the JWT value after OTP verification.
 
-See the [deployment guide](deploy/README.md) for Docker Compose templates for a named Cloudflare Tunnel or zero-domain HTTPS ingress via Cloudflare Pages and Caddy.
+See the [deployment guide](deploy/README.md) for Docker Compose templates for a named Cloudflare Tunnel or zero-domain HTTPS ingress via Cloudflare Pages and Caddy. A browser client for this API lives in [web/README.md](web/README.md).
 
 ### Hosted runtime probe
 
