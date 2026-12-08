@@ -80,6 +80,7 @@ pub async fn prepare_switch(
         Event::HarnessBound {
             harness_id: to_harness.to_owned(),
             native_session_id: session.native_id.clone(),
+            cwd: Some(wire_cwd),
         },
     ];
     if let Err(error) = store.append_batch(logical_session_id, events).await {

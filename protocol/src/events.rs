@@ -19,6 +19,8 @@ pub enum Event {
     HarnessBound {
         harness_id: String,
         native_session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
     },
     HandoffCompiled {
         from_harness: String,

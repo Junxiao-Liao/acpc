@@ -148,30 +148,51 @@ impl NativeConnection {
         }
     }
 
-    pub async fn import_session(
-        self,
+    fn attachment_request(
+        &self,
         wire_cwd: &str,
         native_id: &str,
-    ) -> anyhow::Result<(Session, Vec<Value>)> {
-        if !absolute_wire_path(wire_cwd) || native_id.is_empty() {
-            self.shutdown().await;
-            bail!("invalid native session import");
-        }
+        replay: bool,
+    ) -> anyhow::Result<(&'static str, Value)> {
+        ensure!(
+            absolute_wire_path(wire_cwd) && !native_id.is_empty(),
+            "invalid native session attachment"
+        );
         let version = self.negotiated.version;
         let capabilities = self.negotiated.capabilities;
         let (method, mut params) = if version == Version::V2 && capabilities.resume {
-            ("session/resume", json!({"replayFrom":{"type":"start"}}))
+            let params = if replay {
+                json!({"replayFrom":{"type":"start"}})
+            } else {
+                json!({})
+            };
+            ("session/resume", params)
         } else if version == Version::V1 && capabilities.load {
             ("session/load", json!({}))
         } else if version == Version::V1 && capabilities.resume {
             ("session/resume", json!({}))
         } else {
-            self.shutdown().await;
             bail!("agent cannot attach to native sessions");
         };
         params["cwd"] = json!(wire_cwd);
         params["sessionId"] = json!(native_id);
         params["mcpServers"] = json!([]);
+        Ok((method, params))
+    }
+
+    pub async fn import_session(
+        self,
+        wire_cwd: &str,
+        native_id: &str,
+    ) -> anyhow::Result<(Session, Vec<Value>)> {
+        let request = match self.attachment_request(wire_cwd, native_id, true) {
+            Ok(request) => request,
+            Err(error) => {
+                self.shutdown().await;
+                return Err(error);
+            }
+        };
+        let (method, params) = request;
         let Self {
             mut peer,
             negotiated,
@@ -229,6 +250,53 @@ impl NativeConnection {
                 Session::new(peer, negotiated, native_id.to_owned()),
                 replayed_updates,
             )),
+            Err(error) => {
+                peer.shutdown().await;
+                Err(error)
+            }
+        }
+    }
+
+    pub async fn resume_session(self, wire_cwd: &str, native_id: &str) -> anyhow::Result<Session> {
+        let request = match self.attachment_request(wire_cwd, native_id, false) {
+            Ok(request) => request,
+            Err(error) => {
+                self.shutdown().await;
+                return Err(error);
+            }
+        };
+        let (method, params) = request;
+        let Self {
+            mut peer,
+            negotiated,
+        } = self;
+        let mut state = None::<String>;
+        let result = peer
+            .call_with_updates(method, params, |update_method, update_params| {
+                if update_method == "session/update"
+                    && update_params.get("sessionId").and_then(Value::as_str) == Some(native_id)
+                    && let Some(update) = update_params
+                        .get("update")
+                        .filter(|value| value.is_object())
+                    && update.get("sessionUpdate").and_then(Value::as_str) == Some("state_update")
+                {
+                    state = update
+                        .get("state")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                }
+                Ok(())
+            })
+            .await;
+        match result {
+            Ok(_) if negotiated.version == Version::V2 && state.as_deref() != Some("idle") => {
+                peer.shutdown().await;
+                match state.as_deref() {
+                    Some(_) => Err(anyhow!("native session is not idle")),
+                    None => Err(anyhow!("native session state is unavailable")),
+                }
+            }
+            Ok(_) => Ok(Session::new(peer, negotiated, native_id.to_owned())),
             Err(error) => {
                 peer.shutdown().await;
                 Err(error)

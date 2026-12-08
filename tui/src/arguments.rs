@@ -8,24 +8,34 @@ use uuid::Uuid;
 pub struct Arguments {
     #[arg(long, required_unless_present = "replay", conflicts_with = "replay")]
     pub registry: Option<PathBuf>,
-    #[arg(long, required_unless_present = "replay", conflicts_with = "replay")]
+    #[arg(
+        long,
+        required_unless_present_any = ["replay", "resume"],
+        conflicts_with_all = ["replay", "resume"]
+    )]
     pub harness: Option<String>,
-    #[arg(long, default_value = ".")]
-    pub cwd: PathBuf,
+    #[arg(long)]
+    pub cwd: Option<PathBuf>,
     #[arg(long, conflicts_with = "replay")]
     pub prompt: Option<String>,
     #[arg(
         long,
-        conflicts_with_all = ["replay", "prompt", "import_native"],
+        conflicts_with_all = ["replay", "prompt", "import_native", "resume"],
         help = "List native sessions as JSONL without opening local history"
     )]
     pub list_native: bool,
     #[arg(
         long,
-        conflicts_with = "replay",
+        conflicts_with_all = ["replay", "resume"],
         help = "Import a listed native session into local acpc event history"
     )]
     pub import_native: Option<String>,
+    #[arg(
+        long,
+        conflicts_with_all = ["replay", "list_native", "import_native", "harness"],
+        help = "Resume a logical acpc session from its latest native binding"
+    )]
+    pub resume: Option<Uuid>,
     #[arg(long)]
     pub replay: Option<Uuid>,
     #[arg(long, requires = "replay")]

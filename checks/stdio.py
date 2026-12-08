@@ -50,6 +50,11 @@ def notify_session_update(session_id, update):
     )
 
 
+def resume_marker_seen():
+    path = os.environ.get("ACPC_MOCK_RESUME_MARKER", "")
+    return bool(path and Path(path).exists())
+
+
 def mock_harness():
     version = int(os.environ.get("ACPC_MOCK_VERSION", "0"))
     behavior = os.environ.get("ACPC_MOCK_BEHAVIOR", "normal")
@@ -106,6 +111,7 @@ def mock_harness():
                 agent_capabilities = {"sessionCapabilities": session_capabilities}
                 if behavior == "native_import":
                     session_capabilities["list"] = {}
+                if behavior == "native_import" or behavior.startswith("logical_resume"):
                     agent_capabilities["loadSession"] = True
                 result = {
                     "protocolVersion": 1,
@@ -114,7 +120,11 @@ def mock_harness():
                 }
             write_message({"jsonrpc": "2.0", "id": request_id, "result": result})
         elif method == "session/new":
-            require_fixture(behavior != "native_import", log_path, "session/new was called during native import")
+            require_fixture(
+                behavior != "native_import" and not (behavior.startswith("logical_resume") and resume_marker_seen()),
+                log_path,
+                "session/new was called during native attach",
+            )
             require_fixture(initialize_count == 1, log_path, "session/new arrived before initialize")
             cwd = params.get("cwd")
             require_fixture(
@@ -158,42 +168,67 @@ def mock_harness():
             list_pages += 1
             write_message({"jsonrpc": "2.0", "id": request_id, "result": result})
         elif method in ("session/load", "session/resume"):
-            require_fixture(behavior == "native_import", log_path, "native import reached a normal fixture")
-            require_fixture(not import_seen, log_path, "native import was sent more than once")
+            logical_resume = behavior.startswith("logical_resume")
+            require_fixture(
+                behavior == "native_import" or logical_resume,
+                log_path,
+                "native attach reached a normal fixture",
+            )
+            require_fixture(not import_seen, log_path, "native attach was sent more than once")
             import_seen = True
-            require_fixture(params.get("sessionId") == "native-import", log_path, "wrong native import session id")
+            if logical_resume:
+                require_fixture(resume_marker_seen(), log_path, "logical resume marker was missing")
+            expected_session = "mock-session" if logical_resume else "native-import"
+            require_fixture(params.get("sessionId") == expected_session, log_path, "wrong native attach session id")
             cwd = params.get("cwd")
             require_fixture(
                 isinstance(cwd, str) and os.path.isabs(cwd),
                 log_path,
-                "native import cwd was not absolute",
+                "native attach cwd was not absolute",
             )
-            require_fixture(params.get("mcpServers") == [], log_path, "native import mcpServers was not empty")
+            require_fixture(params.get("mcpServers") == [], log_path, "native attach mcpServers was not empty")
             if version == 1:
                 require_fixture(method == "session/load", log_path, "v1 did not use session/load")
-                require_fixture("replayFrom" not in params, log_path, "v1 import included replayFrom")
+                require_fixture("replayFrom" not in params, log_path, "v1 attach included replayFrom")
             else:
                 require_fixture(method == "session/resume", log_path, "v2 did not use session/resume")
-                require_fixture(
-                    params.get("replayFrom") == {"type": "start"},
-                    log_path,
-                    "v2 replayFrom mismatch",
-                )
-            active_session_id = "native-import"
-            notify_session_update(
-                active_session_id,
-                {
-                    "sessionUpdate": "agent_message_chunk",
-                    "content": {"type": "text", "text": "older answer"},
-                },
-            )
-            write_message({"jsonrpc": "2.0", "id": request_id, "result": {}})
-            if version == 2:
+                if logical_resume:
+                    require_fixture("replayFrom" not in params, log_path, "v2 resume included replayFrom")
+                else:
+                    require_fixture(
+                        params.get("replayFrom") == {"type": "start"},
+                        log_path,
+                        "v2 replayFrom mismatch",
+                    )
+            active_session_id = expected_session
+            if behavior == "native_import" or version == 1:
                 notify_session_update(
                     active_session_id,
-                    {"sessionUpdate": "state_update", "state": "idle"},
+                    {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": "older answer"},
+                    },
                 )
+            if version == 2 and logical_resume:
+                state = "running" if behavior == "logical_resume_busy" else "idle"
+                notify_session_update(
+                    active_session_id,
+                    {"sessionUpdate": "state_update", "state": state},
+                )
+                write_message({"jsonrpc": "2.0", "id": request_id, "result": {}})
+            else:
+                write_message({"jsonrpc": "2.0", "id": request_id, "result": {}})
+                if version == 2:
+                    notify_session_update(
+                        active_session_id,
+                        {"sessionUpdate": "state_update", "state": "idle"},
+                    )
         elif method == "session/prompt":
+            require_fixture(
+                not (behavior == "logical_resume_busy" and resume_marker_seen()),
+                log_path,
+                "prompt was sent after a busy native session",
+            )
             require_fixture(not prompt_seen, log_path, "prompt was sent more than once")
             prompt_seen = True
             require_fixture(active_session_id is not None, log_path, "prompt arrived before a session")
@@ -296,7 +331,7 @@ def replay_events(completed):
     return [json.loads(line) for line in completed.stdout.splitlines()]
 
 
-def registry_text(version, behavior, log_path, pid_path):
+def registry_text(version, behavior, log_path, pid_path, resume_marker=None):
     registry = {
         "harnesses": {
             "mock": {
@@ -313,6 +348,8 @@ def registry_text(version, behavior, log_path, pid_path):
             }
         }
     }
+    if resume_marker is not None:
+        registry["harnesses"]["mock"]["env"]["ACPC_MOCK_RESUME_MARKER"] = str(resume_marker)
     return json.dumps(registry)
 
 
@@ -479,6 +516,153 @@ def validate_native_list(completed, fixture_log, data_dir_existed, harness_close
         raise AssertionError("native list harness did not close after disconnect")
 
 
+def run_logical_command(command, environment):
+    return subprocess.run(command, capture_output=True, text=True, env=environment, timeout=15)
+
+
+def prepare_logical_resume(version, busy=False):
+    temporary = tempfile.TemporaryDirectory()
+    root = Path(temporary.name)
+    workspace = root / "workspace"
+    workspace.mkdir()
+    registry = root / "registry.json"
+    log_path = root / "fixture.log"
+    pid_path = root / "harness.pid"
+    data_dir = root / "data"
+    marker = root / "ready-to-resume"
+    behavior = "logical_resume_busy" if busy else "logical_resume"
+    registry.write_text(
+        registry_text(version, behavior, log_path, pid_path, marker),
+        encoding="utf-8",
+    )
+    environment = os.environ.copy()
+    environment.pop(CREDENTIAL_NAME, None)
+    seed_command = [
+        str(executable_path()),
+        "--registry",
+        str(registry),
+        "--harness",
+        "mock",
+        "--cwd",
+        str(workspace),
+        "--data-dir",
+        str(data_dir),
+        "--prompt",
+        "hello",
+    ]
+    seed = run_logical_command(seed_command, environment)
+    if seed.returncode != 0:
+        temporary.cleanup()
+        raise AssertionError(f"logical resume seed failed: rc={seed.returncode}\nstderr={seed.stderr}")
+    session_id = session_id_from_stderr(seed.stderr)
+    if session_id is None:
+        temporary.cleanup()
+        raise AssertionError(f"logical resume seed did not print a session id: {seed.stderr!r}")
+    initial_replay = run_replay(data_dir, session_id)
+    if initial_replay.returncode != 0:
+        temporary.cleanup()
+        raise AssertionError(f"logical resume initial replay failed: {initial_replay.stderr}")
+    initial_events = replay_events(initial_replay)
+    marker.touch()
+    return temporary, root, registry, log_path, data_dir, environment, session_id, initial_events
+
+
+def logical_resume_case(version, busy=False):
+    temporary, _, registry, log_path, data_dir, environment, session_id, initial_events = prepare_logical_resume(version, busy)
+    with temporary:
+        command = [
+            str(executable_path()),
+            "--registry",
+            str(registry),
+            "--resume",
+            session_id,
+            "--data-dir",
+            str(data_dir),
+            "--prompt",
+            "hello",
+        ]
+        completed = run_logical_command(command, environment)
+        fixture_log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+        replay = run_replay(data_dir, session_id)
+        if replay.returncode != 0:
+            raise AssertionError(f"logical resume replay failed: {replay.stderr}")
+        events = replay_events(replay)
+        if busy:
+            if completed.returncode == 0:
+                raise AssertionError("busy logical resume unexpectedly succeeded")
+            if "native session is not idle" not in completed.stderr:
+                raise AssertionError(f"busy logical resume diagnostic mismatch: {completed.stderr!r}")
+            if fixture_log:
+                raise AssertionError(f"busy logical resume fixture diagnostic was not empty: {fixture_log}")
+            if events != initial_events:
+                raise AssertionError("busy logical resume changed canonical history")
+            return
+        if completed.returncode != 0:
+            raise AssertionError(
+                f"logical resume failed for v{version}: rc={completed.returncode}\n"
+                f"stderr={completed.stderr}\nfixture={fixture_log}"
+            )
+        if fixture_log:
+            raise AssertionError(f"logical resume fixture diagnostic was not empty: {fixture_log}")
+        if completed.stdout != "echo hello" or "older answer" in completed.stdout:
+            raise AssertionError(f"logical resume stdout mismatch: {completed.stdout!r}")
+        if session_id_from_stderr(completed.stderr) != session_id:
+            raise AssertionError(f"logical resume printed a different session id: {completed.stderr!r}")
+        cutover = len(initial_events)
+        if events[:cutover] != initial_events:
+            raise AssertionError("logical resume rewrote canonical history before the cutover")
+        suffix = events[cutover:]
+        if not suffix or suffix[0].get("kind") != "prompt_submitted":
+            raise AssertionError(f"logical resume suffix did not start with the new prompt: {suffix}")
+        cursor = run_replay(data_dir, session_id, cutover)
+        if cursor.returncode != 0 or replay_events(cursor) != suffix:
+            raise AssertionError("logical resume cursor replay did not equal the resume suffix")
+        if sum(event.get("kind") == "session_created" for event in events) != 1:
+            raise AssertionError("logical resume duplicated session_created")
+        bindings = [event for event in events if event.get("kind") == "harness_bound"]
+        if len(bindings) != 1:
+            raise AssertionError(f"logical resume duplicated harness bindings: {bindings}")
+        if not isinstance(bindings[0].get("cwd"), str) or not os.path.isabs(bindings[0]["cwd"]):
+            raise AssertionError(f"harness binding did not persist its workspace: {bindings[0]}")
+        historical = "".join(
+            (event.get("update", {}).get("content") or {}).get("text", "")
+            for event in events
+            if event.get("kind") == "agent_update"
+        )
+        if "older answer" in historical:
+            raise AssertionError("historical native attach output was persisted")
+        if "echo hello" not in historical:
+            raise AssertionError("resumed prompt output was not persisted")
+
+
+def logical_resume_workspace_case():
+    temporary, root, registry, _, data_dir, environment, session_id, initial_events = prepare_logical_resume(1)
+    with temporary:
+        other = root / "other"
+        other.mkdir()
+        command = [
+            str(executable_path()),
+            "--registry",
+            str(registry),
+            "--resume",
+            session_id,
+            "--cwd",
+            str(other),
+            "--data-dir",
+            str(data_dir),
+            "--prompt",
+            "hello",
+        ]
+        completed = run_logical_command(command, environment)
+        if completed.returncode == 0:
+            raise AssertionError("workspace-mismatched logical resume unexpectedly succeeded")
+        if "registered harness workspace does not match stored binding" not in completed.stderr:
+            raise AssertionError(f"workspace mismatch diagnostic mismatch: {completed.stderr!r}")
+        replay = run_replay(data_dir, session_id)
+        if replay.returncode != 0 or replay_events(replay) != initial_events:
+            raise AssertionError("workspace-mismatched logical resume changed canonical history")
+
+
 def main():
     if "--mock-harness" in sys.argv:
         mock_harness()
@@ -545,6 +729,11 @@ def main():
         raise AssertionError("unsupported native list opened the local event store")
     if not harness_closed:
         raise AssertionError("unsupported native list harness did not close after disconnect")
+
+    for version in (1, 2):
+        logical_resume_case(version)
+    logical_resume_case(2, busy=True)
+    logical_resume_workspace_case()
 
     completed, fixture_log, replay, _, _, _ = run_cli(2, "exit_during_prompt")
     if completed.returncode == 0:

@@ -3,10 +3,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::session_path::absolute_wire_path;
 use anyhow::{Context, anyhow, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use uuid::Uuid;
 
+use super::binding::StoredBinding;
 use super::path::prepare_database_path;
 
 const SCHEMA: &str = include_str!("schema.sql");
@@ -107,6 +109,66 @@ impl LocalEventStore {
             }
             transaction.commit()?;
             Ok(committed)
+        })
+        .await
+    }
+
+    pub async fn latest_binding(&self, logical_session_id: Uuid) -> anyhow::Result<StoredBinding> {
+        let connection = Arc::clone(&self.connection);
+        blocking(move || {
+            let mut connection = lock_connection(&connection)?;
+            let key = logical_session_id.to_string();
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+            let original_cwd: Option<String> = transaction
+                .query_row(
+                    "SELECT cwd FROM sessions WHERE logical_session_id = ?1",
+                    params![&key],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let Some(original_cwd) = original_cwd else {
+                bail!("unknown logical session");
+            };
+            let binding = transaction
+                .query_row(
+                    "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND json_extract(payload, '$.kind') = 'harness_bound' ORDER BY seq DESC LIMIT 1",
+                    params![&key],
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()?;
+            drop(transaction);
+            let Some((seq, payload)) = binding else {
+                bail!("stored harness binding is missing");
+            };
+            let event: Event = serde_json::from_str(&payload)
+                .map_err(|_| anyhow!("stored harness binding is invalid"))?;
+            let Event::HarnessBound {
+                harness_id,
+                native_session_id,
+                cwd,
+            } = event
+            else {
+                bail!("stored harness binding is invalid");
+            };
+            let cwd = match cwd {
+                Some(cwd) => cwd,
+                None if seq == 2 => original_cwd,
+                None => bail!("stored harness binding has no workspace"),
+            };
+            ensure!(
+                !harness_id.is_empty() && !native_session_id.is_empty(),
+                "stored harness binding is invalid"
+            );
+            ensure!(
+                absolute_wire_path(&cwd),
+                "stored harness binding has no workspace"
+            );
+            Ok(StoredBinding {
+                harness_id,
+                native_session_id,
+                cwd,
+            })
         })
         .await
     }

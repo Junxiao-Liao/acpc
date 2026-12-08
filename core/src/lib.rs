@@ -1,6 +1,7 @@
 pub mod approvals;
 pub mod handoff;
 pub mod local_events;
+mod logical_resume;
 pub mod peer;
 pub mod registry;
 mod registry_binary;
@@ -19,6 +20,7 @@ mod remote_websocket;
 mod stdio;
 
 pub use local_events::LocalEventStore;
+pub use logical_resume::resume_logical_session;
 pub use native_connection::NativeConnection;
 pub use peer::Peer;
 pub use session::Session;
