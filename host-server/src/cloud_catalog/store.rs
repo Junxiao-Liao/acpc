@@ -58,7 +58,7 @@ impl CloudCatalog {
             &connection,
             chat,
             "SELECT seq, payload FROM chat_events WHERE owner = ?1 AND chat_id = ?2 AND seq > ?3 ORDER BY seq LIMIT 96",
-            turso::params![owner, chat_key, after_seq],
+            turso::params![owner.to_owned(), chat_key, after_seq],
         )
         .await
     }
@@ -77,7 +77,7 @@ impl CloudCatalog {
             &connection,
             chat,
             "SELECT seq, payload FROM chat_events WHERE owner = ?1 AND chat_id = ?2 ORDER BY seq DESC LIMIT 12",
-            turso::params![owner, chat_key],
+            turso::params![owner.to_owned(), chat_key],
         )
         .await?;
         if history.first().map_or(0, |event| event.seq) != expected_seq {
@@ -104,7 +104,7 @@ impl CloudCatalog {
         let current_seq: i64 = transaction
             .query(
                 "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
-                turso::params![owner, chat_key.as_str()],
+                turso::params![owner.to_owned(), chat_key.clone()],
             )
             .await
             .map_err(|_| unavailable())?
@@ -124,7 +124,7 @@ impl CloudCatalog {
             transaction
                 .execute(
                     "INSERT INTO chat_events (owner, chat_id, seq, payload) VALUES (?1, ?2, ?3, ?4)",
-                    turso::params![owner, chat_key.as_str(), seq, payload],
+                    turso::params![owner.to_owned(), chat_key.clone(), seq, payload],
                 )
                 .await
                 .map_err(|_| unavailable())?;
@@ -274,7 +274,7 @@ async fn chat_instructions(
     let mut rows = connection
         .query(
             "SELECT COALESCE(p.instructions, '') FROM chats c LEFT JOIN chat_projects p ON p.owner = c.owner AND p.id = c.project_id WHERE c.owner = ?1 AND c.id = ?2",
-            turso::params![owner, chat],
+            turso::params![owner.to_owned(), chat.to_owned()],
         )
         .await
         .map_err(|_| unavailable())?;
@@ -289,8 +289,8 @@ async fn chat_instructions(
 async fn read_events(
     connection: &turso::Connection,
     chat: Uuid,
-    sql: &str,
-    params: impl turso::IntoParams,
+    sql: &'static str,
+    params: impl turso::IntoParams + Send + 'static,
 ) -> Result<Vec<SessionEvent>, ApiError> {
     let mut rows = connection
         .query(sql, params)

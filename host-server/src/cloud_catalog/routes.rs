@@ -3,6 +3,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Extension, Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Router, routing};
+use uuid::Uuid;
 
 use super::records::{ChatInput, ChatRecord, ProjectInput, ProjectRecord, valid_title};
 use super::store::CloudCatalog;
