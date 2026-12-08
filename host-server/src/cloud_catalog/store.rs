@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
+use super::page::CatalogPage;
 use super::records::{ChatRecord, ProjectRecord};
 use crate::ApiError;
 
@@ -147,12 +148,13 @@ impl CloudCatalog {
     pub(super) async fn list_projects(
         &self,
         owner: String,
+        page: CatalogPage,
     ) -> Result<Vec<ProjectRecord>, ApiError> {
         let connection = self.connection().await.map_err(|_| unavailable())?;
         let mut rows = connection
             .query(
-                "SELECT id, title, instructions, created_at_ms FROM chat_projects WHERE owner = ?1 ORDER BY created_at_ms DESC, id DESC LIMIT 100",
-                turso::params![owner],
+                "SELECT id, title, instructions, created_at_ms FROM chat_projects WHERE owner = ?1 AND created_at_ms <= ?2 AND (created_at_ms < ?2 OR id < ?3) ORDER BY created_at_ms DESC, id DESC LIMIT ?4",
+                turso::params![owner, page.created_at_ms, page.id, page.limit],
             )
             .await
             .map_err(|_| unavailable())?;
@@ -212,12 +214,16 @@ impl CloudCatalog {
         Ok(record)
     }
 
-    pub(super) async fn list_chats(&self, owner: String) -> Result<Vec<ChatRecord>, ApiError> {
+    pub(super) async fn list_chats(
+        &self,
+        owner: String,
+        page: CatalogPage,
+    ) -> Result<Vec<ChatRecord>, ApiError> {
         let connection = self.connection().await.map_err(|_| unavailable())?;
         let mut rows = connection
             .query(
-                "SELECT id, project_id, title, created_at_ms FROM chats WHERE owner = ?1 ORDER BY created_at_ms DESC, id DESC LIMIT 100",
-                turso::params![owner],
+                "SELECT id, project_id, title, created_at_ms FROM chats WHERE owner = ?1 AND created_at_ms <= ?2 AND (created_at_ms < ?2 OR id < ?3) ORDER BY created_at_ms DESC, id DESC LIMIT ?4",
+                turso::params![owner, page.created_at_ms, page.id, page.limit],
             )
             .await
             .map_err(|_| unavailable())?;

@@ -7,6 +7,7 @@ use axum::response::Response;
 use axum::{Router, routing};
 use uuid::Uuid;
 
+use super::page::{self, PageQuery};
 use super::records::{ChatInput, ChatRecord, ProjectInput, ProjectRecord, valid_title};
 use super::store::CloudCatalog;
 use crate::ApiError;
@@ -142,9 +143,10 @@ async fn list_projects(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
     headers: HeaderMap,
+    query: Result<Query<PageQuery>, QueryRejection>,
 ) -> Result<Json<Vec<ProjectRecord>>, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
-    let records = catalog.list_projects(owner).await?;
+    let records = catalog.list_projects(owner, page::parse(query)?).await?;
     Ok(Json(records))
 }
 
@@ -167,8 +169,9 @@ async fn list_chats(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
     headers: HeaderMap,
+    query: Result<Query<PageQuery>, QueryRejection>,
 ) -> Result<Json<Vec<ChatRecord>>, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
-    let records = catalog.list_chats(owner).await?;
+    let records = catalog.list_chats(owner, page::parse(query)?).await?;
     Ok(Json(records))
 }

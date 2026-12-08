@@ -1,4 +1,6 @@
 #[cfg(feature = "cloud-catalog")]
+mod page;
+#[cfg(feature = "cloud-catalog")]
 mod path;
 #[cfg(feature = "cloud-catalog")]
 mod records;

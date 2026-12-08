@@ -507,6 +507,30 @@ def assert_catalog(port, credentials, project, chat):
     assert request(port, "GET", "/api/cloud/chats", headers=credentials)[:2] == (200, [chat])
 
 
+def catalog_pages(port, path, credentials, expected):
+    ordered = sorted(expected, key=lambda item: (item["created_at_ms"], item["id"]), reverse=True)
+    status, body, _ = request(port, "GET", path, headers=credentials)
+    assert (status, body) == (200, ordered)
+    cursor = None
+    for index in range(len(ordered) + 1):
+        if cursor is None:
+            page_path = path + "?limit=1"
+        else:
+            page_path = path + "?limit=1&before=" + str(cursor["created_at_ms"]) + ":" + cursor["id"]
+        status, page, _ = request(port, "GET", page_path, headers=credentials)
+        assert (status, page) == (200, ordered[index:index + 1])
+        if page:
+            cursor = page[-1]
+
+
+def catalog_subset(ordered, created_at_ms, item_id):
+    return [
+        item
+        for item in ordered
+        if item["created_at_ms"] < created_at_ms or (item["created_at_ms"] == created_at_ms and item["id"] < item_id)
+    ]
+
+
 def cloud_case():
     with auth_fixture(catalog=True) as (root, smtp, command, environment):
         with running_host(command, environment) as port:
@@ -533,12 +557,48 @@ def cloud_case():
             assert request(port, "POST", projects, {"title": "spoofed", "owner": "allowed@example.test"}, second)[0] == 400
             assert_catalog(port, first, project, chat)
             assert_catalog(port, second, second_project, second_chat)
+            first_projects = [project]
+            first_chats = [chat]
+            for index in range(2):
+                status, extra_project, _ = request(port, "POST", projects, {"title": "extra project " + str(index)}, first)
+                assert status == 201
+                first_projects.append(extra_project)
+                status, extra_chat, _ = request(port, "POST", chats, {"title": "extra chat " + str(index)}, first)
+                assert status == 201
+                first_chats.append(extra_chat)
+            catalog_pages(port, projects, first, first_projects)
+            catalog_pages(port, chats, first, first_chats)
+            for path in (projects, chats):
+                for suffix in (
+                    "?limit=0",
+                    "?limit=101",
+                    "?limit=oops",
+                    "?before=-1:00000000-0000-0000-0000-000000000000",
+                    "?before=0:nope",
+                ):
+                    status, body, _ = request(port, "GET", path + suffix, headers=first)
+                    assert (status, body) == (400, "invalid catalog page")
+                assert request(port, "GET", path + "?limit=oops")[0] == 401
+            second_projects = [second_project]
+            second_chats = [second_chat]
         assert (root / "cloud.sqlite3").is_file()
         assert not list(root.rglob("events.sqlite3"))
         with running_host(command, environment) as port:
             assert request(port, "GET", "/api/auth/session", headers=first)[0] == 401
-            assert_catalog(port, native_auth(port, smtp, "allowed@example.test"), project, chat)
-            assert_catalog(port, native_auth(port, smtp, "second@example.test"), second_project, second_chat)
+            first = native_auth(port, smtp, "allowed@example.test")
+            second = native_auth(port, smtp, "second@example.test")
+            catalog_pages(port, projects, first, first_projects)
+            catalog_pages(port, chats, first, first_chats)
+            catalog_pages(port, projects, second, second_projects)
+            catalog_pages(port, chats, second, second_chats)
+            ordered_projects = sorted(first_projects, key=lambda item: (item["created_at_ms"], item["id"]), reverse=True)
+            cursor = "?limit=100&before=" + str(second_project["created_at_ms"]) + ":" + second_project["id"]
+            status, body, _ = request(port, "GET", projects + cursor, headers=first)
+            assert (status, body) == (200, catalog_subset(ordered_projects, second_project["created_at_ms"], second_project["id"]))
+            ordered_chats = sorted(first_chats, key=lambda item: (item["created_at_ms"], item["id"]), reverse=True)
+            cursor = "?limit=100&before=" + str(second_chat["created_at_ms"]) + ":" + second_chat["id"]
+            status, body, _ = request(port, "GET", chats + cursor, headers=first)
+            assert (status, body) == (200, catalog_subset(ordered_chats, second_chat["created_at_ms"], second_chat["id"]))
 
 
 def request_otp_prevalidate(port):
