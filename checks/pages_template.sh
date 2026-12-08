@@ -18,6 +18,8 @@ printf 'ACPC_SIGNING_KEY=%064d\nACPC_RESEND_API_KEY=fixture-not-a-key\n' 1 > dep
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$ACPC_ORIGIN_HOST" \
     -addext "subjectAltName=DNS:$ACPC_ORIGIN_HOST" -keyout "$project/origin.key" \
     -out "$project/origin.pem" 2>/dev/null
+# The temporary directory stays private; Caddy must be able to read the mounted fixture key.
+chmod 0644 "$project/origin.key"
 sed '/^{\$ACPC_ORIGIN_HOST} {/a\    tls /fixture/origin.pem /fixture/origin.key' \
     deploy/Caddyfile > "$project/Caddyfile"
 cat > "$project/compose.test.yml" <<YAML
