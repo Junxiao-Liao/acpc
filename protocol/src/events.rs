@@ -39,6 +39,10 @@ pub enum Event {
     AgentUpdate {
         update: Value,
     },
+    OrchestrationUpdate {
+        session_id: String,
+        update: Value,
+    },
     PromptCancelRequested {
         turn_id: Uuid,
     },

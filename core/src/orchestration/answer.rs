@@ -1,0 +1,97 @@
+use anyhow::ensure;
+use serde_json::Value;
+
+use crate::session::Session;
+
+const ANSWER_LIMIT_BYTES: usize = 64 * 1024;
+
+pub async fn collect_answer(session: &mut Session, prompt: &str) -> anyhow::Result<String> {
+    let mut collector = AnswerCollector::default();
+    session
+        .prompt(prompt, async |update| -> anyhow::Result<()> {
+            collector.push(&update)
+        })
+        .await?;
+    Ok(collector.text)
+}
+
+#[derive(Default)]
+struct AnswerCollector {
+    message_id: Option<String>,
+    text: String,
+}
+
+impl AnswerCollector {
+    fn push(&mut self, update: &Value) -> anyhow::Result<()> {
+        let kind = update
+            .get("sessionUpdate")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        match kind {
+            "agent_message_chunk" => {
+                let message_id = message_id(update);
+                if self.message_id.as_deref() != Some(message_id) {
+                    self.message_id = Some(message_id.to_owned());
+                    self.text.clear();
+                }
+                if let Some(text) = chunk_text(update) {
+                    append_bounded(&mut self.text, text)?;
+                }
+            }
+            "agent_message" => {
+                let message_id = message_id(update);
+                if self.message_id.as_deref() != Some(message_id) {
+                    self.message_id = Some(message_id.to_owned());
+                    self.text.clear();
+                }
+                match update.get("content") {
+                    None => {}
+                    Some(Value::Null) => self.text.clear(),
+                    Some(Value::Array(_)) => self.text = full_text(update)?,
+                    Some(_) => {}
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+fn append_bounded(text: &mut String, part: &str) -> anyhow::Result<()> {
+    ensure!(
+        text.len().saturating_add(part.len()) <= ANSWER_LIMIT_BYTES,
+        "orchestration answer exceeds the local size limit"
+    );
+    text.push_str(part);
+    Ok(())
+}
+
+fn message_id(update: &Value) -> &str {
+    update
+        .get("messageId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+}
+
+fn chunk_text(update: &Value) -> Option<&str> {
+    let content = update.get("content")?;
+    if content.get("type").and_then(Value::as_str) != Some("text") {
+        return None;
+    }
+    content.get("text").and_then(Value::as_str)
+}
+
+fn full_text(update: &Value) -> anyhow::Result<String> {
+    let mut text = String::new();
+    let Some(content) = update.get("content").and_then(Value::as_array) else {
+        return Ok(text);
+    };
+    for part in content
+        .iter()
+        .filter(|item| item.get("type").and_then(Value::as_str) == Some("text"))
+        .filter_map(|item| item.get("text").and_then(Value::as_str))
+    {
+        append_bounded(&mut text, part)?;
+    }
+    Ok(text)
+}

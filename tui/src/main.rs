@@ -1,6 +1,7 @@
 mod arguments;
 mod launch_session;
 mod native_session;
+mod orchestration_output;
 mod replay;
 mod session_output;
 mod terminal;
@@ -29,6 +30,9 @@ async fn main() -> anyhow::Result<()> {
         harness,
         cwd,
         prompt,
+        worker,
+        middle,
+        allow_automated_workers,
         list_native,
         import_native,
         resume,
@@ -61,6 +65,21 @@ async fn main() -> anyhow::Result<()> {
         return native_session::write_native_list(&sessions);
     }
 
+    if let Some(worker_id) = worker.as_deref() {
+        if !allow_automated_workers {
+            return Err(anyhow!(
+                "automated workers require --allow-automated-workers"
+            ));
+        }
+        registry.harness(worker_id)?;
+        if let Some(middle_id) = middle.as_deref() {
+            registry.harness(middle_id)?;
+        }
+        eprintln!(
+            "Automated downstream agents may be restricted by their provider terms. Use only authorized credentials."
+        );
+    }
+
     let data_dir = resolve_data_dir(data_dir)?;
     let store = LocalEventStore::open(&data_dir).await?;
     let launched = launch_session::start(LaunchInput {
@@ -88,6 +107,7 @@ async fn main() -> anyhow::Result<()> {
             &store,
             logical_session_id,
             prompt,
+            worker.as_deref().map(|worker| (worker, middle.as_deref())),
             &mut context,
         )
         .await

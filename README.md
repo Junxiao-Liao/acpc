@@ -80,3 +80,13 @@ acpc --registry registry.json --harness local-agent --cwd /path/to/project
 ```
 
 Useful commands in the interactive terminal are `/switch <harness>`, `/cancel-turn`, `/cancel`, `/approve`, `/deny`, `/always-this-session`, and `/quit`. Plain input submitted while a turn is active is queued. `/cancel-turn` cooperatively cancels the active turn. `/switch` and `/quit` are deferred until active and queued turns drain; once input is deferred or closed, pending approvals are cancelled because they can no longer be answered. Switching reloads the registry at that launch boundary; malformed replacements do not replace the last valid registry snapshot or interrupt the active harness.
+
+## Automated one-shot delegation
+
+A one-shot prompt can delegate through explicitly configured harnesses only when the operator opts in to automated downstream credentials:
+
+```sh
+acpc --registry registry.json --harness lead-agent --cwd /path/to/project --prompt "Review the notes" --worker worker-agent --allow-automated-workers
+```
+
+A configured middle tier can be added with `--middle middle-agent`; it requires `--worker`. Worker mode is currently one-shot only, requires `--prompt`, and does not imply interactive orchestration support. Downstream agents always use separate ACP sessions and connections even when levels share the same registry key; stdio entries use distinct processes, while remote entries can share a server.

@@ -2,6 +2,7 @@ pub mod approvals;
 pub mod handoff;
 pub mod local_events;
 mod logical_resume;
+pub mod orchestration;
 pub mod peer;
 pub mod registry;
 mod registry_binary;

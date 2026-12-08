@@ -20,6 +20,25 @@ pub struct Arguments {
     pub prompt: Option<String>,
     #[arg(
         long,
+        requires = "prompt",
+        conflicts_with_all = ["replay", "list_native"],
+        help = "Use a configured worker harness for automated one-shot delegation"
+    )]
+    pub worker: Option<String>,
+    #[arg(
+        long,
+        requires = "worker",
+        help = "Use a configured middle harness between the lead and worker"
+    )]
+    pub middle: Option<String>,
+    #[arg(
+        long,
+        requires = "worker",
+        help = "Authorize automated downstream agent credentials for this one-shot run"
+    )]
+    pub allow_automated_workers: bool,
+    #[arg(
+        long,
         conflicts_with_all = ["replay", "prompt", "import_native", "resume"],
         help = "List native sessions as JSONL without opening local history"
     )]

@@ -2,6 +2,7 @@ use std::io::Write;
 
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::handoff::{HandoffSource, prepare_switch};
+use acpc_core::orchestration::OrchestrationConfig;
 use acpc_core::registry::Harness;
 use acpc_core::turn_queue::TurnQueue;
 use acpc_core::{LocalEventStore, Session};
@@ -10,16 +11,33 @@ use uuid::Uuid;
 
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
-use crate::{session_output, terminal_approvals};
+use crate::{orchestration_output, session_output, terminal_approvals};
 
 pub async fn run(
     session: &mut Session,
     store: &LocalEventStore,
     logical_session_id: Uuid,
     prompt: Option<String>,
+    orchestration: Option<(&str, Option<&str>)>,
     context: &mut TerminalSessionContext<'_>,
 ) -> anyhow::Result<()> {
     if let Some(prompt) = prompt {
+        if let Some((worker, middle)) = orchestration {
+            let registry = context.registry.snapshot().await;
+            return orchestration_output::prompt(
+                session,
+                store,
+                logical_session_id,
+                &prompt,
+                OrchestrationConfig {
+                    registry: registry.as_ref(),
+                    local_cwd: context.local_cwd,
+                    middle,
+                    worker,
+                },
+            )
+            .await;
+        }
         return session_output::prompt(
             session,
             store,
