@@ -1,0 +1,11 @@
+{
+  "public_origin": "https://acpc.example.com",
+  "allowlist": ["operator@example.com"],
+  "signing_key_env": "ACPC_SIGNING_KEY",
+  "sender": "otp@example.com",
+  "delivery": {
+    "kind": "resend",
+    "api_key_env": "ACPC_RESEND_API_KEY"
+  },
+  "cloud_database": "/var/lib/acpc/cloud.sqlite3"
+}

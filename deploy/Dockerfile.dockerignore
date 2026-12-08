@@ -1,0 +1,9 @@
+**
+!target/
+target/*
+!target/debug/
+!target/release/
+target/debug/*
+target/release/*
+!target/debug/acpc-host
+!target/release/acpc-host
