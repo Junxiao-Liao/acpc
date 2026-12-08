@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 use tokio::sync::{Mutex, mpsc};
 
+use crate::cloud_catalog::CatalogRoutes;
+
 use self::delivery::OtpDelivery;
 use self::state::AuthState;
 
@@ -23,11 +25,13 @@ pub struct HostedAuth {
     pub(crate) queue: mpsc::Sender<OtpDelivery>,
     pub(crate) public_origin: Arc<str>,
     pub(crate) authority: Arc<str>,
+    catalog: CatalogRoutes,
 }
 
 impl HostedAuth {
     pub async fn open(path: &Path) -> anyhow::Result<Self> {
         let settings = config::load(path).await?;
+        let catalog = CatalogRoutes::open(settings.cloud_database.as_deref()).await?;
         let otp_key = token::derive_otp_key(&settings.signing_key)?;
         let (queue, receiver) = mpsc::channel(32);
         tokio::spawn(deliver(
@@ -43,6 +47,7 @@ impl HostedAuth {
             queue,
             public_origin: Arc::from(settings.public_origin),
             authority: Arc::from(settings.authority),
+            catalog,
         })
     }
 }
@@ -56,6 +61,9 @@ async fn deliver(
         let _ = delivery.send(&sender, &message).await;
     }
 }
+
+#[cfg(feature = "cloud-catalog")]
+pub(crate) use routes::authenticated_email;
 
 pub fn router(auth: HostedAuth) -> axum::Router {
     routes::router(auth)

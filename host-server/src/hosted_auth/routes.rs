@@ -41,17 +41,27 @@ pub(crate) struct AuthIdentity {
 }
 
 pub(crate) fn router(auth: HostedAuth) -> Router {
-    Router::new()
+    let router = Router::new()
         .route("/api/auth/otp/request", axum::routing::post(request_otp))
         .route("/api/auth/otp/verify", axum::routing::post(verify_otp))
         .route("/api/auth/session", axum::routing::get(session))
-        .route("/api/auth/logout", axum::routing::post(logout))
+        .route("/api/auth/logout", axum::routing::post(logout));
+    auth.catalog
+        .merge(router)
         .route_layer(middleware::from_fn_with_state(
             auth.clone(),
             authorize_hosted,
         ))
         .layer(axum::extract::DefaultBodyLimit::max(4 * 1024))
         .with_state(auth)
+}
+
+#[cfg(feature = "cloud-catalog")]
+pub(crate) async fn authenticated_email(
+    auth: &HostedAuth,
+    headers: &HeaderMap,
+) -> Result<String, ApiError> {
+    Ok(authenticate_session(auth, headers).await?.email)
 }
 
 pub async fn authorize_hosted(

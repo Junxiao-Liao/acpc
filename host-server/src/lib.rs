@@ -1,4 +1,5 @@
 mod auth;
+pub(crate) mod cloud_catalog;
 mod event_cursor;
 mod extract;
 pub mod hosted_auth;

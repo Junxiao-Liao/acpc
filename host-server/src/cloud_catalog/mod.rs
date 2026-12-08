@@ -1,0 +1,50 @@
+#[cfg(feature = "cloud-catalog")]
+mod path;
+#[cfg(feature = "cloud-catalog")]
+mod records;
+#[cfg(feature = "cloud-catalog")]
+mod routes;
+#[cfg(feature = "cloud-catalog")]
+mod store;
+
+use std::path::Path;
+
+use axum::Router;
+
+use crate::hosted_auth::HostedAuth;
+
+#[derive(Clone)]
+pub(crate) struct CatalogRoutes {
+    #[cfg(feature = "cloud-catalog")]
+    catalog: Option<store::CloudCatalog>,
+}
+
+impl CatalogRoutes {
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) async fn open(path: Option<&Path>) -> anyhow::Result<Self> {
+        let catalog = match path {
+            Some(path) => Some(store::open(path).await?),
+            None => None,
+        };
+        Ok(Self { catalog })
+    }
+
+    #[cfg(not(feature = "cloud-catalog"))]
+    pub(crate) async fn open(path: Option<&Path>) -> anyhow::Result<Self> {
+        anyhow::ensure!(path.is_none(), "embedded cloud catalog is not enabled");
+        Ok(Self {})
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) fn merge(&self, base: Router<HostedAuth>) -> Router<HostedAuth> {
+        match &self.catalog {
+            Some(catalog) => base.merge(routes::catalog_router(catalog.clone())),
+            None => base,
+        }
+    }
+
+    #[cfg(not(feature = "cloud-catalog"))]
+    pub(crate) fn merge(&self, base: Router<HostedAuth>) -> Router<HostedAuth> {
+        base
+    }
+}

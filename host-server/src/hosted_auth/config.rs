@@ -17,6 +17,7 @@ pub(crate) struct AuthConfigFile {
     signing_key_env: String,
     sender: String,
     delivery: DeliveryConfig,
+    cloud_database: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -44,6 +45,7 @@ pub(crate) struct AuthSettings {
     pub signing_key: [u8; 32],
     pub sender: String,
     pub delivery: Delivery,
+    pub cloud_database: Option<PathBuf>,
 }
 
 pub(crate) async fn load(path: &Path) -> anyhow::Result<AuthSettings> {
@@ -73,6 +75,7 @@ pub(crate) async fn load(path: &Path) -> anyhow::Result<AuthSettings> {
         signing_key,
         sender,
         delivery,
+        cloud_database: config.cloud_database,
     })
 }
 

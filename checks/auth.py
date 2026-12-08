@@ -1,4 +1,5 @@
 import base64
+from contextlib import contextmanager
 import http.client
 import json
 import os
@@ -283,13 +284,13 @@ def concurrent_verify(port, email, code):
     assert statuses.count(401) == 1
 
 
-def auth_case():
+@contextmanager
+def auth_fixture(catalog=False):
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         ca_certificate, leaf_certificate, leaf_key = make_certificates(root)
         smtp = FakeSmtp(leaf_certificate, leaf_key)
         smtp.start()
-        process = None
         try:
             signing_env = "ACPC_TEST_SIGNING_KEY"
             username_env = "ACPC_TEST_SMTP_USERNAME"
@@ -298,6 +299,7 @@ def auth_case():
             environment[signing_env] = os.urandom(32).hex()
             environment[username_env] = SMTP_USERNAME
             environment[password_env] = SMTP_PASSWORD
+            cloud_database = root / "cloud.sqlite3"
             config = {
                 "public_origin": PUBLIC_ORIGIN,
                 "allowlist": [
@@ -308,6 +310,7 @@ def auth_case():
                 ],
                 "signing_key_env": signing_env,
                 "sender": "otp@example.test",
+                "cloud_database": str(cloud_database) if catalog else None,
                 "delivery": {
                     "kind": "smtp",
                     "hostname": "localhost",
@@ -326,163 +329,216 @@ def auth_case():
                 "--port",
                 "0",
             ]
-            process = subprocess.Popen(
-                command,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                start_new_session=True,
-                env=environment,
-            )
-            try:
-                line = read_stdout_line(process)
-                prefix = "Listening: http://127.0.0.1:"
-                if not line.startswith(prefix):
-                    raise AssertionError("unexpected listener line")
-                port = int(line.strip().removeprefix(prefix))
-
-                browser = {"Origin": PUBLIC_ORIGIN}
-                request_otp(port, " Allowed@Example.TEST ", browser)
-                request_otp(port, "unknown@example.test", browser)
-                request_otp(port, "not-an-email", browser)
-                first_delivery = wait_delivery(smtp)
-                assert first_delivery["recipient"] == "allowed@example.test"
-                assert first_delivery["authenticated"] == SMTP_USERNAME
-                first_code = extract_code(first_delivery)
-
-                request_otp(port, "allowed@example.test", browser)
-                try:
-                    smtp.deliveries.get(timeout=1)
-                    raise AssertionError("immediate resend produced another delivery")
-                except queue.Empty:
-                    pass
-
-                wrong_code = "000000" if first_code != "000000" else "000001"
-                status, _, _ = verify_otp(port, "allowed@example.test", wrong_code, browser)
-                assert status == 401
-                browser_native = {
-                    "Origin": PUBLIC_ORIGIN,
-                    "X-ACPC-Client": "native",
-                }
-                status, body, headers = verify_otp(
-                    port,
-                    "allowed@example.test",
-                    first_code,
-                    browser_native,
-                )
-                assert status == 200
-                assert body == {"email": "allowed@example.test"}
-                cookie = headers.get("set-cookie", "")
-                assert_cookie_flags(cookie, 900)
-                cookie_value = cookie.split(";", 1)[0].split("=", 1)[1]
-
-                status, _, _ = verify_otp(port, "allowed@example.test", first_code, browser)
-                assert status == 401
-
-                cookie_header = {
-                    "Cookie": "__Host-acpc=" + cookie_value,
-                    "Origin": PUBLIC_ORIGIN,
-                }
-                status, body, _ = request(port, "GET", "/api/auth/session", headers=cookie_header)
-                assert (status, body) == (200, {"email": "allowed@example.test"})
-                conflicting = dict(cookie_header)
-                conflicting["Authorization"] = "Bearer invalid"
-                status, _, _ = request(port, "GET", "/api/auth/session", headers=conflicting)
-                assert status == 401
-                status, body, headers = request(port, "POST", "/api/auth/logout", headers=cookie_header)
-                assert status == 204
-                assert_cookie_flags(headers.get("set-cookie", ""), 0)
-                status, _, _ = request(port, "GET", "/api/auth/session", headers=cookie_header)
-                assert status == 401
-
-                request_otp(port, "second@example.test")
-                second_delivery = wait_delivery(smtp)
-                assert second_delivery["recipient"] == "second@example.test"
-                second_code = extract_code(second_delivery)
-                status, body, headers = verify_otp(
-                    port,
-                    "second@example.test",
-                    second_code,
-                    {"X-ACPC-Client": "native"},
-                )
-                assert status == 200
-                assert body["email"] == "second@example.test"
-                assert isinstance(body.get("token"), str) and body["token"]
-                assert_cookie_flags(headers.get("set-cookie", ""), 900)
-                token = body["token"]
-                status, body, _ = request(
-                    port,
-                    "GET",
-                    "/api/auth/session",
-                    headers={"Authorization": "Bearer " + token},
-                )
-                assert (status, body) == (200, {"email": "second@example.test"})
-
-                request_otp(port, "race@example.test")
-                race_delivery = wait_delivery(smtp)
-                assert race_delivery["recipient"] == "race@example.test"
-                concurrent_verify(port, "race@example.test", extract_code(race_delivery))
-
-                request_otp(port, "capped@example.test")
-                capped_delivery = wait_delivery(smtp)
-                assert capped_delivery["recipient"] == "capped@example.test"
-                capped_code = extract_code(capped_delivery)
-                wrong_capped = "000000" if capped_code != "000000" else "000001"
-                for _ in range(5):
-                    status, _, _ = verify_otp(port, "capped@example.test", wrong_capped, browser)
-                    assert status == 401
-                status, _, _ = verify_otp(port, "capped@example.test", capped_code, browser)
-                assert status == 401
-
-                status, _, _ = request_otp_prevalidate(port)
-                assert status == 403
-                hostile = {"Host": "localhost:" + str(port)}
-                status, _, _ = request(port, "GET", "/api/auth/session", headers=hostile)
-                assert status == 400
-                status, _, _ = request(
-                    port,
-                    "POST",
-                    "/api/sessions",
-                    {"harness": "none", "workspace": "."},
-                )
-                assert status == 404
-
-                remaining = []
-                while True:
-                    try:
-                        remaining.append(smtp.deliveries.get_nowait())
-                    except queue.Empty:
-                        break
-                recipients = [item["recipient"] for item in remaining]
-                assert "unknown@example.test" not in recipients
-                assert all(item in ALLOWED for item in recipients)
-                expected_files = {
-                    "ca-key.pem",
-                    "ca.pem",
-                    "leaf-key.pem",
-                    "leaf.csr",
-                    "leaf.pem",
-                    "leaf.ext",
-                    "auth.json",
-                }
-                unexpected = [path.name for path in root.iterdir() if path.name not in expected_files]
-                assert unexpected == []
-            finally:
-                if process.poll() is None:
-                    try:
-                        os.killpg(process.pid, signal.SIGTERM)
-                        process.wait(timeout=5)
-                    except Exception:
-                        try:
-                            os.killpg(process.pid, signal.SIGKILL)
-                        except Exception:
-                            pass
-                        process.wait(timeout=5)
-                stderr = process.stderr.read().decode("utf-8", errors="replace") if process.stderr else ""
-                if process.returncode not in (0, -signal.SIGTERM, -signal.SIGKILL, None):
-                    raise AssertionError("host process failed")
+            yield root, smtp, command, environment
         finally:
             smtp.stop()
+
+
+@contextmanager
+def running_host(command, environment):
+    process = subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+        env=environment,
+    )
+    try:
+        line = read_stdout_line(process)
+        prefix = "Listening: http://127.0.0.1:"
+        if not line.startswith(prefix):
+            raise AssertionError("unexpected listener line")
+        yield int(line.strip().removeprefix(prefix))
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=5)
+        process.stdout.close()
+        process.stderr.close()
+        assert process.returncode in (0, -signal.SIGTERM, -signal.SIGKILL), "host process failed"
+
+
+def auth_case():
+    with auth_fixture() as (root, smtp, command, environment):
+        with running_host(command, environment) as port:
+            browser = {"Origin": PUBLIC_ORIGIN}
+            request_otp(port, " Allowed@Example.TEST ", browser)
+            request_otp(port, "unknown@example.test", browser)
+            request_otp(port, "not-an-email", browser)
+            first_delivery = wait_delivery(smtp)
+            assert first_delivery["recipient"] == "allowed@example.test"
+            assert first_delivery["authenticated"] == SMTP_USERNAME
+            first_code = extract_code(first_delivery)
+
+            request_otp(port, "allowed@example.test", browser)
+            try:
+                smtp.deliveries.get(timeout=1)
+                raise AssertionError("immediate resend produced another delivery")
+            except queue.Empty:
+                pass
+
+            wrong_code = "000000" if first_code != "000000" else "000001"
+            status, _, _ = verify_otp(port, "allowed@example.test", wrong_code, browser)
+            assert status == 401
+            browser_native = {
+                "Origin": PUBLIC_ORIGIN,
+                "X-ACPC-Client": "native",
+            }
+            status, body, headers = verify_otp(
+                port,
+                "allowed@example.test",
+                first_code,
+                browser_native,
+            )
+            assert status == 200
+            assert body == {"email": "allowed@example.test"}
+            cookie = headers.get("set-cookie", "")
+            assert_cookie_flags(cookie, 900)
+            cookie_value = cookie.split(";", 1)[0].split("=", 1)[1]
+
+            status, _, _ = verify_otp(port, "allowed@example.test", first_code, browser)
+            assert status == 401
+
+            cookie_header = {
+                "Cookie": "__Host-acpc=" + cookie_value,
+                "Origin": PUBLIC_ORIGIN,
+            }
+            status, body, _ = request(port, "GET", "/api/auth/session", headers=cookie_header)
+            assert (status, body) == (200, {"email": "allowed@example.test"})
+            conflicting = dict(cookie_header)
+            conflicting["Authorization"] = "Bearer invalid"
+            status, _, _ = request(port, "GET", "/api/auth/session", headers=conflicting)
+            assert status == 401
+            status, body, headers = request(port, "POST", "/api/auth/logout", headers=cookie_header)
+            assert status == 204
+            assert_cookie_flags(headers.get("set-cookie", ""), 0)
+            status, _, _ = request(port, "GET", "/api/auth/session", headers=cookie_header)
+            assert status == 401
+
+            request_otp(port, "second@example.test")
+            second_delivery = wait_delivery(smtp)
+            assert second_delivery["recipient"] == "second@example.test"
+            second_code = extract_code(second_delivery)
+            status, body, headers = verify_otp(
+                port,
+                "second@example.test",
+                second_code,
+                {"X-ACPC-Client": "native"},
+            )
+            assert status == 200
+            assert body["email"] == "second@example.test"
+            assert isinstance(body.get("token"), str) and body["token"]
+            assert_cookie_flags(headers.get("set-cookie", ""), 900)
+            token = body["token"]
+            status, body, _ = request(
+                port,
+                "GET",
+                "/api/auth/session",
+                headers={"Authorization": "Bearer " + token},
+            )
+            assert (status, body) == (200, {"email": "second@example.test"})
+            request_otp(port, "race@example.test")
+            race_delivery = wait_delivery(smtp)
+            assert race_delivery["recipient"] == "race@example.test"
+            concurrent_verify(port, "race@example.test", extract_code(race_delivery))
+
+            request_otp(port, "capped@example.test")
+            capped_delivery = wait_delivery(smtp)
+            assert capped_delivery["recipient"] == "capped@example.test"
+            capped_code = extract_code(capped_delivery)
+            wrong_capped = "000000" if capped_code != "000000" else "000001"
+            for _ in range(5):
+                status, _, _ = verify_otp(port, "capped@example.test", wrong_capped, browser)
+                assert status == 401
+            status, _, _ = verify_otp(port, "capped@example.test", capped_code, browser)
+            assert status == 401
+
+            status, _, _ = request_otp_prevalidate(port)
+            assert status == 403
+            hostile = {"Host": "localhost:" + str(port)}
+            status, _, _ = request(port, "GET", "/api/auth/session", headers=hostile)
+            assert status == 400
+            status, _, _ = request(
+                port,
+                "POST",
+                "/api/sessions",
+                {"harness": "none", "workspace": "."},
+            )
+            assert status == 404
+
+            remaining = []
+            while True:
+                try:
+                    remaining.append(smtp.deliveries.get_nowait())
+                except queue.Empty:
+                    break
+            recipients = [item["recipient"] for item in remaining]
+            assert "unknown@example.test" not in recipients
+            assert all(item in ALLOWED for item in recipients)
+            expected_files = {
+                "ca-key.pem",
+                "ca.pem",
+                "leaf-key.pem",
+                "leaf.csr",
+                "leaf.pem",
+                "leaf.ext",
+                "auth.json",
+            }
+            unexpected = [path.name for path in root.iterdir() if path.name not in expected_files]
+            assert unexpected == []
+
+
+def native_auth(port, smtp, email):
+    request_otp(port, email)
+    delivery = wait_delivery(smtp)
+    assert delivery["recipient"] == email
+    status, body, _ = verify_otp(port, email, extract_code(delivery), {"X-ACPC-Client": "native"})
+    assert status == 200 and body["email"] == email
+    return {"Authorization": "Bearer " + body["token"]}
+
+
+def assert_catalog(port, credentials, project, chat):
+    assert request(port, "GET", "/api/cloud/projects", headers=credentials)[:2] == (200, [project])
+    assert request(port, "GET", "/api/cloud/chats", headers=credentials)[:2] == (200, [chat])
+
+
+def cloud_case():
+    with auth_fixture(catalog=True) as (root, smtp, command, environment):
+        with running_host(command, environment) as port:
+            assert request(port, "GET", "/api/cloud/projects")[0] == 401
+            first = native_auth(port, smtp, "allowed@example.test")
+            second = native_auth(port, smtp, "second@example.test")
+            projects = "/api/cloud/projects"
+            chats = "/api/cloud/chats"
+            instructions = "First line\nSecond line"
+            status, project, _ = request(port, "POST", projects, {"title": " First project ", "instructions": instructions}, first)
+            assert status == 201 and project["title"] == "First project" and project["instructions"] == instructions
+            status, chat, _ = request(port, "POST", chats, {"title": "linked chat", "project_id": project["id"]}, first)
+            assert status == 201 and chat["project_id"] == project["id"]
+            assert request(port, "GET", projects, headers=second)[:2] == (200, [])
+            assert request(port, "GET", chats, headers=second)[:2] == (200, [])
+            status, second_project, _ = request(port, "POST", projects, {"title": "Second project"}, second)
+            assert status == 201
+            status, second_chat, _ = request(port, "POST", chats, {"title": "standalone chat"}, second)
+            assert status == 201 and second_chat["project_id"] is None
+            foreign = request(port, "POST", chats, {"title": "foreign", "project_id": project["id"]}, second)
+            missing = request(port, "POST", chats, {"title": "unknown", "project_id": "00000000-0000-0000-0000-000000000000"}, second)
+            assert foreign[:2] == missing[:2] == (404, "cloud project not found")
+            assert request(port, "POST", chats, {"title": "secret", "kind": "secret"}, second)[0] == 400
+            assert request(port, "POST", projects, {"title": "spoofed", "owner": "allowed@example.test"}, second)[0] == 400
+            assert_catalog(port, first, project, chat)
+            assert_catalog(port, second, second_project, second_chat)
+        assert (root / "cloud.sqlite3").is_file()
+        assert not list(root.rglob("events.sqlite3"))
+        with running_host(command, environment) as port:
+            assert request(port, "GET", "/api/auth/session", headers=first)[0] == 401
+            assert_catalog(port, native_auth(port, smtp, "allowed@example.test"), project, chat)
+            assert_catalog(port, native_auth(port, smtp, "second@example.test"), second_project, second_chat)
 
 
 def request_otp_prevalidate(port):
@@ -497,6 +553,8 @@ def request_otp_prevalidate(port):
 
 def main():
     auth_case()
+    if os.environ.get("ACPC_TEST_CLOUD_CATALOG") == "1":
+        cloud_case()
     print("auth ok")
 
 
