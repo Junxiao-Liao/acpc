@@ -81,11 +81,16 @@ def mock():
         method = message.get("method")
         request_id = message.get("id")
         if method == "initialize":
-            write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "host-fixture", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}}}})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "host-fixture", "version": "0"}, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {}}}})
         elif method == "session/new":
             params = message.get("params") or {}
             log_entry({"kind": "session_new", "workspace": params.get("cwd")})
             write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": session}})
+        elif method == "session/load":
+            params = message.get("params") or {}
+            log_entry({"kind": "session_load", "workspace": params.get("cwd"), "session": params.get("sessionId")})
+            notify(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "historical marker"}})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {}})
         elif method == "session/prompt":
             prompts += 1
             params = message.get("params") or {}
@@ -466,11 +471,41 @@ def host_case():
                 assert live_events == live_suffix, (live_events, live_suffix)
                 page = page + live_suffix
 
+            status, duplicate_resume = http_request("POST", session_base + "/resume", token)
+            assert status == 409, (status, duplicate_resume)
+            collision = subprocess.run(
+                [
+                    str(ROOT / "target" / "debug" / "acpc"),
+                    "--registry",
+                    str(registry),
+                    "--data-dir",
+                    str(data),
+                    "--resume",
+                    session_id,
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=10,
+            )
+            assert collision.returncode != 0
+            assert "logical session is active in another client" in collision.stderr.decode("utf-8", errors="replace")
+            assert [entry["kind"] for entry in read_log(log)].count("session_load") == 0, read_log(log)
+
+            status, _ = http_request("DELETE", session_base, token)
+            assert status == 204, status
+            status, replay = http_request("GET", session_base + "/events?after_seq=0", token)
+            assert status == 200 and replay == page, (status, replay, page)
+            status, resumed = http_request("POST", session_base + "/resume", token)
+            assert status == 201 and resumed == {"id": session_id}, (status, resumed)
+            status, duplicate_resumed = http_request("POST", session_base + "/resume", token)
+            assert status == 409, (status, duplicate_resumed)
+            status, replay_after_resume = http_request("GET", session_base + "/events?after_seq=0", token)
+            assert status == 200 and replay_after_resume == page, (status, replay_after_resume, page)
+            kinds = [entry["kind"] for entry in read_log(log)]
+            assert kinds.count("session_new") == 1 and kinds.count("session_load") == 1, read_log(log)
             status, _ = http_request("DELETE", session_base, token)
             assert status == 204, status
             session_id = None
-            status, replay = http_request("GET", session_base + "/events?after_seq=0", token)
-            assert status == 200 and replay == page, (status, replay, page)
         finally:
             if session_id is not None:
                 try:

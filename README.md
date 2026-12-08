@@ -85,14 +85,20 @@ Interactive ACP v2 sessions can present session-scoped, non-secret form requests
 
 ## Local host server
 
-`acpc-host` exposes a narrow loopback HTTP API for sessions launched and owned by that host process. It is a single-operator local mode, not a sandbox, deployment server, cloud chat service, or public API boundary. Bindings are restricted to IPv4 loopback, requests require the per-launch bearer token supplied on the first stdin line, and workspace selection is confined to the configured workspace root. Agents launched through the host retain the access of the local operator.
+`acpc-host` exposes a narrow loopback HTTP API for sessions it launches or resumes. It is a single-operator local mode, not a sandbox, cloud chat service, or public API boundary. Requests require the per-launch bearer token supplied on the first stdin line, and workspace selection is confined to the configured root. Local agents retain the operator's access.
 
 ```sh
 token="$(python -c 'import os; print(os.urandom(32).hex())')"
 printf '%s\n' "$token" | acpc-host --registry registry.json --data-dir /path/to/acpc-data --workspace-root /path/to/workspaces --port 0
 ```
 
-The local launching process passes the token on stdin, never as a command-line argument, and the caller must retain it securely for authenticated requests. The process prints only `Listening: http://127.0.0.1:<port>` after binding. Clients send `Authorization: Bearer <token>` and the exact loopback Host value. New sessions are created with `POST /api/sessions` using `{"harness":"name","workspace":"relative/path"}`. Host-owned sessions accept `POST /api/sessions/{id}/prompts`, `POST /api/sessions/{id}/turns/{turn_id}/cancel`, decision enumeration at `GET /api/sessions/{id}/decisions`, and matching permission or form decision posts. `DELETE /api/sessions/{id}` closes the host-owned live handle without deleting transcripts. Canonical history is available through `GET /api/sessions/{id}/events?after_seq=0`, server-sent events at `GET /api/sessions/{id}/stream?after_seq=0`, or a read-only authenticated WebSocket at `GET /api/sessions/{id}/ws?after_seq=0` that sends one canonical session event JSON per message. The WebSocket accepts no RPC or write methods and never carries the bearer token in its URL or subprotocol; browser use in this slice remains bearer-authenticated SSE through `fetch`, with browser WebSocket credential policy deferred. This slice controls only sessions created by the host; existing local transcripts remain replayable.
+The process prints `Listening: http://127.0.0.1:<port>` after binding. Retain the token securely and send it as `Authorization: Bearer <token>`, with the exact loopback Host value. Do not pass the token as a command-line argument.
+
+`POST /api/sessions` creates a session from `{"harness":"name","workspace":"relative/path"}`. Under `/api/sessions/{id}`, `POST /prompts` queues a turn, `POST /turns/{turn_id}/cancel` requests cancellation, and `GET /decisions` lists open permission and form decisions. `DELETE /api/sessions/{id}` stops the host's live session without deleting its transcript. `POST /api/sessions/{id}/resume` attaches to a stored session with a resumable harness and a workspace under the configured root.
+
+Current TUI and host builds use advisory locks to prevent concurrent control of the same logical session on one machine. Read-only replay remains unleased. The lock requires a filesystem that supports it, and older builds do not participate.
+
+Replay uses `?after_seq=0` on `/api/sessions/{id}/events` (JSON), `/stream` (SSE), or `/ws` (one event per WebSocket message). The WebSocket is read-only and accepts bearer credentials only in headers, not the URL or subprotocol. Browser clients can authenticate SSE through `fetch`.
 
 ### Hosted auth and catalog
 

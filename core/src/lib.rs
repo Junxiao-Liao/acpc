@@ -23,7 +23,7 @@ mod remote_websocket;
 mod stdio;
 
 pub use live_session::LiveSession;
-pub use local_events::LocalEventStore;
+pub use local_events::{LocalEventStore, SessionLease};
 pub use logical_resume::resume_logical_session;
 pub use native_connection::NativeConnection;
 pub use peer::Peer;

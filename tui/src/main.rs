@@ -93,6 +93,7 @@ async fn main() -> anyhow::Result<()> {
         forms: prompt.is_none(),
     })
     .await?;
+    let _session_lease = launched.session_lease;
     let mut session = launched.session;
     let logical_session_id = launched.logical_session_id;
     eprintln!("Session: {logical_session_id}");

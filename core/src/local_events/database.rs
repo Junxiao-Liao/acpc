@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::binding::StoredBinding;
 use super::path::prepare_database_path;
+use super::session_lease::{self, SessionLease};
 
 const SCHEMA: &str = include_str!("schema.sql");
 
@@ -17,6 +18,7 @@ const SCHEMA: &str = include_str!("schema.sql");
 pub struct LocalEventStore {
     connection: Arc<Mutex<Connection>>,
     changes: tokio::sync::watch::Sender<()>,
+    data_dir: std::path::PathBuf,
 }
 
 impl LocalEventStore {
@@ -27,6 +29,11 @@ impl LocalEventStore {
 
     pub fn watch(&self) -> tokio::sync::watch::Receiver<()> {
         self.changes.subscribe()
+    }
+
+    pub async fn try_claim(&self, id: Uuid) -> anyhow::Result<Option<SessionLease>> {
+        let root = self.data_dir.clone();
+        blocking(move || session_lease::try_claim(&root, id)).await
     }
 
     pub async fn create(
@@ -327,9 +334,11 @@ fn open_store(data_dir: &Path) -> anyhow::Result<LocalEventStore> {
         1 => {}
         _ => bail!("unknown local event schema version"),
     }
+    let data_dir = std::fs::canonicalize(data_dir)?;
     let (changes, _) = tokio::sync::watch::channel(());
     Ok(LocalEventStore {
         connection: Arc::new(Mutex::new(connection)),
         changes,
+        data_dir,
     })
 }

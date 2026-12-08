@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::registry::{Harness, Registry};
-use acpc_core::{NativeConnection, Peer, Session, connect, resume_logical_session};
+use acpc_core::{NativeConnection, Peer, Session, SessionLease, connect, resume_logical_session};
 use acpc_protocol::events::Event;
 use anyhow::Context;
 use uuid::Uuid;
@@ -20,6 +20,7 @@ pub struct LaunchInput<'a> {
 }
 
 pub struct LaunchedSession {
+    pub session_lease: SessionLease,
     pub session: Session,
     pub logical_session_id: Uuid,
     pub harness_id: String,
@@ -38,6 +39,14 @@ async fn resume(
     input: LaunchInput<'_>,
     logical_session_id: Uuid,
 ) -> anyhow::Result<LaunchedSession> {
+    if !input.store.exists(logical_session_id).await? {
+        anyhow::bail!("unknown logical session");
+    }
+    let session_lease = input
+        .store
+        .try_claim(logical_session_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("logical session is active in another client"))?;
     let binding = input.store.latest_binding(logical_session_id).await?;
     let harness = input.registry.harness(&binding.harness_id)?;
     let current_is_local = matches!(harness, Harness::Stdio { .. });
@@ -48,6 +57,7 @@ async fn resume(
     let local_cwd = canonical_cwd(Some(path))?;
     let session = resume_logical_session(harness, &local_cwd, &binding, input.forms).await?;
     Ok(LaunchedSession {
+        session_lease,
         session,
         logical_session_id,
         harness_id: binding.harness_id,
@@ -64,11 +74,16 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     let current_is_local = matches!(harness, Harness::Stdio { .. });
     let local_cwd = canonical_cwd(input.cwd)?;
     let wire_cwd = harness.wire_cwd(&local_cwd)?.to_owned();
+    let logical_session_id = Uuid::new_v4();
+    let session_lease = input
+        .store
+        .try_claim(logical_session_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("logical session is active in another client"))?;
     let transport = connect(harness, &local_cwd).await?;
     let connection = NativeConnection::open_with_forms(Peer::new(transport), input.forms).await?;
     let (session, imported_updates) =
         select_session(connection, &wire_cwd, input.import_native).await?;
-    let logical_session_id = Uuid::new_v4();
     if let Err(error) = input.store.create(logical_session_id, &wire_cwd).await {
         session.shutdown().await;
         return Err(error);
@@ -88,6 +103,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         return Err(error);
     }
     Ok(LaunchedSession {
+        session_lease,
         session,
         logical_session_id,
         harness_id: harness_id.to_owned(),

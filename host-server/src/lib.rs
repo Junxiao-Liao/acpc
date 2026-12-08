@@ -4,6 +4,7 @@ mod event_cursor;
 mod extract;
 pub mod hosted_auth;
 mod mutation;
+mod resume_session;
 mod routes;
 mod sessions;
 mod stream;
@@ -71,6 +72,10 @@ pub fn router(state: HostState) -> Router {
         .route(
             "/api/sessions/{id}",
             axum::routing::delete(sessions::delete_session),
+        )
+        .route(
+            "/api/sessions/{id}/resume",
+            axum::routing::post(resume_session::resume_session),
         )
         .route(
             "/api/sessions/{id}/prompts",

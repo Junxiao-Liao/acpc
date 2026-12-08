@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 use crate::live_session::driver;
-use crate::local_events::LocalEventStore;
+use crate::local_events::{LocalEventStore, SessionLease};
 use crate::session::Session;
 use crate::turn_queue::TurnQueue;
 
@@ -40,7 +40,7 @@ pub struct LiveSession {
 }
 
 impl LiveSession {
-    pub fn start(session: Session, store: LocalEventStore, id: Uuid) -> Self {
+    pub fn start(session: Session, store: LocalEventStore, id: Uuid, lease: SessionLease) -> Self {
         let queue = TurnQueue::new(store.clone(), id);
         let broker = DecisionBroker::new(store.clone(), id);
         let shared = Shared {
@@ -53,14 +53,20 @@ impl LiveSession {
             notify: Arc::clone(&shared.notify),
             cancellation: shared.cancellation.clone(),
         };
-        let driver_task = tokio::spawn(driver::run(
-            session,
-            store,
-            id,
-            queue.clone(),
-            broker.clone(),
-            driver_shared,
-        ));
+        let driver_queue = queue.clone();
+        let driver_broker = broker.clone();
+        let driver_task = tokio::spawn(async move {
+            driver::run(
+                session,
+                store,
+                id,
+                driver_queue,
+                driver_broker,
+                driver_shared,
+            )
+            .await;
+            drop(lease);
+        });
         Self {
             inner: Arc::new(Inner {
                 queue,

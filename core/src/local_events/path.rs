@@ -26,7 +26,7 @@ pub(super) fn prepare_database_path(data_dir: &Path) -> anyhow::Result<PathBuf> 
 }
 
 #[cfg(unix)]
-fn restrict_modes(builder: &mut DirBuilder, options: &mut OpenOptions) {
+pub(super) fn restrict_modes(builder: &mut DirBuilder, options: &mut OpenOptions) {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
     builder.mode(0o700);
@@ -34,4 +34,4 @@ fn restrict_modes(builder: &mut DirBuilder, options: &mut OpenOptions) {
 }
 
 #[cfg(not(unix))]
-fn restrict_modes(_: &mut DirBuilder, _: &mut OpenOptions) {}
+pub(super) fn restrict_modes(_: &mut DirBuilder, _: &mut OpenOptions) {}

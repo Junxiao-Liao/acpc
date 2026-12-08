@@ -14,7 +14,7 @@ use crate::mutation::commit;
 use crate::workspace::workspace_path;
 use crate::{ApiError, HostState};
 
-const SESSION_LIMIT: usize = 16;
+pub(crate) const SESSION_LIMIT: usize = 16;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,6 +57,16 @@ async fn create_session_inner(
         .wire_cwd(&workspace)
         .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?
         .to_owned();
+    let logical_session_id = Uuid::new_v4();
+    let lease = state
+        .store
+        .try_claim(logical_session_id)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?
+        .ok_or(ApiError(
+            StatusCode::CONFLICT,
+            "session is active elsewhere",
+        ))?;
     let transport = connect(harness, &workspace)
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?;
@@ -67,7 +77,6 @@ async fn create_session_inner(
         .new_session(&wire_cwd)
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?;
-    let logical_session_id = Uuid::new_v4();
     let binding = Event::HarnessBound {
         harness_id: body.harness.clone(),
         native_session_id: session.native_id.clone(),
@@ -86,7 +95,7 @@ async fn create_session_inner(
             "session recording failed",
         ));
     }
-    let live = LiveSession::start(session, state.store.clone(), logical_session_id);
+    let live = LiveSession::start(session, state.store.clone(), logical_session_id, lease);
     sessions.insert(logical_session_id, live);
     Ok((StatusCode::CREATED, Json(json!({"id":logical_session_id}))))
 }
