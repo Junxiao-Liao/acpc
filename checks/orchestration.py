@@ -60,7 +60,8 @@ def answer(request_id, session, text, version, split=False, full=False, raw_tool
         notify(session, {"sessionUpdate": "agent_message", "messageId": message_id, "content": [{"type": "text", "text": text}]})
     else:
         if split and len(text) > 8:
-            pieces = [text[:11], text[11:len(text) // 2], text[len(text) // 2:]]
+            first, second = len(text) // 3, 2 * len(text) // 3
+            pieces = [text[:first], text[first:second], text[second:]]
         else:
             pieces = [text]
         for piece in pieces:
