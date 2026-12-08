@@ -42,4 +42,6 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/host.py
       - if: matrix.os == 'ubuntu-latest'
+        run: python checks/auth.py
+      - if: matrix.os == 'ubuntu-latest'
         run: python checks/registry.py

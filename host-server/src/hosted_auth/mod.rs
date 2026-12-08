@@ -1,0 +1,62 @@
+mod config;
+mod delivery;
+mod routes;
+mod smtp;
+mod state;
+mod token;
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Arc;
+
+use tokio::sync::{Mutex, mpsc};
+
+use self::delivery::OtpDelivery;
+use self::state::AuthState;
+
+#[derive(Clone)]
+pub struct HostedAuth {
+    pub(crate) state: Arc<Mutex<AuthState>>,
+    pub(crate) allowlist: Arc<BTreeSet<String>>,
+    pub(crate) signing_key: Arc<[u8; 32]>,
+    pub(crate) otp_key: Arc<[u8; 32]>,
+    pub(crate) queue: mpsc::Sender<OtpDelivery>,
+    pub(crate) public_origin: Arc<str>,
+    pub(crate) authority: Arc<str>,
+}
+
+impl HostedAuth {
+    pub async fn open(path: &Path) -> anyhow::Result<Self> {
+        let settings = config::load(path).await?;
+        let otp_key = token::derive_otp_key(&settings.signing_key)?;
+        let (queue, receiver) = mpsc::channel(32);
+        tokio::spawn(deliver(
+            receiver,
+            settings.delivery,
+            settings.sender.clone(),
+        ));
+        Ok(Self {
+            state: Arc::new(Mutex::new(AuthState::default())),
+            allowlist: Arc::new(settings.allowlist),
+            signing_key: Arc::new(settings.signing_key),
+            otp_key: Arc::new(otp_key),
+            queue,
+            public_origin: Arc::from(settings.public_origin),
+            authority: Arc::from(settings.authority),
+        })
+    }
+}
+
+async fn deliver(
+    mut receiver: mpsc::Receiver<OtpDelivery>,
+    delivery: delivery::Delivery,
+    sender: String,
+) {
+    while let Some(message) = receiver.recv().await {
+        let _ = delivery.send(&sender, &message).await;
+    }
+}
+
+pub fn router(auth: HostedAuth) -> axum::Router {
+    routes::router(auth)
+}

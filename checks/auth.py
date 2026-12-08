@@ -1,0 +1,504 @@
+import base64
+import http.client
+import json
+import os
+import queue
+import re
+import select
+import signal
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PUBLIC_ORIGIN = "https://acpc.example.test"
+HOST = "acpc.example.test"
+SMTP_USERNAME = "fixture-user"
+SMTP_PASSWORD = "fixture-password"
+ALLOWED = {
+    "allowed@example.test",
+    "second@example.test",
+    "race@example.test",
+    "capped@example.test",
+}
+
+
+class FakeSmtp:
+    def __init__(self, certificate, key):
+        self.deliveries = queue.Queue()
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.context.load_cert_chain(certificate, key)
+        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen()
+        self.port = self.listener.getsockname()[1]
+        self.stopping = threading.Event()
+        self.thread = threading.Thread(target=self.accept_loop, daemon=True)
+
+    def start(self):
+        self.thread.start()
+
+    def accept_loop(self):
+        while not self.stopping.is_set():
+            try:
+                connection, _ = self.listener.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.handle, args=(connection,), daemon=True).start()
+
+    def handle(self, raw):
+        try:
+            with self.context.wrap_socket(raw, server_side=True) as connection:
+                connection.settimeout(10)
+                lines = connection.makefile("rb")
+
+                def send(text):
+                    connection.sendall(text.encode("ascii") + b"\r\n")
+
+                def read_line():
+                    line = lines.readline()
+                    if not line:
+                        raise EOFError
+                    return line.decode("utf-8", errors="replace").rstrip("\r\n")
+
+                send("220 localhost test service")
+                recipient = None
+                authenticated = None
+                while True:
+                    line = read_line()
+                    upper = line.upper()
+                    if upper.startswith("EHLO") or upper.startswith("HELO"):
+                        send("250-localhost")
+                        send("250-AUTH PLAIN")
+                        send("250 8BITMIME")
+                    elif upper.startswith("AUTH PLAIN"):
+                        parts = line.split(" ", 2)
+                        if len(parts) == 3:
+                            payload = parts[2]
+                        else:
+                            send("334 ")
+                            payload = read_line()
+                        try:
+                            decoded = base64.b64decode(payload).decode("utf-8")
+                            pieces = decoded.split("\x00")
+                            username = pieces[-2] if len(pieces) >= 2 else ""
+                            password = pieces[-1] if len(pieces) >= 1 else ""
+                        except Exception:
+                            username = ""
+                            password = ""
+                        if username == SMTP_USERNAME and password == SMTP_PASSWORD:
+                            authenticated = username
+                            send("235 authentication successful")
+                        else:
+                            send("535 authentication rejected")
+                    elif upper.startswith("MAIL FROM:"):
+                        send("250 accepted")
+                    elif upper.startswith("RCPT TO:"):
+                        match = re.search(r"<([^>]+)>", line)
+                        recipient = match.group(1) if match else line.split(":", 1)[1].strip()
+                        send("250 accepted")
+                    elif upper == "DATA":
+                        send("354 end with termination sequence")
+                        data = []
+                        while True:
+                            data_line = read_line()
+                            if data_line == ".":
+                                break
+                            data.append(data_line)
+                        send("250 accepted")
+                        self.deliveries.put(
+                            {
+                                "recipient": recipient,
+                                "authenticated": authenticated,
+                                "data": "\n".join(data),
+                            }
+                        )
+                    elif upper == "RSET":
+                        recipient = None
+                        send("250 accepted")
+                    elif upper == "NOOP":
+                        send("250 accepted")
+                    elif upper == "QUIT":
+                        send("221 closing")
+                        return
+                    else:
+                        send("502 unsupported")
+        except (EOFError, OSError, ssl.SSLError, TimeoutError):
+            pass
+
+    def stop(self):
+        self.stopping.set()
+        try:
+            self.listener.close()
+        except OSError:
+            pass
+        self.thread.join(timeout=2)
+
+
+def openssl(arguments):
+    subprocess.run(
+        ["openssl", *arguments],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def make_certificates(root):
+    ca_key = root / "ca-key.pem"
+    ca_certificate = root / "ca.pem"
+    leaf_key = root / "leaf-key.pem"
+    leaf_request = root / "leaf.csr"
+    leaf_certificate = root / "leaf.pem"
+    leaf_extensions = root / "leaf.ext"
+    openssl([
+        "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        "-subj", "/CN=ACPC fixture CA", "-addext", "basicConstraints=critical,CA:TRUE",
+        "-keyout", str(ca_key), "-out", str(ca_certificate),
+    ])
+    openssl([
+        "req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
+        "-keyout", str(leaf_key), "-out", str(leaf_request),
+    ])
+    leaf_extensions.write_text(
+        "subjectAltName=DNS:localhost\nbasicConstraints=critical,CA:FALSE\n",
+        encoding="ascii",
+    )
+    openssl([
+        "x509", "-req", "-in", str(leaf_request), "-CA", str(ca_certificate),
+        "-CAkey", str(ca_key), "-set_serial", "1", "-days", "1",
+        "-out", str(leaf_certificate), "-extfile", str(leaf_extensions),
+    ])
+    return ca_certificate, leaf_certificate, leaf_key
+
+
+def read_stdout_line(process):
+    deadline = time.monotonic() + 10
+    fd = process.stdout.fileno()
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([fd], [], [], deadline - time.monotonic())
+        if not ready:
+            break
+        return process.stdout.readline().decode("utf-8")
+    raise AssertionError("timed out waiting for host listener line")
+
+
+def request(port, method, path, body=None, headers=None):
+    request_headers = {"Host": HOST}
+    encoded = None
+    if body is not None:
+        encoded = json.dumps(body, separators=(",", ":"))
+        request_headers["Content-Type"] = "application/json"
+    if headers:
+        request_headers.update(headers)
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        connection.request(method, path, body=encoded, headers=request_headers)
+        response = connection.getresponse()
+        payload = response.read()
+        result_headers = {name.lower(): value for name, value in response.getheaders()}
+        try:
+            parsed = json.loads(payload) if payload else None
+        except Exception:
+            parsed = payload.decode("utf-8", errors="replace")
+        return response.status, parsed, result_headers
+    finally:
+        connection.close()
+
+
+def request_otp(port, email, headers=None):
+    status, body, _ = request(
+        port,
+        "POST",
+        "/api/auth/otp/request",
+        {"email": email},
+        headers,
+    )
+    assert (status, body) == (202, {"status": "accepted"})
+
+
+def verify_otp(port, email, code, headers=None):
+    return request(
+        port,
+        "POST",
+        "/api/auth/otp/verify",
+        {"email": email, "code": code},
+        headers,
+    )
+
+
+def wait_delivery(smtp, timeout=10):
+    try:
+        return smtp.deliveries.get(timeout=timeout)
+    except queue.Empty:
+        raise AssertionError("timed out waiting for SMTP delivery")
+
+
+def extract_code(delivery):
+    match = re.search(r"\b(\d{6})\b", delivery["data"])
+    if not match:
+        raise AssertionError("SMTP delivery did not contain a six digit code")
+    return match.group(1)
+
+
+def assert_cookie_flags(cookie, max_age):
+    assert cookie.startswith("__Host-acpc=")
+    parts = [part.strip() for part in cookie.split(";")]
+    assert "Path=/" in parts
+    assert "Secure" in parts
+    assert "HttpOnly" in parts
+    assert "SameSite=Lax" in parts
+    assert "Max-Age=" + str(max_age) in parts
+
+
+def concurrent_verify(port, email, code):
+    barrier = threading.Barrier(3)
+    outcomes = []
+    outcomes_lock = threading.Lock()
+
+    def worker():
+        barrier.wait()
+        try:
+            status, body, _ = verify_otp(port, email, code, {"Origin": PUBLIC_ORIGIN})
+            outcome = (status, body)
+        except Exception:
+            outcome = (0, None)
+        with outcomes_lock:
+            outcomes.append(outcome)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    barrier.wait()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert len(outcomes) == 2
+    statuses = [status for status, _ in outcomes]
+    assert statuses.count(200) == 1
+    assert statuses.count(401) == 1
+
+
+def auth_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        ca_certificate, leaf_certificate, leaf_key = make_certificates(root)
+        smtp = FakeSmtp(leaf_certificate, leaf_key)
+        smtp.start()
+        process = None
+        try:
+            signing_env = "ACPC_TEST_SIGNING_KEY"
+            username_env = "ACPC_TEST_SMTP_USERNAME"
+            password_env = "ACPC_TEST_SMTP_PASSWORD"
+            environment = os.environ.copy()
+            environment[signing_env] = os.urandom(32).hex()
+            environment[username_env] = SMTP_USERNAME
+            environment[password_env] = SMTP_PASSWORD
+            config = {
+                "public_origin": PUBLIC_ORIGIN,
+                "allowlist": [
+                    "Allowed@Example.TEST",
+                    "second@example.test",
+                    "race@example.test",
+                    "capped@example.test",
+                ],
+                "signing_key_env": signing_env,
+                "sender": "otp@example.test",
+                "delivery": {
+                    "kind": "smtp",
+                    "hostname": "localhost",
+                    "port": smtp.port,
+                    "username_env": username_env,
+                    "password_env": password_env,
+                    "ca_certificate": str(ca_certificate),
+                },
+            }
+            config_path = root / "auth.json"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            command = [
+                str(ROOT / "target" / "debug" / "acpc-host"),
+                "--auth-config",
+                str(config_path),
+                "--port",
+                "0",
+            ]
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+                env=environment,
+            )
+            try:
+                line = read_stdout_line(process)
+                prefix = "Listening: http://127.0.0.1:"
+                if not line.startswith(prefix):
+                    raise AssertionError("unexpected listener line")
+                port = int(line.strip().removeprefix(prefix))
+
+                browser = {"Origin": PUBLIC_ORIGIN}
+                request_otp(port, " Allowed@Example.TEST ", browser)
+                request_otp(port, "unknown@example.test", browser)
+                request_otp(port, "not-an-email", browser)
+                first_delivery = wait_delivery(smtp)
+                assert first_delivery["recipient"] == "allowed@example.test"
+                assert first_delivery["authenticated"] == SMTP_USERNAME
+                first_code = extract_code(first_delivery)
+
+                request_otp(port, "allowed@example.test", browser)
+                try:
+                    smtp.deliveries.get(timeout=1)
+                    raise AssertionError("immediate resend produced another delivery")
+                except queue.Empty:
+                    pass
+
+                wrong_code = "000000" if first_code != "000000" else "000001"
+                status, _, _ = verify_otp(port, "allowed@example.test", wrong_code, browser)
+                assert status == 401
+                browser_native = {
+                    "Origin": PUBLIC_ORIGIN,
+                    "X-ACPC-Client": "native",
+                }
+                status, body, headers = verify_otp(
+                    port,
+                    "allowed@example.test",
+                    first_code,
+                    browser_native,
+                )
+                assert status == 200
+                assert body == {"email": "allowed@example.test"}
+                cookie = headers.get("set-cookie", "")
+                assert_cookie_flags(cookie, 900)
+                cookie_value = cookie.split(";", 1)[0].split("=", 1)[1]
+
+                status, _, _ = verify_otp(port, "allowed@example.test", first_code, browser)
+                assert status == 401
+
+                cookie_header = {
+                    "Cookie": "__Host-acpc=" + cookie_value,
+                    "Origin": PUBLIC_ORIGIN,
+                }
+                status, body, _ = request(port, "GET", "/api/auth/session", headers=cookie_header)
+                assert (status, body) == (200, {"email": "allowed@example.test"})
+                conflicting = dict(cookie_header)
+                conflicting["Authorization"] = "Bearer invalid"
+                status, _, _ = request(port, "GET", "/api/auth/session", headers=conflicting)
+                assert status == 401
+                status, body, headers = request(port, "POST", "/api/auth/logout", headers=cookie_header)
+                assert status == 204
+                assert_cookie_flags(headers.get("set-cookie", ""), 0)
+                status, _, _ = request(port, "GET", "/api/auth/session", headers=cookie_header)
+                assert status == 401
+
+                request_otp(port, "second@example.test")
+                second_delivery = wait_delivery(smtp)
+                assert second_delivery["recipient"] == "second@example.test"
+                second_code = extract_code(second_delivery)
+                status, body, headers = verify_otp(
+                    port,
+                    "second@example.test",
+                    second_code,
+                    {"X-ACPC-Client": "native"},
+                )
+                assert status == 200
+                assert body["email"] == "second@example.test"
+                assert isinstance(body.get("token"), str) and body["token"]
+                assert_cookie_flags(headers.get("set-cookie", ""), 900)
+                token = body["token"]
+                status, body, _ = request(
+                    port,
+                    "GET",
+                    "/api/auth/session",
+                    headers={"Authorization": "Bearer " + token},
+                )
+                assert (status, body) == (200, {"email": "second@example.test"})
+
+                request_otp(port, "race@example.test")
+                race_delivery = wait_delivery(smtp)
+                assert race_delivery["recipient"] == "race@example.test"
+                concurrent_verify(port, "race@example.test", extract_code(race_delivery))
+
+                request_otp(port, "capped@example.test")
+                capped_delivery = wait_delivery(smtp)
+                assert capped_delivery["recipient"] == "capped@example.test"
+                capped_code = extract_code(capped_delivery)
+                wrong_capped = "000000" if capped_code != "000000" else "000001"
+                for _ in range(5):
+                    status, _, _ = verify_otp(port, "capped@example.test", wrong_capped, browser)
+                    assert status == 401
+                status, _, _ = verify_otp(port, "capped@example.test", capped_code, browser)
+                assert status == 401
+
+                status, _, _ = request_otp_prevalidate(port)
+                assert status == 403
+                hostile = {"Host": "localhost:" + str(port)}
+                status, _, _ = request(port, "GET", "/api/auth/session", headers=hostile)
+                assert status == 400
+                status, _, _ = request(
+                    port,
+                    "POST",
+                    "/api/sessions",
+                    {"harness": "none", "workspace": "."},
+                )
+                assert status == 404
+
+                remaining = []
+                while True:
+                    try:
+                        remaining.append(smtp.deliveries.get_nowait())
+                    except queue.Empty:
+                        break
+                recipients = [item["recipient"] for item in remaining]
+                assert "unknown@example.test" not in recipients
+                assert all(item in ALLOWED for item in recipients)
+                expected_files = {
+                    "ca-key.pem",
+                    "ca.pem",
+                    "leaf-key.pem",
+                    "leaf.csr",
+                    "leaf.pem",
+                    "leaf.ext",
+                    "auth.json",
+                }
+                unexpected = [path.name for path in root.iterdir() if path.name not in expected_files]
+                assert unexpected == []
+            finally:
+                if process.poll() is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGTERM)
+                        process.wait(timeout=5)
+                    except Exception:
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except Exception:
+                            pass
+                        process.wait(timeout=5)
+                stderr = process.stderr.read().decode("utf-8", errors="replace") if process.stderr else ""
+                if process.returncode not in (0, -signal.SIGTERM, -signal.SIGKILL, None):
+                    raise AssertionError("host process failed")
+        finally:
+            smtp.stop()
+
+
+def request_otp_prevalidate(port):
+    return request(
+        port,
+        "POST",
+        "/api/auth/otp/request",
+        {"email": "second@example.test"},
+        {"Origin": "https://invalid.test"},
+    )
+
+
+def main():
+    auth_case()
+    print("auth ok")
+
+
+if __name__ == "__main__":
+    main()

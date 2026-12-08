@@ -1,10 +1,11 @@
 use std::io::Read;
 use std::io::Write;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::registry_file::RegistrySource;
+use acpc_host_server::hosted_auth::{self, HostedAuth};
 use acpc_host_server::{HostState, router};
 use anyhow::{anyhow, bail, ensure};
 use clap::Parser;
@@ -13,11 +14,13 @@ use tokio::net::TcpListener;
 #[derive(Parser)]
 struct Arguments {
     #[arg(long)]
-    registry: PathBuf,
+    auth_config: Option<PathBuf>,
     #[arg(long)]
-    data_dir: PathBuf,
+    registry: Option<PathBuf>,
     #[arg(long)]
-    workspace_root: PathBuf,
+    data_dir: Option<PathBuf>,
+    #[arg(long)]
+    workspace_root: Option<PathBuf>,
     #[arg(long, default_value_t = 0)]
     port: u16,
 }
@@ -25,11 +28,34 @@ struct Arguments {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Arguments::parse();
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    if let Some(auth_config) = args.auth_config {
+        ensure!(
+            args.registry.is_none() && args.data_dir.is_none() && args.workspace_root.is_none(),
+            "auth mode cannot be combined with local mode"
+        );
+        let hosted = HostedAuth::open(&auth_config).await?;
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;
+        let address = listener.local_addr()?;
+        println!("Listening: http://{address}");
+        std::io::stdout().flush()?;
+        axum::serve(
+            listener,
+            hosted_auth::router(hosted).into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await?;
+        return Ok(());
+    }
+    let (Some(registry), Some(data_dir), Some(workspace_root)) =
+        (args.registry, args.data_dir, args.workspace_root)
+    else {
+        bail!("local mode requires registry, data directory, and workspace root");
+    };
     let token = read_operator_token()?;
-    let registry = canonical_file(&args.registry).await?;
-    let workspace_root = canonical_directory(&args.workspace_root).await?;
+    let registry = canonical_file(&registry).await?;
+    let workspace_root = canonical_directory(&workspace_root).await?;
     let registry = RegistrySource::open(&registry).await?;
-    let store = LocalEventStore::open(&args.data_dir).await?;
+    let store = LocalEventStore::open(&data_dir).await?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;
     let address = listener.local_addr()?;
     let state = HostState::new(registry, store, workspace_root, token, address);

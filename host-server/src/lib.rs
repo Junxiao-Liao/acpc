@@ -1,6 +1,7 @@
 mod auth;
 mod event_cursor;
 mod extract;
+pub mod hosted_auth;
 mod mutation;
 mod routes;
 mod sessions;

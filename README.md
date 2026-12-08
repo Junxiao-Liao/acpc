@@ -94,6 +94,29 @@ printf '%s\n' "$token" | acpc-host --registry registry.json --data-dir /path/to/
 
 The local launching process passes the token on stdin, never as a command-line argument, and the caller must retain it securely for authenticated requests. The process prints only `Listening: http://127.0.0.1:<port>` after binding. Clients send `Authorization: Bearer <token>` and the exact loopback Host value. New sessions are created with `POST /api/sessions` using `{"harness":"name","workspace":"relative/path"}`. Host-owned sessions accept `POST /api/sessions/{id}/prompts`, `POST /api/sessions/{id}/turns/{turn_id}/cancel`, decision enumeration at `GET /api/sessions/{id}/decisions`, and matching permission or form decision posts. `DELETE /api/sessions/{id}` closes the host-owned live handle without deleting transcripts. Canonical history is available through `GET /api/sessions/{id}/events?after_seq=0`, server-sent events at `GET /api/sessions/{id}/stream?after_seq=0`, or a read-only authenticated WebSocket at `GET /api/sessions/{id}/ws?after_seq=0` that sends one canonical session event JSON per message. The WebSocket accepts no RPC or write methods and never carries the bearer token in its URL or subprotocol; browser use in this slice remains bearer-authenticated SSE through `fetch`, with browser WebSocket credential policy deferred. This slice controls only sessions created by the host; existing local transcripts remain replayable.
 
+### Auth-only hosted mode
+
+`acpc-host --auth-config auth.json --port 0` starts only the email-OTP authentication API. It does not read the local operator bearer token, open the local event store, launch harnesses, or expose session control routes. The mode still binds only IPv4 loopback; TLS termination, public ingress, trusted client-IP forwarding, persistence, and cloud APIs are future work. Authentication state is volatile, so OTP challenges and sessions disappear when the process restarts. Reverse-proxy deployments must add trusted client-IP plumbing before claiming independent per-client rate limits.
+
+```json
+{
+  "public_origin": "https://acpc.example.com",
+  "allowlist": ["operator@example.com"],
+  "signing_key_env": "ACPC_SIGNING_KEY",
+  "sender": "otp@example.com",
+  "delivery": {
+    "kind": "smtp",
+    "hostname": "smtp.example.com",
+    "port": 465,
+    "username_env": "ACPC_SMTP_USERNAME",
+    "password_env": "ACPC_SMTP_PASSWORD",
+    "ca_certificate": null
+  }
+}
+```
+
+The referenced environment variables supply secrets without placing them in the configuration file. `delivery.kind` can also be `resend` or `brevo` with an `api_key_env` field. The browser flow uses a Secure, HttpOnly, SameSite=Lax session cookie; native clients without an Origin header can explicitly request the JWT value after OTP verification.
+
 ## Automated one-shot delegation
 
 A one-shot prompt can delegate through explicitly configured harnesses only when the operator opts in to automated downstream credentials:
