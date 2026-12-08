@@ -1,6 +1,7 @@
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -88,7 +89,7 @@ async fn stream_events(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<EventsQuery>, QueryRejection>,
-) -> Result<hosted_stream::HostedSse, ApiError> {
+) -> Result<Response, ApiError> {
     let access = StreamAccess::open(auth.clone(), &headers).await?;
     let id = path_value(id)?;
     let seq = parse_cursor(query_value(query)?.after_seq, &headers)?;

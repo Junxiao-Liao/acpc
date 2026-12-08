@@ -1,19 +1,17 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
-use std::pin::Pin;
 use std::time::Duration;
 
 use acpc_protocol::events::SessionEvent;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
-use futures_util::{Stream, stream};
+use axum::response::{IntoResponse, Response};
+use futures_util::stream;
 use tokio::sync::{OwnedSemaphorePermit, watch};
 use tokio::time::sleep;
 
 use crate::ApiError;
 use crate::hosted_auth::{self, HostedAuth, SessionRecord};
-
-pub(crate) type HostedSse = Sse<Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> + Send>>>;
 
 pub(crate) struct StreamAccess {
     auth: HostedAuth,
@@ -47,7 +45,7 @@ pub(crate) fn events<F>(
     changes: watch::Receiver<()>,
     closed: Option<watch::Receiver<bool>>,
     load: impl FnMut(i64) -> F + Send + 'static,
-) -> HostedSse
+) -> Response
 where
     F: std::future::Future<Output = Result<Vec<SessionEvent>, ApiError>> + Send + 'static,
 {
@@ -111,12 +109,13 @@ where
             }
         },
     );
-    let stream: Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> + Send>> = Box::pin(stream);
-    Sse::new(stream).keep_alive(
-        KeepAlive::new()
-            .interval(Duration::from_secs(15))
-            .text("keepalive"),
-    )
+    Sse::new(stream)
+        .keep_alive(
+            KeepAlive::new()
+                .interval(Duration::from_secs(15))
+                .text("keepalive"),
+        )
+        .into_response()
 }
 
 async fn wait_closed(closed: &mut Option<watch::Receiver<bool>>) {
