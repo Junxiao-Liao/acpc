@@ -35,11 +35,6 @@ pub struct OtpVerifyBody {
     code: String,
 }
 
-pub(crate) struct AuthIdentity {
-    email: String,
-    jti: uuid::Uuid,
-}
-
 pub(crate) fn router(auth: HostedAuth) -> Router {
     let router = Router::new()
         .route("/api/auth/otp/request", axum::routing::post(request_otp))
@@ -67,7 +62,7 @@ pub(crate) async fn authenticated_email(
     auth: &HostedAuth,
     headers: &HeaderMap,
 ) -> Result<String, ApiError> {
-    Ok(authenticate_session(auth, headers).await?.email)
+    Ok(authenticate_session(auth, headers).await?.subject)
 }
 
 pub async fn authorize_hosted(
@@ -176,7 +171,7 @@ async fn session(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let identity = authenticate_session(&auth, &headers).await?;
-    Ok(Json(json!({"email":identity.email})))
+    Ok(Json(json!({"email":identity.subject})))
 }
 
 async fn logout(State(auth): State<HostedAuth>, headers: HeaderMap) -> Response {
@@ -191,10 +186,10 @@ async fn logout(State(auth): State<HostedAuth>, headers: HeaderMap) -> Response 
     response
 }
 
-async fn authenticate_session(
+pub(crate) async fn authenticate_session(
     auth: &HostedAuth,
     headers: &HeaderMap,
-) -> Result<AuthIdentity, ApiError> {
+) -> Result<super::state::SessionRecord, ApiError> {
     let credential = credential_token(headers)?;
     let record =
         token::decode_session(&auth.signing_key, &credential).map_err(|_| unauthorized())?;
@@ -203,10 +198,7 @@ async fn authenticate_session(
     if !valid {
         return Err(unauthorized());
     }
-    Ok(AuthIdentity {
-        email: record.subject,
-        jti: record.jti,
-    })
+    Ok(record)
 }
 
 fn credential_token(headers: &HeaderMap) -> Result<String, ApiError> {

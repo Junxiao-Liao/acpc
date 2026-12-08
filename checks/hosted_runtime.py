@@ -7,8 +7,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 
 import auth
+from host import read_sse_event
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE_REFERENCE = "docker.io/library/python:3.12-alpine"
@@ -96,6 +98,26 @@ while True:
 '''
 
 
+def open_hosted_stream(port, path, credentials, after=None):
+    headers = {"Host": auth.HOST}
+    headers.update(credentials)
+    if after is not None:
+        headers["Last-Event-ID"] = str(after)
+    request = urllib.request.Request("http://127.0.0.1:" + str(port) + path, headers=headers)
+    return urllib.request.urlopen(request, timeout=5)
+
+
+def read_stream_events(response, count):
+    events = []
+    for _ in range(count):
+        fields = read_sse_event(response, time.monotonic() + 5)
+        data = fields.get("data")
+        if fields.get("event") != "session_event" or int(fields.get("id")) != data.get("seq"):
+            raise AssertionError("hosted SSE envelope mismatch")
+        events.append(data)
+    return events
+
+
 def executable():
     return ROOT / "target" / "debug" / "acpc-host"
 
@@ -178,6 +200,13 @@ def secret_case(root, valid_config, initial_containers):
             if events[1].get("harness_id") != "hosted" or events[1].get("cwd") != "/workspace":
                 raise AssertionError("secret chat harness binding mismatch")
 
+            if auth.request(port, "GET", chat_path + "/stream", headers=second)[0] != 404:
+                raise AssertionError("foreign secret stream did not return 404")
+            if auth.request(port, "GET", chat_path + "/stream")[0] != 401:
+                raise AssertionError("unauthenticated secret stream did not return 401")
+            response = open_hosted_stream(port, chat_path + "/stream?after_seq=0", first, after=2)
+            if response.headers.get("Cache-Control") != "no-store" or not response.headers.get("Content-Type", "").startswith("text/event-stream"):
+                raise AssertionError("secret stream response headers mismatch")
             status, accepted, _ = auth.request(
                 port,
                 "POST",
@@ -187,6 +216,9 @@ def secret_case(root, valid_config, initial_containers):
             )
             if status != 202 or not isinstance(accepted, dict) or not accepted.get("turn_id"):
                 raise AssertionError("secret chat prompt was not accepted")
+            delivered = read_stream_events(response, 4)
+            if delivered != secret_events(port, chat_id, first, after_seq=2):
+                raise AssertionError("secret stream events did not match replay")
             deadline = time.monotonic() + 5
             while True:
                 events = secret_events(port, chat_id, first)
@@ -218,6 +250,9 @@ def secret_case(root, valid_config, initial_containers):
             status, _, _ = auth.request(port, "DELETE", chat_path, headers=first)
             if status != 204:
                 raise AssertionError("owner secret chat delete did not return 204")
+            if response.readline() != b"":
+                raise AssertionError("secret stream did not close with the chat")
+            response.close()
             status, _, _ = auth.request(port, "GET", chat_path + "/events", headers=first)
             if status != 404:
                 raise AssertionError("closed secret chat replay did not return 404")
@@ -341,12 +376,25 @@ def durable_case(root, valid_config, initial_containers):
             status, _, _ = auth.request(port, "GET", "/api/cloud/chats/" + chat_id + "/events", headers=second)
             if status != 404:
                 raise AssertionError("foreign cloud chat was accessible after restart")
+            response = open_hosted_stream(port, "/api/cloud/chats/" + chat_id + "/stream?after_seq=0", first, after=2)
+            if read_stream_events(response, 1) != [first_events[2]]:
+                raise AssertionError("cloud stream replay event mismatch")
             status, follow_events, _ = post_cloud_turn(port, chat_id, first, "cloud follow-up test", 3)
             if status != 200:
                 raise AssertionError("follow-up cloud turn failed with status " + str(status))
             assert_cloud_turn(follow_events, chat_id, 4, "cloud follow-up test", "cloud follow-up answer")
+            if read_stream_events(response, 3) != follow_events:
+                raise AssertionError("cloud stream committed events mismatch")
             if cloud_events(port, chat_id, first, after_seq=3) != follow_events:
                 raise AssertionError("cloud follow-up replay slice mismatch")
+            status, _, _ = auth.request(port, "POST", "/api/auth/logout", headers=first)
+            if status != 204:
+                raise AssertionError("cloud stream test logout failed")
+            if response.readline() != b"":
+                raise AssertionError("cloud stream did not close after logout")
+            response.close()
+            if auth.request(port, "GET", "/api/cloud/chats/" + chat_id + "/stream", headers=first)[0] != 401:
+                raise AssertionError("revoked cloud stream credentials did not return 401")
             if list(root.rglob("events.sqlite3")) or list(root.rglob("session-leases")) or list(auth_root.rglob("events.sqlite3")) or list(auth_root.rglob("session-leases")):
                 raise AssertionError("durable cloud turn wrote local event state")
             assert_container_set(initial_containers)

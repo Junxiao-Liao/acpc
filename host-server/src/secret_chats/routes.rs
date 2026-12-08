@@ -5,12 +5,13 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::event_cursor::EventsQuery;
+use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value, replay_error};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
 use crate::routes::PromptBody;
 use crate::{ApiError, secret_chats::SecretChats};
+use crate::{hosted_stream, hosted_stream::StreamAccess};
 
 pub(crate) fn router() -> Router<HostedAuth> {
     Router::new()
@@ -21,6 +22,10 @@ pub(crate) fn router() -> Router<HostedAuth> {
             axum::routing::post(submit_prompt),
         )
         .route("/api/secret-chats/{id}/events", axum::routing::get(events))
+        .route(
+            "/api/secret-chats/{id}/stream",
+            axum::routing::get(stream_events),
+        )
 }
 
 fn chats(auth: &HostedAuth) -> Result<SecretChats, ApiError> {
@@ -76,6 +81,32 @@ async fn submit_prompt(
         Ok((StatusCode::ACCEPTED, Json(json!({"turn_id":turn}))))
     })
     .await
+}
+
+async fn stream_events(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<EventsQuery>, QueryRejection>,
+) -> Result<hosted_stream::HostedSse, ApiError> {
+    let access = StreamAccess::open(auth.clone(), &headers).await?;
+    let id = path_value(id)?;
+    let seq = parse_cursor(query_value(query)?.after_seq, &headers)?;
+    let owner = access.owner().to_owned();
+    let (store, closed) = chats(&auth)?.stream_store(id, &owner).await?;
+    let changes = store.watch();
+    let initial = store.replay(id, seq).await.map_err(replay_error)?;
+    Ok(hosted_stream::events(
+        access,
+        seq,
+        initial,
+        changes,
+        Some(closed),
+        move |seq| {
+            let store = store.clone();
+            async move { store.replay(id, seq).await.map_err(replay_error) }
+        },
+    ))
 }
 
 async fn events(

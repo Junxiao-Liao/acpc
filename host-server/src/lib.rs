@@ -5,6 +5,8 @@ mod extract;
 pub mod hosted_auth;
 #[cfg(target_os = "linux")]
 pub mod hosted_runtime;
+#[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
+mod hosted_stream;
 mod local_catalog;
 mod mutation;
 mod resume_session;

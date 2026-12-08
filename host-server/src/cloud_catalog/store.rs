@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use acpc_protocol::events::Event;
 use acpc_protocol::events::SessionEvent;
 use axum::http::StatusCode;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
 use super::records::{ChatRecord, ProjectRecord};
@@ -16,6 +16,7 @@ use crate::ApiError;
 pub(super) struct CloudCatalog {
     database: turso::Database,
     writer: Arc<Mutex<()>>,
+    changes: watch::Sender<()>,
 }
 
 pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
@@ -27,6 +28,7 @@ pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
     let catalog = CloudCatalog {
         database,
         writer: Arc::new(Mutex::new(())),
+        changes: watch::channel(()).0,
     };
     let connection = catalog.connection().await?;
     connection
@@ -39,6 +41,10 @@ pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
 }
 
 impl CloudCatalog {
+    pub(super) fn watch(&self) -> watch::Receiver<()> {
+        self.changes.subscribe()
+    }
+
     async fn connection(&self) -> anyhow::Result<turso::Connection> {
         let connection = self.database.connect()?;
         connection.execute_batch("PRAGMA foreign_keys = ON").await?;
@@ -99,10 +105,13 @@ impl CloudCatalog {
         events: [Event; 3],
     ) -> Result<Vec<SessionEvent>, ApiError> {
         let _guard = self.writer.lock_owned().await;
+        let changes = self.changes.clone();
         let connection = catalog_connection(self.database)
             .await
             .map_err(|_| unavailable())?;
-        commit_events(connection, owner, chat, expected_seq, events).await
+        let committed = commit_events(connection, owner, chat, expected_seq, events).await?;
+        changes.send_replace(());
+        Ok(committed)
     }
 
     pub(super) async fn create_project(

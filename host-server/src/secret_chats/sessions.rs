@@ -5,7 +5,7 @@ use std::time::Duration;
 use acpc_core::{LiveSession, LocalEventStore};
 use acpc_protocol::events::Event;
 use axum::http::StatusCode;
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, oneshot};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, oneshot, watch};
 use uuid::Uuid;
 
 use crate::ApiError;
@@ -31,6 +31,14 @@ struct Chat {
     store: LocalEventStore,
     _slot: OwnedSemaphorePermit,
     _expiry: oneshot::Sender<()>,
+    closed: watch::Sender<bool>,
+}
+
+impl Chat {
+    async fn stop(self) {
+        self.closed.send_replace(true);
+        self.session.stop().await;
+    }
 }
 
 impl SecretChats {
@@ -85,19 +93,21 @@ impl SecretChats {
             ));
         }
         let session = LiveSession::start_ephemeral(session, store.clone(), id);
-        let (expiry, closed) = oneshot::channel();
+        let (expiry, expiry_closed) = oneshot::channel();
+        let (closed, _) = watch::channel(false);
         let chat = Chat {
             owner,
             session,
             store,
             _slot: slot,
             _expiry: expiry,
+            closed,
         };
         self.inner.sessions.lock().await.insert(id, chat);
         let inner = Arc::downgrade(&self.inner);
         tokio::spawn(async move {
             tokio::select! {
-                _ = closed => return,
+                _ = expiry_closed => return,
                 _ = tokio::time::sleep(SECRET_CHAT_LIFETIME) => {}
             }
             let Some(inner) = Weak::upgrade(&inner) else {
@@ -105,8 +115,7 @@ impl SecretChats {
             };
             let entry = inner.sessions.lock().await.remove(&id);
             if let Some(entry) = entry {
-                entry.session.stop().await;
-                drop(entry);
+                entry.stop().await;
             }
         });
         Ok(id)
@@ -127,6 +136,21 @@ impl SecretChats {
         Ok((chat.session.clone(), chat.store.clone()))
     }
 
+    pub(super) async fn stream_store(
+        &self,
+        id: Uuid,
+        owner: &str,
+    ) -> Result<(LocalEventStore, watch::Receiver<bool>), ApiError> {
+        let sessions = self.inner.sessions.lock().await;
+        let Some(chat) = sessions
+            .get(&id)
+            .filter(|chat| chat.owner.as_str() == owner)
+        else {
+            return Err(ApiError(StatusCode::NOT_FOUND, "secret chat not found"));
+        };
+        Ok((chat.store.clone(), chat.closed.subscribe()))
+    }
+
     pub(super) async fn close(&self, id: Uuid, owner: &str) -> Result<(), ApiError> {
         let entry = {
             let mut sessions = self.inner.sessions.lock().await;
@@ -142,8 +166,7 @@ impl SecretChats {
         let Some(entry) = entry else {
             return Err(ApiError(StatusCode::NOT_FOUND, "secret chat not found"));
         };
-        entry.session.stop().await;
-        drop(entry);
+        entry.stop().await;
         Ok(())
     }
 }

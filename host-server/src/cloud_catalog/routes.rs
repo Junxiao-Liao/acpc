@@ -8,10 +8,11 @@ use uuid::Uuid;
 use super::records::{ChatInput, ChatRecord, ProjectInput, ProjectRecord, valid_title};
 use super::store::CloudCatalog;
 use crate::ApiError;
-use crate::event_cursor::EventsQuery;
+use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
+use crate::{hosted_stream, hosted_stream::StreamAccess};
 
 pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
     let router = Router::new()
@@ -23,7 +24,8 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
             "/api/cloud/chats",
             routing::post(create_chat).get(list_chats),
         )
-        .route("/api/cloud/chats/{id}/events", routing::get(chat_events));
+        .route("/api/cloud/chats/{id}/events", routing::get(chat_events))
+        .route("/api/cloud/chats/{id}/stream", routing::get(chat_stream));
     configure_turns(router).layer(Extension(catalog))
 }
 
@@ -40,6 +42,33 @@ fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
 #[cfg(not(target_os = "linux"))]
 fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
     router
+}
+
+async fn chat_stream(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<EventsQuery>, QueryRejection>,
+) -> Result<hosted_stream::HostedSse, ApiError> {
+    let access = StreamAccess::open(auth, &headers).await?;
+    let id = path_value(id)?;
+    let seq = parse_cursor(query_value(query)?.after_seq, &headers)?;
+    let owner = access.owner().to_owned();
+    let changes = catalog.watch();
+    let initial = catalog.replay(&owner, id, seq).await?;
+    Ok(hosted_stream::events(
+        access,
+        seq,
+        initial,
+        changes,
+        None,
+        move |seq| {
+            let catalog = catalog.clone();
+            let owner = owner.clone();
+            async move { catalog.replay(&owner, id, seq).await }
+        },
+    ))
 }
 
 async fn chat_events(

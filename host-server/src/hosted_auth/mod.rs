@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
+#[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
+use tokio::sync::Semaphore;
 use tokio::sync::{Mutex, mpsc};
 
 use crate::cloud_catalog::CatalogRoutes;
@@ -28,6 +30,8 @@ pub struct HostedAuth {
     pub(crate) public_origin: Arc<str>,
     pub(crate) authority: Arc<str>,
     catalog: CatalogRoutes,
+    #[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
+    pub(crate) stream_slots: Arc<Semaphore>,
     #[cfg(target_os = "linux")]
     pub(crate) secret_chats: Option<SecretChats>,
 }
@@ -52,6 +56,8 @@ impl HostedAuth {
             public_origin: Arc::from(settings.public_origin),
             authority: Arc::from(settings.authority),
             catalog,
+            #[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
+            stream_slots: Arc::new(Semaphore::new(32)),
             #[cfg(target_os = "linux")]
             secret_chats: None,
         })
@@ -78,7 +84,9 @@ async fn deliver(
 }
 
 #[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
-pub(crate) use routes::authenticated_email;
+pub(crate) use routes::{authenticate_session, authenticated_email};
+#[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
+pub(crate) use state::SessionRecord;
 
 pub fn router(auth: HostedAuth) -> axum::Router {
     routes::router(auth)
