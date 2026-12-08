@@ -224,10 +224,10 @@ impl DecisionBroker {
         };
         let mut result = Ok(());
         for id in ids {
-            if let Err(error) = self.resolve(id, PermissionDecision::Cancel).await {
-                if result.is_ok() {
-                    result = Err(error);
-                }
+            if let Err(error) = self.resolve(id, PermissionDecision::Cancel).await
+                && result.is_ok()
+            {
+                result = Err(error);
             }
         }
         let mut state = self.state.lock().await;
