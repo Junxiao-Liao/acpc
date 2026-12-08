@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::approvals::{PermissionCard, PermissionDecision};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionEvent {
     pub logical_session_id: Uuid,
@@ -31,4 +33,11 @@ pub enum Event {
     },
     PromptFinished,
     PromptFailed,
+    PermissionRequested {
+        card: PermissionCard,
+    },
+    PermissionResolved {
+        decision_id: Uuid,
+        decision: PermissionDecision,
+    },
 }

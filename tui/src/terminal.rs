@@ -1,15 +1,16 @@
 use std::io::Write;
 
+use acpc_core::approvals::DecisionBroker;
 use acpc_core::handoff::{HandoffSource, prepare_switch};
 use acpc_core::registry::Harness;
 use acpc_core::registry_file::load_registry;
 use acpc_core::{LocalEventStore, Session};
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, BufReader};
 use uuid::Uuid;
 
-use crate::session_output;
+use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
+use crate::{session_output, terminal_approvals};
 
 pub async fn run(
     session: &mut Session,
@@ -19,12 +20,19 @@ pub async fn run(
     context: &mut TerminalSessionContext<'_>,
 ) -> anyhow::Result<()> {
     if let Some(prompt) = prompt {
-        return session_output::prompt(session, store, logical_session_id, &prompt, display_update)
-            .await;
+        return session_output::prompt(
+            session,
+            store,
+            logical_session_id,
+            &prompt,
+            display_update,
+            None,
+        )
+        .await;
     }
 
-    let stdin = tokio::io::stdin();
-    let mut lines = BufReader::new(stdin).lines();
+    let mut lines = TerminalInput::new()?;
+    let mut broker = DecisionBroker::new((*store).clone(), logical_session_id);
     while let Some(line) = lines.next_line().await? {
         if line == "/quit" {
             break;
@@ -67,13 +75,23 @@ pub async fn run(
                     *context.current_harness = next.to_owned();
                     context.current_is_local =
                         matches!(registry.harness(next), Ok(Harness::Stdio { .. }));
+                    broker = DecisionBroker::new((*store).clone(), logical_session_id);
                     eprintln!("Harness: {next}");
                 }
                 Err(error) => eprintln!("Switch failed: {error}"),
             }
             continue;
         }
-        session_output::prompt(session, store, logical_session_id, &line, display_update).await?;
+        terminal_approvals::prompt_interactive(
+            session,
+            store,
+            logical_session_id,
+            &line,
+            &mut lines,
+            &broker,
+            display_update,
+        )
+        .await?;
     }
     Ok(())
 }

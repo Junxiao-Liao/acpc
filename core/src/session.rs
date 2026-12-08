@@ -1,11 +1,17 @@
 use std::time::Duration;
 
+use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::negotiation::{Negotiated, Version};
 use acpc_protocol::rpc::RpcMessage;
 use anyhow::{anyhow, ensure};
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 use tokio::time::timeout;
+use uuid::Uuid;
 
+use crate::approvals::DecisionBroker;
+use crate::approvals::broker::ApprovalOpening;
 use crate::peer::{Peer, reject_agent_request};
 
 pub struct Session {
@@ -26,10 +32,20 @@ impl Session {
     pub async fn prompt(
         &mut self,
         text: &str,
+        on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.prompt_with_decisions(text, None, on_update).await
+    }
+
+    pub async fn prompt_with_decisions(
+        &mut self,
+        text: &str,
+        broker: Option<&DecisionBroker>,
         mut on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
         ensure!(!text.is_empty(), "prompt must not be empty");
         let version = self.negotiated.version;
+        let mut pending_replies = FuturesUnordered::new();
         let result = timeout(Duration::from_secs(600), async {
             let request_id = self
                 .peer
@@ -46,7 +62,16 @@ impl Session {
                 if version == Version::V2 && acknowledged && idle {
                     return Ok(());
                 }
-                match self.peer.receive().await? {
+                let message = tokio::select! {
+                    message = self.peer.receive() => message?,
+                    reply = pending_replies.next(), if !pending_replies.is_empty() => {
+                        if let Some(reply) = reply.transpose()?.flatten() {
+                            self.peer.send(reply).await?;
+                        }
+                        continue;
+                    }
+                };
+                match message {
                     RpcMessage::Response { id, outcome } if id == expected_id => {
                         outcome
                             .map_err(|error| anyhow!("agent returned error code {}", error.code))?;
@@ -56,10 +81,42 @@ impl Session {
                         acknowledged = true;
                     }
                     RpcMessage::Response { .. } => {}
-                    RpcMessage::Request { id, method, .. } => {
-                        reject_agent_request(&self.peer, id, &method).await?;
+                    RpcMessage::Request { id, method, params } => {
+                        let in_scope = params.get("sessionId").and_then(Value::as_str)
+                            == Some(self.native_id.as_str());
+                        if let (Some(broker), true) =
+                            (broker, method == "session/request_permission" && in_scope)
+                        {
+                            match broker
+                                .open_request(id, &params, self.negotiated.version)
+                                .await?
+                            {
+                                ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
+                                ApprovalOpening::Pending {
+                                    decision_id,
+                                    response,
+                                } => {
+                                    pending_replies.push(wait_for_permission(
+                                        broker,
+                                        decision_id,
+                                        response,
+                                    ));
+                                }
+                                ApprovalOpening::Ignored => {}
+                            }
+                        } else {
+                            reject_agent_request(&self.peer, id, &method).await?;
+                        }
                     }
                     RpcMessage::Notification { method, params } => {
+                        if method == "$/cancel_request" {
+                            if let (Some(broker), Some(request_id)) =
+                                (broker, params.get("requestId"))
+                            {
+                                broker.cancel_rpc_request(request_id).await?;
+                            }
+                            continue;
+                        }
                         if method != "session/update" {
                             continue;
                         }
@@ -103,13 +160,59 @@ impl Session {
             }
         })
         .await;
-        match result {
+        let primary = match result {
             Ok(result) => result,
             Err(_) => Err(anyhow!("prompt timed out")),
+        };
+        let cancellation = match broker {
+            Some(broker) => broker.cancel_pending().await,
+            None => Ok(()),
+        };
+        let mut drain_error = None;
+        if primary.is_ok() {
+            let _ = timeout(Duration::from_secs(2), async {
+                while let Some(reply) = pending_replies.next().await {
+                    match reply {
+                        Ok(Some(reply)) => {
+                            let _ = self.peer.send(reply).await;
+                        }
+                        Ok(None) => {}
+                        Err(error) => {
+                            if drain_error.is_none() {
+                                drain_error = Some(error);
+                            }
+                        }
+                    }
+                }
+            })
+            .await;
+        }
+        primary?;
+        cancellation?;
+        match drain_error {
+            Some(error) => Err(error),
+            None => Ok(()),
         }
     }
+
     pub async fn shutdown(self) {
         self.peer.shutdown().await;
+    }
+}
+
+async fn wait_for_permission(
+    broker: &DecisionBroker,
+    decision_id: Uuid,
+    mut response: oneshot::Receiver<Value>,
+) -> anyhow::Result<Option<Value>> {
+    match timeout(Duration::from_secs(60), &mut response).await {
+        Ok(value) => Ok(value.ok()),
+        Err(_) => {
+            broker
+                .resolve(decision_id, PermissionDecision::Cancel)
+                .await?;
+            Ok(response.await.ok())
+        }
     }
 }
 

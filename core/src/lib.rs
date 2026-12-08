@@ -1,3 +1,4 @@
+pub mod approvals;
 pub mod handoff;
 pub mod local_events;
 pub mod peer;

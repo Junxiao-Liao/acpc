@@ -3,6 +3,8 @@ mod native_session;
 mod replay;
 mod session_output;
 mod terminal;
+mod terminal_approvals;
+mod terminal_input;
 mod terminal_session;
 
 use std::path::PathBuf;

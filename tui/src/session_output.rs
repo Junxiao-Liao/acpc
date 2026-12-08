@@ -1,3 +1,4 @@
+use acpc_core::approvals::DecisionBroker;
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
 use serde_json::Value;
@@ -9,6 +10,7 @@ pub async fn prompt(
     logical_session_id: Uuid,
     text: &str,
     mut display_update: impl FnMut(Value),
+    broker: Option<&DecisionBroker>,
 ) -> anyhow::Result<()> {
     store
         .append(
@@ -19,7 +21,7 @@ pub async fn prompt(
         )
         .await?;
     let result = session
-        .prompt(text, async |update| -> anyhow::Result<()> {
+        .prompt_with_decisions(text, broker, async |update| -> anyhow::Result<()> {
             store
                 .append(
                     logical_session_id,
