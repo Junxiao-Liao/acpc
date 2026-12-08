@@ -69,7 +69,29 @@ while True:
     elif method == "session/prompt":
         session = params.get("sessionId")
         require(session == "hosted-runtime-fixture")
-        notify(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "secret fixture answer"}})
+        prompt = params.get("prompt") or []
+        text = prompt[0].get("text") if prompt and isinstance(prompt[0], dict) else ""
+        try:
+            context = json.loads(text.splitlines()[-1])
+        except Exception:
+            context = None
+        if isinstance(context, dict) and isinstance(context.get("message"), str):
+            message_text = context["message"]
+            if message_text == "cloud failing test":
+                raise SystemExit(9)
+            if message_text == "cloud first test":
+                require(context.get("project_instructions") == "Prefer plain text")
+                require(context.get("history") == [])
+                answer = "cloud first answer"
+            elif message_text == "cloud follow-up test":
+                require(context.get("history") == [{"role": "user", "text": "cloud first test"}, {"role": "assistant", "text": "cloud first answer"}])
+                answer = "cloud follow-up answer"
+            else:
+                raise SystemExit(2)
+        else:
+            require(text == "secret fixture prompt")
+            answer = "secret fixture answer"
+        notify(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": answer}})
         write({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
 '''
 
@@ -222,6 +244,114 @@ def secret_case(root, valid_config, initial_containers):
             assert_container_set(initial_containers)
 
 
+def cloud_events(port, chat_id, credentials, after_seq=0):
+    status, body, _ = auth.request(
+        port,
+        "GET",
+        "/api/cloud/chats/" + chat_id + "/events?after_seq=" + str(after_seq),
+        headers=credentials,
+    )
+    if status != 200:
+        raise AssertionError("cloud chat replay failed with status " + str(status))
+    return body
+
+
+def post_cloud_turn(port, chat_id, credentials, text, after_seq):
+    return auth.request(
+        port,
+        "POST",
+        "/api/cloud/chats/" + chat_id + "/prompts",
+        {"text": text, "after_seq": after_seq},
+        credentials,
+    )
+
+
+def assert_cloud_turn(events, chat_id, first_seq, text, answer):
+    if len(events) != 3:
+        raise AssertionError("cloud turn did not contain exactly three events")
+    if [event.get("kind") for event in events] != ["prompt_submitted", "agent_update", "prompt_finished"]:
+        raise AssertionError("cloud turn event kinds mismatch")
+    if [event.get("seq") for event in events] != [first_seq, first_seq + 1, first_seq + 2]:
+        raise AssertionError("cloud turn event sequence mismatch")
+    if any(event.get("logical_session_id") != chat_id for event in events):
+        raise AssertionError("cloud turn logical session mismatch")
+    turn_id = events[0].get("turn_id")
+    if not turn_id or events[2].get("turn_id") != turn_id:
+        raise AssertionError("cloud turn id mismatch")
+    update = events[1].get("update") or {}
+    if events[0].get("text") != text or update.get("messageId") != turn_id or update.get("content", {}).get("text") != answer:
+        raise AssertionError("cloud turn canonical content mismatch")
+
+
+def durable_case(root, valid_config, initial_containers):
+    with auth.auth_fixture(catalog=True) as (auth_root, smtp, command, environment):
+        runtime_command = command + ["--secret-chat-runtime", str(valid_config)]
+        with auth.running_host(command, environment) as port:
+            first = auth.native_auth(port, smtp, "allowed@example.test")
+            second = auth.native_auth(port, smtp, "second@example.test")
+            status, project, _ = auth.request(
+                port,
+                "POST",
+                "/api/cloud/projects",
+                {"title": "cloud project", "instructions": "Prefer plain text"},
+                first,
+            )
+            if status != 201:
+                raise AssertionError("cloud project creation failed")
+            status, chat, _ = auth.request(
+                port,
+                "POST",
+                "/api/cloud/chats",
+                {"title": "cloud chat", "project_id": project["id"]},
+                first,
+            )
+            if status != 201:
+                raise AssertionError("cloud chat creation failed")
+            chat_id = chat["id"]
+            if cloud_events(port, chat_id, first) != []:
+                raise AssertionError("new cloud chat replay was not empty")
+            unknown = "00000000-0000-0000-0000-000000000000"
+            for candidate, credentials in ((chat_id, second), (unknown, first)):
+                status, _, _ = auth.request(port, "GET", "/api/cloud/chats/" + candidate + "/events", headers=credentials)
+                if status != 404:
+                    raise AssertionError("foreign or unknown cloud chat did not return 404")
+            status, _, _ = post_cloud_turn(port, chat_id, first, "cloud first test", 0)
+            if status != 503:
+                raise AssertionError("cloud turn without runtime did not return 503")
+        with auth.running_host(runtime_command, environment) as port:
+            first = auth.native_auth(port, smtp, "allowed@example.test")
+            status, first_events, _ = post_cloud_turn(port, chat_id, first, "cloud first test", 0)
+            if status != 200:
+                raise AssertionError("first cloud turn failed with status " + str(status))
+            assert_cloud_turn(first_events, chat_id, 1, "cloud first test", "cloud first answer")
+            status, _, _ = post_cloud_turn(port, chat_id, first, "cloud follow-up test", 0)
+            if status != 409:
+                raise AssertionError("stale cloud turn did not return 409")
+            status, _, _ = post_cloud_turn(port, chat_id, first, "cloud failing test", 3)
+            if status != 502:
+                raise AssertionError("failing cloud turn did not return 502")
+            if cloud_events(port, chat_id, first, after_seq=3) != []:
+                raise AssertionError("failed cloud turn was partially committed")
+            assert_container_set(initial_containers)
+        with auth.running_host(runtime_command, environment) as port:
+            first = auth.native_auth(port, smtp, "allowed@example.test")
+            second = auth.native_auth(port, smtp, "second@example.test")
+            if cloud_events(port, chat_id, first) != first_events:
+                raise AssertionError("durable cloud replay did not survive restart")
+            status, _, _ = auth.request(port, "GET", "/api/cloud/chats/" + chat_id + "/events", headers=second)
+            if status != 404:
+                raise AssertionError("foreign cloud chat was accessible after restart")
+            status, follow_events, _ = post_cloud_turn(port, chat_id, first, "cloud follow-up test", 3)
+            if status != 200:
+                raise AssertionError("follow-up cloud turn failed with status " + str(status))
+            assert_cloud_turn(follow_events, chat_id, 4, "cloud follow-up test", "cloud follow-up answer")
+            if cloud_events(port, chat_id, first, after_seq=3) != follow_events:
+                raise AssertionError("cloud follow-up replay slice mismatch")
+            if list(root.rglob("events.sqlite3")) or list(root.rglob("session-leases")) or list(auth_root.rglob("events.sqlite3")) or list(auth_root.rglob("session-leases")):
+                raise AssertionError("durable cloud turn wrote local event state")
+            assert_container_set(initial_containers)
+
+
 def main():
     podman = shutil.which("podman")
     if not podman:
@@ -261,6 +391,7 @@ def main():
             raise AssertionError("early-exiting hosted runtime unexpectedly succeeded")
         assert_container_set(initial_containers)
         secret_case(root, valid_config, initial_containers)
+        durable_case(root, valid_config, initial_containers)
 
 
 if __name__ == "__main__":

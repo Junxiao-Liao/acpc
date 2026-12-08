@@ -2,6 +2,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(target_os = "linux")]
+use acpc_protocol::events::Event;
+use acpc_protocol::events::SessionEvent;
 use axum::http::StatusCode;
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -29,6 +32,9 @@ pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
     connection
         .execute_batch(include_str!("../cloud_catalog.sql"))
         .await?;
+    connection
+        .execute_batch(include_str!("0001_chat_events.sql"))
+        .await?;
     Ok(catalog)
 }
 
@@ -37,6 +43,99 @@ impl CloudCatalog {
         let connection = self.database.connect()?;
         connection.execute_batch("PRAGMA foreign_keys = ON").await?;
         Ok(connection)
+    }
+
+    pub(super) async fn replay(
+        &self,
+        owner: &str,
+        chat: Uuid,
+        after_seq: i64,
+    ) -> Result<Vec<SessionEvent>, ApiError> {
+        let connection = self.connection().await.map_err(|_| unavailable())?;
+        let chat_key = chat.to_string();
+        chat_instructions(&connection, owner, &chat_key).await?;
+        read_events(
+            &connection,
+            chat,
+            "SELECT seq, payload FROM chat_events WHERE owner = ?1 AND chat_id = ?2 AND seq > ?3 ORDER BY seq LIMIT 96",
+            turso::params![owner, chat_key, after_seq],
+        )
+        .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn turn_context(
+        &self,
+        owner: &str,
+        chat: Uuid,
+        expected_seq: i64,
+    ) -> Result<(String, Vec<SessionEvent>), ApiError> {
+        let connection = self.connection().await.map_err(|_| unavailable())?;
+        let chat_key = chat.to_string();
+        let instructions = chat_instructions(&connection, owner, &chat_key).await?;
+        let mut history = read_events(
+            &connection,
+            chat,
+            "SELECT seq, payload FROM chat_events WHERE owner = ?1 AND chat_id = ?2 ORDER BY seq DESC LIMIT 12",
+            turso::params![owner, chat_key],
+        )
+        .await?;
+        if history.first().map_or(0, |event| event.seq) != expected_seq {
+            return Err(stale_cursor());
+        }
+        history.reverse();
+        Ok((instructions, history))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn commit_turn(
+        &self,
+        owner: &str,
+        chat: Uuid,
+        expected_seq: i64,
+        events: [Event; 3],
+    ) -> Result<Vec<SessionEvent>, ApiError> {
+        let _guard = self.writer.lock().await;
+        let mut connection = self.connection().await.map_err(|_| unavailable())?;
+        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
+        let transaction = connection.transaction().await.map_err(|_| unavailable())?;
+        let chat_key = chat.to_string();
+        chat_instructions(&transaction, owner, &chat_key).await?;
+        let current_seq: i64 = transaction
+            .query(
+                "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
+                turso::params![owner, chat_key.as_str()],
+            )
+            .await
+            .map_err(|_| unavailable())?
+            .next()
+            .await
+            .map_err(|_| unavailable())?
+            .ok_or_else(unavailable)?
+            .get(0)
+            .map_err(|_| unavailable())?;
+        if current_seq != expected_seq {
+            return Err(stale_cursor());
+        }
+        let mut committed = Vec::with_capacity(events.len());
+        for (offset, event) in (1..).zip(events) {
+            let seq = current_seq.checked_add(offset).ok_or_else(unavailable)?;
+            let payload = serde_json::to_string(&event).map_err(|_| unavailable())?;
+            transaction
+                .execute(
+                    "INSERT INTO chat_events (owner, chat_id, seq, payload) VALUES (?1, ?2, ?3, ?4)",
+                    turso::params![owner, chat_key.as_str(), seq, payload],
+                )
+                .await
+                .map_err(|_| unavailable())?;
+            committed.push(SessionEvent {
+                logical_session_id: chat,
+                seq,
+                event,
+            });
+        }
+        transaction.commit().await.map_err(|_| unavailable())?;
+        Ok(committed)
     }
 
     pub(super) async fn create_project(
@@ -165,6 +264,53 @@ impl CloudCatalog {
         }
         Ok(chats)
     }
+}
+
+async fn chat_instructions(
+    connection: &turso::Connection,
+    owner: &str,
+    chat: &str,
+) -> Result<String, ApiError> {
+    let mut rows = connection
+        .query(
+            "SELECT COALESCE(p.instructions, '') FROM chats c LEFT JOIN chat_projects p ON p.owner = c.owner AND p.id = c.project_id WHERE c.owner = ?1 AND c.id = ?2",
+            turso::params![owner, chat],
+        )
+        .await
+        .map_err(|_| unavailable())?;
+    rows.next()
+        .await
+        .map_err(|_| unavailable())?
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?
+        .get(0)
+        .map_err(|_| unavailable())
+}
+
+async fn read_events(
+    connection: &turso::Connection,
+    chat: Uuid,
+    sql: &str,
+    params: impl turso::IntoParams,
+) -> Result<Vec<SessionEvent>, ApiError> {
+    let mut rows = connection
+        .query(sql, params)
+        .await
+        .map_err(|_| unavailable())?;
+    let mut events = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|_| unavailable())? {
+        let payload: String = row.get(1).map_err(|_| unavailable())?;
+        events.push(SessionEvent {
+            logical_session_id: chat,
+            seq: row.get(0).map_err(|_| unavailable())?,
+            event: serde_json::from_str(&payload).map_err(|_| unavailable())?,
+        });
+    }
+    Ok(events)
+}
+
+#[cfg(target_os = "linux")]
+fn stale_cursor() -> ApiError {
+    ApiError(StatusCode::CONFLICT, "cloud chat cursor changed")
 }
 
 fn unavailable() -> ApiError {

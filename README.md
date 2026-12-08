@@ -102,7 +102,7 @@ Replay uses `?after_seq=0` on `/api/sessions/{id}/events` (JSON), `/stream` (SSE
 
 ### Hosted auth and catalog
 
-`acpc-host --auth-config auth.json --port 0` starts the email-OTP API and optionally the cloud catalog. It binds only IPv4 loopback and does not open the local event store or expose local session control routes. It does not launch a harness unless the operator enables Secret Chats. TLS termination, public ingress and trusted client-IP forwarding are not included. OTP challenges and authentication sessions disappear on restart.
+`acpc-host --auth-config auth.json --port 0` starts the email-OTP API and optionally the cloud catalog. It binds only IPv4 loopback and does not open the local event store or expose local session control routes. It does not launch a harness unless the operator enables Secret Chats or durable hosted turns with `--secret-chat-runtime`. TLS termination, public ingress and trusted client-IP forwarding are not included. OTP challenges and authentication sessions disappear on restart.
 
 ```json
 {
@@ -122,7 +122,9 @@ Replay uses `?after_seq=0` on `/api/sessions/{id}/events` (JSON), `/stream` (SSE
 }
 ```
 
-Build catalog support with `cargo build -p acpc-host-server --features cloud-catalog` and set `cloud_database` to an absolute path in an operator-private persistent directory. `GET` and `POST` at `/api/cloud/projects` and `/api/cloud/chats` list and create metadata for the signed-in account. Conversation events, live agents, and sync are not part of this catalog.
+Build catalog support with `cargo build -p acpc-host-server --features cloud-catalog` and set `cloud_database` to an absolute path in an operator-private persistent directory. `GET` and `POST` at `/api/cloud/projects` and `/api/cloud/chats` list and create metadata for the signed-in account. `GET /api/cloud/chats/{id}/events?after_seq=0` replays up to 96 events per page; use the last returned `seq` for the next page.
+
+On Linux, `--secret-chat-runtime` also enables `POST /api/cloud/chats/{id}/prompts`. Send `{"text":"Your prompt","after_seq":0}` for an empty chat; for later turns, send the latest sequence number. A stale cursor returns `409`; replay to catch up before retrying. Each turn uses a fresh offline container with the project instructions and up to four past turns as context. It commits the user prompt, final text answer and completion event together. Replay works without the runtime; streaming, tool cards, harness switching and native-state recovery are not implemented.
 
 The referenced environment variables supply secrets without placing them in the configuration file. `delivery.kind` can also be `resend` or `brevo` with an `api_key_env` field. The browser flow uses a Secure, HttpOnly, SameSite=Lax session cookie; native clients without an Origin header can explicitly request the JWT value after OTP verification.
 

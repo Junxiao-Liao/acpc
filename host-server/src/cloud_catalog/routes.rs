@@ -1,17 +1,19 @@
-use axum::extract::rejection::JsonRejection;
-use axum::extract::{Extension, Json, State};
+use acpc_protocol::events::SessionEvent;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Extension, Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Router, routing};
 
 use super::records::{ChatInput, ChatRecord, ProjectInput, ProjectRecord, valid_title};
 use super::store::CloudCatalog;
 use crate::ApiError;
-use crate::extract::json_body;
+use crate::event_cursor::EventsQuery;
+use crate::extract::{json_body, path_value, query_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
 
 pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
-    Router::new()
+    let router = Router::new()
         .route(
             "/api/cloud/projects",
             routing::post(create_project).get(list_projects),
@@ -20,7 +22,41 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
             "/api/cloud/chats",
             routing::post(create_chat).get(list_chats),
         )
-        .layer(Extension(catalog))
+        .route("/api/cloud/chats/{id}/events", routing::get(chat_events));
+    configure_turns(router).layer(Extension(catalog))
+}
+
+#[cfg(target_os = "linux")]
+fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
+    router
+        .route(
+            "/api/cloud/chats/{id}/prompts",
+            routing::post(super::turn::submit),
+        )
+        .layer(Extension(super::turn::TurnAdmission::default()))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
+    router
+}
+
+async fn chat_events(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<EventsQuery>, QueryRejection>,
+) -> Result<Json<Vec<SessionEvent>>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let query = query_value(query)?;
+    let after_seq = query.after_seq.unwrap_or(0);
+    if after_seq < 0 {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid replay cursor"));
+    }
+    let events = catalog.replay(&owner, id, after_seq).await?;
+    Ok(Json(events))
 }
 
 async fn create_project(

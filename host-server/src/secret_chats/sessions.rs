@@ -34,6 +34,11 @@ struct Chat {
 }
 
 impl SecretChats {
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) fn runtime(&self) -> HostedRuntime {
+        self.inner.runtime.clone()
+    }
+
     pub(crate) fn new(runtime: HostedRuntime) -> Self {
         Self {
             inner: Arc::new(Inner {

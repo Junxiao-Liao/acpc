@@ -6,6 +6,7 @@ use anyhow::anyhow;
 use crate::hosted_runtime::command::ContainerCommands;
 use crate::hosted_runtime::config::{self, RuntimeConfig};
 
+#[derive(Clone)]
 pub(crate) struct HostedRuntime(RuntimeConfig);
 
 impl HostedRuntime {

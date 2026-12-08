@@ -42,6 +42,10 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/host.py
       - if: matrix.os == 'ubuntu-latest'
+        run: cargo clippy --locked -p acpc-host-server --features cloud-catalog --all-targets -- -D warnings
+      - if: matrix.os == 'ubuntu-latest'
+        run: cargo build --locked -p acpc-host-server --features cloud-catalog
+      - if: matrix.os == 'ubuntu-latest'
         run: |
           if ! command -v podman >/dev/null 2>&1; then
             sudo apt-get update
@@ -51,10 +55,6 @@ jobs:
         run: podman pull docker.io/library/python:3.12-alpine
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/hosted_runtime.py
-      - if: matrix.os == 'ubuntu-latest'
-        run: cargo clippy --locked -p acpc-host-server --features cloud-catalog --all-targets -- -D warnings
-      - if: matrix.os == 'ubuntu-latest'
-        run: cargo build --locked -p acpc-host-server --features cloud-catalog
       - if: matrix.os == 'ubuntu-latest'
         run: ACPC_TEST_CLOUD_CATALOG=1 python checks/auth.py
       - if: matrix.os == 'ubuntu-latest'

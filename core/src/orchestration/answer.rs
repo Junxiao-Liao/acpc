@@ -23,17 +23,21 @@ pub(super) async fn collect_answer(
             collector.push(&update)
         })
         .await?;
-    Ok(collector.text)
+    Ok(collector.into_text())
 }
 
 #[derive(Default)]
-struct AnswerCollector {
+pub struct AnswerCollector {
     message_id: Option<String>,
     text: String,
 }
 
 impl AnswerCollector {
-    fn push(&mut self, update: &Value) -> anyhow::Result<()> {
+    pub fn into_text(self) -> String {
+        self.text
+    }
+
+    pub fn push(&mut self, update: &Value) -> anyhow::Result<()> {
         let kind = update
             .get("sessionUpdate")
             .and_then(Value::as_str)

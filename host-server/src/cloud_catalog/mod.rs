@@ -6,6 +6,10 @@ mod records;
 mod routes;
 #[cfg(feature = "cloud-catalog")]
 mod store;
+#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+mod turn;
+#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+mod turn_payload;
 
 use std::path::Path;
 

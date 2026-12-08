@@ -8,5 +8,6 @@ mod projection;
 mod usage_rollup;
 mod usage_update;
 
+pub use answer::AnswerCollector;
 pub use driver::{OrchestrationConfig, orchestrate_turn};
 pub use projection::OrchestrationUpdate;
