@@ -27,14 +27,35 @@ pub enum Event {
         to_harness: String,
         summarized: bool,
     },
+    PromptQueued {
+        turn_id: Uuid,
+        text: String,
+    },
     PromptSubmitted {
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_id: Option<Uuid>,
     },
     AgentUpdate {
         update: Value,
     },
-    PromptFinished,
-    PromptFailed,
+    PromptCancelRequested {
+        turn_id: Uuid,
+    },
+    PromptCancelled {
+        turn_id: Uuid,
+    },
+    PromptFinished {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_id: Option<Uuid>,
+    },
+    PromptFailed {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_id: Option<Uuid>,
+    },
+    QueuedPromptDiscarded {
+        turn_id: Uuid,
+    },
     PermissionRequested {
         card: PermissionCard,
     },

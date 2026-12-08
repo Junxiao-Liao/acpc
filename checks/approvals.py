@@ -1,5 +1,7 @@
 import json
 import os
+import select
+import time
 from pathlib import Path
 import subprocess
 import sys
@@ -161,6 +163,35 @@ def replay_events(data, completed):
     return [json.loads(line) for line in replay.stdout.splitlines()]
 
 
+
+def send_line(process, line):
+    process.stdin.write((line + "\n").encode("utf-8"))
+    process.stdin.flush()
+
+
+def read_stderr_until(fd, captured, needle, count=1):
+    deadline = time.monotonic() + 10
+    while bytes(captured).count(needle) < count:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AssertionError(f"timed out waiting for {needle!r}; stderr={bytes(captured)!r}")
+        ready, _, _ = select.select([fd], [], [], remaining)
+        if not ready:
+            raise AssertionError(f"timed out waiting for {needle!r}; stderr={bytes(captured)!r}")
+        chunk = os.read(fd, 4096)
+        if not chunk:
+            raise AssertionError(f"stderr closed before {needle!r}: {bytes(captured)!r}")
+        captured.extend(chunk)
+
+
+def read_stderr_to_eof(fd, captured):
+    while True:
+        chunk = os.read(fd, 4096)
+        if not chunk:
+            return bytes(captured).decode("utf-8")
+        captured.extend(chunk)
+
+
 def positive(version):
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -171,7 +202,28 @@ def positive(version):
         data = root / "data"
         write_registry(registry_path, log, "positive", version)
         command = [str(executable()), "--registry", str(registry_path), "--harness", "approval", "--cwd", str(workspace), "--data-dir", str(data)]
-        completed = subprocess.run(command, input="hello\n/always-this-session\n/deny\n/quit\n", capture_output=True, text=True, timeout=25)
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        captured_stderr = bytearray()
+        send_line(process, "hello")
+        read_stderr_until(process.stderr.fileno(), captured_stderr, b"Approval: Update notes", 1)
+        send_line(process, "/always-this-session")
+        read_stderr_until(process.stderr.fileno(), captured_stderr, b"Approval: Update notes", 2)
+        send_line(process, "/deny")
+        send_line(process, "/quit")
+        process.stdin.close()
+        try:
+            process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            raise AssertionError("approval CLI timed out")
+        stderr = read_stderr_to_eof(process.stderr.fileno(), captured_stderr)
+        stdout = process.stdout.read().decode("utf-8")
+        class Completed:
+            pass
+        completed = Completed()
+        completed.returncode = process.returncode
+        completed.stdout = stdout
+        completed.stderr = stderr
         if completed.returncode != 0:
             raise AssertionError(f"approval CLI failed: {completed.stderr}")
         if completed.stdout != "finished":

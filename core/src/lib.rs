@@ -12,6 +12,7 @@ mod registry_package;
 mod registry_resolution;
 pub mod session;
 pub mod transport;
+pub mod turn_queue;
 
 mod native_connection;
 mod remote_endpoint;

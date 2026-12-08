@@ -79,4 +79,4 @@ The digest is checked when configuration is loaded and again immediately before 
 acpc --registry registry.json --harness local-agent --cwd /path/to/project
 ```
 
-Useful commands in the interactive terminal are `/switch <harness>`, `/cancel`, `/approve`, `/deny`, `/always-this-session`, and `/quit`. Switching reloads the registry at that launch boundary; malformed replacements do not replace the last valid registry snapshot or interrupt the active harness.
+Useful commands in the interactive terminal are `/switch <harness>`, `/cancel-turn`, `/cancel`, `/approve`, `/deny`, `/always-this-session`, and `/quit`. Plain input submitted while a turn is active is queued. `/cancel-turn` cooperatively cancels the active turn. `/switch` and `/quit` are deferred until active and queued turns drain; once input is deferred or closed, pending approvals are cancelled because they can no longer be answered. Switching reloads the registry at that launch boundary; malformed replacements do not replace the last valid registry snapshot or interrupt the active harness.

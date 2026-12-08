@@ -34,4 +34,6 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/approvals.py
       - if: matrix.os == 'ubuntu-latest'
+        run: python checks/turns.py
+      - if: matrix.os == 'ubuntu-latest'
         run: python checks/registry.py

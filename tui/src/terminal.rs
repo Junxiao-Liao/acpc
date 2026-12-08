@@ -3,6 +3,7 @@ use std::io::Write;
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::handoff::{HandoffSource, prepare_switch};
 use acpc_core::registry::Harness;
+use acpc_core::turn_queue::TurnQueue;
 use acpc_core::{LocalEventStore, Session};
 use serde_json::Value;
 use uuid::Uuid;
@@ -32,67 +33,132 @@ pub async fn run(
 
     let mut lines = TerminalInput::new()?;
     let mut broker = DecisionBroker::new((*store).clone(), logical_session_id);
-    while let Some(line) = lines.next_line().await? {
+    let queue = TurnQueue::new((*store).clone(), logical_session_id);
+    let mut deferred = None::<String>;
+    loop {
+        if let Some(turn) = queue.begin_next().await? {
+            let result = terminal_approvals::run_queued_turn(
+                session,
+                &turn,
+                &mut lines,
+                terminal_approvals::TurnInput {
+                    store,
+                    logical_session_id,
+                    queue: &queue,
+                    broker: &broker,
+                },
+                deferred.is_some(),
+                display_update,
+            )
+            .await;
+            match result {
+                Ok(command) => {
+                    if let Some(command) = command {
+                        deferred = Some(command);
+                    }
+                }
+                Err(error) => {
+                    let _ = queue.discard_waiting().await;
+                    return Err(error);
+                }
+            }
+            continue;
+        }
+        if let Some(command) = deferred.take() {
+            if command == "/quit" {
+                return Ok(());
+            }
+            handle_switch(
+                session,
+                store,
+                logical_session_id,
+                context,
+                &command,
+                &mut broker,
+            )
+            .await;
+            continue;
+        }
+        let Some(line) = lines.next_line().await? else {
+            break;
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
         if line == "/quit" {
             break;
         }
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(next) = line.strip_prefix("/switch ") {
-            let next = next.trim();
-            if next.is_empty()
-                || next == context.current_harness.as_str()
-                || next.chars().any(char::is_control)
-            {
-                eprintln!("Switch failed: invalid harness");
-                continue;
-            }
-            let registry = match context.registry.refresh().await {
-                Ok(registry) => registry,
-                Err(error) => {
-                    eprintln!("Switch failed: {error}");
-                    continue;
-                }
-            };
-            match prepare_switch(
+        if line.starts_with("/switch ") {
+            handle_switch(
+                session,
                 store,
                 logical_session_id,
-                registry.as_ref(),
-                context.local_cwd,
-                HandoffSource {
-                    harness_id: context.current_harness.as_str(),
-                    is_local: context.current_is_local,
-                },
-                next,
+                context,
+                &line,
+                &mut broker,
             )
-            .await
-            {
-                Ok(target) => {
-                    let old = std::mem::replace(session, target);
-                    old.shutdown().await;
-                    *context.current_harness = next.to_owned();
-                    context.current_is_local =
-                        matches!(registry.harness(next), Ok(Harness::Stdio { .. }));
-                    broker = DecisionBroker::new((*store).clone(), logical_session_id);
-                    eprintln!("Harness: {next}");
-                }
-                Err(error) => eprintln!("Switch failed: {error}"),
-            }
+            .await;
             continue;
         }
-        terminal_approvals::prompt_interactive(
-            session,
-            store,
-            logical_session_id,
-            &line,
-            &mut lines,
-            &broker,
-            display_update,
-        )
-        .await?;
+        if line.starts_with('/') {
+            eprintln!("Use plain text for a prompt, /cancel-turn, /switch <harness>, or /quit.");
+            continue;
+        }
+        terminal_approvals::submit_interactive(&queue, line).await;
     }
     Ok(())
+}
+
+async fn handle_switch(
+    session: &mut Session,
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    context: &mut TerminalSessionContext<'_>,
+    command: &str,
+    broker: &mut DecisionBroker,
+) {
+    let Some(next) = command.strip_prefix("/switch ") else {
+        eprintln!("Switch failed: invalid harness");
+        return;
+    };
+    let next = next.trim();
+    if next.is_empty()
+        || next == context.current_harness.as_str()
+        || next.chars().any(char::is_control)
+    {
+        eprintln!("Switch failed: invalid harness");
+        return;
+    }
+    let registry = match context.registry.refresh().await {
+        Ok(registry) => registry,
+        Err(error) => {
+            eprintln!("Switch failed: {error}");
+            return;
+        }
+    };
+    match prepare_switch(
+        store,
+        logical_session_id,
+        registry.as_ref(),
+        context.local_cwd,
+        HandoffSource {
+            harness_id: context.current_harness.as_str(),
+            is_local: context.current_is_local,
+        },
+        next,
+    )
+    .await
+    {
+        Ok(target) => {
+            let old = std::mem::replace(session, target);
+            old.shutdown().await;
+            *context.current_harness = next.to_owned();
+            context.current_is_local = matches!(registry.harness(next), Ok(Harness::Stdio { .. }));
+            *broker = DecisionBroker::new((*store).clone(), logical_session_id);
+            eprintln!("Harness: {next}");
+        }
+        Err(error) => eprintln!("Switch failed: {error}"),
+    }
 }
 
 fn display_update(update: Value) {

@@ -34,7 +34,7 @@ pub async fn compile_handoff(
             after = row.seq;
             count += 1;
             match row.event {
-                Event::PromptSubmitted { text } => {
+                Event::PromptSubmitted { text, .. } => {
                     flush_agent(&mut agents, &mut current_agent);
                     let text = clean(&text);
                     if objective.is_none() && !text.trim().is_empty() {
@@ -58,8 +58,10 @@ pub async fn compile_handoff(
                         push_bounded(&mut errors, "A tool call failed".to_owned());
                     }
                 }
-                Event::PromptFinished => flush_agent(&mut agents, &mut current_agent),
-                Event::PromptFailed => {
+                Event::PromptFinished { .. } | Event::PromptCancelled { .. } => {
+                    flush_agent(&mut agents, &mut current_agent)
+                }
+                Event::PromptFailed { .. } => {
                     flush_agent(&mut agents, &mut current_agent);
                     push_bounded(&mut errors, "The previous prompt failed".to_owned())
                 }

@@ -1,4 +1,5 @@
 use acpc_core::approvals::DecisionBroker;
+use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
 use serde_json::Value;
@@ -17,30 +18,73 @@ pub async fn prompt(
             logical_session_id,
             Event::PromptSubmitted {
                 text: text.to_owned(),
+                turn_id: None,
             },
         )
         .await?;
     let result = session
         .prompt_with_decisions(text, broker, async |update| -> anyhow::Result<()> {
-            store
-                .append(
-                    logical_session_id,
-                    Event::AgentUpdate {
-                        update: update.clone(),
-                    },
-                )
-                .await?;
-            display_update(update);
-            Ok(())
+            record_update(store, logical_session_id, update, &mut display_update).await
         })
         .await;
     let recorded = if result.is_ok() {
         store
-            .append(logical_session_id, Event::PromptFinished)
+            .append(logical_session_id, Event::PromptFinished { turn_id: None })
             .await
     } else {
-        store.append(logical_session_id, Event::PromptFailed).await
+        store
+            .append(logical_session_id, Event::PromptFailed { turn_id: None })
+            .await
     };
     recorded?;
     result
+}
+
+pub async fn queued_prompt(
+    session: &mut Session,
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    turn: &QueuedTurn,
+    queue: &TurnQueue,
+    broker: &DecisionBroker,
+    mut display_update: impl FnMut(Value),
+) -> anyhow::Result<()> {
+    let result = session
+        .prompt_controlled(
+            &turn.text,
+            Some(broker),
+            turn.cancellation.clone(),
+            async |update| -> anyhow::Result<()> {
+                record_update(store, logical_session_id, update, &mut display_update).await
+            },
+        )
+        .await;
+    match result {
+        Ok(outcome) => {
+            queue.finish(turn.id, outcome).await?;
+            Ok(())
+        }
+        Err(error) => {
+            let _ = queue.finish(turn.id, TurnOutcome::Failed).await;
+            Err(error)
+        }
+    }
+}
+
+async fn record_update(
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    update: Value,
+    display_update: &mut impl FnMut(Value),
+) -> anyhow::Result<()> {
+    store
+        .append(
+            logical_session_id,
+            Event::AgentUpdate {
+                update: update.clone(),
+            },
+        )
+        .await?;
+    display_update(update);
+    Ok(())
 }

@@ -2,17 +2,19 @@ use std::time::Duration;
 
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::negotiation::{Negotiated, Version};
-use acpc_protocol::rpc::RpcMessage;
+use acpc_protocol::rpc::{self, RpcMessage};
 use anyhow::{anyhow, ensure};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
-use tokio::time::timeout;
+use tokio::time::{Instant, sleep_until, timeout, timeout_at};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 use crate::approvals::broker::ApprovalOpening;
 use crate::peer::{Peer, reject_agent_request};
+use crate::turn_queue::TurnOutcome;
 
 pub struct Session {
     peer: Peer,
@@ -41,8 +43,25 @@ impl Session {
         &mut self,
         text: &str,
         broker: Option<&DecisionBroker>,
-        mut on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
+        on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
+        let outcome = self
+            .prompt_controlled(text, broker, CancellationToken::new(), on_update)
+            .await?;
+        match outcome {
+            TurnOutcome::Finished => Ok(()),
+            TurnOutcome::Cancelled => Err(anyhow!("prompt cancelled")),
+            TurnOutcome::Failed => Err(anyhow!("prompt failed")),
+        }
+    }
+
+    pub async fn prompt_controlled(
+        &mut self,
+        text: &str,
+        broker: Option<&DecisionBroker>,
+        cancellation: CancellationToken,
+        mut on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
+    ) -> anyhow::Result<TurnOutcome> {
         ensure!(!text.is_empty(), "prompt must not be empty");
         let version = self.negotiated.version;
         let mut pending_replies = FuturesUnordered::new();
@@ -56,11 +75,16 @@ impl Session {
                 .await?;
             let expected_id = Value::from(request_id);
             let mut acknowledged = false;
-            let mut idle = false;
+            let mut completion = None::<TurnOutcome>;
             let mut prompt_evidence = false;
+            let mut cancel_requested = false;
+            let mut cancel_deadline = None::<Instant>;
             loop {
-                if version == Version::V2 && acknowledged && idle {
-                    return Ok(());
+                if version == Version::V2
+                    && acknowledged
+                    && let Some(outcome) = completion
+                {
+                    return Ok(outcome);
                 }
                 let message = tokio::select! {
                     message = self.peer.receive() => message?,
@@ -70,23 +94,67 @@ impl Session {
                         }
                         continue;
                     }
+                    _ = cancellation.cancelled(), if !cancel_requested => {
+                        cancel_requested = true;
+                        let deadline = Instant::now() + Duration::from_secs(5);
+                        cancel_deadline = Some(deadline);
+                        let cancel = rpc::notification(
+                            "session/cancel",
+                            json!({"sessionId":self.native_id}),
+                        );
+                        match timeout_at(deadline, self.peer.send(cancel)).await {
+                            Ok(Ok(())) => {}
+                            Ok(Err(error)) => return Err(error),
+                            Err(_) => return Err(anyhow!("prompt cancellation send timed out")),
+                        }
+                        if let Some(broker) = broker {
+                            timeout_at(deadline, broker.cancel_pending())
+                                .await
+                                .map_err(|_| anyhow!("prompt cancellation timed out"))??;
+                        }
+                        continue;
+                    }
+                    _ = async {
+                        if let Some(deadline) = cancel_deadline {
+                            sleep_until(deadline).await;
+                        }
+                    }, if cancel_deadline.is_some() => {
+                        return Err(anyhow!("cancelled prompt did not finish"));
+                    }
                 };
                 match message {
-                    RpcMessage::Response { id, outcome } if id == expected_id => {
-                        outcome
-                            .map_err(|error| anyhow!("agent returned error code {}", error.code))?;
-                        if version == Version::V1 {
-                            return Ok(());
+                    RpcMessage::Response { id, outcome } if id == expected_id => match outcome {
+                        Ok(result) => {
+                            if version == Version::V1 {
+                                if result.get("stopReason").and_then(Value::as_str)
+                                    == Some("cancelled")
+                                {
+                                    return Ok(TurnOutcome::Cancelled);
+                                }
+                                return Ok(TurnOutcome::Finished);
+                            }
+                            acknowledged = true;
                         }
-                        acknowledged = true;
-                    }
+                        Err(error) => {
+                            if cancel_requested && error.code == -32800 {
+                                if version == Version::V1 || !prompt_evidence {
+                                    return Ok(TurnOutcome::Cancelled);
+                                }
+                                acknowledged = true;
+                            } else {
+                                return Err(anyhow!("agent returned error code {}", error.code));
+                            }
+                        }
+                    },
                     RpcMessage::Response { .. } => {}
                     RpcMessage::Request { id, method, params } => {
                         let in_scope = params.get("sessionId").and_then(Value::as_str)
                             == Some(self.native_id.as_str());
-                        if let (Some(broker), true) =
-                            (broker, method == "session/request_permission" && in_scope)
-                        {
+                        if let (Some(broker), true) = (
+                            broker,
+                            method == "session/request_permission" && in_scope && !cancel_requested,
+                        ) {
+                            prompt_evidence = true;
                             match broker
                                 .open_request(id, &params, self.negotiated.version)
                                 .await?
@@ -142,12 +210,17 @@ impl Session {
                                 Some("running" | "requires_action") => {
                                     prompt_evidence = true;
                                 }
-                                Some("idle") => {
-                                    let has_stop_reason = update
-                                        .get("stopReason")
-                                        .is_some_and(|value| !value.is_null());
-                                    if prompt_evidence || has_stop_reason {
-                                        idle = true;
+                                Some("idle") if prompt_evidence => {
+                                    match update.get("stopReason").and_then(Value::as_str) {
+                                        Some("cancelled") => {
+                                            completion = Some(TurnOutcome::Cancelled);
+                                        }
+                                        Some("error") => {
+                                            return Err(anyhow!("agent reported prompt error"));
+                                        }
+                                        Some(_) | None => {
+                                            completion = Some(TurnOutcome::Finished);
+                                        }
                                     }
                                 }
                                 _ => {}
@@ -187,11 +260,11 @@ impl Session {
             })
             .await;
         }
-        primary?;
+        let primary = primary?;
         cancellation?;
         match drain_error {
             Some(error) => Err(error),
-            None => Ok(()),
+            None => Ok(primary),
         }
     }
 
