@@ -2,3 +2,4 @@
 /host.env
 /tunnel-token
 /.env
+/.env.pages

@@ -128,7 +128,7 @@ On Linux, `--secret-chat-runtime` also enables `POST /api/cloud/chats/{id}/promp
 
 The referenced environment variables supply secrets without placing them in the configuration file. `delivery.kind` can also be `resend` or `brevo` with an `api_key_env` field. The browser flow uses a Secure, HttpOnly, SameSite=Lax session cookie; native clients without an Origin header can explicitly request the JWT value after OTP verification.
 
-A Docker Compose template for exposing the hosted API through a named Cloudflare Tunnel is documented in [deploy/README.md](deploy/README.md).
+See the [deployment guide](deploy/README.md) for Docker Compose templates for a named Cloudflare Tunnel or zero-domain HTTPS ingress via Cloudflare Pages and Caddy.
 
 ### Hosted runtime probe
 

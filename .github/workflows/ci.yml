@@ -60,4 +60,10 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: bash checks/tunnel_template.sh
       - if: matrix.os == 'ubuntu-latest'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - if: matrix.os == 'ubuntu-latest'
+        run: node checks/pages_proxy.mjs && bash checks/pages_template.sh
+      - if: matrix.os == 'ubuntu-latest'
         run: python checks/registry.py

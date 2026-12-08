@@ -1,0 +1,21 @@
+{
+    admin off
+}
+
+{$ACPC_ORIGIN_HOST} {
+    @authorized {
+        path /api/* /ws
+        header X-Acpc-Origin-Secret {$ACPC_ORIGIN_SECRET}
+    }
+    handle @authorized {
+        reverse_proxy 127.0.0.1:8080 {
+            header_up Host {$ACPC_PUBLIC_HOST}
+            header_up -X-Acpc-Origin-Secret
+            header_up -Forwarded
+            header_up -X-Real-IP
+        }
+    }
+    handle {
+        respond 404
+    }
+}

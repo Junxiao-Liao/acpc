@@ -1,6 +1,11 @@
-# Named Cloudflare Tunnel deployment
+# Hosted ingress
 
-This directory contains a Docker Compose template that exposes the acpc hosted OTP sign-in, cloud catalog, and cursor streams through a named Cloudflare Tunnel. It is a smoke-scope template: the container launches no agent runtime (no Podman or runtime sockets are mounted), so Secret Chats and durable hosted turns stay disabled even though the catalog, replay, and stream endpoints work. Other ingress modes and the OpenTofu automation remain pending.
+The templates in this directory expose the acpc hosted OTP sign-in, cloud catalog, and cursor streams. Both are smoke-scope templates: the container launches no agent runtime (no Podman or runtime sockets are mounted), so Secret Chats and durable hosted turns stay disabled even though the catalog, replay, and stream endpoints work. OpenTofu automation remains pending.
+
+Two ingress modes are available:
+
+- `compose.tunnel.yml`: named Cloudflare Tunnel, documented first below.
+- `compose.pages.yml`: zero-domain ingress using Cloudflare Pages in front of a Caddy origin, documented second.
 
 ## Build the binary
 
@@ -12,7 +17,9 @@ cargo build --release --locked -p acpc-host-server --features cloud-catalog
 
 The Docker build context includes only `target/release/acpc-host` and `target/debug/acpc-host`. If you use a different Cargo target directory, put the Linux binary at one of these paths. Set `ACPC_HOST_BINARY=target/debug/acpc-host` in `.env` to package the debug build.
 
-## Configure
+## Named Cloudflare Tunnel
+
+### Configure
 
 From this directory copy the examples and edit them:
 
@@ -37,11 +44,11 @@ ACPC_RESEND_API_KEY=<resend api key>
 
 In `auth.json` set `public_origin` to the exact public HTTPS origin you will serve and edit the allowlist, sender, and delivery provider. `cloud_database` stays at `/var/lib/acpc/cloud.sqlite3` inside the named volume.
 
-## Tunnel route
+### Tunnel route
 
 In the Cloudflare dashboard, create or edit the named tunnel and add a public hostname identical to the `public_origin` authority, with service `http://127.0.0.1:8080` and the `HTTP Host Header` set to the exact configured public authority. The dashboard step is an operator action; nothing here automates Cloudflare API or DNS changes. The deployment is API-only today: there is no web root. No host ports are published, there is no CORS bypass, and the existing Host/Origin (CSRF) checks are unchanged.
 
-## Run
+### Run
 
 ```sh
 docker compose --env-file .env -f compose.tunnel.yml config --quiet
@@ -50,8 +57,45 @@ docker compose --env-file .env -f compose.tunnel.yml up -d --build
 
 Both containers run read-only as UID 65532 with all capabilities dropped and no new privileges. The tunnel shares the host container's network namespace, so nothing else is exposed.
 
-## Caveats
+### Caveats
 
 - No agent sandbox is present in the host container: there is no runtime socket, so `--secret-chat-runtime` must not be configured here.
 - Forwarded client IPs are intentionally ignored by the host today. OTP per-IP rate-limit buckets are therefore shared across the tunnel; do not disable the built-in OTP limits.
 - There is no live public reference deployment.
+
+## Zero-domain Cloudflare Pages ingress
+
+`compose.pages.yml` fronts the same host container with a Caddy reverse proxy on the operator's own VPS, and a Cloudflare Pages project proxies API requests to it. The Pages hostname is the public origin; the VPS hostname is only a private origin that requires a shared secret.
+
+### Operator setup
+
+1. Point a TLS-capable hostname at your VPS, for example an sslip.io or DuckDNS name. Caddy obtains and renews certificates automatically and needs inbound ports 80 and 443 only.
+2. Copy `.env.pages.example` to `.env.pages` and fill it in:
+   - `CADDY_IMAGE`: pin the Caddy image tag or digest yourself.
+   - `ACPC_ORIGIN_HOST`: the VPS hostname, for example `example.203.0.113.10.sslip.io`.
+   - `ACPC_PUBLIC_HOST`: the Pages hostname, for example `example.pages.dev`.
+   - `ACPC_ORIGIN_SECRET`: generate with `openssl rand -hex 32` (64 lowercase hex). Do not log, commit, or expose it — note that `docker compose config` prints expanded secrets, so avoid running it where output is captured. Set the `.env.pages` file mode to `0600`.
+   Set the same value as a secret in the Pages project so the two ends match.
+3. Keep `auth.json` and `host.env` exactly as in the tunnel template, except that `public_origin` in `auth.json` must be the Pages origin, for example `https://example.pages.dev` — not the VPS origin hostname.
+4. In the already-created operator Pages project, configure the variable `ACPC_ORIGIN` as `https://<ACPC_ORIGIN_HOST>` and the secret `ACPC_ORIGIN_SECRET` identical to the private Caddy env value. The middleware validates both before proxying.
+5. Deploy the static asset root plus functions from `deploy/pages` using the Wrangler CLI with your operator authentication:
+
+   ```sh
+   cd deploy/pages
+   wrangler pages deploy public --project-name <project>
+   ```
+
+   The Pages project root must include `functions/`; `_routes.json` limits middleware execution to `/api/*` and `/ws`.
+6. Validate the Compose file and start the stack from `deploy`:
+
+   ```sh
+   docker compose --env-file .env.pages -f compose.pages.yml config --quiet
+   docker compose --env-file .env.pages -f compose.pages.yml up -d --build
+   ```
+
+### Zero-domain caveats
+
+- The middleware strips client-supplied forwarding headers, never follows redirects, and fails closed on any redirect, invalid configuration, or origin error. Never bypass this by pointing clients at the raw origin: the OTP flow, Origin checks, and cookie security depend on the Pages origin.
+- `/ws` is forwarded end to end, but the hosted Rust API has no WebSocket route today; it is reserved. SSE and any future upgrade traffic pass through without buffering.
+- This is API-only: the published `index.html` is an informational placeholder for a planned web client. There is no interactive UI, no agent runtime, no OTP bypass, and no live Cloudflare verification in this repository yet.
+- Caddy terminates TLS with automatic certificates; do not disable TLS verification or expose additional ports.
