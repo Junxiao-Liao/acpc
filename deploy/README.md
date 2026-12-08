@@ -96,7 +96,7 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 ### Zero-domain caveats
 
 - The middleware strips client-supplied forwarding headers, never follows redirects, and fails closed on any redirect, invalid configuration, or origin error. Never bypass this by pointing clients at the raw origin: the OTP flow, Origin checks, and cookie security depend on the Pages origin.
-- `/ws` is forwarded end to end, but the hosted Rust API has no WebSocket route today; it is reserved. SSE and any future upgrade traffic pass through without buffering.
+- Hosted replay WebSockets use `/api/.../ws`. The bare `/ws` path is reserved; no remote control channel is provided. SSE and upgrade traffic pass through without buffering.
 - This is API-only: the published `index.html` is an informational placeholder for a planned web client. There is no interactive UI, no agent runtime, no OTP bypass, and no live Cloudflare verification in this repository yet.
 - Caddy terminates TLS with automatic certificates; do not disable TLS verification or expose additional ports.
 

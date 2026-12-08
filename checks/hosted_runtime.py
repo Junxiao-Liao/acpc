@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,8 @@ import urllib.request
 
 import auth
 from host import read_sse_event
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.sync.client import connect
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE_REFERENCE = "docker.io/library/python:3.12-alpine"
@@ -109,6 +112,42 @@ def open_hosted_stream(port, path, credentials, after=None):
         headers["Last-Event-ID"] = str(after)
     request = urllib.request.Request("http://127.0.0.1:" + str(port) + path, headers=headers)
     return urllib.request.urlopen(request, timeout=5)
+
+
+def open_hosted_ws(port, path, credentials=None, **headers):
+    merged = dict(credentials or {})
+    merged.update(headers)
+    return connect(
+        "ws://" + auth.HOST + path,
+        sock=socket.create_connection(("127.0.0.1", port), timeout=5),
+        additional_headers=merged,
+        proxy=None,
+        open_timeout=5,
+        close_timeout=2,
+    )
+
+
+def rejected_ws(port, path, credentials=None, **headers):
+    try:
+        websocket = open_hosted_ws(port, path, credentials, **headers)
+    except InvalidStatus as error:
+        return error.response.status_code
+    websocket.close()
+    raise AssertionError("websocket unexpectedly upgraded")
+
+
+def expect_ws_close(websocket, expected, timeout=5):
+    try:
+        websocket.recv(timeout=timeout)
+    except ConnectionClosed as error:
+        if error.rcvd is not None and error.rcvd.code == expected:
+            return
+        raise AssertionError("websocket closed with unexpected code")
+    raise AssertionError("websocket did not close")
+
+
+def read_ws_events(websocket, count):
+    return [json.loads(websocket.recv(timeout=5)) for _ in range(count)]
 
 
 def read_stream_events(response, count):
@@ -210,9 +249,16 @@ def secret_case(root, valid_config, initial_containers):
                 raise AssertionError("foreign secret stream did not return 404")
             if auth.request(port, "GET", chat_path + "/stream")[0] != 401:
                 raise AssertionError("unauthenticated secret stream did not return 401")
+            if rejected_ws(port, chat_path + "/ws?after_seq=2") != 401:
+                raise AssertionError("unauthenticated secret websocket did not return 401")
+            if rejected_ws(port, chat_path + "/ws?after_seq=2", second) != 404:
+                raise AssertionError("foreign secret websocket did not return 404")
+            if rejected_ws(port, chat_path + "/ws?after_seq=2", first, Origin="https://evil.example.test") != 403:
+                raise AssertionError("foreign-origin secret websocket did not return 403")
             response = open_hosted_stream(port, chat_path + "/stream?after_seq=0", first, after=2)
             if response.headers.get("Cache-Control") != "no-store" or not response.headers.get("Content-Type", "").startswith("text/event-stream"):
                 raise AssertionError("secret stream response headers mismatch")
+            websocket = open_hosted_ws(port, chat_path + "/ws?after_seq=2", first, Origin=auth.PUBLIC_ORIGIN)
             status, accepted, _ = auth.request(
                 port,
                 "POST",
@@ -225,6 +271,8 @@ def secret_case(root, valid_config, initial_containers):
             delivered = read_stream_events(response, 4)
             if delivered != secret_events(port, chat_id, first, after_seq=2):
                 raise AssertionError("secret stream events did not match replay")
+            if read_ws_events(websocket, 4) != delivered:
+                raise AssertionError("secret websocket events did not match stream")
             deadline = time.monotonic() + 5
             while True:
                 events = secret_events(port, chat_id, first)
@@ -259,6 +307,8 @@ def secret_case(root, valid_config, initial_containers):
             if response.readline() != b"":
                 raise AssertionError("secret stream did not close with the chat")
             response.close()
+            expect_ws_close(websocket, 1000)
+            websocket.close()
             status, _, _ = auth.request(port, "GET", chat_path + "/events", headers=first)
             if status != 404:
                 raise AssertionError("closed secret chat replay did not return 404")
@@ -385,6 +435,9 @@ def durable_case(root, workspace_root, valid_config, initial_containers):
             response = open_hosted_stream(port, "/api/cloud/chats/" + chat_id + "/stream?after_seq=0", first, after=2)
             if read_stream_events(response, 1) != [first_events[2]]:
                 raise AssertionError("cloud stream replay event mismatch")
+            websocket = open_hosted_ws(port, "/api/cloud/chats/" + chat_id + "/ws?after_seq=0", first, **{"Last-Event-ID": "2"})
+            if read_ws_events(websocket, 1) != [first_events[2]]:
+                raise AssertionError("cloud websocket replay event mismatch")
             lock_path = workspace_root / (chat_id + ".lock")
             with open(lock_path, "rb") as held:
                 fcntl.flock(held, fcntl.LOCK_EX)
@@ -398,6 +451,8 @@ def durable_case(root, workspace_root, valid_config, initial_containers):
             assert_cloud_turn(follow_events, chat_id, 4, "cloud follow-up test", "cloud follow-up answer")
             if read_stream_events(response, 3) != follow_events:
                 raise AssertionError("cloud stream committed events mismatch")
+            if read_ws_events(websocket, 3) != follow_events:
+                raise AssertionError("cloud websocket committed events mismatch")
             if cloud_events(port, chat_id, first, after_seq=3) != follow_events:
                 raise AssertionError("cloud follow-up replay slice mismatch")
             status, second_project, _ = auth.request(
@@ -441,14 +496,22 @@ def durable_case(root, workspace_root, valid_config, initial_containers):
             status, _, _ = post_cloud_turn(port, chat_id, second, "cloud first test", 0)
             if status != 404:
                 raise AssertionError("foreign cloud turn did not return 404")
+            readonly = open_hosted_ws(port, "/api/cloud/chats/" + chat_id + "/ws?after_seq=6", first)
+            readonly.send("read-only check")
+            expect_ws_close(readonly, 1008)
+            readonly.close()
             status, _, _ = auth.request(port, "POST", "/api/auth/logout", headers=first)
             if status != 204:
                 raise AssertionError("cloud stream test logout failed")
             if response.readline() != b"":
                 raise AssertionError("cloud stream did not close after logout")
             response.close()
+            expect_ws_close(websocket, 1000)
+            websocket.close()
             if auth.request(port, "GET", "/api/cloud/chats/" + chat_id + "/stream", headers=first)[0] != 401:
                 raise AssertionError("revoked cloud stream credentials did not return 401")
+            if rejected_ws(port, "/api/cloud/chats/" + chat_id + "/ws?after_seq=0", first) != 401:
+                raise AssertionError("revoked cloud websocket credentials did not return 401")
             if list(root.rglob("events.sqlite3")) or list(root.rglob("session-leases")) or list(auth_root.rglob("events.sqlite3")) or list(auth_root.rglob("session-leases")):
                 raise AssertionError("durable cloud turn wrote local event state")
             assert_container_set(initial_containers)

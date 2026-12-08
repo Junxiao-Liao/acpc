@@ -1,5 +1,6 @@
 use acpc_protocol::events::SessionEvent;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Extension, Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -26,7 +27,8 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
             routing::post(create_chat).get(list_chats),
         )
         .route("/api/cloud/chats/{id}/events", routing::get(chat_events))
-        .route("/api/cloud/chats/{id}/stream", routing::get(chat_stream));
+        .route("/api/cloud/chats/{id}/stream", routing::get(chat_stream))
+        .route("/api/cloud/chats/{id}/ws", routing::get(chat_websocket));
     configure_turns(router).layer(Extension(catalog))
 }
 
@@ -52,13 +54,36 @@ async fn chat_stream(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<EventsQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
+    let feed = chat_feed(auth, catalog, headers, id, query).await?;
+    Ok(hosted_stream::sse(feed))
+}
+
+async fn chat_websocket(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<EventsQuery>, QueryRejection>,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    let feed = chat_feed(auth, catalog, headers, id, query).await?;
+    Ok(hosted_stream::websocket(upgrade, feed))
+}
+
+async fn chat_feed(
+    auth: HostedAuth,
+    catalog: CloudCatalog,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<EventsQuery>, QueryRejection>,
+) -> Result<hosted_stream::HostedFeed, ApiError> {
     let access = StreamAccess::open(auth, &headers).await?;
     let id = path_value(id)?;
     let seq = parse_cursor(query_value(query)?.after_seq, &headers)?;
     let owner = access.owner().to_owned();
     let changes = catalog.watch();
     let initial = catalog.replay(&owner, id, seq).await?;
-    Ok(hosted_stream::events(
+    Ok(hosted_stream::feed(
         access,
         seq,
         initial,

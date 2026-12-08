@@ -1,4 +1,5 @@
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -26,6 +27,10 @@ pub(crate) fn router() -> Router<HostedAuth> {
         .route(
             "/api/secret-chats/{id}/stream",
             axum::routing::get(stream_events),
+        )
+        .route(
+            "/api/secret-chats/{id}/ws",
+            axum::routing::get(stream_websocket),
         )
 }
 
@@ -90,6 +95,27 @@ async fn stream_events(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<EventsQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
+    let feed = chat_feed(auth, headers, id, query).await?;
+    Ok(hosted_stream::sse(feed))
+}
+
+async fn stream_websocket(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<EventsQuery>, QueryRejection>,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    let feed = chat_feed(auth, headers, id, query).await?;
+    Ok(hosted_stream::websocket(upgrade, feed))
+}
+
+async fn chat_feed(
+    auth: HostedAuth,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<EventsQuery>, QueryRejection>,
+) -> Result<hosted_stream::HostedFeed, ApiError> {
     let access = StreamAccess::open(auth.clone(), &headers).await?;
     let id = path_value(id)?;
     let seq = parse_cursor(query_value(query)?.after_seq, &headers)?;
@@ -97,7 +123,7 @@ async fn stream_events(
     let (store, closed) = chats(&auth)?.stream_store(id, &owner).await?;
     let changes = store.watch();
     let initial = store.replay(id, seq).await.map_err(replay_error)?;
-    Ok(hosted_stream::events(
+    Ok(hosted_stream::feed(
         access,
         seq,
         initial,

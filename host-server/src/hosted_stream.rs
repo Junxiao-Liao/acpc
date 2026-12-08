@@ -1,12 +1,13 @@
 use std::collections::VecDeque;
-use std::convert::Infallible;
+use std::pin::Pin;
 use std::time::Duration;
 
 use acpc_protocol::events::SessionEvent;
+use axum::extract::ws::WebSocketUpgrade;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use futures_util::stream;
+use futures_util::{Stream, StreamExt, stream};
 use tokio::sync::{OwnedSemaphorePermit, watch};
 use tokio::time::sleep;
 
@@ -38,14 +39,16 @@ impl StreamAccess {
     }
 }
 
-pub(crate) fn events<F>(
+pub(crate) type HostedFeed = Pin<Box<dyn Stream<Item = SessionEvent> + Send>>;
+
+pub(crate) fn feed<F>(
     access: StreamAccess,
     after_seq: i64,
     initial: Vec<SessionEvent>,
     changes: watch::Receiver<()>,
     closed: Option<watch::Receiver<bool>>,
     load: impl FnMut(i64) -> F + Send + 'static,
-) -> Response
+) -> HostedFeed
 where
     F: std::future::Future<Output = Result<Vec<SessionEvent>, ApiError>> + Send + 'static,
 {
@@ -78,13 +81,8 @@ where
                 }
                 if let Some(stored) = queue.pop_front() {
                     cursor = stored.seq;
-                    let encoded = serde_json::to_string(&stored).ok()?;
-                    let event = SseEvent::default()
-                        .event("session_event")
-                        .id(stored.seq.to_string())
-                        .data(encoded);
                     return Some((
-                        Ok::<SseEvent, Infallible>(event),
+                        stored,
                         (access, cursor, queue, changes, closed, load, load_next),
                     ));
                 }
@@ -109,6 +107,18 @@ where
             }
         },
     );
+    Box::pin(stream)
+}
+
+pub(crate) fn sse(feed: HostedFeed) -> Response {
+    let stream = feed.map(|stored| {
+        serde_json::to_string(&stored).map(|encoded| {
+            SseEvent::default()
+                .event("session_event")
+                .id(stored.seq.to_string())
+                .data(encoded)
+        })
+    });
     Sse::new(stream)
         .keep_alive(
             KeepAlive::new()
@@ -116,6 +126,15 @@ where
                 .text("keepalive"),
         )
         .into_response()
+}
+
+pub(crate) fn websocket(upgrade: WebSocketUpgrade, feed: HostedFeed) -> Response {
+    upgrade
+        .max_message_size(4096)
+        .max_frame_size(4096)
+        .write_buffer_size(0)
+        .max_write_buffer_size(1024 * 1024)
+        .on_upgrade(move |socket| crate::websocket::send_events(socket, feed))
 }
 
 async fn wait_closed(closed: &mut Option<watch::Receiver<bool>>) {

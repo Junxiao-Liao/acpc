@@ -1,11 +1,13 @@
 use std::time::Duration;
 
+use acpc_protocol::events::SessionEvent;
 use axum::body::Bytes;
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade, close_code};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use futures_util::{Stream, StreamExt, stream};
 use tokio::time::{Instant, timeout};
 use uuid::Uuid;
 
@@ -24,13 +26,21 @@ pub(crate) async fn stream_events(
     let query = query_value(query)?;
     let initial_cursor = parse_cursor(query.after_seq, &headers)?;
     let cursor = EventCursor::open(state.store.clone(), id, initial_cursor).await?;
+    let feed = stream::unfold(cursor, |mut cursor| async move {
+        let event = cursor.next().await.ok()?;
+        Some((event, cursor))
+    });
     Ok(websocket
         .max_message_size(4096)
         .max_frame_size(4096)
-        .on_upgrade(move |socket| stream_socket(socket, cursor)))
+        .on_upgrade(move |socket| send_events(socket, feed)))
 }
 
-async fn stream_socket(mut socket: WebSocket, mut cursor: EventCursor) {
+pub(crate) async fn send_events(
+    mut socket: WebSocket,
+    events: impl Stream<Item = SessionEvent> + Send,
+) {
+    tokio::pin!(events);
     let mut heartbeat = tokio::time::interval_at(
         Instant::now() + Duration::from_secs(15),
         Duration::from_secs(15),
@@ -55,8 +65,13 @@ async fn stream_socket(mut socket: WebSocket, mut cursor: EventCursor) {
                     Some(Ok(_)) => {}
                 }
             }
-            event = cursor.next() => {
-                let Ok(event) = event else {
+            event = events.next() => {
+                let Some(event) = event else {
+                    let frame = CloseFrame {
+                        code: close_code::NORMAL,
+                        reason: Utf8Bytes::default(),
+                    };
+                    let _ = send_bounded(&mut socket, Message::Close(Some(frame))).await;
                     return;
                 };
                 let Ok(encoded) = serde_json::to_string(&event) else {
