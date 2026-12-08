@@ -7,7 +7,6 @@ use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex;
 
 use crate::registry::Registry;
-use crate::registry_catalog::Catalog;
 use crate::registry_document::{HarnessEntry, RegistryDocument};
 use crate::registry_resolution::resolve_document;
 
