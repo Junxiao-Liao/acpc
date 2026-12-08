@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::event_cursor::EventsQuery;
 use crate::extract::{json_body, path_value, query_value, replay_error};
 use crate::mutation::commit;
 use crate::sessions::live_session;
@@ -23,11 +24,6 @@ pub struct PromptBody {
 #[serde(deny_unknown_fields)]
 pub struct PermissionBody {
     decision: PermissionDecision,
-}
-
-#[derive(Deserialize)]
-pub struct EventsQuery {
-    after_seq: Option<i64>,
 }
 
 pub(crate) async fn submit_prompt(

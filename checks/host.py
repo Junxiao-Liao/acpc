@@ -12,6 +12,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from websockets.exceptions import ConnectionClosedError, InvalidStatus
+from websockets.sync.client import connect
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = Path(__file__).resolve()
 
@@ -200,6 +203,38 @@ def assert_contiguous_sse(events, first_id):
     assert ids == list(range(first_id, first_id + len(ids))), ids
 
 
+def read_ws_until(websocket, predicate, description, timeout=10):
+    deadline = time.monotonic() + timeout
+    events = []
+    while not predicate(events):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AssertionError("timed out waiting for " + description)
+        try:
+            events.append(json.loads(websocket.recv(timeout=remaining)))
+        except TimeoutError as error:
+            raise AssertionError("timed out waiting for " + description) from error
+    if not events:
+        raise AssertionError("no WebSocket events while waiting for " + description)
+    return events
+
+
+def assert_contiguous_events(events, first_seq):
+    ids = [event["seq"] for event in events]
+    assert len(ids) == len(set(ids)), ids
+    assert ids == list(range(first_seq, first_seq + len(ids))), ids
+
+
+def open_websocket(url, token):
+    return connect(
+        url,
+        additional_headers={"Authorization": f"Bearer {token}"},
+        open_timeout=8,
+        close_timeout=2,
+        proxy=None,
+    )
+
+
 def wait_for(predicate, description, timeout=10):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -374,12 +409,62 @@ def host_case():
             reconnected.close()
             reconnected = None
 
+            websocket_base = "ws://127.0.0.1:" + str(port) + "/api/sessions/" + session_id + "/ws"
+            try:
+                unauthorized = connect(websocket_base + "?after_seq=2", open_timeout=8, close_timeout=2, proxy=None)
+            except InvalidStatus as error:
+                assert error.response.status_code == 401, error.response.status_code
+            else:
+                unauthorized.close()
+                raise AssertionError("unauthorized WebSocket upgrade accepted")
+
+            with open_websocket(websocket_base + "?after_seq=2", token) as websocket:
+                websocket_suffix = read_ws_until(
+                    websocket,
+                    lambda events: len(events) >= len(expected_suffix),
+                    "WebSocket replay suffix",
+                )
+                assert_contiguous_events(websocket_suffix, 3)
+                assert websocket_suffix == expected_suffix, (websocket_suffix, expected_suffix)
+                websocket.send("write attempt")
+                try:
+                    websocket.recv(timeout=10)
+                except ConnectionClosedError as error:
+                    assert error.rcvd is not None and error.rcvd.code == 1008, error
+                else:
+                    raise AssertionError("WebSocket application input did not close the stream")
+
+            status, replay_after_socket = http_request("GET", session_base + "/events?after_seq=0", token)
+            assert status == 200 and replay_after_socket == page, (status, replay_after_socket, page)
+
             all_events = page
             assert len([event for event in all_events if event["kind"] == "permission_resolved"]) == 1, all_events
             submitted = next(index for index, event in enumerate(all_events) if event["kind"] == "prompt_submitted" and event.get("turn_id") == first_turn["turn_id"])
             second_queued = next(index for index, event in enumerate(all_events) if event["kind"] == "prompt_queued" and event["turn_id"] == second_turn["turn_id"])
             resolved = next(index for index, event in enumerate(all_events) if event["kind"] == "permission_resolved")
             assert submitted < second_queued < resolved, all_events
+
+            live_cursor = page[-1]["seq"]
+            with open_websocket(websocket_base + "?after_seq=" + str(live_cursor), token) as websocket:
+                status, final_turn = http_request("POST", session_base + "/prompts", token, {"text": "final prompt"})
+                assert status == 202, (status, final_turn)
+
+                def final_finished(events):
+                    return any(
+                        event["kind"] == "prompt_finished" and event.get("turn_id") == final_turn["turn_id"]
+                        for event in events
+                    )
+
+                live_events = read_ws_until(websocket, final_finished, "live WebSocket prompt completion")
+                assert_contiguous_events(live_events, live_cursor + 1)
+                status, live_suffix = http_request(
+                    "GET",
+                    session_base + "/events?after_seq=" + str(live_cursor),
+                    token,
+                )
+                assert status == 200, (status, live_suffix)
+                assert live_events == live_suffix, (live_events, live_suffix)
+                page = page + live_suffix
 
             status, _ = http_request("DELETE", session_base, token)
             assert status == 204, status

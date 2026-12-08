@@ -1,9 +1,11 @@
 mod auth;
+mod event_cursor;
 mod extract;
 mod mutation;
 mod routes;
 mod sessions;
 mod stream;
+mod websocket;
 mod workspace;
 
 use std::collections::BTreeMap;
@@ -95,6 +97,10 @@ pub fn router(state: HostState) -> Router {
         .route(
             "/api/sessions/{id}/stream",
             axum::routing::get(stream::stream_events),
+        )
+        .route(
+            "/api/sessions/{id}/ws",
+            axum::routing::get(websocket::stream_events),
         )
         .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
         .layer(axum::extract::DefaultBodyLimit::max(80 * 1024))
