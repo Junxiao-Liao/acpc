@@ -28,7 +28,7 @@ struct Arguments {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Arguments::parse();
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     if let Some(auth_config) = args.auth_config {
         ensure!(
             args.registry.is_none() && args.data_dir.is_none() && args.workspace_root.is_none(),
