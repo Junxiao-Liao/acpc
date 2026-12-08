@@ -20,7 +20,7 @@ use acpc_core::connect;
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::peer::Peer;
 use acpc_core::registry::Harness;
-use acpc_core::registry_file::load_registry;
+use acpc_core::registry_file::RegistrySource;
 use acpc_protocol::events::Event;
 
 #[tokio::main]
@@ -46,7 +46,8 @@ async fn main() -> anyhow::Result<()> {
     let harness_id = harness.ok_or_else(|| anyhow!("harness argument is required"))?;
     let cwd = std::fs::canonicalize(&cwd)
         .with_context(|| format!("failed to resolve {}", cwd.display()))?;
-    let registry = load_registry(&registry_path).await?;
+    let registry_source = RegistrySource::open(&registry_path).await?;
+    let registry = registry_source.snapshot().await;
     let harness = registry.harness(&harness_id)?;
     let wire_cwd = harness.wire_cwd(&cwd)?.to_owned();
     let transport = connect(harness, &cwd).await?;
@@ -82,7 +83,7 @@ async fn main() -> anyhow::Result<()> {
         eprintln!("Session: {logical_session_id}");
         let mut current_harness = harness_id.clone();
         let mut context = TerminalSessionContext {
-            registry_path: &registry_path,
+            registry: &registry_source,
             local_cwd: &cwd,
             current_harness: &mut current_harness,
             current_is_local: matches!(harness, Harness::Stdio { .. }),

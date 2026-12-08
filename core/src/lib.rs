@@ -3,7 +3,12 @@ pub mod handoff;
 pub mod local_events;
 pub mod peer;
 pub mod registry;
+mod registry_binary;
+mod registry_catalog;
+mod registry_document;
 pub mod registry_file;
+mod registry_package;
+mod registry_resolution;
 pub mod session;
 pub mod transport;
 

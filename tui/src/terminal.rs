@@ -3,7 +3,6 @@ use std::io::Write;
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::handoff::{HandoffSource, prepare_switch};
 use acpc_core::registry::Harness;
-use acpc_core::registry_file::load_registry;
 use acpc_core::{LocalEventStore, Session};
 use serde_json::Value;
 use uuid::Uuid;
@@ -49,7 +48,7 @@ pub async fn run(
                 eprintln!("Switch failed: invalid harness");
                 continue;
             }
-            let registry = match load_registry(context.registry_path).await {
+            let registry = match context.registry.refresh().await {
                 Ok(registry) => registry,
                 Err(error) => {
                     eprintln!("Switch failed: {error}");
@@ -59,7 +58,7 @@ pub async fn run(
             match prepare_switch(
                 store,
                 logical_session_id,
-                &registry,
+                registry.as_ref(),
                 context.local_cwd,
                 HandoffSource {
                     harness_id: context.current_harness.as_str(),

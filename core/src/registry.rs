@@ -4,13 +4,9 @@ use std::path::Path;
 use anyhow::anyhow;
 use serde::Deserialize;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Registry {
     pub harnesses: BTreeMap<String, Harness>,
-    #[serde(default)]
     pub handoff: Option<HandoffPolicy>,
-    #[serde(default)]
     pub additional_directories: Vec<String>,
 }
 
@@ -22,27 +18,24 @@ impl Registry {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HandoffPolicy {
     pub summarize_with: String,
     pub minimum_events: u64,
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "transport", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Clone)]
 pub enum Harness {
     Stdio {
         command: String,
-        #[serde(default)]
         args: Vec<String>,
-        #[serde(default)]
         env: BTreeMap<String, String>,
+        binary_sha256: Option<String>,
     },
     Remote {
         endpoint: String,
         cwd: String,
-        #[serde(default)]
         bearer_token: Option<String>,
     },
 }

@@ -27,6 +27,7 @@ dependencies = [
  "futures-util",
  "reqwest",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
  "sha2",

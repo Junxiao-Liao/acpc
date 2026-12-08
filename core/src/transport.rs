@@ -6,6 +6,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::registry::Harness;
+use crate::registry_binary::verify_executable;
 use crate::remote_endpoint::validate_endpoint;
 use crate::remote_http::connect_http;
 use crate::remote_websocket::connect_websocket;
@@ -22,7 +23,17 @@ pub struct WireTransport {
 
 pub async fn connect(harness: &Harness, local_cwd: &Path) -> anyhow::Result<WireTransport> {
     match harness {
-        Harness::Stdio { command, args, env } => connect_stdio(command, args, env, local_cwd),
+        Harness::Stdio {
+            command,
+            args,
+            env,
+            binary_sha256,
+        } => {
+            if let Some(pin) = binary_sha256 {
+                verify_executable(command, pin).await?;
+            }
+            connect_stdio(command, args, env, local_cwd)
+        }
         Harness::Remote {
             endpoint,
             bearer_token,

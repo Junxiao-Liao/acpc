@@ -1,0 +1,82 @@
+# acpc
+
+`acpc` is a local ACP harness client with a canonical SQLite event ledger, native-session import, bounded handoff switching, and explicit terminal approvals.
+
+## Configuration
+
+A registry JSON file names the harnesses acpc may launch. Direct stdio entries run an already installed command without a shell:
+
+```json
+{
+  "harnesses": {
+    "local-agent": {
+      "transport": "stdio",
+      "command": "/opt/agent/bin/acp-agent",
+      "args": ["--serve"],
+      "env": {}
+    }
+  }
+}
+```
+
+Remote entries connect to an explicit endpoint and working directory:
+
+```json
+{
+  "harnesses": {
+    "remote-agent": {
+      "transport": "remote",
+      "endpoint": "https://example.invalid/acp",
+      "cwd": "/work/project"
+    }
+  }
+}
+```
+
+Registry-backed entries pin one exact agent release from a local catalog export. The operator chooses the release and distribution. acpc does not download archives in this version.
+
+```json
+{
+  "catalog": "catalog.json",
+  "harnesses": {
+    "pinned-agent": {
+      "transport": "registry",
+      "agent_id": "example-agent",
+      "version": "1.2.3",
+      "distribution": "npx",
+      "args": [],
+      "env": {}
+    }
+  }
+}
+```
+
+For `npx` and `uvx`, the catalog supplies the package launch metadata and acpc invokes the preinstalled `npx` or `uvx` runtime with exact package pins. Package pins embedded in the catalog must match the configured release.
+
+For preinstalled binary distributions, place the verified files in an operator-controlled root and pin the executable digest in the harness entry:
+
+```json
+{
+  "catalog": "catalog.json",
+  "harnesses": {
+    "pinned-binary": {
+      "transport": "registry",
+      "agent_id": "example-agent",
+      "version": "1.2.3",
+      "distribution": "binary",
+      "binary_root": "vendor/example-agent/1.2.3",
+      "sha256": "64 lowercase hex digits go here"
+    }
+  }
+}
+```
+
+The digest is checked when configuration is loaded and again immediately before launch. This does not protect against a same-user operator racing file replacement; keep binary roots appropriately owned.
+
+## Use
+
+```sh
+acpc --registry registry.json --harness local-agent --cwd /path/to/project
+```
+
+Useful commands in the interactive terminal are `/switch <harness>`, `/cancel`, `/approve`, `/deny`, `/always-this-session`, and `/quit`. Switching reloads the registry at that launch boundary; malformed replacements do not replace the last valid registry snapshot or interrupt the active harness.
