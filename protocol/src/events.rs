@@ -3,6 +3,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::approvals::{PermissionCard, PermissionDecision};
+use crate::elicitation::{ElicitationCard, FormOutcome};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionEvent {
@@ -66,5 +67,12 @@ pub enum Event {
     PermissionResolved {
         decision_id: Uuid,
         decision: PermissionDecision,
+    },
+    ElicitationRequested {
+        card: ElicitationCard,
+    },
+    ElicitationResolved {
+        decision_id: Uuid,
+        outcome: FormOutcome,
     },
 }

@@ -41,7 +41,7 @@ pub async fn prepare_switch(
     let handoff = format_handoff(&artifact, summary.as_deref())?;
     let wire_cwd = target.wire_cwd(local_cwd)?.to_owned();
     let transport = connect(target, local_cwd).await?;
-    let connection = NativeConnection::open(Peer::new(transport)).await?;
+    let connection = NativeConnection::open_with_forms(Peer::new(transport), true).await?;
     let capabilities = connection.capabilities();
     let additional_directories = if capabilities.additional_directories {
         match target_directories(registry, target, local_cwd).await {

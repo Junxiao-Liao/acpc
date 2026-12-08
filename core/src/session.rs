@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::negotiation::{Negotiated, Version};
 use acpc_protocol::rpc::{self, RpcMessage};
 use anyhow::{anyhow, ensure};
@@ -13,6 +12,7 @@ use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 use crate::approvals::broker::ApprovalOpening;
+use crate::approvals::elicitation_request::{cancel_reply, invalid_params, parse_form};
 use crate::peer::{Peer, reject_agent_request};
 use crate::turn_queue::TurnOutcome;
 
@@ -20,14 +20,16 @@ pub struct Session {
     peer: Peer,
     pub negotiated: Negotiated,
     pub native_id: String,
+    forms: bool,
 }
 
 impl Session {
-    pub(crate) fn new(peer: Peer, negotiated: Negotiated, native_id: String) -> Self {
+    pub(crate) fn new(peer: Peer, negotiated: Negotiated, native_id: String, forms: bool) -> Self {
         Self {
             peer,
             negotiated,
             native_id,
+            forms,
         }
     }
 
@@ -150,7 +152,31 @@ impl Session {
                     RpcMessage::Request { id, method, params } => {
                         let in_scope = params.get("sessionId").and_then(Value::as_str)
                             == Some(self.native_id.as_str());
-                        if let (Some(broker), true) = (
+                        if method == "elicitation/create" {
+                            if version != Version::V2 || !self.forms {
+                                reject_agent_request(&self.peer, id, &method).await?;
+                            } else if let (Some(broker), false) = (broker, cancel_requested) {
+                                match broker.open_form(id, &params, &self.native_id).await? {
+                                    ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
+                                    ApprovalOpening::Pending {
+                                        decision_id,
+                                        response,
+                                    } => {
+                                        prompt_evidence = true;
+                                        pending_replies.push(wait_for_decision(
+                                            broker,
+                                            decision_id,
+                                            response,
+                                        ));
+                                    }
+                                    ApprovalOpening::Ignored => {}
+                                }
+                            } else if parse_form(&params, &self.native_id).is_ok() {
+                                self.peer.send(cancel_reply(id)).await?;
+                            } else {
+                                self.peer.send(invalid_params(id)).await?;
+                            }
+                        } else if let (Some(broker), true) = (
                             broker,
                             method == "session/request_permission" && in_scope && !cancel_requested,
                         ) {
@@ -164,7 +190,7 @@ impl Session {
                                     decision_id,
                                     response,
                                 } => {
-                                    pending_replies.push(wait_for_permission(
+                                    pending_replies.push(wait_for_decision(
                                         broker,
                                         decision_id,
                                         response,
@@ -273,7 +299,7 @@ impl Session {
     }
 }
 
-async fn wait_for_permission(
+async fn wait_for_decision(
     broker: &DecisionBroker,
     decision_id: Uuid,
     mut response: oneshot::Receiver<Value>,
@@ -281,9 +307,7 @@ async fn wait_for_permission(
     match timeout(Duration::from_secs(60), &mut response).await {
         Ok(value) => Ok(value.ok()),
         Err(_) => {
-            broker
-                .resolve(decision_id, PermissionDecision::Cancel)
-                .await?;
+            broker.cancel_decision(decision_id).await?;
             Ok(response.await.ok())
         }
     }

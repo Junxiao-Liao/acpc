@@ -6,6 +6,7 @@ mod replay;
 mod session_output;
 mod terminal;
 mod terminal_approvals;
+mod terminal_form;
 mod terminal_input;
 mod terminal_session;
 
@@ -89,6 +90,7 @@ async fn main() -> anyhow::Result<()> {
         harness_id: harness.as_deref(),
         import_native: import_native.as_deref(),
         resume,
+        forms: prompt.is_none(),
     })
     .await?;
     let mut session = launched.session;

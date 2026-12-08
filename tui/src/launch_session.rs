@@ -16,6 +16,7 @@ pub struct LaunchInput<'a> {
     pub harness_id: Option<&'a str>,
     pub import_native: Option<&'a str>,
     pub resume: Option<Uuid>,
+    pub forms: bool,
 }
 
 pub struct LaunchedSession {
@@ -45,7 +46,7 @@ async fn resume(
         Harness::Remote { .. } => Path::new("."),
     });
     let local_cwd = canonical_cwd(Some(path))?;
-    let session = resume_logical_session(harness, &local_cwd, &binding).await?;
+    let session = resume_logical_session(harness, &local_cwd, &binding, input.forms).await?;
     Ok(LaunchedSession {
         session,
         logical_session_id,
@@ -64,7 +65,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     let local_cwd = canonical_cwd(input.cwd)?;
     let wire_cwd = harness.wire_cwd(&local_cwd)?.to_owned();
     let transport = connect(harness, &local_cwd).await?;
-    let connection = NativeConnection::open(Peer::new(transport)).await?;
+    let connection = NativeConnection::open_with_forms(Peer::new(transport), input.forms).await?;
     let (session, imported_updates) =
         select_session(connection, &wire_cwd, input.import_native).await?;
     let logical_session_id = Uuid::new_v4();

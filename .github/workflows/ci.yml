@@ -38,4 +38,6 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/orchestration.py
       - if: matrix.os == 'ubuntu-latest'
+        run: python checks/elicitation.py
+      - if: matrix.os == 'ubuntu-latest'
         run: python checks/registry.py

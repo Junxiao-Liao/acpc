@@ -17,11 +17,19 @@ const MAX_REPLAY_RECORDS: usize = 4096;
 pub struct NativeConnection {
     peer: Peer,
     negotiated: Negotiated,
+    forms: bool,
 }
 
 impl NativeConnection {
-    pub async fn open(mut peer: Peer) -> anyhow::Result<Self> {
-        let initialize_response = match peer.call("initialize", negotiation::initialize()).await {
+    pub async fn open(peer: Peer) -> anyhow::Result<Self> {
+        Self::open_with_forms(peer, false).await
+    }
+
+    pub async fn open_with_forms(mut peer: Peer, forms: bool) -> anyhow::Result<Self> {
+        let initialize_response = match peer
+            .call("initialize", negotiation::initialize(forms))
+            .await
+        {
             Ok(response) => response,
             Err(error) => {
                 peer.shutdown().await;
@@ -39,7 +47,11 @@ impl NativeConnection {
             peer.shutdown().await;
             bail!("agent does not support sessions");
         }
-        Ok(Self { peer, negotiated })
+        Ok(Self {
+            peer,
+            negotiated,
+            forms,
+        })
     }
 
     pub fn capabilities(&self) -> Capabilities {
@@ -116,6 +128,7 @@ impl NativeConnection {
         let Self {
             mut peer,
             negotiated,
+            forms,
         } = self;
         let mut params = json!({"cwd":wire_cwd,"mcpServers":[]});
         if let Some(handoff) = handoff {
@@ -134,7 +147,7 @@ impl NativeConnection {
                     .filter(|session_id| !session_id.is_empty())
                     .map(str::to_owned);
                 match native_id {
-                    Some(native_id) => Ok(Session::new(peer, negotiated, native_id)),
+                    Some(native_id) => Ok(Session::new(peer, negotiated, native_id, forms)),
                     None => {
                         peer.shutdown().await;
                         Err(anyhow!("session/new did not return a nonempty sessionId"))
@@ -196,6 +209,7 @@ impl NativeConnection {
         let Self {
             mut peer,
             negotiated,
+            forms,
         } = self;
         let mut replayed_updates = Vec::new();
         let mut replayed_bytes = 0usize;
@@ -247,7 +261,7 @@ impl NativeConnection {
             .await;
         match result {
             Ok(_) => Ok((
-                Session::new(peer, negotiated, native_id.to_owned()),
+                Session::new(peer, negotiated, native_id.to_owned(), forms),
                 replayed_updates,
             )),
             Err(error) => {
@@ -269,6 +283,7 @@ impl NativeConnection {
         let Self {
             mut peer,
             negotiated,
+            forms,
         } = self;
         let mut state = None::<String>;
         let result = peer
@@ -296,7 +311,7 @@ impl NativeConnection {
                     None => Err(anyhow!("native session state is unavailable")),
                 }
             }
-            Ok(_) => Ok(Session::new(peer, negotiated, native_id.to_owned())),
+            Ok(_) => Ok(Session::new(peer, negotiated, native_id.to_owned(), forms)),
             Err(error) => {
                 peer.shutdown().await;
                 Err(error)

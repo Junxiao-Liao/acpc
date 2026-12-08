@@ -1,4 +1,5 @@
 pub mod approvals;
+pub mod elicitation;
 pub mod events;
 pub mod handoff;
 pub mod native_sessions;
