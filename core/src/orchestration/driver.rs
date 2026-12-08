@@ -8,7 +8,9 @@ use crate::orchestration::answer::collect_answer;
 use crate::orchestration::batch::{execute_middle_batch, execute_worker_batch};
 use crate::orchestration::child::ChildSession;
 use crate::orchestration::messages::{LEAD_ROLE, MIDDLE_ROLE, reports_payload, task_payload};
-use crate::orchestration::projection::{OrchestrationUpdate, agent_text, scoped};
+use crate::orchestration::projection::{
+    OrchestrationUpdate, ProjectionSender, agent_text, publish, scoped,
+};
 use crate::registry::Registry;
 use crate::session::Session;
 
@@ -33,7 +35,33 @@ pub async fn orchestrate_turn(
         config.registry.harness(middle)?;
     }
     let mut children = BTreeMap::new();
-    let result = run_root_cycle(lead, config, text, &mut children, output).await;
+    let (sender, mut receiver) = tokio::sync::mpsc::channel(32);
+    let mut output = output;
+    let result = {
+        let cycle = run_root_cycle(lead, config, text, &mut children, sender);
+        tokio::pin!(cycle);
+        'delivery: loop {
+            tokio::select! {
+                biased;
+                event = receiver.recv() => match event {
+                    Some(event) => {
+                        if let Err(error) = output(event).await {
+                            break 'delivery Err(error);
+                        }
+                    }
+                    None => break 'delivery cycle.await,
+                },
+                result = &mut cycle => {
+                    while let Ok(event) = receiver.try_recv() {
+                        if let Err(error) = output(event).await {
+                            break 'delivery Err(error);
+                        }
+                    }
+                    break 'delivery result;
+                }
+            }
+        }
+    };
     for child in children.into_values() {
         child.shutdown().await;
     }
@@ -45,7 +73,7 @@ async fn run_root_cycle(
     config: OrchestrationConfig<'_>,
     text: &str,
     children: &mut BTreeMap<String, ChildSession>,
-    mut output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
+    sender: ProjectionSender,
 ) -> anyhow::Result<()> {
     let root_scope = lead.native_id.clone();
     let mut prompt = task_payload(LEAD_ROLE, text)?;
@@ -54,21 +82,18 @@ async fn run_root_cycle(
         let answer = collect_answer(lead, &prompt).await?;
         match parse_directives(&answer)? {
             LeadOutput::Final => {
-                output(scoped(&root_scope, agent_text(&answer))).await?;
+                publish(&sender, scoped(&root_scope, agent_text(&answer))).await?;
                 return Ok(());
             }
             LeadOutput::Dispatch(batch) => {
                 rounds += 1;
                 ensure!(rounds <= MAX_ROUNDS, "orchestration dispatch round limit");
-                let batch_result = if config.middle.is_some() {
-                    execute_middle_batch(children, batch, config, &root_scope).await?
+                let reports = if config.middle.is_some() {
+                    execute_middle_batch(children, batch, config, &root_scope, &sender).await?
                 } else {
-                    execute_worker_batch(children, batch, config, &root_scope).await?
+                    execute_worker_batch(children, batch, config, &root_scope, &sender).await?
                 };
-                for event in batch_result.events {
-                    output(event).await?;
-                }
-                prompt = reports_payload(&batch_result.reports)?;
+                prompt = reports_payload(&reports)?;
             }
         }
     }
@@ -78,7 +103,7 @@ pub(super) async fn run_middle_inner(
     child: &mut ChildSession,
     config: OrchestrationConfig<'_>,
     task: &str,
-    events: &mut Vec<OrchestrationUpdate>,
+    sender: &ProjectionSender,
 ) -> anyhow::Result<String> {
     let scope = child.projection_id.clone();
     let mut prompt = task_payload(MIDDLE_ROLE, task)?;
@@ -96,10 +121,10 @@ pub(super) async fn run_middle_inner(
             LeadOutput::Dispatch(batch) => {
                 rounds += 1;
                 ensure!(rounds <= MAX_ROUNDS, "orchestration dispatch round limit");
-                let batch_result =
-                    execute_worker_batch(&mut child.children, batch, config, &scope).await?;
-                events.extend(batch_result.events);
-                prompt = reports_payload(&batch_result.reports)?;
+                let reports =
+                    execute_worker_batch(&mut child.children, batch, config, &scope, sender)
+                        .await?;
+                prompt = reports_payload(&reports)?;
             }
         }
     }

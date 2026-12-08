@@ -1,9 +1,11 @@
 import json
 import os
 from pathlib import Path
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -91,6 +93,19 @@ def synchronize_workers(task):
     diagnostic("worker synchronization deadline passed")
 
 
+def hold_workers(task):
+    gate = os.environ.get("ACPC_ORCH_HOLD", "")
+    if not gate or task not in ("alpha-task", "beta-task"):
+        return
+    path = Path(gate)
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if path.exists():
+            return
+        time.sleep(0.01)
+    diagnostic("worker hold deadline passed")
+
+
 def lead_answer(prompt_count, scenario):
     if scenario == "tier2":
         if prompt_count == 1:
@@ -162,6 +177,7 @@ def mock():
                     answer(request_id, params.get("sessionId"), "middle final report", version)
             else:
                 synchronize_workers(task)
+                hold_workers(task)
                 if scenario == "tier2" and task == "beta-task":
                     text = 'ACPC_DISPATCH {"actions":[{"action":"spawn","worker":"gamma","task":"nested-task"}]}'
                 else:
@@ -173,7 +189,7 @@ def executable():
     return ROOT / "target" / "debug" / "acpc"
 
 
-def harness_entry(role, version, scenario, log, sync):
+def harness_entry(role, version, scenario, log, sync, hold=""):
     return {
         "transport": "stdio",
         "command": sys.executable,
@@ -184,14 +200,15 @@ def harness_entry(role, version, scenario, log, sync):
             "ACPC_ORCH_SCENARIO": scenario,
             "ACPC_ORCH_LOG": str(log),
             "ACPC_ORCH_SYNC": str(sync),
+            "ACPC_ORCH_HOLD": str(hold),
         },
     }
 
 
-def write_registry(path, log, sync, scenario, versions):
+def write_registry(path, log, sync, scenario, versions, hold=""):
     document = {"harnesses": {}}
     for role, version in versions.items():
-        document["harnesses"][role] = harness_entry(role, version, scenario, log, sync)
+        document["harnesses"][role] = harness_entry(role, version, scenario, log, sync, hold)
     path.write_text(json.dumps(document), encoding="utf-8")
 
 
@@ -277,6 +294,10 @@ def tier2_case():
         lead_prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
         if len(lead_prompts) != 3 or not lead_prompts[1]["text"].startswith("ACPC WORKER REPORTS:"):
             raise AssertionError(f"lead did not receive reports in the same session: {lead_prompts}")
+        report_text = lead_prompts[1]["text"]
+        reports = json.loads(report_text[report_text.index("["):])
+        if [report.get("worker") for report in reports] != ["alpha", "beta"]:
+            raise AssertionError(f"worker report order mismatch: {reports}")
         if len({row.get("sessionId") for row in lead_prompts}) != 1:
             raise AssertionError(f"lead native session changed across rounds: {lead_prompts}")
         if any(SENTINEL in row.get("text", "") for row in lead_prompts):
@@ -321,6 +342,71 @@ def tier2_case():
             raise AssertionError(f"canonical final text was incorrectly sanitized: {final_text!r}")
         if not any(scope == root_scope and update.get("sessionUpdate") == "session_message" and "ACPC_DISPATCH" in json.dumps(update) for scope, update in updates):
             raise AssertionError(f"directive-like worker report was not preserved as evidence: {projected}")
+
+
+def live_projection_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        workspace = root / "workspace"
+        workspace.mkdir()
+        log = root / "fixture.jsonl"
+        sync = root / "sync"
+        sync.mkdir()
+        gate = sync / "gate"
+        registry = root / "registry.json"
+        data = root / "data"
+        write_registry(registry, log, sync, "tier2", {"lead": 1, "worker": 1}, gate)
+        command = [str(executable()), "--registry", str(registry), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data), "--prompt", "root task", "--worker", "worker", "--allow-automated-workers"]
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+        lines = []
+        line_queue = queue.Queue()
+
+        def pump_stderr():
+            for line in process.stderr:
+                lines.append(line)
+                line_queue.put(line)
+
+        pump = threading.Thread(target=pump_stderr, daemon=True)
+        pump.start()
+        released = False
+        try:
+            deadline = time.monotonic() + 8
+            seen = set()
+            while time.monotonic() < deadline and len(seen) < 2:
+                try:
+                    line = line_queue.get(timeout=0.05)
+                except queue.Empty:
+                    if process.poll() is not None:
+                        raise AssertionError("orchestration exited before live subagent projections")
+                    continue
+                stripped = line.strip()
+                if stripped == "Subagent alpha: running":
+                    seen.add("alpha")
+                elif stripped == "Subagent beta: running":
+                    seen.add("beta")
+            if len(seen) != 2:
+                raise AssertionError(f"live subagent projections missing before worker release: {''.join(lines)}")
+            before_release = "".join(lines)
+            if "Subagent alpha: idle" in before_release or "Subagent beta: idle" in before_release:
+                raise AssertionError(f"worker completed before the hold gate: {before_release}")
+            gate.write_text("release", encoding="utf-8")
+            released = True
+            returncode = process.wait(timeout=15)
+            stdout = process.stdout.read()
+            pump.join(2)
+            stderr = "".join(lines)
+        finally:
+            if not released:
+                gate.write_text("release", encoding="utf-8")
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+            pump.join(2)
+        if returncode != 0:
+            raise AssertionError(f"live projection orchestration failed: {stderr}")
+        if stdout != "final plain answer":
+            raise AssertionError(f"live projection stdout mismatch: {stdout!r}")
+        assert_no_diagnostics(read_rows(log))
 
 
 def tier3_case():
@@ -375,6 +461,7 @@ def main():
         mock()
         return
     tier2_case()
+    live_projection_case()
     tier3_case()
     negative_opt_in_case()
     invalid_batch_case("duplicate")

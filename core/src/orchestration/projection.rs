@@ -2,6 +2,17 @@ use acpc_protocol::session_path::absolute_wire_path;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+pub(super) type ProjectionSender = tokio::sync::mpsc::Sender<OrchestrationUpdate>;
+
+pub(super) async fn publish(
+    sink: &ProjectionSender,
+    update: OrchestrationUpdate,
+) -> anyhow::Result<()> {
+    sink.send(update)
+        .await
+        .map_err(|_| anyhow::anyhow!("orchestration projection closed"))
+}
+
 pub struct OrchestrationUpdate {
     pub session_id: String,
     pub update: Value,
