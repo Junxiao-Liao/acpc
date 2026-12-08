@@ -47,7 +47,7 @@ impl Session {
     pub async fn prompt(
         &mut self,
         text: &str,
-        mut on_update: impl FnMut(Value),
+        mut on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
         ensure!(!text.is_empty(), "prompt must not be empty");
         let version = self.negotiated.version;
@@ -93,7 +93,7 @@ impl Session {
                         else {
                             continue;
                         };
-                        on_update(update.clone());
+                        on_update(update.clone()).await?;
                         if version != Version::V2 {
                             continue;
                         }

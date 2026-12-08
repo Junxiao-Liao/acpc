@@ -1,13 +1,21 @@
 use std::io::Write;
 
-use acpc_core::Session;
+use acpc_core::{LocalEventStore, Session};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
+use uuid::Uuid;
 
-pub async fn run(session: &mut Session, prompt: Option<String>) -> anyhow::Result<()> {
+use crate::session_output;
+
+pub async fn run(
+    session: &mut Session,
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    prompt: Option<String>,
+) -> anyhow::Result<()> {
     if let Some(prompt) = prompt {
-        session.prompt(&prompt, display_update).await?;
-        return Ok(());
+        return session_output::prompt(session, store, logical_session_id, &prompt, display_update)
+            .await;
     }
 
     let stdin = tokio::io::stdin();
@@ -19,7 +27,7 @@ pub async fn run(session: &mut Session, prompt: Option<String>) -> anyhow::Resul
         if line.is_empty() {
             continue;
         }
-        session.prompt(&line, display_update).await?;
+        session_output::prompt(session, store, logical_session_id, &line, display_update).await?;
     }
     Ok(())
 }

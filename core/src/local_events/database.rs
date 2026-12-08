@@ -1,0 +1,232 @@
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use acpc_protocol::events::{Event, SessionEvent};
+use anyhow::{Context, anyhow, bail, ensure};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use uuid::Uuid;
+
+use super::path::prepare_database_path;
+
+const SCHEMA: &str = include_str!("schema.sql");
+
+#[derive(Clone)]
+pub struct LocalEventStore {
+    connection: Arc<Mutex<Connection>>,
+}
+
+impl LocalEventStore {
+    pub async fn open(data_dir: &Path) -> anyhow::Result<Self> {
+        let data_dir = data_dir.to_path_buf();
+        blocking(move || open_store(&data_dir)).await
+    }
+
+    pub async fn create(
+        &self,
+        logical_session_id: Uuid,
+        cwd: &str,
+    ) -> anyhow::Result<SessionEvent> {
+        let connection = Arc::clone(&self.connection);
+        let cwd = cwd.to_owned();
+        blocking(move || {
+            let mut connection = lock_connection(&connection)?;
+            let created_at_ms =
+                i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())?;
+            let key = logical_session_id.to_string();
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            transaction.execute(
+                "INSERT INTO sessions (logical_session_id, cwd, created_at_ms) VALUES (?1, ?2, ?3)",
+                params![&key, cwd, created_at_ms],
+            )?;
+            let event = SessionEvent {
+                logical_session_id,
+                seq: 1,
+                event: Event::SessionCreated,
+            };
+            insert_event(&transaction, &key, &event)?;
+            transaction.commit()?;
+            Ok(event)
+        })
+        .await
+    }
+
+    pub async fn append(
+        &self,
+        logical_session_id: Uuid,
+        event: Event,
+    ) -> anyhow::Result<SessionEvent> {
+        ensure!(
+            !matches!(event, Event::SessionCreated),
+            "SessionCreated is only written by create"
+        );
+        let connection = Arc::clone(&self.connection);
+        blocking(move || {
+            let mut connection = lock_connection(&connection)?;
+            let key = logical_session_id.to_string();
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            ensure!(
+                session_exists(&transaction, &key)?,
+                "unknown logical session"
+            );
+            let last: Option<i64> = transaction
+                .query_row(
+                    "SELECT seq FROM session_events WHERE logical_session_id = ?1 ORDER BY seq DESC LIMIT 1",
+                    params![&key],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let seq = last
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or_else(|| anyhow!("session event sequence overflow"))?;
+            let event = SessionEvent {
+                logical_session_id,
+                seq,
+                event,
+            };
+            insert_event(&transaction, &key, &event)?;
+            transaction.commit()?;
+            Ok(event)
+        })
+        .await
+    }
+
+    pub async fn replay(
+        &self,
+        logical_session_id: Uuid,
+        after_seq: i64,
+    ) -> anyhow::Result<Vec<SessionEvent>> {
+        ensure!(after_seq >= 0, "replay cursor must not be negative");
+        let connection = Arc::clone(&self.connection);
+        blocking(move || {
+            let connection = lock_connection(&connection)?;
+            let key = logical_session_id.to_string();
+            ensure!(
+                session_exists(&connection, &key)?,
+                "unknown logical session"
+            );
+            let mut statement = connection.prepare(
+                "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND seq > ?2 ORDER BY seq LIMIT 256",
+            )?;
+            let rows = statement.query_map(params![&key, after_seq], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut events = Vec::new();
+            for row in rows {
+                let (seq, payload) = row?;
+                let event: Event = serde_json::from_str(&payload)
+                    .map_err(|_| anyhow!("stored session event is invalid"))?;
+                events.push(SessionEvent {
+                    logical_session_id,
+                    seq,
+                    event,
+                });
+            }
+            Ok(events)
+        })
+        .await
+    }
+}
+
+async fn blocking<T>(
+    operation: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> anyhow::Result<T>
+where
+    T: Send + 'static,
+{
+    tokio::task::spawn_blocking(operation)
+        .await
+        .map_err(|_| anyhow!("local event store task failed"))?
+}
+
+fn lock_connection(
+    connection: &Arc<Mutex<Connection>>,
+) -> anyhow::Result<std::sync::MutexGuard<'_, Connection>> {
+    connection
+        .lock()
+        .map_err(|_| anyhow!("local event store lock poisoned"))
+}
+
+fn insert_event(
+    transaction: &rusqlite::Transaction<'_>,
+    key: &str,
+    event: &SessionEvent,
+) -> anyhow::Result<()> {
+    let payload = serde_json::to_string(&event.event)
+        .map_err(|_| anyhow!("failed to encode session event"))?;
+    transaction.execute(
+        "INSERT INTO session_events (logical_session_id, seq, payload) VALUES (?1, ?2, ?3)",
+        params![key, event.seq, payload],
+    )?;
+    Ok(())
+}
+
+fn session_exists(connection: &Connection, key: &str) -> rusqlite::Result<bool> {
+    Ok(connection
+        .query_row(
+            "SELECT 1 FROM sessions WHERE logical_session_id = ?1",
+            params![key],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+fn open_store(data_dir: &Path) -> anyhow::Result<LocalEventStore> {
+    let database_path = prepare_database_path(data_dir)?;
+    let mut connection = Connection::open(&database_path).with_context(|| {
+        format!(
+            "failed to open local event database {}",
+            database_path.display()
+        )
+    })?;
+    connection
+        .busy_timeout(Duration::from_secs(5))
+        .context("failed to configure local event database")?;
+    connection
+        .execute_batch("PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL;")
+        .context("failed to configure local event database")?;
+    let journal_mode: String = connection
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .context("failed to read local event journal mode")?;
+    if !journal_mode.eq_ignore_ascii_case("wal") {
+        let journal_mode: String = connection
+            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+            .context("failed to enable local event WAL mode")?;
+        ensure!(
+            journal_mode.eq_ignore_ascii_case("wal"),
+            "local event database did not enter WAL mode"
+        );
+    }
+    let user_version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .context("failed to read local event schema version")?;
+    match user_version {
+        0 => {
+            let transaction = connection
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .context("failed to start local event migration")?;
+            let migration_version: i64 = transaction
+                .query_row("PRAGMA user_version", [], |row| row.get(0))
+                .context("failed to read local event schema version")?;
+            match migration_version {
+                0 => transaction
+                    .execute_batch(SCHEMA)
+                    .context("failed to migrate local event database")?,
+                1 => {}
+                _ => bail!("unknown local event schema version"),
+            }
+            transaction
+                .commit()
+                .context("failed to commit local event migration")?;
+        }
+        1 => {}
+        _ => bail!("unknown local event schema version"),
+    }
+    Ok(LocalEventStore {
+        connection: Arc::new(Mutex::new(connection)),
+    })
+}

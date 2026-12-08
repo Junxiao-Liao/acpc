@@ -269,6 +269,7 @@ def run_cli(endpoint):
             }
         }
         registry_path.write_text(json.dumps(registry), encoding="utf-8")
+        data_dir = Path(temporary) / "data"
         environment = os.environ.copy()
         environment.pop("HTTP_PROXY", None)
         environment.pop("HTTPS_PROXY", None)
@@ -285,6 +286,8 @@ def run_cli(endpoint):
                 "fixture",
                 "--prompt",
                 "hello",
+                "--data-dir",
+                str(data_dir),
             ],
             capture_output=True,
             text=True,

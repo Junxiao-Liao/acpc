@@ -190,6 +190,30 @@ def mock_harness():
                     return
 
 
+def session_id_from_stderr(stderr):
+    for line in stderr.splitlines():
+        if line.startswith("Session: "):
+            return line.removeprefix("Session: ")
+    return None
+
+
+def run_replay(data_dir, session_id, after_seq=None):
+    command = [
+        str(executable_path()),
+        "--data-dir",
+        str(data_dir),
+        "--replay",
+        session_id,
+    ]
+    if after_seq is not None:
+        command.extend(["--after-seq", str(after_seq)])
+    return subprocess.run(command, capture_output=True, text=True, timeout=15)
+
+
+def replay_events(completed):
+    return [json.loads(line) for line in completed.stdout.splitlines()]
+
+
 def registry_text(version, behavior, log_path):
     registry = {
         "harnesses": {
@@ -221,6 +245,7 @@ def run_cli(version, behavior="normal"):
         workspace.mkdir()
         registry = temporary_path / "registry.json"
         log_path = temporary_path / "fixture.log"
+        data_dir = temporary_path / "data"
         registry.write_text(registry_text(version, behavior, log_path), encoding="utf-8")
         environment = os.environ.copy()
         environment.pop(CREDENTIAL_NAME, None)
@@ -234,6 +259,8 @@ def run_cli(version, behavior="normal"):
             str(workspace),
             "--prompt",
             "hello",
+            "--data-dir",
+            str(data_dir),
         ]
         completed = subprocess.run(
             command,
@@ -243,7 +270,49 @@ def run_cli(version, behavior="normal"):
             timeout=15,
         )
         fixture_log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
-        return completed, fixture_log
+        session_id = session_id_from_stderr(completed.stderr)
+        replay = None
+        replay_after = None
+        if session_id is not None:
+            replay = run_replay(data_dir, session_id)
+            replay_after = run_replay(data_dir, session_id, 2)
+        return completed, fixture_log, replay, replay_after
+
+
+def validate_replay(replay, replay_after, session_id):
+    if replay.returncode != 0:
+        raise AssertionError(f"replay failed: rc={replay.returncode}\nstderr={replay.stderr}")
+    if replay_after.returncode != 0:
+        raise AssertionError(
+            f"cursor replay failed: rc={replay_after.returncode}\nstderr={replay_after.stderr}"
+        )
+    events = replay_events(replay)
+    after_events = replay_events(replay_after)
+    if after_events != events[2:]:
+        raise AssertionError("after-seq replay did not equal events[2:]")
+    if [event.get("seq") for event in events] != list(range(1, len(events) + 1)):
+        raise AssertionError(f"replay sequence mismatch: {events}")
+    if not events or any(event.get("logical_session_id") != session_id for event in events):
+        raise AssertionError("replay logical session id mismatch")
+    if events[0].get("kind") != "session_created":
+        raise AssertionError("first replay event was not session_created")
+    if events[1].get("kind") != "harness_bound":
+        raise AssertionError("second replay event was not harness_bound")
+    if events[1].get("harness_id") != "mock" or events[1].get("native_session_id") != "mock-session":
+        raise AssertionError(f"harness binding mismatch: {events[1]}")
+    if events[2].get("kind") != "prompt_submitted" or events[2].get("text") != "hello":
+        raise AssertionError(f"prompt submission mismatch: {events[2]}")
+    if events[-1].get("kind") != "prompt_finished":
+        raise AssertionError(f"last replay event was not prompt_finished: {events[-1]}")
+    updates = [event for event in events if event.get("kind") == "agent_update"]
+    if not updates:
+        raise AssertionError("replay contains no agent updates")
+    text = "".join(
+        (event.get("update", {}).get("content") or {}).get("text", "") for event in updates
+    )
+    if "echo hello" not in text:
+        raise AssertionError(f"replay agent output mismatch: {text!r}")
+    return events
 
 
 def main():
@@ -253,7 +322,7 @@ def main():
 
     require_fixture(CREDENTIAL_NAME not in os.environ, "", "test runner already contains credential key")
     for version, behavior in [(1, "normal"), (2, "normal"), (2, "exit_after_prompt")]:
-        completed, fixture_log = run_cli(version, behavior)
+        completed, fixture_log, replay, replay_after = run_cli(version, behavior)
         if completed.returncode != 0:
             raise AssertionError(
                 f"acpc failed for protocol v{version}/{behavior}: rc={completed.returncode}\n"
@@ -263,14 +332,36 @@ def main():
             raise AssertionError(
                 f"unexpected stdout for protocol v{version}/{behavior}: {completed.stdout!r}\nfixture={fixture_log}"
             )
+        session_id = session_id_from_stderr(completed.stderr)
+        if session_id is None:
+            raise AssertionError(f"successful run did not print a session id: {completed.stderr!r}")
+        if replay is None or replay_after is None:
+            raise AssertionError("successful run did not produce replay output")
+        validate_replay(replay, replay_after, session_id)
 
-    completed, fixture_log = run_cli(2, "exit_during_prompt")
+    completed, fixture_log, replay, _ = run_cli(2, "exit_during_prompt")
     if completed.returncode == 0:
         raise AssertionError("acpc unexpectedly succeeded when the child exited during an active prompt")
     if "harness connection closed" not in completed.stderr:
         raise AssertionError(f"exit-during-prompt stderr lacked connection closure: {completed.stderr!r}")
     if fixture_log:
         raise AssertionError(f"exit-during-prompt fixture diagnostic was not empty: {fixture_log}")
+    if replay is not None:
+        if replay.returncode != 0:
+            raise AssertionError(f"exit-during-prompt replay failed: {replay.stderr}")
+        events = replay_events(replay)
+        if not events or events[-1].get("kind") != "prompt_failed":
+            raise AssertionError(f"exit-during-prompt replay did not end in prompt_failed: {events}")
+
+    with tempfile.TemporaryDirectory() as temporary:
+        data_dir = Path(temporary) / "data"
+        unknown = "00000000-0000-0000-0000-000000000000"
+        unknown_completed = run_replay(data_dir, unknown)
+        if unknown_completed.returncode == 0:
+            raise AssertionError("unknown replay session unexpectedly succeeded")
+        negative_completed = run_replay(data_dir, unknown, -1)
+        if negative_completed.returncode == 0:
+            raise AssertionError("negative replay cursor unexpectedly succeeded")
 
 
 if __name__ == "__main__":
