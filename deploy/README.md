@@ -1,6 +1,6 @@
 # Hosted ingress
 
-The templates in this directory expose the acpc hosted OTP sign-in, cloud catalog, and cursor streams. Both are smoke-scope templates: the container launches no agent runtime (no Podman or runtime sockets are mounted), so Secret Chats and durable hosted turns stay disabled even though the catalog, replay, and stream endpoints work. OpenTofu automation remains pending.
+The templates in this directory expose the acpc hosted OTP sign-in, cloud catalog, and cursor streams. Both are smoke-scope templates: the container launches no agent runtime (no Podman or runtime sockets are mounted), so Secret Chats and durable hosted turns stay disabled even though the catalog, replay, and stream endpoints work.
 
 Two ingress modes are available:
 
@@ -99,3 +99,29 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 - `/ws` is forwarded end to end, but the hosted Rust API has no WebSocket route today; it is reserved. SSE and any future upgrade traffic pass through without buffering.
 - This is API-only: the published `index.html` is an informational placeholder for a planned web client. There is no interactive UI, no agent runtime, no OTP bypass, and no live Cloudflare verification in this repository yet.
 - Caddy terminates TLS with automatic certificates; do not disable TLS verification or expose additional ports.
+
+## OpenTofu or Terraform
+
+The `deploy/tofu` configuration can drive either ingress template on an existing Linux machine with local Docker Compose v2 and the prebuilt host binary (release by default). Copy the example variables and edit them:
+
+```sh
+cp deploy/tofu/example.tfvars.example deploy/tofu/local.tfvars
+```
+
+Set `ingress_mode` to `tunnel` or `pages` in `local.tfvars`, then run from the repository root:
+
+```sh
+tofu -chdir=deploy/tofu init
+tofu -chdir=deploy/tofu plan -var-file=local.tfvars
+tofu -chdir=deploy/tofu apply -var-file=local.tfvars
+```
+
+OpenTofu 1.6+ is expected; Terraform CLI 1.6+ can substitute for `tofu` with the same commands.
+
+Keep credentials in `host.env`, the tunnel token file, or `.env.pages` as described for each ingress mode. Do not use `TF_VAR_*` for secrets; the plan and state store nonsecret names, the revision marker, and hashes of the build artifacts and public templates only.
+
+Apply invokes Compose config and up, rebuilding or recreating under the same project while retaining the named volumes. A second unchanged plan is a no-op. Increment `deployment_revision` privately when the env file, auth config, or token file changes, or when you need to retry or reconcile drift.
+
+Use separate state, directories, and Compose project names for different installations; do not change a project name in place because the volumes belong to the project. Switching ingress mode under the same project retains the catalog volume but removes the old ingress container, so expect a momentary interruption. `tofu destroy` removes only the deployment marker; it deletes no Compose resources or data. To stop a deployment, use the Compose command for the selected template with the same `--project-name`, `--env-file`, and `-f` values plus `stop`.
+
+The configuration does not provision the machine, firewall, DNS, or Cloudflare resources, and it does not install or start any runtime socket.

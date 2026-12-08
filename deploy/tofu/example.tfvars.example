@@ -1,0 +1,4 @@
+ingress_mode        = "tunnel"
+project_name        = "acpc"
+build_profile       = "release"
+deployment_revision = 1

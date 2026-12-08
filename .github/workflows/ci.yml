@@ -6,6 +6,20 @@ permissions:
   contents: read
 
 jobs:
+  deployment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: '1.11.5'
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.14.5'
+          terraform_wrapper: false
+      - run: bash checks/tofu_deployment.sh
+      - run: ACPC_IAC=terraform bash checks/tofu_deployment.sh
+
   check:
     runs-on: ${{ matrix.os }}
     strategy:
