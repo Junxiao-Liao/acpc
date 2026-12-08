@@ -27,7 +27,7 @@ pub(crate) async fn create_session(
     State(state): State<HostState>,
     body: Result<Json<CreateSessionBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let Json(body) = json_body(body)?;
+    let body = json_body(body)?;
     commit(async move { create_session_inner(state, body).await }).await
 }
 
@@ -95,7 +95,7 @@ pub(crate) async fn delete_session(
     State(state): State<HostState>,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let Path(id) = path_value(id)?;
+    let id = path_value(id)?;
     commit(async move { delete_session_inner(state, id).await }).await
 }
 

@@ -35,8 +35,8 @@ pub(crate) async fn submit_prompt(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<PromptBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let Path(id) = path_value(id)?;
-    let Json(body) = json_body(body)?;
+    let id = path_value(id)?;
+    let body = json_body(body)?;
     commit(async move {
         let session = live_session(&state, id).await?;
         let turn_id = session
@@ -52,7 +52,7 @@ pub(crate) async fn cancel_turn(
     State(state): State<HostState>,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let Path((id, turn_id)) = path_value(ids)?;
+    let (id, turn_id) = path_value(ids)?;
     commit(async move {
         let session = live_session(&state, id).await?;
         let requested = session.cancel(turn_id).await.map_err(|_| {
@@ -70,7 +70,7 @@ pub(crate) async fn decisions(
     State(state): State<HostState>,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let Path(id) = path_value(id)?;
+    let id = path_value(id)?;
     let session = live_session(&state, id).await?;
     let cards = session.broker().cards().await;
     Ok(Json(json!(cards)))
@@ -81,8 +81,8 @@ pub(crate) async fn resolve_permission(
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<PermissionBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let Path((id, decision_id)) = path_value(ids)?;
-    let Json(body) = json_body(body)?;
+    let (id, decision_id) = path_value(ids)?;
+    let body = json_body(body)?;
     commit(async move {
         let session = live_session(&state, id).await?;
         let status = session
@@ -105,8 +105,8 @@ pub(crate) async fn resolve_form(
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     decision: Result<Json<FormDecision>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let Path((id, decision_id)) = path_value(ids)?;
-    let Json(decision) = json_body(decision)?;
+    let (id, decision_id) = path_value(ids)?;
+    let decision = json_body(decision)?;
     commit(async move {
         let session = live_session(&state, id).await?;
         let status = session
@@ -129,8 +129,8 @@ pub(crate) async fn events(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<EventsQuery>, QueryRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let Path(id) = path_value(id)?;
-    let Query(query) = query_value(query)?;
+    let id = path_value(id)?;
+    let query = query_value(query)?;
     let after_seq = query.after_seq.unwrap_or(0);
     if after_seq < 0 {
         return Err(ApiError(StatusCode::BAD_REQUEST, "invalid replay cursor"));

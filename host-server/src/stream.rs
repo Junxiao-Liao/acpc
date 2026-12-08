@@ -36,8 +36,8 @@ pub(crate) async fn stream_events(
     query: Result<Query<StreamQuery>, QueryRejection>,
     headers: HeaderMap,
 ) -> Result<Sse<impl futures_util::Stream<Item = Result<SseEvent, Infallible>>>, ApiError> {
-    let Path(id) = path_value(id)?;
-    let Query(query) = query_value(query)?;
+    let id = path_value(id)?;
+    let query = query_value(query)?;
     let cursor = stream_cursor(query.after_seq, &headers)?;
     let changes = state.store.watch();
     if !state
