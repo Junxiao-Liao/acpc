@@ -1,0 +1,13 @@
+[package]
+name = "acpc-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+acpc-protocol = { path = "../protocol" }
+anyhow.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true

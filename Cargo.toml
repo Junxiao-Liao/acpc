@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["protocol", "core", "tui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+futures-util = { version = "0.3", features = ["sink"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "io-std", "process", "sync", "time", "fs"] }
+tokio-util = { version = "0.7", features = ["codec"] }
