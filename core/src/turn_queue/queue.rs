@@ -124,7 +124,7 @@ impl TurnQueue {
     }
 
     pub async fn cancel_active(&self, id: Uuid) -> anyhow::Result<bool> {
-        let mut state = self.state.lock().await;
+        let state = self.state.lock().await;
         let Some(active) = state.active.as_ref() else {
             return Ok(false);
         };
