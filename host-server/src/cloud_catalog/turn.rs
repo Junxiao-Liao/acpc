@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::sync::Arc;
 
 use acpc_core::orchestration::AnswerCollector;
@@ -15,6 +16,7 @@ use super::turn_payload;
 use crate::ApiError;
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
+use crate::hosted_runtime::HostedRuntime;
 use crate::mutation::commit;
 
 #[derive(Clone)]
@@ -48,7 +50,7 @@ pub(super) async fn submit(
         return Err(ApiError(StatusCode::BAD_REQUEST, "invalid chat turn"));
     }
     commit(async move {
-        let (instructions, history) = catalog.turn_context(&owner, id, body.after_seq).await?;
+        let (instructions, history) = catalog.clone().turn_context(owner.clone(), id, body.after_seq).await?;
         let runtime = auth
             .secret_chats
             .as_ref()
@@ -57,18 +59,11 @@ pub(super) async fn submit(
                 "hosted chat runtime unavailable",
             ))?
             .runtime();
-        let _slot = admission.0.try_acquire().map_err(|_| {
+        let _slot = admission.0.clone().try_acquire_owned().map_err(|_| {
             ApiError(StatusCode::TOO_MANY_REQUESTS, "hosted chat runtime busy")
         })?;
         let prompt = turn_payload::build(&instructions, history, &body.text);
-        let mut session = runtime.start().await.map_err(|_| runtime_error())?;
-        let mut answer = AnswerCollector::default();
-        let result = session
-            .prompt(&prompt, async |update| answer.push(&update))
-            .await;
-        session.shutdown().await;
-        result.map_err(|_| runtime_error())?;
-        let text = answer.into_text();
+        let text = run_prompt(runtime, prompt).await?;
         if text.trim().is_empty() {
             return Err(runtime_error());
         }
@@ -86,12 +81,32 @@ pub(super) async fn submit(
             },
         ];
         Ok(Json(
-            catalog
-                .commit_turn(&owner, id, body.after_seq, events)
-                .await?,
+            catalog.commit_turn(owner, id, body.after_seq, events).await?,
         ))
     })
     .await
+}
+
+async fn run_prompt(runtime: HostedRuntime, prompt: String) -> Result<String, ApiError> {
+    let mut session = runtime.start().await.map_err(|_| runtime_error())?;
+    let answer = Arc::new(std::sync::Mutex::new(AnswerCollector::default()));
+    let collector = Arc::clone(&answer);
+    let collect = async move |update| {
+        collector
+            .lock()
+            .map_err(|_| anyhow::anyhow!("answer collector unavailable"))?
+            .push(&update)
+    };
+    let response: std::pin::Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> =
+        Box::pin(session.prompt(&prompt, collect));
+    let result = response.await;
+    session.shutdown().await;
+    result.map_err(|_| runtime_error())?;
+    let answer = Arc::into_inner(answer)
+        .ok_or_else(runtime_error)?
+        .into_inner()
+        .map_err(|_| runtime_error())?;
+    Ok(answer.into_text())
 }
 
 fn runtime_error() -> ApiError {
