@@ -375,6 +375,69 @@ label {
   border: 1px solid var(--rule);
 }
 
+.conversation-content {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+}
+
+.artifact-pane {
+  width: 340px;
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--rule);
+  background: var(--parchment);
+}
+
+.artifact-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.artifact-header h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--pine);
+}
+
+.artifact-pane iframe {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: none;
+  background: #fffdf7;
+}
+
+.artifact-source {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #fffdf7;
+}
+
+.artifact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.artifact-button {
+  font-size: 0.8rem;
+  padding: 0.25rem 0.6rem;
+}
+
 .conversation-notice {
   margin: 0;
   padding: 0.25rem 1rem;
@@ -407,6 +470,19 @@ label {
   resize: vertical;
   min-height: 2.5rem;
   max-height: 30vh;
+}
+
+@media (max-width: 850px) {
+  .conversation-content {
+    flex-direction: column;
+  }
+
+  .artifact-pane {
+    width: 100%;
+    flex: 1 1 45%;
+    border-left: none;
+    border-top: 1px solid var(--rule);
+  }
 }
 
 @media (max-width: 700px) {

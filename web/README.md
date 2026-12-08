@@ -15,11 +15,13 @@ Run the commands above from `web/`. The production output lands in `web/dist`. F
 
 ## Browser proof scope
 
-The Playwright check covers the sign-in flow, durable transcript replay, sending a turn, mobile layout at 390px, and sign-out clearing state. Browser binaries are never committed; CI installs them fresh.
+The Playwright checks cover the sign-in flow, durable transcript replay, sending a turn, mobile layout at 390px, sign-out clearing state, and artifact preview isolation (sandbox attribute, sanitized markup, no network access). The fixtures run against a local preview server with routed fake API responses; they do not represent a real deployment. Browser binaries are never committed; CI installs them fresh.
 
 ## Availability
 
-The app renders only what the signed-in account's hosted service provides. If the operator has not enabled the catalog, durable runtime, or Secret Chats, the affected action shows a fixed error instead of pretending to work. There is no model switching, approvals, artifacts, push, or remote control surface.
+The app renders only what the signed-in account's hosted service provides. If the operator has not enabled the catalog, durable runtime, or Secret Chats, the affected action shows a fixed error instead of pretending to work. There is no model switching, approvals, push, or remote control surface.
+
+Transcript fenced code blocks can be previewed as artifacts. HTML and SVG previews are restricted static markup inside an opaque sandboxed iframe with no script, form, navigation, or network access; native HTML details expand and collapse as static markup. Other languages, including Markdown and Mermaid, are shown as escaped source text only; Mermaid diagram rendering and rich document formats remain pending. Previews are generated entirely in the browser from canonical transcript text; nothing is published or uploaded.
 
 ## Data and storage
 

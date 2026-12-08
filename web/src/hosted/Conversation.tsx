@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
+import { ArtifactPane } from './ArtifactPane'
+import type { Artifact } from './artifacts'
 import { useConversation } from './useConversation'
 import { Transcript } from './Transcript'
 import type { Conversation as Selection } from './types'
@@ -8,6 +10,7 @@ import type { Conversation as Selection } from './types'
 export function Conversation({ selection, onClosed }: { selection: Selection; onClosed: (id: string) => void }) {
   const view = useConversation(selection, onClosed)
   const [draft, setDraft] = useState('')
+  const [preview, setPreview] = useState<Artifact | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const sentRef = useRef(false)
@@ -21,8 +24,13 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
 
   useEffect(() => {
     setDraft('')
+    setPreview(null)
     stickRef.current = true
   }, [selection.id, selection.kind])
+
+  useEffect(() => {
+    if (view.closed) setPreview(null)
+  }, [view.closed])
 
   const onScroll = () => {
     const region = scrollRef.current
@@ -53,8 +61,13 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
           </div>
         )}
       </header>
-      <div className="transcript-scroll" ref={scrollRef} onScroll={onScroll}>
-        <Transcript events={view.events} />
+      <div className="conversation-content">
+        <div className="transcript-scroll" ref={scrollRef} onScroll={onScroll}>
+          <Transcript events={view.events} onPreview={setPreview} />
+        </div>
+        {!view.closed && preview !== null && (
+          <ArtifactPane artifact={preview} onClose={() => setPreview(null)} />
+        )}
       </div>
       {view.notice !== null && <p role="status" className="conversation-notice">{view.notice}</p>}
       <form className="composer" onSubmit={submit}>
