@@ -35,6 +35,7 @@ async fn create_session_inner(
     state: HostState,
     body: CreateSessionBody,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let _operation = state.local_session_operation().await?;
     let workspace = workspace_path(&state.workspace_root, &body.workspace)
         .await
         .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?;
@@ -109,6 +110,7 @@ pub(crate) async fn delete_session(
 }
 
 async fn delete_session_inner(state: HostState, id: Uuid) -> Result<StatusCode, ApiError> {
+    let _operation = state.local_session_operation().await?;
     let session = {
         let mut sessions = state.sessions.lock().await;
         sessions.remove(&id)

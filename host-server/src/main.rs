@@ -1,3 +1,6 @@
+mod parent_pipe;
+
+use std::future::IntoFuture;
 use std::io::Read;
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -23,6 +26,8 @@ struct Arguments {
     workspace_root: Option<PathBuf>,
     #[arg(long, default_value_t = 0)]
     port: u16,
+    #[arg(long, requires_all = ["registry", "data_dir", "workspace_root"], conflicts_with_all = ["auth_config", "check_hosted_runtime"], help = "Stop the local host and its live sessions when the parent stdin pipe closes")]
+    shutdown_on_stdin_eof: bool,
     #[arg(long, requires = "auth_config")]
     secret_chat_runtime: Option<PathBuf>,
     #[arg(long, conflicts_with_all = ["auth_config", "registry", "data_dir", "workspace_root", "port", "secret_chat_runtime"])]
@@ -66,9 +71,28 @@ async fn main() -> anyhow::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;
     let address = listener.local_addr()?;
     let state = HostState::new(registry, store, workspace_root, token, address);
+    let parent = args
+        .shutdown_on_stdin_eof
+        .then(parent_pipe::watch)
+        .transpose()?;
     println!("Listening: http://{address}");
     std::io::stdout().flush()?;
-    axum::serve(listener, router(state)).await?;
+    let server = axum::serve(listener, router(state.clone()));
+    if let Some(parent) = parent {
+        tokio::select! {
+            biased;
+            result = parent => {
+                state.stop_local_sessions().await;
+                result??;
+            }
+            result = server.into_future() => {
+                state.stop_local_sessions().await;
+                result?;
+            }
+        }
+    } else {
+        server.await?;
+    }
     Ok(())
 }
 

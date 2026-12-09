@@ -64,6 +64,7 @@ jobs:
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - run: cargo build --workspace --locked
       - run: python checks/stdio.py
+      - run: python checks/sidecar.py
       - name: Check released lh over ACP v2 without networking
         if: matrix.os == 'ubuntu-latest'
         run: |

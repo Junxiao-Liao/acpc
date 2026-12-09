@@ -8,6 +8,7 @@ pub mod hosted_runtime;
 #[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
 mod hosted_stream;
 mod local_catalog;
+mod local_lifecycle;
 mod mutation;
 mod resume_session;
 mod routes;
@@ -29,7 +30,7 @@ use acpc_core::{LiveSession, LocalEventStore};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Router, middleware};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
 use crate::auth::authorize;
@@ -40,6 +41,7 @@ pub struct HostState {
     store: LocalEventStore,
     workspace_root: PathBuf,
     sessions: Arc<Mutex<BTreeMap<Uuid, LiveSession>>>,
+    local_lifecycle: Arc<RwLock<bool>>,
     token: Arc<str>,
     authority: Arc<str>,
 }
@@ -57,6 +59,7 @@ impl HostState {
             store,
             workspace_root,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            local_lifecycle: Arc::new(RwLock::new(false)),
             token: Arc::from(token),
             authority: Arc::from(address.to_string()),
         }

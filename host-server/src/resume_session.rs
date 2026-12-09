@@ -25,6 +25,7 @@ async fn resume_session_inner(
     state: HostState,
     id: Uuid,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let _operation = state.local_session_operation().await?;
     let mut sessions = state.sessions.lock().await;
     if sessions.contains_key(&id) || sessions.len() >= SESSION_LIMIT {
         return Err(ApiError(StatusCode::CONFLICT, "session is active"));
