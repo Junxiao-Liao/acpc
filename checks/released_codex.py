@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 
+from released_codex_orchestration import ROOT_TASK, turns, verify
 from stdio import executable_path, session_id_from_stderr
 
 TURNS = (
@@ -45,7 +46,7 @@ class Provider(BaseHTTPRequestHandler):
     def do_POST(self):
         index = self.server.requests
         self.server.requests += 1
-        if self.path != "/v1/responses" or index >= len(TURNS):
+        if self.path != "/v1/responses" or index >= len(self.server.turns):
             self.server.errors.append(f"unexpected POST {self.path} (request {index + 1})")
             self.send_error(400)
             return
@@ -55,11 +56,12 @@ class Provider(BaseHTTPRequestHandler):
             self.server.errors.append("provider received invalid JSON")
             self.send_error(400)
             return
-        prompt, reply = TURNS[index]
-        if not any(block.get("type") == "input_text" and block.get("text") == prompt
-                   for item in payload.get("input", []) if item.get("role") == "user"
-                   for block in item.get("content", [])):
-            self.server.errors.append(f"provider did not receive expected prompt {prompt!r}")
+        needles, reply = self.server.turns[index]
+        users = [item for item in payload.get("input", []) if item.get("role") == "user"]
+        if not users or not any(block.get("type") == "input_text" and
+                                all(needle in block.get("text", "") for needle in needles)
+                                for block in users[-1].get("content", [])):
+            self.server.errors.append(f"provider turn {index + 1} did not receive {needles!r}")
             self.send_error(400)
             return
         body = response_stream(index, reply)
@@ -70,7 +72,7 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def run_acpc(codex, root, server):
+def prepare(codex, root, server):
     home = root / "home"
     home.mkdir()
     codex_home = root / "codex"
@@ -96,10 +98,10 @@ wire_api = "responses"
     subprocess.run(["git", "init", "-q"], cwd=workspace, env=env, check=True)
     data = root / "data"
     registry = root / "registry.json"
-    registry.write_text(json.dumps({"harnesses": {"codex": {
-        "transport": "stdio", "command": str(codex), "args": [],
-        "env": {"HOME": str(home), "CODEX_HOME": str(codex_home)},
-    }}}), encoding="utf-8")
+    entry = {"transport": "stdio", "command": str(codex), "args": [],
+             "env": {"HOME": str(home), "CODEX_HOME": str(codex_home)}}
+    harnesses = {name: entry for name in ("codex", "lead", "middle", "worker")}
+    registry.write_text(json.dumps({"harnesses": harnesses}), encoding="utf-8")
 
     def acpc(*arguments):
         completed = subprocess.run([str(executable_path()), "--data-dir", str(data), *arguments],
@@ -110,6 +112,11 @@ wire_api = "responses"
     def events(logical_id):
         return [json.loads(line) for line in acpc("--replay", logical_id).stdout.splitlines()]
 
+    return acpc, events, registry, workspace
+
+
+def run_acpc(codex, root, server):
+    acpc, events, registry, workspace = prepare(codex, root, server)
     launch = ["--registry", str(registry), "--harness", "codex", "--cwd", str(workspace)]
     first_prompt, first_reply = TURNS[0]
     opened = acpc(*launch, "--prompt", first_prompt)
@@ -136,18 +143,37 @@ wire_api = "responses"
     assert "".join(chunks) == first_reply + second_reply, chunks
 
 
-def check(codex):
+def run_orchestration(codex, root, server, tier):
+    acpc, events, registry, workspace = prepare(codex, root, server)
+    command = ["--registry", str(registry), "--harness", "lead", "--cwd", str(workspace),
+               "--prompt", ROOT_TASK, "--worker", "worker", "--allow-automated-workers"]
+    if tier == 3:
+        command.extend(["--middle", "middle"])
+    completed = acpc(*command)
+    logical_id = session_id_from_stderr(completed.stderr)
+    assert logical_id is not None, completed.stderr
+    verify(tier, completed.stdout, events(logical_id))
+
+
+def with_provider(codex, script, scenario):
     with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
+        server.turns = script
         server.requests = 0
         server.errors = []
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            run_acpc(codex, Path(temp).resolve(), server)
+            scenario(codex, Path(temp).resolve(), server)
         finally:
             server.shutdown()
             thread.join(timeout=5)
-        assert server.requests == len(TURNS) and not server.errors, (server.requests, server.errors)
+        assert server.requests == len(script) and not server.errors, (server.requests, server.errors)
+
+
+def check(codex):
+    with_provider(codex, [((prompt,), reply) for prompt, reply in TURNS], run_acpc)
+    for tier in (2, 3):
+        with_provider(codex, turns(tier), lambda binary, root, server: run_orchestration(binary, root, server, tier))
 
 
 if __name__ == "__main__":
