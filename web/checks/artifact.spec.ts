@@ -20,6 +20,21 @@ test('previews transcript artifacts without active content or network access', a
     '```javascript',
     'const status = "Station open";',
     '```',
+    '```markdown',
+    '# Shift handover',
+    '',
+    '**Doors checked.** [Platform map](/preview-markdown-link)',
+    '',
+    '![Station icon](/preview-markdown-image)',
+    '',
+    '| Platform | Status |',
+    '| --- | --- |',
+    '| West | Open |',
+    '',
+    '    echo ready',
+    '',
+    '<img src="/preview-markdown-raw" alt="not rendered">',
+    '```',
   ].join('\n')
   const events = [
     { kind: 'prompt_submitted', seq: 1, text: 'Show the station samples.' },
@@ -76,6 +91,17 @@ test('previews transcript artifacts without active content or network access', a
   await page.getByRole('button', { name: 'Preview JavaScript 3', exact: true }).click()
   await expect(pane.locator('pre code')).toHaveText('const status = "Station open";')
   await expect(pane.locator('iframe')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Preview Markdown 4', exact: true }).click()
+  await expect(iframe).toHaveAttribute('sandbox', '')
+  await expect(frame.getByRole('heading', { name: 'Shift handover' })).toBeVisible()
+  await expect(frame.locator('strong')).toHaveText('Doors checked.')
+  await expect(frame.getByText('Platform map')).toBeVisible()
+  await expect(frame.getByText('Station icon')).toBeVisible()
+  await expect(frame.getByRole('cell', { name: 'Open' })).toBeVisible()
+  await expect(frame.locator('pre code')).toHaveText('echo ready')
+  await expect(frame.getByText('<img src="/preview-markdown-raw" alt="not rendered">', { exact: true })).toBeVisible()
+  await expect(frame.locator('img, a, script')).toHaveCount(0)
+  expect(await iframe.evaluate((node) => (node as HTMLIFrameElement).contentDocument)).toBeNull()
   await page.getByRole('button', { name: 'Close preview' }).click()
   await expect(pane).toHaveCount(0)
   expect(attempted).toEqual([])

@@ -1,5 +1,7 @@
 import DOMPurify from 'dompurify'
 
+import { renderMarkdown } from './markdownPreview'
+
 import type { Artifact } from './artifacts'
 
 const FORBIDDEN = [
@@ -59,7 +61,8 @@ function sanitize(source: string, svg: boolean): string {
 export function artifactDocument(artifact: Artifact): string {
   let body: string
   try {
-    body = sanitize(artifact.body, artifact.kind === 'svg')
+    const source = artifact.kind === 'markdown' ? renderMarkdown(artifact.body) : artifact.body
+    body = sanitize(source, artifact.kind === 'svg')
   } catch {
     body = '<p>Preview unavailable.</p>'
   }
