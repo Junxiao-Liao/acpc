@@ -24,7 +24,7 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     await expect.poll(() => electronApp.windows().length).toBe(1)
 
     await electronApp.evaluate(({ app }, { origin, fingerprint }) => {
-      const { X509Certificate } = require('node:crypto')
+      const { X509Certificate } = process.getBuiltinModule('node:crypto')
       app.on('certificate-error', (event, _contents, url, _error, certificate, callback) => {
         if (new URL(url).origin === origin && new X509Certificate(certificate.data).fingerprint256 === fingerprint) {
           event.preventDefault()
