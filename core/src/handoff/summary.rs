@@ -1,4 +1,6 @@
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
 use std::time::Duration;
 
 use acpc_protocol::handoff::HandoffArtifact;
@@ -25,28 +27,40 @@ pub(crate) async fn summarize(
     let connection = NativeConnection::open(Peer::new(transport)).await?;
     let mut session = connection.new_session(wire_cwd).await?;
     let prompt = format!("{}{}", SUMMARIZE_PREFIX, serialized);
+    let collected = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let updates = std::sync::Arc::clone(&collected);
     let result = timeout(Duration::from_secs(45), async {
-        let mut text = String::new();
-        session
-            .prompt(&prompt, async |update| -> anyhow::Result<()> {
-                if let Some(part) = update
-                    .get("content")
-                    .and_then(|value| value.get("text"))
-                    .and_then(Value::as_str)
-                    .filter(|_| {
-                        update.get("sessionUpdate").and_then(Value::as_str)
-                            == Some("agent_message_chunk")
-                    })
-                {
-                    text.extend(
-                        part.chars()
-                            .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
-                            .take(2048usize.saturating_sub(text.len())),
-                    );
-                }
-                Ok(())
-            })
-            .await?;
+        {
+            let response: Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> = Box::pin(
+                session.prompt(&prompt, async move |update| -> anyhow::Result<()> {
+                    if let Some(part) = update
+                        .get("content")
+                        .and_then(|value| value.get("text"))
+                        .and_then(Value::as_str)
+                        .filter(|_| {
+                            update.get("sessionUpdate").and_then(Value::as_str)
+                                == Some("agent_message_chunk")
+                        })
+                    {
+                        let mut text = updates
+                            .lock()
+                            .map_err(|_| anyhow!("handoff summary collector poisoned"))?;
+                        let remaining = 2048usize.saturating_sub(text.len());
+                        text.extend(
+                            part.chars()
+                                .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+                                .take(remaining),
+                        );
+                    }
+                    Ok(())
+                }),
+            );
+            response.await?;
+        }
+        let text = collected
+            .lock()
+            .map_err(|_| anyhow!("handoff summary collector poisoned"))?
+            .clone();
         ensure!(!text.trim().is_empty(), "handoff summary was empty");
         Ok::<String, anyhow::Error>(text)
     })

@@ -1,4 +1,6 @@
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 
 use acpc_protocol::events::Event;
 use anyhow::anyhow;
@@ -82,10 +84,12 @@ pub(crate) async fn stage_switch(
         let mut session = connection
             .new_session_with_context(&wire_cwd, None, &additional_directories)
             .await?;
-        if let Err(error) = session
-            .prompt(&handoff, async |_| -> anyhow::Result<()> { Ok(()) })
-            .await
-        {
+        let result = {
+            let prompt: Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> =
+                Box::pin(session.prompt(&handoff, async |_| -> anyhow::Result<()> { Ok(()) }));
+            prompt.await
+        };
+        if let Err(error) = result {
             session.shutdown().await;
             return Err(error);
         }
