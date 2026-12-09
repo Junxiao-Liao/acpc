@@ -19,7 +19,7 @@ The Playwright checks cover sign-in, durable replay and prompting, mobile layout
 
 ## Availability
 
-The app renders only what the signed-in account's hosted service provides. If the operator has not enabled the catalog, durable runtime, or Secret Chats, the affected action shows a fixed error instead of pretending to work. There is no model switching, approvals, push, or remote control surface.
+The app renders only what the signed-in account's hosted service provides. If the operator has not enabled the catalog, durable runtime, or Secret Chats, the affected action shows a fixed error instead of pretending to work. There is no model switching, approvals, push, or remote control surface. When the host sends activity events (for example, in a Secret Chat), the transcript shows read-only tool and worker status cards and omits raw tool payloads.
 
 Transcript fenced code blocks can be previewed as artifacts. HTML and SVG previews are restricted static markup inside an opaque sandboxed iframe with no script, form, navigation, or network access; native HTML details expand and collapse as static markup. Other languages, including Markdown and Mermaid, are shown as escaped source text only; Mermaid diagram rendering and rich document formats remain pending. Previews are generated entirely in the browser from canonical transcript text; nothing is published or uploaded.
 

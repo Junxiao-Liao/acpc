@@ -4,6 +4,7 @@ import type { Artifact } from './artifacts'
 import { extractArtifacts } from './artifacts'
 import type { Bubble } from './transcript'
 import { projectTranscript } from './transcript'
+import { TranscriptActivity } from './TranscriptActivity'
 import type { SessionEvent } from './types'
 
 function AgentBubble({ bubble, onPreview }: { bubble: Bubble; onPreview: (artifact: Artifact) => void }) {
@@ -26,19 +27,21 @@ function AgentBubble({ bubble, onPreview }: { bubble: Bubble; onPreview: (artifa
 }
 
 export function Transcript({ events, onPreview }: { events: SessionEvent[]; onPreview: (artifact: Artifact) => void }) {
-  const bubbles = projectTranscript(events)
-  if (bubbles.length === 0) {
+  const items = projectTranscript(events)
+  if (items.length === 0) {
     return <div className="transcript-empty">No notes yet. Start the conversation below.</div>
   }
   return (
     <ol className="transcript" aria-label="Transcript">
-      {bubbles.map((bubble) =>
-        bubble.role === 'Agent' ? (
-          <AgentBubble key={bubble.id} bubble={bubble} onPreview={onPreview} />
+      {items.map((item) =>
+        item.kind !== 'message' ? (
+          <TranscriptActivity key={item.id} activity={item} />
+        ) : item.role === 'Agent' ? (
+          <AgentBubble key={item.id} bubble={item} onPreview={onPreview} />
         ) : (
-          <li key={bubble.id} className="bubble bubble-you">
-            <span className="bubble-role">{bubble.role}</span>
-            <p className="bubble-text">{bubble.text}</p>
+          <li key={item.id} className="bubble bubble-you">
+            <span className="bubble-role">{item.role}</span>
+            <p className="bubble-text">{item.text}</p>
           </li>
         ),
       )}

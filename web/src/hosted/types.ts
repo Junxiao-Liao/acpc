@@ -9,4 +9,5 @@ export type SessionEvent = {
   kind: string
   text?: unknown
   update?: unknown
+  session_id?: unknown
 }

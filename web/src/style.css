@@ -438,6 +438,43 @@ label {
   padding: 0.25rem 0.6rem;
 }
 
+.transcript-activity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.45rem 0.75rem;
+  padding: 0.4rem 0.65rem;
+  color: var(--pine);
+  border: 1px solid var(--rule);
+  border-left: 2px solid var(--pine);
+  border-radius: 4px;
+  background: rgba(22, 78, 67, 0.04);
+  font-size: 0.8rem;
+}
+
+.activity-category {
+  color: var(--sienna);
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.activity-title {
+  overflow-wrap: anywhere;
+}
+
+.activity-status {
+  opacity: 0.85;
+}
+
+.activity-status[data-tone='active'] {
+  font-weight: 600;
+}
+
+.activity-status[data-tone='failed'] {
+  color: var(--sienna);
+}
+
 .conversation-notice {
   margin: 0;
   padding: 0.25rem 1rem;

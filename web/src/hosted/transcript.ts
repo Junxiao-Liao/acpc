@@ -1,39 +1,76 @@
+import { activityKey, identifier, record, updateActivity } from './activityProjection'
+import type { Activity } from './activityProjection'
 import type { SessionEvent } from './types'
 
-export type Bubble = { id: number; role: 'You' | 'Agent'; text: string }
+export type Bubble = { id: number; kind: 'message'; role: 'You' | 'Agent'; text: string }
+export type TranscriptItem = Bubble | Activity
 
-function chunkText(update: unknown): string | null {
-  if (typeof update !== 'object' || update === null) return null
-  const candidate = update as { sessionUpdate?: unknown; content?: unknown }
-  if (candidate.sessionUpdate !== 'agent_message_chunk') return null
-  const content = candidate.content
-  if (typeof content !== 'object' || content === null) return null
-  const piece = content as { type?: unknown; text?: unknown }
-  if (piece.type !== 'text' || typeof piece.text !== 'string') return null
-  return piece.text
+function textBlock(value: unknown): string | null {
+  const block = record(value)
+  return block?.type === 'text' && typeof block.text === 'string' ? block.text : null
 }
 
-export function projectTranscript(events: SessionEvent[]): Bubble[] {
-  const bubbles: Bubble[] = []
-  let open = false
+export function projectTranscript(events: SessionEvent[]): TranscriptItem[] {
+  const rows: TranscriptItem[] = []
+  const messages = new Map<string, Bubble>()
+  const activities = new Map<string, number>()
+  let anonymous: Bubble | undefined
   for (const event of events) {
-    if (event.kind === 'prompt_submitted') {
-      if (typeof event.text === 'string') bubbles.push({ id: event.seq, role: 'You', text: event.text })
-      open = false
-    } else if (event.kind === 'agent_update') {
-      const text = chunkText(event.update)
-      if (text !== null) {
-        const last = bubbles[bubbles.length - 1]
-        if (open && last && last.role === 'Agent') {
-          bubbles[bubbles.length - 1] = { ...last, text: last.text + text }
-        } else {
-          bubbles.push({ id: event.seq, role: 'Agent', text })
-        }
-        open = true
+    if (
+      event.kind === 'prompt_submitted' ||
+      event.kind === 'prompt_finished' ||
+      event.kind === 'prompt_failed' ||
+      event.kind === 'prompt_cancelled' ||
+      event.kind === 'harness_bound'
+    ) {
+      anonymous = undefined
+      if (event.kind === 'harness_bound') {
+        messages.clear()
+        activities.clear()
       }
-    } else if (event.kind === 'prompt_finished') {
-      open = false
+      if (event.kind === 'prompt_submitted' && typeof event.text === 'string') {
+        rows.push({ id: event.seq, kind: 'message', role: 'You', text: event.text })
+      }
+      continue
     }
+    if (event.kind !== 'agent_update' && event.kind !== 'orchestration_update') continue
+    const update = record(event.update)
+    if (update === null) continue
+    const key = activityKey(update, event.kind === 'orchestration_update' ? event.session_id : null)
+    if (key !== null) {
+      const index = activities.get(key)
+      if (index === undefined) {
+        anonymous = undefined
+        activities.set(key, rows.length)
+        rows.push(updateActivity(event.seq, update))
+      } else {
+        const previous = rows[index]
+        if (previous.kind !== 'message') rows[index] = updateActivity(event.seq, update, previous)
+      }
+      continue
+    }
+    if (event.kind !== 'agent_update') continue
+    const full = update.sessionUpdate === 'agent_message'
+    if (!full && update.sessionUpdate !== 'agent_message_chunk') continue
+    const id = identifier(update.messageId)
+    if (full && id === null) continue
+    const fragment = full
+      ? update.content === null
+        ? ''
+        : Array.isArray(update.content)
+          ? update.content.map(textBlock).join('')
+          : null
+      : textBlock(update.content)
+    if (fragment === null) continue
+    let bubble = id === null ? anonymous : messages.get(id)
+    if (bubble === undefined) {
+      bubble = { id: event.seq, kind: 'message', role: 'Agent', text: '' }
+      rows.push(bubble)
+      if (id === null) anonymous = bubble
+      else messages.set(id, bubble)
+    }
+    if (id !== null) anonymous = undefined
+    bubble.text = full ? fragment : bubble.text + fragment
   }
-  return bubbles
+  return rows.filter((row) => row.kind !== 'message' || row.role === 'You' || row.text !== '')
 }
