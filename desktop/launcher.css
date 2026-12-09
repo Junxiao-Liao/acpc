@@ -51,6 +51,32 @@ form {
   margin-top: 1.25rem;
 }
 
+section {
+  margin-bottom: 1.75rem;
+}
+
+.local-picker {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin: 0.4rem 0;
+}
+
+.local-path {
+  margin: 0;
+  font-family: ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+  color: var(--pine);
+}
+
+button.quiet {
+  background: transparent;
+  color: var(--pine);
+  border: 1px solid var(--pine);
+  flex-shrink: 0;
+}
+
 label {
   font-weight: bold;
 }
@@ -86,7 +112,8 @@ input:focus-visible {
   outline-offset: 2px;
 }
 
-[role='status'] {
+[role='status'],
+[role='alert'] {
   min-height: 1.5rem;
   margin: 0;
   color: #974d2e;

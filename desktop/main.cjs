@@ -3,6 +3,10 @@ const { pathToFileURL } = require('node:url')
 const { app, BrowserWindow, ipcMain } = require('electron')
 const { remoteOrigin } = require('./remote_origin.cjs')
 const { createRemoteWindow } = require('./remote_window.cjs')
+const { installLocalMode } = require('./local_mode.cjs')
+const { registerLocalScheme } = require('./local_assets.cjs')
+
+registerLocalScheme()
 
 const launcherPath = path.join(__dirname, 'launcher.html')
 const launcherUrl = pathToFileURL(launcherPath).href
@@ -10,11 +14,35 @@ let launcher = null
 let remote = null
 let quitting = false
 
-app.on('before-quit', () => { quitting = true })
+function launcherForEvent(event) {
+  if (quitting || launcher === null || launcher.isDestroyed()) return null
+  if (
+    event.sender !== launcher.webContents ||
+    event.senderFrame !== launcher.webContents.mainFrame ||
+    event.senderFrame.url !== launcherUrl
+  ) {
+    return null
+  }
+  return launcher
+}
+
+const localMode = installLocalMode(launcherForEvent)
+
+let readyToQuit = false
+app.on('before-quit', (event) => {
+  if (readyToQuit) return
+  event.preventDefault()
+  if (quitting) return
+  quitting = true
+  void localMode.close().finally(() => {
+    readyToQuit = true
+    app.quit()
+  })
+})
 app.on('window-all-closed', () => { app.quit() })
 
 ipcMain.handle('open-hosted-acpc', async (event, value) => {
-  if (quitting || launcher === null || event.sender !== launcher.webContents || event.senderFrame !== launcher.webContents.mainFrame || event.senderFrame.url !== launcherUrl) return 'This window cannot open a server.'
+  if (launcherForEvent(event) === null) return 'This window cannot open a server.'
   if (remote !== null) return 'A hosted window is already open.'
   const origin = remoteOrigin(value)
   if (origin === null) return 'Enter an HTTPS server origin, without a path or credentials.'
@@ -39,7 +67,7 @@ ipcMain.handle('open-hosted-acpc', async (event, value) => {
 app.whenReady().then(async () => {
   launcher = new BrowserWindow({
     width: 540,
-    height: 390,
+    height: 590,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'launcher_preload.cjs'),

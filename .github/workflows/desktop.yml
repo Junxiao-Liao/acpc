@@ -25,18 +25,27 @@ jobs:
           cache-dependency-path: |
             desktop/package-lock.json
             web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop
+      - name: Build host server
+        run: cargo build --locked -p acpc-host-server
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
-      - name: Package desktop
-        working-directory: desktop
-        run: npm run package
-      - name: Build web application
-        if: runner.os == 'Linux'
+      - name: Build local web UI
         working-directory: web
         run: |
           npm ci
-          npm run build
+          npm run build:desktop
+      - name: Build web application
+        if: runner.os == 'Linux'
+        working-directory: web
+        run: npm run build
+      - name: Package desktop
+        working-directory: desktop
+        run: npm run package
       - name: Prepare Linux Electron sandbox
         if: runner.os == 'Linux'
         working-directory: desktop
@@ -51,12 +60,16 @@ jobs:
           }
           EOF
           fi
-      - name: Check remote mode
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.12'
+      - name: Check desktop modes
         if: runner.os == 'Linux'
         working-directory: desktop
         env:
           DEBUG: pw:browser
-        run: xvfb-run --auto-servernum npm run check:remote
+        run: xvfb-run --auto-servernum npm run check:desktop
       - name: Archive portable package
         working-directory: desktop/dist
         run: tar -cf "../acpc-desktop-${{ runner.os }}-${{ runner.arch }}.tar" .

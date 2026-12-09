@@ -45,9 +45,10 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
       require: typeof window.require === 'undefined',
       process: typeof window.process === 'undefined',
       acpcLauncher: typeof window.acpcLauncher === 'undefined',
+      acpcLocal: typeof window.acpcLocal === 'undefined',
       secure: window.isSecureContext,
     }))
-    expect(isolation).toEqual({ require: true, process: true, acpcLauncher: true, secure: true })
+    expect(isolation).toEqual({ require: true, process: true, acpcLauncher: true, acpcLocal: true, secure: true })
 
     const preferences = await electronApp.evaluate(({ BrowserWindow }, origin) => {
       const remoteWindow = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith(origin))

@@ -1,17 +1,48 @@
-const form = document.querySelector('form')
-const input = document.querySelector('input')
-const button = document.querySelector('button')
-const status = document.querySelector('[role="status"]')
+const remoteForm = document.querySelector('#remote-form')
+const remoteInput = remoteForm.querySelector('input')
+const remoteButton = remoteForm.querySelector('button')
+const remoteStatus = remoteForm.querySelector('[role="status"]')
 
-form.addEventListener('submit', async (event) => {
+remoteForm.addEventListener('submit', async (event) => {
   event.preventDefault()
-  button.disabled = true
-  status.textContent = ''
+  remoteButton.disabled = true
+  remoteStatus.textContent = ''
   try {
-    status.textContent = (await window.acpcLauncher.openHosted(input.value)) ?? ''
+    remoteStatus.textContent = (await window.acpcLauncher.openHosted(remoteInput.value)) ?? ''
   } catch {
-    status.textContent = 'Could not open the server.'
+    remoteStatus.textContent = 'Could not open the server.'
   } finally {
-    button.disabled = false
+    remoteButton.disabled = false
+  }
+})
+
+const localStatus = document.querySelector('#local-status')
+const openLocalButton = document.querySelector('#open-local')
+
+for (const key of ['registry', 'data', 'workspace']) {
+  const button = document.querySelector('#local-path-' + key)
+  const value = document.querySelector('#local-path-' + key + '-value')
+  button.addEventListener('click', async () => {
+    button.disabled = true
+    try {
+      const chosen = await window.acpcLauncher.chooseLocal(key)
+      if (chosen !== null) value.textContent = chosen
+    } catch {
+      localStatus.textContent = 'Could not open the chooser.'
+    } finally {
+      button.disabled = false
+    }
+  })
+}
+
+openLocalButton.addEventListener('click', async () => {
+  openLocalButton.disabled = true
+  localStatus.textContent = ''
+  try {
+    localStatus.textContent = (await window.acpcLauncher.openLocal()) ?? ''
+  } catch {
+    localStatus.textContent = 'Could not open local mode.'
+  } finally {
+    openLocalButton.disabled = false
   }
 })

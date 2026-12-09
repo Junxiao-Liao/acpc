@@ -11,14 +11,34 @@
   <body>
     <main>
       <p class="wordmark">acpc</p>
-      <h1>Connect to a host</h1>
-      <p>Open your hosted Chats and Projects over HTTPS.</p>
-      <form>
-        <label for="server">Hosted server</label>
-        <input id="server" type="url" placeholder="https://acpc.example.com" autocomplete="off" spellcheck="false" required>
-        <button type="submit">Connect</button>
-        <p role="status"></p>
-      </form>
+      <section>
+        <h1>Connect to a host</h1>
+        <p>Open your hosted Chats and Projects over HTTPS.</p>
+        <form id="remote-form">
+          <label for="server">Hosted server</label>
+          <input id="server" type="url" placeholder="https://acpc.example.com" autocomplete="off" spellcheck="false" required>
+          <button type="submit">Connect</button>
+          <p role="status"></p>
+        </form>
+      </section>
+      <section>
+        <h1>Open local sessions</h1>
+        <p>Run harnesses on this machine through the local host.</p>
+        <div class="local-picker">
+          <button type="button" class="quiet" id="local-path-registry">Registry JSON</button>
+          <p class="local-path" id="local-path-registry-value"></p>
+        </div>
+        <div class="local-picker">
+          <button type="button" class="quiet" id="local-path-data">TUI data folder</button>
+          <p class="local-path" id="local-path-data-value"></p>
+        </div>
+        <div class="local-picker">
+          <button type="button" class="quiet" id="local-path-workspace">Workspace folder</button>
+          <p class="local-path" id="local-path-workspace-value"></p>
+        </div>
+        <button type="button" id="open-local">Open local sessions</button>
+        <p role="alert" id="local-status"></p>
+      </section>
     </main>
   </body>
 </html>
