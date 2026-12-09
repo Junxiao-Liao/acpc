@@ -25,12 +25,20 @@ impl HostedRuntime {
     }
 
     pub(crate) async fn start(&self) -> anyhow::Result<Session> {
-        start_container(ContainerCommands::new(self.0.clone())).await
+        start_container(ContainerCommands::new(self.0.clone()), false).await
+    }
+
+    pub(crate) async fn start_secret_chat(&self) -> anyhow::Result<Session> {
+        start_container(ContainerCommands::new(self.0.clone()), true).await
     }
 
     #[cfg(feature = "cloud-catalog")]
     pub(crate) async fn start_workspace(&self, lease: &WorkspaceLease) -> anyhow::Result<Session> {
-        start_container(ContainerCommands::new(self.0.clone()).with_workspace(lease)).await
+        start_container(
+            ContainerCommands::new(self.0.clone()).with_workspace(lease),
+            false,
+        )
+        .await
     }
 
     #[cfg(feature = "cloud-catalog")]
@@ -47,10 +55,10 @@ impl HostedRuntime {
     }
 }
 
-async fn start_container(commands: ContainerCommands) -> anyhow::Result<Session> {
+async fn start_container(commands: ContainerCommands, forms: bool) -> anyhow::Result<Session> {
     let transport = connect_process(commands.launch(), commands.remove())
         .map_err(|_| anyhow!("hosted runtime launch failed"))?;
-    let connection = NativeConnection::open(Peer::new(transport))
+    let connection = NativeConnection::open_with_forms(Peer::new(transport), forms)
         .await
         .map_err(|_| anyhow!("hosted runtime ACP initialization failed"))?;
     connection

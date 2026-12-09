@@ -120,6 +120,15 @@ impl DecisionBroker {
             .collect()
     }
 
+    pub async fn form(&self, id: Uuid) -> Option<FormView> {
+        self.state
+            .lock()
+            .await
+            .forms
+            .get(&id)
+            .map(|pending| pending.schema.view(pending.card.clone()))
+    }
+
     pub async fn cards(&self) -> Vec<BrokerCard> {
         let state = self.state.lock().await;
         let mut cards = state

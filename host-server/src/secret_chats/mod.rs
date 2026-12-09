@@ -1,3 +1,4 @@
+mod forms;
 mod routes;
 mod sessions;
 

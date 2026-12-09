@@ -4,7 +4,9 @@ import type { FormEvent } from 'react'
 import { ArtifactPane } from './ArtifactPane'
 import { PermissionPrompt } from './PermissionPrompt'
 import { pendingPermissions } from './permissions'
+import { SecretFormPrompt } from './SecretFormPrompt'
 import { SecretTurnControls } from './SecretTurnControls'
+import { pendingForms } from './formProjection'
 import { projectSecretTurns } from './turnProjection'
 import type { Artifact } from './artifacts'
 import { useConversation } from './useConversation'
@@ -43,6 +45,7 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
   }
 
   const approvals = selection.kind === 'secret' && !view.closed ? pendingPermissions(view.events) : []
+  const forms = selection.kind === 'secret' && !view.closed ? pendingForms(view.events) : []
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -75,6 +78,13 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
           <ArtifactPane artifact={preview} onClose={() => setPreview(null)} />
         )}
       </div>
+      {forms.length > 0 && (
+        <section className="permission-prompts" aria-label="Pending forms">
+          {forms.map((form) => (
+            <SecretFormPrompt chatId={selection.id} pending={form} key={form.id} />
+          ))}
+        </section>
+      )}
       {approvals.length > 0 && (
         <section className="permission-prompts" aria-label="Pending approvals">
           {approvals.map((card) => (

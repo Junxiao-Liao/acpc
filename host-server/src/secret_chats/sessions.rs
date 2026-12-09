@@ -68,7 +68,7 @@ impl SecretChats {
                 "secret chat recording failed",
             )
         })?;
-        let session = self.inner.runtime.start().await.map_err(|_| {
+        let session = self.inner.runtime.start_secret_chat().await.map_err(|_| {
             ApiError(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "secret chat launch failed",

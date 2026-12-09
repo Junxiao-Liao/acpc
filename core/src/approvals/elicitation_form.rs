@@ -23,6 +23,13 @@ pub struct FormFieldView {
     pub required: bool,
     pub title: Option<String>,
     pub options: Vec<String>,
+    pub choices: Vec<FormChoiceView>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct FormChoiceView {
+    pub value: String,
+    pub label: String,
 }
 
 pub(crate) struct ValidatedForm {
@@ -140,6 +147,14 @@ impl ValidatedForm {
                                     sanitize_bounded(&choice.value, 80)
                                 )
                             }
+                        })
+                        .collect(),
+                    choices: field
+                        .choices
+                        .iter()
+                        .map(|choice| FormChoiceView {
+                            value: choice.value.clone(),
+                            label: choice.title.clone(),
                         })
                         .collect(),
                 })

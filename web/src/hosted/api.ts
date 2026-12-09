@@ -1,3 +1,4 @@
+import type { FormDecision, FormView } from './formProjection'
 import type { PermissionDecision, PermissionStatus } from './permissions'
 import type { Identity, Metadata, SessionEvent } from './types'
 
@@ -88,6 +89,23 @@ export function submitSecret(id: string, text: string, signal?: AbortSignal): Pr
     body: { text },
     signal,
   })
+}
+
+function secretFormPath(id: string, decisionId: string): string {
+  return `/api/secret-chats/${encodeURIComponent(id)}/forms/${encodeURIComponent(decisionId)}`
+}
+
+export function fetchSecretForm(id: string, decisionId: string, signal?: AbortSignal): Promise<FormView> {
+  return request(secretFormPath(id, decisionId), { signal })
+}
+
+export function resolveSecretForm(
+  id: string,
+  decisionId: string,
+  decision: FormDecision,
+  signal?: AbortSignal,
+): Promise<{ status: PermissionStatus }> {
+  return request(secretFormPath(id, decisionId), { method: 'POST', body: decision, signal })
 }
 
 export function cancelSecretTurn(id: string, turnId: string, signal?: AbortSignal): Promise<{ requested: boolean }> {

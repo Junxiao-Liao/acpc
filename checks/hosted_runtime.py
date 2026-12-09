@@ -35,6 +35,7 @@ def require(condition):
         raise SystemExit(2)
 
 
+forms_mode = sys.argv[1:] == ["forms"]
 require(os.getuid() != 0)
 require(os.getcwd() == "/workspace")
 Path("workspace-write-probe").write_text("ok", encoding="utf-8")
@@ -71,7 +72,11 @@ while True:
     request_id = message.get("id")
     params = message.get("params") or {}
     if method == "initialize":
-        write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "hosted-runtime-fixture", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}}}})
+        if forms_mode:
+            require((params.get("capabilities") or {}).get("elicitation") == {"form": {}})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 2, "info": {"name": "hosted-form-fixture", "version": "0"}, "capabilities": {"session": {}}}})
+        else:
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "hosted-runtime-fixture", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}}}})
     elif method == "session/new":
         require(params.get("cwd") == "/workspace")
         write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": "hosted-runtime-fixture"}})
@@ -80,6 +85,17 @@ while True:
         require(session == "hosted-runtime-fixture")
         prompt = params.get("prompt") or []
         text = prompt[0].get("text") if prompt and isinstance(prompt[0], dict) else ""
+        if forms_mode:
+            require(text == "secret form prompt")
+            notify(session, {"sessionUpdate": "state_update", "state": "running"})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {}})
+            write({"jsonrpc": "2.0", "id": "secret-form-fixture", "method": "elicitation/create", "params": {"sessionId": session, "mode": "form", "message": "Choose ordinary details", "requestedSchema": {"type": "object", "properties": {"choice": {"type": "string", "oneOf": [{"const": "wire-value", "title": "Friendly label"}]}, "note": {"type": "string", "minLength": 2}}, "required": ["choice", "note"]}}})
+            form_response = read()
+            require(isinstance(form_response, dict) and form_response.get("id") == "secret-form-fixture")
+            require(form_response.get("result") == {"action": "accept", "content": {"choice": "wire-value", "note": "only-the-agent-sees-this" + "\\" * 2200}})
+            notify(session, {"sessionUpdate": "agent_message_chunk", "messageId": "form-answer", "content": {"type": "text", "text": "form follow-up answer"}})
+            notify(session, {"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"})
+            continue
         try:
             context = json.loads(text.splitlines()[-1])
         except Exception:
@@ -444,6 +460,110 @@ def secret_case(root, valid_config, initial_containers):
             assert_container_set(initial_containers)
 
 
+def form_case(root, forms_config, initial_containers):
+    with auth.auth_fixture() as (auth_root, smtp, command, environment):
+        command = command + ["--secret-chat-runtime", str(forms_config)]
+        with auth.running_host(command, environment) as port:
+            first = auth.native_auth(port, smtp, "allowed@example.test")
+            second = auth.native_auth(port, smtp, "second@example.test")
+            status, created, _ = auth.request(port, "POST", "/api/secret-chats", headers=first)
+            if status != 201 or not isinstance(created, dict) or not created.get("id"):
+                raise AssertionError("form secret chat creation failed")
+            chat_id = created["id"]
+            chat_path = "/api/secret-chats/" + chat_id
+            unknown_form = chat_path + "/forms/00000000-0000-0000-0000-000000000000"
+            if auth.request(port, "GET", unknown_form, headers=first)[0] != 404:
+                raise AssertionError("pending-free form GET did not return 404")
+            if auth.request(port, "GET", unknown_form, headers=second)[0] != 404:
+                raise AssertionError("foreign pending-free form GET did not return 404")
+            status, body, _ = auth.request(port, "POST", unknown_form, {"action": "accept", "content": {}}, first)
+            if status != 200 or body != {"status": "unknown"}:
+                raise AssertionError("unknown form decision did not acknowledge unknown")
+            note_value = "only-the-agent-sees-this" + "\\" * 2200
+            response = open_hosted_stream(port, chat_path + "/stream?after_seq=0", first, after=2)
+            status, _, _ = auth.request(port, "POST", chat_path + "/prompts", {"text": "secret form prompt"}, first)
+            if status != 202:
+                raise AssertionError("form prompt was not accepted")
+            opening = read_stream_events(response, 4)
+            if [event.get("kind") for event in opening] != ["prompt_queued", "prompt_submitted", "agent_update", "elicitation_requested"]:
+                raise AssertionError("form opening event sequence mismatch")
+            card = opening[3].get("card") or {}
+            decision_id = card.get("decision_id")
+            if not isinstance(decision_id, str) or card.get("message") != "Choose ordinary details":
+                raise AssertionError("form card mismatch")
+            form_path = chat_path + "/forms/" + decision_id
+            if auth.request(port, "GET", form_path)[0] != 401:
+                raise AssertionError("unauthenticated form GET did not return 401")
+            if auth.request(port, "GET", form_path, headers=second)[0] != 404:
+                raise AssertionError("foreign form GET did not return 404")
+            status, view, _ = auth.request(port, "GET", form_path, headers=first)
+            if status != 200 or not isinstance(view, dict):
+                raise AssertionError("owner form GET failed")
+            fields = {field.get("name"): field for field in view.get("fields", [])}
+            if fields.get("choice", {}).get("choices") != [{"value": "wire-value", "label": "Friendly label"}]:
+                raise AssertionError("form choice view mismatch")
+            note = fields.get("note", {})
+            if note.get("kind") != "string" or note.get("required") is not True:
+                raise AssertionError("form note view mismatch")
+            status, body, _ = auth.request(
+                port,
+                "POST",
+                form_path,
+                {"action": "accept", "content": {"choice": "wrong-value", "note": note_value}},
+                first,
+            )
+            if status != 200 or body != {"status": "invalid"}:
+                raise AssertionError("invalid form accept was not rejected as invalid")
+            if auth.request(port, "GET", form_path, headers=first)[0] != 200:
+                raise AssertionError("form did not remain open after invalid decision")
+            if auth.request(
+                port,
+                "POST",
+                form_path,
+                {"action": "accept", "content": {"choice": "wire-value", "note": note_value}},
+                second,
+            )[0] != 404:
+                raise AssertionError("foreign form POST did not return 404")
+            status, body, _ = auth.request(
+                port,
+                "POST",
+                form_path,
+                {"action": "accept", "content": {"choice": "wire-value", "note": note_value}},
+                first,
+            )
+            if status != 200 or body != {"status": "resolved"}:
+                raise AssertionError("valid form accept did not resolve")
+            status, body, _ = auth.request(
+                port,
+                "POST",
+                form_path,
+                {"action": "accept", "content": {"choice": "wire-value", "note": note_value}},
+                first,
+            )
+            if status != 200 or body != {"status": "already_resolved"}:
+                raise AssertionError("duplicate form accept did not acknowledge already_resolved")
+            terminal = read_stream_events(response, 4)
+            if [event.get("kind") for event in terminal] != ["elicitation_resolved", "agent_update", "agent_update", "prompt_finished"]:
+                raise AssertionError("form terminal event sequence mismatch")
+            if terminal[0].get("decision_id") != decision_id or terminal[0].get("outcome") != "accepted":
+                raise AssertionError("form resolution outcome mismatch")
+            if terminal[1].get("update", {}).get("content", {}).get("text") != "form follow-up answer":
+                raise AssertionError("form answer chunk mismatch")
+            if auth.request(port, "GET", form_path, headers=first)[0] != 404:
+                raise AssertionError("resolved form GET did not return 404")
+            replay = secret_events(port, chat_id, first, after_seq=2)
+            serialized = json.dumps(replay)
+            if "only-the-agent-sees-this" in serialized or "wire-value" in serialized:
+                raise AssertionError("secret form values leaked into canonical replay")
+            response.close()
+            status, _, _ = auth.request(port, "DELETE", chat_path, headers=first)
+            if status != 204:
+                raise AssertionError("form secret chat delete did not return 204")
+            if list(root.rglob("events.sqlite3")) or list(root.rglob("session-leases")) or list(auth_root.rglob("events.sqlite3")) or list(auth_root.rglob("session-leases")):
+                raise AssertionError("secret form wrote local event state")
+            assert_container_set(initial_containers)
+
+
 def cloud_events(port, chat_id, credentials, after_seq=0):
     status, body, _ = auth.request(
         port,
@@ -673,6 +793,10 @@ def main():
         if any(workspace_root.iterdir()):
             raise AssertionError("secret chats unexpectedly used hosted workspaces")
         durable_case(root, workspace_root, workspace_config, initial_containers)
+
+        forms_config = root / "forms-runtime.json"
+        write_config(forms_config, podman, image_id, ["-u", "-c", AGENT_SCRIPT, "forms"])
+        form_case(root, forms_config, initial_containers)
 
 
 if __name__ == "__main__":

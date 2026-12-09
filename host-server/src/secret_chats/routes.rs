@@ -7,6 +7,7 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::forms;
 use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value, replay_error};
 use crate::hosted_auth::{self, HostedAuth};
@@ -30,6 +31,12 @@ pub(crate) fn router() -> Router<HostedAuth> {
         .route(
             "/api/secret-chats/{id}/turns/{turn_id}/cancel",
             axum::routing::post(cancel_turn),
+        )
+        .route(
+            "/api/secret-chats/{id}/forms/{decision_id}",
+            axum::routing::get(forms::get)
+                .post(forms::resolve)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 + 256)),
         )
         .route("/api/secret-chats/{id}/events", axum::routing::get(events))
         .route(

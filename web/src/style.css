@@ -515,6 +515,25 @@ label {
   font-size: 0.8rem;
 }
 
+.secret-form-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.2rem;
+}
+
+.secret-form-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.secret-form-field label {
+  overflow-wrap: anywhere;
+}
+
 .conversation-notice {
   margin: 0;
   padding: 0.25rem 1rem;
