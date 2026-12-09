@@ -15,7 +15,7 @@ Run the commands above from `web/`. The production output lands in `web/dist`. F
 
 ## Browser proof scope
 
-The Playwright checks cover the sign-in flow, durable transcript replay, sending a turn, mobile layout at 390px, sign-out clearing state, and artifact preview isolation (sandbox attribute, sanitized markup, no network access). The fixtures run against a local preview server with routed fake API responses; they do not represent a real deployment. Browser binaries are never committed; CI installs them fresh.
+The Playwright checks cover sign-in, durable replay and prompting, mobile layout at 390px, sign-out, and artifact preview isolation. Chromium also checks the manifest and PNG icons, installs the built app into a disposable profile, and launches it in standalone mode without creating a Cache Storage cache. All checks use a local preview server with fixture responses, not a public deployment or an OS integration test. Browser binaries are never committed; CI installs them fresh.
 
 ## Availability
 

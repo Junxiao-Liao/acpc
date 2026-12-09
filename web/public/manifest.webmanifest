@@ -9,10 +9,14 @@
   "theme_color": "#eae3d3",
   "icons": [
     {
-      "src": "/acpc.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "src": "/acpc-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/acpc-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
     }
   ]
 }
