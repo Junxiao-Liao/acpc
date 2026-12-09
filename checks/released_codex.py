@@ -159,8 +159,8 @@ def run_orchestration(codex, root, server, tier):
     verify(tier, completed.stdout, events(logical_id))
 
 
-def with_provider(codex, script, scenario):
-    with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
+def with_provider(codex, script, scenario, handler=Provider):
+    with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         server.turns = script
         server.before_reply = None
         server.requests = 0

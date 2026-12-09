@@ -75,10 +75,11 @@ jobs:
           tar -xzf "$vendor/$archive" -C "$vendor" lh
           sudo --non-interactive unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
             "$(command -v python)" checks/released_lh.py "$vendor/lh"
+          printf 'RELEASED_LH=%s\n' "$vendor/lh" >> "$GITHUB_ENV"
       - name: Build acpc release for resource sampling
         if: matrix.os == 'ubuntu-latest' && inputs.resource_sample
         run: cargo build --locked --release -p acpc
-      - name: Check released Codex through ACP v1 against a loopback provider
+      - name: Check released Codex and mixed Codex/lh delegation
         if: matrix.os == 'ubuntu-latest'
         run: |
           vendor=$(mktemp -d "$RUNNER_TEMP/codex-release.XXXXXXXX")
@@ -91,6 +92,10 @@ jobs:
             ip link set lo up
             exec setpriv --reuid "$1" --regid "$2" --clear-groups -- "$3" checks/released_codex.py "$4"
           ' _ "$(id -u)" "$(id -g)" "$(command -v python)" "$vendor/codex-acp"
+          sudo --non-interactive unshare --net -- bash -eu -c '
+            ip link set lo up
+            exec setpriv --reuid "$1" --regid "$2" --clear-groups -- "$3" checks/released_mixed.py "$4" "$5"
+          ' _ "$(id -u)" "$(id -g)" "$(command -v python)" "$vendor/codex-acp" "$RELEASED_LH"
           if [[ "$RESOURCE_SAMPLE" == true ]]; then
             sudo --non-interactive unshare --net -- bash -eu -c '
               ip link set lo up
