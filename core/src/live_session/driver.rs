@@ -1,24 +1,36 @@
 use std::sync::Arc;
 
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 use crate::live_session::handle::{Admission, Shared};
+use crate::live_session::switch_driver;
+use crate::live_session::switch_request::SwitchRequest;
 use crate::local_events::LocalEventStore;
 use crate::session::Session;
 use crate::turn_queue::{TurnOutcome, TurnQueue};
 use acpc_protocol::events::Event;
 
-pub(crate) async fn run(
-    mut session: Session,
-    store: LocalEventStore,
-    logical_session_id: Uuid,
-    queue: TurnQueue,
-    broker: DecisionBroker,
-    shared: Shared,
-) {
+pub(super) struct DriverInput {
+    pub store: LocalEventStore,
+    pub logical_session_id: Uuid,
+    pub queue: TurnQueue,
+    pub broker: DecisionBroker,
+    pub shared: Shared,
+    pub switches: mpsc::Receiver<SwitchRequest>,
+}
+
+pub(super) async fn run(mut session: Session, input: DriverInput) {
+    let DriverInput {
+        store,
+        logical_session_id,
+        queue,
+        broker,
+        shared,
+        mut switches,
+    } = input;
     let result = drive(
         &mut session,
         &store,
@@ -26,6 +38,7 @@ pub(crate) async fn run(
         &queue,
         &broker,
         &shared,
+        &mut switches,
     )
     .await;
     close_admission(&shared.admission, &shared.cancellation).await;
@@ -43,6 +56,7 @@ async fn drive(
     queue: &TurnQueue,
     broker: &DecisionBroker,
     shared: &Shared,
+    switches: &mut mpsc::Receiver<SwitchRequest>,
 ) -> anyhow::Result<()> {
     loop {
         if shared.cancellation.is_cancelled() {
@@ -54,6 +68,9 @@ async fn drive(
                 tokio::select! {
                     _ = shared.notify.notified() => {}
                     _ = shared.cancellation.cancelled() => return Ok(()),
+                    Some(request) = switches.recv() => {
+                        switch_driver::switch(session, store, logical_session_id, shared, request).await;
+                    }
                 }
                 continue;
             }

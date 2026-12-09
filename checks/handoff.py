@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = Path(__file__).resolve()
@@ -56,12 +57,21 @@ def mock():
         if method == "initialize":
             if role == "append":
                 result = {"protocolVersion": 2, "info": {"name": role, "version": "0"}, "capabilities": {"session": {"systemPrompt": {}}}}
+                if os.environ.get("ACPC_HANDOFF_GATE"):
+                    result["capabilities"]["session"]["additionalDirectories"] = {}
             else:
                 session_capabilities = {"additionalDirectories": {}} if role == "fallback" else {}
                 result = {"protocolVersion": 1, "agentInfo": {"name": role, "version": "0"}, "agentCapabilities": {"sessionCapabilities": session_capabilities}}
             write({"jsonrpc": "2.0", "id": request_id, "result": result})
         elif method == "session/new":
             record({"role": role, "kind": "new", "params": params})
+            gate = os.environ.get("ACPC_HANDOFF_GATE")
+            if gate:
+                deadline = time.monotonic() + 8
+                while not Path(gate).exists():
+                    if time.monotonic() >= deadline:
+                        raise AssertionError("timed out waiting for handoff gate")
+                    time.sleep(0.02)
             if role == "error":
                 write({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": "fixture refusal"}})
                 continue

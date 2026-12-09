@@ -15,6 +15,7 @@ mod routes;
 mod secret_chats;
 mod sessions;
 mod stream;
+mod switch_session;
 mod websocket;
 mod workspace;
 
@@ -87,6 +88,10 @@ pub fn router(state: HostState) -> Router {
         .route(
             "/api/sessions/{id}/resume",
             axum::routing::post(resume_session::resume_session),
+        )
+        .route(
+            "/api/sessions/{id}/switch",
+            axum::routing::post(switch_session::switch_session),
         )
         .route(
             "/api/sessions/{id}/prompts",

@@ -1,5 +1,3 @@
-use std::path::Path as StdPath;
-
 use acpc_core::registry::Harness;
 use acpc_core::{LiveSession, resume_logical_session};
 use axum::Json;
@@ -12,7 +10,7 @@ use uuid::Uuid;
 use crate::extract::path_value;
 use crate::mutation::commit;
 use crate::sessions::SESSION_LIMIT;
-use crate::workspace::workspace_path;
+use crate::workspace::stored_workspace_path;
 use crate::{ApiError, HostState};
 
 pub(crate) async fn resume_session(
@@ -61,23 +59,7 @@ async fn resume_session_inner(
     if !matches!(harness, Harness::Stdio { .. }) {
         return Err(ApiError(StatusCode::CONFLICT, "session is not resumable"));
     }
-    let root = tokio::fs::canonicalize(&state.workspace_root)
-        .await
-        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?;
-    let stored = tokio::fs::canonicalize(StdPath::new(&binding.cwd))
-        .await
-        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?;
-    let relative = stored
-        .strip_prefix(&root)
-        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?;
-    let relative_text = if relative.as_os_str().is_empty() {
-        "."
-    } else {
-        relative
-            .to_str()
-            .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?
-    };
-    let local_cwd = workspace_path(&root, relative_text)
+    let local_cwd = stored_workspace_path(&state.workspace_root, &binding.cwd)
         .await
         .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?;
     let session = resume_logical_session(harness, &local_cwd, &binding, true)

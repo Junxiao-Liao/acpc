@@ -22,6 +22,26 @@ pub async fn prepare_switch(
     source: HandoffSource<'_>,
     to_harness: &str,
 ) -> anyhow::Result<Session> {
+    let (session, events) = stage_switch(
+        store,
+        logical_session_id,
+        registry,
+        local_cwd,
+        source,
+        to_harness,
+    )
+    .await?;
+    record_switch(store, logical_session_id, session, events).await
+}
+
+pub(crate) async fn stage_switch(
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    registry: &Registry,
+    local_cwd: &Path,
+    source: HandoffSource<'_>,
+    to_harness: &str,
+) -> anyhow::Result<(Session, Vec<Event>)> {
     let target = registry.harness(to_harness)?;
     let compile_cwd =
         (source.is_local && matches!(target, Harness::Stdio { .. })).then_some(local_cwd);
@@ -83,6 +103,15 @@ pub async fn prepare_switch(
             cwd: Some(wire_cwd),
         },
     ];
+    Ok((session, events))
+}
+
+pub(crate) async fn record_switch(
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    session: Session,
+    events: Vec<Event>,
+) -> anyhow::Result<Session> {
     if let Err(error) = store.append_batch(logical_session_id, events).await {
         session.shutdown().await;
         return Err(error);

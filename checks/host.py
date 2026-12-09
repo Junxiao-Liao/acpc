@@ -313,6 +313,25 @@ def host_case():
             assert status == 200 and body == [], (status, body)
             status, body = http_request("GET", base + "/api/harnesses", token)
             assert status == 200 and body == [{"id": "fixture"}], (status, body)
+            document = json.loads(registry.read_text(encoding="utf-8"))
+            handoff_script = ROOT / "checks" / "handoff.py"
+            handoff_log = root / "handoff-fixture.log"
+            for harness_id, role in (("switch-target", "append"), ("switch-error", "error")):
+                document["harnesses"][harness_id] = {
+                    "transport": "stdio",
+                    "command": sys.executable,
+                    "args": [str(handoff_script), "--mock"],
+                    "env": {"ACPC_ROLE": role, "ACPC_HANDOFF_LOG": str(handoff_log)},
+                }
+                if role == "append":
+                    document["harnesses"][harness_id]["env"]["ACPC_HANDOFF_GATE"] = str(root / "release-handoff")
+            document["harnesses"]["remote-dummy"] = {
+                "transport": "remote",
+                "endpoint": "http://127.0.0.1:1/never-dialed",
+                "cwd": "/remote/only",
+            }
+            document["additional_directories"] = [str(outside)]
+            registry.write_text(json.dumps(document), encoding="utf-8")
             status, body = http_request("POST", base + "/api/sessions", token, create_body, {"Origin": "https://invalid.test"})
             assert status == 403, (status, body)
             status, body = http_request("POST", base + "/api/sessions", token, create_body, {"Host": "localhost:" + str(port)})
@@ -355,6 +374,9 @@ def host_case():
             status, second_turn = http_request("POST", session_base + "/prompts", token, {"text": "second prompt"})
             assert status == 202, (status, second_turn)
             assert first_turn["turn_id"] != second_turn["turn_id"]
+
+            status, busy_switch = http_request("POST", session_base + "/switch", token, {"harness": "switch-target"})
+            assert status == 409, (status, busy_switch)
 
             status, cards = http_request("GET", session_base + "/decisions", token)
             assert status == 200, (status, cards)
@@ -522,6 +544,11 @@ def host_case():
             assert status == 200 and len(listed_after_delete) == 1, (status, listed_after_delete)
             assert listed_after_delete[0]["id"] == session_id, listed_after_delete
             assert listed_after_delete[0]["cwd"] == str(workspace.resolve()), listed_after_delete
+            status, resumed_for_switch = http_request("POST", session_base + "/resume", token)
+            assert status == 201 and resumed_for_switch == {"id": session_id}, (status, resumed_for_switch)
+            from host_switch import check_switch
+
+            check_switch(session_base, token, workspace, root, log, page)
             session_id = None
         finally:
             if session_id is not None:

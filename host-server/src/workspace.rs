@@ -29,3 +29,15 @@ pub async fn workspace_path(root: &Path, workspace: &str) -> Option<PathBuf> {
     }
     Some(canonical)
 }
+
+pub(crate) async fn stored_workspace_path(root: &Path, stored: &str) -> Option<PathBuf> {
+    let canonical_root = tokio::fs::canonicalize(root).await.ok()?;
+    let stored = tokio::fs::canonicalize(stored).await.ok()?;
+    let relative = stored.strip_prefix(&canonical_root).ok()?;
+    let relative = if relative.as_os_str().is_empty() {
+        "."
+    } else {
+        relative.to_str()?
+    };
+    workspace_path(&canonical_root, relative).await
+}

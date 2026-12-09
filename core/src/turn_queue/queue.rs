@@ -45,6 +45,11 @@ impl TurnQueue {
         self.events.subscribe()
     }
 
+    pub(crate) async fn is_idle(&self) -> bool {
+        let state = self.state.lock().await;
+        state.active.is_none() && state.waiting.is_empty()
+    }
+
     pub async fn submit(&self, text: String) -> anyhow::Result<Uuid> {
         ensure!(
             !text.trim().is_empty(),

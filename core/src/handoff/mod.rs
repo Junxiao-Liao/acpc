@@ -11,3 +11,4 @@ pub struct HandoffSource<'a> {
 }
 
 pub use switch_session::prepare_switch;
+pub(crate) use switch_session::{record_switch, stage_switch};

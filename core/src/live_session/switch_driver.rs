@@ -1,0 +1,64 @@
+use std::time::Duration;
+
+use anyhow::{anyhow, ensure};
+use tokio::time::timeout;
+use uuid::Uuid;
+
+use crate::handoff::{HandoffSource, record_switch, stage_switch};
+use crate::live_session::handle::Shared;
+use crate::live_session::switch_request::SwitchRequest;
+use crate::local_events::LocalEventStore;
+use crate::registry::Harness;
+use crate::session::Session;
+
+pub(super) async fn switch(
+    session: &mut Session,
+    store: &LocalEventStore,
+    id: Uuid,
+    shared: &Shared,
+    request: SwitchRequest,
+) {
+    let result = replace_session(session, store, id, shared, &request).await;
+    shared.admission.lock().await.switching = false;
+    let _ = request.reply.send(result);
+}
+
+async fn replace_session(
+    session: &mut Session,
+    store: &LocalEventStore,
+    id: Uuid,
+    shared: &Shared,
+    request: &SwitchRequest,
+) -> anyhow::Result<()> {
+    let binding = store.latest_binding(id).await?;
+    ensure!(
+        binding.native_session_id == session.native_id && binding.harness_id != request.target,
+        "invalid harness switch source or target"
+    );
+    ensure!(
+        matches!(
+            request.registry.harness(&request.target)?,
+            Harness::Stdio { .. }
+        ),
+        "switch target must be a local harness"
+    );
+    let prepared = stage_switch(
+        store,
+        id,
+        &request.registry,
+        &request.cwd,
+        HandoffSource {
+            harness_id: &binding.harness_id,
+            is_local: true,
+        },
+        &request.target,
+    );
+    let (replacement, events) = tokio::select! {
+        biased;
+        _ = shared.cancellation.cancelled() => return Err(anyhow!("session closed during switch")),
+        result = timeout(Duration::from_secs(90), prepared) => result.map_err(|_| anyhow!("harness switch timed out"))??,
+    };
+    let replacement = record_switch(store, id, replacement, events).await?;
+    std::mem::replace(session, replacement).shutdown().await;
+    Ok(())
+}
