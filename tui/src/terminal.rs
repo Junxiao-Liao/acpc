@@ -6,11 +6,11 @@ use acpc_core::orchestration::OrchestrationConfig;
 use acpc_core::registry::Harness;
 use acpc_core::turn_queue::TurnQueue;
 use acpc_core::{LocalEventStore, Session};
-use serde_json::Value;
 use uuid::Uuid;
 
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
+use crate::terminal_text::TerminalText;
 use crate::{orchestration_output, session_output, terminal_approvals};
 
 pub async fn run(
@@ -38,12 +38,13 @@ pub async fn run(
             )
             .await;
         }
+        let mut text = TerminalText::default();
         return session_output::prompt(
             session,
             store,
             logical_session_id,
             &prompt,
-            display_update,
+            |update| display_text(&text.push(&update)),
             None,
         )
         .await;
@@ -55,6 +56,7 @@ pub async fn run(
     let mut deferred = None::<String>;
     loop {
         if let Some(turn) = queue.begin_next().await? {
+            let mut text = TerminalText::default();
             let result = terminal_approvals::run_queued_turn(
                 session,
                 &turn,
@@ -66,7 +68,7 @@ pub async fn run(
                     broker: &broker,
                 },
                 deferred.is_some(),
-                display_update,
+                |update| display_text(&text.push(&update)),
             )
             .await;
             match result {
@@ -196,21 +198,9 @@ async fn handle_switch(
     }
 }
 
-fn display_update(update: Value) {
-    if update.get("sessionUpdate").and_then(Value::as_str) != Some("agent_message_chunk") {
-        return;
+fn display_text(text: &str) {
+    if !text.is_empty() {
+        print!("{text}");
+        let _ = std::io::stdout().flush();
     }
-    let Some(text) = update
-        .get("content")
-        .and_then(|content| content.get("text"))
-        .and_then(Value::as_str)
-    else {
-        return;
-    };
-    let sanitized: String = text
-        .chars()
-        .filter(|character| !character.is_control() || *character == '\t' || *character == '\n')
-        .collect();
-    print!("{sanitized}");
-    let _ = std::io::stdout().flush();
 }

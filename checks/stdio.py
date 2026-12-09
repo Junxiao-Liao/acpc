@@ -278,20 +278,32 @@ def mock_harness():
                     {"sessionUpdate": "state_update", "state": "running"},
                 )
                 write_message({"jsonrpc": "2.0", "id": request_id, "result": {}})
-                notify_session_update(
-                    active_session_id,
-                    {
+                if behavior == "message_snapshots":
+                    notify_session_update(active_session_id, {
+                        "sessionUpdate": "agent_message",
+                        "messageId": "first",
+                        "content": [
+                            {"type": "text", "text": "stand\x1b"},
+                            {"type": "resource_link", "text": "not displayed"},
+                            {"type": "text", "text": "alone"},
+                        ],
+                    })
+                    notify_session_update(active_session_id, {
                         "sessionUpdate": "agent_message_chunk",
-                        "content": {"type": "text", "text": "echo "},
-                    },
-                )
-                notify_session_update(
-                    active_session_id,
-                    {
-                        "sessionUpdate": "agent_message_chunk",
-                        "content": {"type": "text", "text": "hello"},
-                    },
-                )
+                        "messageId": "next",
+                        "content": {"type": "text", "text": " streamed"},
+                    })
+                    notify_session_update(active_session_id, {
+                        "sessionUpdate": "agent_message",
+                        "messageId": "next",
+                        "content": [{"type": "text", "text": " streamed"}],
+                    })
+                else:
+                    for text in ("echo ", "hello"):
+                        notify_session_update(active_session_id, {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": text},
+                        })
                 notify_session_update(
                     active_session_id,
                     {
@@ -704,6 +716,10 @@ def main():
         if replay is None or replay_after is None:
             raise AssertionError("successful run did not produce replay output")
         validate_replay(replay, replay_after, session_id)
+
+    completed, fixture_log, _, _, _, harness_closed = run_cli(2, "message_snapshots")
+    if completed.returncode != 0 or completed.stdout != "standalone streamed" or fixture_log or not harness_closed:
+        raise AssertionError(f"v2 message snapshots: {completed.stdout!r} {completed.stderr!r} {fixture_log!r}")
 
     for version in (1, 2):
         completed, fixture_log, _, _, data_dir_existed, harness_closed = run_cli(

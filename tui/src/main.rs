@@ -9,6 +9,7 @@ mod terminal_approvals;
 mod terminal_form;
 mod terminal_input;
 mod terminal_session;
+mod terminal_text;
 
 use std::path::PathBuf;
 
