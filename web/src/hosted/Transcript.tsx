@@ -2,8 +2,8 @@ import { useMemo } from 'react'
 
 import type { Artifact } from './artifacts'
 import { extractArtifacts } from './artifacts'
-import type { Bubble } from './transcript'
-import { projectTranscript } from './transcript'
+import type { Bubble } from './transcriptProjection'
+import { projectTranscript } from './transcriptProjection'
 import { TranscriptActivity } from './TranscriptActivity'
 import type { SessionEvent } from './types'
 
