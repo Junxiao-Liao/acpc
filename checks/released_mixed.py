@@ -5,6 +5,7 @@ import sys
 
 from released_codex import Provider, prepare, with_provider
 from released_codex_orchestration import ROOT_TASK, turns, verify
+from released_lh_setup import configure_model
 from stdio import session_id_from_stderr
 
 
@@ -74,11 +75,12 @@ input_image = false
 def run_mixed(codex, root, server, lh, lh_port, tier):
     acpc, events, registry, workspace, _, env = prepare(codex, root, server)
     install_provider(lh, root, workspace, env, lh_port)
+    configure_model(lh, workspace, env)
     payload = json.loads(registry.read_text(encoding="utf-8"))
     payload["harnesses"]["lh"] = {
         "transport": "stdio",
-        "command": sys.executable,
-        "args": [str(Path(__file__).with_name("released_lh_stdio.py").resolve(strict=True)), str(lh)],
+        "command": str(lh),
+        "args": ["acp"],
         "env": {"HOME": env["HOME"]},
     }
     registry.write_text(json.dumps(payload), encoding="utf-8")
