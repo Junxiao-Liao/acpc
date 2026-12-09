@@ -37,9 +37,25 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: Prepare Linux Electron sandbox
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          if [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || true) == 1 ]]; then
+            binary=$(realpath "dist/acpc-linux-$(node -p 'process.arch')/acpc")
+            sudo --non-interactive apparmor_parser -r <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile acpc-desktop-ci "$binary" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          fi
       - name: Check remote mode
         if: runner.os == 'Linux'
         working-directory: desktop
+        env:
+          DEBUG: pw:browser
         run: xvfb-run --auto-servernum npm run check:remote
       - name: Archive portable package
         working-directory: desktop/dist
