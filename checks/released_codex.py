@@ -64,6 +64,10 @@ class Provider(BaseHTTPRequestHandler):
             self.server.errors.append(f"provider turn {index + 1} did not receive {needles!r}")
             self.send_error(400)
             return
+        if self.server.before_reply is not None and not self.server.before_reply():
+            self.server.errors.append("provider reply gate timed out")
+            self.send_error(503)
+            return
         body = response_stream(index, reply)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -112,11 +116,11 @@ wire_api = "responses"
     def events(logical_id):
         return [json.loads(line) for line in acpc("--replay", logical_id).stdout.splitlines()]
 
-    return acpc, events, registry, workspace
+    return acpc, events, registry, workspace, data, env
 
 
 def run_acpc(codex, root, server):
-    acpc, events, registry, workspace = prepare(codex, root, server)
+    acpc, events, registry, workspace, _, _ = prepare(codex, root, server)
     launch = ["--registry", str(registry), "--harness", "codex", "--cwd", str(workspace)]
     first_prompt, first_reply = TURNS[0]
     opened = acpc(*launch, "--prompt", first_prompt)
@@ -144,7 +148,7 @@ def run_acpc(codex, root, server):
 
 
 def run_orchestration(codex, root, server, tier):
-    acpc, events, registry, workspace = prepare(codex, root, server)
+    acpc, events, registry, workspace, _, _ = prepare(codex, root, server)
     command = ["--registry", str(registry), "--harness", "lead", "--cwd", str(workspace),
                "--prompt", ROOT_TASK, "--worker", "worker", "--allow-automated-workers"]
     if tier == 3:
@@ -158,6 +162,7 @@ def run_orchestration(codex, root, server, tier):
 def with_provider(codex, script, scenario):
     with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
         server.turns = script
+        server.before_reply = None
         server.requests = 0
         server.errors = []
         thread = threading.Thread(target=server.serve_forever, daemon=True)
