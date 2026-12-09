@@ -2,46 +2,50 @@ import { expect, test } from '@playwright/test'
 
 test('secret chat shows queued prompts and stops the active reply', async ({ page }) => {
   const secret = { id: '7b2e0c3f-3c21-4e9f-9a56-2e6f1c5a8b44' }
+  const chat = { id: '3dce6441-f26e-49ec-a4f2-a492ef971ced', title: 'Fixture cloud chat', project_id: null, created_at_ms: 1 }
   const turnA = 'aa11b2c3-1111-4a11-9a11-aa1111111111'
   const turnB = 'bb22c3d4-2222-4b22-8b22-bb2222222222'
   const event = (seq: number, kind: string, turn: string) => ({ logical_session_id: secret.id, seq, kind, turn_id: turn })
   const initial = [event(1, 'prompt_queued', turnA), event(2, 'prompt_submitted', turnA), event(3, 'prompt_queued', turnB)]
+  const stopping = event(4, 'prompt_cancel_requested', turnA)
+  const completion = [event(5, 'prompt_cancelled', turnA), event(6, 'prompt_submitted', turnB)]
+  let replay = [...initial]
   const cancels: { url: string; body: string | null }[] = []
   let releaseStream: () => void = () => {}
   const streamReady = new Promise<void>((resolve) => {
     releaseStream = resolve
   })
-  let releaseCompletion: () => void = () => {}
-  const completionReady = new Promise<void>((resolve) => {
-    releaseCompletion = resolve
-  })
-  const frame = (entry: Record<string, unknown>) => `id: ${entry.seq as number}\nevent: session_event\ndata: ${JSON.stringify(entry)}\n\n`
+  const frame = (entry: { seq: number }) => `id: ${entry.seq}\nevent: session_event\ndata: ${JSON.stringify(entry)}\n\n`
+  let firstStream = true
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
     if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'reader@example.test' } })
     if (url.pathname === '/api/cloud/projects') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: [] })
+    if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: [chat] })
+    if (url.pathname === `/api/cloud/chats/${chat.id}/events`) return route.fulfill({ json: [] })
+    if (url.pathname === `/api/cloud/chats/${chat.id}/stream`) {
+      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
+    }
     if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST') {
       return route.fulfill({ json: { id: secret.id } })
     }
     if (url.pathname === `/api/secret-chats/${secret.id}/events`) {
-      return route.fulfill({ json: initial })
+      const after = Number(url.searchParams.get('after_seq') ?? 0)
+      return route.fulfill({ json: replay.filter((entry) => entry.seq > after) })
     }
     if (url.pathname === `/api/secret-chats/${secret.id}/stream`) {
-      const lastEventId = Number(route.request().headers()['last-event-id'] ?? 0)
-      if (lastEventId === 4) {
-        await completionReady
-        const body = 'retry: 60000\n' + frame(event(5, 'prompt_cancelled', turnA)) + frame(event(6, 'prompt_submitted', turnB))
-        return route.fulfill({ contentType: 'text/event-stream', body })
+      if (firstStream) {
+        firstStream = false
+        await streamReady
+        return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n' + frame(stopping) })
       }
-      if (lastEventId >= 6) {
-        return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
-      }
-      await streamReady
-      const body = 'retry: 10\n' + frame(event(4, 'prompt_cancel_requested', turnA))
-      return route.fulfill({ contentType: 'text/event-stream', body })
+      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
     }
-    if (url.pathname === `/api/secret-chats/${secret.id}/turns/${turnA}/cancel` && route.request().method() === 'POST') {
+    if (
+      (url.pathname === `/api/secret-chats/${secret.id}/turns/${turnA}/cancel` ||
+        url.pathname === `/api/secret-chats/${secret.id}/turns/${turnB}/cancel`) &&
+      route.request().method() === 'POST'
+    ) {
       cancels.push({ url: url.pathname, body: route.request().postData() })
       return route.fulfill({ json: { requested: true } })
     }
@@ -70,13 +74,20 @@ test('secret chat shows queued prompts and stops the active reply', async ({ pag
     await expect(turns.getByRole('button', { name: 'Stop requested' })).toBeDisabled()
     await expect(turns.getByText('Reply cancelled', { exact: true })).toHaveCount(0)
 
-    releaseCompletion()
-    await expect(turns.getByText('Previous reply cancelled')).toBeVisible()
-    await expect(turns.getByText('Reply in progress')).toBeVisible()
-    await expect(turns.getByText('1 prompt queued')).toHaveCount(0)
-    await expect(turns.getByRole('button', { name: 'Stop reply' })).toBeEnabled()
+    replay = [...initial, stopping, ...completion]
+    await page.getByRole('button', { name: 'Fixture cloud chat' }).click()
+    await expect(page.getByRole('region', { name: 'Secret Chat turns' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Secret chat', exact: true }).click()
+    const revisited = page.getByRole('region', { name: 'Secret Chat turns' })
+    await expect(revisited.getByText('Previous reply cancelled')).toBeVisible()
+    await expect(revisited.getByText('Reply in progress')).toBeVisible()
+    await expect(revisited.getByText('1 prompt queued')).toHaveCount(0)
+    await expect(revisited.getByRole('button', { name: 'Stop reply' })).toBeEnabled()
+
+    await revisited.getByRole('button', { name: 'Stop reply' }).click()
+    await expect.poll(() => cancels.length).toBe(2)
+    expect(cancels[1].url.endsWith(`/turns/${turnB}/cancel`)).toBe(true)
   } finally {
     releaseStream()
-    releaseCompletion()
   }
 })
