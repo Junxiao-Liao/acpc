@@ -32,6 +32,10 @@ class LhProvider(Provider):
             self.server.errors.append(f"lh turn {index + 1} did not receive {needles!r}")
             self.send_error(400)
             return
+        if self.server.before_reply is not None and not self.server.before_reply():
+            self.server.errors.append("lh provider reply gate timed out")
+            self.send_error(503)
+            return
         chunks = [
             {"choices": [{"delta": {"content": text}, "finish_reason": None}]},
             {"choices": [{"delta": {}, "finish_reason": "stop"}],
@@ -72,8 +76,7 @@ input_image = false
     assert completed.returncode == 0, (completed.returncode, completed.stdout, completed.stderr)
 
 
-def run_mixed(codex, root, server, lh, lh_port, tier):
-    acpc, events, registry, workspace, _, env = prepare(codex, root, server)
+def register_lh(lh, root, registry, workspace, env, lh_port):
     install_provider(lh, root, workspace, env, lh_port)
     configure_model(lh, workspace, env)
     payload = json.loads(registry.read_text(encoding="utf-8"))
@@ -84,6 +87,11 @@ def run_mixed(codex, root, server, lh, lh_port, tier):
         "env": {"HOME": env["HOME"]},
     }
     registry.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def run_mixed(codex, root, server, lh, lh_port, tier):
+    acpc, events, registry, workspace, _, env = prepare(codex, root, server)
+    register_lh(lh, root, registry, workspace, env, lh_port)
     command = ["--registry", str(registry), "--harness", "lead", "--cwd", str(workspace), "--prompt", ROOT_TASK,
                "--worker", "lh" if tier == 2 else "worker", "--allow-automated-workers"]
     if tier == 3:

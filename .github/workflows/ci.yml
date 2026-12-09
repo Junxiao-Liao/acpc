@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       resource_sample:
-        description: Record a Linux release-build resource baseline
+        description: Sample release-build TUI resources with both pinned Linux harnesses
         type: boolean
         default: false
 
@@ -100,8 +100,8 @@ jobs:
             sudo --non-interactive unshare --net -- bash -eu -c '
               ip link set lo up
               exec setpriv --reuid "$1" --regid "$2" --clear-groups -- "$3" \
-                checks/resource_sample.py target/release/acpc "$4" "$5"
-            ' _ "$(id -u)" "$(id -g)" "$(command -v python)" "$vendor/codex-acp" "$RUNNER_TEMP/acpc-resource.json"
+                checks/resource_sample.py target/release/acpc "$4" "$5" "$6"
+            ' _ "$(id -u)" "$(id -g)" "$(command -v python)" "$vendor/codex-acp" "$RELEASED_LH" "$RUNNER_TEMP/acpc-resource.json"
           fi
         env:
           RESOURCE_SAMPLE: ${{ inputs.resource_sample }}
