@@ -91,7 +91,7 @@ test('projects activity cards and corrected messages in a secret chat transcript
 
     await page.getByRole('button', { name: 'Fixture cloud chat' }).click()
     await expect(page.getByRole('list', { name: 'Transcript' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Secret chat' }).click()
+    await page.getByRole('button', { name: 'Secret chat', exact: true }).click()
     const revisited = page.getByRole('list', { name: 'Transcript' })
     await expect(revisited.getByText('Corrected reply (final)', { exact: true })).toBeVisible()
     await expect(revisited.getByText('Corrected reply', { exact: true })).toHaveCount(0)
