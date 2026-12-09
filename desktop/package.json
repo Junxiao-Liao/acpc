@@ -1,0 +1,19 @@
+{
+  "name": "acpc-desktop",
+  "productName": "acpc",
+  "version": "0.1.0",
+  "license": "BSD-3-Clause",
+  "private": true,
+  "main": "main.cjs",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "electron .",
+    "package": "node package.cjs",
+    "check:remote": "playwright test --workers=1 checks/remote.spec.cjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@playwright/test": "1.65.2",
+    "electron": "45.6.2"
+  }
+}

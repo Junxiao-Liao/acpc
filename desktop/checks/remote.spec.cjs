@@ -1,0 +1,100 @@
+const path = require('node:path')
+const { test, expect, _electron } = require('@playwright/test')
+const { openFixture, EMAIL, CODE } = require('./https_fixture.cjs')
+
+test.setTimeout(60_000)
+
+test('packaged desktop opens hosted acpc over HTTPS only', async () => {
+  const fixture = await openFixture()
+  const executable = path.join(__dirname, '..', 'dist', 'acpc-linux-' + process.arch, 'acpc')
+  let electronApp
+  try {
+    electronApp = await _electron.launch({ executablePath: executable, chromiumSandbox: true })
+    const launcher = await electronApp.firstWindow()
+    const input = launcher.getByLabel('Hosted server')
+    const connect = launcher.getByRole('button', { name: 'Connect' })
+
+    await input.fill('http://127.0.0.1:9')
+    await connect.click()
+    await expect(launcher.getByRole('status')).toContainText('Enter an HTTPS')
+
+    await input.fill(fixture.origin)
+    await connect.click()
+    await expect(launcher.getByRole('status')).toContainText('Check its address and HTTPS certificate')
+    await expect.poll(() => electronApp.windows().length).toBe(1)
+
+    await electronApp.evaluate(({ app }, { origin, fingerprint }) => {
+      const { X509Certificate } = require('node:crypto')
+      app.on('certificate-error', (event, _contents, url, _error, certificate, callback) => {
+        if (new URL(url).origin === origin && new X509Certificate(certificate.data).fingerprint256 === fingerprint) {
+          event.preventDefault()
+          callback(true)
+        } else {
+          callback(false)
+        }
+      })
+    }, { origin: fixture.origin, fingerprint: fixture.fingerprint })
+
+    const opened = electronApp.waitForEvent('window')
+    await connect.click()
+    const remote = await opened
+    await remote.waitForLoadState('domcontentloaded')
+
+    await expect(remote.getByLabel('Email address')).toBeVisible()
+    const isolation = await remote.evaluate(() => ({
+      require: typeof window.require === 'undefined',
+      process: typeof window.process === 'undefined',
+      acpcLauncher: typeof window.acpcLauncher === 'undefined',
+      secure: window.isSecureContext,
+    }))
+    expect(isolation).toEqual({ require: true, process: true, acpcLauncher: true, secure: true })
+
+    const preferences = await electronApp.evaluate(({ BrowserWindow }, origin) => {
+      const remoteWindow = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith(origin))
+      if (!remoteWindow) return null
+      const preferences = remoteWindow.webContents.getLastWebPreferences()
+      return {
+        sandbox: preferences.sandbox,
+        contextIsolation: preferences.contextIsolation,
+        nodeIntegration: preferences.nodeIntegration,
+        preload: preferences.preload ?? null,
+      }
+    }, fixture.origin)
+    expect(preferences).toEqual({ sandbox: true, contextIsolation: true, nodeIntegration: false, preload: null })
+
+    await electronApp.evaluate(({ BrowserWindow }, origin) => {
+      const remoteWindow = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith(origin))
+      remoteWindow.webContents.once('will-redirect', (event) => {
+        if (event.isMainFrame) globalThis.__redirectGuarded = event.url
+      })
+    }, fixture.origin)
+    const redirectsBefore = fixture.counters.redirectRequests
+    await remote.evaluate((blockedUrl) => {
+      window.open(blockedUrl)
+      window.location.href = '/cross-origin-redirect'
+    }, fixture.blockedUrl)
+    await expect.poll(() => fixture.counters.redirectRequests).toBeGreaterThan(redirectsBefore)
+    await expect.poll(() => electronApp.evaluate(() => globalThis.__redirectGuarded)).toBe(fixture.blockedUrl + '/not-allowed')
+    await expect.poll(() => remote.url()).toBe(fixture.origin + '/')
+    expect(electronApp.windows()).toHaveLength(2)
+    expect(fixture.counters.blockedConnections).toBe(0)
+
+    await remote.getByLabel('Email address').fill(EMAIL)
+    await remote.getByRole('button', { name: 'Send code' }).click()
+    await remote.getByLabel('Verification code').fill(CODE)
+    await remote.getByRole('button', { name: 'Verify code' }).click()
+    await expect(remote.getByText('Desktop fixture project')).toBeVisible()
+
+    await remote.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await expect(remote.getByLabel('Email address')).toBeVisible()
+
+    await remote.close()
+    await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => {
+      const windows = BrowserWindow.getAllWindows()
+      return windows.length === 1 && windows[0].isVisible()
+    })).toBe(true)
+  } finally {
+    if (electronApp) await electronApp.close().catch(() => {})
+    await fixture.close()
+  }
+})

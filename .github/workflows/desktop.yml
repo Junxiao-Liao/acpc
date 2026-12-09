@@ -1,0 +1,51 @@
+name: Desktop
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package and check desktop
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            web/package-lock.json
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Package desktop
+        working-directory: desktop
+        run: npm run package
+      - name: Build web application
+        if: runner.os == 'Linux'
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Check remote mode
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: xvfb-run --auto-servernum npm run check:remote
+      - name: Archive portable package
+        working-directory: desktop/dist
+        run: tar -cf "../acpc-desktop-${{ runner.os }}-${{ runner.arch }}.tar" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acpc-desktop-${{ runner.os }}-${{ runner.arch }}
+          path: desktop/acpc-desktop-${{ runner.os }}-${{ runner.arch }}.tar
+          if-no-files-found: error
