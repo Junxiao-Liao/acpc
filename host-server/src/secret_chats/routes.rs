@@ -11,7 +11,7 @@ use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value, replay_error};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
-use crate::routes::PromptBody;
+use crate::routes::{PermissionBody, PromptBody};
 use crate::{ApiError, secret_chats::SecretChats};
 use crate::{hosted_stream, hosted_stream::StreamAccess};
 
@@ -22,6 +22,10 @@ pub(crate) fn router() -> Router<HostedAuth> {
         .route(
             "/api/secret-chats/{id}/prompts",
             axum::routing::post(submit_prompt),
+        )
+        .route(
+            "/api/secret-chats/{id}/permissions/{decision_id}",
+            axum::routing::post(resolve_permission),
         )
         .route("/api/secret-chats/{id}/events", axum::routing::get(events))
         .route(
@@ -85,6 +89,33 @@ async fn submit_prompt(
             .await
             .map_err(|_| ApiError(StatusCode::CONFLICT, "prompt not accepted"))?;
         Ok((StatusCode::ACCEPTED, Json(json!({"turn_id":turn}))))
+    })
+    .await
+}
+
+async fn resolve_permission(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+    body: Result<Json<PermissionBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let (id, decision_id) = path_value(ids)?;
+    let body = json_body(body)?;
+    let chats = chats(&auth)?;
+    commit(async move {
+        let (session, _) = chats.find(id, &owner).await?;
+        let status = session
+            .broker()
+            .resolve(decision_id, body.decision)
+            .await
+            .map_err(|_| {
+                ApiError(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "decision recording failed",
+                )
+            })?;
+        Ok(Json(json!({"status":status})))
     })
     .await
 }

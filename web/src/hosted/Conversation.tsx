@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { ArtifactPane } from './ArtifactPane'
+import { PermissionPrompt } from './PermissionPrompt'
+import { pendingPermissions } from './permissions'
 import type { Artifact } from './artifacts'
 import { useConversation } from './useConversation'
 import { Transcript } from './Transcript'
@@ -38,6 +40,8 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
     stickRef.current = region.scrollHeight - region.scrollTop - region.clientHeight < 40
   }
 
+  const approvals = selection.kind === 'secret' && !view.closed ? pendingPermissions(view.events) : []
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     const text = draft.trim()
@@ -69,6 +73,13 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
           <ArtifactPane artifact={preview} onClose={() => setPreview(null)} />
         )}
       </div>
+      {approvals.length > 0 && (
+        <section className="permission-prompts" aria-label="Pending approvals">
+          {approvals.map((card) => (
+            <PermissionPrompt key={card.id} card={card} decide={view.decidePermission} />
+          ))}
+        </section>
+      )}
       {view.notice !== null && <p role="status" className="conversation-notice">{view.notice}</p>}
       <form className="composer" onSubmit={submit}>
         <label htmlFor="composer-message">Message</label>

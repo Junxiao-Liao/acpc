@@ -11,6 +11,9 @@ import tempfile
 import time
 import urllib.request
 
+import concurrent.futures
+import threading
+
 import auth
 from host import read_sse_event
 from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -99,6 +102,10 @@ while True:
                 raise SystemExit(2)
         else:
             require(text == "secret fixture prompt")
+            write({"jsonrpc": "2.0", "id": "fixture-secret-permission", "method": "session/request_permission", "params": {"sessionId": session, "toolCall": {"toolCallId": "secret-tool", "title": "Read fixture", "kind": "read", "rawInput": {"path": "fixture.txt"}}, "options": [{"optionId": "allow-fixture", "name": "Allow once", "kind": "allow_once"}, {"optionId": "reject-fixture", "name": "Reject once", "kind": "reject_once"}]}})
+            permission_response = read()
+            require(isinstance(permission_response, dict) and permission_response.get("id") == "fixture-secret-permission")
+            require(permission_response.get("result") == {"outcome": {"outcome": "selected", "optionId": "allow-fixture"}})
             answer = "secret fixture answer"
         notify(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": answer}})
         write({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
@@ -268,10 +275,37 @@ def secret_case(root, valid_config, initial_containers):
             )
             if status != 202 or not isinstance(accepted, dict) or not accepted.get("turn_id"):
                 raise AssertionError("secret chat prompt was not accepted")
-            delivered = read_stream_events(response, 4)
+            delivered = read_stream_events(response, 3)
+            if [event.get("kind") for event in delivered] != ["prompt_queued", "prompt_submitted", "permission_requested"]:
+                raise AssertionError("secret stream did not surface the permission request")
+            decision_id = delivered[2].get("card", {}).get("decision_id")
+            if not isinstance(decision_id, str):
+                raise AssertionError("secret permission card has no decision id")
+            permission_path = chat_path + "/permissions/" + decision_id
+            if auth.request(port, "POST", permission_path, {"decision": "approve"})[0] != 401:
+                raise AssertionError("unauthenticated permission decision did not return 401")
+            if auth.request(port, "POST", permission_path, {"decision": "approve"}, second)[0] != 404:
+                raise AssertionError("foreign permission decision did not return 404")
+            evil = dict(first)
+            evil["Origin"] = "https://evil.example.test"
+            if auth.request(port, "POST", permission_path, {"decision": "approve"}, evil)[0] != 403:
+                raise AssertionError("foreign-origin permission decision did not return 403")
+            barrier = threading.Barrier(2, timeout=5)
+
+            def post_decision():
+                barrier.wait()
+                return auth.request(port, "POST", permission_path, {"decision": "approve"}, first)
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes = list(pool.map(lambda _: post_decision(), range(2)))
+            if [status for status, _, _ in outcomes] != [200, 200]:
+                raise AssertionError("concurrent permission decisions were not accepted")
+            if sorted((body or {}).get("status") for _, body, _ in outcomes) != ["already_resolved", "resolved"]:
+                raise AssertionError("concurrent permission decisions did not resolve exactly once")
+            delivered += read_stream_events(response, 3)
             if delivered != secret_events(port, chat_id, first, after_seq=2):
                 raise AssertionError("secret stream events did not match replay")
-            if read_ws_events(websocket, 4) != delivered:
+            if read_ws_events(websocket, len(delivered)) != delivered:
                 raise AssertionError("secret websocket events did not match stream")
             deadline = time.monotonic() + 5
             while True:
@@ -296,6 +330,8 @@ def secret_case(root, valid_config, initial_containers):
             if [event.get("kind") for event in replay] != [
                 "prompt_queued",
                 "prompt_submitted",
+                "permission_requested",
+                "permission_resolved",
                 "agent_update",
                 "prompt_finished",
             ]:
@@ -312,6 +348,8 @@ def secret_case(root, valid_config, initial_containers):
             status, _, _ = auth.request(port, "GET", chat_path + "/events", headers=first)
             if status != 404:
                 raise AssertionError("closed secret chat replay did not return 404")
+            if auth.request(port, "POST", permission_path, {"decision": "approve"}, first)[0] != 404:
+                raise AssertionError("closed secret chat permission did not return 404")
             status, _, _ = auth.request(
                 port,
                 "POST",

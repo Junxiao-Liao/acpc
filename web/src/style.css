@@ -475,6 +475,30 @@ label {
   color: var(--sienna);
 }
 
+.permission-prompts {
+  max-height: 28vh;
+  overflow-y: auto;
+  flex-shrink: 0;
+  border-top: 1px solid var(--rule);
+  background: #fffdf7;
+  padding: 0.6rem 1rem;
+}
+
+.permission-prompt p {
+  margin: 0 0 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.permission-prompt + .permission-prompt {
+  margin-top: 0.65rem;
+}
+
+.permission-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
 .conversation-notice {
   margin: 0;
   padding: 0.25rem 1rem;

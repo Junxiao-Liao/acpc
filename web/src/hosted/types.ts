@@ -10,4 +10,6 @@ export type SessionEvent = {
   text?: unknown
   update?: unknown
   session_id?: unknown
+  card?: unknown
+  decision_id?: unknown
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { closeSecret, conversationPath, fetchEvents, session, submitCloud, submitSecret, HostedError } from './api'
+import { closeSecret, conversationPath, fetchEvents, resolveSecretPermission, session, submitCloud, submitSecret, HostedError } from './api'
+import type { PermissionDecision } from './permissions'
 import { useHosted } from './store'
 import type { Conversation, SessionEvent } from './types'
 
@@ -13,6 +14,7 @@ export type ConversationView = {
   closing: boolean
   send: (text: string) => Promise<boolean>
   closeChat: () => Promise<void>
+  decidePermission: (decisionId: string, decision: PermissionDecision) => Promise<boolean>
 }
 
 export function useConversation(selection: Conversation, onClosed: (id: string) => void): ConversationView {
@@ -275,5 +277,26 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     }
   }, [kind, id, closing, onClosed, setIdentity])
 
-  return { events, ready, notice, closed, sending, closing, send, closeChat }
+  const decidePermission = useCallback(
+    async (decisionId: string, decision: PermissionDecision): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || signal.aborted || closed || kind !== 'secret') return false
+      try {
+        const { status } = await resolveSecretPermission(id, decisionId, decision, signal)
+        if (signal.aborted) return false
+        if (status === 'resolved' || status === 'already_resolved') return true
+        setNotice(status === 'unknown' ? 'This approval is no longer available.' : 'This approval option was not accepted.')
+        return false
+      } catch (error) {
+        if (signal.aborted) return false
+        if (error instanceof HostedError && error.status === 401) setIdentity(null)
+        else if (error instanceof HostedError && error.status === 404 && useHosted.getState().active?.id === id) onClosed(id)
+        else setNotice('Could not send the approval decision.')
+        return false
+      }
+    },
+    [closed, id, kind, onClosed, setIdentity],
+  )
+
+  return { events, ready, notice, closed, sending, closing, send, closeChat, decidePermission }
 }

@@ -23,7 +23,7 @@ pub struct PromptBody {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PermissionBody {
-    decision: PermissionDecision,
+    pub(crate) decision: PermissionDecision,
 }
 
 pub(crate) async fn submit_prompt(

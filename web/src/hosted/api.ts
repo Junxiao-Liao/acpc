@@ -1,4 +1,6 @@
+import type { PermissionDecision, PermissionStatus } from './permissions'
 import type { Identity, Metadata, SessionEvent } from './types'
+
 
 export class HostedError extends Error {
   constructor(readonly status: number) {
@@ -106,4 +108,17 @@ export function createChat(title: string, projectId: string | null, signal?: Abo
 
 export function createSecret(signal?: AbortSignal): Promise<{ id: string }> {
   return request<{ id: string }>('/api/secret-chats', { method: 'POST', signal })
+}
+
+export function resolveSecretPermission(
+  id: string,
+  decisionId: string,
+  decision: PermissionDecision,
+  signal?: AbortSignal,
+): Promise<{ status: PermissionStatus }> {
+  return request(`/api/secret-chats/${encodeURIComponent(id)}/permissions/${encodeURIComponent(decisionId)}`, {
+    method: 'POST',
+    body: { decision },
+    signal,
+  })
 }
