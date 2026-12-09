@@ -12,4 +12,5 @@ export type SessionEvent = {
   session_id?: unknown
   card?: unknown
   decision_id?: unknown
+  turn_id?: unknown
 }

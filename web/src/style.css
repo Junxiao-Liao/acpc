@@ -499,6 +499,22 @@ label {
   gap: 0.4rem;
 }
 
+.secret-turns,
+.secret-turn-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.8rem;
+}
+
+.secret-turns {
+  justify-content: space-between;
+  padding: 0.4rem 1rem;
+  border-top: 1px solid var(--rule);
+  color: var(--pine);
+  font-size: 0.8rem;
+}
+
 .conversation-notice {
   margin: 0;
   padding: 0.25rem 1rem;

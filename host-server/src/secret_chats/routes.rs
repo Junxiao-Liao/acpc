@@ -27,6 +27,10 @@ pub(crate) fn router() -> Router<HostedAuth> {
             "/api/secret-chats/{id}/permissions/{decision_id}",
             axum::routing::post(resolve_permission),
         )
+        .route(
+            "/api/secret-chats/{id}/turns/{turn_id}/cancel",
+            axum::routing::post(cancel_turn),
+        )
         .route("/api/secret-chats/{id}/events", axum::routing::get(events))
         .route(
             "/api/secret-chats/{id}/stream",
@@ -89,6 +93,27 @@ async fn submit_prompt(
             .await
             .map_err(|_| ApiError(StatusCode::CONFLICT, "prompt not accepted"))?;
         Ok((StatusCode::ACCEPTED, Json(json!({"turn_id":turn}))))
+    })
+    .await
+}
+
+async fn cancel_turn(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let (id, turn_id) = path_value(ids)?;
+    let chats = chats(&auth)?;
+    commit(async move {
+        let (session, _) = chats.find(id, &owner).await?;
+        let requested = session.cancel(turn_id).await.map_err(|_| {
+            ApiError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "cancellation recording failed",
+            )
+        })?;
+        Ok(Json(json!({"requested":requested})))
     })
     .await
 }

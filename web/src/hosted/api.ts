@@ -90,6 +90,13 @@ export function submitSecret(id: string, text: string, signal?: AbortSignal): Pr
   })
 }
 
+export function cancelSecretTurn(id: string, turnId: string, signal?: AbortSignal): Promise<{ requested: boolean }> {
+  return request(`/api/secret-chats/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/cancel`, {
+    method: 'POST',
+    signal,
+  })
+}
+
 export function closeSecret(id: string, signal?: AbortSignal): Promise<unknown> {
   return request(`/api/secret-chats/${encodeURIComponent(id)}`, { method: 'DELETE', signal })
 }

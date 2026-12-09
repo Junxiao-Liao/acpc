@@ -4,6 +4,8 @@ import type { FormEvent } from 'react'
 import { ArtifactPane } from './ArtifactPane'
 import { PermissionPrompt } from './PermissionPrompt'
 import { pendingPermissions } from './permissions'
+import { SecretTurnControls } from './SecretTurnControls'
+import { projectSecretTurns } from './turnProjection'
 import type { Artifact } from './artifacts'
 import { useConversation } from './useConversation'
 import { Transcript } from './Transcript'
@@ -79,6 +81,9 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
             <PermissionPrompt key={card.id} card={card} decide={view.decidePermission} />
           ))}
         </section>
+      )}
+      {selection.kind === 'secret' && !view.closed && (
+        <SecretTurnControls turns={projectSecretTurns(view.events)} stop={view.stopTurn} />
       )}
       {view.notice !== null && <p role="status" className="conversation-notice">{view.notice}</p>}
       <form className="composer" onSubmit={submit}>

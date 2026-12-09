@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { closeSecret, conversationPath, fetchEvents, resolveSecretPermission, session, submitCloud, submitSecret, HostedError } from './api'
+import { closeSecret, conversationPath, fetchEvents, cancelSecretTurn, resolveSecretPermission, session, submitCloud, submitSecret, HostedError } from './api'
 import type { PermissionDecision } from './permissions'
 import { useHosted } from './store'
 import type { Conversation, SessionEvent } from './types'
@@ -15,6 +15,7 @@ export type ConversationView = {
   send: (text: string) => Promise<boolean>
   closeChat: () => Promise<void>
   decidePermission: (decisionId: string, decision: PermissionDecision) => Promise<boolean>
+  stopTurn: (turnId: string) => Promise<boolean>
 }
 
 export function useConversation(selection: Conversation, onClosed: (id: string) => void): ConversationView {
@@ -298,5 +299,25 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     [closed, id, kind, onClosed, setIdentity],
   )
 
-  return { events, ready, notice, closed, sending, closing, send, closeChat, decidePermission }
+  const stopTurn = useCallback(
+    async (turnId: string): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || signal.aborted || closed || kind !== 'secret') return false
+      try {
+        const { requested } = await cancelSecretTurn(id, turnId, signal)
+        if (signal.aborted) return false
+        if (requested === true) return true
+        setNotice('No stop was recorded for this reply.')
+      } catch (error) {
+        if (signal.aborted) return false
+        if (error instanceof HostedError && error.status === 401) setIdentity(null)
+        else if (error instanceof HostedError && error.status === 404 && useHosted.getState().active?.id === id) onClosed(id)
+        else setNotice('Could not stop the reply.')
+      }
+      return false
+    },
+    [closed, id, kind, onClosed, setIdentity],
+  )
+
+  return { events, ready, notice, closed, sending, closing, send, closeChat, decidePermission, stopTurn }
 }
