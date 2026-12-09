@@ -97,7 +97,24 @@ pub async fn run(
             .await;
             continue;
         }
-        let Some(line) = lines.next_line().await? else {
+        let line = tokio::select! {
+            biased;
+            _ = session.wait_remote_closed() => {
+                let binding = store.latest_binding(logical_session_id).await?;
+                anyhow::ensure!(
+                    binding.native_session_id == session.native_id
+                        && binding.harness_id.as_str() == context.current_harness.as_str(),
+                    "native session binding changed"
+                );
+                eprintln!("Remote harness disconnected; reconnecting");
+                let recovered = session.recover_remote(&binding.cwd).await?;
+                std::mem::replace(session, recovered).shutdown().await;
+                eprintln!("Remote harness reconnected");
+                continue;
+            }
+            line = lines.next_line() => line?,
+        };
+        let Some(line) = line else {
             break;
         };
         if line.trim().is_empty() {

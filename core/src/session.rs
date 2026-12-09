@@ -14,6 +14,7 @@ use crate::approvals::DecisionBroker;
 use crate::approvals::broker::ApprovalOpening;
 use crate::approvals::elicitation_request::{cancel_reply, invalid_params, parse_form};
 use crate::peer::{Peer, reject_agent_request};
+use crate::remote_recovery::recover_remote;
 use crate::turn_queue::TurnOutcome;
 
 pub struct Session {
@@ -292,6 +293,21 @@ impl Session {
             Some(error) => Err(error),
             None => Ok(primary),
         }
+    }
+
+    pub async fn wait_remote_closed(&self) {
+        self.peer.wait_remote_closed().await;
+    }
+
+    pub async fn recover_remote(&self, wire_cwd: &str) -> anyhow::Result<Self> {
+        recover_remote(
+            self.peer.remote(),
+            &self.negotiated,
+            wire_cwd,
+            &self.native_id,
+            self.forms,
+        )
+        .await
     }
 
     pub async fn shutdown(self) {

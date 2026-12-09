@@ -1,8 +1,10 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::anyhow;
 use futures_util::{SinkExt, StreamExt};
-use reqwest::header::AUTHORIZATION;
+use reqwest::cookie::{CookieStore, Jar};
+use reqwest::header::{AUTHORIZATION, COOKIE, SET_COOKIE};
 use serde_json::Value;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
@@ -31,6 +33,7 @@ enum SocketEvent {
 pub(crate) async fn connect_websocket(
     endpoint: reqwest::Url,
     token: Option<&str>,
+    cookies: Arc<Jar>,
 ) -> anyhow::Result<WireTransport> {
     let mut request = endpoint
         .as_str()
@@ -39,16 +42,32 @@ pub(crate) async fn connect_websocket(
     if let Some(header) = authorization(token)? {
         request.headers_mut().insert(AUTHORIZATION, header);
     }
+    let mut cookie_url = endpoint.clone();
+    cookie_url
+        .set_scheme(if endpoint.scheme() == "wss" {
+            "https"
+        } else {
+            "http"
+        })
+        .map_err(|_| anyhow!("invalid ACP WebSocket endpoint"))?;
+    if let Some(mut header) = cookies.cookies(&cookie_url) {
+        header.set_sensitive(true);
+        request.headers_mut().insert(COOKIE, header);
+    }
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_FRAME_BYTES))
         .max_frame_size(Some(MAX_FRAME_BYTES));
-    let (socket, _) = timeout(
+    let (socket, response) = timeout(
         Duration::from_secs(10),
         connect_async_with_config(request, Some(config), false),
     )
     .await
     .map_err(|_| anyhow!("ACP WebSocket connection timed out"))?
     .map_err(|_| anyhow!("ACP WebSocket connection failed"))?;
+    cookies.set_cookies(
+        &mut response.headers().get_all(SET_COOKIE).iter(),
+        &cookie_url,
+    );
     let (outgoing, from_peer) = mpsc::channel(CHANNEL_CAPACITY);
     let (to_peer, incoming) = mpsc::channel(CHANNEL_CAPACITY);
     let shutdown = tokio::spawn(drive_websocket(socket, from_peer, to_peer));
@@ -56,6 +75,7 @@ pub(crate) async fn connect_websocket(
         outgoing,
         incoming,
         shutdown,
+        remote: None,
     })
 }
 

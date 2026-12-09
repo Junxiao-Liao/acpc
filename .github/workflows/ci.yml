@@ -61,6 +61,8 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/remote.py
       - if: matrix.os == 'ubuntu-latest'
+        run: python checks/remote_reconnect.py
+      - if: matrix.os == 'ubuntu-latest'
         run: python checks/handoff.py
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/approvals.py

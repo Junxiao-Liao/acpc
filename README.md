@@ -81,6 +81,8 @@ acpc --registry registry.json --harness local-agent --cwd /path/to/project
 
 Useful commands in the interactive terminal are `/switch <harness>`, `/cancel-turn`, `/cancel`, `/approve`, `/deny`, `/always-this-session`, `/answer <JSON object>`, `/decline`, and `/quit`. Plain input submitted while a turn is active is queued. `/cancel-turn` cooperatively cancels the active turn. `/switch` and `/quit` are deferred until active and queued turns drain; once input is deferred or closed, pending approvals and input forms are cancelled because they can no longer be answered. Switching reloads the registry at that launch boundary; malformed replacements do not replace the last valid registry snapshot or interrupt the active harness.
 
+After the remote transport closes while the interactive terminal is idle, acpc makes up to three attempts to reattach to the same native session. It reuses affinity cookies in memory for the original endpoint, never creates a replacement session, and does not replay a prompt that was active at disconnect. If reconnect fails, use `--resume` once the harness is available again. Remote harnesses must advertise native session attachment.
+
 Interactive ACP v2 sessions can present session-scoped, non-secret form requests. `/answer` submits a JSON object for the displayed form, while `/decline` and `/cancel` dismiss it. Do not enter credentials or other secrets in these forms. Only the sanitized request message is written to the local event ledger; submitted answers and requested schemas are not canonical events. URL-mode, request-scoped, and authentication elicitation are not yet supported; one-shot and automated sessions do not advertise form handling.
 
 ## Local host server

@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use agent_client_protocol::{
@@ -6,6 +7,7 @@ use agent_client_protocol::{
 use agent_client_protocol_http::HttpClient;
 use anyhow::{anyhow, ensure};
 use futures_util::StreamExt;
+use reqwest::cookie::Jar;
 use reqwest::header::{AUTHORIZATION, HeaderMap};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -27,6 +29,7 @@ enum HttpEvent {
 pub(crate) fn connect_http(
     endpoint: reqwest::Url,
     token: Option<&str>,
+    cookies: Arc<Jar>,
 ) -> anyhow::Result<WireTransport> {
     let mut headers = HeaderMap::new();
     if let Some(header) = authorization(token)? {
@@ -36,7 +39,7 @@ pub(crate) fn connect_http(
         .configure_http(|builder| {
             builder
                 .default_headers(headers)
-                .cookie_store(true)
+                .cookie_provider(cookies)
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(Duration::from_secs(10))
@@ -56,6 +59,7 @@ pub(crate) fn connect_http(
         outgoing,
         incoming,
         shutdown,
+        remote: None,
     })
 }
 

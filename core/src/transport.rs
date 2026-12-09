@@ -1,15 +1,12 @@
 use std::path::Path;
 
-use anyhow::anyhow;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::registry::Harness;
 use crate::registry_binary::verify_executable;
-use crate::remote_endpoint::validate_endpoint;
-use crate::remote_http::connect_http;
-use crate::remote_websocket::connect_websocket;
+use crate::remote_connection::RemoteConnection;
 use crate::stdio::connect_stdio;
 
 pub(crate) const CHANNEL_CAPACITY: usize = 64;
@@ -19,6 +16,7 @@ pub struct WireTransport {
     pub outgoing: mpsc::Sender<Value>,
     pub incoming: mpsc::Receiver<anyhow::Result<Value>>,
     pub(crate) shutdown: JoinHandle<()>,
+    pub(crate) remote: Option<RemoteConnection>,
 }
 
 pub async fn connect(harness: &Harness, local_cwd: &Path) -> anyhow::Result<WireTransport> {
@@ -39,12 +37,9 @@ pub async fn connect(harness: &Harness, local_cwd: &Path) -> anyhow::Result<Wire
             bearer_token,
             ..
         } => {
-            let endpoint = validate_endpoint(endpoint)?;
-            match endpoint.scheme() {
-                "http" | "https" => connect_http(endpoint, bearer_token.as_deref()),
-                "ws" | "wss" => connect_websocket(endpoint, bearer_token.as_deref()).await,
-                _ => Err(anyhow!("unsupported ACP endpoint scheme")),
-            }
+            RemoteConnection::new(endpoint, bearer_token.as_deref())?
+                .connect()
+                .await
         }
     }
 }

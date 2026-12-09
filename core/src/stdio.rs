@@ -73,6 +73,7 @@ pub fn connect_process(
         outgoing: outgoing_sender,
         incoming: incoming_receiver,
         shutdown,
+        remote: None,
     })
 }
 

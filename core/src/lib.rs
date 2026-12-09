@@ -17,8 +17,10 @@ pub mod transport;
 pub mod turn_queue;
 
 mod native_connection;
+mod remote_connection;
 mod remote_endpoint;
 mod remote_http;
+mod remote_recovery;
 mod remote_websocket;
 mod stdio;
 
