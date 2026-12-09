@@ -242,7 +242,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
         if (signal.aborted) return false
         if (error instanceof HostedError) {
           if (error.status === 401) setIdentity(null)
-          else if (error.status === 409) setNotice('Conversation changed; wait for replay before sending again.')
+          else if (error.status === 409) setNotice('Another turn is running or the conversation changed. Wait for the latest reply, then try again.')
           else if (error.status === 503) setNotice('Hosted runtime unavailable.')
           else setNotice('Send failed.')
         } else {

@@ -8,25 +8,16 @@ use axum::extract::{Extension, Json, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::json;
-use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use super::store::CloudCatalog;
+use super::turn_admission::TurnAdmission;
 use super::turn_payload;
 use crate::ApiError;
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::hosted_runtime::{HostedRuntime, WorkspaceLease};
 use crate::mutation::commit;
-
-#[derive(Clone)]
-pub(super) struct TurnAdmission(Arc<Semaphore>);
-
-impl Default for TurnAdmission {
-    fn default() -> Self {
-        Self(Arc::new(Semaphore::new(4)))
-    }
-}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,7 +41,7 @@ pub(super) async fn submit(
         return Err(ApiError(StatusCode::BAD_REQUEST, "invalid chat turn"));
     }
     commit(async move {
-        let (instructions, history) = catalog.clone().turn_context(owner.clone(), id, body.after_seq).await?;
+        catalog.clone().turn_context(owner.clone(), id, body.after_seq).await?;
         let runtime = auth
             .secret_chats
             .as_ref()
@@ -59,18 +50,12 @@ pub(super) async fn submit(
                 "hosted chat runtime unavailable",
             ))?
             .runtime();
-        let _slot = admission.0.clone().try_acquire_owned().map_err(|_| {
-            ApiError(StatusCode::TOO_MANY_REQUESTS, "hosted chat runtime busy")
-        })?;
+        let _permit = admission.try_acquire(&owner, id)?;
         let lease = runtime.acquire_workspace(id).await?;
-        let (instructions, history) = if lease.is_some() {
-            catalog
-                .clone()
-                .turn_context(owner.clone(), id, body.after_seq)
-                .await?
-        } else {
-            (instructions, history)
-        };
+        let (instructions, history) = catalog
+            .clone()
+            .turn_context(owner.clone(), id, body.after_seq)
+            .await?;
         let prompt = turn_payload::build(&instructions, history, &body.text);
         let text = run_prompt(runtime, prompt, lease.as_ref()).await?;
         if text.trim().is_empty() {

@@ -44,7 +44,7 @@ fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
             "/api/cloud/chats/{id}/prompts",
             routing::post(super::turn::submit),
         )
-        .layer(Extension(super::turn::TurnAdmission::default()))
+        .layer(Extension(super::turn_admission::TurnAdmission::default()))
 }
 
 #[cfg(not(target_os = "linux"))]

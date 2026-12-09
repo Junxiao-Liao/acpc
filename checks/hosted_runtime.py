@@ -28,6 +28,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 
 def require(condition):
@@ -104,7 +105,14 @@ while True:
             message_text = context["message"]
             if message_text == "cloud failing test":
                 raise SystemExit(9)
-            if message_text == "cloud first test":
+            if message_text == "cloud held test":
+                Path("/tmp/acpc-turn-ready").touch()
+                deadline = time.monotonic() + 50
+                while not Path("/tmp/acpc-turn-release").exists():
+                    require(time.monotonic() < deadline)
+                    time.sleep(0.025)
+                answer = "cloud held answer"
+            elif message_text == "cloud first test":
                 require(not Path("durable-marker").exists())
                 Path("durable-marker").write_text("chat-only", encoding="utf-8")
                 require(context.get("project_instructions") == "Prefer plain text")
@@ -114,6 +122,9 @@ while True:
                 require(Path("durable-marker").read_text(encoding="utf-8") == "chat-only")
                 require(context.get("history") == [{"role": "user", "text": "cloud first test"}, {"role": "assistant", "text": "cloud first answer"}])
                 answer = "cloud follow-up answer"
+            elif message_text == "cloud retry test":
+                require(context.get("history") == [{"role": "user", "text": "cloud held test"}, {"role": "assistant", "text": "cloud held answer"}])
+                answer = "cloud retry answer"
             else:
                 raise SystemExit(2)
         elif text == "secret wait for stop":
@@ -576,13 +587,14 @@ def cloud_events(port, chat_id, credentials, after_seq=0):
     return body
 
 
-def post_cloud_turn(port, chat_id, credentials, text, after_seq):
+def post_cloud_turn(port, chat_id, credentials, text, after_seq, *, timeout=10):
     return auth.request(
         port,
         "POST",
         "/api/cloud/chats/" + chat_id + "/prompts",
         {"text": text, "after_seq": after_seq},
         credentials,
+        timeout=timeout,
     )
 
 
@@ -601,6 +613,65 @@ def assert_cloud_turn(events, chat_id, first_seq, text, answer):
     update = events[1].get("update") or {}
     if events[0].get("text") != text or update.get("messageId") != turn_id or update.get("content", {}).get("text") != answer:
         raise AssertionError("cloud turn canonical content mismatch")
+
+
+def wait_for_held_turn(initial_containers, pending):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if pending.done():
+            raise AssertionError(("held turn returned before gate", pending.result()))
+        started = hosted_containers() - initial_containers
+        for container in started:
+            ready = run_podman(["exec", container, "/usr/local/bin/python", "-c", "from pathlib import Path; raise SystemExit(not Path('/tmp/acpc-turn-ready').is_file())"])
+            if ready.returncode == 0:
+                return container
+        time.sleep(0.05)
+    raise AssertionError("timed out waiting for held turn")
+
+
+def ephemeral_turn_admission_case(valid_config, initial_containers):
+    with auth.auth_fixture(catalog=True) as (_, smtp, command, environment):
+        with auth.running_host(command + ["--secret-chat-runtime", str(valid_config)], environment) as port:
+            owner = auth.native_auth(port, smtp, "allowed@example.test")
+            foreign = auth.native_auth(port, smtp, "second@example.test")
+            status, project, _ = auth.request(port, "POST", "/api/cloud/projects", {"title": "temp workspace project", "instructions": "Prefer plain text"}, owner)
+            assert status == 201, (status, project)
+
+            def create_chat(title):
+                status, chat, _ = auth.request(port, "POST", "/api/cloud/chats", {"title": title, "project_id": project["id"]}, owner)
+                assert status == 201, (status, chat)
+                return chat["id"]
+
+            chat = create_chat("held chat")
+            other = create_chat("independent chat")
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                pending = executor.submit(post_cloud_turn, port, chat, owner, "cloud held test", 0, timeout=60)
+                container = wait_for_held_turn(initial_containers, pending)
+                try:
+                    status, busy, _ = post_cloud_turn(port, chat, owner, "cloud first test", 0)
+                    assert (status, busy) == (409, "cloud chat turn already running"), (status, busy)
+                    status, inaccessible, _ = post_cloud_turn(port, chat, foreign, "cloud first test", 0)
+                    assert status == 404, (status, inaccessible)
+                    assert cloud_events(port, chat, owner) == []
+                    status, independent, _ = post_cloud_turn(port, other, owner, "cloud first test", 0)
+                    assert status == 200, (status, independent)
+                    assert_cloud_turn(independent, other, 1, "cloud first test", "cloud first answer")
+                finally:
+                    released = run_podman(["exec", container, "/usr/local/bin/python", "-c", "from pathlib import Path; Path('/tmp/acpc-turn-release').touch()"])
+                    assert released.returncode == 0, released.stderr
+                status, events, _ = pending.result(timeout=20)
+            assert status == 200, (status, events)
+            assert_cloud_turn(events, chat, 1, "cloud held test", "cloud held answer")
+            assert cloud_events(port, chat, owner) == events
+            status, stale, _ = post_cloud_turn(port, chat, owner, "cloud first test", 0)
+            assert (status, stale) == (409, "cloud chat cursor changed"), (status, stale)
+            status, failure, _ = post_cloud_turn(port, chat, owner, "cloud failing test", 3)
+            assert status == 502, (status, failure)
+            assert cloud_events(port, chat, owner, after_seq=3) == []
+            status, retry, _ = post_cloud_turn(port, chat, owner, "cloud retry test", 3)
+            assert status == 200, (status, retry)
+            assert_cloud_turn(retry, chat, 4, "cloud retry test", "cloud retry answer")
+            assert_container_set(initial_containers)
 
 
 def durable_case(root, workspace_root, valid_config, initial_containers):
@@ -793,6 +864,7 @@ def main():
         if any(workspace_root.iterdir()):
             raise AssertionError("secret chats unexpectedly used hosted workspaces")
         durable_case(root, workspace_root, workspace_config, initial_containers)
+        ephemeral_turn_admission_case(valid_config, initial_containers)
 
         forms_config = root / "forms-runtime.json"
         write_config(forms_config, podman, image_id, ["-u", "-c", AGENT_SCRIPT, "forms"])

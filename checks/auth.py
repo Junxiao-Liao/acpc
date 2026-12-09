@@ -189,7 +189,7 @@ def read_stdout_line(process):
     raise AssertionError("timed out waiting for host listener line")
 
 
-def request(port, method, path, body=None, headers=None):
+def request(port, method, path, body=None, headers=None, *, timeout=10):
     request_headers = {"Host": HOST}
     encoded = None
     if body is not None:
@@ -197,7 +197,7 @@ def request(port, method, path, body=None, headers=None):
         request_headers["Content-Type"] = "application/json"
     if headers:
         request_headers.update(headers)
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         connection.request(method, path, body=encoded, headers=request_headers)
         response = connection.getresponse()
