@@ -1,4 +1,8 @@
 #[cfg(feature = "cloud-catalog")]
+mod change_stream;
+#[cfg(feature = "cloud-catalog")]
+mod changes;
+#[cfg(feature = "cloud-catalog")]
 mod page;
 #[cfg(feature = "cloud-catalog")]
 mod path;

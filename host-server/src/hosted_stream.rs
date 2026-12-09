@@ -37,6 +37,14 @@ impl StreamAccess {
     pub(crate) fn owner(&self) -> &str {
         &self.record.subject
     }
+
+    pub(crate) async fn valid(&self) -> bool {
+        self.auth
+            .state
+            .lock()
+            .await
+            .validate_session(&self.record, jsonwebtoken::get_current_timestamp())
+    }
 }
 
 pub(crate) type HostedFeed = Pin<Box<dyn Stream<Item = SessionEvent> + Send>>;
@@ -70,13 +78,7 @@ where
                 {
                     return None;
                 }
-                let valid = access
-                    .auth
-                    .state
-                    .lock()
-                    .await
-                    .validate_session(&access.record, jsonwebtoken::get_current_timestamp());
-                if !valid {
+                if !access.valid().await {
                     return None;
                 }
                 if let Some(stored) = queue.pop_front() {

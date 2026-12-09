@@ -531,6 +531,61 @@ def catalog_subset(ordered, created_at_ms, item_id):
     ]
 
 
+CHANGE_PATH = "/api/cloud/catalog/changes"
+
+@contextmanager
+def open_catalog_changes(port, credentials):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", CHANGE_PATH, headers={"Host": HOST, **credentials})
+        with connection.getresponse() as response:
+            assert response.status == 200, response.status
+            assert response.getheader("Cache-Control") == "no-store"
+            assert response.getheader("Content-Type", "").startswith("text/event-stream")
+            yield response
+    finally:
+        connection.close()
+
+def expect_catalog_change(response):
+    assert response.readline() == b"event: catalog_changed\n"
+    assert response.readline() == b"data: {}\n"
+    assert response.readline() == b"\n"
+
+def no_pending_bytes(response):
+    return select.select([response.fileno()], [], [], 0.25)[0] == []
+
+def check_catalog_changes(port, first, second, first_projects, first_chats, second_projects):
+    projects = "/api/cloud/projects"
+    chats = "/api/cloud/chats"
+    assert request(port, "GET", CHANGE_PATH)[0] == 401
+    assert request(port, "GET", CHANGE_PATH, headers={**first, "Origin": "https://invalid.test"})[0] == 403
+    with open_catalog_changes(port, first) as first_feed, open_catalog_changes(port, second) as second_feed:
+        expect_catalog_change(first_feed)
+        expect_catalog_change(second_feed)
+        status, project, _ = request(port, "POST", projects, {"title": "streamed project"}, first)
+        assert status == 201, status
+        first_projects.append(project)
+        expect_catalog_change(first_feed)
+        status, chat, _ = request(port, "POST", chats, {"title": "streamed chat"}, first)
+        assert status == 201, status
+        first_chats.append(chat)
+        expect_catalog_change(first_feed)
+        status, body, _ = request(port, "POST", projects, {"title": ""}, second)
+        assert status == 400, (status, body)
+        assert no_pending_bytes(second_feed), "foreign or failed write reached second feed"
+        status, second_project, _ = request(port, "POST", projects, {"title": "second streamed project"}, second)
+        assert status == 201, status
+        second_projects.append(second_project)
+        expect_catalog_change(second_feed)
+        assert no_pending_bytes(first_feed), "foreign write reached first feed"
+        status, _, _ = request(port, "POST", "/api/auth/logout", headers=second)
+        assert status == 204, status
+        assert second_feed.read(1) == b"", "revoked second stream did not close"
+        status, _, _ = request(port, "POST", "/api/auth/logout", headers=first)
+        assert status == 204, status
+        assert first_feed.read(1) == b"", "revoked first stream did not close"
+
+
 def cloud_case():
     with auth_fixture(catalog=True) as (root, smtp, command, environment):
         with running_host(command, environment) as port:
@@ -581,12 +636,15 @@ def cloud_case():
                 assert request(port, "GET", path + "?limit=oops")[0] == 401
             second_projects = [second_project]
             second_chats = [second_chat]
+            check_catalog_changes(port, first, second, first_projects, first_chats, second_projects)
         assert (root / "cloud.sqlite3").is_file()
         assert not list(root.rglob("events.sqlite3"))
         with running_host(command, environment) as port:
             assert request(port, "GET", "/api/auth/session", headers=first)[0] == 401
             first = native_auth(port, smtp, "allowed@example.test")
             second = native_auth(port, smtp, "second@example.test")
+            with open_catalog_changes(port, first) as reconnected:
+                expect_catalog_change(reconnected)
             catalog_pages(port, projects, first, first_projects)
             catalog_pages(port, chats, first, first_chats)
             catalog_pages(port, projects, second, second_projects)

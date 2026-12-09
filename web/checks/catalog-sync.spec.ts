@@ -1,0 +1,95 @@
+import { expect, test } from '@playwright/test'
+
+test('synchronizes catalog invalidations across tabs without stream metadata', async ({ context }) => {
+  const project = { id: '6cf13a75-b566-4af7-9e79-4ab6147fc6ca', title: 'Fixture project', instructions: '', created_at_ms: 1 }
+  const chat = { id: '3dce6441-f26e-49ec-a4f2-a492ef971ced', title: 'Fixture chat', project_id: null, created_at_ms: 2 }
+  const projects: Array<Record<string, unknown>> = [project]
+  const chats: Array<Record<string, unknown>> = [chat]
+  let streamRequests = 0
+  let catalogReads = 0
+  let signedIn = true
+  const streamBodies: string[] = []
+  let resolveGate: () => void = () => {}
+  let gate = new Promise<void>((resolve) => {
+    resolveGate = resolve
+  })
+  const releaseStreams = () => {
+    const release = resolveGate
+    gate = new Promise<void>((resolve) => {
+      resolveGate = resolve
+    })
+    release()
+  }
+  await context.route('**/api/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const method = request.method()
+    expect(await request.headerValue('authorization')).toBeNull()
+    if (url.pathname === '/api/auth/session') {
+      if (!signedIn) return route.fulfill({ status: 401 })
+      return route.fulfill({ json: { email: 'reader@example.test' } })
+    }
+    if (url.pathname === '/api/cloud/projects' && method === 'GET') {
+      catalogReads += 1
+      return route.fulfill({ json: projects })
+    }
+    if (url.pathname === '/api/cloud/chats' && method === 'GET') return route.fulfill({ json: chats })
+    if (url.pathname === '/api/cloud/projects' && method === 'POST') {
+      const body = request.postDataJSON()
+      const record = { id: 'aa14c3f2-0000-4000-8000-9c9f5c6c0001', title: String(body.title).trim(), instructions: String(body.instructions ?? ''), created_at_ms: 10 + projects.length }
+      projects.push(record)
+      releaseStreams()
+      return route.fulfill({ status: 201, json: record })
+    }
+    if (url.pathname === '/api/cloud/catalog/changes' && method === 'GET') {
+      streamRequests += 1
+      if (!signedIn) return route.fulfill({ status: 401 })
+      const pending = gate
+      await pending
+      if (!signedIn) return route.fulfill({ contentType: 'text/event-stream', body: '' })
+      const body = 'retry: 1000\nevent: catalog_changed\ndata: {}\n\n'
+      streamBodies.push(body)
+      return route.fulfill({ contentType: 'text/event-stream', body })
+    }
+    if (url.pathname === '/api/auth/logout' && method === 'POST') {
+      signedIn = false
+      releaseStreams()
+      return route.fulfill({ status: 204 })
+    }
+    return route.fulfill({ status: 404 })
+  })
+
+  const pageA = await context.newPage()
+  const pageB = await context.newPage()
+  await pageA.goto('/')
+  await pageB.goto('/')
+  await expect(pageA.getByText('Fixture project')).toBeVisible()
+  await expect(pageB.getByText('Fixture project')).toBeVisible()
+  await expect.poll(() => streamRequests, { timeout: 10000 }).toBeGreaterThanOrEqual(2)
+
+  await pageA.getByRole('button', { name: 'New project', exact: true }).click()
+  await pageA.getByLabel('Project title').fill('Cross-tab project')
+  const readsBefore = catalogReads
+  await pageA.getByRole('button', { name: 'Create project', exact: true }).click()
+
+  await expect(pageB.getByText('Cross-tab project')).toBeVisible()
+  await expect(pageA.getByText('Cross-tab project')).toBeVisible()
+  expect(catalogReads).toBeGreaterThan(readsBefore)
+  expect(streamBodies.length).toBeGreaterThanOrEqual(1)
+  for (const body of streamBodies) {
+    expect(body).not.toContain('Cross-tab project')
+    expect(body).toBe('retry: 1000\nevent: catalog_changed\ndata: {}\n\n')
+  }
+
+  await expect.poll(() => streamRequests, { timeout: 10000 }).toBeGreaterThanOrEqual(4)
+  projects.push({ id: 'aa14c3f2-0000-4000-8000-9c9f5c6c0002', title: 'External project', instructions: '', created_at_ms: 99 })
+  releaseStreams()
+  await expect(pageB.getByText('External project')).toBeVisible()
+  await expect(pageA.getByText('External project')).toBeVisible()
+
+  await pageA.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(pageA.getByLabel('Email address')).toBeVisible()
+  await expect(pageB.getByLabel('Email address')).toBeVisible()
+  const storageSize = await pageA.evaluate(() => window.localStorage.length + window.sessionStorage.length)
+  expect(storageSize).toBe(0)
+})

@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
+use super::changes::CatalogChanges;
 use super::page::CatalogPage;
 use super::records::{ChatRecord, ProjectRecord};
 use crate::ApiError;
@@ -18,6 +19,7 @@ pub(super) struct CloudCatalog {
     database: turso::Database,
     writer: Arc<Mutex<()>>,
     changes: watch::Sender<()>,
+    catalog_changes: CatalogChanges,
 }
 
 pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
@@ -30,6 +32,7 @@ pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
         database,
         writer: Arc::new(Mutex::new(())),
         changes: watch::channel(()).0,
+        catalog_changes: CatalogChanges::default(),
     };
     let connection = catalog.connection().await?;
     connection
@@ -44,6 +47,10 @@ pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
 impl CloudCatalog {
     pub(super) fn watch(&self) -> watch::Receiver<()> {
         self.changes.subscribe()
+    }
+
+    pub(super) fn watch_catalog(&self, owner: &str) -> watch::Receiver<()> {
+        self.catalog_changes.watch(owner)
     }
 
     async fn connection(&self) -> anyhow::Result<turso::Connection> {
@@ -133,7 +140,7 @@ impl CloudCatalog {
             .execute(
                 "INSERT INTO chat_projects (owner, id, title, instructions, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
                 turso::params![
-                    owner,
+                    owner.clone(),
                     record.id.to_string(),
                     record.title.clone(),
                     record.instructions.clone(),
@@ -142,6 +149,7 @@ impl CloudCatalog {
             )
             .await
             .map_err(|_| unavailable())?;
+        self.catalog_changes.notify(&owner);
         Ok(record)
     }
 
@@ -202,7 +210,7 @@ impl CloudCatalog {
             .execute(
                 "INSERT INTO chats (owner, id, project_id, title, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
                 turso::params![
-                    owner,
+                    owner.clone(),
                     record.id.to_string(),
                     project_text,
                     record.title.clone(),
@@ -211,6 +219,7 @@ impl CloudCatalog {
             )
             .await
             .map_err(|_| unavailable())?;
+        self.catalog_changes.notify(&owner);
         Ok(record)
     }
 

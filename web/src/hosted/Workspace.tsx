@@ -1,81 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { catalog, createChat, createProject, createSecret, logout, HostedError } from './api'
+import { createChat, createProject, createSecret, logout, HostedError } from './api'
 import { Conversation } from './Conversation'
 import { Sidebar } from './Sidebar'
+import { useCatalog } from './useCatalog'
 import { useHosted } from './store'
-import type { Chat, Project } from './types'
 
 export function Workspace() {
-  const identity = useHosted((state) => state.identity)
   const active = useHosted((state) => state.active)
   const select = useHosted((state) => state.select)
   const setIdentity = useHosted((state) => state.setIdentity)
-  const [projects, setProjects] = useState<Project[] | null>(null)
-  const [chats, setChats] = useState<Chat[] | null>(null)
-  const [catalogNotice, setCatalogNotice] = useState<string | null>(null)
+  const { projects, chats, catalogNotice, setCatalogNotice, reload, lifetime } = useCatalog(setIdentity)
   const [panel, setPanel] = useState<'project' | 'chat' | null>(null)
   const [secret, setSecret] = useState<{ kind: 'secret'; id: string; title: string } | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [pending, setPending] = useState(false)
   const pendingRef = useRef(false)
-  const lifetime = useRef<AbortController | null>(null)
-
-  const email = identity?.email ?? ''
-
-  useEffect(() => {
-    const controller = new AbortController()
-    lifetime.current = controller
-    const load = async () => {
-      try {
-        const [projectList, chatList] = await Promise.all([
-          catalog<Project>('/api/cloud/projects', controller.signal),
-          catalog<Chat>('/api/cloud/chats', controller.signal),
-        ])
-        if (controller.signal.aborted) return
-        setProjects(projectList)
-        setChats(chatList)
-        setCatalogNotice(null)
-      } catch (error) {
-        if (controller.signal.aborted) return
-        if (error instanceof HostedError && error.status === 401) {
-          setIdentity(null)
-          return
-        }
-        if (error instanceof HostedError && error.status === 404) setCatalogNotice('Hosted catalog unavailable.')
-        else setCatalogNotice('Could not load the catalog.')
-      }
-    }
-    void load()
-    return () => {
-      if (lifetime.current === controller) lifetime.current = null
-      controller.abort()
-    }
-  }, [email, setIdentity])
-
-  const reload = useCallback(async () => {
-    const signal = lifetime.current?.signal
-    if (signal === undefined || signal.aborted) return
-    try {
-      const [projectList, chatList] = await Promise.all([
-        catalog<Project>('/api/cloud/projects', signal),
-        catalog<Chat>('/api/cloud/chats', signal),
-      ])
-      if (signal.aborted) return
-      setProjects(projectList)
-      setChats(chatList)
-      setCatalogNotice(null)
-    } catch (error) {
-      if (signal.aborted) return
-      if (error instanceof HostedError && error.status === 401) {
-        setIdentity(null)
-        return
-      }
-      setCatalogNotice('Could not load the catalog.')
-    }
-  }, [setIdentity])
 
   const secretClosed = useCallback(
     (id: string) => {

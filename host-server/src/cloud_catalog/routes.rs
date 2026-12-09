@@ -24,6 +24,10 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
             routing::post(create_project).get(list_projects),
         )
         .route(
+            "/api/cloud/catalog/changes",
+            routing::get(super::change_stream::changes),
+        )
+        .route(
             "/api/cloud/chats",
             routing::post(create_chat).get(list_chats),
         )
