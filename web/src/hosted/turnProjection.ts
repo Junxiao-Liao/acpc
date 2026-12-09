@@ -5,7 +5,8 @@ export type SecretTurns = { active: ActiveTurn | null; waiting: number; cancelle
 
 export function projectSecretTurns(events: SessionEvent[]): SecretTurns {
   const queued = new Set<string>()
-  let active: ActiveTurn | null = null
+  let activeId: string | null = null
+  let stopping = false
   let cancelled = false
   for (const event of events) {
     const id = event.turn_id
@@ -16,23 +17,24 @@ export function projectSecretTurns(events: SessionEvent[]): SecretTurns {
         break
       case 'prompt_submitted':
         queued.delete(id)
-        active = { id, stopping: false }
+        activeId = id
+        stopping = false
         break
       case 'queued_prompt_discarded':
         queued.delete(id)
         break
       case 'prompt_cancel_requested':
-        if (active?.id === id) active = { id, stopping: true }
+        if (activeId === id) stopping = true
         break
       case 'prompt_finished':
       case 'prompt_failed':
       case 'prompt_cancelled':
-        if (active?.id === id) {
-          active = null
+        if (activeId === id) {
+          activeId = null
           cancelled = event.kind === 'prompt_cancelled'
         }
         break
     }
   }
-  return { active, waiting: queued.size, cancelled }
+  return { active: activeId === null ? null : { id: activeId, stopping }, waiting: queued.size, cancelled }
 }
