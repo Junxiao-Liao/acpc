@@ -157,3 +157,5 @@ jobs:
         run: node checks/pages_proxy.mjs && bash checks/pages_template.sh
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/registry.py
+      - if: matrix.os == 'ubuntu-latest'
+        run: python checks/tui_pty.py
