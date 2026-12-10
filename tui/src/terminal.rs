@@ -331,7 +331,7 @@ async fn handle_login_command(context: &TerminalSessionContext<'_>) {
                 return;
             }
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
     }
 }
 

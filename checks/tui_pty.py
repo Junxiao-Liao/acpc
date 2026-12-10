@@ -128,7 +128,7 @@ def mock_agent():
 
 def mock_login():
     print("Visit https://auth.example.invalid/device and enter code: ABCD-1234", flush=True)
-    time.sleep(0.15)
+    time.sleep(0.35)
     print("Authorized", flush=True)
 
 
