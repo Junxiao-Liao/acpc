@@ -364,7 +364,9 @@ def check_hosted_bridge_push_and_projects():
         )
         try:
             listening = proc.stdout.readline().strip()
-            assert listening.startswith("Listening: http://127.0.0.1:"), listening
+            if not listening.startswith("Listening: http://127.0.0.1:"):
+                stderr_out = proc.stderr.read()
+                raise AssertionError(f"host failed to start: {listening!r} stderr={stderr_out!r}")
             port = int(listening.rsplit(":", 1)[1])
             base_headers = {"Host": AUTHORITY}
 

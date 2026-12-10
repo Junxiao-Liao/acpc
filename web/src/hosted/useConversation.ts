@@ -1,9 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { closeSecret, conversationPath, fetchEvents, cancelSecretTurn, resolveSecretPermission, session, submitCloud, submitSecret, HostedError } from './api'
+import {
+  cancelSecretTurn,
+  cancelWorkTurn,
+  closeSecret,
+  closeWork,
+  conversationPath,
+  fetchEvents,
+  listCloudResearch,
+  resolveSecretPermission,
+  resolveWorkPermission,
+  searchWorkModels,
+  session,
+  setWorkModel,
+  submitCloud,
+  submitCloudResearch,
+  submitSecret,
+  submitWork,
+  switchCloudChat,
+  switchWorkHarness,
+  HostedError,
+} from './api'
 import type { PermissionDecision } from './permissions'
 import { useHosted } from './store'
-import type { Conversation, SessionEvent } from './types'
+import type { Conversation, ModelSearchResult, ResearchDepth, ResearchEvidence, SessionEvent } from './types'
 
 export type ConversationView = {
   events: SessionEvent[]
@@ -12,10 +32,15 @@ export type ConversationView = {
   closed: boolean
   sending: boolean
   closing: boolean
+  researchEvidence: ResearchEvidence[]
   send: (text: string) => Promise<boolean>
   closeChat: () => Promise<void>
   decidePermission: (decisionId: string, decision: PermissionDecision) => Promise<boolean>
   stopTurn: (turnId: string) => Promise<boolean>
+  switchHarness: (harness: string) => Promise<boolean>
+  runResearch: (topic: string, depth: ResearchDepth) => Promise<boolean>
+  searchModels: (query: string) => Promise<ModelSearchResult>
+  selectModel: (modelId: string) => Promise<boolean>
 }
 
 export function useConversation(selection: Conversation, onClosed: (id: string) => void): ConversationView {
@@ -26,6 +51,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
   const [closed, setClosed] = useState(false)
   const [sending, setSending] = useState(false)
   const [closing, setClosing] = useState(false)
+  const [researchEvidence, setResearchEvidence] = useState<ResearchEvidence[]>([])
   const eventsRef = useRef<SessionEvent[]>([])
   const cursorRef = useRef(0)
   const readyRef = useRef(false)
@@ -47,6 +73,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     setReady(false)
     setNotice(null)
     setClosed(false)
+    setResearchEvidence([])
     let retryTimer: number | null = null
     let reattachTimer: number | null = null
 
@@ -77,7 +104,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
       setClosed(true)
       setReady(false)
       readyRef.current = false
-      setNotice('Secret chat closed.')
+      setNotice(kind === 'work' ? 'Remote work disconnected.' : 'Secret chat closed.')
     }
 
     const probe = () => {
@@ -90,7 +117,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
           if (error instanceof HostedError && error.status === 401) setIdentity(null)
         }),
       ]
-      if (kind === 'secret') {
+      if (kind === 'secret' || kind === 'work') {
         checks.push(
           fetchEvents({ kind, id }, cursorRef.current, controller.signal).catch((error: unknown) => {
             if (!alive()) return
@@ -115,7 +142,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
             return
           }
           if (error instanceof HostedError && error.status === 404) {
-            if (kind === 'secret') {
+            if (kind === 'secret' || kind === 'work') {
               markClosed()
             } else {
               setNotice('Conversation unavailable.')
@@ -157,6 +184,13 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
       setReady(true)
       setNotice(null)
       openStream()
+      if (kind === 'cloud') {
+        void listCloudResearch(id, controller.signal)
+          .then((items) => {
+            if (alive() && Array.isArray(items)) setResearchEvidence(items)
+          })
+          .catch(() => {})
+      }
     }
 
     const openStream = () => {
@@ -210,6 +244,22 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     }
   }, [kind, id, setIdentity])
 
+  const appendBatch = useCallback(
+    (batch: SessionEvent[]) => {
+      let changed = false
+      for (const event of batch) {
+        if (typeof event !== 'object' || event === null) continue
+        if (event.logical_session_id !== id) continue
+        if (!Number.isSafeInteger(event.seq) || event.seq !== cursorRef.current + 1) continue
+        cursorRef.current = event.seq
+        eventsRef.current = [...eventsRef.current, event]
+        changed = true
+      }
+      if (changed) setEvents(eventsRef.current)
+    },
+    [id],
+  )
+
   const send = useCallback(
     async (text: string): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
@@ -220,18 +270,9 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
         if (kind === 'cloud') {
           const batch = await submitCloud(id, text, cursorRef.current, signal)
           if (signal.aborted) return false
-          if (Array.isArray(batch)) {
-            let changed = false
-            for (const event of batch) {
-              if (typeof event !== 'object' || event === null) continue
-              if (event.logical_session_id !== id) continue
-              if (!Number.isSafeInteger(event.seq) || event.seq !== cursorRef.current + 1) continue
-              cursorRef.current = event.seq
-              eventsRef.current = [...eventsRef.current, event]
-              changed = true
-            }
-            if (changed) setEvents(eventsRef.current)
-          }
+          if (Array.isArray(batch)) appendBatch(batch)
+        } else if (kind === 'work') {
+          await submitWork(id, text, signal)
         } else {
           await submitSecret(id, text, signal)
         }
@@ -254,15 +295,16 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
         if (!signal.aborted) setSending(false)
       }
     },
-    [kind, id, setIdentity, closed],
+    [kind, id, setIdentity, closed, appendBatch],
   )
 
   const closeChat = useCallback(async () => {
     const signal = lifetimeRef.current?.signal
-    if (signal === undefined || signal.aborted || kind !== 'secret' || closing) return
+    if (signal === undefined || signal.aborted || (kind !== 'secret' && kind !== 'work') || closing) return
     setClosing(true)
     try {
-      await closeSecret(id, signal)
+      if (kind === 'work') await closeWork(id, signal)
+      else await closeSecret(id, signal)
       if (!signal.aborted && useHosted.getState().active?.id === id) onClosed(id)
     } catch (error) {
       if (signal.aborted) return
@@ -281,9 +323,12 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
   const decidePermission = useCallback(
     async (decisionId: string, decision: PermissionDecision): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || closed || kind !== 'secret') return false
+      if (signal === undefined || signal.aborted || closed || (kind !== 'secret' && kind !== 'work')) return false
       try {
-        const { status } = await resolveSecretPermission(id, decisionId, decision, signal)
+        const { status } =
+          kind === 'work'
+            ? await resolveWorkPermission(id, decisionId, decision, signal)
+            : await resolveSecretPermission(id, decisionId, decision, signal)
         if (signal.aborted) return false
         if (status === 'resolved' || status === 'already_resolved') return true
         setNotice(status === 'unknown' ? 'This approval is no longer available.' : 'This approval option was not accepted.')
@@ -302,9 +347,12 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
   const stopTurn = useCallback(
     async (turnId: string): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || closed || kind !== 'secret') return false
+      if (signal === undefined || signal.aborted || closed || (kind !== 'secret' && kind !== 'work')) return false
       try {
-        const { requested } = await cancelSecretTurn(id, turnId, signal)
+        const { requested } =
+          kind === 'work'
+            ? await cancelWorkTurn(id, turnId, signal)
+            : await cancelSecretTurn(id, turnId, signal)
         if (signal.aborted) return false
         if (requested === true) return true
         setNotice('No stop was recorded for this reply.')
@@ -319,5 +367,102 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     [closed, id, kind, onClosed, setIdentity],
   )
 
-  return { events, ready, notice, closed, sending, closing, send, closeChat, decidePermission, stopTurn }
+  const switchHarness = useCallback(
+    async (harness: string): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || signal.aborted || closed) return false
+      try {
+        if (kind === 'cloud') {
+          const batch = await switchCloudChat(id, harness, undefined, signal)
+          if (!signal.aborted && Array.isArray(batch)) appendBatch(batch)
+          setNotice(`Switched harness to ${harness}.`)
+          return true
+        }
+        if (kind === 'work') {
+          await switchWorkHarness(id, harness, signal)
+          setNotice(`Switched harness to ${harness}.`)
+          return true
+        }
+        return false
+      } catch {
+        if (!signal.aborted) setNotice('Could not switch harness right now.')
+        return false
+      }
+    },
+    [closed, id, kind, appendBatch],
+  )
+
+  const runResearch = useCallback(
+    async (topic: string, depth: ResearchDepth): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || signal.aborted || closed) return false
+      if (kind !== 'cloud') {
+        return send(`/research --depth ${depth} ${topic}`)
+      }
+      sendingRef.current = true
+      setSending(true)
+      try {
+        const { events: batch, evidence } = await submitCloudResearch(id, topic, depth, cursorRef.current, signal)
+        if (signal.aborted) return false
+        if (Array.isArray(batch)) appendBatch(batch)
+        if (evidence) setResearchEvidence((prev) => [evidence, ...prev])
+        setNotice(null)
+        return true
+      } catch {
+        if (!signal.aborted) setNotice('Research run failed or is unavailable on this host.')
+        return false
+      } finally {
+        sendingRef.current = false
+        if (!signal.aborted) setSending(false)
+      }
+    },
+    [closed, id, kind, send, appendBatch],
+  )
+
+  const searchModels = useCallback(
+    async (query: string): Promise<ModelSearchResult> => {
+      const signal = lifetimeRef.current?.signal
+      if (kind === 'work') return searchWorkModels(id, query, signal)
+      return {
+        guidance: query.trim() === '' ? 'Type a model name or ID to search available models.' : undefined,
+        matches: [],
+        total_available: 0,
+      }
+    },
+    [id, kind],
+  )
+
+  const selectModel = useCallback(
+    async (modelId: string): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || signal.aborted || kind !== 'work') return false
+      try {
+        await setWorkModel(id, modelId, signal)
+        setNotice(`Model switched to ${modelId}.`)
+        return true
+      } catch {
+        if (!signal.aborted) setNotice('Could not change model right now.')
+        return false
+      }
+    },
+    [id, kind],
+  )
+
+  return {
+    events,
+    ready,
+    notice,
+    closed,
+    sending,
+    closing,
+    researchEvidence,
+    send,
+    closeChat,
+    decidePermission,
+    stopTurn,
+    switchHarness,
+    runResearch,
+    searchModels,
+    selectModel,
+  }
 }

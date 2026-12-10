@@ -2,21 +2,27 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { ArtifactPane } from './ArtifactPane'
+import type { Artifact } from './artifacts'
+import { pendingForms } from './formProjection'
+import { ModelSearchControl } from './ModelSearchControl'
 import { PermissionPrompt } from './PermissionPrompt'
 import { pendingPermissions } from './permissions'
+import { ResearchPanel } from './ResearchPanel'
 import { SecretFormPrompt } from './SecretFormPrompt'
 import { SecretTurnControls } from './SecretTurnControls'
-import { pendingForms } from './formProjection'
-import { projectSecretTurns } from './turnProjection'
-import type { Artifact } from './artifacts'
-import { useConversation } from './useConversation'
 import { Transcript } from './Transcript'
+import { projectSecretTurns } from './turnProjection'
 import type { Conversation as Selection } from './types'
+import { UsageBadge } from './UsageBadge'
+import { useConversation } from './useConversation'
 
 export function Conversation({ selection, onClosed }: { selection: Selection; onClosed: (id: string) => void }) {
   const view = useConversation(selection, onClosed)
   const [draft, setDraft] = useState('')
   const [preview, setPreview] = useState<Artifact | null>(null)
+  const [showResearch, setShowResearch] = useState(false)
+  const [showSwitch, setShowSwitch] = useState(false)
+  const [targetHarness, setTargetHarness] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const sentRef = useRef(false)
@@ -31,6 +37,9 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
   useEffect(() => {
     setDraft('')
     setPreview(null)
+    setShowResearch(false)
+    setShowSwitch(false)
+    setTargetHarness('')
     stickRef.current = true
   }, [selection.id, selection.kind])
 
@@ -44,7 +53,8 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
     stickRef.current = region.scrollHeight - region.scrollTop - region.clientHeight < 40
   }
 
-  const approvals = selection.kind === 'secret' && !view.closed ? pendingPermissions(view.events) : []
+  const interactive = (selection.kind === 'secret' || selection.kind === 'work') && !view.closed
+  const approvals = interactive ? pendingPermissions(view.events) : []
   const forms = selection.kind === 'secret' && !view.closed ? pendingForms(view.events) : []
 
   const submit = async (event: FormEvent) => {
@@ -57,19 +67,91 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
     else sentRef.current = false
   }
 
+  const submitSwitch = async (event: FormEvent) => {
+    event.preventDefault()
+    const next = targetHarness.trim()
+    if (next === '') return
+    const ok = await view.switchHarness(next)
+    if (ok) {
+      setTargetHarness('')
+      setShowSwitch(false)
+    }
+  }
+
   return (
     <section className="conversation" aria-label="Conversation">
       <header className="conversation-header">
-        <h2>{selection.title}</h2>
-        {selection.kind === 'secret' && (
-          <div className="secret-tools">
-            <span className="memory-chip">Memory only</span>
+        <div className="conversation-title-group">
+          <h2>{selection.title}</h2>
+          {selection.kind === 'work' && (
+            <span className="work-chip">
+              {selection.origin === 'local' ? 'Remote local work' : 'Hosted work'}
+              {selection.harness ? ` · ${selection.harness}` : ''}
+            </span>
+          )}
+          <UsageBadge events={view.events} />
+        </div>
+        <div className="secret-tools">
+          {(selection.kind === 'cloud' || selection.kind === 'work') && !view.closed && (
+            <>
+              <button type="button" className="quiet-button" onClick={() => setShowResearch((v) => !v)}>
+                Research
+              </button>
+              <button type="button" className="quiet-button" onClick={() => setShowSwitch((v) => !v)}>
+                Switch harness
+              </button>
+            </>
+          )}
+          {selection.kind === 'work' && !view.closed && (
+            <ModelSearchControl
+              search={view.searchModels}
+              onSelect={async (modelId) => {
+                await view.selectModel(modelId)
+              }}
+            />
+          )}
+          {selection.kind === 'secret' && (
+            <>
+              <span className="memory-chip">Memory only</span>
+              <button type="button" className="quiet-button" onClick={() => void view.closeChat()} disabled={view.closing}>
+                Close Secret Chat
+              </button>
+            </>
+          )}
+          {selection.kind === 'work' && (
             <button type="button" className="quiet-button" onClick={() => void view.closeChat()} disabled={view.closing}>
-              Close Secret Chat
+              Detach work
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </header>
+      {showSwitch && !view.closed && (
+        <section className="create-panel" aria-label="Switch harness">
+          <form className="create-form" onSubmit={(event) => void submitSwitch(event)}>
+            <label htmlFor="switch-harness-name">Target harness</label>
+            <input
+              id="switch-harness-name"
+              type="text"
+              maxLength={120}
+              value={targetHarness}
+              placeholder="e.g. lh or codex"
+              onChange={(event) => setTargetHarness(event.currentTarget.value)}
+              required
+            />
+            <button type="submit">Switch harness</button>
+          </form>
+        </section>
+      )}
+      {showResearch && !view.closed && (
+        <ResearchPanel
+          evidence={view.researchEvidence}
+          busy={view.sending}
+          onRun={async (topic, depth) => {
+            await view.runResearch(topic, depth)
+          }}
+          onClose={() => setShowResearch(false)}
+        />
+      )}
       <div className="conversation-content">
         <div className="transcript-scroll" ref={scrollRef} onScroll={onScroll}>
           <Transcript events={view.events} onPreview={setPreview} />
@@ -92,7 +174,7 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
           ))}
         </section>
       )}
-      {selection.kind === 'secret' && !view.closed && (
+      {interactive && (
         <SecretTurnControls turns={projectSecretTurns(view.events)} stop={view.stopTurn} />
       )}
       {view.notice !== null && <p role="status" className="conversation-notice">{view.notice}</p>}

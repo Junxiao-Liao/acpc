@@ -1,0 +1,167 @@
+import { expect, test } from '@playwright/test'
+
+test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates Agentic Works and Project notes', async ({ page }) => {
+  const project = {
+    id: '11111111-1111-4111-8111-111111111111',
+    title: 'Field Ops',
+    instructions: 'Keep reports brief.',
+    default_harness: 'lh',
+    default_model: 'model-alpha',
+    created_at_ms: 10,
+  }
+  const chat = {
+    id: '22222222-2222-4222-8222-222222222222',
+    title: 'Diagram review',
+    project_id: project.id,
+    created_at_ms: 20,
+  }
+  const work = {
+    id: '33333333-3333-4333-8333-333333333333',
+    title: 'Local TUI Session',
+    harness: 'lh',
+    cwd: '/work/repo',
+    origin: 'local',
+    active: true,
+    created_at_ms: 30,
+  }
+  const decisionId = '44444444-4444-4444-8444-444444444444'
+  const files: Array<{ id: string; project_id: string; name: string; content: string; created_at_ms: number }> = []
+  let chosenModel = ''
+  let approvedDecision = ''
+
+  const richMessage = [
+    'Architecture diagram and tables:',
+    '```mermaid',
+    'flowchart LR',
+    '  Lead["Lead Agent"] --> Worker["Worker Harness"]',
+    '```',
+    '```csv',
+    'Service,Status',
+    'Core,Ready',
+    '```',
+    '```json',
+    '{"mode":"2-tier","workers":["alpha"]}',
+    '```',
+  ].join('\n')
+
+  const chatEvents = [
+    { logical_session_id: chat.id, seq: 1, kind: 'prompt_submitted', text: 'Render artifacts' },
+    {
+      logical_session_id: chat.id,
+      seq: 2,
+      kind: 'agent_update',
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: richMessage } },
+    },
+    { logical_session_id: chat.id, seq: 3, kind: 'prompt_finished' },
+  ]
+
+  const workEvents = [
+    {
+      logical_session_id: work.id,
+      seq: 1,
+      kind: 'permission_requested',
+      card: {
+        decision_id: decisionId,
+        title: 'Run cargo check',
+        can_approve: true,
+        can_deny: true,
+        can_always_this_session: true,
+      },
+    },
+    {
+      logical_session_id: work.id,
+      seq: 2,
+      kind: 'agent_update',
+      update: { sessionUpdate: 'usage_update', used: 1200, size: 64000, cost: { amount: 0.0125, currency: 'USD' } },
+    },
+  ]
+
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    const method = route.request().method()
+    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'ops@example.test' } })
+    if (url.pathname === '/api/push/vapid-key') return route.fulfill({ json: { public_key: 'BTestKey' } })
+    if (url.pathname === '/api/cloud/projects' && method === 'GET') return route.fulfill({ json: [project] })
+    if (url.pathname === `/api/cloud/projects/${project.id}/files` && method === 'GET') return route.fulfill({ json: files })
+    if (url.pathname === `/api/cloud/projects/${project.id}/files` && method === 'POST') {
+      const body = route.request().postDataJSON() as { name: string; content: string }
+      const created = { id: '55555555-5555-4555-8555-555555555555', project_id: project.id, name: body.name, content: body.content, created_at_ms: 40 }
+      files.push(created)
+      return route.fulfill({ status: 201, json: created })
+    }
+    if (url.pathname === '/api/cloud/chats' && method === 'GET') return route.fulfill({ json: [chat] })
+    if (url.pathname === `/api/cloud/chats/${chat.id}/research` && method === 'GET') return route.fulfill({ json: [] })
+    if (url.pathname === '/api/works' && method === 'GET') return route.fulfill({ json: [work] })
+    if (url.pathname === `/api/cloud/chats/${chat.id}/events`) {
+      const after = Number(url.searchParams.get('after_seq') ?? 0)
+      return route.fulfill({ json: chatEvents.filter((entry) => entry.seq > after) })
+    }
+    if (url.pathname === `/api/works/${work.id}/events`) {
+      const after = Number(url.searchParams.get('after_seq') ?? 0)
+      return route.fulfill({ json: workEvents.filter((entry) => entry.seq > after) })
+    }
+    if (url.pathname === `/api/works/${work.id}/models`) {
+      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
+      if (q === '') {
+        return route.fulfill({
+          json: { guidance: 'Type a model name or ID to search available models.', matches: [], total_available: 2 },
+        })
+      }
+      const matches = q.includes('beta') ? [{ id: 'model-beta', name: 'Beta Reasoning' }] : []
+      return route.fulfill({ json: { matches, total_available: 2 } })
+    }
+    if (url.pathname === `/api/works/${work.id}/model` && method === 'POST') {
+      chosenModel = (route.request().postDataJSON() as { model_id: string }).model_id
+      return route.fulfill({ json: { model: chosenModel } })
+    }
+    if (url.pathname === `/api/works/${work.id}/permissions/${decisionId}` && method === 'POST') {
+      approvedDecision = (route.request().postDataJSON() as { decision: string }).decision
+      workEvents.push({
+        logical_session_id: work.id,
+        seq: 3,
+        kind: 'permission_resolved',
+        decision_id: decisionId,
+      } as never)
+      return route.fulfill({ json: { status: 'resolved' } })
+    }
+    if (url.pathname.endsWith('/stream') || url.pathname === '/api/cloud/catalog/changes') {
+      return route.fulfill({ contentType: 'text/event-stream', body: ': fixture\n\n' })
+    }
+    return route.fulfill({ status: 404 })
+  })
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Diagram review' }).click()
+
+  const pane = page.getByRole('region', { name: 'Artifact preview' })
+  const frame = pane.frameLocator('iframe')
+
+  await page.getByRole('button', { name: 'Preview Mermaid 1', exact: true }).click()
+  await expect(pane.locator('iframe')).toHaveAttribute('sandbox', '')
+  await expect(frame.locator('svg rect')).toHaveCount(2)
+  await expect(frame.getByText('Lead Agent')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Preview CSV table 2', exact: true }).click()
+  await expect(frame.getByRole('cell', { name: 'Ready' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Preview JSON 3', exact: true }).click()
+  await expect(frame.getByText('2-tier')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Project settings Field Ops' }).click()
+  await page.getByLabel('File name').fill('checklist.md')
+  await page.getByLabel('Content').fill('# Launch checklist')
+  await page.getByRole('button', { name: 'Add reference note' }).click()
+  await expect(page.getByText('checklist.md')).toBeVisible()
+  await page.getByRole('button', { name: 'Close' }).first().click()
+
+  await page.getByRole('button', { name: /Local TUI Session/ }).click()
+  await expect(page.getByLabel('Session usage')).toContainText('ctx 1200/64000')
+  await page.getByRole('button', { name: 'Model: default' }).click()
+  await expect(page.getByText('Type a model name or ID to search available models.')).toBeVisible()
+  await page.getByLabel('Search models').fill('beta')
+  await page.getByRole('button', { name: /Beta Reasoning/ }).click()
+  expect(chosenModel).toBe('model-beta')
+
+  await page.getByRole('button', { name: 'Approve', exact: true }).click()
+  expect(approvedDecision).toBe('approve')
+})

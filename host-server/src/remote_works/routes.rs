@@ -19,6 +19,7 @@ use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::hosted_stream::{self, StreamAccess};
+#[cfg(target_os = "linux")]
 use crate::mutation::commit;
 
 #[derive(Deserialize)]
@@ -239,7 +240,7 @@ async fn create_hosted_work(
     body: Result<Json<CreateWorkBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     hosted_auth::authenticated_email(&auth, &headers).await?;
-    let _ = json_body(body)?;
+    let _ = json_body(body)?.title;
     Err(ApiError(
         StatusCode::NOT_FOUND,
         "hosted works runtime unavailable",

@@ -308,6 +308,103 @@ label {
   padding: 0.1rem 0.55rem;
 }
 
+.conversation-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.work-chip,
+.usage-chip,
+.nav-badge {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--pine);
+  background: rgba(22, 78, 67, 0.1);
+  border: 1px solid rgba(22, 78, 67, 0.28);
+  border-radius: 999px;
+  padding: 0.08rem 0.5rem;
+}
+
+.nav-project-row,
+.panel-header-row,
+.project-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.nav-project-edit {
+  font-size: 0.72rem;
+  padding: 0.12rem 0.45rem;
+  background: transparent;
+  color: var(--pine);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+
+.nav-chat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.inline-control {
+  position: relative;
+}
+
+.popover-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.35rem);
+  z-index: 20;
+  width: min(320px, 86vw);
+  padding: 0.7rem;
+  border-radius: 8px;
+  border: 1px solid var(--rule);
+  background: #fffdf7;
+  box-shadow: 0 8px 24px rgba(40, 41, 37, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.popover-hint,
+.muted-inline,
+.muted-block {
+  font-size: 0.82rem;
+  color: rgba(40, 41, 37, 0.7);
+  margin: 0;
+}
+
+.popover-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.project-files-section,
+.evidence-list {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--rule);
+}
+
+.project-files-section h4,
+.evidence-list h4 {
+  margin: 0 0 0.45rem;
+  font-size: 0.85rem;
+  color: var(--pine);
+}
+
 .transcript-scroll {
   flex: 1;
   min-height: 0;

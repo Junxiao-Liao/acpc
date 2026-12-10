@@ -8,7 +8,9 @@ use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::remote_work::{BridgeServerMessage, RemoteWorkOrigin, RemoteWorkSummary};
 use axum::http::StatusCode;
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(target_os = "linux")]
+use serde_json::json;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::time::timeout;
 use uuid::Uuid;

@@ -1,4 +1,9 @@
-export type Artifact = { id: string; label: string; body: string; kind: 'html' | 'svg' | 'markdown' | 'text' }
+export type Artifact = {
+  id: string
+  label: string
+  body: string
+  kind: 'html' | 'svg' | 'markdown' | 'mermaid' | 'csv' | 'json' | 'text'
+}
 
 const OPENING = /^[ ]{0,3}(`{3,})[ \t]*([a-zA-Z0-9_+.#-]{0,24})[ \t]*$/
 const CLOSING = /^[ ]{0,3}(`{3,})[ \t]*$/
@@ -10,7 +15,9 @@ function languageLabel(language: string): string {
   if (language === 'svg') return 'SVG'
   if (language === 'javascript' || language === 'js') return 'JavaScript'
   if (language === 'ts' || language === 'typescript') return 'TypeScript'
-  if (language === 'mermaid') return 'Mermaid source'
+  if (language === 'mermaid') return 'Mermaid'
+  if (language === 'csv') return 'CSV table'
+  if (language === 'json') return 'JSON'
   if (language === 'md' || language === 'markdown') return 'Markdown'
   if (language === '') return 'Code'
   return `${language} code`
@@ -20,6 +27,9 @@ function kindOf(language: string): Artifact['kind'] {
   if (language === 'html') return 'html'
   if (language === 'svg') return 'svg'
   if (language === 'md' || language === 'markdown') return 'markdown'
+  if (language === 'mermaid') return 'mermaid'
+  if (language === 'csv') return 'csv'
+  if (language === 'json') return 'json'
   return 'text'
 }
 

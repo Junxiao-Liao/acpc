@@ -38,10 +38,15 @@ impl VapidKeys {
             SigningKey::from_pkcs8_pem(trimmed)
                 .map_err(|_| anyhow!("invalid VAPID PKCS8 private key"))?
         } else {
-            let bytes = URL_SAFE_NO_PAD
-                .decode(trimmed)
-                .or_else(|_| hex::decode(trimmed))
-                .map_err(|_| anyhow!("invalid VAPID private key encoding"))?;
+            let bytes = if trimmed.len() == 64
+                && trimmed.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                hex::decode(trimmed).map_err(|_| anyhow!("invalid VAPID private key encoding"))?
+            } else {
+                URL_SAFE_NO_PAD
+                    .decode(trimmed)
+                    .map_err(|_| anyhow!("invalid VAPID private key encoding"))?
+            };
             SigningKey::from_slice(&bytes).map_err(|_| anyhow!("invalid VAPID private key"))?
         };
         Ok(Self {

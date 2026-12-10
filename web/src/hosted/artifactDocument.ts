@@ -1,6 +1,8 @@
 import DOMPurify from 'dompurify'
 
 import { renderMarkdown } from './markdownPreview'
+import { renderMermaidSvg } from './mermaidPreview'
+import { renderCsvHtml, renderJsonHtml } from './structuredPreview'
 
 import type { Artifact } from './artifacts'
 
@@ -61,8 +63,17 @@ function sanitize(source: string, svg: boolean): string {
 export function artifactDocument(artifact: Artifact): string {
   let body: string
   try {
-    const source = artifact.kind === 'markdown' ? renderMarkdown(artifact.body) : artifact.body
-    body = sanitize(source, artifact.kind === 'svg')
+    if (artifact.kind === 'mermaid') {
+      const svg = renderMermaidSvg(artifact.body)
+      body = svg !== null ? sanitize(svg, true) : `<pre><code>${DOMPurify.sanitize(artifact.body, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] })}</code></pre>`
+    } else if (artifact.kind === 'csv') {
+      body = sanitize(renderCsvHtml(artifact.body), false)
+    } else if (artifact.kind === 'json') {
+      body = sanitize(renderJsonHtml(artifact.body), false)
+    } else {
+      const source = artifact.kind === 'markdown' ? renderMarkdown(artifact.body) : artifact.body
+      body = sanitize(source, artifact.kind === 'svg')
+    }
   } catch {
     body = '<p>Preview unavailable.</p>'
   }
