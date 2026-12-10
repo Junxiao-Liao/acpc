@@ -162,6 +162,6 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await page.getByRole('button', { name: /Beta Reasoning/ }).click()
   expect(chosenModel).toBe('model-beta')
 
-  await page.getByRole('button', { name: 'Approve', exact: true }).click()
+  await page.getByRole('button', { name: 'Approve once', exact: true }).click()
   expect(approvedDecision).toBe('approve')
 })

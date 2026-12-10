@@ -1,4 +1,6 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const HARNESS = /^[A-Za-z0-9._-]{1,120}$/
+const PERMISSION_DECISIONS = new Set(['approve', 'deny', 'always_this_session', 'cancel'])
 
 function localRequest(action, args) {
   if (!Array.isArray(args)) return null
@@ -7,6 +9,8 @@ function localRequest(action, args) {
       return args.length === 0 ? ['GET', '/api/harnesses'] : null
     case 'sessions':
       return args.length === 0 ? ['GET', '/api/sessions'] : null
+    case 'skills':
+      return args.length === 0 ? ['GET', '/api/skills'] : null
     case 'create': {
       if (args.length !== 1 || typeof args[0] !== 'string' || args[0].length < 1 || args[0].length > 256) return null
       return ['POST', '/api/sessions', { harness: args[0], workspace: '.' }]
@@ -28,6 +32,51 @@ function localRequest(action, args) {
       const text = args[1]
       if (typeof text !== 'string' || text.length < 1 || text.length > 3000 || text.trim().length === 0) return null
       return ['POST', `/api/sessions/${args[0]}/prompts`, { text }]
+    }
+    case 'cancelTurn': {
+      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      if (typeof args[1] !== 'string' || !UUID.test(args[1])) return null
+      return ['POST', `/api/sessions/${args[0]}/turns/${args[1]}/cancel`]
+    }
+    case 'resolvePermission': {
+      if (args.length !== 3 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      if (typeof args[1] !== 'string' || !UUID.test(args[1])) return null
+      if (typeof args[2] !== 'string' || !PERMISSION_DECISIONS.has(args[2])) return null
+      return ['POST', `/api/sessions/${args[0]}/permissions/${args[1]}`, { decision: args[2] }]
+    }
+    case 'resolveForm': {
+      if (args.length !== 3 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      if (typeof args[1] !== 'string' || !UUID.test(args[1])) return null
+      if (typeof args[2] !== 'object' || args[2] === null) return null
+      return ['POST', `/api/sessions/${args[0]}/forms/${args[1]}`, args[2]]
+    }
+    case 'switchHarness': {
+      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      if (typeof args[1] !== 'string' || !HARNESS.test(args[1])) return null
+      return ['POST', `/api/sessions/${args[0]}/switch`, { harness: args[1] }]
+    }
+    case 'controls': {
+      if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      return ['GET', `/api/sessions/${args[0]}/controls`]
+    }
+    case 'searchModels': {
+      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      if (typeof args[1] !== 'string' || args[1].length > 120) return null
+      return ['GET', `/api/sessions/${args[0]}/models?q=${encodeURIComponent(args[1])}`]
+    }
+    case 'setModel': {
+      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      if (typeof args[1] !== 'string' || args[1].trim().length < 1 || args[1].length > 160) return null
+      return ['POST', `/api/sessions/${args[0]}/model`, { model_id: args[1].trim() }]
+    }
+    case 'startLogin': {
+      if (args.length !== 1 || typeof args[0] !== 'string' || !HARNESS.test(args[0])) return null
+      return ['POST', `/api/harnesses/${encodeURIComponent(args[0])}/login`]
+    }
+    case 'pollLogin': {
+      if (args.length !== 2 || typeof args[0] !== 'string' || !HARNESS.test(args[0])) return null
+      if (typeof args[1] !== 'string' || !UUID.test(args[1])) return null
+      return ['GET', `/api/harnesses/${encodeURIComponent(args[0])}/login/${args[1]}`]
     }
     default:
       return null

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import type { Harness, Summary } from './api'
+import type { CloudCacheSnapshot, Harness, LoginStatus, Summary } from './api'
 import { requireData, requireSuccess } from './api'
 import { LocalConversation } from './LocalConversation'
 
@@ -8,8 +8,10 @@ export function LocalWorkspace() {
   const api = window.acpcLocal
   const [harnesses, setHarnesses] = useState<Harness[] | null>(null)
   const [sessions, setSessions] = useState<Summary[] | null>(null)
+  const [cloudCache, setCloudCache] = useState<CloudCacheSnapshot | null>(null)
   const [harness, setHarness] = useState('')
   const [notice, setNotice] = useState('')
+  const [loginStatus, setLoginStatus] = useState<LoginStatus | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [activeIds, setActiveIds] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
@@ -17,11 +19,16 @@ export function LocalWorkspace() {
   const refresh = useCallback(async () => {
     if (api === undefined) return
     try {
-      const [harnessReply, sessionReply] = await Promise.all([api.harnesses(), api.sessions()])
+      const [harnessReply, sessionReply, cached] = await Promise.all([
+        api.harnesses(),
+        api.sessions(),
+        api.cloudCache().catch(() => null),
+      ])
       const harnessList = requireData(requireSuccess(harnessReply))
       const sessionList = requireData(requireSuccess(sessionReply))
       setHarnesses(harnessList)
       setSessions(sessionList)
+      setCloudCache(cached)
       setHarness((current) => (harnessList.some((item) => item.id === current) ? current : harnessList[0]?.id ?? ''))
       setNotice('')
     } catch {
@@ -53,6 +60,32 @@ export function LocalWorkspace() {
         await refresh()
       } catch {
         setNotice('Could not start the session.')
+      }
+    })
+
+  const startLogin = () =>
+    mutate(async () => {
+      if (api === undefined || harness === '') return
+      try {
+        const reply = await api.startLogin(harness)
+        if (reply.status === 404) {
+          setNotice(`No login command is configured for ${harness}.`)
+          return
+        }
+        const started = requireData(requireSuccess(reply))
+        setLoginStatus(started.status)
+        const poll = async (attemptId: string) => {
+          for (let i = 0; i < 60; i += 1) {
+            await new Promise((resolve) => window.setTimeout(resolve, 1000))
+            const next = await api.pollLogin(harness, attemptId)
+            if (next.status !== 200 || next.data === null) return
+            setLoginStatus(next.data.status)
+            if (next.data.status.state === 'succeeded' || next.data.status.state === 'failed') return
+          }
+        }
+        void poll(started.attempt_id)
+      } catch {
+        setNotice('Could not start harness login.')
       }
     })
 
@@ -95,7 +128,31 @@ export function LocalWorkspace() {
           <span className="brand-mark">acpc</span>
           <span>Local sessions</span>
         </div>
+        <div className="topbar-actions">
+          <button type="button" className="quiet-button" disabled={busy || harness === ''} onClick={() => void startLogin()}>
+            Harness login
+          </button>
+        </div>
       </header>
+      {loginStatus !== null && (
+        <section className="create-panel" aria-label="Harness login status">
+          <div className="panel-header-row">
+            <strong>Harness login ({harness})</strong>
+            <button type="button" className="quiet-button" onClick={() => setLoginStatus(null)}>
+              Close
+            </button>
+          </div>
+          {loginStatus.state === 'pending' && <p>Starting login flow...</p>}
+          {loginStatus.state === 'awaiting_user' && (
+            <div>
+              {loginStatus.url && <p>URL: <code>{loginStatus.url}</code></p>}
+              {loginStatus.code && <p>Code: <strong>{loginStatus.code}</strong></p>}
+              <p className="muted-block">{loginStatus.message}</p>
+            </div>
+          )}
+          {(loginStatus.state === 'succeeded' || loginStatus.state === 'failed') && <p>{loginStatus.message}</p>}
+        </section>
+      )}
       {notice !== '' && (
         <p className="catalog-notice" role="status">
           {notice}
@@ -134,6 +191,16 @@ export function LocalWorkspace() {
               </li>
             ))}
           </ul>
+          {cloudCache !== null && cloudCache.chats.length > 0 && (
+            <section className="nav-group" aria-label="Cached cloud chats">
+              <h3 className="nav-project">Cloud Cache ({cloudCache.chats.length})</h3>
+              <ul className="nav-list">
+                {cloudCache.chats.slice(0, 10).map((chat) => (
+                  <li key={chat.id} className="muted-block">{chat.title}</li>
+                ))}
+              </ul>
+            </section>
+          )}
         </aside>
         <main className="workspace-main">
           {selectedId === null ? (
@@ -144,6 +211,7 @@ export function LocalWorkspace() {
               id={selectedId}
               active={activeIds.has(selectedId)}
               busy={busy}
+              harnesses={harnesses ?? []}
               onResume={() => void resume(selectedId)}
               onRelease={() => void release(selectedId)}
             />

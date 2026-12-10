@@ -94,7 +94,29 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     expect(isolation.require).toBe(true)
     expect(isolation.process).toBe(true)
     expect(isolation.acpcLauncher).toBe(true)
-    expect(isolation.keys).toEqual(['create', 'events', 'harnesses', 'prompt', 'release', 'resume', 'sessions'])
+    expect(isolation.keys).toEqual([
+      'bridgeConnect',
+      'bridgeDisconnect',
+      'cancelTurn',
+      'cloudCache',
+      'controls',
+      'create',
+      'events',
+      'harnesses',
+      'notify',
+      'pollLogin',
+      'prompt',
+      'release',
+      'resolveForm',
+      'resolvePermission',
+      'resume',
+      'searchModels',
+      'sessions',
+      'setModel',
+      'skills',
+      'startLogin',
+      'switchHarness',
+    ])
     expect(isolation.functions).toBe(true)
 
     const pid = Number(fs.readFileSync(path.join(workspace, 'fixture-pid'), 'utf8').trim())

@@ -1,11 +1,20 @@
 const { randomUUID } = require('node:crypto')
 const { BrowserWindow, session } = require('electron')
+const { syncFromRemoteSession } = require('./cloud_cache.cjs')
 
 function createRemoteWindow(origin) {
   const remoteSession = session.fromPartition(`acpc-remote-${randomUUID()}`, { cache: false })
   remoteSession.setPermissionCheckHandler(() => false)
   remoteSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false))
   remoteSession.on('will-download', (event) => event.preventDefault())
+  let lastSync = 0
+  remoteSession.webRequest.onCompleted({ urls: [`${origin}/api/cloud/*`] }, (details) => {
+    const now = Date.now()
+    if (details.statusCode >= 200 && details.statusCode < 300 && now - lastSync > 3000) {
+      lastSync = now
+      void syncFromRemoteSession(remoteSession, origin)
+    }
+  })
   const window = new BrowserWindow({
     width: 1200,
     height: 820,

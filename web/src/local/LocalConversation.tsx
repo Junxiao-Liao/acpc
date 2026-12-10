@@ -1,25 +1,64 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import type { Artifact } from '../hosted/artifacts'
 import { ArtifactPane } from '../hosted/ArtifactPane'
+import { pendingForms } from '../hosted/formProjection'
+import { ModelSearchControl } from '../hosted/ModelSearchControl'
+import { PermissionPrompt } from '../hosted/PermissionPrompt'
+import type { PermissionDecision } from '../hosted/permissions'
+import { pendingPermissions } from '../hosted/permissions'
+import { SecretTurnControls } from '../hosted/SecretTurnControls'
 import { Transcript } from '../hosted/Transcript'
+import { projectSecretTurns } from '../hosted/turnProjection'
+import type { ModelSearchResult } from '../hosted/types'
+import { UsageBadge } from '../hosted/UsageBadge'
+import type { Harness } from './api'
 import { useLocalEvents } from './useLocalEvents'
 
 type Props = {
   id: string
   active: boolean
   busy: boolean
+  harnesses: Harness[]
   onResume: () => void
   onRelease: () => void
 }
 
-export function LocalConversation({ id, active, busy, onResume, onRelease }: Props) {
+export function LocalConversation({ id, active, busy, harnesses, onResume, onRelease }: Props) {
   const { events, failed } = useLocalEvents(id)
   const [draft, setDraft] = useState('')
   const [preview, setPreview] = useState<Artifact | null>(null)
   const [notice, setNotice] = useState('')
   const [sending, setSending] = useState(false)
+  const [switchTarget, setSwitchTarget] = useState('')
+  const [showBridge, setShowBridge] = useState(false)
+  const [bridgeHost, setBridgeHost] = useState('')
+  const [bridgeToken, setBridgeToken] = useState('')
+  const [bridged, setBridged] = useState(false)
+  const [formInputs, setFormInputs] = useState<Record<string, string>>({})
+  const notifiedIds = useRef<Set<string>>(new Set())
+
+  const approvals = active ? pendingPermissions(events) : []
+  const forms = active ? pendingForms(events) : []
+  const turns = active ? projectSecretTurns(events) : { activeTurnId: null, cancelling: false, queued: [] }
+
+  useEffect(() => {
+    const api = window.acpcLocal
+    if (api === undefined || !active) return
+    for (const card of approvals) {
+      if (!notifiedIds.current.has(card.id)) {
+        notifiedIds.current.add(card.id)
+        if (!document.hasFocus()) void api.notify('Approval needed in acpc', card.title)
+      }
+    }
+    for (const form of forms) {
+      if (!notifiedIds.current.has(form.id)) {
+        notifiedIds.current.add(form.id)
+        if (!document.hasFocus()) void api.notify('Form input needed in acpc', form.message)
+      }
+    }
+  }, [active, approvals, forms])
 
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -42,26 +81,231 @@ export function LocalConversation({ id, active, busy, onResume, onRelease }: Pro
     }
   }
 
+  const decidePermission = useCallback(
+    async (decisionId: string, decision: PermissionDecision): Promise<boolean> => {
+      const api = window.acpcLocal
+      if (api === undefined || !active) return false
+      try {
+        const reply = await api.resolvePermission(id, decisionId, decision)
+        if (reply.status >= 200 && reply.status < 300) return true
+        setNotice('Could not record the approval decision.')
+        return false
+      } catch {
+        setNotice('Could not record the approval decision.')
+        return false
+      }
+    },
+    [active, id],
+  )
+
+  const submitForm = async (decisionId: string, action: 'accept' | 'decline' | 'cancel') => {
+    const api = window.acpcLocal
+    if (api === undefined || !active) return
+    try {
+      if (action === 'accept') {
+        const raw = formInputs[decisionId] ?? '{}'
+        const parsed = JSON.parse(raw) as Record<string, unknown>
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          setNotice('Form answer must be a JSON object.')
+          return
+        }
+        await api.resolveForm(id, decisionId, { action: 'accept', content: parsed })
+      } else {
+        await api.resolveForm(id, decisionId, { action })
+      }
+      setNotice('')
+    } catch {
+      setNotice('Could not submit the form answer.')
+    }
+  }
+
+  const stopTurn = useCallback(
+    async (turnId: string): Promise<boolean> => {
+      const api = window.acpcLocal
+      if (api === undefined || !active) return false
+      try {
+        const reply = await api.cancelTurn(id, turnId)
+        return reply.status >= 200 && reply.status < 300 && reply.data?.requested === true
+      } catch {
+        return false
+      }
+    },
+    [active, id],
+  )
+
+  const switchHarness = async () => {
+    const api = window.acpcLocal
+    if (api === undefined || !active || switchTarget === '') return
+    try {
+      const reply = await api.switchHarness(id, switchTarget)
+      if (reply.status >= 200 && reply.status < 300) {
+        setNotice(`Switched harness to ${switchTarget}.`)
+        setSwitchTarget('')
+      } else {
+        setNotice('Could not switch harness while turns are running or target is invalid.')
+      }
+    } catch {
+      setNotice('Could not switch harness.')
+    }
+  }
+
+  const searchModels = useCallback(
+    async (query: string): Promise<ModelSearchResult> => {
+      const api = window.acpcLocal
+      if (api === undefined || !active) {
+        return { guidance: 'Resume the session to search models.', matches: [], total_available: 0 }
+      }
+      const reply = await api.searchModels(id, query)
+      if (reply.status === 200 && reply.data !== null) return reply.data
+      return { guidance: 'Model catalog unavailable.', matches: [], total_available: 0 }
+    },
+    [active, id],
+  )
+
+  const selectModel = useCallback(
+    async (modelId: string) => {
+      const api = window.acpcLocal
+      if (api === undefined || !active) return
+      const reply = await api.setModel(id, modelId)
+      setNotice(reply.status === 200 ? `Model changed to ${modelId}.` : 'Could not change model.')
+    },
+    [active, id],
+  )
+
+  const connectBridge = async (event: FormEvent) => {
+    event.preventDefault()
+    const api = window.acpcLocal
+    if (api === undefined || !active) return
+    const result = await api.bridgeConnect(id, switchTarget || harnesses[0]?.id || 'local', bridgeHost, bridgeToken)
+    if (result.ok) {
+      setBridged(true)
+      setShowBridge(false)
+      setBridgeToken('')
+      setNotice('Live remote-control bridge connected.')
+    } else {
+      setNotice(result.error ?? 'Could not connect remote bridge.')
+    }
+  }
+
+  const disconnectBridge = async () => {
+    const api = window.acpcLocal
+    if (api === undefined) return
+    await api.bridgeDisconnect(id)
+    setBridged(false)
+    setNotice('Remote-control bridge disconnected.')
+  }
+
   return (
     <section className="conversation" aria-label="Conversation">
       <header className="conversation-header">
-        <h2>{id.slice(0, 8)}</h2>
-        {active ? (
-          <button type="button" className="quiet-button" disabled={busy} onClick={onRelease}>
-            Stop session
-          </button>
-        ) : (
-          <button type="button" className="quiet-button" disabled={busy} onClick={onResume}>
-            Resume session
-          </button>
-        )}
+        <div className="conversation-title-group">
+          <h2>{id.slice(0, 8)}</h2>
+          {bridged && <span className="work-chip">Bridge live</span>}
+          <UsageBadge events={events} />
+        </div>
+        <div className="secret-tools">
+          {active && harnesses.length > 1 && (
+            <>
+              <select
+                aria-label="Switch harness"
+                value={switchTarget}
+                onChange={(event) => setSwitchTarget(event.currentTarget.value)}
+              >
+                <option value="">Switch harness...</option>
+                {harnesses.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.id}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="quiet-button" disabled={switchTarget === ''} onClick={() => void switchHarness()}>
+                Switch
+              </button>
+            </>
+          )}
+          {active && (
+            <ModelSearchControl search={searchModels} onSelect={selectModel} />
+          )}
+          {active && (
+            bridged ? (
+              <button type="button" className="quiet-button" onClick={() => void disconnectBridge()}>
+                Disconnect bridge
+              </button>
+            ) : (
+              <button type="button" className="quiet-button" onClick={() => setShowBridge((v) => !v)}>
+                Remote bridge
+              </button>
+            )
+          )}
+          {active ? (
+            <button type="button" className="quiet-button" disabled={busy} onClick={onRelease}>
+              Stop session
+            </button>
+          ) : (
+            <button type="button" className="quiet-button" disabled={busy} onClick={onResume}>
+              Resume session
+            </button>
+          )}
+        </div>
       </header>
+      {showBridge && active && (
+        <section className="create-panel" aria-label="Connect remote bridge">
+          <form className="create-form" onSubmit={(event) => void connectBridge(event)}>
+            <label htmlFor="bridge-host">Hosted server origin (HTTPS)</label>
+            <input
+              id="bridge-host"
+              type="url"
+              value={bridgeHost}
+              placeholder="https://acpc.example.com"
+              onChange={(event) => setBridgeHost(event.currentTarget.value)}
+              required
+            />
+            <label htmlFor="bridge-token">Native JWT</label>
+            <input
+              id="bridge-token"
+              type="password"
+              value={bridgeToken}
+              onChange={(event) => setBridgeToken(event.currentTarget.value)}
+              required
+            />
+            <button type="submit">Attach live work</button>
+          </form>
+        </section>
+      )}
       <div className="conversation-content">
         <div className="transcript-scroll">
           <Transcript events={events} onPreview={setPreview} />
         </div>
         {preview !== null && <ArtifactPane artifact={preview} onClose={() => setPreview(null)} />}
       </div>
+      {forms.length > 0 && (
+        <section className="permission-prompts" aria-label="Pending forms">
+          {forms.map((form) => (
+            <article key={form.id} className="permission-card">
+              <p className="permission-title">{form.message}</p>
+              <input
+                type="text"
+                aria-label={`Form answer for ${form.message}`}
+                value={formInputs[form.id] ?? '{}'}
+                onChange={(event) => setFormInputs((current) => ({ ...current, [form.id]: event.currentTarget.value }))}
+              />
+              <div className="permission-actions">
+                <button type="button" onClick={() => void submitForm(form.id, 'accept')}>Submit</button>
+                <button type="button" className="quiet-button" onClick={() => void submitForm(form.id, 'decline')}>Decline</button>
+                <button type="button" className="quiet-button" onClick={() => void submitForm(form.id, 'cancel')}>Cancel</button>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+      {approvals.length > 0 && (
+        <section className="permission-prompts" aria-label="Pending approvals">
+          {approvals.map((card) => (
+            <PermissionPrompt key={card.id} card={card} decide={decidePermission} />
+          ))}
+        </section>
+      )}
+      {active && <SecretTurnControls turns={turns} stop={stopTurn} />}
       {failed && (
         <p role="status" className="conversation-notice">
           Lost contact with the local host. Retrying.
@@ -80,7 +324,7 @@ export function LocalConversation({ id, active, busy, onResume, onRelease }: Pro
             rows={3}
             maxLength={3000}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => setDraft(event.currentTarget.value)}
             disabled={!active || sending || busy}
           />
           <button type="submit" disabled={!active || sending || busy || draft.trim() === ''}>

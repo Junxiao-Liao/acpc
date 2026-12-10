@@ -200,13 +200,16 @@ def check_local_login_models_and_skills():
 
 async def run_bridge_scenario(port, token, push_received):
     headers = {"Authorization": f"Bearer {token}", "Host": AUTHORITY}
-    ws_url = f"ws://127.0.0.1:{port}/api/remote-works/connect"
+    ws_url = f"ws://{AUTHORITY}/api/remote-works/connect"
+    raw_sock = socket.create_connection(("127.0.0.1", port), timeout=10)
     work_id = str(uuid.uuid4())
     perm_id = str(uuid.uuid4())
     prompt_received = asyncio.Event()
     perm_received = asyncio.Event()
 
-    async with websockets.connect(ws_url, additional_headers=headers) as ws:
+    async with websockets.connect(
+        ws_url, sock=raw_sock, additional_headers={"Authorization": f"Bearer {token}"}
+    ) as ws:
         await ws.send(
             json.dumps(
                 {

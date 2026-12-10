@@ -3,9 +3,26 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('acpcLocal', {
   harnesses: () => ipcRenderer.invoke('local-acpc-request', 'harnesses', []),
   sessions: () => ipcRenderer.invoke('local-acpc-request', 'sessions', []),
+  skills: () => ipcRenderer.invoke('local-acpc-request', 'skills', []),
   create: (harness) => ipcRenderer.invoke('local-acpc-request', 'create', [harness]),
   resume: (id) => ipcRenderer.invoke('local-acpc-request', 'resume', [id]),
   release: (id) => ipcRenderer.invoke('local-acpc-request', 'release', [id]),
   events: (id, afterSeq) => ipcRenderer.invoke('local-acpc-request', 'events', [id, afterSeq]),
   prompt: (id, text) => ipcRenderer.invoke('local-acpc-request', 'prompt', [id, text]),
+  cancelTurn: (id, turnId) => ipcRenderer.invoke('local-acpc-request', 'cancelTurn', [id, turnId]),
+  resolvePermission: (id, decisionId, decision) =>
+    ipcRenderer.invoke('local-acpc-request', 'resolvePermission', [id, decisionId, decision]),
+  resolveForm: (id, decisionId, decision) =>
+    ipcRenderer.invoke('local-acpc-request', 'resolveForm', [id, decisionId, decision]),
+  switchHarness: (id, harness) => ipcRenderer.invoke('local-acpc-request', 'switchHarness', [id, harness]),
+  controls: (id) => ipcRenderer.invoke('local-acpc-request', 'controls', [id]),
+  searchModels: (id, query) => ipcRenderer.invoke('local-acpc-request', 'searchModels', [id, query]),
+  setModel: (id, modelId) => ipcRenderer.invoke('local-acpc-request', 'setModel', [id, modelId]),
+  startLogin: (harness) => ipcRenderer.invoke('local-acpc-request', 'startLogin', [harness]),
+  pollLogin: (harness, attemptId) => ipcRenderer.invoke('local-acpc-request', 'pollLogin', [harness, attemptId]),
+  notify: (title, body) => ipcRenderer.invoke('local-acpc-notify', title, body),
+  cloudCache: () => ipcRenderer.invoke('local-acpc-cloud-cache'),
+  bridgeConnect: (sessionId, harness, hostOrigin, token) =>
+    ipcRenderer.invoke('local-acpc-bridge-connect', { sessionId, harness, hostOrigin, token }),
+  bridgeDisconnect: (sessionId) => ipcRenderer.invoke('local-acpc-bridge-disconnect', sessionId),
 })
