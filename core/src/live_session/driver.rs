@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::approvals::DecisionBroker;
 use crate::live_session::handle::{Admission, Shared};
 use crate::live_session::switch_driver;
-use crate::live_session::switch_request::SwitchRequest;
+use crate::live_session::switch_request::{ModelRequest, SwitchRequest};
 use crate::local_events::LocalEventStore;
 use crate::session::Session;
 use crate::turn_queue::{TurnOutcome, TurnQueue};
@@ -20,114 +20,95 @@ pub(super) struct DriverInput {
     pub broker: DecisionBroker,
     pub shared: Shared,
     pub switches: mpsc::Receiver<SwitchRequest>,
+    pub models: mpsc::Receiver<ModelRequest>,
 }
 
-pub(super) async fn run(mut session: Session, input: DriverInput) {
-    let DriverInput {
-        store,
-        logical_session_id,
-        queue,
-        broker,
-        shared,
-        mut switches,
-    } = input;
-    let result = drive(
-        &mut session,
-        &store,
-        logical_session_id,
-        &queue,
-        &broker,
-        &shared,
-        &mut switches,
-    )
-    .await;
-    close_admission(&shared.admission, &shared.cancellation).await;
+pub(super) async fn run(mut session: Session, mut input: DriverInput) {
+    let result = drive(&mut session, &mut input).await;
+    close_admission(&input.shared.admission, &input.shared.cancellation).await;
     if result.is_err() {
-        let _ = broker.cancel_pending().await;
+        let _ = input.broker.cancel_pending().await;
     }
-    let _ = queue.discard_waiting().await;
+    let _ = input.queue.discard_waiting().await;
     session.shutdown().await;
 }
 
-async fn drive(
-    session: &mut Session,
-    store: &LocalEventStore,
-    logical_session_id: Uuid,
-    queue: &TurnQueue,
-    broker: &DecisionBroker,
-    shared: &Shared,
-    switches: &mut mpsc::Receiver<SwitchRequest>,
-) -> anyhow::Result<()> {
+async fn drive(session: &mut Session, input: &mut DriverInput) -> anyhow::Result<()> {
     loop {
-        if shared.cancellation.is_cancelled() {
+        if input.shared.cancellation.is_cancelled() {
             return Ok(());
         }
-        let turn = match queue.begin_next().await {
+        let turn = match input.queue.begin_next().await {
             Ok(Some(turn)) => turn,
             Ok(None) => {
                 tokio::select! {
-                    _ = shared.notify.notified() => {}
-                    _ = shared.cancellation.cancelled() => return Ok(()),
-                    Some(request) = switches.recv() => {
-                        switch_driver::switch(session, store, logical_session_id, shared, request).await;
+                    _ = input.shared.notify.notified() => {}
+                    _ = input.shared.cancellation.cancelled() => return Ok(()),
+                    Some(request) = input.switches.recv() => {
+                        switch_driver::switch(
+                            session,
+                            &input.store,
+                            input.logical_session_id,
+                            &input.shared,
+                            request,
+                        )
+                        .await;
+                    }
+                    Some(request) = input.models.recv() => {
+                        let result = session.set_model(&request.model_id).await;
+                        if result.is_ok() {
+                            *input.shared.controls.write().await = session.controls().clone();
+                        }
+                        let _ = request.reply.send(result);
                     }
                 }
                 continue;
             }
             Err(error) => return Err(error),
         };
-        execute_turn(
-            session,
-            store,
-            logical_session_id,
-            queue,
-            broker,
-            shared,
-            turn,
-        )
-        .await?;
+        execute_turn(session, input, turn).await?;
     }
 }
 
 async fn execute_turn(
     session: &mut Session,
-    store: &LocalEventStore,
-    logical_session_id: Uuid,
-    queue: &TurnQueue,
-    broker: &DecisionBroker,
-    shared: &Shared,
+    input: &DriverInput,
     turn: crate::turn_queue::QueuedTurn,
 ) -> anyhow::Result<()> {
-    let update_store = store.clone();
-    let prompt = session.prompt_controlled(
-        &turn.text,
-        Some(broker),
-        turn.cancellation.clone(),
-        async move |update| -> anyhow::Result<()> {
-            update_store
-                .append(logical_session_id, Event::AgentUpdate { update })
-                .await?;
-            Ok(())
-        },
-    );
-    tokio::pin!(prompt);
-    let selected = tokio::select! {
-        result = &mut prompt => Some(result),
-        _ = shared.cancellation.cancelled() => None,
-    };
-    let result = match selected {
-        Some(result) => result,
-        None => {
-            if queue.cancel_active(turn.id).await.is_err() {
-                turn.cancellation.cancel();
+    let result = {
+        let update_store = input.store.clone();
+        let logical_session_id = input.logical_session_id;
+        let prompt = session.prompt_controlled(
+            &turn.text,
+            Some(&input.broker),
+            turn.cancellation.clone(),
+            async move |update| -> anyhow::Result<()> {
+                update_store
+                    .append(logical_session_id, Event::AgentUpdate { update })
+                    .await?;
+                Ok(())
+            },
+        );
+        tokio::pin!(prompt);
+        let selected = tokio::select! {
+            result = &mut prompt => Some(result),
+            _ = input.shared.cancellation.cancelled() => None,
+        };
+        match selected {
+            Some(result) => result,
+            None => {
+                if input.queue.cancel_active(turn.id).await.is_err() {
+                    turn.cancellation.cancel();
+                }
+                prompt.await
             }
-            prompt.await
         }
     };
+    *input.shared.controls.write().await = session.controls().clone();
     match result {
-        Ok(outcome) => queue.finish(turn.id, outcome).await,
+        Ok(outcome) => input.queue.finish(turn.id, outcome).await,
         Err(error) => {
-            let _ = queue.finish(turn.id, TurnOutcome::Failed).await;
+            let _ = input.queue.finish(turn.id, TurnOutcome::Failed).await;
             Err(error)
         }
     }

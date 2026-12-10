@@ -26,6 +26,7 @@ pub async fn connect(harness: &Harness, local_cwd: &Path) -> anyhow::Result<Wire
             args,
             env,
             binary_sha256,
+            ..
         } => {
             if let Some(pin) = binary_sha256 {
                 verify_executable(command, pin).await?;

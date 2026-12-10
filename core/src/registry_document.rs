@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use acpc_protocol::capabilities::HarnessLoginConfig;
 use serde::Deserialize;
 
 use crate::registry::HandoffPolicy;
@@ -25,12 +26,18 @@ pub(crate) enum HarnessEntry {
         args: Vec<String>,
         #[serde(default)]
         env: BTreeMap<String, String>,
+        #[serde(default)]
+        login: Option<HarnessLoginConfig>,
+        #[serde(default)]
+        consumer_subscription: bool,
     },
     Remote {
         endpoint: String,
         cwd: String,
         #[serde(default)]
         bearer_token: Option<String>,
+        #[serde(default)]
+        consumer_subscription: bool,
     },
     Registry {
         agent_id: String,
@@ -44,6 +51,10 @@ pub(crate) enum HarnessEntry {
         args: Vec<String>,
         #[serde(default)]
         env: BTreeMap<String, String>,
+        #[serde(default)]
+        login: Option<HarnessLoginConfig>,
+        #[serde(default)]
+        consumer_subscription: bool,
     },
 }
 

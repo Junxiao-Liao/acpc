@@ -1,14 +1,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tokio::sync::{Mutex, Notify, mpsc, oneshot};
+use acpc_protocol::capabilities::SessionControls;
+use tokio::sync::{Mutex, Notify, RwLock, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 use crate::live_session::driver;
-use crate::live_session::switch_request::SwitchRequest;
+use crate::live_session::switch_request::{ModelRequest, SwitchRequest};
 use crate::local_events::{LocalEventStore, SessionLease};
 use crate::registry::Registry;
 use crate::session::Session;
@@ -23,6 +24,7 @@ pub(crate) struct Shared {
     pub admission: Arc<Mutex<Admission>>,
     pub notify: Arc<Notify>,
     pub cancellation: CancellationToken,
+    pub controls: Arc<RwLock<SessionControls>>,
 }
 
 struct Inner {
@@ -31,6 +33,7 @@ struct Inner {
     shared: Shared,
     driver: Mutex<Option<JoinHandle<()>>>,
     switch_requests: Option<mpsc::Sender<SwitchRequest>>,
+    model_requests: mpsc::Sender<ModelRequest>,
 }
 
 impl Drop for Inner {
@@ -61,6 +64,7 @@ impl LiveSession {
     ) -> Self {
         let queue = TurnQueue::new(store.clone(), id);
         let broker = DecisionBroker::new(store.clone(), id);
+        let controls = Arc::new(RwLock::new(session.controls().clone()));
         let shared = Shared {
             admission: Arc::new(Mutex::new(Admission {
                 closed: false,
@@ -68,16 +72,19 @@ impl LiveSession {
             })),
             notify: Arc::new(Notify::new()),
             cancellation: CancellationToken::new(),
+            controls: Arc::clone(&controls),
         };
         let driver_shared = Shared {
             admission: Arc::clone(&shared.admission),
             notify: Arc::clone(&shared.notify),
             cancellation: shared.cancellation.clone(),
+            controls,
         };
         let driver_queue = queue.clone();
         let driver_broker = broker.clone();
         let local = lease.is_some();
         let (switch_requests, switches) = mpsc::channel(1);
+        let (model_requests, models) = mpsc::channel(4);
         let driver_task = tokio::spawn(async move {
             driver::run(
                 session,
@@ -88,6 +95,7 @@ impl LiveSession {
                     broker: driver_broker,
                     shared: driver_shared,
                     switches,
+                    models,
                 },
             )
             .await;
@@ -100,6 +108,7 @@ impl LiveSession {
                 shared,
                 driver: Mutex::new(Some(driver_task)),
                 switch_requests: local.then_some(switch_requests),
+                model_requests,
             }),
         }
     }
@@ -176,6 +185,35 @@ impl LiveSession {
 
     pub fn broker(&self) -> &DecisionBroker {
         &self.inner.broker
+    }
+
+    pub async fn controls(&self) -> SessionControls {
+        self.inner.shared.controls.read().await.clone()
+    }
+
+    pub async fn set_model(&self, model_id: String) -> anyhow::Result<()> {
+        let (reply, outcome) = oneshot::channel();
+        {
+            let admission = self.inner.shared.admission.lock().await;
+            anyhow::ensure!(
+                !admission.closed
+                    && !admission.switching
+                    && !self.inner.shared.cancellation.is_cancelled()
+                    && !self.driver_finished().await,
+                "session cannot change model"
+            );
+            anyhow::ensure!(
+                self.inner.queue.is_idle().await,
+                "session has active or queued prompts"
+            );
+            self.inner
+                .model_requests
+                .try_send(ModelRequest { model_id, reply })
+                .map_err(|_| anyhow::anyhow!("session cannot change model"))?;
+        }
+        outcome
+            .await
+            .map_err(|_| anyhow::anyhow!("session closed during model update"))?
     }
 
     async fn driver_finished(&self) -> bool {

@@ -1,4 +1,5 @@
 pub mod approvals;
+pub mod capabilities;
 pub mod elicitation;
 pub mod events;
 pub mod handoff;
@@ -6,5 +7,6 @@ pub mod local_sessions;
 pub mod native_sessions;
 pub mod negotiation;
 pub mod orchestration;
+pub mod remote_work;
 pub mod rpc;
 pub mod session_path;

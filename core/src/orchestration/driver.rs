@@ -25,47 +25,91 @@ pub struct OrchestrationConfig<'a> {
     pub worker: &'a str,
 }
 
-pub async fn orchestrate_turn(
-    lead: &mut Session,
-    config: OrchestrationConfig<'_>,
-    text: &str,
-    mut output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
-) -> anyhow::Result<()> {
-    config.registry.harness(config.worker)?;
-    if let Some(middle) = config.middle {
-        config.registry.harness(middle)?;
+pub fn consumer_subscription_warning(
+    registry: &Registry,
+    middle: Option<&str>,
+    worker: &str,
+) -> Option<String> {
+    let mut flagged = Vec::new();
+    if let Some(id) = middle
+        && registry
+            .harness(id)
+            .is_ok_and(|harness| harness.consumer_subscription())
+    {
+        flagged.push(id);
     }
-    let mut children = BTreeMap::new();
-    let (sender, mut receiver) = tokio::sync::mpsc::channel(32);
-    let mut usage = UsageRollup::new(lead.native_id.clone());
-    let result = {
-        let cycle = run_root_cycle(lead, config, text, &mut children, sender);
+    if registry
+        .harness(worker)
+        .is_ok_and(|harness| harness.consumer_subscription())
+        && !flagged.contains(&worker)
+    {
+        flagged.push(worker);
+    }
+    if flagged.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Warning: downstream harness(es) [{}] are marked consumer_subscription; verify provider Terms of Service before automated delegation.",
+        flagged.join(", ")
+    ))
+}
+
+#[derive(Default)]
+pub struct OrchestrationSession {
+    children: BTreeMap<String, ChildSession>,
+}
+
+impl OrchestrationSession {
+    pub async fn run_turn(
+        &mut self,
+        lead: &mut Session,
+        config: OrchestrationConfig<'_>,
+        text: &str,
+        mut output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        config.registry.harness(config.worker)?;
+        if let Some(middle) = config.middle {
+            config.registry.harness(middle)?;
+        }
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(32);
+        let mut usage = UsageRollup::new(lead.native_id.clone());
+        let cycle = run_root_cycle(lead, config, text, &mut self.children, sender);
         tokio::pin!(cycle);
-        'delivery: loop {
+        loop {
             tokio::select! {
                 biased;
                 event = receiver.recv() => match event {
                     Some(event) => {
-                        if let Err(error) = deliver(event, &mut usage, &mut output).await {
-                            break 'delivery Err(error);
-                        }
+                        deliver(event, &mut usage, &mut output).await?;
                     }
-                    None => break 'delivery cycle.await,
+                    None => return cycle.await,
                 },
                 result = &mut cycle => {
                     while let Ok(event) = receiver.try_recv() {
-                        if let Err(error) = deliver(event, &mut usage, &mut output).await {
-                            break 'delivery Err(error);
-                        }
+                        deliver(event, &mut usage, &mut output).await?;
                     }
-                    break 'delivery result;
+                    return result;
                 }
             }
         }
-    };
-    for child in children.into_values() {
-        child.shutdown().await;
     }
+
+    pub async fn shutdown(self) {
+        for child in self.children.into_values() {
+            child.shutdown().await;
+        }
+    }
+}
+
+pub async fn orchestrate_turn(
+    lead: &mut Session,
+    config: OrchestrationConfig<'_>,
+    text: &str,
+    output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let mut session = OrchestrationSession::default();
+    let result = session.run_turn(lead, config, text, output).await;
+    session.shutdown().await;
     result
 }
 

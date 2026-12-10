@@ -9,5 +9,7 @@ mod usage_rollup;
 mod usage_update;
 
 pub use answer::AnswerCollector;
-pub use driver::{OrchestrationConfig, orchestrate_turn};
+pub use driver::{
+    OrchestrationConfig, OrchestrationSession, consumer_subscription_warning, orchestrate_turn,
+};
 pub use projection::OrchestrationUpdate;

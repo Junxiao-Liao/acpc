@@ -72,6 +72,8 @@ pub(super) async fn resolve_binary(
         args,
         env,
         binary_sha256: Some(expected.to_ascii_lowercase()),
+        login: None,
+        consumer_subscription: false,
     })
 }
 

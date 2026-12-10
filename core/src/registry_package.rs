@@ -28,6 +28,8 @@ pub(super) fn resolve_npx(
         args,
         env: merged_env(&package.env, user_env),
         binary_sha256: None,
+        login: None,
+        consumer_subscription: false,
     })
 }
 
@@ -53,6 +55,8 @@ pub(super) fn resolve_uvx(
         args,
         env: merged_env(&package.env, user_env),
         binary_sha256: None,
+        login: None,
+        consumer_subscription: false,
     })
 }
 

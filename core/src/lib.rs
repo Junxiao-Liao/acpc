@@ -1,5 +1,6 @@
 pub mod approvals;
 pub mod handoff;
+pub mod harness_login;
 pub mod live_session;
 pub mod local_events;
 mod logical_resume;
@@ -13,6 +14,7 @@ pub mod registry_file;
 mod registry_package;
 mod registry_resolution;
 pub mod session;
+pub mod skills;
 pub mod transport;
 pub mod turn_queue;
 

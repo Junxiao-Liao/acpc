@@ -59,6 +59,7 @@ async fn replace_session(
         result = timeout(Duration::from_secs(90), prepared) => result.map_err(|_| anyhow!("harness switch timed out"))??,
     };
     let replacement = record_switch(store, id, replacement, events).await?;
+    *shared.controls.write().await = replacement.controls().clone();
     std::mem::replace(session, replacement).shutdown().await;
     Ok(())
 }

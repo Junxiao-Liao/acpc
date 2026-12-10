@@ -147,7 +147,9 @@ impl NativeConnection {
                     .filter(|session_id| !session_id.is_empty())
                     .map(str::to_owned);
                 match native_id {
-                    Some(native_id) => Ok(Session::new(peer, negotiated, native_id, forms)),
+                    Some(native_id) => Ok(
+                        Session::new(peer, negotiated, native_id, forms).with_controls(&created)
+                    ),
                     None => {
                         peer.shutdown().await;
                         Err(anyhow!("session/new did not return a nonempty sessionId"))
@@ -260,8 +262,9 @@ impl NativeConnection {
             })
             .await;
         match result {
-            Ok(_) => Ok((
-                Session::new(peer, negotiated, native_id.to_owned(), forms),
+            Ok(response) => Ok((
+                Session::new(peer, negotiated, native_id.to_owned(), forms)
+                    .with_controls(&response),
                 replayed_updates,
             )),
             Err(error) => {
@@ -311,7 +314,8 @@ impl NativeConnection {
                     None => Err(anyhow!("native session state is unavailable")),
                 }
             }
-            Ok(_) => Ok(Session::new(peer, negotiated, native_id.to_owned(), forms)),
+            Ok(response) => Ok(Session::new(peer, negotiated, native_id.to_owned(), forms)
+                .with_controls(&response)),
             Err(error) => {
                 peer.shutdown().await;
                 Err(error)

@@ -1,0 +1,89 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::approvals::PermissionDecision;
+use crate::capabilities::SessionControls;
+use crate::elicitation::FormDecision;
+use crate::events::SessionEvent;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteWorkOrigin {
+    Local,
+    Hosted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteWorkSummary {
+    pub id: Uuid,
+    pub title: String,
+    pub harness: String,
+    pub cwd: String,
+    pub origin: RemoteWorkOrigin,
+    pub active: bool,
+    pub created_at_ms: i64,
+    #[serde(default)]
+    pub controls: SessionControls,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum BridgeClientMessage {
+    Register {
+        id: Uuid,
+        title: String,
+        harness: String,
+        cwd: String,
+        #[serde(default)]
+        controls: SessionControls,
+    },
+    Event {
+        event: SessionEvent,
+    },
+    Controls {
+        controls: SessionControls,
+    },
+    Response {
+        request_id: Uuid,
+        ok: bool,
+        #[serde(default)]
+        payload: Value,
+    },
+    Heartbeat,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum BridgeServerMessage {
+    Registered {
+        work_id: Uuid,
+    },
+    SubmitPrompt {
+        request_id: Uuid,
+        text: String,
+    },
+    CancelTurn {
+        request_id: Uuid,
+        turn_id: Uuid,
+    },
+    ResolvePermission {
+        request_id: Uuid,
+        decision_id: Uuid,
+        decision: PermissionDecision,
+    },
+    ResolveForm {
+        request_id: Uuid,
+        decision_id: Uuid,
+        decision: FormDecision,
+    },
+    SwitchHarness {
+        request_id: Uuid,
+        harness: String,
+    },
+    SetModel {
+        request_id: Uuid,
+        model_id: String,
+    },
+    Close,
+}

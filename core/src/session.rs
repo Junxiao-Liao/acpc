@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::negotiation::{Negotiated, Version};
 use acpc_protocol::rpc::{self, RpcMessage};
 use anyhow::{anyhow, ensure};
@@ -22,6 +23,7 @@ pub struct Session {
     pub negotiated: Negotiated,
     pub native_id: String,
     forms: bool,
+    controls: SessionControls,
 }
 
 impl Session {
@@ -31,7 +33,29 @@ impl Session {
             negotiated,
             native_id,
             forms,
+            controls: SessionControls::default(),
         }
+    }
+
+    pub(crate) fn with_controls(mut self, response: &Value) -> Self {
+        self.controls.apply_session_response(response);
+        self
+    }
+
+    pub fn controls(&self) -> &SessionControls {
+        &self.controls
+    }
+
+    pub async fn set_model(&mut self, model_id: &str) -> anyhow::Result<()> {
+        ensure!(!model_id.trim().is_empty(), "model id must not be empty");
+        self.peer
+            .call(
+                "session/set_model",
+                json!({"sessionId":self.native_id,"modelId":model_id}),
+            )
+            .await?;
+        self.controls.current_model = Some(model_id.to_owned());
+        Ok(())
     }
 
     pub async fn prompt(
@@ -224,6 +248,7 @@ impl Session {
                         else {
                             continue;
                         };
+                        self.controls.apply_session_update(update);
                         on_update(update.clone()).await?;
                         if version != Version::V2 {
                             continue;

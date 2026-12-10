@@ -1,10 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{anyhow, ensure};
 use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
 
 use crate::registry::Registry;
 use crate::registry_document::{HarnessEntry, RegistryDocument};
@@ -12,6 +15,28 @@ use crate::registry_resolution::resolve_document;
 
 const REGISTRY_SIZE_LIMIT: u64 = 1024 * 1024;
 const CATALOG_SIZE_LIMIT: u64 = 8 * 1024 * 1024;
+const WATCH_INTERVAL: Duration = Duration::from_millis(500);
+
+#[derive(Clone, PartialEq, Eq)]
+struct FileFingerprint {
+    len: u64,
+    modified: Option<SystemTime>,
+    digest: [u8; 32],
+}
+
+async fn fingerprint(path: &Path) -> Option<FileFingerprint> {
+    let metadata = tokio::fs::metadata(path).await.ok()?;
+    if !metadata.is_file() || metadata.len() > REGISTRY_SIZE_LIMIT {
+        return None;
+    }
+    let bytes = tokio::fs::read(path).await.ok()?;
+    let digest = Sha256::digest(&bytes).into();
+    Some(FileFingerprint {
+        len: metadata.len(),
+        modified: metadata.modified().ok(),
+        digest,
+    })
+}
 
 pub async fn load_registry(path: &Path) -> anyhow::Result<Registry> {
     let document: RegistryDocument =
@@ -87,5 +112,34 @@ impl RegistrySource {
 
     pub async fn snapshot(&self) -> Arc<Registry> {
         Arc::clone(&*self.latest.lock().await)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn start_watching(self: &Arc<Self>) -> CancellationToken {
+        let cancel = CancellationToken::new();
+        let watcher_cancel = cancel.clone();
+        let source = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut last = fingerprint(&source.path).await;
+            let mut interval = tokio::time::interval(WATCH_INTERVAL);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            interval.tick().await;
+            loop {
+                tokio::select! {
+                    _ = watcher_cancel.cancelled() => break,
+                    _ = interval.tick() => {
+                        let current = fingerprint(&source.path).await;
+                        if current.is_some() && current != last {
+                            last = current;
+                            let _ = source.refresh().await;
+                        }
+                    }
+                }
+            }
+        });
+        cancel
     }
 }

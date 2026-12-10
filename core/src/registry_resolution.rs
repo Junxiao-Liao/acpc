@@ -18,20 +18,30 @@ pub(super) async fn resolve_document(
     let mut harnesses = BTreeMap::new();
     for (name, entry) in document.harnesses {
         let harness = match entry {
-            HarnessEntry::Stdio { command, args, env } => Harness::Stdio {
+            HarnessEntry::Stdio {
+                command,
+                args,
+                env,
+                login,
+                consumer_subscription,
+            } => Harness::Stdio {
                 command,
                 args,
                 env,
                 binary_sha256: None,
+                login,
+                consumer_subscription,
             },
             HarnessEntry::Remote {
                 endpoint,
                 cwd,
                 bearer_token,
+                consumer_subscription,
             } => Harness::Remote {
                 endpoint,
                 cwd,
                 bearer_token,
+                consumer_subscription,
             },
             HarnessEntry::Registry {
                 agent_id,
@@ -41,12 +51,14 @@ pub(super) async fn resolve_document(
                 sha256,
                 args,
                 env,
+                login,
+                consumer_subscription,
             } => {
                 let catalog = catalog
                     .as_ref()
                     .ok_or_else(|| anyhow::anyhow!("registry catalog is required"))?;
                 let agent = select_agent(catalog, &agent_id, &version)?;
-                match distribution {
+                let mut resolved = match distribution {
                     Distribution::Npx => {
                         let package = agent.distribution.npx.as_ref().ok_or_else(|| {
                             anyhow::anyhow!("registry distribution is unavailable")
@@ -76,7 +88,17 @@ pub(super) async fn resolve_document(
                         )
                         .await?
                     }
+                };
+                if let Harness::Stdio {
+                    login: target_login,
+                    consumer_subscription: target_consumer,
+                    ..
+                } = &mut resolved
+                {
+                    *target_login = login;
+                    *target_consumer = consumer_subscription;
                 }
+                resolved
             }
         };
         harnesses.insert(name, harness);

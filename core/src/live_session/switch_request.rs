@@ -11,3 +11,8 @@ pub(super) struct SwitchRequest {
     pub target: String,
     pub reply: oneshot::Sender<anyhow::Result<()>>,
 }
+
+pub(super) struct ModelRequest {
+    pub model_id: String,
+    pub reply: oneshot::Sender<anyhow::Result<()>>,
+}

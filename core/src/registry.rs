@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use acpc_protocol::capabilities::HarnessLoginConfig;
 use anyhow::anyhow;
 use serde::Deserialize;
 
@@ -32,11 +33,14 @@ pub enum Harness {
         args: Vec<String>,
         env: BTreeMap<String, String>,
         binary_sha256: Option<String>,
+        login: Option<HarnessLoginConfig>,
+        consumer_subscription: bool,
     },
     Remote {
         endpoint: String,
         cwd: String,
         bearer_token: Option<String>,
+        consumer_subscription: bool,
     },
 }
 
@@ -47,6 +51,33 @@ impl Harness {
                 .to_str()
                 .ok_or_else(|| anyhow!("session cwd is not valid UTF-8")),
             Self::Remote { cwd, .. } => Ok(cwd),
+        }
+    }
+
+    pub fn login(&self) -> Option<&HarnessLoginConfig> {
+        match self {
+            Self::Stdio { login, .. } => login.as_ref(),
+            Self::Remote { .. } => None,
+        }
+    }
+
+    pub fn env(&self) -> Option<&BTreeMap<String, String>> {
+        match self {
+            Self::Stdio { env, .. } => Some(env),
+            Self::Remote { .. } => None,
+        }
+    }
+
+    pub fn consumer_subscription(&self) -> bool {
+        match self {
+            Self::Stdio {
+                consumer_subscription,
+                ..
+            }
+            | Self::Remote {
+                consumer_subscription,
+                ..
+            } => *consumer_subscription,
         }
     }
 }
