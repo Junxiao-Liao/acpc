@@ -148,6 +148,8 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: ACPC_TEST_CLOUD_CATALOG=1 python checks/auth.py
       - if: matrix.os == 'ubuntu-latest'
+        run: python checks/remote_works.py
+      - if: matrix.os == 'ubuntu-latest'
         run: bash checks/tunnel_template.sh
       - if: matrix.os == 'ubuntu-latest'
         uses: actions/setup-node@v4

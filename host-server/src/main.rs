@@ -5,6 +5,7 @@ use std::io::Read;
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::registry_file::RegistrySource;
@@ -24,6 +25,8 @@ struct Arguments {
     data_dir: Option<PathBuf>,
     #[arg(long)]
     workspace_root: Option<PathBuf>,
+    #[arg(long)]
+    skills_dir: Option<PathBuf>,
     #[arg(long, default_value_t = 0)]
     port: u16,
     #[arg(long, requires_all = ["registry", "data_dir", "workspace_root"], conflicts_with_all = ["auth_config", "check_hosted_runtime"], help = "Stop the local host and its live sessions when the parent stdin pipe closes")]
@@ -66,11 +69,19 @@ async fn main() -> anyhow::Result<()> {
     let token = read_operator_token()?;
     let registry = canonical_file(&registry).await?;
     let workspace_root = canonical_directory(&workspace_root).await?;
-    let registry = RegistrySource::open(&registry).await?;
+    let registry = Arc::new(RegistrySource::open(&registry).await?);
+    let watch_cancel = registry.start_watching();
     let store = LocalEventStore::open(&data_dir).await?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;
     let address = listener.local_addr()?;
-    let state = HostState::new(registry, store, workspace_root, token, address);
+    let state = HostState::new(
+        registry,
+        store,
+        workspace_root,
+        args.skills_dir,
+        token,
+        address,
+    );
     let parent = args
         .shutdown_on_stdin_eof
         .then(parent_pipe::watch)
@@ -82,16 +93,20 @@ async fn main() -> anyhow::Result<()> {
         tokio::select! {
             biased;
             result = parent => {
+                watch_cancel.cancel();
                 state.stop_local_sessions().await;
                 result??;
             }
             result = server.into_future() => {
+                watch_cancel.cancel();
                 state.stop_local_sessions().await;
                 result?;
             }
         }
     } else {
-        server.await?;
+        let outcome = server.await;
+        watch_cancel.cancel();
+        outcome?;
     }
     Ok(())
 }

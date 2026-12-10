@@ -8,7 +8,11 @@ use axum::{Router, routing};
 use uuid::Uuid;
 
 use super::page::{self, PageQuery};
-use super::records::{ChatInput, ChatRecord, ProjectInput, ProjectRecord, valid_title};
+use super::records::{
+    ChatInput, ChatRecord, ChatSwitchInput, ProjectFileInput, ProjectFileRecord, ProjectInput,
+    ProjectRecord, ProjectUpdateInput, ResearchEvidenceRecord, valid_file_name,
+    valid_optional_identifier, valid_title,
+};
 use super::store::CloudCatalog;
 use crate::ApiError;
 use crate::event_cursor::{EventsQuery, parse_cursor};
@@ -23,6 +27,15 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
             "/api/cloud/projects",
             routing::post(create_project).get(list_projects),
         )
+        .route("/api/cloud/projects/{id}", routing::patch(update_project))
+        .route(
+            "/api/cloud/projects/{id}/files",
+            routing::post(add_project_file).get(list_project_files),
+        )
+        .route(
+            "/api/cloud/projects/{id}/files/{file_id}",
+            routing::delete(delete_project_file),
+        )
         .route(
             "/api/cloud/catalog/changes",
             routing::get(super::change_stream::changes),
@@ -33,7 +46,12 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
         )
         .route("/api/cloud/chats/{id}/events", routing::get(chat_events))
         .route("/api/cloud/chats/{id}/stream", routing::get(chat_stream))
-        .route("/api/cloud/chats/{id}/ws", routing::get(chat_websocket));
+        .route("/api/cloud/chats/{id}/ws", routing::get(chat_websocket))
+        .route("/api/cloud/chats/{id}/switch", routing::post(switch_chat))
+        .route(
+            "/api/cloud/chats/{id}/research",
+            routing::get(list_research),
+        );
     configure_turns(router).layer(Extension(catalog))
 }
 
@@ -43,6 +61,10 @@ fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
         .route(
             "/api/cloud/chats/{id}/prompts",
             routing::post(super::turn::submit),
+        )
+        .route(
+            "/api/cloud/chats/{id}/research",
+            routing::post(super::turn::submit_research),
         )
         .layer(Extension(super::turn_admission::TurnAdmission::default()))
 }
@@ -120,6 +142,37 @@ async fn chat_events(
     Ok(Json(events))
 }
 
+async fn switch_chat(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<ChatSwitchInput>, JsonRejection>,
+) -> Result<Json<Vec<SessionEvent>>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    let harness =
+        valid_title(&body.harness).ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid harness"))?;
+    let model = valid_optional_identifier(body.model)
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid model"))?;
+    let events =
+        commit(async move { catalog.switch_chat_harness(owner, id, harness, model).await }).await?;
+    Ok(Json(events))
+}
+
+async fn list_research(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<Vec<ResearchEvidenceRecord>>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let items = catalog.list_research_evidence(owner, id).await?;
+    Ok(Json(items))
+}
+
 async fn create_project(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
@@ -130,17 +183,52 @@ async fn create_project(
     let body = json_body(body)?;
     let title =
         valid_title(&body.title).ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid title"))?;
-    let instructions = body.instructions.unwrap_or_default();
-    if instructions.len() > 3000
-        || instructions
-            .chars()
-            .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
-    {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid instructions"));
-    }
-    let record =
-        commit(async move { catalog.create_project(owner, title, instructions).await }).await?;
+    let instructions = validate_instructions(body.instructions.unwrap_or_default())?;
+    let default_harness = valid_optional_identifier(body.default_harness)
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default harness"))?;
+    let default_model = valid_optional_identifier(body.default_model)
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default model"))?;
+    let record = commit(async move {
+        catalog
+            .create_project(owner, title, instructions, default_harness, default_model)
+            .await
+    })
+    .await?;
     Ok((StatusCode::CREATED, Json(record)))
+}
+
+async fn update_project(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<ProjectUpdateInput>, JsonRejection>,
+) -> Result<Json<ProjectRecord>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    let instructions = body.instructions.map(validate_instructions).transpose()?;
+    let default_harness = match body.default_harness {
+        Some(value) => Some(
+            valid_optional_identifier(Some(value))
+                .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default harness"))?,
+        ),
+        None => None,
+    };
+    let default_model = match body.default_model {
+        Some(value) => Some(
+            valid_optional_identifier(Some(value))
+                .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default model"))?,
+        ),
+        None => None,
+    };
+    let record = commit(async move {
+        catalog
+            .update_project(owner, id, instructions, default_harness, default_model)
+            .await
+    })
+    .await?;
+    Ok(Json(record))
 }
 
 async fn list_projects(
@@ -152,6 +240,53 @@ async fn list_projects(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let records = catalog.list_projects(owner, page::parse(query)?).await?;
     Ok(Json(records))
+}
+
+async fn add_project_file(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<ProjectFileInput>, JsonRejection>,
+) -> Result<(StatusCode, Json<ProjectFileRecord>), ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    let name = valid_file_name(&body.name)
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid file name"))?;
+    let content = validate_note_content(body.content)?;
+    let record =
+        commit(async move { catalog.add_project_file(owner, id, name, content).await }).await?;
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+async fn list_project_files(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<Vec<ProjectFileRecord>>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let files = catalog.list_project_files(owner, id).await?;
+    Ok(Json(files))
+}
+
+async fn delete_project_file(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Result<StatusCode, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let (project_id, file_id) = path_value(ids)?;
+    commit(async move {
+        catalog
+            .delete_project_file(owner, project_id, file_id)
+            .await
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn create_chat(
@@ -178,4 +313,27 @@ async fn list_chats(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let records = catalog.list_chats(owner, page::parse(query)?).await?;
     Ok(Json(records))
+}
+
+fn validate_instructions(instructions: String) -> Result<String, ApiError> {
+    if instructions.len() > 3000
+        || instructions
+            .chars()
+            .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
+    {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid instructions"));
+    }
+    Ok(instructions)
+}
+
+fn validate_note_content(content: String) -> Result<String, ApiError> {
+    if content.trim().is_empty()
+        || content.len() > 32 * 1024
+        || content
+            .chars()
+            .any(|ch| ch.is_control() && ch != '\n' && ch != '\t' && ch != '\r')
+    {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid file content"));
+    }
+    Ok(content)
 }

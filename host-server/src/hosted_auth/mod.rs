@@ -9,13 +9,13 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
-#[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
-use tokio::sync::Semaphore;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, Semaphore, mpsc};
 
 use crate::cloud_catalog::CatalogRoutes;
+use crate::remote_works::RemoteWorks;
 #[cfg(target_os = "linux")]
 use crate::secret_chats::SecretChats;
+use crate::web_push::WebPushService;
 
 use self::delivery::OtpDelivery;
 use self::state::AuthState;
@@ -30,8 +30,9 @@ pub struct HostedAuth {
     pub(crate) public_origin: Arc<str>,
     pub(crate) authority: Arc<str>,
     catalog: CatalogRoutes,
-    #[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
     pub(crate) stream_slots: Arc<Semaphore>,
+    pub(crate) remote_works: RemoteWorks,
+    pub(crate) web_push: Option<WebPushService>,
     #[cfg(target_os = "linux")]
     pub(crate) secret_chats: Option<SecretChats>,
 }
@@ -56,8 +57,9 @@ impl HostedAuth {
             public_origin: Arc::from(settings.public_origin),
             authority: Arc::from(settings.authority),
             catalog,
-            #[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
             stream_slots: Arc::new(Semaphore::new(32)),
+            remote_works: RemoteWorks::default(),
+            web_push: settings.web_push,
             #[cfg(target_os = "linux")]
             secret_chats: None,
         })
@@ -68,6 +70,7 @@ impl HostedAuth {
         let mut auth = Self::open(path).await?;
         auth.secret_chats = Some(SecretChats::new(
             crate::hosted_runtime::HostedRuntime::open(runtime_path).await?,
+            auth.web_push.clone(),
         ));
         Ok(auth)
     }
@@ -83,9 +86,7 @@ async fn deliver(
     }
 }
 
-#[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
 pub(crate) use routes::{authenticate_session, authenticated_email};
-#[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
 pub(crate) use state::SessionRecord;
 
 pub fn router(auth: HostedAuth) -> axum::Router {

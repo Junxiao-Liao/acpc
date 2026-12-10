@@ -5,11 +5,12 @@ mod extract;
 pub mod hosted_auth;
 #[cfg(target_os = "linux")]
 pub mod hosted_runtime;
-#[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
 mod hosted_stream;
 mod local_catalog;
 mod local_lifecycle;
+mod login_routes;
 mod mutation;
+mod remote_works;
 mod resume_session;
 mod routes;
 #[cfg(target_os = "linux")]
@@ -17,6 +18,7 @@ mod secret_chats;
 mod sessions;
 mod stream;
 mod switch_session;
+mod web_push;
 mod websocket;
 mod workspace;
 
@@ -34,13 +36,16 @@ use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
 use crate::auth::authorize;
+use crate::login_routes::LoginAttempts;
 
 #[derive(Clone)]
 pub struct HostState {
     registry: Arc<RegistrySource>,
     store: LocalEventStore,
     workspace_root: PathBuf,
+    skills_root: Option<PathBuf>,
     sessions: Arc<Mutex<BTreeMap<Uuid, LiveSession>>>,
+    login_attempts: LoginAttempts,
     local_lifecycle: Arc<RwLock<bool>>,
     token: Arc<str>,
     authority: Arc<str>,
@@ -48,17 +53,20 @@ pub struct HostState {
 
 impl HostState {
     pub fn new(
-        registry: RegistrySource,
+        registry: Arc<RegistrySource>,
         store: LocalEventStore,
         workspace_root: PathBuf,
+        skills_root: Option<PathBuf>,
         token: String,
         address: SocketAddr,
     ) -> Self {
         Self {
-            registry: Arc::new(registry),
+            registry,
             store,
             workspace_root,
+            skills_root,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            login_attempts: LoginAttempts::default(),
             local_lifecycle: Arc::new(RwLock::new(false)),
             token: Arc::from(token),
             authority: Arc::from(address.to_string()),
@@ -85,6 +93,16 @@ pub fn router(state: HostState) -> Router {
             axum::routing::get(local_catalog::harnesses),
         )
         .route(
+            "/api/harnesses/{id}/login",
+            axum::routing::post(login_routes::start_harness_login),
+        )
+        .route(
+            "/api/harnesses/{id}/login/{attempt_id}",
+            axum::routing::get(login_routes::poll_harness_login)
+                .delete(login_routes::cancel_harness_login),
+        )
+        .route("/api/skills", axum::routing::get(login_routes::list_skills))
+        .route(
             "/api/sessions/{id}",
             axum::routing::delete(sessions::delete_session),
         )
@@ -95,6 +113,18 @@ pub fn router(state: HostState) -> Router {
         .route(
             "/api/sessions/{id}/switch",
             axum::routing::post(switch_session::switch_session),
+        )
+        .route(
+            "/api/sessions/{id}/controls",
+            axum::routing::get(login_routes::session_controls),
+        )
+        .route(
+            "/api/sessions/{id}/models",
+            axum::routing::get(login_routes::search_session_models),
+        )
+        .route(
+            "/api/sessions/{id}/model",
+            axum::routing::post(login_routes::set_session_model),
         )
         .route(
             "/api/sessions/{id}/prompts",

@@ -40,7 +40,9 @@ pub(crate) fn router(auth: HostedAuth) -> Router {
         .route("/api/auth/otp/request", axum::routing::post(request_otp))
         .route("/api/auth/otp/verify", axum::routing::post(verify_otp))
         .route("/api/auth/session", axum::routing::get(session))
-        .route("/api/auth/logout", axum::routing::post(logout));
+        .route("/api/auth/logout", axum::routing::post(logout))
+        .merge(crate::remote_works::router())
+        .merge(crate::web_push::router());
     #[cfg(target_os = "linux")]
     let router = if auth.secret_chats.is_some() {
         router.merge(crate::secret_chats::router())
@@ -53,11 +55,10 @@ pub(crate) fn router(auth: HostedAuth) -> Router {
             auth.clone(),
             authorize_hosted,
         ))
-        .layer(axum::extract::DefaultBodyLimit::max(4 * 1024))
+        .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
         .with_state(auth)
 }
 
-#[cfg(any(target_os = "linux", feature = "cloud-catalog"))]
 pub(crate) async fn authenticated_email(
     auth: &HostedAuth,
     headers: &HeaderMap,

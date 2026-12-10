@@ -1,11 +1,14 @@
+import fcntl
 import json
 import os
 from pathlib import Path
 import pty
 import select
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -128,6 +131,7 @@ def mock_login():
 
 def check_fullscreen_pty(registry_path, cwd, data_dir):
     master_fd, slave_fd = pty.openpty()
+    fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
     proc = subprocess.Popen(
         [
             str(acpc_binary()),
@@ -152,12 +156,14 @@ def check_fullscreen_pty(registry_path, cwd, data_dir):
     def pump(duration):
         deadline = time.monotonic() + duration
         while time.monotonic() < deadline:
-            ready, _, _ = select.select([master_fd], [], [], 0.05)
+            ready, _, _ = select.select([master_fd], [], [], 0.03)
             if ready:
                 try:
                     chunk = os.read(master_fd, 4096)
                     if not chunk:
                         break
+                    if b"\x1b[6n" in chunk:
+                        os.write(master_fd, b"\x1b[1;1R")
                     collected.extend(chunk)
                 except OSError:
                     break

@@ -1,0 +1,242 @@
+mod crypto;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::ensure;
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Json, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::{Router, routing};
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::Mutex;
+
+use crate::ApiError;
+use crate::extract::json_body;
+use crate::hosted_auth::{self, HostedAuth};
+
+use self::crypto::{VapidKeys, encrypt_aes128gcm};
+
+const MAX_SUBSCRIPTIONS_PER_OWNER: usize = 16;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VapidConfig {
+    pub public_key: String,
+    pub private_key_env: String,
+    pub subject: String,
+    #[serde(default)]
+    pub allow_loopback_endpoints: bool,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PushKeys {
+    pub p256dh: String,
+    pub auth: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PushSubscription {
+    pub endpoint: String,
+    pub keys: PushKeys,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnsubscribeBody {
+    endpoint: String,
+}
+
+#[derive(Clone)]
+pub(crate) struct WebPushService {
+    keys: Arc<VapidKeys>,
+    allow_loopback_endpoints: bool,
+    subscriptions: Arc<Mutex<BTreeMap<String, Vec<PushSubscription>>>>,
+    client: Client,
+}
+
+impl WebPushService {
+    pub(crate) fn from_config(config: &VapidConfig) -> anyhow::Result<Self> {
+        ensure!(
+            config.subject.starts_with("mailto:") || config.subject.starts_with("https://"),
+            "invalid VAPID subject"
+        );
+        let private_raw = std::env::var(&config.private_key_env)
+            .map_err(|_| anyhow::anyhow!("missing VAPID private key environment variable"))?;
+        let keys = VapidKeys::load(
+            config.public_key.clone(),
+            &private_raw,
+            config.subject.clone(),
+        )?;
+        let client = Client::builder()
+            .timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        Ok(Self {
+            keys: Arc::new(keys),
+            allow_loopback_endpoints: config.allow_loopback_endpoints,
+            subscriptions: Arc::new(Mutex::new(BTreeMap::new())),
+            client,
+        })
+    }
+
+    pub(crate) fn public_key(&self) -> &str {
+        &self.keys.public_key_b64
+    }
+
+    pub(crate) async fn subscribe(
+        &self,
+        owner: &str,
+        subscription: PushSubscription,
+    ) -> Result<(), ApiError> {
+        self.validate_endpoint(&subscription.endpoint)?;
+        encrypt_aes128gcm(b"probe", &subscription.keys.p256dh, &subscription.keys.auth)
+            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid push subscription keys"))?;
+        let mut all = self.subscriptions.lock().await;
+        let list = all.entry(owner.to_owned()).or_default();
+        if let Some(existing) = list
+            .iter_mut()
+            .find(|item| item.endpoint == subscription.endpoint)
+        {
+            *existing = subscription;
+            return Ok(());
+        }
+        if list.len() >= MAX_SUBSCRIPTIONS_PER_OWNER {
+            list.remove(0);
+        }
+        list.push(subscription);
+        Ok(())
+    }
+
+    pub(crate) async fn unsubscribe(&self, owner: &str, endpoint: &str) {
+        let mut all = self.subscriptions.lock().await;
+        if let Some(list) = all.get_mut(owner) {
+            list.retain(|item| item.endpoint != endpoint);
+        }
+    }
+
+    pub(crate) fn notify_owner(&self, owner: &str, title: String, body: String, tag: String) {
+        let service = self.clone();
+        let owner = owner.to_owned();
+        tokio::spawn(async move {
+            let targets = {
+                let all = service.subscriptions.lock().await;
+                all.get(&owner).cloned().unwrap_or_default()
+            };
+            if targets.is_empty() {
+                return;
+            }
+            let payload = match serde_json::to_vec(&json!({
+                "title": title,
+                "body": body,
+                "tag": tag,
+            })) {
+                Ok(bytes) => bytes,
+                Err(_) => return,
+            };
+            let exp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs() + 12 * 3600)
+                .unwrap_or(0);
+            for target in targets {
+                let Ok(url) = reqwest::Url::parse(&target.endpoint) else {
+                    continue;
+                };
+                let audience = url.origin().ascii_serialization();
+                let Ok(auth_header) = service.keys.authorization_header(&audience, exp) else {
+                    continue;
+                };
+                let Ok(encrypted) =
+                    encrypt_aes128gcm(&payload, &target.keys.p256dh, &target.keys.auth)
+                else {
+                    continue;
+                };
+                let response = service
+                    .client
+                    .post(url)
+                    .header("Authorization", auth_header)
+                    .header("Content-Encoding", "aes128gcm")
+                    .header("Content-Type", "application/octet-stream")
+                    .header("TTL", "120")
+                    .header("Urgency", "high")
+                    .body(encrypted)
+                    .send()
+                    .await;
+                if let Ok(response) = response
+                    && matches!(response.status().as_u16(), 404 | 410)
+                {
+                    service.unsubscribe(&owner, &target.endpoint).await;
+                }
+            }
+        });
+    }
+
+    fn validate_endpoint(&self, endpoint: &str) -> Result<(), ApiError> {
+        let url = reqwest::Url::parse(endpoint)
+            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid push endpoint"))?;
+        let allowed_scheme = url.scheme() == "https"
+            || (self.allow_loopback_endpoints
+                && url.scheme() == "http"
+                && url.host_str() == Some("127.0.0.1"));
+        if !allowed_scheme || !url.username().is_empty() || url.password().is_some() {
+            return Err(ApiError(StatusCode::BAD_REQUEST, "invalid push endpoint"));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn router() -> Router<HostedAuth> {
+    Router::new()
+        .route("/api/push/vapid-key", routing::get(vapid_key))
+        .route(
+            "/api/push/subscribe",
+            routing::post(subscribe).delete(unsubscribe),
+        )
+}
+
+async fn vapid_key(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    hosted_auth::authenticated_email(&auth, &headers).await?;
+    let push = auth
+        .web_push
+        .as_ref()
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "web push unavailable"))?;
+    Ok(Json(json!({"public_key": push.public_key()})))
+}
+
+async fn subscribe(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    body: Result<Json<PushSubscription>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let push = auth
+        .web_push
+        .as_ref()
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "web push unavailable"))?;
+    let subscription = json_body(body)?;
+    push.subscribe(&owner, subscription).await?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn unsubscribe(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    body: Result<Json<UnsubscribeBody>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let push = auth
+        .web_push
+        .as_ref()
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "web push unavailable"))?;
+    let body = json_body(body)?;
+    push.unsubscribe(&owner, &body.endpoint).await;
+    Ok(StatusCode::NO_CONTENT)
+}

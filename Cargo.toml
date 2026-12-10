@@ -33,3 +33,7 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 turso = { version = "=0.8.4", default-features = false }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
 crossterm = "0.29"
+base64 = "0.23"
+p256 = { version = "0.13", features = ["ecdh", "ecdsa", "pkcs8"] }
+aes-gcm = "0.10"
+hkdf = "0.12"

@@ -8,6 +8,7 @@ use lettre::message::Mailbox;
 use serde::Deserialize;
 
 use super::delivery::{self, Delivery};
+use crate::web_push::{VapidConfig, WebPushService};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +19,8 @@ pub(crate) struct AuthConfigFile {
     sender: String,
     delivery: DeliveryConfig,
     cloud_database: Option<PathBuf>,
+    #[serde(default)]
+    vapid: Option<VapidConfig>,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +49,7 @@ pub(crate) struct AuthSettings {
     pub sender: String,
     pub delivery: Delivery,
     pub cloud_database: Option<PathBuf>,
+    pub web_push: Option<WebPushService>,
 }
 
 pub(crate) async fn load(path: &Path) -> anyhow::Result<AuthSettings> {
@@ -68,6 +72,11 @@ pub(crate) async fn load(path: &Path) -> anyhow::Result<AuthSettings> {
     let sender = parse_sender(&config.sender)?;
     let config_dir = path.parent().unwrap_or(Path::new("."));
     let delivery = delivery::build(&config.delivery, config_dir).await?;
+    let web_push = config
+        .vapid
+        .as_ref()
+        .map(WebPushService::from_config)
+        .transpose()?;
     Ok(AuthSettings {
         public_origin,
         authority,
@@ -76,6 +85,7 @@ pub(crate) async fn load(path: &Path) -> anyhow::Result<AuthSettings> {
         sender,
         delivery,
         cloud_database: config.cloud_database,
+        web_push,
     })
 }
 

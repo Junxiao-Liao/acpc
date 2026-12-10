@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::ApiError;
 use crate::hosted_runtime::HostedRuntime;
+use crate::web_push::WebPushService;
 
 const SECRET_CHAT_LIMIT: usize = 8;
 const SECRET_CHAT_LIFETIME: Duration = Duration::from_secs(90);
@@ -21,6 +22,7 @@ pub(crate) struct SecretChats {
 
 struct Inner {
     runtime: HostedRuntime,
+    web_push: Option<WebPushService>,
     slots: Arc<Semaphore>,
     sessions: Mutex<BTreeMap<Uuid, Chat>>,
 }
@@ -42,15 +44,15 @@ impl Chat {
 }
 
 impl SecretChats {
-    #[cfg(feature = "cloud-catalog")]
     pub(crate) fn runtime(&self) -> HostedRuntime {
         self.inner.runtime.clone()
     }
 
-    pub(crate) fn new(runtime: HostedRuntime) -> Self {
+    pub(crate) fn new(runtime: HostedRuntime, web_push: Option<WebPushService>) -> Self {
         Self {
             inner: Arc::new(Inner {
                 runtime,
+                web_push,
                 slots: Arc::new(Semaphore::new(SECRET_CHAT_LIMIT)),
                 sessions: Mutex::new(BTreeMap::new()),
             }),
@@ -94,7 +96,54 @@ impl SecretChats {
         }
         let session = LiveSession::start_ephemeral(session, store.clone(), id);
         let (expiry, expiry_closed) = oneshot::channel();
-        let (closed, _) = watch::channel(false);
+        let (closed, closed_rx) = watch::channel(false);
+        if let Some(push) = self.inner.web_push.clone() {
+            let push_store = store.clone();
+            let push_owner = owner.clone();
+            tokio::spawn(async move {
+                let mut cursor = 0i64;
+                let mut store_watch = push_store.watch();
+                let mut closed_watch = closed_rx;
+                loop {
+                    if let Ok(events) = push_store.replay(id, cursor).await {
+                        for item in events {
+                            cursor = cursor.max(item.seq);
+                            match item.event {
+                                Event::PermissionRequested { card } => {
+                                    push.notify_owner(
+                                        &push_owner,
+                                        "Approval needed in Secret Chat".to_owned(),
+                                        card.title,
+                                        format!("acpc-secret-perm-{id}-{}", card.decision_id),
+                                    );
+                                }
+                                Event::ElicitationRequested { card } => {
+                                    push.notify_owner(
+                                        &push_owner,
+                                        "Input requested in Secret Chat".to_owned(),
+                                        card.message,
+                                        format!("acpc-secret-form-{id}-{}", card.decision_id),
+                                    );
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    tokio::select! {
+                        changed = store_watch.changed() => {
+                            if changed.is_err() {
+                                break;
+                            }
+                        }
+                        _ = closed_watch.changed() => {
+                            if *closed_watch.borrow() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        }
         let chat = Chat {
             owner,
             session,

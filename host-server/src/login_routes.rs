@@ -1,0 +1,168 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use acpc_core::harness_login::HarnessLoginAttempt;
+use acpc_core::skills::discover_skills;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Json, Path, Query, State};
+use axum::http::StatusCode;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::sync::Mutex;
+use uuid::Uuid;
+
+use crate::extract::{json_body, path_value, query_value};
+use crate::sessions::live_session;
+use crate::{ApiError, HostState};
+
+const MAX_LOGIN_ATTEMPTS: usize = 16;
+
+#[derive(Clone, Default)]
+pub(crate) struct LoginAttempts {
+    entries: Arc<Mutex<BTreeMap<Uuid, (String, HarnessLoginAttempt)>>>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ModelSearchQuery {
+    q: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SetModelBody {
+    model_id: String,
+}
+
+pub(crate) async fn session_controls(
+    State(state): State<HostState>,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let id = path_value(id)?;
+    let session = live_session(&state, id).await?;
+    let controls = session.controls().await;
+    Ok(Json(serde_json::to_value(controls).map_err(|_| {
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
+    })?))
+}
+
+pub(crate) async fn search_session_models(
+    State(state): State<HostState>,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<ModelSearchQuery>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let id = path_value(id)?;
+    let q = query_value(query)?.q.unwrap_or_default();
+    let session = live_session(&state, id).await?;
+    let controls = session.controls().await;
+    let result = controls.search_models(&q);
+    Ok(Json(serde_json::to_value(result).map_err(|_| {
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
+    })?))
+}
+
+pub(crate) async fn set_session_model(
+    State(state): State<HostState>,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<SetModelBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    if body.model_id.trim().is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid model id"));
+    }
+    let session = live_session(&state, id).await?;
+    session
+        .set_model(body.model_id.clone())
+        .await
+        .map_err(|_| ApiError(StatusCode::CONFLICT, "model update rejected"))?;
+    Ok(Json(json!({"model_id": body.model_id})))
+}
+
+pub(crate) async fn start_harness_login(
+    State(state): State<HostState>,
+    id: Result<Path<String>, PathRejection>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let harness_id = path_value(id)?;
+    let registry = state.registry.snapshot().await;
+    let harness = registry
+        .harness(&harness_id)
+        .map_err(|_| ApiError(StatusCode::NOT_FOUND, "harness not found"))?;
+    let (Some(config), Some(env)) = (harness.login(), harness.env()) else {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "harness login is not configured",
+        ));
+    };
+    let attempt = HarnessLoginAttempt::start(config, env)
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "login launch failed"))?;
+    let status = attempt.status().await;
+    let attempt_id = Uuid::new_v4();
+    let mut entries = state.login_attempts.entries.lock().await;
+    if entries.len() >= MAX_LOGIN_ATTEMPTS
+        && let Some((oldest_id, (_, oldest))) = entries.pop_first()
+    {
+        let _ = oldest_id;
+        oldest.cancel();
+    }
+    entries.insert(attempt_id, (harness_id, attempt));
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({"attempt_id": attempt_id, "status": status})),
+    ))
+}
+
+pub(crate) async fn poll_harness_login(
+    State(state): State<HostState>,
+    ids: Result<Path<(String, Uuid)>, PathRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let (harness_id, attempt_id) = path_value(ids)?;
+    let attempt = {
+        let entries = state.login_attempts.entries.lock().await;
+        entries
+            .get(&attempt_id)
+            .filter(|(owner_harness, _)| owner_harness == &harness_id)
+            .map(|(_, attempt)| attempt.clone())
+    };
+    let Some(attempt) = attempt else {
+        return Err(ApiError(StatusCode::NOT_FOUND, "login attempt not found"));
+    };
+    let status = attempt.status().await;
+    Ok(Json(json!({"attempt_id": attempt_id, "status": status})))
+}
+
+pub(crate) async fn cancel_harness_login(
+    State(state): State<HostState>,
+    ids: Result<Path<(String, Uuid)>, PathRejection>,
+) -> Result<StatusCode, ApiError> {
+    let (harness_id, attempt_id) = path_value(ids)?;
+    let removed = {
+        let mut entries = state.login_attempts.entries.lock().await;
+        if entries
+            .get(&attempt_id)
+            .is_some_and(|(owner_harness, _)| owner_harness == &harness_id)
+        {
+            entries.remove(&attempt_id).map(|(_, attempt)| attempt)
+        } else {
+            None
+        }
+    };
+    let Some(attempt) = removed else {
+        return Err(ApiError(StatusCode::NOT_FOUND, "login attempt not found"));
+    };
+    attempt.cancel();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn list_skills(State(state): State<HostState>) -> Result<Json<Value>, ApiError> {
+    let root = state
+        .skills_root
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("skills"));
+    let skills = discover_skills(&root);
+    let summary: Vec<Value> = skills
+        .into_iter()
+        .map(|skill| json!({"name": skill.name, "description": skill.description}))
+        .collect();
+    Ok(Json(json!(summary)))
+}
