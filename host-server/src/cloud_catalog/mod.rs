@@ -7,6 +7,8 @@ mod page;
 #[cfg(feature = "cloud-catalog")]
 mod path;
 #[cfg(feature = "cloud-catalog")]
+mod projects_store;
+#[cfg(feature = "cloud-catalog")]
 mod records;
 #[cfg(feature = "cloud-catalog")]
 mod routes;

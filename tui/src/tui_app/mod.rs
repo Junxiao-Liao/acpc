@@ -1,6 +1,8 @@
+mod bridge;
 mod input;
 mod render;
 mod state;
+mod turn_runner;
 
 use std::io::{self, IsTerminal};
 use std::time::Duration;
@@ -8,12 +10,10 @@ use std::time::Duration;
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::handoff::{HandoffSource, prepare_switch};
 use acpc_core::harness_login::HarnessLoginAttempt;
-use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
+use acpc_core::orchestration::OrchestrationSession;
 use acpc_core::registry::Harness;
-use acpc_core::turn_queue::{TurnOutcome, TurnQueue};
+use acpc_core::turn_queue::TurnQueue;
 use acpc_core::{LocalEventStore, Session};
-use acpc_protocol::events::Event;
-use acpc_protocol::remote_work::BridgeServerMessage;
 use crossterm::event::{self, Event as TermEvent};
 use crossterm::execute;
 use crossterm::terminal::{
@@ -21,16 +21,14 @@ use crossterm::terminal::{
 };
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use serde_json::json;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use crate::remote_bridge::{
-    BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
-};
 use crate::terminal_session::TerminalSessionContext;
+use crate::tui_app::bridge::{handle_idle_command, open_bridge, recv_bridge};
 use crate::tui_app::input::{UiAction, handle_key};
 use crate::tui_app::state::{Overlay, TuiState};
+use crate::tui_app::turn_runner::{TurnRunContext, run_turn};
 
 struct TerminalGuard;
 
@@ -73,11 +71,7 @@ pub async fn run_fullscreen(
         bridge.is_some(),
         session.controls().clone(),
     );
-    if let Ok(existing) = store.replay(logical_session_id, 0).await {
-        for event in &existing {
-            state.apply_event(event);
-        }
-    }
+    refresh_events(store, logical_session_id, &mut state).await;
 
     let _guard = TerminalGuard::enter()?;
     let backend = CrosstermBackend::new(io::stdout());
@@ -102,18 +96,23 @@ pub async fn run_fullscreen(
 
     let mut broker = DecisionBroker::new((*store).clone(), logical_session_id);
     let queue = TurnQueue::new((*store).clone(), logical_session_id);
+    let mut store_watch = store.watch();
     let mut orch_session = OrchestrationSession::default();
     let mut login_attempt: Option<HarnessLoginAttempt> = None;
     let mut deferred_switch: Option<String> = None;
     let mut quitting = false;
-    let mut tick = tokio::time::interval(Duration::from_millis(60));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut dirty = true;
 
     let result = loop {
         refresh_events(store, logical_session_id, &mut state).await;
-        poll_login(&mut login_attempt, &mut state).await;
-        if let Err(error) = terminal.draw(|frame| render::draw(frame, &state)) {
-            break Err(error.into());
+        if poll_login(&mut login_attempt, &mut state).await {
+            dirty = true;
+        }
+        if dirty {
+            if let Err(error) = terminal.draw(|frame| render::draw(frame, &state)) {
+                break Err(error.into());
+            }
+            dirty = false;
         }
         if quitting {
             break Ok(());
@@ -129,37 +128,50 @@ pub async fn run_fullscreen(
                 &mut state,
             )
             .await;
+            dirty = true;
             continue;
         }
         if let Some(turn) = queue.begin_next().await? {
             state.active_turn = Some(turn.id);
-            let turn_outcome = run_turn_in_tui(
-                &mut terminal,
-                session,
-                store,
-                logical_session_id,
+            let _ = terminal.draw(|frame| render::draw(frame, &state));
+            let outcome = run_turn(
                 &turn,
-                &queue,
-                &broker,
-                orchestration,
-                &mut orch_session,
-                context,
-                &mut key_rx,
-                &mut bridge,
-                &mut state,
-                &mut quitting,
-                &mut deferred_switch,
+                TurnRunContext {
+                    terminal: &mut terminal,
+                    session,
+                    store,
+                    store_watch: &mut store_watch,
+                    logical_session_id,
+                    queue: &queue,
+                    broker: &broker,
+                    orchestration,
+                    orch_session: &mut orch_session,
+                    context,
+                    key_rx: &mut key_rx,
+                    bridge: &mut bridge,
+                    state: &mut state,
+                    quitting: &mut quitting,
+                    deferred_switch: &mut deferred_switch,
+                },
             )
             .await;
-            if let Err(error) = turn_outcome {
+            if let Err(error) = outcome {
                 let _ = queue.discard_waiting().await;
                 break Err(error);
             }
             state.controls = session.controls().clone();
+            dirty = true;
             continue;
         }
         tokio::select! {
-            _ = tick.tick() => {}
+            changed = store_watch.changed() => {
+                if changed.is_ok() {
+                    dirty = true;
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_millis(250)), if login_attempt.is_some() => {
+                dirty = true;
+            }
             _ = session.wait_remote_closed() => {
                 if let Ok(binding) = store.latest_binding(logical_session_id).await
                     && binding.native_session_id == session.native_id
@@ -171,6 +183,7 @@ pub async fn run_fullscreen(
                         Ok(recovered) => {
                             std::mem::replace(session, recovered).shutdown().await;
                             state.notice = "Remote harness reconnected.".to_owned();
+                            dirty = true;
                         }
                         Err(error) => break Err(error),
                     }
@@ -191,9 +204,10 @@ pub async fn run_fullscreen(
                     &mut quitting,
                 )
                 .await;
+                dirty = true;
             }
             Some(cmd) = recv_bridge(&mut bridge) => {
-                handle_bridge_command(
+                handle_idle_command(
                     cmd,
                     session,
                     store,
@@ -204,6 +218,7 @@ pub async fn run_fullscreen(
                     &mut state,
                 )
                 .await;
+                dirty = true;
             }
         }
     };
@@ -217,139 +232,6 @@ pub async fn run_fullscreen(
     }
     orch_session.shutdown().await;
     result
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn run_turn_in_tui(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    session: &mut Session,
-    store: &LocalEventStore,
-    logical_session_id: Uuid,
-    turn: &acpc_core::turn_queue::QueuedTurn,
-    queue: &TurnQueue,
-    broker: &DecisionBroker,
-    orchestration: Option<(&str, Option<&str>)>,
-    orch_session: &mut OrchestrationSession,
-    context: &TerminalSessionContext<'_>,
-    key_rx: &mut mpsc::Receiver<event::KeyEvent>,
-    bridge: &mut Option<LiveBridge>,
-    state: &mut TuiState,
-    quitting: &mut bool,
-    deferred_switch: &mut Option<String>,
-) -> anyhow::Result<()> {
-    let mut tick = tokio::time::interval(Duration::from_millis(60));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-
-    if let Some((worker, middle)) = orchestration {
-        let registry = context.registry.snapshot().await;
-        let update_store = store.clone();
-        let prompt = orch_session.run_turn(
-            session,
-            OrchestrationConfig {
-                registry: registry.as_ref(),
-                local_cwd: context.local_cwd,
-                middle,
-                worker,
-            },
-            &turn.text,
-            async move |event| {
-                update_store
-                    .append(
-                        logical_session_id,
-                        Event::OrchestrationUpdate {
-                            session_id: event.session_id,
-                            update: event.update,
-                        },
-                    )
-                    .await?;
-                Ok(())
-            },
-        );
-        tokio::pin!(prompt);
-        let outcome = loop {
-            tokio::select! {
-                result = &mut prompt => break result,
-                _ = tick.tick() => {
-                    refresh_events(store, logical_session_id, state).await;
-                    let _ = terminal.draw(|frame| render::draw(frame, state));
-                }
-                Some(key) = key_rx.recv() => {
-                    match handle_key(state, key) {
-                        UiAction::Quit => *quitting = true,
-                        UiAction::SubmitPrompt(text) => {
-                            let _ = queue.submit(text).await;
-                        }
-                        UiAction::SwitchHarness(target) => *deferred_switch = Some(target),
-                        _ => {}
-                    }
-                }
-            }
-        };
-        let final_outcome = match outcome {
-            Ok(()) => TurnOutcome::Finished,
-            Err(_) => TurnOutcome::Failed,
-        };
-        queue.finish(turn.id, final_outcome).await?;
-        return outcome;
-    }
-
-    let update_store = store.clone();
-    let prompt = session.prompt_controlled(
-        &turn.text,
-        Some(broker),
-        turn.cancellation.clone(),
-        async move |update| {
-            update_store
-                .append(logical_session_id, Event::AgentUpdate { update })
-                .await?;
-            Ok(())
-        },
-    );
-    tokio::pin!(prompt);
-    let outcome = loop {
-        tokio::select! {
-            result = &mut prompt => break result,
-            _ = tick.tick() => {
-                refresh_events(store, logical_session_id, state).await;
-                let _ = terminal.draw(|frame| render::draw(frame, state));
-            }
-            Some(key) = key_rx.recv() => {
-                match handle_key(state, key) {
-                    UiAction::Quit => {
-                        *quitting = true;
-                        let _ = queue.cancel_active(turn.id).await;
-                    }
-                    UiAction::CancelTurn => {
-                        let _ = queue.cancel_active(turn.id).await;
-                    }
-                    UiAction::SubmitPrompt(text) => {
-                        let _ = queue.submit(text).await;
-                    }
-                    UiAction::ResolvePermission(id, decision) => {
-                        let _ = broker.resolve(id, decision).await;
-                    }
-                    UiAction::ResolveForm(id, decision) => {
-                        let _ = broker.resolve_form(id, decision).await;
-                    }
-                    UiAction::SwitchHarness(target) => {
-                        state.notice = format!("Switch to {target} deferred until turn finishes.");
-                        *deferred_switch = Some(target);
-                    }
-                    _ => {}
-                }
-            }
-            Some(cmd) = recv_bridge(bridge) => {
-                handle_active_bridge_command(cmd, queue, broker, turn.id).await;
-            }
-        }
-    };
-    match outcome {
-        Ok(outcome) => queue.finish(turn.id, outcome).await,
-        Err(error) => {
-            let _ = queue.finish(turn.id, TurnOutcome::Failed).await;
-            Err(error)
-        }
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -434,7 +316,7 @@ async fn apply_idle_action(
     }
 }
 
-async fn perform_switch(
+pub(super) async fn perform_switch(
     session: &mut Session,
     store: &LocalEventStore,
     logical_session_id: Uuid,
@@ -483,242 +365,11 @@ async fn perform_switch(
     }
 }
 
-async fn open_bridge(
-    session: &Session,
+pub(super) async fn refresh_events(
     store: &LocalEventStore,
     logical_session_id: Uuid,
-    context: &TerminalSessionContext<'_>,
-) -> Option<LiveBridge> {
-    let host_origin = context.bridge_host.clone()?;
-    let bearer_token = context.bridge_token.clone()?;
-    let registration = BridgeRegistration {
-        host_origin,
-        bearer_token,
-        logical_session_id,
-        title: format!("TUI {}", context.current_harness),
-        harness: context.current_harness.clone(),
-        cwd: context.local_cwd.display().to_string(),
-        controls: session.controls().clone(),
-    };
-    start_bridge(registration, (*store).clone()).await.ok()
-}
-
-async fn recv_bridge(bridge: &mut Option<LiveBridge>) -> Option<BridgeCommand> {
-    match bridge {
-        Some(active) => active.commands.recv().await,
-        None => std::future::pending().await,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn handle_bridge_command(
-    cmd: BridgeCommand,
-    session: &mut Session,
-    store: &LocalEventStore,
-    logical_session_id: Uuid,
-    queue: &TurnQueue,
-    broker: &mut DecisionBroker,
-    context: &mut TerminalSessionContext<'_>,
     state: &mut TuiState,
 ) {
-    match cmd.message {
-        BridgeServerMessage::SubmitPrompt { request_id, text } => match queue.submit(text).await {
-            Ok(turn_id) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"turn_id": turn_id})).await
-            }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await
-            }
-        },
-        BridgeServerMessage::CancelTurn {
-            request_id,
-            turn_id,
-        } => {
-            let requested = queue.cancel_active(turn_id).await.unwrap_or(false);
-            reply_bridge(
-                &cmd.reply,
-                request_id,
-                true,
-                json!({"requested": requested}),
-            )
-            .await;
-        }
-        BridgeServerMessage::ResolvePermission {
-            request_id,
-            decision_id,
-            decision,
-        } => match broker.resolve(decision_id, decision).await {
-            Ok(status) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await
-            }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await
-            }
-        },
-        BridgeServerMessage::ResolveForm {
-            request_id,
-            decision_id,
-            decision,
-        } => match broker.resolve_form(decision_id, decision).await {
-            Ok(status) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await
-            }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await
-            }
-        },
-        BridgeServerMessage::SwitchHarness {
-            request_id,
-            harness,
-        } => {
-            perform_switch(
-                session,
-                store,
-                logical_session_id,
-                context,
-                &harness,
-                broker,
-                state,
-            )
-            .await;
-            let ok = state.harness == harness;
-            reply_bridge(
-                &cmd.reply,
-                request_id,
-                ok,
-                json!({"harness": state.harness}),
-            )
-            .await;
-        }
-        BridgeServerMessage::SetModel {
-            request_id,
-            model_id,
-        } => match session.set_model(&model_id).await {
-            Ok(()) => {
-                state.controls = session.controls().clone();
-                reply_bridge(&cmd.reply, request_id, true, json!({"model": model_id})).await;
-            }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await
-            }
-        },
-        BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => {}
-    }
-}
-
-async fn handle_active_bridge_command(
-    cmd: BridgeCommand,
-    queue: &TurnQueue,
-    broker: &DecisionBroker,
-    active_turn_id: Uuid,
-) {
-    match cmd.message {
-        BridgeServerMessage::SubmitPrompt { request_id, text } => match queue.submit(text).await {
-            Ok(turn_id) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"turn_id": turn_id})).await
-            }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await
-            }
-        },
-        BridgeServerMessage::CancelTurn {
-            request_id,
-            turn_id,
-        } => {
-            let requested = if turn_id == active_turn_id {
-                queue.cancel_active(turn_id).await.unwrap_or(false)
-            } else {
-                false
-            };
-            reply_bridge(
-                &cmd.reply,
-                request_id,
-                true,
-                json!({"requested": requested}),
-            )
-            .await;
-        }
-        BridgeServerMessage::ResolvePermission {
-            request_id,
-            decision_id,
-            decision,
-        } => match broker.resolve(decision_id, decision).await {
-            Ok(status) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await
-            }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await
-            }
-        },
-        BridgeServerMessage::ResolveForm {
-            request_id,
-            decision_id,
-            decision,
-        } => match broker.resolve_form(decision_id, decision).await {
-            Ok(status) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await
-            }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await
-            }
-        },
-        BridgeServerMessage::SwitchHarness { request_id, .. }
-        | BridgeServerMessage::SetModel { request_id, .. } => {
-            reply_bridge(
-                &cmd.reply,
-                request_id,
-                false,
-                error_payload("turn is active"),
-            )
-            .await;
-        }
-        BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => {}
-    }
-}
-
-async fn refresh_events(store: &LocalEventStore, logical_session_id: Uuid, state: &mut TuiState) {
     if let Ok(events) = store.replay(logical_session_id, state.last_seq).await {
         for event in &events {
             state.apply_event(event);
@@ -726,16 +377,19 @@ async fn refresh_events(store: &LocalEventStore, logical_session_id: Uuid, state
     }
 }
 
-async fn poll_login(attempt: &mut Option<HarnessLoginAttempt>, state: &mut TuiState) {
+async fn poll_login(attempt: &mut Option<HarnessLoginAttempt>, state: &mut TuiState) -> bool {
     let Some(active) = attempt.as_ref() else {
-        return;
+        return false;
     };
     let status = active.status().await;
     if let Some(Overlay::Login {
         status: ref mut shown,
         ..
     }) = state.overlay
+        && *shown != status
     {
         *shown = status;
+        return true;
     }
+    false
 }

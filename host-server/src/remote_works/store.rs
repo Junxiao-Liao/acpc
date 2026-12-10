@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -54,7 +54,7 @@ enum WorkBackend {
 }
 
 pub(super) struct BridgedState {
-    events: Mutex<Vec<SessionEvent>>,
+    events: Mutex<VecDeque<SessionEvent>>,
     outbound: mpsc::Sender<BridgeServerMessage>,
     pending: Mutex<HashMap<Uuid, PendingReply>>,
 }
@@ -116,7 +116,7 @@ impl RemoteWorks {
             return Err(ApiError(StatusCode::CONFLICT, "remote work limit reached"));
         }
         let state = Arc::new(BridgedState {
-            events: Mutex::new(Vec::new()),
+            events: Mutex::new(VecDeque::new()),
             outbound,
             pending: Mutex::new(HashMap::new()),
         });
@@ -280,13 +280,13 @@ impl RemoteWorks {
             maybe_push_event(push, owner, id, &event.event);
         }
         let mut events = state.events.lock().await;
-        if events.last().is_some_and(|last| event.seq <= last.seq) {
+        if events.back().is_some_and(|last| event.seq <= last.seq) {
             return;
         }
         if events.len() >= MAX_BUFFERED_EVENTS {
-            events.remove(0);
+            events.pop_front();
         }
-        events.push(event);
+        events.push_back(event);
         changes.send_replace(());
     }
 

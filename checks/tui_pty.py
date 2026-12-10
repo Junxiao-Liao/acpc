@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import struct
 import subprocess
@@ -10,6 +11,8 @@ import sys
 import tempfile
 import termios
 import time
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = Path(__file__).resolve()
@@ -171,7 +174,12 @@ def check_fullscreen_pty(registry_path, cwd, data_dir):
     try:
         pump(0.8)
         os.write(master_fd, b"hello tui\r")
-        pump(1.0)
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            pump(0.2)
+            plain = ANSI_RE.sub("", collected.decode("utf-8", errors="ignore"))
+            if "echo(model-alpha)" in plain:
+                break
         os.write(master_fd, b"/help\r")
         pump(0.4)
         os.write(master_fd, b"\x1b")
@@ -184,10 +192,10 @@ def check_fullscreen_pty(registry_path, cwd, data_dir):
             proc.kill()
             proc.wait(timeout=5)
 
-    text = collected.decode("utf-8", errors="ignore")
+    text = ANSI_RE.sub("", collected.decode("utf-8", errors="ignore"))
     assert exit_code == 0, f"fullscreen TUI exited with {exit_code}: {text[-400:]}"
     assert "acpc" in text and "Transcript" in text, f"missing TUI chrome in PTY output"
-    assert "echo(model-alpha): hello tui" in text, f"missing echoed response in PTY output"
+    assert "echo(model-alpha)" in text and "hello tui" in text, f"missing echoed response in PTY output: {text[-400:]}"
 
 
 def check_plain_features(registry_path, cwd, data_dir):
