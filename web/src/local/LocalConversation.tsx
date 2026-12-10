@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 
 import type { Artifact } from '../hosted/artifacts'
 import { ArtifactPane } from '../hosted/ArtifactPane'
+import type { FormDecision } from '../hosted/formProjection'
 import { pendingForms } from '../hosted/formProjection'
 import { ModelSearchControl } from '../hosted/ModelSearchControl'
 import { PermissionPrompt } from '../hosted/PermissionPrompt'
@@ -41,7 +42,7 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
 
   const approvals = active ? pendingPermissions(events) : []
   const forms = active ? pendingForms(events) : []
-  const turns = active ? projectSecretTurns(events) : { activeTurnId: null, cancelling: false, queued: [] }
+  const turns = projectSecretTurns(events)
 
   useEffect(() => {
     const api = window.acpcLocal
@@ -109,7 +110,10 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
           setNotice('Form answer must be a JSON object.')
           return
         }
-        await api.resolveForm(id, decisionId, { action: 'accept', content: parsed })
+        await api.resolveForm(id, decisionId, {
+          action: 'accept',
+          content: parsed as Extract<FormDecision, { action: 'accept' }>['content'],
+        })
       } else {
         await api.resolveForm(id, decisionId, { action })
       }
@@ -324,7 +328,14 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
             rows={3}
             maxLength={3000}
             value={draft}
+            placeholder="Message... (Enter to send, Shift+Enter for newline)"
             onChange={(event) => setDraft(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }
+            }}
             disabled={!active || sending || busy}
           />
           <button type="submit" disabled={!active || sending || busy || draft.trim() === ''}>

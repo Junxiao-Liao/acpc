@@ -19,9 +19,16 @@ body,
 body {
   background: var(--cream);
   color: var(--ink);
-  font-family: Verdana, 'Trebuchet MS', sans-serif;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 15px;
-  line-height: 1.5;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+code,
+pre,
+.artifact-source {
+  font-family: ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
 }
 
 h1,
@@ -29,21 +36,26 @@ h2,
 h3,
 .brand-mark {
   font-family: Georgia, 'Times New Roman', serif;
+  letter-spacing: -0.01em;
 }
 
 button {
   font: inherit;
-  color: inherit;
   background: var(--pine);
-  border: none;
-  border-radius: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
   color: var(--cream);
-  padding: 0.45rem 0.9rem;
+  padding: 0.42rem 0.85rem;
   cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+button:hover:not(:disabled) {
+  background: #113e35;
 }
 
 button:disabled {
-  opacity: 0.55;
+  opacity: 0.52;
   cursor: default;
 }
 
@@ -58,7 +70,12 @@ select:focus-visible {
 .quiet-button {
   background: transparent;
   color: var(--pine);
-  border: 1px solid var(--pine);
+  border: 1px solid rgba(22, 78, 67, 0.35);
+}
+
+.quiet-button:hover:not(:disabled) {
+  background: rgba(22, 78, 67, 0.08);
+  border-color: var(--pine);
 }
 
 input,
@@ -198,13 +215,11 @@ label {
 }
 
 .sidebar {
-  width: 260px;
+  width: 272px;
   flex: none;
   overflow-y: auto;
-  padding: 0.75rem;
-  background:
-    repeating-linear-gradient(to bottom, transparent 0, transparent 27px, var(--rule) 27px, var(--rule) 28px),
-    var(--parchment);
+  padding: 0.85rem 0.75rem;
+  background: var(--parchment);
   border-right: 1px solid var(--rule);
 }
 
@@ -246,6 +261,12 @@ label {
 .nav-chat[aria-current='true'] {
   background: var(--pine);
   color: var(--cream);
+}
+
+.nav-chat[aria-current='true'] .nav-badge {
+  color: var(--cream);
+  background: rgba(246, 240, 229, 0.16);
+  border-color: rgba(246, 240, 229, 0.45);
 }
 
 .workspace-main {
@@ -416,10 +437,10 @@ label {
   list-style: none;
   margin: 0 auto;
   padding: 0;
-  max-width: 700px;
+  max-width: 760px;
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.95rem;
 }
 
 .transcript-empty {
@@ -457,8 +478,8 @@ label {
 
 .bubble-text {
   margin: 0;
-  padding: 0.55rem 0.8rem;
-  border-radius: 6px;
+  padding: 0.65rem 0.9rem;
+  border-radius: 10px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -470,6 +491,7 @@ label {
 .bubble-agent .bubble-text {
   background: #fffdf7;
   border: 1px solid var(--rule);
+  box-shadow: 0 1px 2px rgba(40, 41, 37, 0.04);
 }
 
 .conversation-content {
@@ -480,7 +502,7 @@ label {
 }
 
 .artifact-pane {
-  width: 340px;
+  width: min(440px, 44%);
   flex: none;
   min-height: 0;
   display: flex;
@@ -590,10 +612,23 @@ label {
   margin-top: 0.65rem;
 }
 
-.permission-options {
+.permission-options,
+.permission-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+}
+
+.permission-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.permission-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--pine);
 }
 
 .secret-turns,
@@ -651,9 +686,9 @@ label {
 
 .composer-row {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.55rem;
   align-items: flex-end;
-  max-width: 700px;
+  max-width: 760px;
   margin: 0 auto;
 }
 
@@ -661,8 +696,10 @@ label {
   flex: 1;
   min-width: 0;
   resize: vertical;
-  min-height: 2.5rem;
+  min-height: 2.6rem;
   max-height: 30vh;
+  border-radius: 10px;
+  padding: 0.55rem 0.75rem;
 }
 
 @media (max-width: 850px) {

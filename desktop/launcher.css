@@ -16,9 +16,10 @@ body {
   margin: 0 auto;
   background: linear-gradient(160deg, var(--cream), var(--parchment));
   color: var(--ink);
-  font-family: Verdana, 'Trebuchet MS', sans-serif;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 15px;
-  line-height: 1.5;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
 }
 
 main {

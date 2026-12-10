@@ -186,7 +186,14 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
             rows={3}
             maxLength={3000}
             value={draft}
+            placeholder="Message... (Enter to send, Shift+Enter for newline)"
             onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }
+            }}
             disabled={view.closed || view.sending}
           />
           <button type="submit" disabled={!view.ready || view.sending || view.closed || draft.trim() === ''}>

@@ -3,7 +3,10 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+use ratatui::widgets::{
+    Block, BorderType, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
+    Wrap,
+};
 
 use crate::tui_app::state::{Overlay, TranscriptRole, TuiState};
 
@@ -70,7 +73,7 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState) {
         ));
     }
     spans.push(Span::styled(
-        "Ctrl+H help | Ctrl+W workers | Ctrl+C quit",
+        "Ctrl+H help | Ctrl+K model | Ctrl+S switch | Ctrl+W workers | Ctrl+C quit",
         Style::default().fg(MUTED),
     ));
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
@@ -114,7 +117,14 @@ fn render_transcript(frame: &mut Frame<'_>, area: Rect, state: &TuiState) {
                     Span::styled(line.to_owned(), style),
                 ]));
             } else {
-                lines.push(Line::from(Span::styled(format!("  {line}"), style)));
+                let gutter = match item.role {
+                    TranscriptRole::System => "│ ",
+                    _ => "╎ ",
+                };
+                lines.push(Line::from(vec![
+                    Span::styled(gutter, Style::default().fg(MUTED)),
+                    Span::styled(line.to_owned(), style),
+                ]));
             }
         }
         lines.push(Line::raw(""));
@@ -139,13 +149,34 @@ fn render_transcript(frame: &mut Frame<'_>, area: Rect, state: &TuiState) {
         .min(u16::MAX as usize) as u16;
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(MUTED))
         .title(" Transcript ");
+    let inner_area = block.inner(area);
+    let content_area = Rect {
+        width: inner_area.width.saturating_sub(1),
+        ..inner_area
+    };
+    let rail_area = Rect {
+        x: inner_area.x.saturating_add(content_area.width),
+        width: usize::from(inner_area.width > 0) as u16,
+        ..inner_area
+    };
+    frame.render_widget(block, area);
     let paragraph = Paragraph::new(lines)
-        .block(block)
         .wrap(Wrap { trim: false })
         .scroll((scroll, 0));
-    frame.render_widget(paragraph, area);
+    frame.render_widget(paragraph, content_area);
+    if max_scroll > 0 && rail_area.width > 0 {
+        let mut scrollbar_state = ScrollbarState::new(max_scroll).position(scroll as usize);
+        frame.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .thumb_style(Style::default().fg(ACCENT))
+                .track_style(Style::default().fg(MUTED)),
+            rail_area,
+            &mut scrollbar_state,
+        );
+    }
 }
 
 fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState) {
@@ -184,6 +215,7 @@ fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState) {
     }
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(MUTED))
         .title(" Workers & Usage ");
     frame.render_widget(
@@ -212,6 +244,7 @@ fn render_banner(frame: &mut Frame<'_>, area: Rect, state: &TuiState) {
     };
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(color));
     frame.render_widget(
         Paragraph::new(text)
@@ -231,6 +264,7 @@ fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &TuiState) {
     };
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(ACCENT))
         .title(status);
     let paragraph = Paragraph::new(state.composer.as_str())
@@ -422,6 +456,7 @@ fn render_overlay(frame: &mut Frame<'_>, area: Rect, state: &TuiState, overlay: 
     };
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(ACCENT))
         .title(title);
     frame.render_widget(

@@ -47,6 +47,14 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
                 state.overlay = Some(Overlay::Help);
                 UiAction::None
             }
+            KeyCode::Char('k') => {
+                state.overlay = Some(Overlay::ModelSearch {
+                    query: String::new(),
+                    selected: 0,
+                });
+                UiAction::None
+            }
+            KeyCode::Char('s') => UiAction::OpenSwitchOverlay,
             KeyCode::Char('w') => {
                 state.show_workers_pane = !state.show_workers_pane;
                 UiAction::None
@@ -74,6 +82,29 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(6);
             UiAction::None
         }
+        KeyCode::Up => {
+            if !state.history.is_empty() {
+                let next = match state.history_index {
+                    None => state.history.len() - 1,
+                    Some(index) => index.saturating_sub(1),
+                };
+                state.history_index = Some(next);
+                state.composer = state.history[next].clone();
+            }
+            UiAction::None
+        }
+        KeyCode::Down => {
+            if let Some(index) = state.history_index {
+                if index + 1 < state.history.len() {
+                    state.history_index = Some(index + 1);
+                    state.composer = state.history[index + 1].clone();
+                } else {
+                    state.history_index = None;
+                    state.composer.clear();
+                }
+            }
+            UiAction::None
+        }
         KeyCode::Enter => {
             if key.modifiers.contains(KeyModifiers::SHIFT)
                 || key.modifiers.contains(KeyModifiers::ALT)
@@ -83,8 +114,15 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             }
             let text = state.composer.trim().to_owned();
             state.composer.clear();
+            state.history_index = None;
             if text.is_empty() {
                 return UiAction::None;
+            }
+            if state.history.last().map(String::as_str) != Some(text.as_str()) {
+                state.history.push(text.clone());
+                if state.history.len() > 100 {
+                    state.history.remove(0);
+                }
             }
             dispatch_composer_line(state, &text)
         }
