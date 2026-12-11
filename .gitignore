@@ -5,4 +5,5 @@ __pycache__/
 test-results/
 playwright-report/
 /desktop/acpc-desktop-*.tar
+/desktop/release-dist/
 /web/local-dist/

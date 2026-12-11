@@ -16,7 +16,7 @@ packager({
   arch: process.arch,
   asar: true,
   overwrite: true,
-  ignore: /^\/(?:checks|dist|node_modules|test-results|playwright-report|package-lock\.json|package\.cjs|playwright\.config\.cjs)(?:\/|$)/,
+  ignore: /^\/(?:checks|dist|release-dist|node_modules|test-results|playwright-report|package-lock\.json|package\.cjs|build_installer\.cjs|playwright\.config\.cjs)(?:\/|$)/,
   extraResource: [path.join(__dirname, '..', 'LICENSE'), binary, localUi],
 }).then((outputs) => {
   if (outputs.length !== 1) throw new Error('expected one native package')

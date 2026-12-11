@@ -2,6 +2,9 @@
   "name": "acpc-desktop",
   "productName": "acpc",
   "version": "0.1.0",
+  "description": "Generic multi-harness ACP desktop client",
+  "author": "Junxiao-Liao <noreply@github.com>",
+  "homepage": "https://github.com/Junxiao-Liao/acpc",
   "license": "BSD-3-Clause",
   "private": true,
   "main": "main.cjs",
@@ -11,12 +14,14 @@
   "scripts": {
     "start": "electron .",
     "package": "node package.cjs",
+    "release:installers": "node build_installer.cjs",
     "check:remote": "playwright test --workers=1 checks/remote.spec.cjs",
     "check:desktop": "playwright test --workers=1"
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",
     "@playwright/test": "1.65.2",
-    "electron": "45.6.2"
+    "electron": "45.6.2",
+    "electron-builder": "^26.18.0"
   }
 }

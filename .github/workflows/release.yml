@@ -1,0 +1,357 @@
+name: Release
+
+on:
+  push:
+    branches: ['release*', 'release/**']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and publish (required for manual dispatch, e.g. 0.0.1-alpha.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  prepare:
+    name: Prepare release version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_sha: ${{ steps.version.outputs.release_sha }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Sync workspace and desktop versions
+        id: version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$INPUT_TAG"
+          else
+            raw="${GITHUB_REF_NAME#release/}"
+            raw="${raw#release-}"
+            if [ "$raw" = "release" ] || [ -z "$raw" ]; then
+              tag="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+            elif [ "$raw" != "$GITHUB_REF_NAME" ]; then
+              tag="$raw"
+            else
+              tag=""
+            fi
+          fi
+          if [ -z "$tag" ]; then
+            echo "Release tag is empty" >&2
+            exit 1
+          fi
+          if [[ ! "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || [[ "$tag" == *".."* ]] || [ "$tag" = "main" ] || [ "$tag" = "master" ] || [ "$tag" = "HEAD" ]; then
+            echo "Invalid release tag: $tag" >&2
+            exit 1
+          fi
+
+          bump_lock() {
+            awk -v version="$1" '
+              $0 == "name = \"acpc-protocol\"" || $0 == "name = \"acpc-core\"" || $0 == "name = \"acpc\"" || $0 == "name = \"acpc-host-server\"" { pending = 1 }
+              pending && /^version = / {
+                print "version = \"" version "\""
+                pending = 0
+                next
+              }
+              { print }
+            ' Cargo.lock > Cargo.lock.bump
+            mv Cargo.lock.bump Cargo.lock
+          }
+
+          bump_desktop_json() {
+            node -e '
+              const fs = require("node:fs");
+              const version = process.argv[1];
+              for (const file of ["desktop/package.json", "desktop/package-lock.json"]) {
+                const data = JSON.parse(fs.readFileSync(file, "utf8"));
+                data.version = version;
+                if (data.packages && data.packages[""]) {
+                  data.packages[""].version = version;
+                }
+                fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+              }
+            ' "$1"
+          }
+
+          current_cargo="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          current_desktop="$(node -p 'JSON.parse(require("node:fs").readFileSync("desktop/package.json", "utf8")).version')"
+          release_sha="$GITHUB_SHA"
+
+          if [ "$current_cargo" != "$tag" ] || [ "$current_desktop" != "$tag" ]; then
+            git checkout -B acpc-release-version
+            sed -i "0,/^version = /s/^version = .*/version = \"$tag\"/" Cargo.toml
+            bump_lock "$tag"
+            bump_desktop_json "$tag"
+            git add Cargo.toml Cargo.lock desktop/package.json desktop/package-lock.json
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore: bump version to $tag [skip ci]"
+            git push origin "acpc-release-version:${GITHUB_REF_NAME}"
+            release_sha="$(git rev-parse HEAD)"
+          fi
+
+          if git ls-remote --exit-code --heads origin main >/dev/null 2>&1; then
+            git fetch origin main
+            main_current="$(git show origin/main:Cargo.toml | sed -n 's/^version = "\([^"]*\)"/\1/p' | head -n 1)"
+            if [ "$main_current" != "$tag" ]; then
+              if git merge-base --is-ancestor origin/main "$release_sha"; then
+                if ! git push origin "$release_sha:refs/heads/main"; then
+                  echo "::warning::main moved while the release was preparing; main was not advanced to $tag"
+                fi
+              else
+                echo "::warning::main is not an ancestor of ${GITHUB_REF_NAME}; main was not advanced to $tag"
+              fi
+            fi
+          fi
+
+          echo "release_sha=$release_sha" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
+
+  build-tui:
+    name: Build TUI (${{ matrix.target }})
+    needs: [prepare]
+    timeout-minutes: 30
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+            build_host: true
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+            archive: tar.gz
+            build_host: false
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+            build_host: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-tui-${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        if: matrix.build_host
+        with:
+          python-version: '3.12'
+      - name: Check code rules and lint
+        if: matrix.build_host
+        run: |
+          python checks/code_rules.py
+          cargo fmt --all -- --check
+          cargo clippy --workspace --locked --all-targets -- -D warnings
+      - name: Build release TUI
+        run: cargo build --locked --release -p acpc
+      - name: Check TUI version
+        shell: bash
+        env:
+          EXPECTED_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          bin="target/release/acpc"
+          if [ -f "target/release/acpc.exe" ]; then
+            bin="target/release/acpc.exe"
+          fi
+          output="$("$bin" --version)"
+          echo "$output"
+          case "$output" in
+            *"$EXPECTED_TAG"*) ;;
+            *)
+              echo "Expected version $EXPECTED_TAG in '$output'" >&2
+              exit 1
+              ;;
+          esac
+      - name: Package TUI tar.gz
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -czf "dist/acpc-${{ matrix.target }}.tar.gz" -C target/release acpc
+      - name: Package TUI zip
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path target/release/acpc.exe -DestinationPath "dist/acpc-${{ matrix.target }}.zip" -Force
+      - name: Build and package Linux host server
+        if: matrix.build_host
+        shell: bash
+        run: |
+          cargo build --locked --release -p acpc-host-server --features cloud-catalog
+          mkdir -p dist
+          tar -czf "dist/acpc-host-${{ matrix.target }}.tar.gz" -C target/release acpc-host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tui-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  build-web:
+    name: Build Web PWA bundle
+    needs: [prepare]
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build Web PWA
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Archive Web PWA dist
+        run: |
+          mkdir -p dist
+          tar -czf dist/acpc-web-dist.tar.gz -C web/dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist/acpc-web-dist.tar.gz
+          if-no-files-found: error
+
+  build-desktop:
+    name: Build Desktop installers (${{ matrix.os }})
+    needs: [prepare]
+    timeout-minutes: 30
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-desktop-${{ matrix.os }}
+      - name: Build release host sidecar
+        run: cargo build --locked --release -p acpc-host-server
+      - name: Build desktop local UI
+        working-directory: web
+        run: |
+          npm ci
+          npm run build:desktop
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Build native desktop installers
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run release:installers
+      - name: Collect desktop installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-out
+          shopt -s nullglob
+          files=(
+            desktop/release-dist/acpc-desktop-*.AppImage
+            desktop/release-dist/acpc-desktop-*.deb
+            desktop/release-dist/acpc-desktop-*.dmg
+            desktop/release-dist/acpc-desktop-*-setup.exe
+          )
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No desktop installer artifacts produced" >&2
+            ls -la desktop/release-dist || true
+            exit 1
+          fi
+          cp "${files[@]}" release-out/
+          ls -la release-out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: release-out/*
+          if-no-files-found: error
+
+  publish:
+    name: Create GitHub Release
+    needs: [prepare, build-tui, build-web, build-desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Prepare release assets and checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if [ -z "$tag" ]; then
+            echo "Release tag is empty" >&2
+            exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; refusing to overwrite an immutable release" >&2
+            exit 1
+          fi
+          cp scripts/install/install.sh scripts/install/install.ps1 dist/
+          (cd dist && sha256sum acpc-* install.sh install.ps1 | sort -k2 > SHA256SUMS.txt)
+          ls -la dist/
+          cat dist/SHA256SUMS.txt
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: 'dist/*'
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$RELEASE_TAG" -f target_commitish="${{ needs.prepare.outputs.release_sha }}" --jq .body)"
+          gh release create "$RELEASE_TAG" dist/* --latest --title "$RELEASE_TAG" --notes "$notes" --target "${{ needs.prepare.outputs.release_sha }}"
