@@ -1,53 +1,25 @@
-use acpc_protocol::capabilities::{ResearchDepth, format_research_command};
+use acpc_protocol::capabilities::{ResearchDepth, filter_models, format_research_command};
 use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui_app::form_state::{FormFieldKind, FormState};
-use crate::tui_app::fusion_overlay::{FusionKeyResult, handle_fusion_key};
-use crate::tui_app::harnesses_overlay::handle_harnesses_key;
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{BridgeOverlay, Overlay};
+use crate::tui_app::overlay_state::{BridgeOverlay, ModelPickerState, ModelPickerTarget, Overlay};
+use crate::tui_app::setup_input::{build_fusion_apply, handle_setup_key};
 use crate::tui_app::state::TuiState;
 
 pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
+    if matches!(state.overlay, Some(Overlay::Setup(_))) {
+        return handle_setup_key(state, key);
+    }
     if key.code == KeyCode::Esc {
-        if let Some(Overlay::Harnesses(mut ov)) = state.overlay.take() {
-            if ov.pending_consent.take().is_some() {
-                state.overlay = Some(Overlay::Harnesses(ov));
-                return UiAction::None;
-            }
-            if ov.filtering {
-                ov.filtering = false;
-                state.overlay = Some(Overlay::Harnesses(ov));
-                return UiAction::None;
-            }
-            if !ov.filter.is_empty() {
-                ov.filter.clear();
-                state.overlay = Some(Overlay::Harnesses(ov));
-                return UiAction::None;
-            }
-            if ov.form.take().is_some() {
-                state.overlay = Some(Overlay::Harnesses(ov));
-                return UiAction::None;
-            }
-            if ov.first_run && ov.configured.is_empty() {
-                state.overlay = Some(Overlay::Harnesses(ov));
-                return UiAction::Quit;
-            }
+        if state.cancel_pending_op() {
             return UiAction::None;
         }
-        if let Some(Overlay::Fusion(mut ov)) = state.overlay.take()
-            && ov.saving_profile_name.take().is_some()
-        {
-            state.overlay = Some(Overlay::Fusion(ov));
-            return UiAction::None;
-        }
-        if let Some(Overlay::ModelSearch {
-            return_to_fusion: Some(fusion),
-            ..
-        }) = state.overlay.take()
-        {
-            state.overlay = Some(Overlay::Fusion(*fusion));
+        if let Some(Overlay::ModelPicker(mut picker)) = state.overlay.take() {
+            if let Some(setup) = picker.return_to_setup.take() {
+                state.overlay = Some(Overlay::Setup(setup));
+            }
             return UiAction::None;
         }
         if let Some(Overlay::Form(form)) = state.overlay.take() {
@@ -62,76 +34,56 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     };
     let mut keep_overlay = true;
     let action = match &mut overlay {
-        Overlay::Help | Overlay::Login { .. } => {
+        Overlay::Help { scroll } => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                *scroll = scroll.saturating_sub(1);
+                UiAction::None
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                *scroll = scroll.saturating_add(1);
+                UiAction::None
+            }
+            KeyCode::PageUp => {
+                *scroll = scroll.saturating_sub(8);
+                UiAction::None
+            }
+            KeyCode::PageDown => {
+                *scroll = scroll.saturating_add(8);
+                UiAction::None
+            }
+            KeyCode::Enter => {
+                keep_overlay = false;
+                UiAction::None
+            }
+            _ => UiAction::None,
+        },
+        Overlay::Login { .. } => {
             if key.code == KeyCode::Enter {
                 keep_overlay = false;
             }
             UiAction::None
         }
-        Overlay::Harnesses(ov) => handle_harnesses_key(ov, key, &mut keep_overlay),
-        Overlay::Fusion(ov) => match handle_fusion_key(ov, state, key, &mut keep_overlay) {
-            FusionKeyResult::OpenModelSearch => {
-                let boxed = Box::new(ov.clone());
-                state.overlay = Some(Overlay::ModelSearch {
-                    query: String::new(),
-                    selected: 0,
-                    return_to_fusion: Some(boxed),
-                });
-                return UiAction::None;
+        Overlay::ModelPicker(picker) => {
+            let result = handle_model_picker_key(picker, key, &mut keep_overlay);
+            if !keep_overlay && let Some(setup) = picker.return_to_setup.take() {
+                state.overlay = Some(Overlay::Setup(setup));
+                return result;
             }
-            FusionKeyResult::Action(action) => action,
-        },
-        Overlay::ModelSearch {
-            query,
-            selected,
-            return_to_fusion,
-        } => match key.code {
-            KeyCode::Up => {
-                *selected = selected.saturating_sub(1);
-                UiAction::None
-            }
-            KeyCode::Down => {
-                let count = state.controls.search_models(query).matches.len();
-                if *selected + 1 < count {
-                    *selected += 1;
-                }
-                UiAction::None
-            }
-            KeyCode::Enter => {
-                let matches = state.controls.search_models(query).matches;
-                if let Some(chosen) = matches.get(*selected) {
-                    if let Some(mut fusion) = return_to_fusion.take() {
-                        fusion.lead_model = chosen.id.clone();
-                        state.overlay = Some(Overlay::Fusion(*fusion));
-                        return UiAction::None;
-                    }
-                    keep_overlay = false;
-                    UiAction::SelectModel(chosen.id.clone())
-                } else {
-                    UiAction::None
-                }
-            }
-            KeyCode::Backspace => {
-                query.pop();
-                *selected = 0;
-                UiAction::None
-            }
-            KeyCode::Char(ch) => {
-                query.push(ch);
-                *selected = 0;
-                UiAction::None
-            }
-            _ => UiAction::None,
-        },
+            result
+        }
         Overlay::SwitchHarness {
             harnesses,
             selected,
+            scroll,
         } => match key.code {
-            KeyCode::Up => {
+            KeyCode::Up | KeyCode::Char('k') => {
                 *selected = selected.saturating_sub(1);
+                if *selected < *scroll {
+                    *scroll = *selected;
+                }
                 UiAction::None
             }
-            KeyCode::Down => {
+            KeyCode::Down | KeyCode::Char('j') => {
                 if *selected + 1 < harnesses.len() {
                     *selected += 1;
                 }
@@ -147,12 +99,19 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             }
             _ => UiAction::None,
         },
-        Overlay::Sessions { sessions, selected } => match key.code {
-            KeyCode::Up => {
+        Overlay::Sessions {
+            sessions,
+            selected,
+            scroll,
+        } => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
                 *selected = selected.saturating_sub(1);
+                if *selected < *scroll {
+                    *scroll = *selected;
+                }
                 UiAction::None
             }
-            KeyCode::Down => {
+            KeyCode::Down | KeyCode::Char('j') => {
                 if *selected + 1 < sessions.len() {
                     *selected += 1;
                 }
@@ -182,30 +141,145 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
                 UiAction::None
             }
             KeyCode::Enter => {
-                if !topic.trim().is_empty() {
+                if !topic.value().trim().is_empty() {
                     keep_overlay = false;
-                    UiAction::SubmitPrompt(format_research_command(*depth, topic))
+                    UiAction::SubmitPrompt(format_research_command(*depth, topic.value()))
                 } else {
                     UiAction::None
                 }
             }
-            KeyCode::Backspace => {
-                topic.pop();
+            _ => {
+                topic.handle_key(key);
                 UiAction::None
             }
-            KeyCode::Char(ch) => {
-                topic.push(ch);
-                UiAction::None
-            }
-            _ => UiAction::None,
         },
         Overlay::Bridge(ov) => handle_bridge_key(ov, key, &mut keep_overlay),
         Overlay::Form(form) => handle_form_key(form, state, key, &mut keep_overlay),
+        Overlay::Setup(_) => UiAction::None,
     };
     if keep_overlay {
         state.overlay = Some(overlay);
     }
     action
+}
+
+pub fn apply_model_picker_choice(
+    picker: &mut ModelPickerState,
+    chosen_id: String,
+    save_as_harness_default: bool,
+    keep_overlay: &mut bool,
+) -> UiAction {
+    *keep_overlay = false;
+    match picker.target {
+        ModelPickerTarget::ActiveSession => {
+            if save_as_harness_default {
+                UiAction::SelectModelAndSaveDefault {
+                    harness_id: picker.harness_id.clone(),
+                    model_id: chosen_id,
+                }
+            } else {
+                UiAction::SelectModel(chosen_id)
+            }
+        }
+        ModelPickerTarget::HarnessDefault { .. } => UiAction::SetHarnessDefaultModel {
+            id: picker.harness_id.clone(),
+            model_id: Some(chosen_id),
+        },
+        ModelPickerTarget::SetupTierLead => {
+            if let Some(setup) = picker.return_to_setup.as_mut() {
+                setup.lead_model = chosen_id;
+                return UiAction::ApplyFusion(build_fusion_apply(setup, true));
+            }
+            UiAction::None
+        }
+        ModelPickerTarget::SetupTierMiddle => {
+            if let Some(setup) = picker.return_to_setup.as_mut() {
+                setup.middle_model = chosen_id;
+                return UiAction::ApplyFusion(build_fusion_apply(setup, true));
+            }
+            UiAction::None
+        }
+        ModelPickerTarget::SetupTierWorker => {
+            if let Some(setup) = picker.return_to_setup.as_mut() {
+                setup.worker_model = chosen_id;
+                return UiAction::ApplyFusion(build_fusion_apply(setup, true));
+            }
+            UiAction::None
+        }
+        ModelPickerTarget::FormDefaultModel => {
+            if let Some(setup) = picker.return_to_setup.as_mut()
+                && let Some(form) = setup.form.as_mut()
+            {
+                form.default_model.set_value(chosen_id);
+            }
+            UiAction::None
+        }
+    }
+}
+
+pub fn handle_model_picker_key(
+    picker: &mut ModelPickerState,
+    key: KeyEvent,
+    keep_overlay: &mut bool,
+) -> UiAction {
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('t') {
+        return UiAction::ProbeActiveHarnessForPicker(picker.harness_id.clone());
+    }
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && key.code == KeyCode::Char('d')
+        && picker.allow_save_default
+    {
+        if let Some(chosen) = resolve_picker_selection(picker) {
+            return apply_model_picker_choice(picker, chosen, true, keep_overlay);
+        }
+        return UiAction::None;
+    }
+    let result = filter_models(
+        &picker.models,
+        picker.current_model.as_deref(),
+        picker.query.value(),
+    );
+    match key.code {
+        KeyCode::Up => {
+            picker.selected = picker.selected.saturating_sub(1);
+            if picker.selected < picker.scroll {
+                picker.scroll = picker.selected;
+            }
+            UiAction::None
+        }
+        KeyCode::Down => {
+            if picker.selected + 1 < result.matches.len() {
+                picker.selected += 1;
+            }
+            UiAction::None
+        }
+        KeyCode::Enter => {
+            if let Some(chosen) = resolve_picker_selection(picker) {
+                return apply_model_picker_choice(picker, chosen, false, keep_overlay);
+            }
+            UiAction::None
+        }
+        _ => {
+            if picker.query.handle_key(key) {
+                picker.selected = 0;
+                picker.scroll = 0;
+            }
+            UiAction::None
+        }
+    }
+}
+
+pub fn resolve_picker_selection(picker: &ModelPickerState) -> Option<String> {
+    let result = filter_models(
+        &picker.models,
+        picker.current_model.as_deref(),
+        picker.query.value(),
+    );
+    if let Some(chosen) = result.matches.get(picker.selected) {
+        return Some(chosen.id.clone());
+    }
+    let custom = picker.query.value().trim();
+    (!custom.is_empty()).then(|| custom.to_owned())
 }
 
 fn handle_bridge_key(ov: &mut BridgeOverlay, key: KeyEvent, keep_overlay: &mut bool) -> UiAction {
@@ -227,37 +301,28 @@ fn handle_bridge_key(ov: &mut BridgeOverlay, key: KeyEvent, keep_overlay: &mut b
                 *keep_overlay = false;
                 return UiAction::DisconnectBridge;
             }
-            if ov.origin.trim().is_empty() || ov.token.trim().is_empty() {
+            if ov.origin.value().trim().is_empty() || ov.token.value().trim().is_empty() {
                 ov.error = "Host URL and JWT token are required.".to_owned();
                 return UiAction::None;
             }
             *keep_overlay = false;
             UiAction::ConnectBridge {
-                origin: ov.origin.trim().to_owned(),
-                token: ov.token.trim().to_owned(),
+                origin: ov.origin.value().trim().to_owned(),
+                token: ov.token.value().trim().to_owned(),
             }
         }
-        KeyCode::Backspace => {
+        _ => {
             match ov.focused {
                 0 => {
-                    ov.origin.pop();
+                    ov.origin.handle_key(key);
                 }
                 1 => {
-                    ov.token.pop();
+                    ov.token.handle_key(key);
                 }
                 _ => {}
             }
             UiAction::None
         }
-        KeyCode::Char(ch) => {
-            match ov.focused {
-                0 => ov.origin.push(ch),
-                1 => ov.token.push(ch),
-                _ => {}
-            }
-            UiAction::None
-        }
-        _ => UiAction::None,
     }
 }
 

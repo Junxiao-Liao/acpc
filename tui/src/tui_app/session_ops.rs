@@ -1,19 +1,20 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::handoff::{HandoffSource, prepare_switch};
 use acpc_core::orchestration::OrchestrationSession;
 use acpc_core::turn_queue::TurnQueue;
-use acpc_core::{
-    ActiveOrchestration, LocalEventStore, Session, SessionLease, TierMode, cached_registry_catalog,
-};
+use acpc_core::{ActiveOrchestration, LocalEventStore, Session, SessionLease, TierMode};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::launch_session::{self, LaunchInput};
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::input::FusionApply;
-use crate::tui_app::overlay_state::{FusionOverlay, HarnessesOverlay, Overlay};
+use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget, Overlay};
 use crate::tui_app::state::TuiState;
+use crate::tui_app::text_input::TextInput;
 
 pub struct ActiveSession {
     pub _lease: SessionLease,
@@ -31,14 +32,144 @@ impl ActiveSession {
     }
 }
 
-pub async fn start_new_session(
+pub enum SessionBgResult {
+    Started {
+        op_id: u64,
+        outcome: Result<launch_session::LaunchedSession, String>,
+        notice: String,
+    },
+    Switched {
+        op_id: u64,
+        target: String,
+        outcome: Result<Session, String>,
+        post_model: Option<String>,
+    },
+}
+
+pub struct StartSessionRequest {
+    pub op_id: u64,
+    pub local_cwd: PathBuf,
+    pub harness_id: Option<String>,
+    pub model_id: Option<String>,
+    pub import_native: Option<String>,
+    pub notice: String,
+}
+
+pub fn spawn_start_session(
+    store: LocalEventStore,
+    req: StartSessionRequest,
+    cancel: CancellationToken,
+    tx: mpsc::UnboundedSender<SessionBgResult>,
+) {
+    let StartSessionRequest {
+        op_id,
+        local_cwd,
+        harness_id,
+        model_id,
+        import_native,
+        notice,
+    } = req;
+    tokio::spawn(async move {
+        let outcome = tokio::select! {
+            _ = cancel.cancelled() => Err("Connection cancelled.".to_owned()),
+            res = start_new_session_raw(
+                &store,
+                &local_cwd,
+                harness_id.as_deref(),
+                model_id.as_deref(),
+                import_native.as_deref(),
+            ) => res.map_err(|e| e.to_string()),
+        };
+        let _ = tx.send(SessionBgResult::Started {
+            op_id,
+            outcome,
+            notice,
+        });
+    });
+}
+
+pub fn spawn_resume_session(
+    op_id: u64,
+    store: LocalEventStore,
+    logical_session_id: Uuid,
+    model_override: Option<String>,
+    cancel: CancellationToken,
+    tx: mpsc::UnboundedSender<SessionBgResult>,
+) {
+    tokio::spawn(async move {
+        let short = logical_session_id.to_string()[..8].to_owned();
+        let outcome = tokio::select! {
+            _ = cancel.cancelled() => Err("Resume cancelled.".to_owned()),
+            res = resume_existing_raw(&store, logical_session_id, model_override.as_deref()) => {
+                res.map_err(|e| e.to_string())
+            }
+        };
+        let _ = tx.send(SessionBgResult::Started {
+            op_id,
+            outcome,
+            notice: format!("Resumed session #{short}."),
+        });
+    });
+}
+
+pub struct SwitchHarnessRequest {
+    pub op_id: u64,
+    pub logical_session_id: Uuid,
+    pub local_cwd: PathBuf,
+    pub from_harness: String,
+    pub target: String,
+    pub post_model: Option<String>,
+}
+
+pub fn spawn_switch_harness(
+    store: LocalEventStore,
+    req: SwitchHarnessRequest,
+    cancel: CancellationToken,
+    tx: mpsc::UnboundedSender<SessionBgResult>,
+) {
+    let SwitchHarnessRequest {
+        op_id,
+        logical_session_id,
+        local_cwd,
+        from_harness,
+        target,
+        post_model,
+    } = req;
+    tokio::spawn(async move {
+        let outcome = tokio::select! {
+            _ = cancel.cancelled() => Err("Switch cancelled.".to_owned()),
+            res = async {
+                let registry = store.load_registry().await?;
+                prepare_switch(
+                    &store,
+                    logical_session_id,
+                    &registry,
+                    &local_cwd,
+                    HandoffSource {
+                        harness_id: from_harness.as_str(),
+                        is_local: true,
+                    },
+                    &target,
+                )
+                .await
+            } => res.map_err(|e| e.to_string()),
+        };
+        let _ = tx.send(SessionBgResult::Switched {
+            op_id,
+            target,
+            outcome,
+            post_model,
+        });
+    });
+}
+
+pub async fn start_new_session_raw(
     store: &LocalEventStore,
     local_cwd: &Path,
     harness_id: Option<&str>,
     model_id: Option<&str>,
     import_native: Option<&str>,
-    state: &mut TuiState,
-) -> anyhow::Result<ActiveSession> {
+) -> anyhow::Result<launch_session::LaunchedSession> {
     let registry = store.load_registry().await?;
     let settings = store.load_settings().await?;
     let chosen_harness = harness_id
@@ -51,7 +182,7 @@ pub async fn start_new_session(
             None
         }
     });
-    let launched = launch_session::start(LaunchInput {
+    launch_session::start(LaunchInput {
         registry: &registry,
         store,
         cwd: Some(local_cwd),
@@ -61,19 +192,16 @@ pub async fn start_new_session(
         resume: None,
         forms: true,
     })
-    .await?;
-    Ok(finalize_active(launched, store, state).await)
+    .await
 }
 
-pub async fn resume_existing_session(
+pub async fn resume_existing_raw(
     store: &LocalEventStore,
-    _local_cwd: &Path,
     logical_session_id: Uuid,
     model_override: Option<&str>,
-    state: &mut TuiState,
-) -> anyhow::Result<ActiveSession> {
+) -> anyhow::Result<launch_session::LaunchedSession> {
     let registry = store.load_registry().await?;
-    let launched = launch_session::start(LaunchInput {
+    launch_session::start(LaunchInput {
         registry: &registry,
         store,
         cwd: None,
@@ -83,18 +211,17 @@ pub async fn resume_existing_session(
         resume: Some(logical_session_id),
         forms: true,
     })
-    .await?;
-    state.local_cwd = launched.local_cwd.clone();
-    Ok(finalize_active(launched, store, state).await)
+    .await
 }
 
-async fn finalize_active(
+pub async fn finalize_active(
     launched: launch_session::LaunchedSession,
     store: &LocalEventStore,
     state: &mut TuiState,
 ) -> ActiveSession {
     let logical_session_id = launched.logical_session_id;
     let controls = launched.session.controls().clone();
+    state.local_cwd = launched.local_cwd.clone();
     state.reset_for_session(logical_session_id, launched.harness_id, controls);
     refresh_events(store, logical_session_id, state).await;
     ActiveSession {
@@ -107,6 +234,81 @@ async fn finalize_active(
     }
 }
 
+pub async fn build_active_model_picker(
+    store: &LocalEventStore,
+    state: &TuiState,
+    initial_query: String,
+) -> ModelPickerState {
+    let mut models = state.controls.models.clone();
+    if models.is_empty() && !state.harness.is_empty() {
+        models = store
+            .list_harness_models(&state.harness)
+            .await
+            .unwrap_or_default();
+    }
+    ModelPickerState {
+        title: if state.harness.is_empty() {
+            "Choose Model".to_owned()
+        } else {
+            format!("Choose Model · {}", state.harness)
+        },
+        harness_id: state.harness.clone(),
+        models,
+        current_model: state.controls.current_model.clone(),
+        query: TextInput::new(initial_query),
+        selected: 0,
+        scroll: 0,
+        allow_save_default: !state.harness.is_empty(),
+        target: ModelPickerTarget::ActiveSession,
+        return_to_setup: None,
+    }
+}
+
+pub fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestration> {
+    match apply.tier_mode {
+        TierMode::Solo => None,
+        TierMode::TwoTier => apply
+            .worker_harness
+            .clone()
+            .map(|worker| ActiveOrchestration {
+                middle: None,
+                middle_model: None,
+                worker,
+                worker_model: apply.worker_model.clone(),
+            }),
+        TierMode::ThreeTier => apply
+            .worker_harness
+            .clone()
+            .map(|worker| ActiveOrchestration {
+                middle: apply.middle_harness.clone(),
+                middle_model: apply.middle_model.clone(),
+                worker,
+                worker_model: apply.worker_model.clone(),
+            }),
+    }
+}
+
+pub async fn open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
+    open_pending_form_from_broker(active.map(|live| &live.broker), state).await;
+}
+
+pub async fn open_pending_form_from_broker(broker: Option<&DecisionBroker>, state: &mut TuiState) {
+    let Some(first) = state.pending_forms.first() else {
+        return;
+    };
+    if let Some(broker) = broker {
+        let cards = broker.cards().await;
+        if let Some(BrokerCard::Form(view)) = cards
+            .into_iter()
+            .find(|card| card.decision_id() == first.decision_id)
+        {
+            state.overlay = Some(Overlay::Form(FormState::from_view(&view)));
+            return;
+        }
+    }
+    state.overlay = Some(Overlay::Form(FormState::from_card(first)));
+}
+
 pub async fn perform_switch(
     active: &mut ActiveSession,
     store: &LocalEventStore,
@@ -117,12 +319,9 @@ pub async fn perform_switch(
     if target.is_empty() || target == state.harness.as_str() {
         return;
     }
-    let registry = match store.load_registry().await {
-        Ok(registry) => registry,
-        Err(error) => {
-            state.notice = format!("Switch failed: {error}");
-            return;
-        }
+    let Ok(registry) = store.load_registry().await else {
+        state.notice = "Switch failed: registry unavailable.".to_owned();
+        return;
     };
     match prepare_switch(
         store,
@@ -151,179 +350,6 @@ pub async fn perform_switch(
             state.notice = format!("Switch failed: {error}");
         }
     }
-}
-
-pub async fn apply_fusion_settings(
-    active: &mut Option<ActiveSession>,
-    store: &LocalEventStore,
-    local_cwd: &Path,
-    apply: FusionApply,
-    state: &mut TuiState,
-) {
-    let next_orch = match apply.tier_mode {
-        TierMode::Solo => None,
-        TierMode::TwoTier => apply
-            .worker_harness
-            .clone()
-            .map(|worker| ActiveOrchestration {
-                middle: None,
-                middle_model: None,
-                worker,
-                worker_model: apply.worker_model.clone(),
-            }),
-        TierMode::ThreeTier => apply
-            .worker_harness
-            .clone()
-            .map(|worker| ActiveOrchestration {
-                middle: apply.middle_harness.clone(),
-                middle_model: apply.middle_model.clone(),
-                worker,
-                worker_model: apply.worker_model.clone(),
-            }),
-    };
-
-    if apply.save_default
-        && let Ok(mut settings) = store.load_settings().await
-    {
-        settings.tier_mode = apply.tier_mode;
-        settings.lead_harness = Some(apply.lead_harness.clone());
-        settings.lead_model = apply.lead_model.clone();
-        settings.middle_harness = apply.middle_harness.clone();
-        settings.middle_model = apply.middle_model.clone();
-        settings.worker_harness = apply.worker_harness.clone();
-        settings.worker_model = apply.worker_model.clone();
-        settings.allow_automated_workers = apply.allow_automated_workers;
-        if let Err(error) = store.save_settings(&settings).await {
-            state.notice = format!("Could not save Fusion settings: {error}");
-            return;
-        }
-    }
-
-    let orch_changed = state.orchestration != next_orch;
-    state.orchestration = next_orch;
-    if state.orchestration.is_some() {
-        state.show_workers_pane = true;
-    }
-
-    if let Some(live) = active.as_mut() {
-        if orch_changed {
-            let old_orch = std::mem::take(&mut live.orch_session);
-            old_orch.shutdown().await;
-            state.workers.clear();
-        }
-        if !apply.lead_harness.is_empty() && apply.lead_harness != state.harness {
-            perform_switch(live, store, local_cwd, &apply.lead_harness, state).await;
-        }
-        if let Some(model_id) = apply.lead_model.as_deref()
-            && state.controls.current_model.as_deref() != Some(model_id)
-        {
-            match live.session.set_model(model_id).await {
-                Ok(()) => state.controls = live.session.controls().clone(),
-                Err(error) => {
-                    state.notice = format!("Fusion updated; model update failed: {error}");
-                    return;
-                }
-            }
-        }
-    } else if !apply.lead_harness.is_empty() {
-        match start_new_session(
-            store,
-            local_cwd,
-            Some(&apply.lead_harness),
-            apply.lead_model.as_deref(),
-            None,
-            state,
-        )
-        .await
-        {
-            Ok(started) => *active = Some(started),
-            Err(error) => {
-                state.notice = format!("Could not start session: {error}");
-                return;
-            }
-        }
-    }
-
-    state.notice = if apply.save_default {
-        format!("Applied & saved Fusion ({}).", state.tier_summary())
-    } else {
-        format!("Applied Fusion for session ({}).", state.tier_summary())
-    };
-}
-
-pub async fn build_harnesses_overlay(
-    store: &LocalEventStore,
-    first_run: bool,
-    status: String,
-    status_is_error: bool,
-) -> HarnessesOverlay {
-    let configured = store
-        .list_harnesses()
-        .await
-        .map(|map| map.into_iter().collect())
-        .unwrap_or_default();
-    let default_lead = store
-        .load_settings()
-        .await
-        .ok()
-        .and_then(|s| s.lead_harness);
-    let catalog = cached_registry_catalog(store).await.unwrap_or_default();
-    HarnessesOverlay {
-        first_run,
-        configured,
-        registry_agents: catalog.agents,
-        registry_synced_at_ms: catalog.synced_at_ms,
-        filter: String::new(),
-        filtering: false,
-        default_lead,
-        selected: 0,
-        form: None,
-        pending_consent: None,
-        status,
-        status_is_error,
-    }
-}
-
-pub async fn build_fusion_overlay(store: &LocalEventStore, state: &TuiState) -> FusionOverlay {
-    let harnesses = store.list_harnesses().await.unwrap_or_default();
-    let mut settings = store.load_settings().await.unwrap_or_default();
-    if let Some(active) = &state.orchestration {
-        settings.tier_mode = active.tier_mode();
-        settings.middle_harness = active.middle.clone();
-        settings.middle_model = active.middle_model.clone();
-        settings.worker_harness = Some(active.worker.clone());
-        settings.worker_model = active.worker_model.clone();
-        settings.allow_automated_workers = true;
-    }
-    let profiles = store.list_profiles().await.unwrap_or_default();
-    FusionOverlay::from_state(
-        &harnesses,
-        &settings,
-        &state.harness,
-        state.controls.current_model.as_deref(),
-        profiles,
-    )
-}
-
-pub async fn open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
-    open_pending_form_from_broker(active.map(|live| &live.broker), state).await;
-}
-
-pub async fn open_pending_form_from_broker(broker: Option<&DecisionBroker>, state: &mut TuiState) {
-    let Some(first) = state.pending_forms.first() else {
-        return;
-    };
-    if let Some(broker) = broker {
-        let cards = broker.cards().await;
-        if let Some(BrokerCard::Form(view)) = cards
-            .into_iter()
-            .find(|card| card.decision_id() == first.decision_id)
-        {
-            state.overlay = Some(Overlay::Form(FormState::from_view(&view)));
-            return;
-        }
-    }
-    state.overlay = Some(Overlay::Form(FormState::from_card(first)));
 }
 
 pub async fn refresh_events(

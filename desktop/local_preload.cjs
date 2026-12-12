@@ -4,7 +4,12 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   harnesses: () => ipcRenderer.invoke('local-acpc-request', 'harnesses', []),
   registryCatalog: () => ipcRenderer.invoke('local-acpc-request', 'registryCatalog', []),
   syncRegistry: () => ipcRenderer.invoke('local-acpc-request', 'syncRegistry', []),
-  probeHarness: (harness) => ipcRenderer.invoke('local-acpc-request', 'probeHarness', [harness]),
+  probeHarness: (harness, harnessId) =>
+    ipcRenderer.invoke(
+      'local-acpc-request',
+      'probeHarness',
+      harnessId ? [harness, harnessId] : [harness],
+    ),
   saveHarness: (id, harness) => ipcRenderer.invoke('local-acpc-request', 'saveHarness', [id, harness]),
   deleteHarness: (id) => ipcRenderer.invoke('local-acpc-request', 'deleteHarness', [id]),
   settings: () => ipcRenderer.invoke('local-acpc-request', 'settings', []),
@@ -18,6 +23,36 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   resume: (id) => ipcRenderer.invoke('local-acpc-request', 'resume', [id]),
   release: (id) => ipcRenderer.invoke('local-acpc-request', 'release', [id]),
   events: (id, afterSeq) => ipcRenderer.invoke('local-acpc-request', 'events', [id, afterSeq]),
+  subscribeSession: (id, afterSeq, onEvent, onEnd) => {
+    let streamId = null
+    let cancelled = false
+    const handleEvent = (_event, msg) => {
+      if (msg && msg.streamId === streamId) onEvent(msg.event)
+    }
+    const handleEnd = (_event, msg) => {
+      if (msg && msg.streamId === streamId && onEnd) onEnd(msg.status)
+    }
+    ipcRenderer.on('local-acpc-stream-event', handleEvent)
+    ipcRenderer.on('local-acpc-stream-end', handleEnd)
+    void ipcRenderer.invoke('local-acpc-stream-open', id, afterSeq).then((opened) => {
+      if (cancelled) {
+        if (opened) void ipcRenderer.invoke('local-acpc-stream-close', opened)
+        return
+      }
+      streamId = opened
+      if (!opened && onEnd) onEnd(503)
+    })
+    return () => {
+      cancelled = true
+      ipcRenderer.off('local-acpc-stream-event', handleEvent)
+      ipcRenderer.off('local-acpc-stream-end', handleEnd)
+      if (streamId) {
+        const closingId = streamId
+        streamId = null
+        void ipcRenderer.invoke('local-acpc-stream-close', closingId)
+      }
+    }
+  },
   prompt: (id, text) => ipcRenderer.invoke('local-acpc-request', 'prompt', [id, text]),
   cancelTurn: (id, turnId) => ipcRenderer.invoke('local-acpc-request', 'cancelTurn', [id, turnId]),
   resolvePermission: (id, decisionId, decision) =>

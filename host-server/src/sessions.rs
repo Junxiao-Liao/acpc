@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::extract::{json_body, path_value};
 use crate::mutation::commit;
 use crate::workspace::workspace_path;
-use crate::{ApiError, HostState};
+use crate::{ApiError, DetailedError, HostState};
 
 pub(crate) const SESSION_LIMIT: usize = 16;
 
@@ -26,7 +26,7 @@ pub struct CreateSessionBody {
 pub(crate) async fn create_session(
     State(state): State<HostState>,
     body: Result<Json<CreateSessionBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let body = json_body(body)?;
     commit(async move { create_session_inner(state, body).await }).await
 }
@@ -34,67 +34,90 @@ pub(crate) async fn create_session(
 async fn create_session_inner(
     state: HostState,
     body: CreateSessionBody,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let _operation = state.local_session_operation().await?;
     let workspace = workspace_path(&state.workspace_root, &body.workspace)
         .await
-        .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?;
-    let mut sessions = state.sessions.lock().await;
-    if sessions.len() >= SESSION_LIMIT {
-        return Err(ApiError(StatusCode::CONFLICT, "session limit reached"));
+        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, "invalid workspace"))?;
+    {
+        let sessions = state.sessions.lock().await;
+        if sessions.len() >= SESSION_LIMIT {
+            return Err(DetailedError::message(
+                StatusCode::CONFLICT,
+                "session limit reached",
+            ));
+        }
     }
-    let registry = state
-        .store
-        .load_registry()
-        .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable"))?;
-    let settings = state
-        .store
-        .load_settings()
-        .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "settings unavailable"))?;
+    let harnesses = state.store.list_harnesses().await.map_err(|_| {
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable")
+    })?;
+    let settings = state.store.load_settings().await.map_err(|_| {
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "settings unavailable")
+    })?;
     let harness_id = body
         .harness
         .as_deref()
         .map(str::trim)
         .filter(|id| !id.is_empty())
-        .or_else(|| settings.effective_lead(&registry))
-        .ok_or(ApiError(StatusCode::BAD_REQUEST, "no harness configured"))?
+        .or_else(|| {
+            settings
+                .lead_harness
+                .as_deref()
+                .filter(|id| harnesses.contains_key(*id))
+                .or_else(|| harnesses.keys().next().map(String::as_str))
+        })
+        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, "no harness configured"))?
         .to_owned();
-    let harness = registry
-        .harness(&harness_id)
-        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "unknown harness"))?;
+    let harness = harnesses
+        .get(&harness_id)
+        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, "unknown harness"))?;
     let wire_cwd = harness
         .wire_cwd(&workspace)
-        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?
+        .map_err(|_| DetailedError::message(StatusCode::BAD_REQUEST, "invalid workspace"))?
         .to_owned();
     let logical_session_id = Uuid::new_v4();
     let lease = state
         .store
         .try_claim(logical_session_id)
         .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?
-        .ok_or(ApiError(
-            StatusCode::CONFLICT,
-            "session is active elsewhere",
-        ))?;
-    let transport = connect(harness, &workspace)
-        .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?;
+        .map_err(|_| {
+            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed")
+        })?
+        .ok_or_else(|| {
+            DetailedError::message(StatusCode::CONFLICT, "session is active elsewhere")
+        })?;
+    let transport = connect(harness, &workspace).await.map_err(|error| {
+        DetailedError::message(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("session launch failed: {error}"),
+        )
+    })?;
     let connection = NativeConnection::open_with_forms(Peer::new(transport), true)
         .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?;
-    let mut session = connection
-        .new_session(&wire_cwd)
-        .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?;
-    if settings.lead_harness.as_deref() == Some(harness_id.as_str())
-        && let Some(model_id) = settings
-            .lead_model
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-    {
+        .map_err(|error| {
+            DetailedError::message(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("session launch failed: {error}"),
+            )
+        })?;
+    let mut session = connection.new_session(&wire_cwd).await.map_err(|error| {
+        DetailedError::message(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("session launch failed: {error}"),
+        )
+    })?;
+    if !session.controls().models.is_empty() {
+        let _ = state
+            .store
+            .replace_harness_models(&harness_id, session.controls().models.clone())
+            .await;
+    }
+    let tier_model = if settings.lead_harness.as_deref() == Some(harness_id.as_str()) {
+        settings.lead_model.as_deref()
+    } else {
+        None
+    };
+    if let Some(model_id) = harness.effective_model(tier_model) {
         let _ = session.set_model(model_id).await;
     }
     let binding = Event::HarnessBound {
@@ -110,7 +133,7 @@ async fn create_session_inner(
     .await;
     if recorded.is_err() {
         session.shutdown().await;
-        return Err(ApiError(
+        return Err(DetailedError::message(
             StatusCode::INTERNAL_SERVER_ERROR,
             "session recording failed",
         ));
@@ -122,7 +145,22 @@ async fn create_session_inner(
         lease,
         workspace,
     );
-    sessions.insert(logical_session_id, live);
+    let inserted = {
+        let mut sessions = state.sessions.lock().await;
+        if sessions.len() >= SESSION_LIMIT {
+            false
+        } else {
+            sessions.insert(logical_session_id, live.clone());
+            true
+        }
+    };
+    if !inserted {
+        live.stop().await;
+        return Err(DetailedError::message(
+            StatusCode::CONFLICT,
+            "session limit reached",
+        ));
+    }
     Ok((StatusCode::CREATED, Json(json!({"id":logical_session_id}))))
 }
 

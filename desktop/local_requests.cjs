@@ -11,10 +11,13 @@ function localRequest(action, args) {
     case 'registryCatalog':
       return args.length === 0 ? ['GET', '/api/harnesses/registry'] : null
     case 'syncRegistry':
-      return args.length === 0 ? ['POST', '/api/harnesses/registry/sync'] : null
+      return args.length === 0 ? ['POST', '/api/harnesses/registry/sync', undefined, 30_000] : null
     case 'probeHarness': {
-      if (args.length !== 1 || typeof args[0] !== 'object' || args[0] === null) return null
-      return ['POST', '/api/harnesses/probe', args[0]]
+      if (args.length < 1 || args.length > 2 || typeof args[0] !== 'object' || args[0] === null) return null
+      const body = args.length === 2 && typeof args[1] === 'string' && HARNESS.test(args[1])
+        ? { ...args[0], harness_id: args[1] }
+        : args[0]
+      return ['POST', '/api/harnesses/probe', body, 30_000]
     }
     case 'saveHarness': {
       if (args.length !== 2 || typeof args[0] !== 'string' || !HARNESS.test(args[0])) return null
@@ -48,11 +51,11 @@ function localRequest(action, args) {
       return args.length === 0 ? ['GET', '/api/skills'] : null
     case 'create': {
       if (args.length !== 1 || typeof args[0] !== 'string' || args[0].length > 256) return null
-      return ['POST', '/api/sessions', { harness: args[0] || null, workspace: '.' }]
+      return ['POST', '/api/sessions', { harness: args[0] || null, workspace: '.' }, 120_000]
     }
     case 'resume':
       if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      return ['POST', `/api/sessions/${args[0]}/resume`]
+      return ['POST', `/api/sessions/${args[0]}/resume`, undefined, 120_000]
     case 'release':
       if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
       return ['DELETE', `/api/sessions/${args[0]}`]
@@ -88,7 +91,7 @@ function localRequest(action, args) {
     case 'switchHarness': {
       if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
       if (typeof args[1] !== 'string' || !HARNESS.test(args[1])) return null
-      return ['POST', `/api/sessions/${args[0]}/switch`, { harness: args[1] }]
+      return ['POST', `/api/sessions/${args[0]}/switch`, { harness: args[1] }, 120_000]
     }
     case 'controls': {
       if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null

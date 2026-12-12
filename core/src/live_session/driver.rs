@@ -157,12 +157,23 @@ async fn execute_turn(
 
     let result = {
         let update_store = input.store.clone();
+        let controls_lock = Arc::clone(&input.shared.controls);
         let logical_session_id = input.logical_session_id;
         let prompt = session.prompt_controlled(
             &turn.text,
             Some(&input.broker),
             turn.cancellation.clone(),
             async move |update| -> anyhow::Result<()> {
+                let kind = update
+                    .get("sessionUpdate")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                if matches!(
+                    kind,
+                    "available_commands_update" | "current_model_update" | "config_option_update"
+                ) {
+                    controls_lock.write().await.apply_session_update(&update);
+                }
                 update_store
                     .append(logical_session_id, Event::AgentUpdate { update })
                     .await?;

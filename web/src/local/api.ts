@@ -1,9 +1,14 @@
 import type { FormDecision } from '../hosted/formProjection'
 import type { PermissionDecision, PermissionStatus } from '../hosted/permissions'
-import type { ModelSearchResult, SessionControls, SessionEvent } from '../hosted/types'
+import type {
+  ModelSearchResult,
+  SessionControls,
+  SessionEvent,
+  SessionModel,
+} from '../hosted/types'
 
-export type Reply<T> = { status: number; data: T | null }
-export type Summary = { id: string; cwd: string; created_at_ms: number }
+export type Reply<T> = { status: number; data: T | null; error?: string | null }
+export type Summary = { id: string; cwd: string; created_at_ms: number; active?: boolean }
 export type HarnessLoginConfig = { command: string; args: string[] }
 export type Harness = {
   id: string
@@ -12,8 +17,10 @@ export type Harness = {
   env: Record<string, string>
   login: HarnessLoginConfig | null
   consumer_subscription: boolean
+  default_model: string | null
+  models?: SessionModel[]
 }
-export type HarnessInput = Omit<Harness, 'id'>
+export type HarnessInput = Omit<Harness, 'id' | 'models'>
 export type RegistryResolution =
   | { kind: 'local_binary'; command: string; args: string[] }
   | {
@@ -45,6 +52,9 @@ export type HarnessProbeReply =
       agent_name: string | null
       agent_version: string | null
       summary: string
+      models?: SessionModel[]
+      current_model?: string | null
+      session_note?: string | null
     }
   | { ok: false; error: string }
 export type TierMode = 'solo' | 'two_tier' | 'three_tier'
@@ -90,7 +100,7 @@ export type LocalApi = {
   harnesses: () => Promise<Reply<Harness[]>>
   registryCatalog: () => Promise<Reply<RegistryCatalogSnapshot>>
   syncRegistry: () => Promise<Reply<RegistryCatalogSnapshot>>
-  probeHarness: (harness: HarnessInput) => Promise<Reply<HarnessProbeReply>>
+  probeHarness: (harness: HarnessInput, harnessId?: string) => Promise<Reply<HarnessProbeReply>>
   saveHarness: (id: string, harness: HarnessInput) => Promise<Reply<null>>
   deleteHarness: (id: string) => Promise<Reply<null>>
   settings: () => Promise<Reply<LocalSettings>>
@@ -104,6 +114,12 @@ export type LocalApi = {
   resume: (id: string) => Promise<Reply<{ id: string }>>
   release: (id: string) => Promise<Reply<null>>
   events: (id: string, afterSeq: number) => Promise<Reply<SessionEvent[]>>
+  subscribeSession?: (
+    id: string,
+    afterSeq: number,
+    onEvent: (event: SessionEvent) => void,
+    onEnd?: (status: number) => void,
+  ) => () => void
   prompt: (id: string, text: string) => Promise<Reply<PromptAccepted>>
   cancelTurn: (id: string, turnId: string) => Promise<Reply<{ requested: boolean }>>
   resolvePermission: (id: string, decisionId: string, decision: PermissionDecision) => Promise<Reply<{ status: PermissionStatus }>>
@@ -126,14 +142,28 @@ declare global {
   }
 }
 
+export function replyError<T>(reply: Reply<T>, fallback: string): string {
+  const detail = typeof reply.error === 'string' ? reply.error.trim() : ''
+  return detail !== '' ? detail : fallback
+}
+
+export function errorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim() !== '') return error.message
+  return fallback
+}
+
 export function requireSuccess<T>(reply: Reply<T>): Reply<T> {
-  if (reply.status < 200 || reply.status >= 300) throw new Error('The local host did not accept the request.')
+  if (reply.status < 200 || reply.status >= 300) {
+    throw new Error(replyError(reply, 'The local host did not accept the request.'))
+  }
   return reply
 }
 
 export function requireData<T>(reply: Reply<T>): T {
-  if (reply.data === null) throw new Error('The local host did not answer as expected.')
+  if (reply.data === null) {
+    throw new Error(replyError(reply, 'The local host did not answer as expected.'))
+  }
   return reply.data
 }
 
-export type { SessionEvent }
+export type { SessionEvent, SessionModel }

@@ -1,0 +1,437 @@
+use ratatui::buffer::Buffer;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+use crate::tui_app::theme::TEXT_STRONG;
+
+#[derive(Clone, Debug)]
+pub struct RenderedLine {
+    pub line: Line<'static>,
+    pub source: String,
+    pub gutter_cols: usize,
+    pub join_with_previous: Option<&'static str>,
+    pub col_to_source_byte: Vec<usize>,
+    pub copy_block: Option<usize>,
+}
+
+impl RenderedLine {
+    pub fn empty() -> Self {
+        Self {
+            line: Line::default(),
+            source: String::new(),
+            gutter_cols: 0,
+            join_with_previous: None,
+            col_to_source_byte: Vec::new(),
+            copy_block: None,
+        }
+    }
+
+    pub fn plain(
+        line: Line<'static>,
+        source: String,
+        gutter_cols: usize,
+        join_with_previous: Option<&'static str>,
+    ) -> Self {
+        let col_to_source_byte = build_linear_map(&source, gutter_cols);
+        Self {
+            line,
+            source,
+            gutter_cols,
+            join_with_previous,
+            col_to_source_byte,
+            copy_block: None,
+        }
+    }
+
+    pub fn with_copy_block(mut self, block_index: usize) -> Self {
+        self.copy_block = Some(block_index);
+        self
+    }
+
+    pub fn visible_width(&self) -> usize {
+        self.line
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref().width())
+            .sum()
+    }
+
+    pub fn slice_source(&self, start_col: usize, end_col: usize) -> &str {
+        if self.source.is_empty() || start_col >= end_col {
+            return "";
+        }
+        let width = self.visible_width();
+        if start_col <= self.gutter_cols && end_col >= width {
+            return &self.source;
+        }
+        let start_byte = self.byte_at_col(start_col, false);
+        let end_byte = self.byte_at_col(end_col, true);
+        if start_byte >= end_byte || end_byte > self.source.len() {
+            return "";
+        }
+        &self.source[start_byte..end_byte]
+    }
+
+    fn byte_at_col(&self, col: usize, is_end: bool) -> usize {
+        if self.col_to_source_byte.is_empty() {
+            return if is_end { self.source.len() } else { 0 };
+        }
+        if col <= self.gutter_cols {
+            return 0;
+        }
+        let idx = col.min(self.col_to_source_byte.len());
+        if idx >= self.col_to_source_byte.len() {
+            self.source.len()
+        } else {
+            self.col_to_source_byte[idx].min(self.source.len())
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DragSelection {
+    pub anchor_line: usize,
+    pub anchor_col: usize,
+    pub focus_line: usize,
+    pub focus_col: usize,
+    pub dragging: bool,
+}
+
+impl DragSelection {
+    pub fn start(line: usize, col: usize) -> Self {
+        Self {
+            anchor_line: line,
+            anchor_col: col,
+            focus_line: line,
+            focus_col: col,
+            dragging: true,
+        }
+    }
+
+    pub fn update(&mut self, line: usize, col: usize) {
+        self.focus_line = line;
+        self.focus_col = col;
+    }
+
+    pub fn finish(&mut self, line: usize, col: usize) {
+        self.focus_line = line;
+        self.focus_col = col;
+        self.dragging = false;
+    }
+
+    pub fn is_non_empty(&self) -> bool {
+        self.anchor_line != self.focus_line || self.anchor_col != self.focus_col
+    }
+
+    pub fn ordered(&self) -> ((usize, usize), (usize, usize)) {
+        if (self.anchor_line, self.anchor_col) <= (self.focus_line, self.focus_col) {
+            (
+                (self.anchor_line, self.anchor_col),
+                (self.focus_line, self.focus_col),
+            )
+        } else {
+            (
+                (self.focus_line, self.focus_col),
+                (self.anchor_line, self.anchor_col),
+            )
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenSelection {
+    pub anchor_row: u16,
+    pub anchor_col: u16,
+    pub focus_row: u16,
+    pub focus_col: u16,
+    pub dragging: bool,
+}
+
+impl ScreenSelection {
+    pub fn start(row: u16, col: u16) -> Self {
+        Self {
+            anchor_row: row,
+            anchor_col: col,
+            focus_row: row,
+            focus_col: col,
+            dragging: true,
+        }
+    }
+
+    pub fn update(&mut self, row: u16, col: u16) {
+        self.focus_row = row;
+        self.focus_col = col;
+    }
+
+    pub fn finish(&mut self, row: u16, col: u16) {
+        self.focus_row = row;
+        self.focus_col = col;
+        self.dragging = false;
+    }
+
+    pub fn is_non_empty(&self) -> bool {
+        self.anchor_row != self.focus_row || self.anchor_col != self.focus_col
+    }
+
+    pub fn ordered(&self) -> ((u16, u16), (u16, u16)) {
+        if (self.anchor_row, self.anchor_col) <= (self.focus_row, self.focus_col) {
+            (
+                (self.anchor_row, self.anchor_col),
+                (self.focus_row, self.focus_col),
+            )
+        } else {
+            (
+                (self.focus_row, self.focus_col),
+                (self.anchor_row, self.anchor_col),
+            )
+        }
+    }
+}
+
+pub fn extract_markdown(lines: &[RenderedLine], selection: &DragSelection) -> Option<String> {
+    if !selection.is_non_empty() || lines.is_empty() {
+        return None;
+    }
+    let ((start_line, start_col), (end_line, end_col)) = selection.ordered();
+    let last_valid = lines.len().saturating_sub(1);
+    let from = start_line.min(last_valid);
+    let to = end_line.min(last_valid);
+    let mut output = String::new();
+    let mut has_prev = false;
+    for (abs_line, rendered) in lines.iter().enumerate().take(to + 1).skip(from) {
+        let width = rendered.visible_width();
+        let line_start = if abs_line == from { start_col } else { 0 };
+        let line_end = if abs_line == to { end_col } else { width };
+        let slice = rendered.slice_source(line_start, line_end);
+        if has_prev {
+            if let Some(join) = rendered.join_with_previous {
+                output.push_str(join);
+            } else {
+                output.push('\n');
+            }
+        }
+        output.push_str(slice);
+        has_prev = true;
+    }
+    let trimmed = trim_copied_edges(&output);
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+
+pub fn apply_transcript_highlight(
+    lines: &[RenderedLine],
+    viewport_start_line: usize,
+    selection: Option<&DragSelection>,
+) -> Vec<Line<'static>> {
+    let Some(sel) = selection.filter(|sel| sel.is_non_empty()) else {
+        return lines.iter().map(|rendered| rendered.line.clone()).collect();
+    };
+    let ((start_line, start_col), (end_line, end_col)) = sel.ordered();
+    lines
+        .iter()
+        .enumerate()
+        .map(|(offset, rendered)| {
+            let abs_line = viewport_start_line + offset;
+            if abs_line < start_line || abs_line > end_line {
+                return rendered.line.clone();
+            }
+            let width = rendered.visible_width();
+            let from = if abs_line == start_line { start_col } else { 0 };
+            let to = if abs_line == end_line { end_col } else { width };
+            highlight_line(&rendered.line, from, to)
+        })
+        .collect()
+}
+
+pub fn apply_screen_highlight(buffer: &mut Buffer, selection: Option<&ScreenSelection>) {
+    let Some(sel) = selection.filter(|s| s.is_non_empty()) else {
+        return;
+    };
+    let area = buffer.area;
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let ((start_row, start_col), (end_row, end_col)) = sel.ordered();
+    let max_row = area.y + area.height - 1;
+    let max_col = area.x + area.width - 1;
+    let r_from = start_row.clamp(area.y, max_row);
+    let r_to = end_row.clamp(area.y, max_row);
+    for row in r_from..=r_to {
+        let c_from = if row == r_from {
+            start_col.clamp(area.x, max_col)
+        } else {
+            area.x
+        };
+        let c_to = if row == r_to {
+            end_col.clamp(area.x, max_col)
+        } else {
+            max_col
+        };
+        for col in c_from..=c_to {
+            if let Some(cell) = buffer.cell_mut((col, row)) {
+                cell.modifier.insert(Modifier::REVERSED);
+            }
+        }
+    }
+}
+
+pub fn extract_screen_text(buffer: &Buffer, selection: &ScreenSelection) -> Option<String> {
+    if !selection.is_non_empty() {
+        return None;
+    }
+    let area = buffer.area;
+    if area.width == 0 || area.height == 0 {
+        return None;
+    }
+    let ((start_row, start_col), (end_row, end_col)) = selection.ordered();
+    let max_row = area.y + area.height - 1;
+    let max_col = area.x + area.width - 1;
+    let r_from = start_row.clamp(area.y, max_row);
+    let r_to = end_row.clamp(area.y, max_row);
+    let mut rows = Vec::with_capacity((r_to - r_from + 1) as usize);
+    for row in r_from..=r_to {
+        let c_from = if row == r_from {
+            start_col.clamp(area.x, max_col)
+        } else {
+            area.x
+        };
+        let c_to = if row == r_to {
+            end_col.clamp(area.x, max_col)
+        } else {
+            max_col
+        };
+        let mut line = String::new();
+        for col in c_from..=c_to {
+            if let Some(cell) = buffer.cell((col, row)) {
+                let sym = cell.symbol();
+                if !sym.is_empty() {
+                    line.push_str(sym);
+                }
+            }
+        }
+        rows.push(line.trim_end().to_owned());
+    }
+    let trimmed = trim_copied_edges(&rows.join("\n"));
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+
+pub fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(usize, usize)> {
+    if column < rendered.gutter_cols {
+        return None;
+    }
+    let text: String = rendered
+        .line
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    if text.is_empty() {
+        return None;
+    }
+    let mut col = 0usize;
+    let mut cells = Vec::new();
+    for ch in text.chars() {
+        let w = ch.width().unwrap_or(0).max(1);
+        cells.push((col, col + w, ch));
+        col += w;
+    }
+    let index = cells
+        .iter()
+        .position(|(start, end, _)| column >= *start && column < *end)
+        .or_else(|| {
+            column.checked_sub(1).and_then(|prev| {
+                cells
+                    .iter()
+                    .position(|(start, end, _)| prev >= *start && prev < *end)
+            })
+        })?;
+    let (_, _, ch) = cells[index];
+    if !(ch.is_alphanumeric() || ch == '_' || ch == '-' || ch == '/' || ch == '.') {
+        let (start, end, _) = cells[index];
+        return (end > start).then_some((start, end));
+    }
+    let mut first = index;
+    while first > 0 && is_word_char(cells[first - 1].2) {
+        first -= 1;
+    }
+    let mut last = index;
+    while last + 1 < cells.len() && is_word_char(cells[last + 1].2) {
+        last += 1;
+    }
+    Some((cells[first].0, cells[last].1))
+}
+
+pub fn line_selection(rendered: &RenderedLine) -> Option<(usize, usize)> {
+    let width = rendered.visible_width();
+    (width > 0).then_some((0, width))
+}
+
+pub fn trim_copied_edges(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let first = lines.iter().position(|line| !line.trim().is_empty());
+    let last = lines.iter().rposition(|line| !line.trim().is_empty());
+    match (first, last) {
+        (Some(start), Some(end)) => lines[start..=end]
+            .iter()
+            .map(|line| line.trim_end())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || matches!(ch, '_' | '-' | '/' | '.')
+}
+
+fn highlight_line(line: &Line<'static>, from: usize, to: usize) -> Line<'static> {
+    if from >= to {
+        return line.clone();
+    }
+    let selected_style = Style::default()
+        .fg(TEXT_STRONG)
+        .add_modifier(Modifier::REVERSED);
+    let mut out_spans = Vec::new();
+    let mut col = 0usize;
+    for span in &line.spans {
+        let mut normal_buf = String::new();
+        let mut selected_buf = String::new();
+        for ch in span.content.chars() {
+            let cw = ch.width().unwrap_or(0).max(1);
+            let inside = col + cw > from && col < to;
+            if inside {
+                if !normal_buf.is_empty() {
+                    out_spans.push(Span::styled(std::mem::take(&mut normal_buf), span.style));
+                }
+                selected_buf.push(ch);
+            } else {
+                if !selected_buf.is_empty() {
+                    out_spans.push(Span::styled(
+                        std::mem::take(&mut selected_buf),
+                        selected_style,
+                    ));
+                }
+                normal_buf.push(ch);
+            }
+            col += cw;
+        }
+        if !normal_buf.is_empty() {
+            out_spans.push(Span::styled(normal_buf, span.style));
+        }
+        if !selected_buf.is_empty() {
+            out_spans.push(Span::styled(selected_buf, selected_style));
+        }
+    }
+    Line::from(out_spans)
+}
+
+fn build_linear_map(source: &str, gutter_cols: usize) -> Vec<usize> {
+    let mut map = vec![0usize; gutter_cols];
+    for (byte_index, ch) in source.char_indices() {
+        let cw = ch.width().unwrap_or(0).max(1);
+        for _ in 0..cw {
+            map.push(byte_index);
+        }
+    }
+    map
+}

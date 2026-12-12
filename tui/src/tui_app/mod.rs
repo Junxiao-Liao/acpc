@@ -1,20 +1,34 @@
+mod actions;
+mod background;
+mod bg_results;
 mod bridge;
+mod clipboard;
 mod commands;
 mod editor;
 mod form_state;
-mod fusion_overlay;
-mod harness_actions;
-mod harnesses_overlay;
+mod frame_scheduler;
 mod input;
 mod input_overlays;
 mod markdown;
 mod overlay_state;
+mod pointer;
+mod pointer_clicks;
 mod render;
+mod render_docks;
 mod render_overlays;
+mod render_transcript;
+mod selection;
 mod session_ops;
+mod setup_form_input;
+mod setup_input;
+mod setup_models_render;
+mod setup_render;
+mod setup_steps_render;
 mod state;
+mod text_input;
 mod theme;
 mod turn_runner;
+mod ui_chrome;
 
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
@@ -22,7 +36,10 @@ use std::time::{Duration, Instant};
 
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::{ActiveOrchestration, LocalEventStore};
-use crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, Event as TermEvent};
+use crossterm::event::{
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    Event as TermEvent,
+};
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -33,18 +50,19 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::remote_bridge::LiveBridge;
-use crate::tui_app::bridge::{handle_idle_command, open_bridge, recv_bridge};
-use crate::tui_app::harness_actions::{
-    handle_delete_harness, handle_probe_harness, handle_save_harness,
-    handle_select_default_harness, handle_sync_registry,
-};
+use crate::tui_app::actions::{apply_idle_action, toggle_copy_mode};
+use crate::tui_app::background::{BgResult, load_setup_snapshot};
+use crate::tui_app::bg_results::{apply_bg_result, apply_session_bg_result};
+use crate::tui_app::bridge::{handle_idle_command, recv_bridge};
+use crate::tui_app::frame_scheduler::FrameScheduler;
 use crate::tui_app::input::{UiAction, handle_key, handle_paste};
-use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::overlay_state::{Overlay, SetupScreen, SetupStep};
+use crate::tui_app::pointer::{PointerState, handle_mouse};
 use crate::tui_app::session_ops::{
-    ActiveSession, apply_fusion_settings, build_fusion_overlay, build_harnesses_overlay,
-    open_pending_form, perform_switch, refresh_events, resume_existing_session, start_new_session,
+    ActiveSession, SessionBgResult, StartSessionRequest, SwitchHarnessRequest, refresh_events,
+    spawn_resume_session, spawn_start_session, spawn_switch_harness,
 };
-use crate::tui_app::state::TuiState;
+use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::turn_runner::{TurnRunContext, run_turn};
 
 pub struct AppLaunch {
@@ -65,14 +83,24 @@ struct TerminalGuard;
 impl TerminalGuard {
     fn enter() -> anyhow::Result<Self> {
         enable_raw_mode()?;
-        execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
+        execute!(
+            io::stdout(),
+            EnterAlternateScreen,
+            EnableBracketedPaste,
+            EnableMouseCapture
+        )?;
         Ok(Self)
     }
 }
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
-        let _ = execute!(io::stdout(), DisableBracketedPaste, LeaveAlternateScreen);
+        let _ = execute!(
+            io::stdout(),
+            DisableMouseCapture,
+            DisableBracketedPaste,
+            LeaveAlternateScreen
+        );
         let _ = disable_raw_mode();
     }
 }
@@ -108,61 +136,52 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         state.orchestration = Some(orch);
     }
 
-    let harnesses = store.list_harnesses().await?;
+    let (bg_tx, mut bg_rx) = mpsc::unbounded_channel::<BgResult>();
+    let (sess_tx, mut sess_rx) = mpsc::unbounded_channel::<SessionBgResult>();
     let mut active: Option<ActiveSession> = None;
+    let mut pending_bridge = bridge_host.zip(bridge_token);
 
-    if harnesses.is_empty() {
-        let ov = build_harnesses_overlay(&store, true, String::new(), false).await;
-        state.overlay = Some(Overlay::Harnesses(ov));
+    let snapshot = load_setup_snapshot(&store).await;
+    if snapshot.harnesses.is_empty() {
+        let setup = SetupScreen::from_snapshot(snapshot, true, SetupStep::Harnesses, "", None);
+        state.overlay = Some(Overlay::Setup(Box::new(setup)));
     } else if open_resume_picker {
         let sessions = store.recent_sessions().await.unwrap_or_default();
         state.overlay = Some(Overlay::Sessions {
             sessions,
             selected: 0,
+            scroll: 0,
         });
     } else if let Some(id) = resume_id {
-        match resume_existing_session(
-            &store,
-            &local_cwd,
+        let (op_id, cancel) = state.start_pending_op("Resuming session...");
+        spawn_resume_session(
+            op_id,
+            store.clone(),
             id,
-            model_override.as_deref(),
-            &mut state,
-        )
-        .await
-        {
-            Ok(session) => active = Some(session),
-            Err(error) => {
-                state.notice = format!("Could not resume session: {error}");
-            }
-        }
+            model_override,
+            cancel,
+            sess_tx.clone(),
+        );
     } else {
-        match start_new_session(
-            &store,
-            &local_cwd,
-            harness_override.as_deref(),
-            model_override.as_deref(),
-            import_native.as_deref(),
-            &mut state,
-        )
-        .await
-        {
-            Ok(session) => active = Some(session),
-            Err(error) => {
-                state.notice = format!("Could not launch harness: {error}");
-                let ov =
-                    build_harnesses_overlay(&store, false, format!("Launch failed: {error}"), true)
-                        .await;
-                state.overlay = Some(Overlay::Harnesses(ov));
-            }
-        }
-    }
-
-    let mut bridge: Option<LiveBridge> = None;
-    if let (Some(live), Some(host), Some(token)) = (active.as_ref(), bridge_host, bridge_token)
-        && let Ok(opened) = open_bridge(live, &store, &local_cwd, &state.harness, host, token).await
-    {
-        state.bridge_active = true;
-        bridge = Some(opened);
+        let target_label = harness_override
+            .clone()
+            .or_else(|| snapshot.settings.lead_harness.clone())
+            .or_else(|| snapshot.harnesses.first().map(|(id, _)| id.clone()))
+            .unwrap_or_else(|| "harness".to_owned());
+        let (op_id, cancel) = state.start_pending_op(format!("Connecting to '{target_label}'..."));
+        spawn_start_session(
+            store.clone(),
+            StartSessionRequest {
+                op_id,
+                local_cwd: local_cwd.clone(),
+                harness_id: harness_override,
+                model_id: model_override,
+                import_native,
+                notice: format!("Connected to '{target_label}'."),
+            },
+            cancel,
+            sess_tx.clone(),
+        );
     }
 
     let _guard = TerminalGuard::enter()?;
@@ -177,11 +196,14 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         .name("acpc-tui-input".into())
         .spawn(move || {
             while !stop_clone.is_cancelled() {
-                if event::poll(Duration::from_millis(40)).unwrap_or(false)
+                if event::poll(Duration::from_millis(30)).unwrap_or(false)
                     && let Ok(ev) = event::read()
                     && matches!(
                         ev,
-                        TermEvent::Key(_) | TermEvent::Paste(_) | TermEvent::Resize(_, _)
+                        TermEvent::Key(_)
+                            | TermEvent::Mouse(_)
+                            | TermEvent::Paste(_)
+                            | TermEvent::Resize(_, _)
                     )
                     && event_tx.blocking_send(ev).is_err()
                 {
@@ -192,9 +214,13 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
 
     let mut store_watch = store.watch();
     let mut login_attempt: Option<HarnessLoginAttempt> = None;
+    let mut bridge: Option<LiveBridge> = None;
     let mut deferred_switch: Option<String> = None;
     let mut quitting = false;
     let mut dirty = true;
+    let mut scheduler = FrameScheduler::new();
+    let mut pointer = PointerState::default();
+    let mut last_metrics = RenderMetrics::default();
 
     let result = loop {
         if let Some(live) = active.as_ref() {
@@ -203,17 +229,39 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         if poll_login(&mut login_attempt, &mut state).await {
             dirty = true;
         }
+        if state.prune_expired_toast() {
+            dirty = true;
+        }
         if dirty {
-            if let Err(error) = terminal.draw(|frame| render::draw(frame, &state)) {
+            let mut slot = None;
+            if let Err(error) = terminal.draw(|frame| {
+                slot = Some(render::draw(frame, &state));
+            }) {
                 break Err(error.into());
+            }
+            if let Some(metrics) = slot {
+                last_metrics = metrics;
             }
             dirty = false;
         }
         if quitting {
             break Ok(());
         }
-        if let (Some(live), Some(target)) = (active.as_mut(), deferred_switch.take()) {
-            perform_switch(live, &store, &local_cwd, &target, &mut state).await;
+        if let (Some(live), Some(target)) = (active.as_ref(), deferred_switch.take()) {
+            let (op_id, cancel) = state.start_pending_op(format!("Switching to '{target}'..."));
+            spawn_switch_harness(
+                store.clone(),
+                SwitchHarnessRequest {
+                    op_id,
+                    logical_session_id: live.logical_session_id,
+                    local_cwd: local_cwd.clone(),
+                    from_harness: state.harness.clone(),
+                    target,
+                    post_model: None,
+                },
+                cancel,
+                sess_tx.clone(),
+            );
             dirty = true;
             continue;
         }
@@ -222,7 +270,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         {
             state.active_turn = Some(turn.id);
             state.turn_started_at = Some(Instant::now());
-            let _ = terminal.draw(|frame| render::draw(frame, &state));
+            let mut toggle_copy = false;
             let outcome = run_turn(
                 &turn,
                 TurnRunContext {
@@ -234,11 +282,17 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                     event_rx: &mut event_rx,
                     bridge: &mut bridge,
                     state: &mut state,
+                    pointer: &mut pointer,
+                    last_metrics: &mut last_metrics,
                     quitting: &mut quitting,
                     deferred_switch: &mut deferred_switch,
+                    toggle_copy_mode: &mut toggle_copy,
                 },
             )
             .await;
+            if toggle_copy {
+                toggle_copy_mode(&mut state);
+            }
             state.controls = live.session.controls().clone();
             if let Err(error) = outcome {
                 let _ = live.queue.discard_waiting().await;
@@ -249,39 +303,62 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         }
 
         tokio::select! {
+            _ = scheduler.next_wakeup(&state, login_attempt.is_some()) => {
+                state.tick = state.tick.wrapping_add(1);
+                dirty = true;
+            }
             changed = store_watch.changed() => {
                 if changed.is_ok() {
                     dirty = true;
                 }
             }
-            _ = tokio::time::sleep(Duration::from_millis(250)), if login_attempt.is_some() => {
+            Some(bg) = bg_rx.recv() => {
+                apply_bg_result(bg, &mut state);
+                dirty = true;
+            }
+            Some(sess_res) = sess_rx.recv() => {
+                apply_session_bg_result(
+                    sess_res,
+                    &mut active,
+                    &mut bridge,
+                    &mut pending_bridge,
+                    &store,
+                    &local_cwd,
+                    &mut state,
+                )
+                .await;
                 dirty = true;
             }
             Some(ev) = event_rx.recv() => {
-                match ev {
-                    TermEvent::Resize(_, _) => {
-                        dirty = true;
-                    }
+                let (action, changed) = match ev {
+                    TermEvent::Resize(_, _) => (UiAction::None, true),
                     TermEvent::Paste(text) => {
                         handle_paste(&mut state, &text);
-                        dirty = true;
+                        (UiAction::None, true)
                     }
-                    TermEvent::Key(key) => {
-                        let action = handle_key(&mut state, key);
-                        apply_idle_action(
-                            action,
-                            &mut active,
-                            &store,
-                            &local_cwd,
-                            &mut bridge,
-                            &mut login_attempt,
-                            &mut state,
-                            &mut quitting,
-                        )
-                        .await;
-                        dirty = true;
+                    TermEvent::Mouse(mouse) => {
+                        handle_mouse(&mut state, mouse, &last_metrics, &mut pointer)
                     }
-                    _ => {}
+                    TermEvent::Key(key) => (handle_key(&mut state, key, &last_metrics), true),
+                    _ => (UiAction::None, false),
+                };
+                if !matches!(action, UiAction::None) {
+                    apply_idle_action(
+                        action,
+                        &mut active,
+                        &store,
+                        &local_cwd,
+                        &mut bridge,
+                        &mut login_attempt,
+                        &bg_tx,
+                        &sess_tx,
+                        &mut state,
+                        &mut quitting,
+                    )
+                    .await;
+                    dirty = true;
+                } else if changed {
+                    dirty = true;
                 }
             }
             Some(cmd) = recv_bridge(&mut bridge) => {
@@ -294,6 +371,9 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     };
 
     reader_stop.cancel();
+    if let Some(op) = state.pending_op.take() {
+        op.cancel.cancel();
+    }
     if let Some(attempt) = login_attempt {
         attempt.cancel();
     }
@@ -304,226 +384,6 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         live.shutdown().await;
     }
     result
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn apply_idle_action(
-    action: UiAction,
-    active: &mut Option<ActiveSession>,
-    store: &LocalEventStore,
-    local_cwd: &std::path::Path,
-    bridge: &mut Option<LiveBridge>,
-    login_attempt: &mut Option<HarnessLoginAttempt>,
-    state: &mut TuiState,
-    quitting: &mut bool,
-) {
-    match action {
-        UiAction::None | UiAction::CancelTurn => {}
-        UiAction::Quit => *quitting = true,
-        UiAction::SubmitPrompt(text) => {
-            if let Some(live) = active.as_ref() {
-                if let Err(error) = live.queue.submit(text).await {
-                    state.notice = format!("Prompt error: {error}");
-                }
-            } else {
-                state.notice = "Configure a harness first with /harnesses.".to_owned();
-                let ov = build_harnesses_overlay(store, true, String::new(), false).await;
-                state.overlay = Some(Overlay::Harnesses(ov));
-            }
-        }
-        UiAction::ResolvePermission(id, decision) => {
-            if let Some(live) = active.as_ref() {
-                let _ = live.broker.resolve(id, decision).await;
-            }
-        }
-        UiAction::ResolveForm(id, decision) => {
-            if let Some(live) = active.as_ref() {
-                let _ = live.broker.resolve_form(id, decision).await;
-            }
-        }
-        UiAction::OpenFormOverlay => {
-            open_pending_form(active.as_ref(), state).await;
-        }
-        UiAction::OpenHarnessesOverlay => {
-            let ov = build_harnesses_overlay(store, active.is_none(), String::new(), false).await;
-            state.overlay = Some(Overlay::Harnesses(ov));
-        }
-        UiAction::SyncRegistry => {
-            handle_sync_registry(active, store, state).await;
-        }
-        UiAction::ProbeHarness {
-            label,
-            harness,
-            in_form,
-        } => {
-            handle_probe_harness(label, harness, in_form, local_cwd, state).await;
-        }
-        UiAction::SaveHarness {
-            original_id,
-            id,
-            harness,
-        } => {
-            handle_save_harness(original_id, id, harness, active, store, local_cwd, state).await;
-        }
-        UiAction::DeleteHarness(id) => {
-            handle_delete_harness(id, active, store, state).await;
-        }
-        UiAction::SelectDefaultHarness(id) => {
-            handle_select_default_harness(id, active, store, local_cwd, state).await;
-        }
-        UiAction::OpenFusionOverlay => {
-            let ov = build_fusion_overlay(store, state).await;
-            state.overlay = Some(Overlay::Fusion(ov));
-        }
-        UiAction::ApplyFusion(apply) => {
-            apply_fusion_settings(active, store, local_cwd, apply, state).await;
-        }
-        UiAction::SaveFusionProfile(profile) => {
-            let name = profile.name.clone();
-            match store.save_profile(&profile).await {
-                Ok(()) => {
-                    let ov = build_fusion_overlay(store, state).await;
-                    state.overlay = Some(Overlay::Fusion(ov));
-                    state.notice = format!("Saved Fusion profile '{name}'.");
-                }
-                Err(error) => {
-                    if let Some(Overlay::Fusion(ref mut ov)) = state.overlay {
-                        ov.error = format!("Profile save failed: {error}");
-                    }
-                }
-            }
-        }
-        UiAction::DeleteFusionProfile(name) => {
-            let _ = store.delete_profile(&name).await;
-            let ov = build_fusion_overlay(store, state).await;
-            state.overlay = Some(Overlay::Fusion(ov));
-            state.notice = format!("Removed profile '{name}'.");
-        }
-        UiAction::OpenSwitchOverlay => {
-            let harnesses = store
-                .list_harnesses()
-                .await
-                .map(|map| map.into_keys().collect())
-                .unwrap_or_default();
-            state.overlay = Some(Overlay::SwitchHarness {
-                harnesses,
-                selected: 0,
-            });
-        }
-        UiAction::SwitchHarness(target) => {
-            if let Some(live) = active.as_mut() {
-                perform_switch(live, store, local_cwd, &target, state).await;
-            }
-        }
-        UiAction::SelectModel(model_id) => {
-            if let Some(live) = active.as_mut() {
-                match live.session.set_model(&model_id).await {
-                    Ok(()) => {
-                        state.controls = live.session.controls().clone();
-                        state.notice = format!("Model set to {model_id}.");
-                    }
-                    Err(error) => {
-                        state.notice = format!("Model update failed: {error}");
-                    }
-                }
-            }
-        }
-        UiAction::OpenSessionsOverlay => {
-            let sessions = store.recent_sessions().await.unwrap_or_default();
-            state.overlay = Some(Overlay::Sessions {
-                sessions,
-                selected: 0,
-            });
-        }
-        UiAction::ResumeSession(id) => {
-            if let Some(old) = active.take() {
-                old.shutdown().await;
-            }
-            if let Some(old_bridge) = bridge.take() {
-                old_bridge.cancel.cancel();
-                state.bridge_active = false;
-            }
-            match resume_existing_session(store, local_cwd, id, None, state).await {
-                Ok(resumed) => {
-                    *active = Some(resumed);
-                    state.notice = format!("Resumed session #{}.", &id.to_string()[..8]);
-                }
-                Err(error) => {
-                    state.notice = format!("Resume failed: {error}");
-                }
-            }
-        }
-        UiAction::NewSession => {
-            if let Some(old) = active.take() {
-                old.shutdown().await;
-            }
-            if let Some(old_bridge) = bridge.take() {
-                old_bridge.cancel.cancel();
-                state.bridge_active = false;
-            }
-            match start_new_session(store, local_cwd, None, None, None, state).await {
-                Ok(started) => {
-                    *active = Some(started);
-                    state.notice = "Started a new session.".to_owned();
-                }
-                Err(error) => {
-                    state.notice = format!("Could not start session: {error}");
-                }
-            }
-        }
-        UiAction::StartLogin => {
-            let Ok(registry) = store.load_registry().await else {
-                state.notice = "Login failed: database unavailable.".to_owned();
-                return;
-            };
-            let harness_name = state.harness.clone();
-            match registry.harness(&harness_name) {
-                Ok(harness) => match harness.login() {
-                    Some(config) => match HarnessLoginAttempt::start(config, harness.env()) {
-                        Ok(attempt) => {
-                            let status = attempt.status().await;
-                            *login_attempt = Some(attempt);
-                            state.overlay = Some(Overlay::Login {
-                                harness: harness_name,
-                                status,
-                            });
-                        }
-                        Err(error) => state.notice = format!("Login failed: {error}"),
-                    },
-                    None => {
-                        state.notice =
-                            "Current harness has no configured login command.".to_owned();
-                    }
-                },
-                Err(error) => state.notice = format!("Login failed: {error}"),
-            }
-        }
-        UiAction::ConnectBridge { origin, token } => {
-            if let Some(live) = active.as_ref() {
-                if let Some(old) = bridge.take() {
-                    old.cancel.cancel();
-                }
-                match open_bridge(live, store, local_cwd, &state.harness, origin, token).await {
-                    Ok(opened) => {
-                        *bridge = Some(opened);
-                        state.bridge_active = true;
-                        state.notice = "Remote-control bridge connected.".to_owned();
-                    }
-                    Err(error) => {
-                        state.bridge_active = false;
-                        state.notice = format!("Bridge failed: {error}");
-                    }
-                }
-            }
-        }
-        UiAction::DisconnectBridge => {
-            if let Some(old) = bridge.take() {
-                old.cancel.cancel();
-            }
-            state.bridge_active = false;
-            state.notice = "Remote-control bridge disconnected.".to_owned();
-        }
-    }
 }
 
 async fn poll_login(attempt: &mut Option<HarnessLoginAttempt>, state: &mut TuiState) -> bool {

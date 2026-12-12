@@ -424,7 +424,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
       const signal = lifetimeRef.current?.signal
       if (kind === 'work') return searchWorkModels(id, query, signal)
       return {
-        guidance: query.trim() === '' ? 'Type a model name or ID to search available models.' : undefined,
+        guidance: 'No models reported for this session.',
         matches: [],
         total_available: 0,
       }

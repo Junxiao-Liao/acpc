@@ -38,6 +38,8 @@ pub struct Harness {
     pub login: Option<HarnessLoginConfig>,
     #[serde(default)]
     pub consumer_subscription: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
 }
 
 impl Harness {
@@ -57,6 +59,20 @@ impl Harness {
 
     pub fn consumer_subscription(&self) -> bool {
         self.consumer_subscription
+    }
+
+    pub fn default_model(&self) -> Option<&str> {
+        self.default_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    }
+
+    pub fn effective_model<'a>(&'a self, override_model: Option<&'a str>) -> Option<&'a str> {
+        override_model
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .or_else(|| self.default_model())
     }
 }
 

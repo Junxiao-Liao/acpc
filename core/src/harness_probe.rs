@@ -1,17 +1,19 @@
 use std::path::Path;
 use std::time::Duration;
 
+use acpc_protocol::capabilities::{SessionControls, SessionModel};
 use acpc_protocol::negotiation::{self, Capabilities, Version};
 use anyhow::{anyhow, bail};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::time::timeout;
 
 use crate::peer::Peer;
 use crate::registry::Harness;
 use crate::transport::connect;
 
-const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(12);
+const SESSION_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HarnessProbeResult {
@@ -19,6 +21,12 @@ pub struct HarnessProbeResult {
     pub agent_name: Option<String>,
     pub agent_version: Option<String>,
     pub capabilities: Capabilities,
+    #[serde(default)]
+    pub models: Vec<SessionModel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_note: Option<String>,
 }
 
 impl HarnessProbeResult {
@@ -52,11 +60,16 @@ impl HarnessProbeResult {
         if self.capabilities.subagents {
             caps.push("subagents");
         }
-        if caps.is_empty() {
-            format!("ACP {proto} · {identity}")
-        } else {
-            format!("ACP {proto} · {identity} ({})", caps.join(", "))
+        let mut parts = vec![format!("ACP {proto} · {identity}")];
+        if !caps.is_empty() {
+            parts.push(format!("({})", caps.join(", ")));
         }
+        if !self.models.is_empty() {
+            parts.push(format!("{} model(s)", self.models.len()));
+        } else if let Some(note) = &self.session_note {
+            parts.push(note.clone());
+        }
+        parts.join(" · ")
     }
 }
 
@@ -79,15 +92,26 @@ pub async fn probe_harness(
         }
         Err(_) => {
             peer.shutdown().await;
-            bail!("ACP initialize handshake timed out after 10s");
+            bail!("ACP initialize handshake timed out after 12s");
         }
     };
-    peer.shutdown().await;
 
-    let negotiated = negotiation::negotiate(&response).map_err(|error| anyhow!(error))?;
+    let negotiated = match negotiation::negotiate(&response) {
+        Ok(negotiated) => negotiated,
+        Err(error) => {
+            peer.shutdown().await;
+            return Err(anyhow!(error));
+        }
+    };
     if !negotiated.capabilities.sessions {
+        peer.shutdown().await;
         bail!("agent responded to initialize but does not support sessions");
     }
+
+    let (models, current_model, session_note) =
+        probe_session_models(&mut peer, harness, local_cwd, negotiated.version).await;
+    peer.shutdown().await;
+
     let info = response
         .get("info")
         .or_else(|| response.get("agentInfo"))
@@ -110,5 +134,58 @@ pub async fn probe_harness(
         agent_name,
         agent_version,
         capabilities: negotiated.capabilities,
+        models,
+        current_model,
+        session_note,
     })
+}
+
+async fn probe_session_models(
+    peer: &mut Peer,
+    harness: &Harness,
+    local_cwd: &Path,
+    version: Version,
+) -> (Vec<SessionModel>, Option<String>, Option<String>) {
+    let Ok(wire_cwd) = harness.wire_cwd(local_cwd) else {
+        return (Vec::new(), None, None);
+    };
+    let mut controls = SessionControls::default();
+    let params = json!({"cwd": wire_cwd, "mcpServers": []});
+    let session_reply = timeout(
+        SESSION_PROBE_TIMEOUT,
+        peer.call_with_updates("session/new", params, |method, params| {
+            if method == "session/update"
+                && let Some(update) = params.get("update").filter(|v| v.is_object())
+            {
+                controls.apply_session_update(update);
+            }
+            Ok(())
+        }),
+    )
+    .await;
+    match session_reply {
+        Ok(Ok(response)) => {
+            controls.apply_session_response(&response);
+            if version == Version::V2
+                && let Some(session_id) = response.get("sessionId").and_then(Value::as_str)
+            {
+                let _ = timeout(
+                    Duration::from_secs(2),
+                    peer.call("session/close", json!({"sessionId": session_id})),
+                )
+                .await;
+            }
+            (controls.models, controls.current_model, None)
+        }
+        Ok(Err(error)) => (
+            Vec::new(),
+            None,
+            Some(format!("models unavailable ({error})")),
+        ),
+        Err(_) => (
+            Vec::new(),
+            None,
+            Some("model discovery timed out".to_owned()),
+        ),
+    }
 }

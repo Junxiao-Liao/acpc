@@ -26,7 +26,7 @@ impl ChildSession {
             .await?
             .new_session(&wire_cwd)
             .await?;
-        if let Some(model_id) = model_id.map(str::trim).filter(|value| !value.is_empty())
+        if let Some(model_id) = harness.effective_model(model_id)
             && let Err(error) = native.set_model(model_id).await
         {
             native.shutdown().await;

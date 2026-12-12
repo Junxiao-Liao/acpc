@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure};
@@ -135,10 +136,7 @@ pub async fn sync_official_registry(
     store: &LocalEventStore,
 ) -> anyhow::Result<RegistryCatalogSnapshot> {
     let url = registry_url();
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .user_agent(format!("acpc/{}", env!("CARGO_PKG_VERSION")))
-        .build()?;
+    let client = shared_http_client()?;
     let response = client.get(&url).send().await?;
     if !response.status().is_success() {
         bail!("ACP registry returned HTTP {}", response.status());
@@ -201,26 +199,43 @@ pub async fn cached_registry_catalog(
 ) -> anyhow::Result<RegistryCatalogSnapshot> {
     let rows = store.list_registry_cache().await?;
     let synced_at_ms = rows.iter().map(|row| row.synced_at_ms).max();
-    let paths = env::var_os("PATH")
-        .map(|value| env::split_paths(&value).collect::<Vec<_>>())
-        .unwrap_or_default();
-    let has_npx = find_on_path(&paths, "npx").is_some();
-    let has_uvx = find_on_path(&paths, "uvx").is_some();
+    let agents = tokio::task::spawn_blocking(move || {
+        let paths = env::var_os("PATH")
+            .map(|value| env::split_paths(&value).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let has_npx = find_on_path(&paths, "npx").is_some();
+        let has_uvx = find_on_path(&paths, "uvx").is_some();
 
-    let mut agents: Vec<RegistryAgentCandidate> = rows
-        .into_iter()
-        .map(|agent| resolve_agent(agent, &paths, has_npx, has_uvx))
-        .collect();
-    agents.sort_by(|a, b| {
-        a.resolution
-            .sort_rank()
-            .cmp(&b.resolution.sort_rank())
-            .then_with(|| a.id.cmp(&b.id))
-    });
+        let mut agents: Vec<RegistryAgentCandidate> = rows
+            .into_iter()
+            .map(|agent| resolve_agent(agent, &paths, has_npx, has_uvx))
+            .collect();
+        agents.sort_by(|a, b| {
+            a.resolution
+                .sort_rank()
+                .cmp(&b.resolution.sort_rank())
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        agents
+    })
+    .await
+    .map_err(|_| anyhow!("registry PATH resolution task failed"))?;
     Ok(RegistryCatalogSnapshot {
         synced_at_ms,
         agents,
     })
+}
+
+fn shared_http_client() -> anyhow::Result<&'static reqwest::Client> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let built = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .user_agent(format!("acpc/{}", env!("CARGO_PKG_VERSION")))
+        .build()?;
+    Ok(CLIENT.get_or_init(|| built))
 }
 
 fn registry_url() -> String {
@@ -310,9 +325,6 @@ fn select_binary_target(
     }
     let key = current_platform_key();
     if let Some(target) = targets.get(key) {
-        return (non_empty(&target.cmd), target.args.clone());
-    }
-    if let Some(target) = targets.values().next() {
         return (non_empty(&target.cmd), target.args.clone());
     }
     (None, Vec::new())

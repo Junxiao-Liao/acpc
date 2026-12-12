@@ -25,7 +25,14 @@ pub struct LocalEventStore {
 
 impl LocalEventStore {
     pub async fn open(data_dir: &Path) -> anyhow::Result<Self> {
-        let database_path = prepare_database_path(data_dir)?;
+        let dir = data_dir.to_path_buf();
+        let (database_path, canonical) = tokio::task::spawn_blocking(move || {
+            let database_path = prepare_database_path(&dir)?;
+            let canonical = std::fs::canonicalize(&dir)?;
+            Ok::<_, anyhow::Error>((database_path, canonical))
+        })
+        .await
+        .map_err(|_| anyhow!("database path preparation failed"))??;
         let path_text = database_path
             .to_str()
             .ok_or_else(|| anyhow!("local database path is not valid UTF-8"))?;
@@ -44,7 +51,6 @@ impl LocalEventStore {
             }
             Err(error) => return Err(error.into()),
         };
-        let canonical = std::fs::canonicalize(data_dir)?;
         let store = Self::from_database(database, Some(canonical));
         store.initialize().await?;
         Ok(store)
@@ -70,6 +76,7 @@ impl LocalEventStore {
     async fn initialize(&self) -> anyhow::Result<()> {
         let connection = self.connection().await?;
         connection.execute_batch(SCHEMA).await?;
+        ensure_harnesses_default_model_column(&connection).await?;
         connection
             .execute(
                 "INSERT OR IGNORE INTO local_settings (id, tier_mode) VALUES (1, 'solo')",
@@ -277,6 +284,27 @@ impl LocalEventStore {
         }
         Ok(events)
     }
+}
+
+async fn ensure_harnesses_default_model_column(
+    connection: &turso::Connection,
+) -> anyhow::Result<()> {
+    let mut rows = connection.query("PRAGMA table_info(harnesses)", ()).await?;
+    let mut has_column = false;
+    while let Some(row) = rows.next().await? {
+        let name: String = row.get(1)?;
+        if name == "default_model" {
+            has_column = true;
+            break;
+        }
+    }
+    drop(rows);
+    if !has_column {
+        connection
+            .execute("ALTER TABLE harnesses ADD COLUMN default_model TEXT", ())
+            .await?;
+    }
+    Ok(())
 }
 
 pub(super) fn now_ms() -> anyhow::Result<i64> {

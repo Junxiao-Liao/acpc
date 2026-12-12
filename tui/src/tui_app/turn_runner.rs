@@ -15,9 +15,10 @@ use tokio::sync::{mpsc, watch};
 use crate::remote_bridge::LiveBridge;
 use crate::tui_app::bridge::{handle_active_command, recv_bridge};
 use crate::tui_app::input::{UiAction, handle_key, handle_paste};
+use crate::tui_app::pointer::{PointerState, handle_mouse};
 use crate::tui_app::render;
 use crate::tui_app::session_ops::{ActiveSession, open_pending_form_from_broker, refresh_events};
-use crate::tui_app::state::TuiState;
+use crate::tui_app::state::{RenderMetrics, TuiState};
 
 pub(super) struct TurnRunContext<'a> {
     pub terminal: &'a mut Terminal<CrosstermBackend<io::Stdout>>,
@@ -28,8 +29,11 @@ pub(super) struct TurnRunContext<'a> {
     pub event_rx: &'a mut mpsc::Receiver<TermEvent>,
     pub bridge: &'a mut Option<LiveBridge>,
     pub state: &'a mut TuiState,
+    pub pointer: &'a mut PointerState,
+    pub last_metrics: &'a mut RenderMetrics,
     pub quitting: &'a mut bool,
     pub deferred_switch: &'a mut Option<String>,
+    pub toggle_copy_mode: &'a mut bool,
 }
 
 pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyhow::Result<()> {
@@ -42,11 +46,14 @@ pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyh
         event_rx,
         bridge,
         state,
+        pointer,
+        last_metrics,
         quitting,
         deferred_switch,
+        toggle_copy_mode,
     } = ctx;
 
-    let mut ticker = tokio::time::interval(Duration::from_millis(120));
+    let mut ticker = tokio::time::interval(Duration::from_millis(100));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     if let Some(orch) = state.orchestration.clone() {
@@ -74,17 +81,32 @@ pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyh
                 result = &mut prompt => break result,
                 _ = ticker.tick() => {
                     state.tick = state.tick.wrapping_add(1);
-                    let _ = terminal.draw(|frame| render::draw(frame, state));
+                    state.prune_expired_toast();
+                    draw_into_metrics(terminal, state, last_metrics);
                 }
                 changed = store_watch.changed() => {
                     if changed.is_ok() {
                         refresh_events(store, logical_session_id, state).await;
-                        let _ = terminal.draw(|frame| render::draw(frame, state));
+                        draw_into_metrics(terminal, state, last_metrics);
                     }
                 }
                 Some(ev) = event_rx.recv() => {
-                    handle_active_term_event(ev, queue, broker, turn, state, quitting, deferred_switch).await;
-                    let _ = terminal.draw(|frame| render::draw(frame, state));
+                    if handle_active_term_event(
+                        ev,
+                        queue,
+                        broker,
+                        turn,
+                        state,
+                        pointer,
+                        last_metrics,
+                        quitting,
+                        deferred_switch,
+                        toggle_copy_mode,
+                    )
+                    .await
+                    {
+                        draw_into_metrics(terminal, state, last_metrics);
+                    }
                 }
             }
         };
@@ -118,17 +140,32 @@ pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyh
             result = &mut prompt => break result,
             _ = ticker.tick() => {
                 state.tick = state.tick.wrapping_add(1);
-                let _ = terminal.draw(|frame| render::draw(frame, state));
+                state.prune_expired_toast();
+                draw_into_metrics(terminal, state, last_metrics);
             }
             changed = store_watch.changed() => {
                 if changed.is_ok() {
                     refresh_events(store, logical_session_id, state).await;
-                    let _ = terminal.draw(|frame| render::draw(frame, state));
+                    draw_into_metrics(terminal, state, last_metrics);
                 }
             }
             Some(ev) = event_rx.recv() => {
-                handle_active_term_event(ev, queue, broker, turn, state, quitting, deferred_switch).await;
-                let _ = terminal.draw(|frame| render::draw(frame, state));
+                if handle_active_term_event(
+                    ev,
+                    queue,
+                    broker,
+                    turn,
+                    state,
+                    pointer,
+                    last_metrics,
+                    quitting,
+                    deferred_switch,
+                    toggle_copy_mode,
+                )
+                .await
+                {
+                    draw_into_metrics(terminal, state, last_metrics);
+                }
             }
             Some(cmd) = recv_bridge(bridge) => {
                 handle_active_command(cmd, queue, broker, turn.id).await;
@@ -144,44 +181,71 @@ pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyh
     }
 }
 
+fn draw_into_metrics(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    state: &TuiState,
+    last_metrics: &mut RenderMetrics,
+) {
+    let mut slot = None;
+    let _ = terminal.draw(|frame| {
+        slot = Some(render::draw(frame, state));
+    });
+    if let Some(m) = slot {
+        *last_metrics = m;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn handle_active_term_event(
     ev: TermEvent,
     queue: &TurnQueue,
     broker: &DecisionBroker,
     turn: &QueuedTurn,
     state: &mut TuiState,
+    pointer: &mut PointerState,
+    metrics: &RenderMetrics,
     quitting: &mut bool,
     deferred_switch: &mut Option<String>,
-) {
-    match ev {
-        TermEvent::Resize(_, _) => {}
-        TermEvent::Paste(text) => handle_paste(state, &text),
-        TermEvent::Key(key) => match handle_key(state, key) {
-            UiAction::Quit => {
-                *quitting = true;
-                let _ = queue.cancel_active(turn.id).await;
-            }
-            UiAction::CancelTurn => {
-                let _ = queue.cancel_active(turn.id).await;
-            }
-            UiAction::SubmitPrompt(text) => {
-                let _ = queue.submit(text).await;
-            }
-            UiAction::ResolvePermission(id, decision) => {
-                let _ = broker.resolve(id, decision).await;
-            }
-            UiAction::ResolveForm(id, decision) => {
-                let _ = broker.resolve_form(id, decision).await;
-            }
-            UiAction::OpenFormOverlay => {
-                open_pending_form_from_broker(Some(broker), state).await;
-            }
-            UiAction::SwitchHarness(target) => {
-                state.notice = format!("Switch to {target} deferred until turn finishes.");
-                *deferred_switch = Some(target);
-            }
-            _ => {}
-        },
+    toggle_copy_mode: &mut bool,
+) -> bool {
+    let (action, dirty) = match ev {
+        TermEvent::Resize(_, _) => (UiAction::None, true),
+        TermEvent::Paste(text) => {
+            handle_paste(state, &text);
+            (UiAction::None, true)
+        }
+        TermEvent::Mouse(mouse) => handle_mouse(state, mouse, metrics, pointer),
+        TermEvent::Key(key) => (handle_key(state, key, metrics), true),
+        _ => (UiAction::None, false),
+    };
+    match action {
+        UiAction::Quit => {
+            *quitting = true;
+            let _ = queue.cancel_active(turn.id).await;
+        }
+        UiAction::CancelTurn => {
+            let _ = queue.cancel_active(turn.id).await;
+        }
+        UiAction::SubmitPrompt(text) => {
+            let _ = queue.submit(text).await;
+        }
+        UiAction::ResolvePermission(id, decision) => {
+            let _ = broker.resolve(id, decision).await;
+        }
+        UiAction::ResolveForm(id, decision) => {
+            let _ = broker.resolve_form(id, decision).await;
+        }
+        UiAction::OpenFormOverlay => {
+            open_pending_form_from_broker(Some(broker), state).await;
+        }
+        UiAction::SwitchHarness(target) => {
+            state.notice = format!("Switch to {target} deferred until turn finishes.");
+            *deferred_switch = Some(target);
+        }
+        UiAction::ToggleCopyMode => {
+            *toggle_copy_mode = true;
+        }
         _ => {}
     }
+    dirty
 }

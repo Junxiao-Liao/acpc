@@ -1,17 +1,22 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use acpc_core::ActiveOrchestration;
 use acpc_protocol::approvals::PermissionCard;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::elicitation::ElicitationCard;
 use acpc_protocol::events::{Event, SessionEvent};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::tui_app::background::PendingOp;
 use crate::tui_app::editor::ComposerEditor;
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::selection::{DragSelection, RenderedLine, ScreenSelection};
+use crate::tui_app::ui_chrome::{DividerId, HitMap, HitTarget, ScrollZone};
 
 #[derive(Clone)]
 pub enum TranscriptItem {
@@ -33,6 +38,31 @@ pub struct WorkerCard {
     pub summary: String,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ToastKind {
+    Info,
+    Success,
+    Error,
+}
+
+pub struct Toast {
+    pub message: String,
+    pub kind: ToastKind,
+    pub expires_at: Instant,
+}
+
+#[derive(Default)]
+pub struct RenderMetrics {
+    pub hit_map: HitMap,
+    pub transcript_area: Rect,
+    pub composer_area: Rect,
+    pub start_line: usize,
+    pub total_lines: usize,
+    pub line_index: Vec<RenderedLine>,
+    pub code_blocks: Vec<String>,
+    pub frame_buffer: Option<Buffer>,
+}
+
 pub struct TuiState {
     pub logical_session_id: Option<Uuid>,
     pub local_cwd: PathBuf,
@@ -44,22 +74,35 @@ pub struct TuiState {
     pub streaming_assistant: String,
     pub streaming_thought: String,
     pub workers: BTreeMap<String, WorkerCard>,
+    pub workers_scroll: usize,
     pub usage_summary: String,
     pub show_workers_pane: bool,
+    pub workers_split_pct: u16,
+    pub setup_split_pct: u16,
     pub active_turn: Option<Uuid>,
     pub turn_started_at: Option<Instant>,
     pub tick: u64,
     pub queued_count: usize,
     pub pending_permissions: Vec<PermissionCard>,
     pub approval_selected: usize,
+    pub approval_shown_at: Option<Instant>,
     pub pending_forms: Vec<ElicitationCard>,
     pub overlay: Option<Overlay>,
     pub editor: ComposerEditor,
     pub slash_selected: usize,
     pub history: Vec<String>,
     pub history_index: Option<usize>,
-    pub scroll_from_bottom: u16,
+    pub scroll_from_bottom: usize,
     pub notice: String,
+    pub toast: Option<Toast>,
+    pub pending_op: Option<PendingOp>,
+    pub next_op_id: u64,
+    pub copy_mode: bool,
+    pub hover_target: Option<HitTarget>,
+    pub active_scrollbar_drag: Option<ScrollZone>,
+    pub active_divider_drag: Option<DividerId>,
+    pub drag_selection: Option<DragSelection>,
+    pub screen_selection: Option<ScreenSelection>,
     pub last_ctrl_c: Option<Instant>,
     pub last_seq: i64,
 }
@@ -77,14 +120,18 @@ impl TuiState {
             streaming_assistant: String::new(),
             streaming_thought: String::new(),
             workers: BTreeMap::new(),
+            workers_scroll: 0,
             usage_summary: String::new(),
             show_workers_pane: false,
+            workers_split_pct: 72,
+            setup_split_pct: 48,
             active_turn: None,
             turn_started_at: None,
             tick: 0,
             queued_count: 0,
             pending_permissions: Vec::new(),
             approval_selected: 0,
+            approval_shown_at: None,
             pending_forms: Vec::new(),
             overlay: None,
             editor: ComposerEditor::default(),
@@ -93,9 +140,81 @@ impl TuiState {
             history_index: None,
             scroll_from_bottom: 0,
             notice: String::new(),
+            toast: None,
+            pending_op: None,
+            next_op_id: 1,
+            copy_mode: false,
+            hover_target: None,
+            active_scrollbar_drag: None,
+            active_divider_drag: None,
+            drag_selection: None,
+            screen_selection: None,
             last_ctrl_c: None,
             last_seq: 0,
         }
+    }
+
+    pub fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {
+        self.toast = Some(Toast {
+            message: message.into(),
+            kind,
+            expires_at: Instant::now() + Duration::from_secs(4),
+        });
+    }
+
+    pub fn prune_expired_toast(&mut self) -> bool {
+        if self
+            .toast
+            .as_ref()
+            .is_some_and(|toast| Instant::now() >= toast.expires_at)
+        {
+            self.toast = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn start_pending_op(
+        &mut self,
+        label: impl Into<String>,
+    ) -> (u64, tokio_util::sync::CancellationToken) {
+        if let Some(prev) = self.pending_op.take() {
+            prev.cancel.cancel();
+        }
+        let id = self.next_op_id;
+        self.next_op_id = self.next_op_id.wrapping_add(1).max(1);
+        let cancel = tokio_util::sync::CancellationToken::new();
+        self.pending_op = Some(PendingOp {
+            id,
+            label: label.into(),
+            started_at: Instant::now(),
+            cancel: cancel.clone(),
+        });
+        (id, cancel)
+    }
+
+    pub fn finish_pending_op(&mut self, op_id: u64) -> bool {
+        if self.pending_op.as_ref().is_some_and(|op| op.id == op_id) {
+            self.pending_op = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn cancel_pending_op(&mut self) -> bool {
+        if let Some(op) = self.pending_op.take() {
+            op.cancel.cancel();
+            self.set_toast(format!("Cancelled: {}", op.label), ToastKind::Info);
+            return true;
+        }
+        false
+    }
+
+    pub fn approval_in_grace(&self) -> bool {
+        self.approval_shown_at.is_some_and(|shown| {
+            shown.elapsed()
+                < Duration::from_millis(crate::tui_app::frame_scheduler::APPROVAL_GRACE_MS)
+        })
     }
 
     pub fn reset_for_session(
@@ -111,14 +230,18 @@ impl TuiState {
         self.streaming_assistant.clear();
         self.streaming_thought.clear();
         self.workers.clear();
+        self.workers_scroll = 0;
         self.usage_summary.clear();
         self.active_turn = None;
         self.turn_started_at = None;
         self.queued_count = 0;
         self.pending_permissions.clear();
         self.approval_selected = 0;
+        self.approval_shown_at = None;
         self.pending_forms.clear();
         self.scroll_from_bottom = 0;
+        self.drag_selection = None;
+        self.screen_selection = None;
         self.last_seq = 0;
     }
 
@@ -177,7 +300,7 @@ impl TuiState {
                 self.apply_orchestration_update(session_id, update);
             }
             Event::PromptCancelRequested { .. } => {
-                self.notice = "Cancelling turn...".to_owned();
+                self.set_toast("Cancelling turn...", ToastKind::Info);
             }
             Event::PromptCancelled { .. } => {
                 self.flush_streaming();
@@ -200,14 +323,19 @@ impl TuiState {
                 self.queued_count = self.queued_count.saturating_sub(1);
             }
             Event::PermissionRequested { card } => {
+                let was_empty = self.pending_permissions.is_empty();
                 self.pending_permissions.push(card.clone());
                 self.approval_selected = 0;
+                if was_empty {
+                    self.approval_shown_at = Some(Instant::now());
+                }
                 self.notice = "Permission approval required.".to_owned();
             }
             Event::PermissionResolved { decision_id, .. } => {
                 self.pending_permissions
                     .retain(|card| card.decision_id != *decision_id);
                 self.approval_selected = 0;
+                self.approval_shown_at = (!self.pending_permissions.is_empty()).then(Instant::now);
             }
             Event::ElicitationRequested { card } => {
                 self.pending_forms.push(card.clone());

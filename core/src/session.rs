@@ -46,15 +46,73 @@ impl Session {
     }
 
     pub async fn set_model(&mut self, model_id: &str) -> anyhow::Result<()> {
-        ensure!(!model_id.trim().is_empty(), "model id must not be empty");
-        self.peer
+        let model_id = model_id.trim();
+        ensure!(!model_id.is_empty(), "model id must not be empty");
+        let prefer_config = self.controls.model_config_id.is_some()
+            || (self.controls.models.is_empty() && self.negotiated.version == Version::V2);
+        let config_params = |config_id: &str| {
+            if self.negotiated.version == Version::V2 {
+                json!({
+                    "sessionId": self.native_id,
+                    "configId": config_id,
+                    "type": "id",
+                    "value": model_id,
+                })
+            } else {
+                json!({
+                    "sessionId": self.native_id,
+                    "configId": config_id,
+                    "value": model_id,
+                })
+            }
+        };
+        if prefer_config {
+            let config_id = self.controls.model_config_id.as_deref().unwrap_or("model");
+            match self
+                .peer
+                .call("session/set_config_option", config_params(config_id))
+                .await
+            {
+                Ok(response) => {
+                    self.controls.apply_session_response(&response);
+                    self.controls.current_model = Some(model_id.to_owned());
+                    return Ok(());
+                }
+                Err(error) if is_method_not_found(&error) => {}
+                Err(error) => return Err(error),
+            }
+            self.peer
+                .call(
+                    "session/set_model",
+                    json!({"sessionId": self.native_id, "modelId": model_id}),
+                )
+                .await?;
+            self.controls.current_model = Some(model_id.to_owned());
+            return Ok(());
+        }
+        match self
+            .peer
             .call(
                 "session/set_model",
-                json!({"sessionId":self.native_id,"modelId":model_id}),
+                json!({"sessionId": self.native_id, "modelId": model_id}),
             )
-            .await?;
-        self.controls.current_model = Some(model_id.to_owned());
-        Ok(())
+            .await
+        {
+            Ok(_) => {
+                self.controls.current_model = Some(model_id.to_owned());
+                Ok(())
+            }
+            Err(error) if is_method_not_found(&error) => {
+                let response = self
+                    .peer
+                    .call("session/set_config_option", config_params("model"))
+                    .await?;
+                self.controls.apply_session_response(&response);
+                self.controls.current_model = Some(model_id.to_owned());
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub async fn prompt(
@@ -336,6 +394,10 @@ async fn wait_for_decision(
             Ok(response.await.ok())
         }
     }
+}
+
+fn is_method_not_found(error: &anyhow::Error) -> bool {
+    error.to_string().contains("-32601")
 }
 
 fn is_prompt_evidence(kind: &str) -> bool {

@@ -2,16 +2,19 @@ use std::time::{Duration, Instant};
 
 use acpc_core::{FusionProfile, Harness, TierMode};
 use acpc_protocol::approvals::PermissionDecision;
-use acpc_protocol::capabilities::{ResearchDepth, format_research_command};
+use acpc_protocol::capabilities::{ResearchDepth, SessionModel, format_research_command};
 use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use uuid::Uuid;
 
+use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::input_overlays::handle_overlay_key;
-use crate::tui_app::overlay_state::{BridgeOverlay, Overlay};
+use crate::tui_app::overlay_state::{BridgeOverlay, HarnessFormSlot, Overlay, SetupStep};
 use crate::tui_app::render::approval_choices;
-use crate::tui_app::state::TuiState;
+use crate::tui_app::selection::{extract_markdown, extract_screen_text};
+use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+use crate::tui_app::text_input::TextInput;
 
 pub struct FusionApply {
     pub tier_mode: TierMode,
@@ -31,27 +34,39 @@ pub enum UiAction {
     CancelTurn,
     ResolvePermission(Uuid, PermissionDecision),
     ResolveForm(Uuid, FormDecision),
-    OpenHarnessesOverlay,
+    OpenSetup(SetupStep),
+    OpenModelPicker(String),
+    OpenFormModelPicker,
     SyncRegistry,
     ProbeHarness {
         label: String,
+        harness_id: Option<String>,
         harness: Harness,
         in_form: bool,
     },
+    ProbeActiveHarnessForPicker(String),
     SaveHarness {
         original_id: Option<String>,
         id: String,
         harness: Harness,
+        discovered_models: Vec<SessionModel>,
     },
     DeleteHarness(String),
+    SetHarnessDefaultModel {
+        id: String,
+        model_id: Option<String>,
+    },
     SelectDefaultHarness(String),
-    OpenFusionOverlay,
     ApplyFusion(FusionApply),
     SaveFusionProfile(FusionProfile),
     DeleteFusionProfile(String),
     OpenSwitchOverlay,
     SwitchHarness(String),
     SelectModel(String),
+    SelectModelAndSaveDefault {
+        harness_id: String,
+        model_id: String,
+    },
     OpenSessionsOverlay,
     ResumeSession(Uuid),
     NewSession,
@@ -62,21 +77,65 @@ pub enum UiAction {
         token: String,
     },
     DisconnectBridge,
+    ToggleCopyMode,
     Quit,
 }
 
 pub fn handle_paste(state: &mut TuiState, text: &str) {
-    if state.overlay.is_some() {
+    if let Some(overlay) = &mut state.overlay {
+        match overlay {
+            Overlay::Setup(setup) => {
+                if let Some(form) = setup.form.as_mut() {
+                    match form.focused_slot() {
+                        HarnessFormSlot::CommandLine => form.command_line.insert_str(text),
+                        HarnessFormSlot::DefaultModel => form.default_model.insert_str(text),
+                        HarnessFormSlot::IdOverride => {
+                            form.id_override.insert_str(text);
+                            form.id_touched = !form.id_override.is_empty();
+                        }
+                        HarnessFormSlot::Env => form.env.insert_str(text),
+                        HarnessFormSlot::Login => form.login.insert_str(text),
+                        _ => {}
+                    }
+                } else if setup.filtering {
+                    setup.filter.insert_str(text);
+                } else if let Some(profile_input) = setup.saving_profile.as_mut() {
+                    profile_input.insert_str(text);
+                }
+            }
+            Overlay::ModelPicker(picker) => {
+                picker.query.insert_str(text);
+                picker.selected = 0;
+                picker.scroll = 0;
+            }
+            Overlay::Research { topic, .. } => topic.insert_str(text),
+            Overlay::Bridge(ov) => match ov.focused {
+                0 => ov.origin.insert_str(text),
+                1 => ov.token.insert_str(text),
+                _ => {}
+            },
+            _ => {}
+        }
         return;
     }
     state.editor.insert_str(text);
     state.slash_selected = 0;
 }
 
-pub fn handle_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
+pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) -> UiAction {
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('s') {
+        return UiAction::ToggleCopyMode;
+    }
+
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        if copy_active_selection(state, metrics) {
+            return UiAction::None;
+        }
+        if state.cancel_pending_op() {
+            return UiAction::None;
+        }
         if let Some(overlay) = &state.overlay {
-            if matches!(overlay, Overlay::Harnesses(ov) if ov.first_run && ov.configured.is_empty())
+            if matches!(overlay, Overlay::Setup(setup) if setup.first_run && setup.configured.is_empty())
             {
                 return UiAction::Quit;
             }
@@ -101,7 +160,10 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             return UiAction::Quit;
         }
         state.last_ctrl_c = Some(now);
-        state.notice = "Press Ctrl+C again to exit (or type /quit).".to_owned();
+        state.set_toast(
+            "Press Ctrl+C again to exit (or type /quit).",
+            ToastKind::Info,
+        );
         return UiAction::None;
     }
     state.last_ctrl_c = None;
@@ -110,9 +172,18 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
         return handle_overlay_key(state, key);
     }
 
+    if key.code == KeyCode::Esc
+        && (state.drag_selection.take().is_some() || state.screen_selection.take().is_some())
+    {
+        return UiAction::None;
+    }
+
     if key.modifiers.contains(KeyModifiers::ALT)
         && let Some(card) = state.pending_permissions.first()
     {
+        if state.approval_in_grace() {
+            return UiAction::None;
+        }
         let decision = match key.code {
             KeyCode::Char('a') => Some(PermissionDecision::Approve),
             KeyCode::Char('d') => Some(PermissionDecision::Deny),
@@ -139,7 +210,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
                 }
                 return UiAction::None;
             }
-            KeyCode::Enter => {
+            KeyCode::Enter if !state.approval_in_grace() => {
                 if let Some((hotkey, _)) = choices.get(state.approval_selected) {
                     return UiAction::ResolvePermission(
                         card.decision_id,
@@ -147,19 +218,19 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
                     );
                 }
             }
-            KeyCode::Char('y') if card.can_approve => {
+            KeyCode::Char('y') if card.can_approve && !state.approval_in_grace() => {
                 return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Approve);
             }
-            KeyCode::Char('a') if card.can_always_this_session => {
+            KeyCode::Char('a') if card.can_always_this_session && !state.approval_in_grace() => {
                 return UiAction::ResolvePermission(
                     card.decision_id,
                     PermissionDecision::AlwaysThisSession,
                 );
             }
-            KeyCode::Char('n') => {
+            KeyCode::Char('n') if !state.approval_in_grace() => {
                 return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Deny);
             }
-            KeyCode::Esc => {
+            KeyCode::Esc if !state.approval_in_grace() => {
                 return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Cancel);
             }
             _ => {}
@@ -168,19 +239,15 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
 
     if key.modifiers.contains(KeyModifiers::CONTROL) {
         return match key.code {
-            KeyCode::Char('p') => UiAction::OpenFusionOverlay,
-            KeyCode::Char('o') => UiAction::OpenHarnessesOverlay,
+            KeyCode::Char('p') => UiAction::OpenSetup(SetupStep::Tiers),
+            KeyCode::Char('o') => UiAction::OpenSetup(SetupStep::Harnesses),
             KeyCode::Char('k') => {
                 if state.editor.is_empty() {
-                    state.overlay = Some(Overlay::ModelSearch {
-                        query: String::new(),
-                        selected: 0,
-                        return_to_fusion: None,
-                    });
+                    UiAction::OpenModelPicker(String::new())
                 } else {
                     state.editor.delete_to_line_end();
+                    UiAction::None
                 }
-                UiAction::None
             }
             KeyCode::Char('r') => UiAction::OpenSessionsOverlay,
             KeyCode::Char('f') => UiAction::OpenFormOverlay,
@@ -270,7 +337,9 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
 
     match key.code {
         KeyCode::Esc => {
-            if state.active_turn.is_some() {
+            if state.cancel_pending_op() {
+                UiAction::None
+            } else if state.active_turn.is_some() {
                 UiAction::CancelTurn
             } else {
                 UiAction::None
@@ -369,7 +438,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     }
 }
 
-fn hotkey_to_decision(hotkey: &str) -> PermissionDecision {
+pub fn hotkey_to_decision(hotkey: &str) -> PermissionDecision {
     match hotkey {
         "y" => PermissionDecision::Approve,
         "a" => PermissionDecision::AlwaysThisSession,
@@ -383,7 +452,7 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
         return UiAction::Quit;
     }
     if text == "/help" {
-        state.overlay = Some(Overlay::Help);
+        state.overlay = Some(Overlay::Help { scroll: 0 });
         return UiAction::None;
     }
     if text == "/cancel" || text == "/cancel-turn" {
@@ -403,30 +472,28 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
         return UiAction::OpenSessionsOverlay;
     }
     if text == "/harnesses" || text == "/config" || text == "/setup" {
-        return UiAction::OpenHarnessesOverlay;
+        return UiAction::OpenSetup(SetupStep::Harnesses);
     }
-    if text == "/fusion" || text == "/tier" || text == "/model" {
-        return UiAction::OpenFusionOverlay;
+    if text == "/fusion" || text == "/tier" {
+        return UiAction::OpenSetup(SetupStep::Tiers);
+    }
+    if text == "/model" {
+        return UiAction::OpenModelPicker(String::new());
     }
     if let Some(query) = text.strip_prefix("/model ") {
         let query = query.trim();
         if query.eq_ignore_ascii_case("fusion") {
-            return UiAction::OpenFusionOverlay;
+            return UiAction::OpenSetup(SetupStep::Tiers);
         }
         if state.controls.models.iter().any(|model| model.id == query) {
             return UiAction::SelectModel(query.to_owned());
         }
-        state.overlay = Some(Overlay::ModelSearch {
-            query: query.to_owned(),
-            selected: 0,
-            return_to_fusion: None,
-        });
-        return UiAction::None;
+        return UiAction::OpenModelPicker(query.to_owned());
     }
     if text == "/bridge" {
         state.overlay = Some(Overlay::Bridge(BridgeOverlay {
-            origin: String::new(),
-            token: String::new(),
+            origin: TextInput::default(),
+            token: TextInput::default(),
             focused: 0,
             connected: state.bridge_active,
             error: String::new(),
@@ -446,7 +513,7 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     if text == "/research" {
         state.overlay = Some(Overlay::Research {
             depth: ResearchDepth::Standard,
-            topic: String::new(),
+            topic: TextInput::default(),
         });
         return UiAction::None;
     }
@@ -460,7 +527,7 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
         }
         state.overlay = Some(Overlay::Research {
             depth: ResearchDepth::Standard,
-            topic: rest.trim().to_owned(),
+            topic: TextInput::new(rest.trim()),
         });
         return UiAction::None;
     }
@@ -478,4 +545,32 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     }
     state.scroll_from_bottom = 0;
     UiAction::SubmitPrompt(text.to_owned())
+}
+
+fn copy_active_selection(state: &mut TuiState, metrics: &RenderMetrics) -> bool {
+    if let Some(sel) = state.drag_selection.take()
+        && let Some(text) = extract_markdown(&metrics.line_index, &sel)
+    {
+        let _ = copy_text(&text);
+        let lines = text.lines().count().max(1);
+        let chars = text.chars().count();
+        state.set_toast(
+            format!("Copied markdown ({lines} line(s), {chars} chars)"),
+            ToastKind::Success,
+        );
+        return true;
+    }
+    if let Some(sel) = state.screen_selection.take()
+        && let Some(buf) = metrics.frame_buffer.as_ref()
+        && let Some(text) = extract_screen_text(buf, &sel)
+    {
+        let _ = copy_text(&text);
+        let lines = text.lines().count().max(1);
+        state.set_toast(
+            format!("Copied selection ({lines} line(s))"),
+            ToastKind::Success,
+        );
+        return true;
+    }
+    false
 }

@@ -6,8 +6,12 @@ pub struct SlashCommand {
 
 pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
+        name: "/setup",
+        description: "Open full-screen Setup Hub (Harnesses · Tiers · Models)",
+    },
+    SlashCommand {
         name: "/model",
-        description: "Configure model or 1/2/3-tier Fusion",
+        description: "Open fuzzy model picker (set session or harness default)",
     },
     SlashCommand {
         name: "/fusion",
@@ -19,11 +23,11 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     },
     SlashCommand {
         name: "/harnesses",
-        description: "Add, auto-detect, edit, or remove local ACP harnesses",
+        description: "Manage local ACP harnesses, sync registry, probe models",
     },
     SlashCommand {
         name: "/config",
-        description: "Alias for /harnesses local configuration",
+        description: "Open full-screen Setup & Config hub",
     },
     SlashCommand {
         name: "/switch",
@@ -55,7 +59,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     },
     SlashCommand {
         name: "/workers",
-        description: "Toggle live worker activity drawer",
+        description: "Toggle resizable live worker activity split pane",
     },
     SlashCommand {
         name: "/bridge",
@@ -67,7 +71,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     },
     SlashCommand {
         name: "/help",
-        description: "Show commands and keybindings",
+        description: "Show commands, keybindings, and mouse controls",
     },
     SlashCommand {
         name: "/quit",

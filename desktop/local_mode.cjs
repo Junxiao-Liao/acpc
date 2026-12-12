@@ -16,6 +16,7 @@ const TITLES = {
 function installLocalMode(launcherForEvent) {
   const selected = { data: null, workspace: app.getPath('home') }
   const bridges = new Map()
+  const streams = new Map()
   let closing = false
   let startup = null
   let pending = null
@@ -36,6 +37,10 @@ function installLocalMode(launcherForEvent) {
       bridge.close()
     }
     bridges.clear()
+    for (const stop of streams.values()) {
+      stop()
+    }
+    streams.clear()
   }
 
   ipcMain.handle('choose-local-path', async (event, key) => {
@@ -129,15 +134,53 @@ function installLocalMode(launcherForEvent) {
   })
 
   ipcMain.handle('local-acpc-request', async (event, action, args) => {
-    if (!isLocalWindowEvent(event)) return { status: 403, data: null }
+    if (!isLocalWindowEvent(event)) return { status: 403, data: null, error: 'Forbidden.' }
     const entry = local
     const built = localRequest(action, args)
-    if (built === null) return { status: 400, data: null }
+    if (built === null) return { status: 400, data: null, error: 'Invalid request.' }
     try {
-      return await entry.sidecar.request(built[0], built[1], built[2])
-    } catch {
-      return { status: 503, data: null }
+      return await entry.sidecar.request(built[0], built[1], built[2], built[3])
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Local host unreachable.'
+      return { status: 503, data: null, error: detail }
     }
+  })
+
+  ipcMain.handle('local-acpc-stream-open', async (event, sessionId, afterSeq) => {
+    if (!isLocalWindowEvent(event)) return null
+    if (typeof sessionId !== 'string' || typeof afterSeq !== 'number' || !Number.isSafeInteger(afterSeq) || afterSeq < 0) {
+      return null
+    }
+    const entry = local
+    const streamId = randomUUID()
+    const stop = entry.sidecar.streamEvents(
+      sessionId,
+      afterSeq,
+      (payload) => {
+        if (!entry.window.isDestroyed()) {
+          entry.window.webContents.send('local-acpc-stream-event', { streamId, sessionId, event: payload })
+        }
+      },
+      (status) => {
+        streams.delete(streamId)
+        if (!entry.window.isDestroyed()) {
+          entry.window.webContents.send('local-acpc-stream-end', { streamId, sessionId, status })
+        }
+      },
+    )
+    streams.set(streamId, stop)
+    return streamId
+  })
+
+  ipcMain.handle('local-acpc-stream-close', async (event, streamId) => {
+    if (!isLocalWindowEvent(event) || typeof streamId !== 'string') return false
+    const stop = streams.get(streamId)
+    if (stop) {
+      streams.delete(streamId)
+      stop()
+      return true
+    }
+    return false
   })
 
   ipcMain.handle('local-acpc-notify', async (event, title, body) => {

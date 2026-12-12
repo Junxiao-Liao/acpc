@@ -78,6 +78,26 @@ impl IntoResponse for ApiError {
     }
 }
 
+pub struct DetailedError(pub StatusCode, pub String);
+
+impl DetailedError {
+    pub fn message(status: StatusCode, text: impl Into<String>) -> Self {
+        Self(status, text.into())
+    }
+}
+
+impl From<ApiError> for DetailedError {
+    fn from(error: ApiError) -> Self {
+        Self(error.0, error.1.to_owned())
+    }
+}
+
+impl IntoResponse for DetailedError {
+    fn into_response(self) -> Response {
+        (self.0, self.1).into_response()
+    }
+}
+
 pub fn router(state: HostState) -> Router {
     Router::new()
         .route(

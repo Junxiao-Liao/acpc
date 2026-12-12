@@ -243,11 +243,24 @@ pub async fn run_plain_or_oneshot(
 async fn handle_model_command(session: &mut Session, arg: &str) {
     if arg.is_empty() {
         let search = session.controls().search_models("");
-        eprintln!(
-            "{} ({} available)",
-            search.guidance.unwrap_or_default(),
-            search.total_available
-        );
+        if search.matches.is_empty() {
+            eprintln!(
+                "{} ({} available)",
+                search.guidance.unwrap_or_default(),
+                search.total_available
+            );
+        } else {
+            eprintln!("Available models ({}):", search.total_available);
+            for model in search.matches {
+                let marker =
+                    if session.controls().current_model.as_deref() == Some(model.id.as_str()) {
+                        "*"
+                    } else {
+                        " "
+                    };
+                eprintln!(" {marker} {}  {}", model.id, model.name);
+            }
+        }
         return;
     }
     if session

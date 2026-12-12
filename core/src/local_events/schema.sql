@@ -24,8 +24,19 @@ CREATE TABLE IF NOT EXISTS harnesses (
     command TEXT NOT NULL,
     consumer_subscription INTEGER NOT NULL DEFAULT 0,
     login_command TEXT,
+    default_model TEXT,
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS harness_models (
+    harness_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    model_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    PRIMARY KEY (harness_id, model_id),
+    FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS harness_args (

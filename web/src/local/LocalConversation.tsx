@@ -15,6 +15,7 @@ import { projectSecretTurns } from '../hosted/turnProjection'
 import type { ModelSearchResult } from '../hosted/types'
 import { UsageBadge } from '../hosted/UsageBadge'
 import type { Harness } from './api'
+import { replyError } from './api'
 import { useLocalEvents } from './useLocalEvents'
 
 type Props = {
@@ -32,6 +33,8 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
   const [preview, setPreview] = useState<Artifact | null>(null)
   const [notice, setNotice] = useState('')
   const [sending, setSending] = useState(false)
+  const [actionBusy, setActionBusy] = useState(false)
+  const [currentModel, setCurrentModel] = useState<string | undefined>(undefined)
   const [switchTarget, setSwitchTarget] = useState('')
   const [showBridge, setShowBridge] = useState(false)
   const [bridgeHost, setBridgeHost] = useState('')
@@ -44,6 +47,26 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
   const forms = active ? pendingForms(events) : []
   const turns = projectSecretTurns(events)
   const workers = projectWorkers(events)
+
+  const refreshControls = useCallback(async () => {
+    const api = window.acpcLocal
+    if (api === undefined || !active) {
+      setCurrentModel(undefined)
+      return
+    }
+    try {
+      const reply = await api.controls(id)
+      if (reply.status === 200 && reply.data !== null) {
+        setCurrentModel(reply.data.current_model)
+      }
+    } catch {
+      // keep previous model readout
+    }
+  }, [active, id])
+
+  useEffect(() => {
+    void refreshControls()
+  }, [refreshControls])
 
   useEffect(() => {
     const api = window.acpcLocal
@@ -74,7 +97,7 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
         setDraft('')
         setNotice('')
       } else {
-        setNotice('Could not send the message. Try again.')
+        setNotice(replyError(reply, 'Could not send the message. Try again.'))
       }
     } catch {
       setNotice('Could not send the message. Try again.')
@@ -90,7 +113,7 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
       try {
         const reply = await api.resolvePermission(id, decisionId, decision)
         if (reply.status >= 200 && reply.status < 300) return true
-        setNotice('Could not record the approval decision.')
+        setNotice(replyError(reply, 'Could not record the approval decision.'))
         return false
       } catch {
         setNotice('Could not record the approval decision.')
@@ -102,7 +125,8 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
 
   const submitForm = async (decisionId: string, action: 'accept' | 'decline' | 'cancel') => {
     const api = window.acpcLocal
-    if (api === undefined || !active) return
+    if (api === undefined || !active || actionBusy) return
+    setActionBusy(true)
     try {
       if (action === 'accept') {
         const raw = formInputs[decisionId] ?? '{}'
@@ -111,16 +135,26 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
           setNotice('Form answer must be a JSON object.')
           return
         }
-        await api.resolveForm(id, decisionId, {
+        const reply = await api.resolveForm(id, decisionId, {
           action: 'accept',
           content: parsed as Extract<FormDecision, { action: 'accept' }>['content'],
         })
+        if (reply.status < 200 || reply.status >= 300) {
+          setNotice(replyError(reply, 'Could not submit the form answer.'))
+          return
+        }
       } else {
-        await api.resolveForm(id, decisionId, { action })
+        const reply = await api.resolveForm(id, decisionId, { action })
+        if (reply.status < 200 || reply.status >= 300) {
+          setNotice(replyError(reply, 'Could not submit the form answer.'))
+          return
+        }
       }
       setNotice('')
     } catch {
       setNotice('Could not submit the form answer.')
+    } finally {
+      setActionBusy(false)
     }
   }
 
@@ -140,17 +174,24 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
 
   const switchHarness = async () => {
     const api = window.acpcLocal
-    if (api === undefined || !active || switchTarget === '') return
+    if (api === undefined || !active || switchTarget === '' || actionBusy) return
+    setActionBusy(true)
+    setNotice(`Switching harness to ${switchTarget}...`)
     try {
       const reply = await api.switchHarness(id, switchTarget)
       if (reply.status >= 200 && reply.status < 300) {
         setNotice(`Switched harness to ${switchTarget}.`)
         setSwitchTarget('')
+        await refreshControls()
       } else {
-        setNotice('Could not switch harness while turns are running or target is invalid.')
+        setNotice(
+          replyError(reply, 'Could not switch harness while turns are running or target is invalid.'),
+        )
       }
     } catch {
       setNotice('Could not switch harness.')
+    } finally {
+      setActionBusy(false)
     }
   }
 
@@ -162,7 +203,11 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
       }
       const reply = await api.searchModels(id, query)
       if (reply.status === 200 && reply.data !== null) return reply.data
-      return { guidance: 'Model catalog unavailable.', matches: [], total_available: 0 }
+      return {
+        guidance: replyError(reply, 'Model catalog unavailable.'),
+        matches: [],
+        total_available: 0,
+      }
     },
     [active, id],
   )
@@ -170,34 +215,59 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
   const selectModel = useCallback(
     async (modelId: string) => {
       const api = window.acpcLocal
-      if (api === undefined || !active) return
-      const reply = await api.setModel(id, modelId)
-      setNotice(reply.status === 200 ? `Model changed to ${modelId}.` : 'Could not change model.')
+      if (api === undefined || !active || actionBusy) return
+      setActionBusy(true)
+      try {
+        const reply = await api.setModel(id, modelId)
+        if (reply.status === 200) {
+          setCurrentModel(modelId)
+          setNotice(`Model changed to ${modelId}.`)
+        } else {
+          setNotice(replyError(reply, 'Could not change model.'))
+        }
+      } finally {
+        setActionBusy(false)
+      }
     },
-    [active, id],
+    [active, actionBusy, id],
   )
 
   const connectBridge = async (event: FormEvent) => {
     event.preventDefault()
     const api = window.acpcLocal
-    if (api === undefined || !active) return
-    const result = await api.bridgeConnect(id, switchTarget || harnesses[0]?.id || 'local', bridgeHost, bridgeToken)
-    if (result.ok) {
-      setBridged(true)
-      setShowBridge(false)
-      setBridgeToken('')
-      setNotice('Live remote-control bridge connected.')
-    } else {
-      setNotice(result.error ?? 'Could not connect remote bridge.')
+    if (api === undefined || !active || actionBusy) return
+    setActionBusy(true)
+    try {
+      const result = await api.bridgeConnect(
+        id,
+        switchTarget || harnesses[0]?.id || 'local',
+        bridgeHost,
+        bridgeToken,
+      )
+      if (result.ok) {
+        setBridged(true)
+        setShowBridge(false)
+        setBridgeToken('')
+        setNotice('Live remote-control bridge connected.')
+      } else {
+        setNotice(result.error ?? 'Could not connect remote bridge.')
+      }
+    } finally {
+      setActionBusy(false)
     }
   }
 
   const disconnectBridge = async () => {
     const api = window.acpcLocal
-    if (api === undefined) return
-    await api.bridgeDisconnect(id)
-    setBridged(false)
-    setNotice('Remote-control bridge disconnected.')
+    if (api === undefined || actionBusy) return
+    setActionBusy(true)
+    try {
+      await api.bridgeDisconnect(id)
+      setBridged(false)
+      setNotice('Remote-control bridge disconnected.')
+    } finally {
+      setActionBusy(false)
+    }
   }
 
   return (
@@ -214,6 +284,7 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
               <select
                 aria-label="Switch harness"
                 value={switchTarget}
+                disabled={actionBusy || busy}
                 onChange={(event) => setSwitchTarget(event.currentTarget.value)}
               >
                 <option value="">Switch harness...</option>
@@ -223,25 +294,44 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
                   </option>
                 ))}
               </select>
-              <button type="button" className="quiet-button" disabled={switchTarget === ''} onClick={() => void switchHarness()}>
+              <button
+                type="button"
+                className="quiet-button"
+                disabled={actionBusy || busy || switchTarget === ''}
+                onClick={() => void switchHarness()}
+              >
                 Switch
               </button>
             </>
           )}
           {active && (
-            <ModelSearchControl search={searchModels} onSelect={selectModel} />
+            <ModelSearchControl
+              currentModel={currentModel}
+              disabled={actionBusy || busy}
+              search={searchModels}
+              onSelect={selectModel}
+            />
           )}
-          {active && (
-            bridged ? (
-              <button type="button" className="quiet-button" onClick={() => void disconnectBridge()}>
+          {active &&
+            (bridged ? (
+              <button
+                type="button"
+                className="quiet-button"
+                disabled={actionBusy || busy}
+                onClick={() => void disconnectBridge()}
+              >
                 Disconnect bridge
               </button>
             ) : (
-              <button type="button" className="quiet-button" onClick={() => setShowBridge((v) => !v)}>
+              <button
+                type="button"
+                className="quiet-button"
+                disabled={actionBusy || busy}
+                onClick={() => setShowBridge((v) => !v)}
+              >
                 Remote bridge
               </button>
-            )
-          )}
+            ))}
           {active ? (
             <button type="button" className="quiet-button" disabled={busy} onClick={onRelease}>
               Stop session
@@ -273,7 +363,9 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
               onChange={(event) => setBridgeToken(event.currentTarget.value)}
               required
             />
-            <button type="submit">Attach live work</button>
+            <button type="submit" disabled={actionBusy}>
+              Attach live work
+            </button>
           </form>
         </section>
       )}
@@ -304,12 +396,37 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
                 type="text"
                 aria-label={`Form answer for ${form.message}`}
                 value={formInputs[form.id] ?? '{}'}
-                onChange={(event) => setFormInputs((current) => ({ ...current, [form.id]: event.currentTarget.value }))}
+                onChange={(event) =>
+                  setFormInputs((current) => ({
+                    ...current,
+                    [form.id]: event.currentTarget.value,
+                  }))
+                }
               />
               <div className="permission-actions">
-                <button type="button" onClick={() => void submitForm(form.id, 'accept')}>Submit</button>
-                <button type="button" className="quiet-button" onClick={() => void submitForm(form.id, 'decline')}>Decline</button>
-                <button type="button" className="quiet-button" onClick={() => void submitForm(form.id, 'cancel')}>Cancel</button>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => void submitForm(form.id, 'accept')}
+                >
+                  Submit
+                </button>
+                <button
+                  type="button"
+                  className="quiet-button"
+                  disabled={actionBusy}
+                  onClick={() => void submitForm(form.id, 'decline')}
+                >
+                  Decline
+                </button>
+                <button
+                  type="button"
+                  className="quiet-button"
+                  disabled={actionBusy}
+                  onClick={() => void submitForm(form.id, 'cancel')}
+                >
+                  Cancel
+                </button>
               </div>
             </article>
           ))}
@@ -365,7 +482,9 @@ type WorkerRow = { id: string; title: string; status: string; summary: string }
 function projectWorkers(events: Array<Record<string, unknown>>): WorkerRow[] {
   const map = new Map<string, WorkerRow>()
   for (const ev of events) {
-    if (ev.kind !== 'orchestration_update' || typeof ev.update !== 'object' || ev.update === null) continue
+    if (ev.kind !== 'orchestration_update' || typeof ev.update !== 'object' || ev.update === null) {
+      continue
+    }
     const update = ev.update as Record<string, unknown>
     const sessionId = typeof ev.session_id === 'string' ? ev.session_id : 'worker'
     if (update.sessionUpdate === 'subagent_update') {
@@ -374,7 +493,10 @@ function projectWorkers(events: Array<Record<string, unknown>>): WorkerRow[] {
         (typeof update.subagentId === 'string' && update.subagentId) ||
         sessionId
       const title = typeof update.title === 'string' ? update.title : id
-      const stateObj = typeof update.state === 'object' && update.state !== null ? (update.state as Record<string, unknown>) : null
+      const stateObj =
+        typeof update.state === 'object' && update.state !== null
+          ? (update.state as Record<string, unknown>)
+          : null
       const status =
         (stateObj && typeof stateObj.state === 'string' && stateObj.state) ||
         (typeof update.status === 'string' && update.status) ||
@@ -382,14 +504,20 @@ function projectWorkers(events: Array<Record<string, unknown>>): WorkerRow[] {
       const prev = map.get(id)
       map.set(id, { id, title, status, summary: prev?.summary ?? '' })
     } else if (update.sessionUpdate === 'session_message') {
-      const sender = typeof update.senderSessionId === 'string' ? update.senderSessionId : sessionId
-      const recipient = typeof update.recipientSessionId === 'string' ? update.recipientSessionId : sessionId
+      const sender =
+        typeof update.senderSessionId === 'string' ? update.senderSessionId : sessionId
+      const recipient =
+        typeof update.recipientSessionId === 'string' ? update.recipientSessionId : sessionId
       const target = map.has(sender) ? sender : recipient
       const content = update.content
       let text = ''
       if (Array.isArray(content) && content.length > 0 && typeof content[0]?.text === 'string') {
         text = content[0].text
-      } else if (typeof content === 'object' && content !== null && typeof (content as { text?: unknown }).text === 'string') {
+      } else if (
+        typeof content === 'object' &&
+        content !== null &&
+        typeof (content as { text?: unknown }).text === 'string'
+      ) {
         text = (content as { text: string }).text
       }
       const prev = map.get(target)

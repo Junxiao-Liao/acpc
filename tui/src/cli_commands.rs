@@ -47,7 +47,11 @@ async fn run_harness(
                     ""
                 };
                 let args = format_args(&harness.args);
-                println!("{id}{marker}\t{}{args}", harness.command);
+                let model = harness
+                    .default_model()
+                    .map(|m| format!("\tmodel={m}"))
+                    .unwrap_or_default();
+                println!("{id}{marker}\t{}{args}{model}", harness.command);
             }
             Ok(())
         }
@@ -75,6 +79,7 @@ async fn run_harness(
             id,
             consent_runner,
             consumer_subscription,
+            model,
             default,
         } => {
             let snapshot = cached_registry_catalog(store).await?;
@@ -124,6 +129,7 @@ async fn run_harness(
                 env: BTreeMap::new(),
                 login: None,
                 consumer_subscription,
+                default_model: model.and_then(non_empty),
             };
             store.upsert_harness(&id, &harness).await?;
             if default {
@@ -143,6 +149,11 @@ async fn run_harness(
             let harness = registry.harness(&id)?;
             let local_cwd = canonical_cwd(cwd)?;
             let probe = probe_harness(harness, &local_cwd).await?;
+            if !probe.models.is_empty() {
+                let _ = store
+                    .replace_harness_models(&id, probe.models.clone())
+                    .await;
+            }
             println!("{id}\tOK\t{}", probe.summary());
             Ok(())
         }
@@ -154,6 +165,7 @@ async fn run_harness(
             login_command,
             login_args,
             consumer_subscription,
+            model,
             default,
         } => {
             let mut env_map = BTreeMap::new();
@@ -173,6 +185,7 @@ async fn run_harness(
                 env: env_map,
                 login,
                 consumer_subscription,
+                default_model: model.and_then(non_empty),
             };
             store.upsert_harness(&id, &harness).await?;
             if default {

@@ -195,8 +195,11 @@ def check_first_run_onboarding(cwd, data_dir):
         interact,
     )
     assert code == 0, f"first-run onboarding exited with {code}: {out[-400:]}"
-    assert "Welcome to acpc" in out, f"missing first-run setup wizard: {out[-500:]}"
+    assert "1 Harnesses" in out and "2 Tiers" in out and "3 Models" in out, (
+        f"missing 3-step Setup Hub: {out[-500:]}"
+    )
     assert "Sync official ACP Registry" in out, f"missing explicit registry sync option: {out[-500:]}"
+    assert "+ Add custom" in out, f"missing top-pinned Add custom action: {out[-500:]}"
 
 
 def check_registry_sync_consent_and_probe(cwd, data_dir, bin_dir):
@@ -536,6 +539,10 @@ def check_fullscreen_zero_arg_and_fusion(cwd, data_dir):
         pump(0.35)
         os.write(fd, b"\x1b")
         pump(0.25)
+        os.write(fd, b"/model\r")
+        pump(0.35)
+        os.write(fd, b"\x1b")
+        pump(0.25)
         os.write(fd, b"/help\r")
         pump(0.35)
         os.write(fd, b"\x1b")
@@ -549,8 +556,9 @@ def check_fullscreen_zero_arg_and_fusion(cwd, data_dir):
     )
     assert code == 0, f"fullscreen TUI exited with {code}: {out[-400:]}"
     assert "echo(model-alpha)" in out and "hello tui" in out, f"missing echoed response: {out[-400:]}"
-    assert "Fusion & Model Config" in out, f"missing /fusion overlay: {out[-500:]}"
-    assert "Local ACP Harnesses" in out, f"missing /harnesses overlay: {out[-500:]}"
+    assert "1-tier Solo" in out and "2-tier Fusion" in out, f"missing /fusion tiers step: {out[-500:]}"
+    assert "Your Harnesses" in out and "ACP Registry" in out, f"missing /harnesses step: {out[-500:]}"
+    assert "Alpha Fast" in out and "Beta Deep" in out, f"missing /model immediate list: {out[-500:]}"
 
 
 def check_plain_features(cwd, data_dir):
@@ -570,8 +578,9 @@ def check_plain_features(cwd, data_dir):
         check=False,
     )
     assert proc.returncode == 0, f"plain feature check failed: {proc.stderr}"
-    assert "Type a model name or ID" in proc.stderr, f"missing search guidance: {proc.stderr}"
-    assert "model-beta" in proc.stderr, f"missing model search match: {proc.stderr}"
+    assert "model-alpha" in proc.stderr and "model-beta" in proc.stderr, (
+        f"missing immediate available models on /model: {proc.stderr}"
+    )
     assert "Model: model-beta" in proc.stderr, f"missing model switch: {proc.stderr}"
     assert "https://auth.example.invalid/device" in proc.stderr, f"missing login URL: {proc.stderr}"
     assert "ABCD-1234" in proc.stderr, f"missing login device code: {proc.stderr}"

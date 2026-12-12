@@ -226,6 +226,8 @@ pub enum HarnessCommand {
         consent_runner: bool,
         #[arg(long, help = "Mark harness as a consumer-subscription CLI")]
         consumer_subscription: bool,
+        #[arg(short = 'm', long, help = "Default ACP model ID for this harness")]
+        model: Option<String>,
         #[arg(long, help = "Set this harness as the default lead harness")]
         default: bool,
     },
@@ -262,6 +264,8 @@ pub enum HarnessCommand {
         login_args: Vec<String>,
         #[arg(long, help = "Mark harness as a consumer-subscription CLI")]
         consumer_subscription: bool,
+        #[arg(short = 'm', long, help = "Default ACP model ID for this harness")]
+        model: Option<String>,
         #[arg(long, help = "Set this harness as the default lead harness")]
         default: bool,
     },

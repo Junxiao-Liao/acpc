@@ -1,0 +1,385 @@
+use std::time::{Duration, Instant};
+
+use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+use crate::tui_app::clipboard::copy_text;
+use crate::tui_app::input::UiAction;
+use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::pointer_clicks::dispatch_click;
+use crate::tui_app::selection::{
+    DragSelection, ScreenSelection, extract_markdown, extract_screen_text, line_selection,
+    word_selection,
+};
+use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+use crate::tui_app::ui_chrome::{DividerId, HitTarget, ScrollZone};
+
+#[derive(Default)]
+pub struct PointerState {
+    press_origin: Option<(u16, u16)>,
+    pending_target: Option<HitTarget>,
+    scrollbar_drag: Option<(ScrollZone, u16)>,
+    divider_drag: Option<DividerId>,
+    dragged: bool,
+    last_click: Option<(Instant, HitTarget)>,
+    last_transcript_click: Option<(Instant, usize, usize, usize)>,
+}
+
+pub fn handle_mouse(
+    state: &mut TuiState,
+    mouse: MouseEvent,
+    metrics: &RenderMetrics,
+    pointer: &mut PointerState,
+) -> (UiAction, bool) {
+    match mouse.kind {
+        MouseEventKind::Moved => {
+            let target = metrics.hit_map.hit_test(mouse.column, mouse.row).cloned();
+            if state.hover_target != target {
+                state.hover_target = target;
+                return (UiAction::None, true);
+            }
+            (UiAction::None, false)
+        }
+        MouseEventKind::ScrollUp => {
+            let zone = metrics
+                .hit_map
+                .scroll_zone_at(mouse.column, mouse.row)
+                .unwrap_or(ScrollZone::Transcript);
+            scroll_zone_by(state, zone, -3);
+            (UiAction::None, true)
+        }
+        MouseEventKind::ScrollDown => {
+            let zone = metrics
+                .hit_map
+                .scroll_zone_at(mouse.column, mouse.row)
+                .unwrap_or(ScrollZone::Transcript);
+            scroll_zone_by(state, zone, 3);
+            (UiAction::None, true)
+        }
+        MouseEventKind::Down(MouseButton::Left) => {
+            pointer_down(state, mouse.column, mouse.row, metrics, pointer)
+        }
+        MouseEventKind::Drag(MouseButton::Left) => {
+            pointer_drag(state, mouse.column, mouse.row, metrics, pointer)
+        }
+        MouseEventKind::Up(MouseButton::Left) => {
+            pointer_up(state, mouse.column, mouse.row, metrics, pointer)
+        }
+        _ => (UiAction::None, false),
+    }
+}
+
+fn pointer_down(
+    state: &mut TuiState,
+    col: u16,
+    row: u16,
+    metrics: &RenderMetrics,
+    pointer: &mut PointerState,
+) -> (UiAction, bool) {
+    pointer.press_origin = Some((col, row));
+    pointer.pending_target = None;
+    pointer.dragged = false;
+
+    if let Some(divider) = metrics.hit_map.divider_at(col, row) {
+        pointer.divider_drag = Some(divider.id);
+        state.active_divider_drag = Some(divider.id);
+        state.drag_selection = None;
+        state.screen_selection = None;
+        return (UiAction::None, true);
+    }
+
+    if let Some((zone, sb)) = metrics.hit_map.scrollbar_at(col, row) {
+        state.drag_selection = None;
+        state.screen_selection = None;
+        if sb.is_on_thumb(row) {
+            pointer.scrollbar_drag = Some((zone, row.saturating_sub(sb.thumb_top)));
+            state.active_scrollbar_drag = Some(zone);
+        } else {
+            let offset = sb.page_offset_for_track_click(row);
+            set_zone_scroll(state, zone, offset, sb.max_offset);
+        }
+        return (UiAction::None, true);
+    }
+
+    if let Some(target) = metrics.hit_map.hit_test(col, row) {
+        pointer.pending_target = Some(target.clone());
+        state.drag_selection = None;
+        state.screen_selection = None;
+        return (UiAction::None, true);
+    }
+
+    state.drag_selection = None;
+    state.screen_selection = None;
+    (UiAction::None, true)
+}
+
+fn pointer_drag(
+    state: &mut TuiState,
+    col: u16,
+    row: u16,
+    metrics: &RenderMetrics,
+    pointer: &mut PointerState,
+) -> (UiAction, bool) {
+    if let Some(div_id) = pointer.divider_drag {
+        if let Some(div) = metrics.hit_map.divider_by_id(div_id)
+            && div.container.width > 10
+        {
+            let rel = col.saturating_sub(div.container.x) as u32;
+            let pct = ((rel * 100) / div.container.width as u32) as u16;
+            match div_id {
+                DividerId::MainWorkers => state.workers_split_pct = pct.clamp(35, 82),
+                DividerId::SetupSplit => state.setup_split_pct = pct.clamp(30, 70),
+            }
+            return (UiAction::None, true);
+        }
+        return (UiAction::None, false);
+    }
+
+    if let Some((zone, grab_offset)) = pointer.scrollbar_drag {
+        if let Some(sb) = metrics.hit_map.scrollbar_for_zone(zone) {
+            let offset = sb.offset_for_row(row, grab_offset);
+            set_zone_scroll(state, zone, offset, sb.max_offset);
+            return (UiAction::None, true);
+        }
+        return (UiAction::None, false);
+    }
+
+    let Some(origin) = pointer.press_origin else {
+        return (UiAction::None, false);
+    };
+    if origin == (col, row) && !pointer.dragged {
+        return (UiAction::None, false);
+    }
+    pointer.dragged = true;
+    pointer.pending_target = None;
+
+    if state.drag_selection.is_none() && state.screen_selection.is_none() {
+        if state.overlay.is_none() && point_in_transcript(origin.0, origin.1, metrics) {
+            let (line, c) = transcript_pos(origin.0, origin.1, metrics);
+            state.drag_selection = Some(DragSelection::start(line, c));
+        } else {
+            state.screen_selection = Some(ScreenSelection::start(origin.1, origin.0));
+        }
+    }
+    update_selection(state, col, row, metrics, false);
+    (UiAction::None, true)
+}
+
+fn pointer_up(
+    state: &mut TuiState,
+    col: u16,
+    row: u16,
+    metrics: &RenderMetrics,
+    pointer: &mut PointerState,
+) -> (UiAction, bool) {
+    if pointer.divider_drag.take().is_some() {
+        state.active_divider_drag = None;
+        pointer.press_origin = None;
+        return (UiAction::None, true);
+    }
+    if pointer.scrollbar_drag.take().is_some() {
+        state.active_scrollbar_drag = None;
+        pointer.press_origin = None;
+        return (UiAction::None, true);
+    }
+
+    if pointer.dragged {
+        update_selection(state, col, row, metrics, true);
+        if let Some(sel) = state.drag_selection
+            && let Some(text) = extract_markdown(&metrics.line_index, &sel)
+        {
+            let _ = copy_text(&text);
+            let lines = text.lines().count().max(1);
+            let chars = text.chars().count();
+            state.set_toast(
+                format!("Copied markdown ({lines} line(s), {chars} chars)"),
+                ToastKind::Success,
+            );
+        } else if let Some(sel) = state.screen_selection
+            && let Some(buf) = metrics.frame_buffer.as_ref()
+            && let Some(text) = extract_screen_text(buf, &sel)
+        {
+            let _ = copy_text(&text);
+            let lines = text.lines().count().max(1);
+            state.set_toast(
+                format!("Copied selection ({lines} line(s))"),
+                ToastKind::Success,
+            );
+        }
+        pointer.press_origin = None;
+        pointer.dragged = false;
+        return (UiAction::None, true);
+    }
+
+    if let Some(pending) = pointer.pending_target.take() {
+        pointer.press_origin = None;
+        pointer.last_transcript_click = None;
+        if metrics.hit_map.hit_test(col, row) == Some(&pending) {
+            let now = Instant::now();
+            let is_double = pointer.last_click.as_ref().is_some_and(|(when, prev)| {
+                prev == &pending && now.duration_since(*when) <= Duration::from_millis(400)
+            });
+            pointer.last_click = if is_double {
+                None
+            } else {
+                Some((now, pending.clone()))
+            };
+            let action = dispatch_click(state, pending, is_double, metrics);
+            return (action, true);
+        }
+        return (UiAction::None, true);
+    }
+
+    if state.overlay.is_none() && point_in_transcript(col, row, metrics) {
+        let (line, c) = transcript_pos(col, row, metrics);
+        let now = Instant::now();
+        let count = pointer
+            .last_transcript_click
+            .as_ref()
+            .filter(|(when, prev_line, prev_col, _)| {
+                now.duration_since(*when) <= Duration::from_millis(400)
+                    && *prev_line == line
+                    && prev_col.abs_diff(c) <= 1
+            })
+            .map(|(_, _, _, cnt)| (*cnt + 1).min(3))
+            .unwrap_or(1);
+        pointer.last_transcript_click = Some((now, line, c, count));
+        if count >= 2
+            && let Some(rendered) = metrics.line_index.get(line)
+            && let Some((start, end)) = if count == 2 {
+                word_selection(rendered, c)
+            } else {
+                line_selection(rendered)
+            }
+        {
+            let mut sel = DragSelection::start(line, start);
+            sel.finish(line, end);
+            state.drag_selection = Some(sel);
+            state.screen_selection = None;
+            if let Some(text) = extract_markdown(&metrics.line_index, &sel) {
+                let _ = copy_text(&text);
+                let label = if count == 2 { "word" } else { "line" };
+                state.set_toast(format!("Copied {label}"), ToastKind::Success);
+            }
+        }
+    }
+
+    pointer.press_origin = None;
+    pointer.dragged = false;
+    (UiAction::None, true)
+}
+
+fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize) {
+    match zone {
+        ScrollZone::Transcript => {
+            if delta < 0 {
+                state.scroll_from_bottom =
+                    state.scroll_from_bottom.saturating_add((-delta) as usize);
+            } else {
+                state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(delta as usize);
+            }
+        }
+        ScrollZone::Workers => state.workers_scroll = apply_delta(state.workers_scroll, delta),
+        ScrollZone::SetupLeft => {
+            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                setup.left_scroll = apply_delta(setup.left_scroll, delta);
+            }
+        }
+        ScrollZone::SetupRight => {
+            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                setup.right_scroll = apply_delta(setup.right_scroll, delta);
+            }
+        }
+        ScrollZone::OverlayList => match state.overlay.as_mut() {
+            Some(Overlay::Help { scroll })
+            | Some(Overlay::SwitchHarness { scroll, .. })
+            | Some(Overlay::Sessions { scroll, .. }) => {
+                *scroll = apply_delta(*scroll, delta);
+            }
+            Some(Overlay::ModelPicker(picker)) => {
+                picker.scroll = apply_delta(picker.scroll, delta);
+            }
+            _ => {}
+        },
+    }
+}
+
+fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_offset: usize) {
+    let clamped = offset.min(max_offset);
+    match zone {
+        ScrollZone::Transcript => state.scroll_from_bottom = max_offset.saturating_sub(clamped),
+        ScrollZone::Workers => state.workers_scroll = clamped,
+        ScrollZone::SetupLeft => {
+            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                setup.left_scroll = clamped;
+            }
+        }
+        ScrollZone::SetupRight => {
+            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                setup.right_scroll = clamped;
+            }
+        }
+        ScrollZone::OverlayList => match state.overlay.as_mut() {
+            Some(Overlay::Help { scroll })
+            | Some(Overlay::SwitchHarness { scroll, .. })
+            | Some(Overlay::Sessions { scroll, .. }) => {
+                *scroll = clamped;
+            }
+            Some(Overlay::ModelPicker(picker)) => {
+                picker.scroll = clamped;
+            }
+            _ => {}
+        },
+    }
+}
+
+fn apply_delta(current: usize, delta: isize) -> usize {
+    if delta < 0 {
+        current.saturating_sub((-delta) as usize)
+    } else {
+        current.saturating_add(delta as usize)
+    }
+}
+
+fn point_in_transcript(col: u16, row: u16, metrics: &RenderMetrics) -> bool {
+    let area = metrics.transcript_area;
+    area.height > 0
+        && !metrics.line_index.is_empty()
+        && row >= area.y
+        && row < area.y + area.height
+        && col >= area.x
+        && col < area.x + area.width
+}
+
+fn transcript_pos(col: u16, row: u16, metrics: &RenderMetrics) -> (usize, usize) {
+    let area = metrics.transcript_area;
+    let clamped_row = row.clamp(area.y, area.y + area.height.saturating_sub(1));
+    let clamped_col = col.clamp(area.x, area.x + area.width.saturating_sub(1));
+    let rel_row = clamped_row.saturating_sub(area.y) as usize;
+    let abs_line = (metrics.start_line + rel_row).min(metrics.line_index.len().saturating_sub(1));
+    (abs_line, clamped_col.saturating_sub(area.x) as usize)
+}
+
+fn update_selection(
+    state: &mut TuiState,
+    col: u16,
+    row: u16,
+    metrics: &RenderMetrics,
+    finish: bool,
+) {
+    if state.drag_selection.is_some() && !metrics.line_index.is_empty() {
+        let (line, c) = transcript_pos(col, row, metrics);
+        if let Some(sel) = state.drag_selection.as_mut() {
+            if finish {
+                sel.finish(line, c);
+            } else {
+                sel.update(line, c);
+            }
+        }
+    } else if let Some(sel) = state.screen_selection.as_mut() {
+        if finish {
+            sel.finish(row, col);
+        } else {
+            sel.update(row, col);
+        }
+    }
+}

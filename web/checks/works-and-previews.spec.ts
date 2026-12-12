@@ -102,13 +102,12 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
     }
     if (url.pathname === `/api/works/${work.id}/models`) {
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
-      if (q === '') {
-        return route.fulfill({
-          json: { guidance: 'Type a model name or ID to search available models.', matches: [], total_available: 2 },
-        })
-      }
-      const matches = q.includes('beta') ? [{ id: 'model-beta', name: 'Beta Reasoning' }] : []
-      return route.fulfill({ json: { matches, total_available: 2 } })
+      const all = [
+        { id: 'model-alpha', name: 'Alpha Fast' },
+        { id: 'model-beta', name: 'Beta Reasoning' },
+      ]
+      const matches = q === '' ? all : all.filter((m) => m.id.includes(q) || m.name.toLowerCase().includes(q))
+      return route.fulfill({ json: { matches, total_available: all.length } })
     }
     if (url.pathname === `/api/works/${work.id}/model` && method === 'POST') {
       chosenModel = (route.request().postDataJSON() as { model_id: string }).model_id
@@ -157,7 +156,7 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await page.getByRole('button', { name: /Local TUI Session/ }).click()
   await expect(page.getByLabel('Session usage')).toContainText('ctx 1200/64000')
   await page.getByRole('button', { name: 'Model: default' }).click()
-  await expect(page.getByText('Type a model name or ID to search available models.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Alpha Fast/ })).toBeVisible()
   await page.getByLabel('Search models').fill('beta')
   await page.getByRole('button', { name: /Beta Reasoning/ }).click()
   expect(chosenModel).toBe('model-beta')

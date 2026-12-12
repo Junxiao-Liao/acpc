@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use acpc_core::harness_login::HarnessLoginAttempt;
-use acpc_core::skills::discover_skills;
+use acpc_core::skills::discover_skills_async;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Json, Path, Query, State};
 use axum::http::StatusCode;
@@ -163,7 +163,7 @@ pub(crate) async fn list_skills(State(state): State<HostState>) -> Result<Json<V
         .skills_root
         .clone()
         .unwrap_or_else(|| PathBuf::from("skills"));
-    let skills = discover_skills(&root);
+    let skills = discover_skills_async(root).await;
     let summary: Vec<Value> = skills
         .into_iter()
         .map(|skill| json!({"name": skill.name, "description": skill.description}))

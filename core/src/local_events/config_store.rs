@@ -25,7 +25,7 @@ impl LocalEventStore {
         let mut harnesses = BTreeMap::new();
         let mut rows = connection
             .query(
-                "SELECT harness_id, command, consumer_subscription, login_command FROM harnesses ORDER BY harness_id ASC",
+                "SELECT harness_id, command, consumer_subscription, login_command, default_model FROM harnesses ORDER BY harness_id ASC",
                 (),
             )
             .await?;
@@ -34,6 +34,7 @@ impl LocalEventStore {
             let command: String = row.get(1)?;
             let consumer_flag: i64 = row.get(2)?;
             let login_command = optional_text(&row, 3)?;
+            let default_model = optional_text(&row, 4)?;
             let login = login_command.map(|command| HarnessLoginConfig {
                 command,
                 args: Vec::new(),
@@ -46,6 +47,7 @@ impl LocalEventStore {
                     env: BTreeMap::new(),
                     login,
                     consumer_subscription: consumer_flag != 0,
+                    default_model,
                 },
             );
         }
@@ -116,16 +118,31 @@ impl LocalEventStore {
     pub async fn delete_harness(&self, id: &str) -> anyhow::Result<bool> {
         let _guard = self.writer.lock().await;
         let connection = self.connection().await?;
-        let deleted = connection
-            .execute(
-                "DELETE FROM harnesses WHERE harness_id = ?1",
-                turso::params![id.to_owned()],
-            )
-            .await?;
+        let deleted = delete_harness_tx(connection, id.to_owned()).await?;
         if deleted > 0 {
             self.changes.send_replace(());
         }
         Ok(deleted > 0)
+    }
+
+    pub async fn set_harness_default_model(
+        &self,
+        id: &str,
+        model_id: Option<&str>,
+    ) -> anyhow::Result<bool> {
+        let _guard = self.writer.lock().await;
+        let connection = self.connection().await?;
+        let timestamp = now_ms()?;
+        let updated = connection
+            .execute(
+                "UPDATE harnesses SET default_model = ?1, updated_at_ms = ?2 WHERE harness_id = ?3",
+                turso::params![nullable_text(model_id), timestamp, id.to_owned()],
+            )
+            .await?;
+        if updated > 0 {
+            self.changes.send_replace(());
+        }
+        Ok(updated > 0)
     }
 
     pub async fn load_settings(&self) -> anyhow::Result<LocalSettings> {
@@ -286,6 +303,34 @@ fn nullable_text(value: Option<&str>) -> turso::Value {
     }
 }
 
+fn delete_harness_tx(
+    mut connection: turso::Connection,
+    id: String,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<u64>> + Send>> {
+    Box::pin(async move {
+        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
+        let transaction = connection.transaction().await?;
+        transaction
+            .execute(
+                "UPDATE local_settings
+                 SET lead_model_id = CASE WHEN lead_harness_id = ?1 THEN NULL ELSE lead_model_id END,
+                     middle_model_id = CASE WHEN middle_harness_id = ?1 THEN NULL ELSE middle_model_id END,
+                     worker_model_id = CASE WHEN worker_harness_id = ?1 THEN NULL ELSE worker_model_id END
+                 WHERE id = 1",
+                turso::params![id.clone()],
+            )
+            .await?;
+        let deleted = transaction
+            .execute(
+                "DELETE FROM harnesses WHERE harness_id = ?1",
+                turso::params![id],
+            )
+            .await?;
+        transaction.commit().await?;
+        Ok(deleted)
+    })
+}
+
 fn upsert_harness_tx(
     mut connection: turso::Connection,
     id: String,
@@ -304,18 +349,20 @@ fn upsert_harness_tx(
             .map(str::to_owned);
         transaction
             .execute(
-                "INSERT INTO harnesses (harness_id, command, consumer_subscription, login_command, created_at_ms, updated_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                "INSERT INTO harnesses (harness_id, command, consumer_subscription, login_command, default_model, created_at_ms, updated_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                  ON CONFLICT(harness_id) DO UPDATE SET
                     command = excluded.command,
                     consumer_subscription = excluded.consumer_subscription,
                     login_command = excluded.login_command,
+                    default_model = excluded.default_model,
                     updated_at_ms = excluded.updated_at_ms",
                 turso::params![
                     id.clone(),
                     harness.command.trim().to_owned(),
                     consumer_flag,
                     nullable_text(login_cmd.as_deref()),
+                    nullable_text(harness.default_model.as_deref()),
                     timestamp,
                     timestamp
                 ],

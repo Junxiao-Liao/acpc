@@ -52,7 +52,13 @@ async fn resume(
     let path = input.cwd.unwrap_or_else(|| Path::new(&binding.cwd));
     let local_cwd = canonical_cwd(Some(path))?;
     let mut session = resume_logical_session(harness, &local_cwd, &binding, input.forms).await?;
-    if let Some(model_id) = input.model_id.map(str::trim).filter(|m| !m.is_empty()) {
+    if !session.controls().models.is_empty() {
+        let _ = input
+            .store
+            .replace_harness_models(&binding.harness_id, session.controls().models.clone())
+            .await;
+    }
+    if let Some(model_id) = harness.effective_model(input.model_id) {
         let _ = session.set_model(model_id).await;
     }
     Ok(LaunchedSession {
@@ -81,7 +87,13 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     let connection = NativeConnection::open_with_forms(Peer::new(transport), input.forms).await?;
     let (mut session, imported_updates) =
         select_session(connection, &wire_cwd, input.import_native).await?;
-    if let Some(model_id) = input.model_id.map(str::trim).filter(|m| !m.is_empty()) {
+    if !session.controls().models.is_empty() {
+        let _ = input
+            .store
+            .replace_harness_models(harness_id, session.controls().models.clone())
+            .await;
+    }
+    if let Some(model_id) = harness.effective_model(input.model_id) {
         let _ = session.set_model(model_id).await;
     }
     if let Err(error) = input.store.create(logical_session_id, &wire_cwd).await {

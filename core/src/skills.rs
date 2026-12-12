@@ -12,6 +12,12 @@ pub struct SkillSummary {
     pub path: PathBuf,
 }
 
+pub async fn discover_skills_async(root: PathBuf) -> Vec<SkillSummary> {
+    tokio::task::spawn_blocking(move || discover_skills(&root))
+        .await
+        .unwrap_or_default()
+}
+
 pub fn discover_skills(root: &Path) -> Vec<SkillSummary> {
     let Ok(canonical_root) = std::fs::canonicalize(root) else {
         return Vec::new();

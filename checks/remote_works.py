@@ -174,7 +174,11 @@ def check_local_login_models_and_skills():
             status, empty_search = http_json(
                 port, "GET", f"/api/sessions/{sid}/models?q=", headers=headers
             )
-            assert status == 200 and empty_search["matches"] == [] and empty_search["guidance"], empty_search
+            assert (
+                status == 200
+                and len(empty_search["matches"]) == 2
+                and empty_search["total_available"] == 2
+            ), empty_search
 
             status, found = http_json(
                 port, "GET", f"/api/sessions/{sid}/models?q=beta", headers=headers

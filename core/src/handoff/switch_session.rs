@@ -75,7 +75,7 @@ pub(crate) async fn stage_switch(
     } else {
         Vec::new()
     };
-    let session = if capabilities.system_prompt {
+    let mut session = if capabilities.system_prompt {
         connection
             .new_session_with_context(&wire_cwd, Some(&handoff), &additional_directories)
             .await?
@@ -94,6 +94,14 @@ pub(crate) async fn stage_switch(
         }
         session
     };
+    if !session.controls().models.is_empty() {
+        let _ = store
+            .replace_harness_models(to_harness, session.controls().models.clone())
+            .await;
+    }
+    if let Some(model_id) = target.default_model() {
+        let _ = session.set_model(model_id).await;
+    }
     let events = vec![
         Event::HandoffCompiled {
             from_harness: source.harness_id.to_owned(),
