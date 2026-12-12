@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "acpc"
-version = "0.0.1-alpha.1"
+version = "0.0.1-alpha.2"
 dependencies = [
  "acpc-core",
  "acpc-protocol",
@@ -28,7 +28,7 @@ dependencies = [
 
 [[package]]
 name = "acpc-core"
-version = "0.0.1-alpha.1"
+version = "0.0.1-alpha.2"
 dependencies = [
  "acpc-protocol",
  "anyhow",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "acpc-host-server"
-version = "0.0.1-alpha.1"
+version = "0.0.1-alpha.2"
 dependencies = [
  "acpc-core",
  "acpc-protocol",
@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "acpc-protocol"
-version = "0.0.1-alpha.1"
+version = "0.0.1-alpha.2"
 dependencies = [
  "anyhow",
  "serde",
