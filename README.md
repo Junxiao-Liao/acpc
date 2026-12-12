@@ -32,7 +32,7 @@ Download an installer from [GitHub Releases](https://github.com/Junxiao-Liao/acp
 
 - **macOS (Apple Silicon):** `acpc-desktop-macos-arm64.dmg`
 - **Windows (x64):** `acpc-desktop-windows-x64-setup.exe`
-- **Linux (x64):** `acpc-desktop-linux-x64.AppImage` or `acpc-desktop-linux-x64.deb`
+- **Linux (x64):** `acpc-desktop-linux-x86_64.AppImage` or `acpc-desktop-linux-amd64.deb`
 
 ### Host server and Web PWA
 
