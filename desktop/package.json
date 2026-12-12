@@ -1,7 +1,7 @@
 {
   "name": "acpc-desktop",
   "productName": "acpc",
-  "version": "0.0.1-alpha.2",
+  "version": "0.0.1-alpha.3",
   "description": "Generic multi-harness ACP desktop client",
   "author": "Junxiao-Liao <noreply@github.com>",
   "homepage": "https://github.com/Junxiao-Liao/acpc",
