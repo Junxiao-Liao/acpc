@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::local_sessions::LocalSessionSummary;
@@ -29,7 +29,21 @@ impl LocalEventStore {
         let path_text = database_path
             .to_str()
             .ok_or_else(|| anyhow!("local database path is not valid UTF-8"))?;
-        let database = turso::Builder::new_local(path_text).build().await?;
+        let database = match turso::Builder::new_local(path_text)
+            .experimental_multiprocess_wal(true)
+            .build()
+            .await
+        {
+            Ok(database) => database,
+            Err(error)
+                if error
+                    .to_string()
+                    .contains("experimental multiprocess WAL is not supported") =>
+            {
+                turso::Builder::new_local(path_text).build().await?
+            }
+            Err(error) => return Err(error.into()),
+        };
         let canonical = std::fs::canonicalize(data_dir)?;
         let store = Self::from_database(database, Some(canonical));
         store.initialize().await?;
@@ -67,6 +81,7 @@ impl LocalEventStore {
 
     pub(super) async fn connection(&self) -> anyhow::Result<turso::Connection> {
         let connection = self.database.connect()?;
+        connection.busy_timeout(Duration::from_secs(5))?;
         connection.execute_batch("PRAGMA foreign_keys = ON").await?;
         Ok(connection)
     }

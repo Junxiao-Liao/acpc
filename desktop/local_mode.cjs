@@ -1,6 +1,6 @@
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
-const { BrowserWindow, Notification, dialog, ipcMain, session } = require('electron')
+const { app, BrowserWindow, Notification, dialog, ipcMain, session } = require('electron')
 const { PAGE, serveLocalAssets } = require('./local_assets.cjs')
 const { launchSidecar } = require('./local_sidecar.cjs')
 const { localRequest } = require('./local_requests.cjs')

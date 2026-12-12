@@ -31,6 +31,9 @@ jobs:
           key: desktop
       - name: Build host server
         run: cargo build --locked -p acpc-host-server
+      - name: Build CLI for desktop check
+        if: runner.os == 'Linux'
+        run: cargo build --locked -p acpc
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
