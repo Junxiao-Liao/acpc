@@ -72,8 +72,8 @@ jobs:
           vendor=$(mktemp -d "$RUNNER_TEMP/lh-release.XXXXXXXX")
           archive=lh-slim-x86_64-unknown-linux-gnu.tar.gz
           curl --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' \
-            "https://github.com/Junxiao-Liao/lh/releases/download/0.0.1-rc13/$archive" --output "$vendor/$archive"
-          printf '%s  %s\n' 8d7fac88d767dc5d164c59e793505c24842af80e2999f425062a783a466dfaec "$vendor/$archive" | sha256sum --check
+            "https://github.com/Junxiao-Liao/lh/releases/download/0.1.0/$archive" --output "$vendor/$archive"
+          printf '%s  %s\n' d553ba3a8fdcbbb716cc35701f9e245287587a106b413d4ec539d6ba0650d110 "$vendor/$archive" | sha256sum --check
           tar -xzf "$vendor/$archive" -C "$vendor" lh
           sudo --non-interactive unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
             "$(command -v python)" checks/released_lh.py "$vendor/lh"

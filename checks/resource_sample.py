@@ -143,7 +143,7 @@ def measure(acpc, codex, lh, output):
         with_provider(lh, script, run_lh, LhProvider)
     scenarios = {
         "codex": {"binary": "codex-acp 0.16.0", "acp_version": 1, "provider": "Responses"},
-        "lh": {"binary": "lh 0.0.1-rc13", "acp_version": 2, "provider": "Chat Completions"},
+        "lh": {"binary": "lh 0.1.0", "acp_version": 2, "provider": "Chat Completions"},
     }
     for harness, scenario in scenarios.items():
         scenario["summary"] = summarize(samples[harness])
