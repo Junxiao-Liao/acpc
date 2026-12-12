@@ -118,6 +118,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'settings',
       'skills',
       'startLogin',
+      'subscribeSession',
       'switchHarness',
       'syncRegistry',
     ])
