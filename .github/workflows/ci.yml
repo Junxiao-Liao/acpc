@@ -28,8 +28,8 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -42,11 +42,11 @@ jobs:
   deployment:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: opentofu/setup-opentofu@v2
         with:
           tofu_version: '1.11.5'
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: '1.14.5'
           terraform_wrapper: false
@@ -60,12 +60,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python checks/code_rules.py
@@ -117,7 +117,7 @@ jobs:
           RESOURCE_SAMPLE: ${{ inputs.resource_sample }}
       - name: Upload Linux resource sample
         if: matrix.os == 'ubuntu-latest' && inputs.resource_sample
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: acpc-linux-resource-sample
           path: ${{ runner.temp }}/acpc-resource.json
@@ -157,7 +157,7 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: bash checks/tunnel_template.sh
       - if: matrix.os == 'ubuntu-latest'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
       - if: matrix.os == 'ubuntu-latest'
@@ -173,8 +173,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -219,7 +219,7 @@ jobs:
           }
           EOF
           fi
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: runner.os == 'Linux'
         with:
           python-version: '3.12'
@@ -232,7 +232,7 @@ jobs:
       - name: Archive portable package
         working-directory: desktop/dist
         run: tar -cf "../acpc-desktop-${{ runner.os }}-${{ runner.arch }}.tar" .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: acpc-desktop-${{ runner.os }}-${{ runner.arch }}
           path: desktop/acpc-desktop-${{ runner.os }}-${{ runner.arch }}.tar
@@ -250,10 +250,10 @@ jobs:
       release_sha: ${{ steps.version.outputs.release_sha }}
       release_tag: ${{ steps.version.outputs.release_tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Sync workspace and desktop versions
@@ -371,7 +371,7 @@ jobs:
             archive: zip
             build_host: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.release_sha }}
       - uses: dtolnay/rust-toolchain@stable
@@ -380,7 +380,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-tui-${{ matrix.target }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: matrix.build_host
         with:
           python-version: '3.12'
@@ -430,7 +430,7 @@ jobs:
           cargo build --locked --release -p acpc-host-server --features cloud-catalog
           mkdir -p dist
           tar -czf "dist/acpc-host-${{ matrix.target }}.tar.gz" -C target/release acpc-host
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tui-${{ matrix.target }}
           path: dist/*
@@ -445,10 +445,10 @@ jobs:
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.release_sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -462,7 +462,7 @@ jobs:
         run: |
           mkdir -p dist
           tar -czf dist/acpc-web-dist.tar.gz -C web/dist .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: web-dist
           path: dist/acpc-web-dist.tar.gz
@@ -481,10 +481,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.release_sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -529,7 +529,7 @@ jobs:
           fi
           cp "${files[@]}" release-out/
           ls -la release-out/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.os }}
           path: release-out/*
@@ -544,10 +544,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.release_sha }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: '{tui-*,web-dist,desktop-*}'
           path: dist
