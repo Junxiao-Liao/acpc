@@ -116,18 +116,23 @@ def executable():
     return ROOT / "target" / "debug" / "acpc-host"
 
 
-def write_registry(path, log):
-    document = {
-        "harnesses": {
-            "fixture": {
-                "transport": "stdio",
-                "command": sys.executable,
-                "args": [str(SCRIPT), "--mock"],
-                "env": {"ACPC_HOST_FIXTURE_LOG": str(log)},
-            }
-        }
-    }
-    path.write_text(json.dumps(document), encoding="utf-8")
+from local_db import seed_harness
+
+
+def acpc_executable():
+    return ROOT / "target" / "debug" / "acpc"
+
+
+def seed_fixture_db(data, log):
+    seed_harness(
+        acpc_executable(),
+        data,
+        "fixture",
+        sys.executable,
+        args=[str(SCRIPT), "--mock"],
+        env={"ACPC_HOST_FIXTURE_LOG": str(log)},
+        default=True,
+    )
 
 
 def read_log(path):
@@ -271,15 +276,12 @@ def host_case():
         outside.mkdir()
         escape_link = workspace_root / "escape-link"
         escape_link.symlink_to(outside, target_is_directory=True)
-        registry = root / "registry.json"
         data = root / "data"
         log = root / "fixture.log"
-        write_registry(registry, log)
+        seed_fixture_db(data, log)
         token = os.urandom(32).hex()
         command = [
             str(executable()),
-            "--registry",
-            str(registry),
             "--data-dir",
             str(data),
             "--workspace-root",
@@ -312,26 +314,28 @@ def host_case():
             status, body = http_request("GET", base + "/api/sessions", token)
             assert status == 200 and body == [], (status, body)
             status, body = http_request("GET", base + "/api/harnesses", token)
-            assert status == 200 and body == [{"id": "fixture"}], (status, body)
-            document = json.loads(registry.read_text(encoding="utf-8"))
+            assert status == 200 and [item["id"] for item in body] == ["fixture"], (status, body)
             handoff_script = ROOT / "checks" / "handoff.py"
             handoff_log = root / "handoff-fixture.log"
             for harness_id, role in (("switch-target", "append"), ("switch-error", "error")):
-                document["harnesses"][harness_id] = {
-                    "transport": "stdio",
-                    "command": sys.executable,
-                    "args": [str(handoff_script), "--mock"],
-                    "env": {"ACPC_ROLE": role, "ACPC_HANDOFF_LOG": str(handoff_log)},
-                }
+                env = {"ACPC_ROLE": role, "ACPC_HANDOFF_LOG": str(handoff_log)}
                 if role == "append":
-                    document["harnesses"][harness_id]["env"]["ACPC_HANDOFF_GATE"] = str(root / "release-handoff")
-            document["harnesses"]["remote-dummy"] = {
-                "transport": "remote",
-                "endpoint": "http://127.0.0.1:1/never-dialed",
-                "cwd": "/remote/only",
-            }
-            document["additional_directories"] = [str(outside)]
-            registry.write_text(json.dumps(document), encoding="utf-8")
+                    env["ACPC_HANDOFF_GATE"] = str(root / "release-handoff")
+                status, _ = http_request(
+                    "PUT",
+                    base + "/api/harnesses/" + harness_id,
+                    token,
+                    {
+                        "command": sys.executable,
+                        "args": [str(handoff_script), "--mock"],
+                        "env": env,
+                        "login": None,
+                        "consumer_subscription": False,
+                    },
+                )
+                assert status == 204, status
+            status, settings = http_request("GET", base + "/api/settings", token)
+            assert status == 200 and settings["tier_mode"] == "solo", (status, settings)
             status, body = http_request("POST", base + "/api/sessions", token, create_body, {"Origin": "https://invalid.test"})
             assert status == 403, (status, body)
             status, body = http_request("POST", base + "/api/sessions", token, create_body, {"Host": "localhost:" + str(port)})
@@ -511,8 +515,6 @@ def host_case():
             collision = subprocess.run(
                 [
                     str(ROOT / "target" / "debug" / "acpc"),
-                    "--registry",
-                    str(registry),
                     "--data-dir",
                     str(data),
                     "--resume",

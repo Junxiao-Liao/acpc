@@ -4,7 +4,7 @@ use acpc_protocol::orchestration::{DispatchAction, DispatchBatch};
 use anyhow::{anyhow, ensure};
 use futures_util::future::join_all;
 
-use crate::orchestration::assignment::{ChildLayer, execute_action};
+use crate::orchestration::assignment::{execute_middle_action, execute_worker_action};
 use crate::orchestration::child::ChildSession;
 use crate::orchestration::driver::OrchestrationConfig;
 use crate::orchestration::messages::WorkerReport;
@@ -42,15 +42,15 @@ pub(super) async fn execute_worker_batch(
     parent_scope: &str,
     sender: &ProjectionSender,
 ) -> anyhow::Result<Vec<WorkerReport>> {
-    execute_batch(
-        children,
-        batch,
-        config,
-        parent_scope,
-        ChildLayer::Worker,
-        sender,
+    validate_state(children, &batch)?;
+    let plans = plan_actions(children, batch)?;
+    let outcomes = join_all(
+        plans
+            .into_iter()
+            .map(|plan| execute_worker_action(plan, config, parent_scope, sender)),
     )
-    .await
+    .await;
+    finish_batch(children, outcomes)
 }
 
 pub(super) async fn execute_middle_batch(
@@ -63,31 +63,12 @@ pub(super) async fn execute_middle_batch(
     let middle = config
         .middle
         .ok_or_else(|| anyhow!("orchestration middle harness is not configured"))?;
-    execute_batch(
-        children,
-        batch,
-        config,
-        parent_scope,
-        ChildLayer::Middle(middle),
-        sender,
-    )
-    .await
-}
-
-async fn execute_batch(
-    children: &mut BTreeMap<String, ChildSession>,
-    batch: DispatchBatch,
-    config: OrchestrationConfig<'_>,
-    parent_scope: &str,
-    layer: ChildLayer<'_>,
-    sender: &ProjectionSender,
-) -> anyhow::Result<Vec<WorkerReport>> {
     validate_state(children, &batch)?;
     let plans = plan_actions(children, batch)?;
     let outcomes = join_all(
         plans
             .into_iter()
-            .map(|plan| execute_action(plan, config, parent_scope, layer, sender)),
+            .map(|plan| execute_middle_action(plan, config, parent_scope, middle, sender)),
     )
     .await;
     finish_batch(children, outcomes)

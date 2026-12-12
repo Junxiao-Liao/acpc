@@ -13,17 +13,26 @@ pub(super) async fn collect_answer(
     scope: &str,
     sender: &ProjectionSender,
 ) -> anyhow::Result<String> {
-    let mut collector = AnswerCollector::default();
+    let collector = std::sync::Arc::new(std::sync::Mutex::new(AnswerCollector::default()));
     let version = session.negotiated.version;
+    let scope_owned = scope.to_owned();
+    let sender_owned = sender.clone();
+    let collector_ref = std::sync::Arc::clone(&collector);
     session
-        .prompt(prompt, async |update| -> anyhow::Result<()> {
+        .prompt(prompt, async move |update| -> anyhow::Result<()> {
             if let Some(patch) = UsagePatch::parse(&update, version) {
-                publish_usage(sender, scope, patch).await?;
+                publish_usage(&sender_owned, &scope_owned, patch).await?;
             }
-            collector.push(&update)
+            collector_ref
+                .lock()
+                .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?
+                .push(&update)
         })
         .await?;
-    Ok(collector.into_text())
+    let mut guard = collector
+        .lock()
+        .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?;
+    Ok(std::mem::take(&mut *guard).into_text())
 }
 
 #[derive(Default)]

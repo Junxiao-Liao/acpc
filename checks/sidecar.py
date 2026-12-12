@@ -139,6 +139,14 @@ def pid_alive(path):
     return pid if process_exists(pid) else None
 
 
+from local_db import seed_harness
+
+
+def acpc_binary():
+    name = "acpc.exe" if os.name == "nt" else "acpc"
+    return ROOT / "target" / "debug" / name
+
+
 def sidecar_case():
     with tempfile.TemporaryDirectory(prefix="acpc-sidecar-") as temp:
         root = Path(temp)
@@ -147,14 +155,19 @@ def sidecar_case():
         idle = workspace_root / "idle"
         project.mkdir(parents=True)
         idle.mkdir(parents=True)
-        registry = root / "registry.json"
-        registry.write_text(json.dumps({"harnesses": {"fixture": {"transport": "stdio", "command": sys.executable, "args": [str(SCRIPT), "--fixture"]}}}), encoding="utf-8")
         data = root / "data"
+        seed_harness(
+            acpc_binary(),
+            data,
+            "fixture",
+            sys.executable,
+            args=[str(SCRIPT), "--fixture"],
+            default=True,
+        )
         token = secrets.token_hex(32)
         command = [
             str(host_binary()),
             "--port", "0",
-            "--registry", str(registry),
             "--data-dir", str(data),
             "--workspace-root", str(workspace_root),
             "--shutdown-on-stdin-eof",
@@ -169,6 +182,16 @@ def sidecar_case():
             assert status == 401, (status, body)
             status, body = request("GET", base + "/api/sessions", token)
             assert status == 200 and body == [], (status, body)
+            status, reg = request("GET", base + "/api/harnesses/registry", token)
+            assert status == 200 and reg == {"synced_at_ms": None, "agents": []}, (status, reg)
+            status, probe = request(
+                "POST",
+                base + "/api/harnesses/probe",
+                token,
+                {"command": sys.executable, "args": [str(SCRIPT), "--fixture"]},
+            )
+            assert status == 200 and probe.get("ok") is True and probe.get("protocol_version") == "v1", (status, probe)
+            assert probe.get("agent_name") == "sidecar-fixture", probe
 
             status, created = request("POST", base + "/api/sessions", token, {"harness": "fixture", "workspace": "project"})
             assert status == 201, (status, created)
@@ -234,7 +257,6 @@ def sidecar_case():
         manual_command = [
             str(host_binary()),
             "--port", "0",
-            "--registry", str(registry),
             "--data-dir", str(data),
             "--workspace-root", str(workspace_root),
         ]

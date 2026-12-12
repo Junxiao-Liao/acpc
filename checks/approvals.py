@@ -132,22 +132,23 @@ def executable():
     return ROOT / "target" / "debug" / "acpc"
 
 
-def write_registry(path, log, behavior, version):
-    document = {
-        "harnesses": {
-            "approval": {
-                "transport": "stdio",
-                "command": sys.executable,
-                "args": [str(SCRIPT), "--mock"],
-                "env": {
-                    "ACPC_APPROVAL_LOG": str(log),
-                    "ACPC_APPROVAL_BEHAVIOR": behavior,
-                    "ACPC_APPROVAL_VERSION": str(version),
-                },
-            }
-        }
-    }
-    path.write_text(json.dumps(document), encoding="utf-8")
+from local_db import seed_harness
+
+
+def seed_approval_db(data, log, behavior, version):
+    seed_harness(
+        executable(),
+        data,
+        "approval",
+        sys.executable,
+        args=[str(SCRIPT), "--mock"],
+        env={
+            "ACPC_APPROVAL_LOG": str(log),
+            "ACPC_APPROVAL_BEHAVIOR": behavior,
+            "ACPC_APPROVAL_VERSION": str(version),
+        },
+        default=True,
+    )
 
 
 def replay_events(data, completed):
@@ -198,10 +199,9 @@ def positive(version):
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "fixture.log"
-        registry_path = root / "registry.json"
         data = root / "data"
-        write_registry(registry_path, log, "positive", version)
-        command = [str(executable()), "--registry", str(registry_path), "--harness", "approval", "--cwd", str(workspace), "--data-dir", str(data)]
+        seed_approval_db(data, log, "positive", version)
+        command = [str(executable()), "--harness", "approval", "--cwd", str(workspace), "--data-dir", str(data)]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         captured_stderr = bytearray()
         send_line(process, "hello")
@@ -254,10 +254,9 @@ def negative():
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "fixture.log"
-        registry_path = root / "registry.json"
         data = root / "data"
-        write_registry(registry_path, log, "close", 1)
-        command = [str(executable()), "--registry", str(registry_path), "--harness", "approval", "--cwd", str(workspace), "--data-dir", str(data)]
+        seed_approval_db(data, log, "close", 1)
+        command = [str(executable()), "--harness", "approval", "--cwd", str(workspace), "--data-dir", str(data)]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         process.stdin.write("hello\n")
         process.stdin.flush()

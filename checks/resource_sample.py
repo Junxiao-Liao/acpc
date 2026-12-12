@@ -61,10 +61,10 @@ def sample_window(pid):
 
 
 def trial(acpc, codex, lh, harness, number, root, server):
-    _, _, registry, workspace, data, env = prepare(codex, root, server)
+    _, _, workspace, data, env = prepare(codex, root, server)
     if harness == "lh":
-        register_lh(lh, root, registry, workspace, env, server.server_port)
-    command = [str(acpc), "--registry", str(registry), "--harness", harness,
+        register_lh(lh, root, data, workspace, env, server.server_port)
+    command = [str(acpc), "--harness", harness,
                "--cwd", str(workspace), "--data-dir", str(data)]
     request_ready = threading.Event()
     release_reply = threading.Event()

@@ -1,10 +1,13 @@
 mod arguments;
+mod cli_commands;
 mod launch_session;
 mod native_session;
 mod orchestration_output;
 mod remote_bridge;
 mod remote_host;
 mod replay;
+mod self_uninstall;
+mod self_update;
 mod session_output;
 mod terminal;
 mod terminal_approvals;
@@ -15,69 +18,62 @@ mod terminal_text;
 mod tui_app;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use anyhow::anyhow;
+use acpc_core::local_events::LocalEventStore;
+use acpc_core::orchestration::consumer_subscription_warning;
+use acpc_core::peer::Peer;
+use acpc_core::{ActiveOrchestration, NativeConnection, connect, default_data_dir};
+use anyhow::{anyhow, bail};
 use arguments::Arguments;
 use clap::Parser;
 use launch_session::{LaunchInput, canonical_cwd};
 use terminal_session::TerminalSessionContext;
-
-use acpc_core::NativeConnection;
-use acpc_core::connect;
-use acpc_core::local_events::LocalEventStore;
-use acpc_core::orchestration::consumer_subscription_warning;
-use acpc_core::peer::Peer;
-use acpc_core::registry_file::RegistrySource;
+use uuid::Uuid;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let Arguments {
-        registry,
-        harness,
-        cwd,
-        prompt,
-        worker,
-        middle,
-        allow_automated_workers,
-        list_native,
-        import_native,
-        resume,
-        replay,
-        after_seq,
-        data_dir,
-        plain,
-        remote_host,
-        bridge_host,
-        bridge_token,
-    } = Arguments::parse();
-    let bridge_token = bridge_token.or_else(|| std::env::var("ACPC_BRIDGE_TOKEN").ok());
-    if let Some(remote_origin) = remote_host {
+    let args = Arguments::parse();
+    let bridge_token = args
+        .bridge_token
+        .or_else(|| std::env::var("ACPC_BRIDGE_TOKEN").ok());
+    if let Some(remote_origin) = args.remote_host {
         return remote_host::run_remote_cloud(&remote_origin, bridge_token).await;
     }
-    if let Some(logical_session_id) = replay {
-        let data_dir = resolve_data_dir(data_dir)?;
-        let store = LocalEventStore::open(&data_dir).await?;
-        return replay::run(&store, logical_session_id, after_seq.unwrap_or(0)).await;
+    if let Some(arguments::CliCommand::Update {
+        version,
+        check,
+        force,
+    }) = args.command
+    {
+        return self_update::run(version.as_deref(), check, force).await;
+    }
+    if let Some(arguments::CliCommand::Uninstall { purge, yes }) = args.command {
+        let data_dir = resolve_data_dir(args.data_dir)?;
+        return self_uninstall::run(&data_dir, purge, yes);
+    }
+    let data_dir = resolve_data_dir(args.data_dir)?;
+    let store = LocalEventStore::open(&data_dir).await?;
+    if let Some(command) = args.command {
+        return cli_commands::run(&store, command, args.cwd.as_deref()).await;
+    }
+    if let Some(logical_session_id) = args.replay {
+        return replay::run(&store, logical_session_id, args.after_seq.unwrap_or(0)).await;
     }
 
-    let registry_path = registry.ok_or_else(|| anyhow!("registry argument is required"))?;
-    let registry_source = Arc::new(RegistrySource::open(&registry_path).await?);
-    let watch_cancel = if prompt.is_none() && !list_native {
-        Some(registry_source.start_watching())
-    } else {
-        None
-    };
-    let registry = registry_source.snapshot().await;
+    let prompt = args.prompt.or(args.positional_prompt);
+    let local_cwd = canonical_cwd(args.cwd.as_deref())?;
 
-    if list_native {
-        let harness_id = harness
+    if args.list_native {
+        let registry = store.load_registry().await?;
+        let settings = store.load_settings().await?;
+        let harness_id = args
+            .harness
             .as_deref()
-            .ok_or_else(|| anyhow!("harness argument is required"))?;
-        let cwd = canonical_cwd(cwd.as_deref())?;
+            .or_else(|| settings.effective_lead(&registry))
+            .ok_or_else(|| anyhow!("no harness configured; run `acpc harness add ...`"))?;
         let harness = registry.harness(harness_id)?;
-        let wire_cwd = harness.wire_cwd(&cwd)?.to_owned();
-        let transport = connect(harness, &cwd).await?;
+        let wire_cwd = harness.wire_cwd(&local_cwd)?.to_owned();
+        let transport = connect(harness, &local_cwd).await?;
         let mut connection = NativeConnection::open(Peer::new(transport)).await?;
         let listed = connection.list_sessions(&wire_cwd).await;
         connection.shutdown().await;
@@ -85,35 +81,90 @@ async fn main() -> anyhow::Result<()> {
         return native_session::write_native_list(&sessions);
     }
 
-    if let Some(worker_id) = worker.as_deref() {
-        if !allow_automated_workers {
-            return Err(anyhow!(
-                "automated workers require --allow-automated-workers"
-            ));
-        }
-        registry.harness(worker_id)?;
-        if let Some(middle_id) = middle.as_deref() {
-            registry.harness(middle_id)?;
-        }
-        eprintln!(
-            "Automated downstream agents may be restricted by their provider terms. Use only authorized credentials."
-        );
-        if let Some(warning) =
-            consumer_subscription_warning(registry.as_ref(), middle.as_deref(), worker_id)
-        {
-            eprintln!("{warning}");
-        }
+    let (resume_id, open_resume_picker) = parse_resume_arg(
+        &store,
+        &local_cwd,
+        args.continue_latest,
+        args.resume.as_deref(),
+    )
+    .await?;
+
+    let cli_orchestration = build_cli_orchestration(
+        args.worker,
+        args.worker_model,
+        args.middle,
+        args.middle_model,
+        args.allow_automated_workers,
+    )?;
+
+    if prompt.is_none() && tui_app::should_use_fullscreen(args.plain) {
+        return tui_app::run_app(tui_app::AppLaunch {
+            store,
+            local_cwd,
+            harness_override: args.harness,
+            model_override: args.model,
+            import_native: args.import_native,
+            resume_id,
+            open_resume_picker,
+            orchestration_override: cli_orchestration,
+            bridge_host: args.bridge_host,
+            bridge_token,
+        })
+        .await;
     }
 
-    let data_dir = resolve_data_dir(data_dir)?;
-    let store = LocalEventStore::open(&data_dir).await?;
+    let registry = store.load_registry().await?;
+    let settings = store.load_settings().await?;
+    let orchestration = match cli_orchestration {
+        Some(active) => {
+            registry.harness(&active.worker)?;
+            if let Some(middle_id) = active.middle.as_deref() {
+                registry.harness(middle_id)?;
+            }
+            eprintln!(
+                "Automated downstream agents may be restricted by their provider terms. Use only authorized credentials."
+            );
+            if let Some(warning) =
+                consumer_subscription_warning(&registry, active.middle.as_deref(), &active.worker)
+            {
+                eprintln!("{warning}");
+            }
+            Some(active)
+        }
+        None if settings.allow_automated_workers => settings.active_orchestration(),
+        None => None,
+    };
+
+    let harness_id = if resume_id.is_some() {
+        None
+    } else {
+        Some(
+            args.harness
+                .as_deref()
+                .or_else(|| settings.effective_lead(&registry))
+                .ok_or_else(|| {
+                    anyhow!(
+                        "no harnesses configured yet; run `acpc` in a terminal to set up interactively, or run `acpc harness sync` / `acpc harness add <id> <command>`"
+                    )
+                })?,
+        )
+    };
+    let model_id = args.model.as_deref().or_else(|| {
+        if args.harness.is_none() || args.harness == settings.lead_harness {
+            settings.lead_model.as_deref()
+        } else {
+            None
+        }
+    });
+
     let launched = launch_session::start(LaunchInput {
-        registry: registry.as_ref(),
+        registry: &registry,
         store: &store,
-        cwd: cwd.as_deref(),
-        harness_id: harness.as_deref(),
-        import_native: import_native.as_deref(),
-        resume,
+        cwd: args.cwd.as_deref(),
+        harness_id,
+        model_id,
+        import_native: args.import_native.as_deref(),
+        resume: resume_id,
         forms: prompt.is_none(),
     })
     .await?;
@@ -121,33 +172,64 @@ async fn main() -> anyhow::Result<()> {
     let mut session = launched.session;
     let logical_session_id = launched.logical_session_id;
     eprintln!("Session: {logical_session_id}");
-    let result = async {
-        let mut current_harness = launched.harness_id;
-        let mut context = TerminalSessionContext {
-            registry: &registry_source,
-            local_cwd: &launched.local_cwd,
-            current_harness: &mut current_harness,
-            current_is_local: launched.current_is_local,
-            plain,
-            bridge_host,
-            bridge_token,
-        };
-        terminal::run(
-            &mut session,
-            &store,
-            logical_session_id,
-            prompt,
-            worker.as_deref().map(|worker| (worker, middle.as_deref())),
-            &mut context,
-        )
-        .await
-    }
+    let mut context = TerminalSessionContext {
+        local_cwd: launched.local_cwd,
+        current_harness: launched.harness_id,
+        orchestration,
+        bridge_host: args.bridge_host,
+        bridge_token,
+    };
+    let result = terminal::run_plain_or_oneshot(
+        &mut session,
+        &store,
+        logical_session_id,
+        prompt,
+        &mut context,
+    )
     .await;
-    if let Some(cancel) = watch_cancel {
-        cancel.cancel();
-    }
     session.shutdown().await;
     result
+}
+
+fn build_cli_orchestration(
+    worker: Option<String>,
+    worker_model: Option<String>,
+    middle: Option<String>,
+    middle_model: Option<String>,
+    allow_automated_workers: bool,
+) -> anyhow::Result<Option<ActiveOrchestration>> {
+    let Some(worker) = worker else {
+        return Ok(None);
+    };
+    if !allow_automated_workers {
+        bail!("automated workers require --allow-automated-workers");
+    }
+    Ok(Some(ActiveOrchestration {
+        middle,
+        middle_model,
+        worker,
+        worker_model,
+    }))
+}
+
+async fn parse_resume_arg(
+    store: &LocalEventStore,
+    local_cwd: &std::path::Path,
+    continue_latest: bool,
+    resume: Option<&str>,
+) -> anyhow::Result<(Option<Uuid>, bool)> {
+    if continue_latest {
+        let cwd_str = local_cwd
+            .to_str()
+            .ok_or_else(|| anyhow!("workspace path is not valid UTF-8"))?;
+        let latest = store.latest_session_for_cwd(cwd_str).await?;
+        return Ok((latest, false));
+    }
+    match resume {
+        None => Ok((None, false)),
+        Some("pick") => Ok((None, true)),
+        Some(value) => Ok((Some(Uuid::parse_str(value)?), false)),
+    }
 }
 
 fn resolve_data_dir(data_dir: Option<PathBuf>) -> anyhow::Result<PathBuf> {
@@ -155,11 +237,4 @@ fn resolve_data_dir(data_dir: Option<PathBuf>) -> anyhow::Result<PathBuf> {
         Some(data_dir) => Ok(data_dir),
         None => default_data_dir(),
     }
-}
-
-fn default_data_dir() -> anyhow::Result<PathBuf> {
-    dirs::state_dir()
-        .or_else(dirs::data_local_dir)
-        .map(|dir| dir.join("acpc"))
-        .ok_or_else(|| anyhow!("no local state directory is available"))
 }

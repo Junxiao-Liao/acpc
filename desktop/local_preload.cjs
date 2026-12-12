@@ -2,6 +2,16 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('acpcLocal', {
   harnesses: () => ipcRenderer.invoke('local-acpc-request', 'harnesses', []),
+  registryCatalog: () => ipcRenderer.invoke('local-acpc-request', 'registryCatalog', []),
+  syncRegistry: () => ipcRenderer.invoke('local-acpc-request', 'syncRegistry', []),
+  probeHarness: (harness) => ipcRenderer.invoke('local-acpc-request', 'probeHarness', [harness]),
+  saveHarness: (id, harness) => ipcRenderer.invoke('local-acpc-request', 'saveHarness', [id, harness]),
+  deleteHarness: (id) => ipcRenderer.invoke('local-acpc-request', 'deleteHarness', [id]),
+  settings: () => ipcRenderer.invoke('local-acpc-request', 'settings', []),
+  saveSettings: (settings) => ipcRenderer.invoke('local-acpc-request', 'saveSettings', [settings]),
+  profiles: () => ipcRenderer.invoke('local-acpc-request', 'profiles', []),
+  saveProfile: (name, profile) => ipcRenderer.invoke('local-acpc-request', 'saveProfile', [name, profile]),
+  deleteProfile: (name) => ipcRenderer.invoke('local-acpc-request', 'deleteProfile', [name]),
   sessions: () => ipcRenderer.invoke('local-acpc-request', 'sessions', []),
   skills: () => ipcRenderer.invoke('local-acpc-request', 'skills', []),
   create: (harness) => ipcRenderer.invoke('local-acpc-request', 'create', [harness]),

@@ -9,17 +9,10 @@ use crate::orchestration::projection::{
     ProjectionSender, agent_text, publish, scoped, session_message, subagent,
 };
 
-#[derive(Clone, Copy)]
-pub enum ChildLayer<'a> {
-    Middle(&'a str),
-    Worker,
-}
-
-pub(super) async fn execute_action(
+pub(super) async fn execute_worker_action(
     plan: ActionPlan,
     config: OrchestrationConfig<'_>,
     parent_scope: &str,
-    layer: ChildLayer<'_>,
     sender: &ProjectionSender,
 ) -> anyhow::Result<ActionOutcome> {
     match plan {
@@ -28,10 +21,8 @@ pub(super) async fn execute_action(
         }
         ActionPlan::Spawn { worker, task } => {
             let projection_id = Uuid::new_v4().to_string();
-            let harness = match layer {
-                ChildLayer::Middle(middle) => middle,
-                ChildLayer::Worker => config.worker,
-            };
+            let harness = config.worker;
+            let model_id = config.worker_model;
             let wire_cwd = configured_wire_cwd(config, harness);
             publish(
                 sender,
@@ -53,13 +44,14 @@ pub(super) async fn execute_action(
                 config.registry,
                 config.local_cwd,
                 harness,
+                model_id,
                 projection_id.clone(),
             )
             .await
             {
-                Ok(child) => {
-                    complete_assignment(child, worker, task, config, parent_scope, layer, sender)
-                        .await
+                Ok(mut child) => {
+                    let result = run_worker_inner(&mut child, &task, sender).await;
+                    finish_assignment(child, worker, result, parent_scope, sender).await
                 }
                 Err(_) => {
                     failed_without_child(worker, projection_id, wire_cwd, parent_scope, sender)
@@ -70,7 +62,7 @@ pub(super) async fn execute_action(
         ActionPlan::Send {
             worker,
             task,
-            child,
+            mut child,
         } => {
             publish(
                 sender,
@@ -94,27 +86,92 @@ pub(super) async fn execute_action(
                 ),
             )
             .await?;
-            complete_assignment(child, worker, task, config, parent_scope, layer, sender).await
+            let result = run_worker_inner(&mut child, &task, sender).await;
+            finish_assignment(child, worker, result, parent_scope, sender).await
         }
     }
 }
 
-async fn complete_assignment(
-    mut child: ChildSession,
-    worker: String,
-    task: String,
+pub(super) async fn execute_middle_action(
+    plan: ActionPlan,
     config: OrchestrationConfig<'_>,
     parent_scope: &str,
-    layer: ChildLayer<'_>,
+    middle_harness: &str,
     sender: &ProjectionSender,
 ) -> anyhow::Result<ActionOutcome> {
-    let result = match layer {
-        ChildLayer::Middle(_) => {
-            Box::pin(run_middle_inner(&mut child, config, &task, sender)).await
+    match plan {
+        ActionPlan::Cancel { worker, child } => {
+            cancel_action(worker, child, parent_scope, sender).await
         }
-        ChildLayer::Worker => run_worker_inner(&mut child, &task, sender).await,
-    };
-    finish_assignment(child, worker, result, parent_scope, sender).await
+        ActionPlan::Spawn { worker, task } => {
+            let projection_id = Uuid::new_v4().to_string();
+            let wire_cwd = configured_wire_cwd(config, middle_harness);
+            publish(
+                sender,
+                scoped(
+                    parent_scope,
+                    subagent(&projection_id, &worker, &wire_cwd, "running", None),
+                ),
+            )
+            .await?;
+            publish(
+                sender,
+                scoped(
+                    parent_scope,
+                    session_message(parent_scope, &projection_id, &task),
+                ),
+            )
+            .await?;
+            match ChildSession::open(
+                config.registry,
+                config.local_cwd,
+                middle_harness,
+                config.middle_model,
+                projection_id.clone(),
+            )
+            .await
+            {
+                Ok(mut child) => {
+                    let result = run_middle_inner(&mut child, config, &task, sender).await;
+                    finish_assignment(child, worker, result, parent_scope, sender).await
+                }
+                Err(_) => {
+                    failed_without_child(worker, projection_id, wire_cwd, parent_scope, sender)
+                        .await
+                }
+            }
+        }
+        ActionPlan::Send {
+            worker,
+            task,
+            mut child,
+        } => {
+            publish(
+                sender,
+                scoped(
+                    parent_scope,
+                    subagent(
+                        &child.projection_id,
+                        &worker,
+                        &child.wire_cwd,
+                        "running",
+                        None,
+                    ),
+                ),
+            )
+            .await?;
+            publish(
+                sender,
+                scoped(
+                    parent_scope,
+                    session_message(parent_scope, &child.projection_id, &task),
+                ),
+            )
+            .await?;
+            let result = run_middle_inner(&mut child, config, &task, sender).await;
+            finish_assignment(child, worker, result, parent_scope, sender).await
+        }
+    }
 }
 
 async fn run_worker_inner(

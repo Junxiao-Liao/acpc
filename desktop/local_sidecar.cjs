@@ -61,13 +61,15 @@ function readiness(child, signal, exited) {
 
 async function launchSidecar(paths, signal) {
   const token = randomBytes(32).toString('hex')
-  const child = spawn(binaryPath(), [
-    '--registry', paths.registry,
-    '--data-dir', paths.data,
+  const args = [
     '--workspace-root', paths.workspace,
     '--port', '0',
     '--shutdown-on-stdin-eof',
-  ], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+  ]
+  if (paths.data) {
+    args.push('--data-dir', paths.data)
+  }
+  const child = spawn(binaryPath(), args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
   const exited = new Promise((resolve) => {
     child.once('error', resolve)
     child.once('close', resolve)

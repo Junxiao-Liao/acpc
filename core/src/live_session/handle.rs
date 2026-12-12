@@ -48,12 +48,18 @@ pub struct LiveSession {
 }
 
 impl LiveSession {
-    pub fn start(session: Session, store: LocalEventStore, id: Uuid, lease: SessionLease) -> Self {
-        Self::start_driver(session, store, id, Some(lease))
+    pub fn start(
+        session: Session,
+        store: LocalEventStore,
+        id: Uuid,
+        lease: SessionLease,
+        local_cwd: PathBuf,
+    ) -> Self {
+        Self::start_driver(session, store, id, Some(lease), Some(local_cwd))
     }
 
     pub fn start_ephemeral(session: Session, store: LocalEventStore, id: Uuid) -> Self {
-        Self::start_driver(session, store, id, None)
+        Self::start_driver(session, store, id, None, None)
     }
 
     fn start_driver(
@@ -61,6 +67,7 @@ impl LiveSession {
         store: LocalEventStore,
         id: Uuid,
         lease: Option<SessionLease>,
+        local_cwd: Option<PathBuf>,
     ) -> Self {
         let queue = TurnQueue::new(store.clone(), id);
         let broker = DecisionBroker::new(store.clone(), id);
@@ -91,6 +98,7 @@ impl LiveSession {
                 driver::DriverInput {
                     store,
                     logical_session_id: id,
+                    local_cwd,
                     queue: driver_queue,
                     broker: driver_broker,
                     shared: driver_shared,

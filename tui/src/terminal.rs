@@ -5,7 +5,6 @@ use acpc_core::approvals::DecisionBroker;
 use acpc_core::handoff::{HandoffSource, prepare_switch};
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
-use acpc_core::registry::Harness;
 use acpc_core::turn_queue::{TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::capabilities::{HarnessLoginStatus, ResearchDepth, format_research_command};
@@ -20,29 +19,30 @@ use crate::remote_bridge::{
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
 use crate::terminal_text::TerminalText;
-use crate::{orchestration_output, session_output, terminal_approvals, tui_app};
+use crate::{orchestration_output, session_output, terminal_approvals};
 
-pub async fn run(
+pub async fn run_plain_or_oneshot(
     session: &mut Session,
     store: &LocalEventStore,
     logical_session_id: Uuid,
     prompt: Option<String>,
-    orchestration: Option<(&str, Option<&str>)>,
-    context: &mut TerminalSessionContext<'_>,
+    context: &mut TerminalSessionContext,
 ) -> anyhow::Result<()> {
     if let Some(prompt) = prompt {
-        if let Some((worker, middle)) = orchestration {
-            let registry = context.registry.snapshot().await;
+        if let Some(active) = context.orchestration.as_ref() {
+            let registry = store.load_registry().await?;
             return orchestration_output::prompt(
                 session,
                 store,
                 logical_session_id,
                 &prompt,
                 OrchestrationConfig {
-                    registry: registry.as_ref(),
-                    local_cwd: context.local_cwd,
-                    middle,
-                    worker,
+                    registry: &registry,
+                    local_cwd: &context.local_cwd,
+                    middle: active.middle.as_deref(),
+                    middle_model: active.middle_model.as_deref(),
+                    worker: &active.worker,
+                    worker_model: active.worker_model.as_deref(),
                 },
             )
             .await;
@@ -59,31 +59,28 @@ pub async fn run(
         .await;
     }
 
-    if tui_app::should_use_fullscreen(context.plain) {
-        return tui_app::run_fullscreen(session, store, logical_session_id, orchestration, context)
-            .await;
-    }
-
     let mut bridge = open_plain_bridge(session, store, logical_session_id, context).await;
     let mut lines = TerminalInput::new()?;
-    let mut broker = DecisionBroker::new((*store).clone(), logical_session_id);
-    let queue = TurnQueue::new((*store).clone(), logical_session_id);
+    let mut broker = DecisionBroker::new(store.clone(), logical_session_id);
+    let queue = TurnQueue::new(store.clone(), logical_session_id);
     let mut orch_session = OrchestrationSession::default();
     let mut deferred = None::<String>;
     let outcome = loop {
         if let Some(turn) = queue.begin_next().await? {
-            if let Some((worker, middle)) = orchestration {
-                let registry = context.registry.snapshot().await;
+            if let Some(active) = context.orchestration.as_ref() {
+                let registry = store.load_registry().await?;
                 let update_store = store.clone();
                 let mut text = TerminalText::default();
                 let result = orch_session
                     .run_turn(
                         session,
                         OrchestrationConfig {
-                            registry: registry.as_ref(),
-                            local_cwd: context.local_cwd,
-                            middle,
-                            worker,
+                            registry: &registry,
+                            local_cwd: &context.local_cwd,
+                            middle: active.middle.as_deref(),
+                            middle_model: active.middle_model.as_deref(),
+                            worker: &active.worker,
+                            worker_model: active.worker_model.as_deref(),
                         },
                         &turn.text,
                         async move |event| {
@@ -162,29 +159,15 @@ pub async fn run(
             continue;
         }
         enum IdleInput {
-            RemoteClosed,
             Line(Option<String>),
             Bridge(BridgeCommand),
         }
         let next = tokio::select! {
             biased;
-            _ = session.wait_remote_closed() => IdleInput::RemoteClosed,
             Some(cmd) = recv_bridge(&mut bridge) => IdleInput::Bridge(cmd),
             line = lines.next_line() => IdleInput::Line(line?),
         };
         match next {
-            IdleInput::RemoteClosed => {
-                let binding = store.latest_binding(logical_session_id).await?;
-                anyhow::ensure!(
-                    binding.native_session_id == session.native_id
-                        && binding.harness_id.as_str() == context.current_harness.as_str(),
-                    "native session binding changed"
-                );
-                eprintln!("Remote harness disconnected; reconnecting");
-                let recovered = session.recover_remote(&binding.cwd).await?;
-                std::mem::replace(session, recovered).shutdown().await;
-                eprintln!("Remote harness reconnected");
-            }
             IdleInput::Bridge(cmd) => {
                 handle_plain_bridge_command(
                     cmd,
@@ -202,7 +185,7 @@ pub async fn run(
                 if line.trim().is_empty() {
                     continue;
                 }
-                if line == "/quit" {
+                if line == "/quit" || line == "/exit" {
                     break Ok(());
                 }
                 if line.starts_with("/switch ") {
@@ -237,7 +220,7 @@ pub async fn run(
                     continue;
                 }
                 if line == "/login" {
-                    handle_login_command(context).await;
+                    handle_login_command(store, context).await;
                     continue;
                 }
                 if line.starts_with('/') {
@@ -289,17 +272,20 @@ async fn handle_model_command(session: &mut Session, arg: &str) {
     }
 }
 
-async fn handle_login_command(context: &TerminalSessionContext<'_>) {
-    let registry = context.registry.snapshot().await;
+async fn handle_login_command(store: &LocalEventStore, context: &TerminalSessionContext) {
+    let Ok(registry) = store.load_registry().await else {
+        eprintln!("Login failed: registry unavailable");
+        return;
+    };
     let Ok(harness) = registry.harness(context.current_harness.as_str()) else {
         eprintln!("Login failed: unknown harness");
         return;
     };
-    let (Some(config), Some(env)) = (harness.login(), harness.env()) else {
+    let Some(config) = harness.login() else {
         eprintln!("Current harness has no configured login command.");
         return;
     };
-    let attempt = match HarnessLoginAttempt::start(config, env) {
+    let attempt = match HarnessLoginAttempt::start(config, harness.env()) {
         Ok(attempt) => attempt,
         Err(error) => {
             eprintln!("Login failed: {error}");
@@ -339,7 +325,7 @@ async fn open_plain_bridge(
     session: &Session,
     store: &LocalEventStore,
     logical_session_id: Uuid,
-    context: &TerminalSessionContext<'_>,
+    context: &TerminalSessionContext,
 ) -> Option<LiveBridge> {
     let host_origin = context.bridge_host.clone()?;
     let bearer_token = context.bridge_token.clone()?;
@@ -352,7 +338,7 @@ async fn open_plain_bridge(
         cwd: context.local_cwd.display().to_string(),
         controls: session.controls().clone(),
     };
-    match start_bridge(registration, (*store).clone()).await {
+    match start_bridge(registration, store.clone()).await {
         Ok(bridge) => {
             eprintln!("Bridge: connected");
             Some(bridge)
@@ -378,7 +364,7 @@ async fn handle_plain_bridge_command(
     logical_session_id: Uuid,
     queue: &TurnQueue,
     broker: &mut DecisionBroker,
-    context: &mut TerminalSessionContext<'_>,
+    context: &mut TerminalSessionContext,
 ) {
     match cmd.message {
         BridgeServerMessage::SubmitPrompt { request_id, text } => match queue.submit(text).await {
@@ -489,7 +475,7 @@ async fn handle_switch(
     session: &mut Session,
     store: &LocalEventStore,
     logical_session_id: Uuid,
-    context: &mut TerminalSessionContext<'_>,
+    context: &mut TerminalSessionContext,
     command: &str,
     broker: &mut DecisionBroker,
 ) {
@@ -505,7 +491,7 @@ async fn handle_switch(
         eprintln!("Switch failed: invalid harness");
         return;
     }
-    let registry = match context.registry.refresh().await {
+    let registry = match store.load_registry().await {
         Ok(registry) => registry,
         Err(error) => {
             eprintln!("Switch failed: {error}");
@@ -515,11 +501,11 @@ async fn handle_switch(
     match prepare_switch(
         store,
         logical_session_id,
-        registry.as_ref(),
-        context.local_cwd,
+        &registry,
+        &context.local_cwd,
         HandoffSource {
             harness_id: context.current_harness.as_str(),
-            is_local: context.current_is_local,
+            is_local: true,
         },
         next,
     )
@@ -528,9 +514,8 @@ async fn handle_switch(
         Ok(target) => {
             let old = std::mem::replace(session, target);
             old.shutdown().await;
-            *context.current_harness = next.to_owned();
-            context.current_is_local = matches!(registry.harness(next), Ok(Harness::Stdio { .. }));
-            *broker = DecisionBroker::new((*store).clone(), logical_session_id);
+            context.current_harness = next.to_owned();
+            *broker = DecisionBroker::new(store.clone(), logical_session_id);
             eprintln!("Harness: {next}");
         }
         Err(error) => eprintln!("Switch failed: {error}"),

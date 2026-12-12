@@ -4,12 +4,13 @@ use std::path::Path;
 use acpc_protocol::orchestration::{LeadOutput, parse_directives};
 use anyhow::{anyhow, ensure};
 
+use crate::local_events::LocalEventStore;
 use crate::orchestration::answer::collect_answer;
 use crate::orchestration::batch::{execute_middle_batch, execute_worker_batch};
 use crate::orchestration::child::ChildSession;
 use crate::orchestration::messages::{LEAD_ROLE, MIDDLE_ROLE, reports_payload, task_payload};
 use crate::orchestration::projection::{
-    OrchestrationUpdate, ProjectionSender, agent_text, deliver, publish, scoped,
+    OrchestrationUpdate, ProjectionSender, agent_text, deliver, expand_message, publish, scoped,
 };
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::registry::Registry;
@@ -22,7 +23,9 @@ pub struct OrchestrationConfig<'a> {
     pub registry: &'a Registry,
     pub local_cwd: &'a Path,
     pub middle: Option<&'a str>,
+    pub middle_model: Option<&'a str>,
     pub worker: &'a str,
+    pub worker_model: Option<&'a str>,
 }
 
 pub fn consumer_subscription_warning(
@@ -87,6 +90,61 @@ impl OrchestrationSession {
                 result = &mut cycle => {
                     while let Ok(event) = receiver.try_recv() {
                         deliver(event, &mut usage, &mut output).await?;
+                    }
+                    return result;
+                }
+            }
+        }
+    }
+
+    pub async fn run_turn_to_store(
+        &mut self,
+        lead: &mut Session,
+        config: OrchestrationConfig<'_>,
+        text: &str,
+        store: &LocalEventStore,
+        logical_session_id: uuid::Uuid,
+    ) -> anyhow::Result<()> {
+        config.registry.harness(config.worker)?;
+        if let Some(middle) = config.middle {
+            config.registry.harness(middle)?;
+        }
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(32);
+        let mut usage = UsageRollup::new(lead.native_id.clone());
+        let cycle = run_root_cycle(lead, config, text, &mut self.children, sender);
+        tokio::pin!(cycle);
+        loop {
+            tokio::select! {
+                biased;
+                event = receiver.recv() => match event {
+                    Some(event) => {
+                        for update in expand_message(event, &mut usage) {
+                            store
+                                .append(
+                                    logical_session_id,
+                                    acpc_protocol::events::Event::OrchestrationUpdate {
+                                        session_id: update.session_id,
+                                        update: update.update,
+                                    },
+                                )
+                                .await?;
+                        }
+                    }
+                    None => return cycle.await,
+                },
+                result = &mut cycle => {
+                    while let Ok(event) = receiver.try_recv() {
+                        for update in expand_message(event, &mut usage) {
+                            store
+                                .append(
+                                    logical_session_id,
+                                    acpc_protocol::events::Event::OrchestrationUpdate {
+                                        session_id: update.session_id,
+                                        update: update.update,
+                                    },
+                                )
+                                .await?;
+                        }
                     }
                     return result;
                 }

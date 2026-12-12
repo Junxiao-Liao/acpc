@@ -1,16 +1,25 @@
 import fcntl
+import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
+import platform
 import pty
 import re
 import select
+import shutil
+import stat
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import termios
+import threading
 import time
+
+from local_db import seed_harness
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -94,7 +103,7 @@ def mock_agent():
             if role == "lead" and "ACPC WORKER REPORTS:" not in prompt_text:
                 reply = 'ACPC_DISPATCH {"actions":[{"action":"spawn","worker":"helper","task":"check pty"}]}'
             elif role == "worker":
-                reply = "worker-done: ok"
+                reply = f"worker-done({current_model}): ok"
             else:
                 reply = f"echo({current_model}): {prompt_text[:80]}"
             write_msg(
@@ -132,21 +141,11 @@ def mock_login():
     print("Authorized", flush=True)
 
 
-def check_fullscreen_pty(registry_path, cwd, data_dir):
+def run_pty(cmd, interactions):
     master_fd, slave_fd = pty.openpty()
-    fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
+    fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 110, 0, 0))
     proc = subprocess.Popen(
-        [
-            str(acpc_binary()),
-            "--registry",
-            str(registry_path),
-            "--harness",
-            "main",
-            "--cwd",
-            str(cwd),
-            "--data-dir",
-            str(data_dir),
-        ],
+        cmd,
         stdin=slave_fd,
         stdout=slave_fd,
         stderr=slave_fd,
@@ -171,42 +170,394 @@ def check_fullscreen_pty(registry_path, cwd, data_dir):
                 except OSError:
                     break
 
+    def plain_text():
+        return ANSI_RE.sub("", collected.decode("utf-8", errors="ignore"))
+
     try:
-        pump(0.8)
-        os.write(master_fd, b"hello tui\r")
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            pump(0.2)
-            plain = ANSI_RE.sub("", collected.decode("utf-8", errors="ignore"))
-            if "echo(model-alpha)" in plain:
-                break
-        os.write(master_fd, b"/help\r")
-        pump(0.4)
-        os.write(master_fd, b"\x1b")
-        pump(0.3)
-        os.write(master_fd, b"\x03")
+        interactions(master_fd, pump, plain_text)
         exit_code = proc.wait(timeout=10)
     finally:
         os.close(master_fd)
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=5)
-
-    text = ANSI_RE.sub("", collected.decode("utf-8", errors="ignore"))
-    assert exit_code == 0, f"fullscreen TUI exited with {exit_code}: {text[-400:]}"
-    assert "acpc" in text and "Transcript" in text, f"missing TUI chrome in PTY output"
-    assert "echo(model-alpha)" in text and "hello tui" in text, f"missing echoed response in PTY output: {text[-400:]}"
+    return exit_code, plain_text()
 
 
-def check_plain_features(registry_path, cwd, data_dir):
+def check_first_run_onboarding(cwd, data_dir):
+    def interact(fd, pump, text):
+        pump(0.8)
+        os.write(fd, b"\x1b")
+        pump(0.3)
+
+    code, out = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+    )
+    assert code == 0, f"first-run onboarding exited with {code}: {out[-400:]}"
+    assert "Welcome to acpc" in out, f"missing first-run setup wizard: {out[-500:]}"
+    assert "Sync official ACP Registry" in out, f"missing explicit registry sync option: {out[-500:]}"
+
+
+def check_registry_sync_consent_and_probe(cwd, data_dir, bin_dir):
+    local_bin = bin_dir / "mock-local-acp"
+    local_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    local_bin.chmod(local_bin.stat().st_mode | stat.S_IEXEC)
+
+    payload = json.dumps(
+        {
+            "version": "1.0.0",
+            "agents": [
+                {
+                    "id": "local-agent",
+                    "name": "Local Mock ACP",
+                    "version": "0.1.0",
+                    "description": "Local PATH binary agent",
+                    "distribution": {
+                        "binary": {
+                            "linux-x86_64": {"cmd": "./mock-local-acp", "args": ["acp"]},
+                            "darwin-aarch64": {"cmd": "./mock-local-acp", "args": ["acp"]},
+                        }
+                    },
+                },
+                {
+                    "id": "npx-agent",
+                    "name": "NPX Mock ACP",
+                    "version": "0.2.0",
+                    "description": "NPX runner agent",
+                    "distribution": {
+                        "npx": {"package": "@example/mock-npx-acp@0.2.0", "args": ["--acp"]}
+                    },
+                },
+                {
+                    "id": "missing-agent",
+                    "name": "Missing Binary Agent",
+                    "version": "0.3.0",
+                    "description": "Binary not on PATH",
+                    "website": "https://example.invalid/missing",
+                    "distribution": {
+                        "binary": {
+                            "linux-x86_64": {"cmd": "./nonexistent-acp-bin", "args": ["acp"]}
+                        }
+                    },
+                },
+            ],
+        }
+    ).encode("utf-8")
+
+    class RegistryHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, _format, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), RegistryHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "ACPC_ACP_REGISTRY_URL": f"http://127.0.0.1:{port}/registry.json",
+    }
+    try:
+        synced = subprocess.run(
+            [str(acpc_binary()), "--data-dir", str(data_dir), "harness", "sync"],
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert synced.returncode == 0, f"harness sync failed: {synced.stderr}"
+        assert "Synced 3 agent(s)" in synced.stdout, f"unexpected sync output: {synced.stdout}"
+        assert "local-agent\t[PATH]" in synced.stdout, f"missing PATH resolution: {synced.stdout}"
+        assert "npx-agent\t[npx:" in synced.stdout, f"missing npx resolution: {synced.stdout}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    catalog = subprocess.run(
+        [str(acpc_binary()), "--data-dir", str(data_dir), "harness", "catalog"],
+        env={**os.environ, "PATH": env["PATH"]},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert catalog.returncode == 0, f"offline catalog failed: {catalog.stderr}"
+    assert "local-agent\t[PATH]" in catalog.stdout, f"offline cache missing entry: {catalog.stdout}"
+
+    install_local = subprocess.run(
+        [str(acpc_binary()), "--data-dir", str(data_dir), "harness", "install", "local-agent"],
+        env={**os.environ, "PATH": env["PATH"]},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert install_local.returncode == 0, f"local install failed: {install_local.stderr}"
+
+    install_npx_denied = subprocess.run(
+        [str(acpc_binary()), "--data-dir", str(data_dir), "harness", "install", "npx-agent"],
+        env={**os.environ, "PATH": env["PATH"]},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert install_npx_denied.returncode != 0, "npx install should require --consent-runner"
+    assert "--consent-runner" in install_npx_denied.stderr, f"missing consent error: {install_npx_denied.stderr}"
+
+    install_npx_ok = subprocess.run(
+        [
+            str(acpc_binary()),
+            "--data-dir",
+            str(data_dir),
+            "harness",
+            "install",
+            "npx-agent",
+            "--consent-runner",
+        ],
+        env={**os.environ, "PATH": env["PATH"]},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert install_npx_ok.returncode == 0, f"consented npx install failed: {install_npx_ok.stderr}"
+
+    seed_harness(
+        acpc_binary(),
+        data_dir,
+        "probe-target",
+        sys.executable,
+        args=[str(SCRIPT), "--mock-agent"],
+        env={"ACPC_PTY_ROLE": "single"},
+    )
+    probe = subprocess.run(
+        [
+            str(acpc_binary()),
+            "--cwd",
+            str(cwd),
+            "--data-dir",
+            str(data_dir),
+            "harness",
+            "test",
+            "probe-target",
+        ],
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert probe.returncode == 0, f"harness test failed: {probe.stderr}"
+    assert "ACP v2" in probe.stdout and "pty-mock 1.0.0" in probe.stdout, f"unexpected probe output: {probe.stdout}"
+
+
+def check_self_update(base):
+    system = platform.system()
+    machine = platform.machine().lower()
+    if system == "Linux" and machine in ("x86_64", "amd64"):
+        asset_name = "acpc-x86_64-unknown-linux-gnu.tar.gz"
+    elif system == "Darwin" and machine in ("arm64", "aarch64"):
+        asset_name = "acpc-aarch64-apple-darwin.tar.gz"
+    else:
+        return
+    install_dir = base / "self-update-bin"
+    install_dir.mkdir()
+    copied = install_dir / "acpc"
+    shutil.copy2(acpc_binary(), copied)
+
+    new_script = b"#!/bin/sh\necho 'acpc 9.9.9-test'\n"
+    staged_new = base / "new-acpc"
+    staged_new.write_bytes(new_script)
+    staged_new.chmod(0o755)
+    archive_path = base / asset_name
+    with tarfile.open(archive_path, "w:gz") as tar:
+        tar.add(staged_new, arcname="acpc")
+    archive_bytes = archive_path.read_bytes()
+    digest = hashlib.sha256(archive_bytes).hexdigest()
+    sums_bytes = f"{digest}  {asset_name}\n".encode("utf-8")
+    meta_bytes = json.dumps({"tag_name": "9.9.9-test"}).encode("utf-8")
+
+    class ReleaseHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/releases/latest":
+                body = meta_bytes
+            elif self.path == f"/download/9.9.9-test/{asset_name}":
+                body = archive_bytes
+            elif self.path == "/download/9.9.9-test/SHA256SUMS.txt":
+                body = sums_bytes
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, _format, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), ReleaseHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    env = {
+        **os.environ,
+        "ACPC_RELEASE_API_URL": f"http://127.0.0.1:{port}/releases",
+        "ACPC_RELEASE_DOWNLOAD_URL": f"http://127.0.0.1:{port}/download",
+    }
+    try:
+        checked = subprocess.run(
+            [str(copied), "update", "--check"],
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert checked.returncode == 0, f"update --check failed: {checked.stderr}"
+        assert "9.9.9-test" in checked.stdout, f"unexpected check output: {checked.stdout}"
+
+        updated = subprocess.run(
+            [str(copied), "update"],
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert updated.returncode == 0, f"update failed: {updated.stderr}"
+        assert "9.9.9-test" in updated.stdout, f"unexpected update output: {updated.stdout}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    verify = subprocess.run(
+        [str(copied), "--version"],
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert verify.returncode == 0 and "acpc 9.9.9-test" in verify.stdout, (
+        f"binary was not replaced: {verify.stdout} {verify.stderr}"
+    )
+
+
+def check_uninstall(base):
+    if platform.system() not in ("Linux", "Darwin"):
+        return
+    install_dir = base / "uninstall-bin"
+    install_dir.mkdir()
+    data_keep = base / "uninstall-data-keep"
+    data_keep.mkdir()
+    (data_keep / "acpc.db").write_text("dummy", encoding="utf-8")
+
+    bin_keep = install_dir / "acpc-keep"
+    shutil.copy2(acpc_binary(), bin_keep)
+    denied = subprocess.run(
+        [str(bin_keep), "--data-dir", str(data_keep), "uninstall"],
+        stdin=subprocess.DEVNULL,
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert denied.returncode != 0 and "--yes" in denied.stderr, (
+        f"non-interactive uninstall without --yes should fail: {denied.stderr}"
+    )
+    assert bin_keep.exists(), "binary should remain when uninstall is refused"
+
+    removed_bin_only = subprocess.run(
+        [str(bin_keep), "--data-dir", str(data_keep), "uninstall", "--yes"],
+        stdin=subprocess.DEVNULL,
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert removed_bin_only.returncode == 0, f"uninstall --yes failed: {removed_bin_only.stderr}"
+    assert not bin_keep.exists(), "binary should be deleted"
+    assert (data_keep / "acpc.db").exists(), "local data should be kept without --purge"
+
+    fake_home = base / "fake-home"
+    fake_home.mkdir()
+    bashrc = fake_home / ".bashrc"
+    bashrc.write_text(
+        f'export FOO=1\nexport PATH="{install_dir}:$PATH"\n',
+        encoding="utf-8",
+    )
+    data_purge = base / "uninstall-data-purge"
+    data_purge.mkdir()
+    (data_purge / "acpc.db").write_text("dummy", encoding="utf-8")
+    bin_purge = install_dir / "acpc-purge"
+    shutil.copy2(acpc_binary(), bin_purge)
+
+    purged = subprocess.run(
+        [str(bin_purge), "--data-dir", str(data_purge), "uninstall", "--purge", "-y"],
+        stdin=subprocess.DEVNULL,
+        env={**os.environ, "HOME": str(fake_home)},
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert purged.returncode == 0, f"uninstall --purge -y failed: {purged.stderr}"
+    assert not bin_purge.exists(), "binary should be deleted on purge"
+    assert not data_purge.exists(), "data dir should be deleted on purge"
+    assert bashrc.read_text(encoding="utf-8") == "export FOO=1\n", (
+        f"PATH line should be stripped from .bashrc: {bashrc.read_text(encoding='utf-8')!r}"
+    )
+
+
+def check_fullscreen_zero_arg_and_fusion(cwd, data_dir):
+    def interact(fd, pump, text):
+        pump(0.8)
+        os.write(fd, b"hello tui\r")
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            pump(0.2)
+            if "echo(model-alpha)" in text():
+                break
+        os.write(fd, b"/fusion\r")
+        pump(0.4)
+        os.write(fd, b"\x1b")
+        pump(0.25)
+        os.write(fd, b"/harnesses\r")
+        pump(0.35)
+        os.write(fd, b"\x1b")
+        pump(0.25)
+        os.write(fd, b"/help\r")
+        pump(0.35)
+        os.write(fd, b"\x1b")
+        pump(0.25)
+        os.write(fd, b"/quit\r")
+        pump(0.3)
+
+    code, out = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+    )
+    assert code == 0, f"fullscreen TUI exited with {code}: {out[-400:]}"
+    assert "echo(model-alpha)" in out and "hello tui" in out, f"missing echoed response: {out[-400:]}"
+    assert "Fusion & Model Config" in out, f"missing /fusion overlay: {out[-500:]}"
+    assert "Local ACP Harnesses" in out, f"missing /harnesses overlay: {out[-500:]}"
+
+
+def check_plain_features(cwd, data_dir):
     proc = subprocess.run(
         [
             str(acpc_binary()),
             "--plain",
-            "--registry",
-            str(registry_path),
-            "--harness",
-            "main",
             "--cwd",
             str(cwd),
             "--data-dir",
@@ -227,17 +578,17 @@ def check_plain_features(registry_path, cwd, data_dir):
     assert "echo(model-beta): ping model" in proc.stdout, f"missing updated model response: {proc.stdout}"
 
 
-def check_interactive_orchestration(registry_path, cwd, data_dir):
+def check_interactive_orchestration_with_worker_model(cwd, data_dir):
     proc = subprocess.run(
         [
             str(acpc_binary()),
             "--plain",
-            "--registry",
-            str(registry_path),
             "--harness",
             "lead",
             "--worker",
             "worker",
+            "--worker-model",
+            "model-beta",
             "--allow-automated-workers",
             "--cwd",
             str(cwd),
@@ -252,9 +603,7 @@ def check_interactive_orchestration(registry_path, cwd, data_dir):
     )
     assert proc.returncode == 0, f"interactive orchestration failed: {proc.stderr}"
     assert "consumer_subscription" in proc.stderr, f"missing consumer ToS warning: {proc.stderr}"
-    assert "ACPC WORKER REPORTS:" in proc.stdout or "worker-done" in proc.stdout, (
-        f"missing orchestrated output: {proc.stdout}"
-    )
+    assert "worker-done(model-beta)" in proc.stdout, f"missing per-tier model worker output: {proc.stdout}"
 
 
 def main():
@@ -269,39 +618,48 @@ def main():
         base = Path(temp)
         workspace = base / "work"
         workspace.mkdir()
-        registry = {
-            "harnesses": {
-                "main": {
-                    "transport": "stdio",
-                    "command": sys.executable,
-                    "args": [str(SCRIPT), "--mock-agent"],
-                    "env": {"ACPC_PTY_ROLE": "single"},
-                    "login": {
-                        "command": sys.executable,
-                        "args": [str(SCRIPT), "--mock-login"],
-                    },
-                },
-                "lead": {
-                    "transport": "stdio",
-                    "command": sys.executable,
-                    "args": [str(SCRIPT), "--mock-agent"],
-                    "env": {"ACPC_PTY_ROLE": "lead"},
-                },
-                "worker": {
-                    "transport": "stdio",
-                    "command": sys.executable,
-                    "args": [str(SCRIPT), "--mock-agent"],
-                    "env": {"ACPC_PTY_ROLE": "worker"},
-                    "consumer_subscription": True,
-                },
-            }
-        }
-        registry_path = base / "registry.json"
-        registry_path.write_text(json.dumps(registry), encoding="utf-8")
 
-        check_fullscreen_pty(registry_path, workspace, base / "data-pty")
-        check_plain_features(registry_path, workspace, base / "data-plain")
-        check_interactive_orchestration(registry_path, workspace, base / "data-orch")
+        check_first_run_onboarding(workspace, base / "data-empty")
+        bin_dir = base / "bin"
+        bin_dir.mkdir()
+        check_registry_sync_consent_and_probe(workspace, base / "data-registry", bin_dir)
+        check_self_update(base)
+        check_uninstall(base)
+
+        for folder in ("data-pty", "data-plain", "data-orch"):
+            data_dir = base / folder
+            seed_harness(
+                acpc_binary(),
+                data_dir,
+                "main",
+                sys.executable,
+                args=[str(SCRIPT), "--mock-agent"],
+                env={"ACPC_PTY_ROLE": "single"},
+                login_command=sys.executable,
+                login_args=[str(SCRIPT), "--mock-login"],
+                default=True,
+            )
+            seed_harness(
+                acpc_binary(),
+                data_dir,
+                "lead",
+                sys.executable,
+                args=[str(SCRIPT), "--mock-agent"],
+                env={"ACPC_PTY_ROLE": "lead"},
+            )
+            seed_harness(
+                acpc_binary(),
+                data_dir,
+                "worker",
+                sys.executable,
+                args=[str(SCRIPT), "--mock-agent"],
+                env={"ACPC_PTY_ROLE": "worker"},
+                consumer_subscription=True,
+            )
+
+        check_fullscreen_zero_arg_and_fusion(workspace, base / "data-pty")
+        check_plain_features(workspace, base / "data-plain")
+        check_interactive_orchestration_with_worker_model(workspace, base / "data-orch")
         print("tui_pty checks passed")
 
 

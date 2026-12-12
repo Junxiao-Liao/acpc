@@ -1,0 +1,436 @@
+use std::collections::BTreeMap;
+use std::env;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, ensure};
+use serde::{Deserialize, Serialize};
+
+use crate::local_events::LocalEventStore;
+use crate::registry::validate_harness_id;
+
+pub const OFFICIAL_ACP_REGISTRY_URL: &str =
+    "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
+
+const MAX_REGISTRY_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CachedRegistryAgent {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub repository: Option<String>,
+    pub website: Option<String>,
+    pub binary_cmd: Option<String>,
+    pub binary_args: Vec<String>,
+    pub npx_package: Option<String>,
+    pub npx_args: Vec<String>,
+    pub uvx_package: Option<String>,
+    pub uvx_args: Vec<String>,
+    pub synced_at_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RegistryResolution {
+    LocalBinary {
+        command: String,
+        args: Vec<String>,
+    },
+    PackageRunner {
+        runner: String,
+        package: String,
+        command: String,
+        args: Vec<String>,
+        runner_available: bool,
+    },
+    Unavailable {
+        expected_binary: Option<String>,
+        suggested_args: Vec<String>,
+    },
+}
+
+impl RegistryResolution {
+    pub fn sort_rank(&self) -> u8 {
+        match self {
+            Self::LocalBinary { .. } => 0,
+            Self::PackageRunner {
+                runner_available: true,
+                ..
+            } => 1,
+            Self::PackageRunner {
+                runner_available: false,
+                ..
+            } => 2,
+            Self::Unavailable { .. } => 3,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegistryAgentCandidate {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub repository: Option<String>,
+    pub website: Option<String>,
+    pub resolution: RegistryResolution,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegistryCatalogSnapshot {
+    pub synced_at_ms: Option<i64>,
+    pub agents: Vec<RegistryAgentCandidate>,
+}
+
+#[derive(Deserialize)]
+struct WireRegistry {
+    #[serde(default)]
+    agents: Vec<WireAgent>,
+}
+
+#[derive(Deserialize)]
+struct WireAgent {
+    id: String,
+    name: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    repository: Option<String>,
+    #[serde(default)]
+    website: Option<String>,
+    #[serde(default)]
+    distribution: WireDistribution,
+}
+
+#[derive(Default, Deserialize)]
+struct WireDistribution {
+    #[serde(default)]
+    npx: Option<WireRunner>,
+    #[serde(default)]
+    uvx: Option<WireRunner>,
+    #[serde(default)]
+    binary: BTreeMap<String, WireBinaryTarget>,
+}
+
+#[derive(Deserialize)]
+struct WireRunner {
+    package: String,
+    #[serde(default)]
+    args: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct WireBinaryTarget {
+    cmd: String,
+    #[serde(default)]
+    args: Vec<String>,
+}
+
+pub async fn sync_official_registry(
+    store: &LocalEventStore,
+) -> anyhow::Result<RegistryCatalogSnapshot> {
+    let url = registry_url();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .user_agent(format!("acpc/{}", env!("CARGO_PKG_VERSION")))
+        .build()?;
+    let response = client.get(&url).send().await?;
+    if !response.status().is_success() {
+        bail!("ACP registry returned HTTP {}", response.status());
+    }
+    let body = response.bytes().await?;
+    ensure!(
+        body.len() <= MAX_REGISTRY_BYTES,
+        "ACP registry payload exceeds size limit"
+    );
+    let parsed: WireRegistry = serde_json::from_slice(&body)
+        .map_err(|error| anyhow!("invalid ACP registry JSON: {error}"))?;
+    let mut cached = Vec::new();
+    for entry in parsed.agents {
+        let id = entry.id.trim().to_owned();
+        if id.is_empty() || validate_harness_id(&id).is_err() {
+            continue;
+        }
+        let name = if entry.name.trim().is_empty() {
+            id.clone()
+        } else {
+            entry.name.trim().to_owned()
+        };
+        let (binary_cmd, binary_args) = select_binary_target(&entry.distribution.binary);
+        let (npx_package, npx_args) = match entry.distribution.npx {
+            Some(spec) if !spec.package.trim().is_empty() => {
+                (Some(spec.package.trim().to_owned()), spec.args)
+            }
+            _ => (None, Vec::new()),
+        };
+        let (uvx_package, uvx_args) = match entry.distribution.uvx {
+            Some(spec) if !spec.package.trim().is_empty() => {
+                (Some(spec.package.trim().to_owned()), spec.args)
+            }
+            _ => (None, Vec::new()),
+        };
+        cached.push(CachedRegistryAgent {
+            id,
+            name,
+            version: entry.version.trim().to_owned(),
+            description: entry.description.trim().to_owned(),
+            repository: clean_url(entry.repository),
+            website: clean_url(entry.website),
+            binary_cmd,
+            binary_args,
+            npx_package,
+            npx_args,
+            uvx_package,
+            uvx_args,
+            synced_at_ms: 0,
+        });
+    }
+    let synced_at_ms = store.replace_registry_cache(cached).await?;
+    let mut snapshot = cached_registry_catalog(store).await?;
+    snapshot.synced_at_ms = Some(synced_at_ms);
+    Ok(snapshot)
+}
+
+pub async fn cached_registry_catalog(
+    store: &LocalEventStore,
+) -> anyhow::Result<RegistryCatalogSnapshot> {
+    let rows = store.list_registry_cache().await?;
+    let synced_at_ms = rows.iter().map(|row| row.synced_at_ms).max();
+    let paths = env::var_os("PATH")
+        .map(|value| env::split_paths(&value).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let has_npx = find_on_path(&paths, "npx").is_some();
+    let has_uvx = find_on_path(&paths, "uvx").is_some();
+
+    let mut agents: Vec<RegistryAgentCandidate> = rows
+        .into_iter()
+        .map(|agent| resolve_agent(agent, &paths, has_npx, has_uvx))
+        .collect();
+    agents.sort_by(|a, b| {
+        a.resolution
+            .sort_rank()
+            .cmp(&b.resolution.sort_rank())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    Ok(RegistryCatalogSnapshot {
+        synced_at_ms,
+        agents,
+    })
+}
+
+fn registry_url() -> String {
+    env::var("ACPC_ACP_REGISTRY_URL")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| OFFICIAL_ACP_REGISTRY_URL.to_owned())
+}
+
+fn resolve_agent(
+    agent: CachedRegistryAgent,
+    paths: &[PathBuf],
+    has_npx: bool,
+    has_uvx: bool,
+) -> RegistryAgentCandidate {
+    let resolution = if let Some(cmd) = agent.binary_cmd.as_deref()
+        && let Some(bin_name) = binary_basename(cmd)
+        && let Some(found) = find_on_path(paths, &bin_name)
+    {
+        RegistryResolution::LocalBinary {
+            command: path_to_string(found, &bin_name),
+            args: agent.binary_args,
+        }
+    } else if let Some(pkg) = agent.npx_package.as_deref()
+        && let Some(bin_name) = npm_package_binary_name(pkg)
+        && let Some(found) = find_on_path(paths, &bin_name)
+    {
+        RegistryResolution::LocalBinary {
+            command: path_to_string(found, &bin_name),
+            args: agent.npx_args,
+        }
+    } else if let Some(pkg) = agent.uvx_package.as_deref()
+        && let Some(bin_name) = pypi_package_binary_name(pkg)
+        && let Some(found) = find_on_path(paths, &bin_name)
+    {
+        RegistryResolution::LocalBinary {
+            command: path_to_string(found, &bin_name),
+            args: agent.uvx_args,
+        }
+    } else if let Some(pkg) = agent.npx_package {
+        let mut args = Vec::with_capacity(agent.npx_args.len() + 2);
+        args.push("-y".to_owned());
+        args.push(pkg.clone());
+        args.extend(agent.npx_args);
+        RegistryResolution::PackageRunner {
+            runner: "npx".to_owned(),
+            package: pkg,
+            command: "npx".to_owned(),
+            args,
+            runner_available: has_npx,
+        }
+    } else if let Some(pkg) = agent.uvx_package {
+        let mut args = Vec::with_capacity(agent.uvx_args.len() + 1);
+        args.push(pkg.clone());
+        args.extend(agent.uvx_args);
+        RegistryResolution::PackageRunner {
+            runner: "uvx".to_owned(),
+            package: pkg,
+            command: "uvx".to_owned(),
+            args,
+            runner_available: has_uvx,
+        }
+    } else {
+        RegistryResolution::Unavailable {
+            expected_binary: agent.binary_cmd.as_deref().and_then(binary_basename),
+            suggested_args: agent.binary_args,
+        }
+    };
+
+    RegistryAgentCandidate {
+        id: agent.id,
+        name: agent.name,
+        version: agent.version,
+        description: agent.description,
+        repository: agent.repository,
+        website: agent.website,
+        resolution,
+    }
+}
+
+fn select_binary_target(
+    targets: &BTreeMap<String, WireBinaryTarget>,
+) -> (Option<String>, Vec<String>) {
+    if targets.is_empty() {
+        return (None, Vec::new());
+    }
+    let key = current_platform_key();
+    if let Some(target) = targets.get(key) {
+        return (non_empty(&target.cmd), target.args.clone());
+    }
+    if let Some(target) = targets.values().next() {
+        return (non_empty(&target.cmd), target.args.clone());
+    }
+    (None, Vec::new())
+}
+
+fn current_platform_key() -> &'static str {
+    match (env::consts::OS, env::consts::ARCH) {
+        ("macos", "aarch64") => "darwin-aarch64",
+        ("macos", "x86_64") => "darwin-x86_64",
+        ("linux", "aarch64") => "linux-aarch64",
+        ("linux", "x86_64") => "linux-x86_64",
+        ("windows", "aarch64") => "windows-aarch64",
+        ("windows", "x86_64") => "windows-x86_64",
+        _ => "unknown",
+    }
+}
+
+fn binary_basename(cmd: &str) -> Option<String> {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let last = trimmed.rsplit(['/', '\\']).next()?;
+    let stripped = last.strip_suffix(".exe").unwrap_or(last);
+    if stripped.is_empty() || stripped == "." || stripped == ".." {
+        return None;
+    }
+    Some(stripped.to_owned())
+}
+
+fn npm_package_binary_name(package: &str) -> Option<String> {
+    let trimmed = package.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let without_scope = if let Some(rest) = trimmed.strip_prefix('@') {
+        rest.split_once('/')?.1
+    } else {
+        trimmed
+    };
+    let name = without_scope.split('@').next()?.trim();
+    if name.is_empty() {
+        None
+    } else {
+        Some(name.to_owned())
+    }
+}
+
+fn pypi_package_binary_name(package: &str) -> Option<String> {
+    let trimmed = package.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let name = trimmed
+        .split(['=', '<', '>', '~', '!', '@', '['])
+        .next()?
+        .trim();
+    if name.is_empty() {
+        None
+    } else {
+        Some(name.to_owned())
+    }
+}
+
+fn clean_url(value: Option<String>) -> Option<String> {
+    value
+        .map(|text| text.trim().to_owned())
+        .filter(|text| text.starts_with("https://") || text.starts_with("http://"))
+}
+
+fn non_empty(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+fn path_to_string(path: PathBuf, fallback: &str) -> String {
+    path.to_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| fallback.to_owned())
+}
+
+fn find_on_path(paths: &[PathBuf], binary: &str) -> Option<PathBuf> {
+    for directory in paths {
+        let candidate = directory.join(binary);
+        if is_executable(&candidate) {
+            return Some(candidate);
+        }
+        #[cfg(windows)]
+        {
+            for ext in ["exe", "cmd", "bat"] {
+                let with_ext = directory.join(format!("{binary}.{ext}"));
+                if is_executable(&with_ext) {
+                    return Some(with_ext);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn is_executable(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}

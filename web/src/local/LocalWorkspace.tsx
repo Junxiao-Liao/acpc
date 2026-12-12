@@ -1,15 +1,29 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import type { CloudCacheSnapshot, Harness, LoginStatus, Summary } from './api'
+import type {
+  CloudCacheSnapshot,
+  FusionProfile,
+  Harness,
+  LocalSettings,
+  LoginStatus,
+  Summary,
+} from './api'
 import { requireData, requireSuccess } from './api'
+import { FusionPanel } from './FusionPanel'
+import { HarnessesPanel } from './HarnessesPanel'
 import { LocalConversation } from './LocalConversation'
+
+type ActivePanel = 'none' | 'harnesses' | 'fusion'
 
 export function LocalWorkspace() {
   const api = window.acpcLocal
   const [harnesses, setHarnesses] = useState<Harness[] | null>(null)
+  const [settings, setSettings] = useState<LocalSettings | null>(null)
+  const [profiles, setProfiles] = useState<FusionProfile[]>([])
   const [sessions, setSessions] = useState<Summary[] | null>(null)
   const [cloudCache, setCloudCache] = useState<CloudCacheSnapshot | null>(null)
   const [harness, setHarness] = useState('')
+  const [panel, setPanel] = useState<ActivePanel>('none')
   const [notice, setNotice] = useState('')
   const [loginStatus, setLoginStatus] = useState<LoginStatus | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -19,17 +33,32 @@ export function LocalWorkspace() {
   const refresh = useCallback(async () => {
     if (api === undefined) return
     try {
-      const [harnessReply, sessionReply, cached] = await Promise.all([
+      const [harnessReply, settingsReply, profilesReply, sessionReply, cached] = await Promise.all([
         api.harnesses(),
+        api.settings(),
+        api.profiles(),
         api.sessions(),
         api.cloudCache().catch(() => null),
       ])
       const harnessList = requireData(requireSuccess(harnessReply))
+      const loadedSettings = requireData(requireSuccess(settingsReply))
+      const loadedProfiles = requireData(requireSuccess(profilesReply))
       const sessionList = requireData(requireSuccess(sessionReply))
       setHarnesses(harnessList)
+      setSettings(loadedSettings)
+      setProfiles(loadedProfiles)
       setSessions(sessionList)
       setCloudCache(cached)
-      setHarness((current) => (harnessList.some((item) => item.id === current) ? current : harnessList[0]?.id ?? ''))
+      const preferred =
+        loadedSettings.lead_harness && harnessList.some((h) => h.id === loadedSettings.lead_harness)
+          ? loadedSettings.lead_harness
+          : harnessList[0]?.id ?? ''
+      setHarness((current) =>
+        harnessList.some((item) => item.id === current) ? current : preferred,
+      )
+      if (harnessList.length === 0) {
+        setPanel('harnesses')
+      }
       setNotice('')
     } catch {
       setNotice('Could not load the local catalog.')
@@ -57,6 +86,7 @@ export function LocalWorkspace() {
         const created = requireData(requireSuccess(await api.create(harness)))
         setActiveIds((current) => new Set(current).add(created.id))
         setSelectedId(created.id)
+        setPanel('none')
         await refresh()
       } catch {
         setNotice('Could not start the session.')
@@ -121,19 +151,57 @@ export function LocalWorkspace() {
     return <p className="empty-state">Local mode is unavailable in this window.</p>
   }
 
+  const tierBadge =
+    settings?.tier_mode === 'three_tier'
+      ? '3-tier Fusion'
+      : settings?.tier_mode === 'two_tier'
+        ? '2-tier Fusion'
+        : '1-tier Solo'
+
   return (
     <div className="workspace">
       <header className="topbar">
         <div className="topbar-brand">
           <span className="brand-mark">acpc</span>
-          <span>Local sessions</span>
+          <span>Local</span>
+          <span className="work-chip">{tierBadge}</span>
         </div>
         <div className="topbar-actions">
+          <button
+            type="button"
+            className="quiet-button"
+            onClick={() => setPanel((current) => (current === 'fusion' ? 'none' : 'fusion'))}
+          >
+            Fusion / Model
+          </button>
+          <button
+            type="button"
+            className="quiet-button"
+            onClick={() => setPanel((current) => (current === 'harnesses' ? 'none' : 'harnesses'))}
+          >
+            Harnesses
+          </button>
           <button type="button" className="quiet-button" disabled={busy || harness === ''} onClick={() => void startLogin()}>
             Harness login
           </button>
         </div>
       </header>
+      {panel === 'harnesses' && (
+        <HarnessesPanel
+          harnesses={harnesses ?? []}
+          onChanged={refresh}
+          onClose={() => setPanel('none')}
+        />
+      )}
+      {panel === 'fusion' && settings !== null && (
+        <FusionPanel
+          harnesses={harnesses ?? []}
+          settings={settings}
+          profiles={profiles}
+          onSaved={refresh}
+          onClose={() => setPanel('none')}
+        />
+      )}
       {loginStatus !== null && (
         <section className="create-panel" aria-label="Harness login status">
           <div className="panel-header-row">
@@ -204,7 +272,7 @@ export function LocalWorkspace() {
         </aside>
         <main className="workspace-main">
           {selectedId === null ? (
-            <p className="empty-state">Choose a saved session or start a new one.</p>
+            <p className="empty-state">Choose a saved session, configure Harnesses/Fusion above, or start a new session.</p>
           ) : (
             <LocalConversation
               key={selectedId}

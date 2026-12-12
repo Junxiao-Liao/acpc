@@ -27,7 +27,6 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use acpc_core::registry_file::RegistrySource;
 use acpc_core::{LiveSession, LocalEventStore};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -40,7 +39,6 @@ use crate::login_routes::LoginAttempts;
 
 #[derive(Clone)]
 pub struct HostState {
-    registry: Arc<RegistrySource>,
     store: LocalEventStore,
     workspace_root: PathBuf,
     skills_root: Option<PathBuf>,
@@ -53,7 +51,6 @@ pub struct HostState {
 
 impl HostState {
     pub fn new(
-        registry: Arc<RegistrySource>,
         store: LocalEventStore,
         workspace_root: PathBuf,
         skills_root: Option<PathBuf>,
@@ -61,7 +58,6 @@ impl HostState {
         address: SocketAddr,
     ) -> Self {
         Self {
-            registry,
             store,
             workspace_root,
             skills_root,
@@ -91,6 +87,34 @@ pub fn router(state: HostState) -> Router {
         .route(
             "/api/harnesses",
             axum::routing::get(local_catalog::harnesses),
+        )
+        .route(
+            "/api/harnesses/registry",
+            axum::routing::get(local_catalog::registry_catalog),
+        )
+        .route(
+            "/api/harnesses/registry/sync",
+            axum::routing::post(local_catalog::sync_registry),
+        )
+        .route(
+            "/api/harnesses/probe",
+            axum::routing::post(local_catalog::probe_harness_config),
+        )
+        .route(
+            "/api/harnesses/{id}",
+            axum::routing::put(local_catalog::upsert_harness).delete(local_catalog::delete_harness),
+        )
+        .route(
+            "/api/settings",
+            axum::routing::get(local_catalog::get_settings).put(local_catalog::save_settings),
+        )
+        .route(
+            "/api/profiles",
+            axum::routing::get(local_catalog::list_profiles),
+        )
+        .route(
+            "/api/profiles/{name}",
+            axum::routing::put(local_catalog::save_profile).delete(local_catalog::delete_profile),
         )
         .route(
             "/api/harnesses/{id}/login",

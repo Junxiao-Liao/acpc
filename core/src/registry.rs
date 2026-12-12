@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use acpc_protocol::capabilities::HarnessLoginConfig;
-use anyhow::anyhow;
-use serde::Deserialize;
+use anyhow::{anyhow, ensure};
+use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Registry {
     pub harnesses: BTreeMap<String, Harness>,
     pub handoff: Option<HandoffPolicy>,
@@ -15,69 +16,205 @@ impl Registry {
     pub fn harness(&self, id: &str) -> anyhow::Result<&Harness> {
         self.harnesses
             .get(id)
-            .ok_or_else(|| anyhow!("harness is not registered"))
+            .ok_or_else(|| anyhow!("harness '{id}' is not registered"))
     }
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HandoffPolicy {
     pub summarize_with: String,
     pub minimum_events: u64,
 }
 
-#[derive(Clone)]
-pub enum Harness {
-    Stdio {
-        command: String,
-        args: Vec<String>,
-        env: BTreeMap<String, String>,
-        binary_sha256: Option<String>,
-        login: Option<HarnessLoginConfig>,
-        consumer_subscription: bool,
-    },
-    Remote {
-        endpoint: String,
-        cwd: String,
-        bearer_token: Option<String>,
-        consumer_subscription: bool,
-    },
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Harness {
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub login: Option<HarnessLoginConfig>,
+    #[serde(default)]
+    pub consumer_subscription: bool,
 }
 
 impl Harness {
-    pub fn wire_cwd<'a>(&'a self, local_cwd: &'a Path) -> anyhow::Result<&'a str> {
-        match self {
-            Self::Stdio { .. } => local_cwd
-                .to_str()
-                .ok_or_else(|| anyhow!("session cwd is not valid UTF-8")),
-            Self::Remote { cwd, .. } => Ok(cwd),
-        }
+    pub fn wire_cwd<'a>(&self, local_cwd: &'a Path) -> anyhow::Result<&'a str> {
+        local_cwd
+            .to_str()
+            .ok_or_else(|| anyhow!("session cwd is not valid UTF-8"))
     }
 
     pub fn login(&self) -> Option<&HarnessLoginConfig> {
-        match self {
-            Self::Stdio { login, .. } => login.as_ref(),
-            Self::Remote { .. } => None,
-        }
+        self.login.as_ref()
     }
 
-    pub fn env(&self) -> Option<&BTreeMap<String, String>> {
-        match self {
-            Self::Stdio { env, .. } => Some(env),
-            Self::Remote { .. } => None,
-        }
+    pub fn env(&self) -> &BTreeMap<String, String> {
+        &self.env
     }
 
     pub fn consumer_subscription(&self) -> bool {
+        self.consumer_subscription
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TierMode {
+    #[default]
+    Solo,
+    TwoTier,
+    ThreeTier,
+}
+
+impl TierMode {
+    pub fn as_str(self) -> &'static str {
         match self {
-            Self::Stdio {
-                consumer_subscription,
-                ..
-            }
-            | Self::Remote {
-                consumer_subscription,
-                ..
-            } => *consumer_subscription,
+            Self::Solo => "solo",
+            Self::TwoTier => "two_tier",
+            Self::ThreeTier => "three_tier",
         }
     }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Solo => "1-tier",
+            Self::TwoTier => "2-tier",
+            Self::ThreeTier => "3-tier",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "solo" | "1" | "1-tier" | "single" => Some(Self::Solo),
+            "two_tier" | "2" | "2-tier" | "two" => Some(Self::TwoTier),
+            "three_tier" | "3" | "3-tier" | "three" => Some(Self::ThreeTier),
+            _ => None,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Solo => Self::TwoTier,
+            Self::TwoTier => Self::ThreeTier,
+            Self::ThreeTier => Self::Solo,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalSettings {
+    pub tier_mode: TierMode,
+    pub lead_harness: Option<String>,
+    pub lead_model: Option<String>,
+    pub middle_harness: Option<String>,
+    pub middle_model: Option<String>,
+    pub worker_harness: Option<String>,
+    pub worker_model: Option<String>,
+    pub allow_automated_workers: bool,
+    pub handoff: Option<HandoffPolicy>,
+    pub additional_directories: Vec<String>,
+}
+
+impl LocalSettings {
+    pub fn effective_lead<'a>(&'a self, registry: &'a Registry) -> Option<&'a str> {
+        self.lead_harness
+            .as_deref()
+            .filter(|id| registry.harnesses.contains_key(*id))
+            .or_else(|| registry.harnesses.keys().next().map(String::as_str))
+    }
+
+    pub fn active_orchestration(&self) -> Option<ActiveOrchestration> {
+        match self.tier_mode {
+            TierMode::Solo => None,
+            TierMode::TwoTier => {
+                let worker = self.worker_harness.as_ref()?.clone();
+                Some(ActiveOrchestration {
+                    middle: None,
+                    middle_model: None,
+                    worker,
+                    worker_model: self.worker_model.clone(),
+                })
+            }
+            TierMode::ThreeTier => {
+                let worker = self.worker_harness.as_ref()?.clone();
+                let middle = self.middle_harness.as_ref()?.clone();
+                Some(ActiveOrchestration {
+                    middle: Some(middle),
+                    middle_model: self.middle_model.clone(),
+                    worker,
+                    worker_model: self.worker_model.clone(),
+                })
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveOrchestration {
+    pub middle: Option<String>,
+    pub middle_model: Option<String>,
+    pub worker: String,
+    pub worker_model: Option<String>,
+}
+
+impl ActiveOrchestration {
+    pub fn tier_mode(&self) -> TierMode {
+        if self.middle.is_some() {
+            TierMode::ThreeTier
+        } else {
+            TierMode::TwoTier
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FusionProfile {
+    pub name: String,
+    pub tier_mode: TierMode,
+    pub lead_harness: String,
+    pub lead_model: Option<String>,
+    pub middle_harness: Option<String>,
+    pub middle_model: Option<String>,
+    pub worker_harness: Option<String>,
+    pub worker_model: Option<String>,
+}
+
+pub fn validate_harness_id(id: &str) -> anyhow::Result<()> {
+    let trimmed = id.trim();
+    ensure!(
+        !trimmed.is_empty() && trimmed.len() <= 120,
+        "harness id must be 1 to 120 characters"
+    );
+    ensure!(
+        trimmed
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-')),
+        "harness id may only contain ASCII letters, digits, '.', '_', or '-'"
+    );
+    Ok(())
+}
+
+pub fn validate_profile_name(name: &str) -> anyhow::Result<()> {
+    let trimmed = name.trim();
+    ensure!(
+        !trimmed.is_empty() && trimmed.len() <= 64,
+        "profile name must be 1 to 64 characters"
+    );
+    ensure!(
+        trimmed
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | ' ')),
+        "profile name contains unsupported characters"
+    );
+    Ok(())
+}
+
+pub fn default_data_dir() -> anyhow::Result<PathBuf> {
+    dirs::state_dir()
+        .or_else(dirs::data_local_dir)
+        .map(|dir| dir.join("acpc"))
+        .ok_or_else(|| anyhow!("no local state directory is available"))
 }

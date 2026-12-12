@@ -1,4 +1,3 @@
-use acpc_core::registry::Harness;
 use acpc_core::{LiveSession, resume_logical_session};
 use axum::Json;
 use axum::extract::rejection::PathRejection;
@@ -50,23 +49,20 @@ async fn resume_session_inner(
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?;
     let registry = state
-        .registry
-        .refresh()
+        .store
+        .load_registry()
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable"))?;
     let harness = registry
         .harness(&binding.harness_id)
         .map_err(|_| ApiError(StatusCode::CONFLICT, "session is not resumable"))?;
-    if !matches!(harness, Harness::Stdio { .. }) {
-        return Err(ApiError(StatusCode::CONFLICT, "session is not resumable"));
-    }
     let local_cwd = stored_workspace_path(&state.workspace_root, &binding.cwd)
         .await
         .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?;
     let session = resume_logical_session(harness, &local_cwd, &binding, true)
         .await
         .map_err(|_| ApiError(StatusCode::CONFLICT, "session is not resumable"))?;
-    let live = LiveSession::start(session, state.store.clone(), id, lease);
+    let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
     sessions.insert(id, live);
     Ok((StatusCode::CREATED, Json(json!({"id":id}))))
 }

@@ -1,12 +1,12 @@
-use std::path::Path;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use acpc_protocol::session_path::absolute_wire_path;
-use anyhow::{Context, anyhow, bail, ensure};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use anyhow::{anyhow, bail, ensure};
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::binding::StoredBinding;
@@ -17,36 +17,62 @@ const SCHEMA: &str = include_str!("schema.sql");
 
 #[derive(Clone)]
 pub struct LocalEventStore {
-    connection: Arc<Mutex<Connection>>,
-    changes: tokio::sync::watch::Sender<()>,
-    data_dir: Option<std::path::PathBuf>,
+    pub(super) database: turso::Database,
+    pub(super) writer: Arc<Mutex<()>>,
+    pub(super) changes: tokio::sync::watch::Sender<()>,
+    data_dir: Option<PathBuf>,
 }
 
 impl LocalEventStore {
     pub async fn open(data_dir: &Path) -> anyhow::Result<Self> {
-        let data_dir = data_dir.to_path_buf();
-        blocking(move || open_store(&data_dir)).await
+        let database_path = prepare_database_path(data_dir)?;
+        let path_text = database_path
+            .to_str()
+            .ok_or_else(|| anyhow!("local database path is not valid UTF-8"))?;
+        let database = turso::Builder::new_local(path_text).build().await?;
+        let canonical = std::fs::canonicalize(data_dir)?;
+        let store = Self::from_database(database, Some(canonical));
+        store.initialize().await?;
+        Ok(store)
     }
 
     pub async fn open_ephemeral() -> anyhow::Result<Self> {
-        blocking(|| {
-            let connection = Connection::open_in_memory()?;
-            connection.execute_batch(
-                "PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA max_page_count = 2048;",
-            )?;
-            connection.execute_batch(SCHEMA)?;
-            Ok(Self::from_connection(connection, None))
-        })
-        .await
+        let database = turso::Builder::new_local(":memory:").build().await?;
+        let store = Self::from_database(database, None);
+        store.initialize().await?;
+        Ok(store)
     }
 
-    fn from_connection(connection: Connection, data_dir: Option<std::path::PathBuf>) -> Self {
+    fn from_database(database: turso::Database, data_dir: Option<PathBuf>) -> Self {
         let (changes, _) = tokio::sync::watch::channel(());
         Self {
-            connection: Arc::new(Mutex::new(connection)),
+            database,
+            writer: Arc::new(Mutex::new(())),
             changes,
             data_dir,
         }
+    }
+
+    async fn initialize(&self) -> anyhow::Result<()> {
+        let connection = self.connection().await?;
+        connection.execute_batch(SCHEMA).await?;
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO local_settings (id, tier_mode) VALUES (1, 'solo')",
+                (),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub(super) async fn connection(&self) -> anyhow::Result<turso::Connection> {
+        let connection = self.database.connect()?;
+        connection.execute_batch("PRAGMA foreign_keys = ON").await?;
+        Ok(connection)
+    }
+
+    pub fn data_dir(&self) -> Option<&Path> {
+        self.data_dir.as_deref()
     }
 
     pub fn watch(&self) -> tokio::sync::watch::Receiver<()> {
@@ -58,7 +84,9 @@ impl LocalEventStore {
             .data_dir
             .clone()
             .ok_or_else(|| anyhow!("ephemeral stores do not use file leases"))?;
-        blocking(move || session_lease::try_claim(&root, id)).await
+        tokio::task::spawn_blocking(move || session_lease::try_claim(&root, id))
+            .await
+            .map_err(|_| anyhow!("session lease task failed"))?
     }
 
     pub async fn create(
@@ -66,31 +94,12 @@ impl LocalEventStore {
         logical_session_id: Uuid,
         cwd: &str,
     ) -> anyhow::Result<SessionEvent> {
-        let connection = Arc::clone(&self.connection);
-        let changes = self.changes.clone();
+        let _guard = self.writer.lock().await;
+        let connection = self.connection().await?;
         let cwd = cwd.to_owned();
-        blocking(move || {
-            let mut connection = lock_connection(&connection)?;
-            let created_at_ms =
-                i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())?;
-            let key = logical_session_id.to_string();
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute(
-                "INSERT INTO sessions (logical_session_id, cwd, created_at_ms) VALUES (?1, ?2, ?3)",
-                params![&key, cwd, created_at_ms],
-            )?;
-            let event = SessionEvent {
-                logical_session_id,
-                seq: 1,
-                event: Event::SessionCreated,
-            };
-            insert_event(&transaction, &key, &event)?;
-            transaction.commit()?;
-            changes.send_replace(());
-            Ok(event)
-        })
-        .await
+        let event = create_session_tx(connection, logical_session_id, cwd).await?;
+        self.changes.send_replace(());
+        Ok(event)
     }
 
     pub async fn append(
@@ -115,142 +124,110 @@ impl LocalEventStore {
                 .all(|event| !matches!(event, Event::SessionCreated)),
             "SessionCreated is only written by create"
         );
-        let connection = Arc::clone(&self.connection);
-        let changes = self.changes.clone();
+        let _guard = self.writer.lock().await;
         let notify = !events.is_empty();
-        blocking(move || {
-            let mut connection = lock_connection(&connection)?;
-            let key = logical_session_id.to_string();
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            ensure!(
-                session_exists(&transaction, &key)?,
-                "unknown logical session"
-            );
-            let last: Option<i64> = transaction
-                .query_row(
-                    "SELECT seq FROM session_events WHERE logical_session_id = ?1 ORDER BY seq DESC LIMIT 1",
-                    params![&key],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            let mut last_seq = last.unwrap_or(0);
-            let mut committed = Vec::new();
-            for event in events {
-                last_seq = last_seq
-                    .checked_add(1)
-                    .ok_or_else(|| anyhow!("session event sequence overflow"))?;
-                let event = SessionEvent {
-                    logical_session_id,
-                    seq: last_seq,
-                    event,
-                };
-                insert_event(&transaction, &key, &event)?;
-                committed.push(event);
-            }
-            transaction.commit()?;
-            if notify {
-                changes.send_replace(());
-            }
-            Ok(committed)
-        })
-        .await
+        let connection = self.connection().await?;
+        let committed = append_batch_tx(connection, logical_session_id, events).await?;
+        if notify {
+            self.changes.send_replace(());
+        }
+        Ok(committed)
     }
 
     pub async fn latest_binding(&self, logical_session_id: Uuid) -> anyhow::Result<StoredBinding> {
-        let connection = Arc::clone(&self.connection);
-        blocking(move || {
-            let mut connection = lock_connection(&connection)?;
-            let key = logical_session_id.to_string();
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
-            let original_cwd: Option<String> = transaction
-                .query_row(
-                    "SELECT cwd FROM sessions WHERE logical_session_id = ?1",
-                    params![&key],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            let Some(original_cwd) = original_cwd else {
-                bail!("unknown logical session");
-            };
-            let binding = transaction
-                .query_row(
-                    "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND json_extract(payload, '$.kind') = 'harness_bound' ORDER BY seq DESC LIMIT 1",
-                    params![&key],
-                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-                )
-                .optional()?;
-            drop(transaction);
-            let Some((seq, payload)) = binding else {
-                bail!("stored harness binding is missing");
-            };
-            let event: Event = serde_json::from_str(&payload)
-                .map_err(|_| anyhow!("stored harness binding is invalid"))?;
-            let Event::HarnessBound {
-                harness_id,
-                native_session_id,
-                cwd,
-            } = event
-            else {
-                bail!("stored harness binding is invalid");
-            };
-            let cwd = match cwd {
-                Some(cwd) => cwd,
-                None if seq == 2 => original_cwd,
-                None => bail!("stored harness binding has no workspace"),
-            };
-            ensure!(
-                !harness_id.is_empty() && !native_session_id.is_empty(),
-                "stored harness binding is invalid"
-            );
-            ensure!(
-                absolute_wire_path(&cwd),
-                "stored harness binding has no workspace"
-            );
-            Ok(StoredBinding {
-                harness_id,
-                native_session_id,
-                cwd,
-            })
+        let connection = self.connection().await?;
+        let key = logical_session_id.to_string();
+        let mut session_rows = connection
+            .query(
+                "SELECT cwd FROM sessions WHERE logical_session_id = ?1",
+                turso::params![key.clone()],
+            )
+            .await?;
+        let Some(session_row) = session_rows.next().await? else {
+            bail!("unknown logical session");
+        };
+        let original_cwd: String = session_row.get(0)?;
+        drop(session_rows);
+        let mut binding_rows = connection
+            .query(
+                "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND kind = 'harness_bound' ORDER BY seq DESC LIMIT 1",
+                turso::params![key],
+            )
+            .await?;
+        let Some(binding_row) = binding_rows.next().await? else {
+            bail!("stored harness binding is missing");
+        };
+        let seq: i64 = binding_row.get(0)?;
+        let payload: String = binding_row.get(1)?;
+        drop(binding_rows);
+        let event: Event = serde_json::from_str(&payload)
+            .map_err(|_| anyhow!("stored harness binding is invalid"))?;
+        let Event::HarnessBound {
+            harness_id,
+            native_session_id,
+            cwd,
+        } = event
+        else {
+            bail!("stored harness binding is invalid");
+        };
+        let cwd = match cwd {
+            Some(cwd) => cwd,
+            None if seq == 2 => original_cwd,
+            None => bail!("stored harness binding has no workspace"),
+        };
+        ensure!(
+            !harness_id.is_empty() && !native_session_id.is_empty(),
+            "stored harness binding is invalid"
+        );
+        ensure!(
+            absolute_wire_path(&cwd),
+            "stored harness binding has no workspace"
+        );
+        Ok(StoredBinding {
+            harness_id,
+            native_session_id,
+            cwd,
         })
-        .await
     }
 
     pub async fn exists(&self, logical_session_id: Uuid) -> anyhow::Result<bool> {
-        let connection = Arc::clone(&self.connection);
-        blocking(move || {
-            let connection = lock_connection(&connection)?;
-            let key = logical_session_id.to_string();
-            Ok(session_exists(&connection, &key)?)
-        })
-        .await
+        let connection = self.connection().await?;
+        let key = logical_session_id.to_string();
+        session_exists(&connection, &key).await
     }
 
     pub async fn recent_sessions(&self) -> anyhow::Result<Vec<LocalSessionSummary>> {
-        let connection = Arc::clone(&self.connection);
-        blocking(move || {
-            let connection = lock_connection(&connection)?;
-            let mut statement = connection.prepare(include_str!("recent_sessions.sql"))?;
-            let rows = statement.query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
-                ))
-            })?;
-            let mut sessions = Vec::new();
-            for row in rows {
-                let (id, cwd, created_at_ms) = row?;
-                sessions.push(LocalSessionSummary {
-                    id: Uuid::parse_str(&id)?,
-                    cwd,
-                    created_at_ms,
-                });
-            }
-            Ok(sessions)
-        })
-        .await
+        let connection = self.connection().await?;
+        let mut rows = connection
+            .query(include_str!("recent_sessions.sql"), ())
+            .await?;
+        let mut sessions = Vec::new();
+        while let Some(row) = rows.next().await? {
+            let id: String = row.get(0)?;
+            let cwd: String = row.get(1)?;
+            let created_at_ms: i64 = row.get(2)?;
+            sessions.push(LocalSessionSummary {
+                id: Uuid::parse_str(&id)?,
+                cwd,
+                created_at_ms,
+            });
+        }
+        Ok(sessions)
+    }
+
+    pub async fn latest_session_for_cwd(&self, cwd: &str) -> anyhow::Result<Option<Uuid>> {
+        let connection = self.connection().await?;
+        let mut rows = connection
+            .query(
+                "SELECT logical_session_id FROM sessions WHERE cwd = ?1 ORDER BY created_at_ms DESC, logical_session_id DESC LIMIT 1",
+                turso::params![cwd.to_owned()],
+            )
+            .await?;
+        let Some(row) = rows.next().await? else {
+            return Ok(None);
+        };
+        let id: String = row.get(0)?;
+        Ok(Some(Uuid::parse_str(&id)?))
     }
 
     pub async fn replay(
@@ -259,132 +236,154 @@ impl LocalEventStore {
         after_seq: i64,
     ) -> anyhow::Result<Vec<SessionEvent>> {
         ensure!(after_seq >= 0, "replay cursor must not be negative");
-        let connection = Arc::clone(&self.connection);
-        blocking(move || {
-            let connection = lock_connection(&connection)?;
-            let key = logical_session_id.to_string();
-            ensure!(
-                session_exists(&connection, &key)?,
-                "unknown logical session"
-            );
-            let mut statement = connection.prepare(
+        let connection = self.connection().await?;
+        let key = logical_session_id.to_string();
+        ensure!(
+            session_exists(&connection, &key).await?,
+            "unknown logical session"
+        );
+        let mut rows = connection
+            .query(
                 "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND seq > ?2 ORDER BY seq LIMIT 256",
-            )?;
-            let rows = statement.query_map(params![&key, after_seq], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-            })?;
-            let mut events = Vec::new();
-            for row in rows {
-                let (seq, payload) = row?;
-                let event: Event = serde_json::from_str(&payload)
-                    .map_err(|_| anyhow!("stored session event is invalid"))?;
-                events.push(SessionEvent {
-                    logical_session_id,
-                    seq,
-                    event,
-                });
-            }
-            Ok(events)
-        })
-        .await
+                turso::params![key, after_seq],
+            )
+            .await?;
+        let mut events = Vec::new();
+        while let Some(row) = rows.next().await? {
+            let seq: i64 = row.get(0)?;
+            let payload: String = row.get(1)?;
+            let event: Event = serde_json::from_str(&payload)
+                .map_err(|_| anyhow!("stored session event is invalid"))?;
+            events.push(SessionEvent {
+                logical_session_id,
+                seq,
+                event,
+            });
+        }
+        Ok(events)
     }
 }
 
-async fn blocking<T>(
-    operation: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
-) -> anyhow::Result<T>
-where
-    T: Send + 'static,
-{
-    tokio::task::spawn_blocking(operation)
-        .await
-        .map_err(|_| anyhow!("local event store task failed"))?
+pub(super) fn now_ms() -> anyhow::Result<i64> {
+    Ok(i64::try_from(
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis(),
+    )?)
 }
 
-fn lock_connection(
-    connection: &Arc<Mutex<Connection>>,
-) -> anyhow::Result<std::sync::MutexGuard<'_, Connection>> {
-    connection
-        .lock()
-        .map_err(|_| anyhow!("local event store lock poisoned"))
+fn event_kind(event: &Event) -> &'static str {
+    match event {
+        Event::SessionCreated => "session_created",
+        Event::HarnessBound { .. } => "harness_bound",
+        Event::HandoffCompiled { .. } => "handoff_compiled",
+        Event::PromptQueued { .. } => "prompt_queued",
+        Event::PromptSubmitted { .. } => "prompt_submitted",
+        Event::AgentUpdate { .. } => "agent_update",
+        Event::OrchestrationUpdate { .. } => "orchestration_update",
+        Event::PromptCancelRequested { .. } => "prompt_cancel_requested",
+        Event::PromptCancelled { .. } => "prompt_cancelled",
+        Event::PromptFinished { .. } => "prompt_finished",
+        Event::PromptFailed { .. } => "prompt_failed",
+        Event::QueuedPromptDiscarded { .. } => "queued_prompt_discarded",
+        Event::PermissionRequested { .. } => "permission_requested",
+        Event::PermissionResolved { .. } => "permission_resolved",
+        Event::ElicitationRequested { .. } => "elicitation_requested",
+        Event::ElicitationResolved { .. } => "elicitation_resolved",
+    }
 }
 
-fn insert_event(
-    transaction: &rusqlite::Transaction<'_>,
+async fn insert_event(
+    connection: &turso::Connection,
     key: &str,
     event: &SessionEvent,
 ) -> anyhow::Result<()> {
     let payload = serde_json::to_string(&event.event)
         .map_err(|_| anyhow!("failed to encode session event"))?;
-    transaction.execute(
-        "INSERT INTO session_events (logical_session_id, seq, payload) VALUES (?1, ?2, ?3)",
-        params![key, event.seq, payload],
-    )?;
+    let kind = event_kind(&event.event);
+    connection
+        .execute(
+            "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES (?1, ?2, ?3, ?4)",
+            turso::params![key.to_owned(), event.seq, kind.to_owned(), payload],
+        )
+        .await?;
     Ok(())
 }
 
-fn session_exists(connection: &Connection, key: &str) -> rusqlite::Result<bool> {
-    Ok(connection
-        .query_row(
+async fn session_exists(connection: &turso::Connection, key: &str) -> anyhow::Result<bool> {
+    let mut rows = connection
+        .query(
             "SELECT 1 FROM sessions WHERE logical_session_id = ?1",
-            params![key],
-            |_| Ok(()),
+            turso::params![key.to_owned()],
         )
-        .optional()?
-        .is_some())
+        .await?;
+    Ok(rows.next().await?.is_some())
 }
 
-fn open_store(data_dir: &Path) -> anyhow::Result<LocalEventStore> {
-    let database_path = prepare_database_path(data_dir)?;
-    let mut connection = Connection::open(&database_path).with_context(|| {
-        format!(
-            "failed to open local event database {}",
-            database_path.display()
-        )
-    })?;
-    connection
-        .busy_timeout(Duration::from_secs(5))
-        .context("failed to configure local event database")?;
-    connection
-        .execute_batch("PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL;")
-        .context("failed to configure local event database")?;
-    let journal_mode: String = connection
-        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-        .context("failed to read local event journal mode")?;
-    if !journal_mode.eq_ignore_ascii_case("wal") {
-        let journal_mode: String = connection
-            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
-            .context("failed to enable local event WAL mode")?;
+fn create_session_tx(
+    mut connection: turso::Connection,
+    logical_session_id: Uuid,
+    cwd: String,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<SessionEvent>> + Send>> {
+    Box::pin(async move {
+        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
+        let transaction = connection.transaction().await?;
+        let created_at_ms = now_ms()?;
+        let key = logical_session_id.to_string();
+        transaction
+            .execute(
+                "INSERT INTO sessions (logical_session_id, cwd, created_at_ms) VALUES (?1, ?2, ?3)",
+                turso::params![key.clone(), cwd, created_at_ms],
+            )
+            .await?;
+        let event = SessionEvent {
+            logical_session_id,
+            seq: 1,
+            event: Event::SessionCreated,
+        };
+        insert_event(&transaction, &key, &event).await?;
+        transaction.commit().await?;
+        Ok(event)
+    })
+}
+
+fn append_batch_tx(
+    mut connection: turso::Connection,
+    logical_session_id: Uuid,
+    events: Vec<Event>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<Vec<SessionEvent>>> + Send>>
+{
+    Box::pin(async move {
+        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
+        let transaction = connection.transaction().await?;
+        let key = logical_session_id.to_string();
         ensure!(
-            journal_mode.eq_ignore_ascii_case("wal"),
-            "local event database did not enter WAL mode"
+            session_exists(&transaction, &key).await?,
+            "unknown logical session"
         );
-    }
-    let user_version: i64 = connection
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .context("failed to read local event schema version")?;
-    match user_version {
-        0 => {
-            let transaction = connection
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .context("failed to start local event migration")?;
-            let migration_version: i64 = transaction
-                .query_row("PRAGMA user_version", [], |row| row.get(0))
-                .context("failed to read local event schema version")?;
-            match migration_version {
-                0 => transaction
-                    .execute_batch(SCHEMA)
-                    .context("failed to migrate local event database")?,
-                1 => {}
-                _ => bail!("unknown local event schema version"),
-            }
-            transaction
-                .commit()
-                .context("failed to commit local event migration")?;
+        let mut rows = transaction
+            .query(
+                "SELECT seq FROM session_events WHERE logical_session_id = ?1 ORDER BY seq DESC LIMIT 1",
+                turso::params![key.clone()],
+            )
+            .await?;
+        let mut last_seq: i64 = match rows.next().await? {
+            Some(row) => row.get(0)?,
+            None => 0,
+        };
+        drop(rows);
+        let mut committed = Vec::with_capacity(events.len());
+        for event in events {
+            last_seq = last_seq
+                .checked_add(1)
+                .ok_or_else(|| anyhow!("session event sequence overflow"))?;
+            let event = SessionEvent {
+                logical_session_id,
+                seq: last_seq,
+                event,
+            };
+            insert_event(&transaction, &key, &event).await?;
+            committed.push(event);
         }
-        1 => {}
-        _ => bail!("unknown local event schema version"),
-    }
-    let data_dir = std::fs::canonicalize(data_dir)?;
-    Ok(LocalEventStore::from_connection(connection, Some(data_dir)))
+        transaction.commit().await?;
+        Ok(committed)
+    })
 }

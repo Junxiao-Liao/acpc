@@ -1,0 +1,349 @@
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use unicode_width::UnicodeWidthChar;
+
+use crate::tui_app::theme::{ACCENT, EMPTY_GUTTER, FOCUS_GUTTER, TEXT, TEXT_FAINT};
+
+#[derive(Default, Clone)]
+pub struct ComposerEditor {
+    text: String,
+    cursor: usize,
+}
+
+pub struct RenderedComposer {
+    pub lines: Vec<Line<'static>>,
+    pub cursor_col: u16,
+    pub cursor_row: u16,
+}
+
+impl ComposerEditor {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    pub fn set_text(&mut self, value: String) {
+        self.cursor = value.len();
+        self.text = value;
+    }
+
+    pub fn clear(&mut self) {
+        self.text.clear();
+        self.cursor = 0;
+    }
+
+    pub fn take_trimmed(&mut self) -> String {
+        let value = self.text.trim().to_owned();
+        self.clear();
+        value
+    }
+
+    pub fn insert_char(&mut self, ch: char) {
+        self.text.insert(self.cursor, ch);
+        self.cursor += ch.len_utf8();
+    }
+
+    pub fn insert_str(&mut self, value: &str) {
+        let normalized = value.replace("\r\n", "\n").replace('\r', "\n");
+        self.text.insert_str(self.cursor, &normalized);
+        self.cursor += normalized.len();
+    }
+
+    pub fn backspace(&mut self) {
+        if self.cursor == 0 {
+            return;
+        }
+        let prev = prev_char_boundary(&self.text, self.cursor);
+        self.text.drain(prev..self.cursor);
+        self.cursor = prev;
+    }
+
+    pub fn delete(&mut self) {
+        if self.cursor >= self.text.len() {
+            return;
+        }
+        let next = next_char_boundary(&self.text, self.cursor);
+        self.text.drain(self.cursor..next);
+    }
+
+    pub fn move_left(&mut self) {
+        if self.cursor > 0 {
+            self.cursor = prev_char_boundary(&self.text, self.cursor);
+        }
+    }
+
+    pub fn move_right(&mut self) {
+        if self.cursor < self.text.len() {
+            self.cursor = next_char_boundary(&self.text, self.cursor);
+        }
+    }
+
+    pub fn move_word_left(&mut self) {
+        let before = &self.text[..self.cursor];
+        let trimmed = before.trim_end_matches(|c: char| c.is_whitespace());
+        let target = trimmed
+            .rfind(|c: char| c.is_whitespace())
+            .map(|idx| idx + 1)
+            .unwrap_or(0);
+        self.cursor = target;
+    }
+
+    pub fn move_word_right(&mut self) {
+        let after = &self.text[self.cursor..];
+        let mut offset = 0;
+        for ch in after.chars() {
+            if !ch.is_whitespace() {
+                break;
+            }
+            offset += ch.len_utf8();
+        }
+        for ch in after[offset..].chars() {
+            if ch.is_whitespace() {
+                break;
+            }
+            offset += ch.len_utf8();
+        }
+        self.cursor = (self.cursor + offset).min(self.text.len());
+    }
+
+    pub fn move_line_start(&mut self) {
+        let start = self.text[..self.cursor]
+            .rfind('\n')
+            .map(|idx| idx + 1)
+            .unwrap_or(0);
+        self.cursor = start;
+    }
+
+    pub fn move_line_end(&mut self) {
+        let end = self.text[self.cursor..]
+            .find('\n')
+            .map(|idx| self.cursor + idx)
+            .unwrap_or(self.text.len());
+        self.cursor = end;
+    }
+
+    pub fn delete_word_back(&mut self) {
+        let start = {
+            let before = &self.text[..self.cursor];
+            let trimmed = before.trim_end_matches(|c: char| c.is_whitespace());
+            trimmed
+                .rfind(|c: char| c.is_whitespace())
+                .map(|idx| idx + 1)
+                .unwrap_or(0)
+        };
+        if start < self.cursor {
+            self.text.drain(start..self.cursor);
+            self.cursor = start;
+        }
+    }
+
+    pub fn delete_to_line_start(&mut self) {
+        let start = self.text[..self.cursor]
+            .rfind('\n')
+            .map(|idx| idx + 1)
+            .unwrap_or(0);
+        if start < self.cursor {
+            self.text.drain(start..self.cursor);
+            self.cursor = start;
+        }
+    }
+
+    pub fn delete_to_line_end(&mut self) {
+        let end = self.text[self.cursor..]
+            .find('\n')
+            .map(|idx| self.cursor + idx)
+            .unwrap_or(self.text.len());
+        if self.cursor < end {
+            self.text.drain(self.cursor..end);
+        }
+    }
+
+    pub fn is_on_first_line(&self) -> bool {
+        !self.text[..self.cursor].contains('\n')
+    }
+
+    pub fn is_on_last_line(&self) -> bool {
+        !self.text[self.cursor..].contains('\n')
+    }
+
+    pub fn move_up(&mut self) -> bool {
+        let Some(prev_nl) = self.text[..self.cursor].rfind('\n') else {
+            return false;
+        };
+        let col = self.text[prev_nl + 1..self.cursor].chars().count();
+        let line_start = self.text[..prev_nl].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        self.cursor = byte_index_at_char_col(&self.text[line_start..prev_nl], col) + line_start;
+        true
+    }
+
+    pub fn move_down(&mut self) -> bool {
+        let Some(rel_nl) = self.text[self.cursor..].find('\n') else {
+            return false;
+        };
+        let line_start = self.text[..self.cursor]
+            .rfind('\n')
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        let col = self.text[line_start..self.cursor].chars().count();
+        let next_start = self.cursor + rel_nl + 1;
+        let next_end = self.text[next_start..]
+            .find('\n')
+            .map(|i| next_start + i)
+            .unwrap_or(self.text.len());
+        self.cursor = byte_index_at_char_col(&self.text[next_start..next_end], col) + next_start;
+        true
+    }
+
+    pub fn visual_height(&self, width: usize, max_height: usize) -> u16 {
+        let body_width = width.saturating_sub(2).max(1);
+        let rows: usize = self
+            .text
+            .split('\n')
+            .map(|line| wrap_chars(line, body_width).len())
+            .sum();
+        rows.clamp(1, max_height.max(1)) as u16
+    }
+
+    pub fn render(
+        &self,
+        width: usize,
+        max_height: usize,
+        focused: bool,
+        placeholder: &str,
+    ) -> RenderedComposer {
+        let body_width = width.saturating_sub(2).max(1);
+        let prompt_style = if focused {
+            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(TEXT_FAINT)
+        };
+        if self.text.is_empty() {
+            return RenderedComposer {
+                lines: vec![Line::from(vec![
+                    Span::styled(FOCUS_GUTTER, prompt_style),
+                    Span::styled(placeholder.to_owned(), Style::default().fg(TEXT_FAINT)),
+                ])],
+                cursor_col: 2,
+                cursor_row: 0,
+            };
+        }
+
+        let (cursor_line, cursor_char_col) = self.cursor_line_col();
+        let mut visual_rows: Vec<(bool, Vec<char>)> = Vec::new();
+        let mut cursor_vrow = 0usize;
+        let mut cursor_vcol = 2usize;
+
+        for (line_idx, line) in self.text.split('\n').enumerate() {
+            let chunks = wrap_chars(line, body_width);
+            let mut char_start = 0usize;
+            for (chunk_idx, chunk) in chunks.iter().enumerate() {
+                let chunk_len = chunk.len();
+                let is_first = line_idx == 0 && chunk_idx == 0;
+                let is_last = chunk_idx + 1 == chunks.len();
+                if line_idx == cursor_line {
+                    let in_chunk = if cursor_char_col >= char_start
+                        && cursor_char_col < char_start + chunk_len
+                    {
+                        Some(cursor_char_col - char_start)
+                    } else if is_last && cursor_char_col == char_start + chunk_len {
+                        Some(chunk_len)
+                    } else {
+                        None
+                    };
+                    if let Some(local_col) = in_chunk {
+                        cursor_vrow = visual_rows.len();
+                        let col_w: usize = chunk[..local_col]
+                            .iter()
+                            .map(|c| c.width().unwrap_or(1))
+                            .sum();
+                        cursor_vcol = 2 + col_w;
+                    }
+                }
+                visual_rows.push((is_first, chunk.clone()));
+                char_start += chunk_len;
+            }
+        }
+
+        let visible = max_height.max(1);
+        let scroll_top = if visual_rows.len() <= visible {
+            0
+        } else if cursor_vrow >= visible {
+            cursor_vrow + 1 - visible
+        } else {
+            0
+        };
+        let end = (scroll_top + visible).min(visual_rows.len());
+        let lines = visual_rows[scroll_top..end]
+            .iter()
+            .map(|(is_first, chunk)| {
+                let gutter = if *is_first {
+                    FOCUS_GUTTER
+                } else {
+                    EMPTY_GUTTER
+                };
+                let body: String = chunk.iter().collect();
+                Line::from(vec![
+                    Span::styled(gutter, prompt_style),
+                    Span::styled(body, Style::default().fg(TEXT)),
+                ])
+            })
+            .collect();
+
+        RenderedComposer {
+            lines,
+            cursor_col: (cursor_vcol as u16).min(width.saturating_sub(1) as u16),
+            cursor_row: cursor_vrow.saturating_sub(scroll_top) as u16,
+        }
+    }
+
+    fn cursor_line_col(&self) -> (usize, usize) {
+        let before = &self.text[..self.cursor];
+        let line = before.bytes().filter(|&b| b == b'\n').count();
+        let line_start = before.rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let col = before[line_start..].chars().count();
+        (line, col)
+    }
+}
+
+fn prev_char_boundary(text: &str, index: usize) -> usize {
+    let mut i = index.saturating_sub(1);
+    while i > 0 && !text.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+fn next_char_boundary(text: &str, index: usize) -> usize {
+    let mut i = (index + 1).min(text.len());
+    while i < text.len() && !text.is_char_boundary(i) {
+        i += 1;
+    }
+    i
+}
+
+fn byte_index_at_char_col(line: &str, col: usize) -> usize {
+    line.char_indices()
+        .nth(col)
+        .map(|(idx, _)| idx)
+        .unwrap_or(line.len())
+}
+
+fn wrap_chars(text: &str, max_width: usize) -> Vec<Vec<char>> {
+    let mut rows = Vec::new();
+    let mut current = Vec::new();
+    let mut width = 0usize;
+    for ch in text.chars() {
+        let cw = ch.width().unwrap_or(1).max(1);
+        if !current.is_empty() && width + cw > max_width {
+            rows.push(std::mem::take(&mut current));
+            width = 0;
+        }
+        current.push(ch);
+        width += cw;
+    }
+    rows.push(current);
+    rows
+}

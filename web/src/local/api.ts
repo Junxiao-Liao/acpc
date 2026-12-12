@@ -4,7 +4,73 @@ import type { ModelSearchResult, SessionControls, SessionEvent } from '../hosted
 
 export type Reply<T> = { status: number; data: T | null }
 export type Summary = { id: string; cwd: string; created_at_ms: number }
-export type Harness = { id: string }
+export type HarnessLoginConfig = { command: string; args: string[] }
+export type Harness = {
+  id: string
+  command: string
+  args: string[]
+  env: Record<string, string>
+  login: HarnessLoginConfig | null
+  consumer_subscription: boolean
+}
+export type HarnessInput = Omit<Harness, 'id'>
+export type RegistryResolution =
+  | { kind: 'local_binary'; command: string; args: string[] }
+  | {
+      kind: 'package_runner'
+      runner: string
+      package: string
+      command: string
+      args: string[]
+      runner_available: boolean
+    }
+  | { kind: 'unavailable'; expected_binary: string | null; suggested_args: string[] }
+export type RegistryAgentCandidate = {
+  id: string
+  name: string
+  version: string
+  description: string
+  repository: string | null
+  website: string | null
+  resolution: RegistryResolution
+}
+export type RegistryCatalogSnapshot = {
+  synced_at_ms: number | null
+  agents: RegistryAgentCandidate[]
+}
+export type HarnessProbeReply =
+  | {
+      ok: true
+      protocol_version: string
+      agent_name: string | null
+      agent_version: string | null
+      summary: string
+    }
+  | { ok: false; error: string }
+export type TierMode = 'solo' | 'two_tier' | 'three_tier'
+export type HandoffPolicy = { summarize_with: string; minimum_events: number }
+export type LocalSettings = {
+  tier_mode: TierMode
+  lead_harness: string | null
+  lead_model: string | null
+  middle_harness: string | null
+  middle_model: string | null
+  worker_harness: string | null
+  worker_model: string | null
+  allow_automated_workers: boolean
+  handoff: HandoffPolicy | null
+  additional_directories: string[]
+}
+export type FusionProfile = {
+  name: string
+  tier_mode: TierMode
+  lead_harness: string
+  lead_model: string | null
+  middle_harness: string | null
+  middle_model: string | null
+  worker_harness: string | null
+  worker_model: string | null
+}
 export type SkillSummary = { name: string; description: string }
 export type PromptAccepted = { turn_id: string }
 export type LoginStatus =
@@ -22,6 +88,16 @@ export type CloudCacheSnapshot = {
 
 export type LocalApi = {
   harnesses: () => Promise<Reply<Harness[]>>
+  registryCatalog: () => Promise<Reply<RegistryCatalogSnapshot>>
+  syncRegistry: () => Promise<Reply<RegistryCatalogSnapshot>>
+  probeHarness: (harness: HarnessInput) => Promise<Reply<HarnessProbeReply>>
+  saveHarness: (id: string, harness: HarnessInput) => Promise<Reply<null>>
+  deleteHarness: (id: string) => Promise<Reply<null>>
+  settings: () => Promise<Reply<LocalSettings>>
+  saveSettings: (settings: LocalSettings) => Promise<Reply<null>>
+  profiles: () => Promise<Reply<FusionProfile[]>>
+  saveProfile: (name: string, profile: FusionProfile) => Promise<Reply<null>>
+  deleteProfile: (name: string) => Promise<Reply<null>>
   sessions: () => Promise<Reply<Summary[]>>
   skills: () => Promise<Reply<SkillSummary[]>>
   create: (harness: string) => Promise<Reply<{ id: string }>>

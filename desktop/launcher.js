@@ -19,7 +19,7 @@ remoteForm.addEventListener('submit', async (event) => {
 const localStatus = document.querySelector('#local-status')
 const openLocalButton = document.querySelector('#open-local')
 
-for (const key of ['registry', 'data', 'workspace']) {
+for (const key of ['data', 'workspace']) {
   const button = document.querySelector('#local-path-' + key)
   const value = document.querySelector('#local-path-' + key + '-value')
   button.addEventListener('click', async () => {

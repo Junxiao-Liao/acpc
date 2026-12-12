@@ -1,14 +1,11 @@
-use std::path::Path;
-use std::sync::Arc;
+use std::path::PathBuf;
 
-use acpc_core::registry_file::RegistrySource;
+use acpc_core::ActiveOrchestration;
 
-pub struct TerminalSessionContext<'a> {
-    pub registry: &'a Arc<RegistrySource>,
-    pub local_cwd: &'a Path,
-    pub current_harness: &'a mut String,
-    pub current_is_local: bool,
-    pub plain: bool,
+pub struct TerminalSessionContext {
+    pub local_cwd: PathBuf,
+    pub current_harness: String,
+    pub orchestration: Option<ActiveOrchestration>,
     pub bridge_host: Option<String>,
     pub bridge_token: Option<String>,
 }

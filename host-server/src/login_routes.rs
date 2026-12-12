@@ -84,17 +84,21 @@ pub(crate) async fn start_harness_login(
     id: Result<Path<String>, PathRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let harness_id = path_value(id)?;
-    let registry = state.registry.snapshot().await;
+    let registry = state
+        .store
+        .load_registry()
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable"))?;
     let harness = registry
         .harness(&harness_id)
         .map_err(|_| ApiError(StatusCode::NOT_FOUND, "harness not found"))?;
-    let (Some(config), Some(env)) = (harness.login(), harness.env()) else {
+    let Some(config) = harness.login() else {
         return Err(ApiError(
             StatusCode::NOT_FOUND,
             "harness login is not configured",
         ));
     };
-    let attempt = HarnessLoginAttempt::start(config, env)
+    let attempt = HarnessLoginAttempt::start(config, harness.env())
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "login launch failed"))?;
     let status = attempt.status().await;
     let attempt_id = Uuid::new_v4();

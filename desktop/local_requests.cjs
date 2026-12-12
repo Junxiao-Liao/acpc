@@ -1,5 +1,6 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const HARNESS = /^[A-Za-z0-9._-]{1,120}$/
+const PROFILE = /^[A-Za-z0-9._ -]{1,64}$/
 const PERMISSION_DECISIONS = new Set(['approve', 'deny', 'always_this_session', 'cancel'])
 
 function localRequest(action, args) {
@@ -7,13 +8,47 @@ function localRequest(action, args) {
   switch (action) {
     case 'harnesses':
       return args.length === 0 ? ['GET', '/api/harnesses'] : null
+    case 'registryCatalog':
+      return args.length === 0 ? ['GET', '/api/harnesses/registry'] : null
+    case 'syncRegistry':
+      return args.length === 0 ? ['POST', '/api/harnesses/registry/sync'] : null
+    case 'probeHarness': {
+      if (args.length !== 1 || typeof args[0] !== 'object' || args[0] === null) return null
+      return ['POST', '/api/harnesses/probe', args[0]]
+    }
+    case 'saveHarness': {
+      if (args.length !== 2 || typeof args[0] !== 'string' || !HARNESS.test(args[0])) return null
+      if (typeof args[1] !== 'object' || args[1] === null) return null
+      return ['PUT', `/api/harnesses/${encodeURIComponent(args[0])}`, args[1]]
+    }
+    case 'deleteHarness': {
+      if (args.length !== 1 || typeof args[0] !== 'string' || !HARNESS.test(args[0])) return null
+      return ['DELETE', `/api/harnesses/${encodeURIComponent(args[0])}`]
+    }
+    case 'settings':
+      return args.length === 0 ? ['GET', '/api/settings'] : null
+    case 'saveSettings': {
+      if (args.length !== 1 || typeof args[0] !== 'object' || args[0] === null) return null
+      return ['PUT', '/api/settings', args[0]]
+    }
+    case 'profiles':
+      return args.length === 0 ? ['GET', '/api/profiles'] : null
+    case 'saveProfile': {
+      if (args.length !== 2 || typeof args[0] !== 'string' || !PROFILE.test(args[0])) return null
+      if (typeof args[1] !== 'object' || args[1] === null) return null
+      return ['PUT', `/api/profiles/${encodeURIComponent(args[0])}`, args[1]]
+    }
+    case 'deleteProfile': {
+      if (args.length !== 1 || typeof args[0] !== 'string' || !PROFILE.test(args[0])) return null
+      return ['DELETE', `/api/profiles/${encodeURIComponent(args[0])}`]
+    }
     case 'sessions':
       return args.length === 0 ? ['GET', '/api/sessions'] : null
     case 'skills':
       return args.length === 0 ? ['GET', '/api/skills'] : null
     case 'create': {
-      if (args.length !== 1 || typeof args[0] !== 'string' || args[0].length < 1 || args[0].length > 256) return null
-      return ['POST', '/api/sessions', { harness: args[0], workspace: '.' }]
+      if (args.length !== 1 || typeof args[0] !== 'string' || args[0].length > 256) return null
+      return ['POST', '/api/sessions', { harness: args[0] || null, workspace: '.' }]
     }
     case 'resume':
       if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null

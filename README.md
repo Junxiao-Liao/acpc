@@ -4,11 +4,29 @@ Generic, config-only multi-harness [ACP](https://agentclientprotocol.com/) clien
 
 ## Core features
 
-- **Config-only multi-harness [ACP](https://agentclientprotocol.com/)** — v2 preferred with v1 fallback, local stdio and remote HTTP/WS transports, live-reloading registry
-- **Pure-ACP 1/2/3-tier orchestration** — turn-based Lead/Middle/Worker message passing, live worker cards, and usage rollups with zero MCP injection
-- **Canonical history and mid-session switching** — local event store, native `session/list` import, and semantic handoff across harnesses
-- **Full-screen TUI and Electron desktop** — `ratatui` TUI (`--plain` fallback) and Electron desktop app combining remote mode with a local sidecar sharing the TUI store
+- **Zero-config local ACP client** — run `acpc` directly for interactive first-run local harness setup (zero hardcoded harnesses; explicit sync from the official ACP Registry with local-`PATH`-first resolution and explicit `npx`/`uvx` consent, custom harness editor, and live ACP handshake testing) backed by one shared local Turso database (`acpc.db`) across TUI and Electron Desktop, with ACP v2 preferred and v1 fallback
+- **Pure-ACP 1/2/3-tier Fusion orchestration** — interactive `/model` & `/fusion` configurator for Lead/Middle/Worker harnesses, optional per-tier ACP models, saved profiles, live worker cards, and usage rollups with zero MCP injection
+- **Modern harness TUI & Electron desktop** — minimal-chrome `ratatui` TUI (markdown, updating tool rows, multiline cursor editor, slash autocomplete, inline approvals, structured ACP v2 forms, `/resume`, `/switch`, `--plain` fallback) plus Electron Desktop sharing the exact same local Turso DB and Harnesses/Fusion UI
+- **Canonical history and mid-session switching** — local event store, `-c`/`--continue`, `-r`/`--resume`, native `session/list` import, and semantic handoff across harnesses
 - **Hosted Web PWA and live remote control** — optional cloud Chats/Projects (Turso, email OTP + JWT, sandboxed HTML/SVG/Markdown/Mermaid/CSV/JSON previews, Web Push), ephemeral Secret Chats, and live bridged Agentic Works excluded from cloud persistence
+
+## Quick start
+
+```sh
+acpc
+```
+
+On first run, `acpc` opens an interactive setup wizard with zero built-in harnesses: explicitly sync the official ACP Registry (resolved against your local `PATH` first, with explicit consent required for `npx`/`uvx` package runners) or add any custom local ACP command and test its ACP handshake. Inside a session, use `/model` or `/fusion` to configure 1/2/3-tier orchestration and models, `/harnesses` to manage harnesses, `/resume` to switch sessions, and `/help` for all commands and keybindings.
+
+You can also manage harnesses or Fusion settings non-interactively:
+
+```sh
+acpc harness sync
+acpc harness install <agent-id>
+acpc harness test <agent-id>
+acpc harness list
+acpc fusion set --mode 2-tier --lead claude --worker codex --allow-automated-workers true
+```
 
 ## Install
 
@@ -24,6 +42,13 @@ Windows:
 
 ```powershell
 irm https://github.com/Junxiao-Liao/acpc/releases/latest/download/install.ps1 | iex
+```
+
+To update or uninstall an installed `acpc` binary:
+
+```sh
+acpc update
+acpc uninstall          # remove binary only (add --purge to also remove local data)
 ```
 
 ### Desktop (Electron)

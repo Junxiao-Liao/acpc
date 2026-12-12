@@ -1,12 +1,112 @@
-CREATE TABLE sessions (
+CREATE TABLE IF NOT EXISTS sessions (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
     cwd TEXT NOT NULL,
     created_at_ms INTEGER NOT NULL
-) STRICT;
-CREATE TABLE session_events (
-    logical_session_id TEXT NOT NULL REFERENCES sessions(logical_session_id),
+);
+
+CREATE TABLE IF NOT EXISTS session_events (
+    logical_session_id TEXT NOT NULL,
     seq INTEGER NOT NULL CHECK (seq > 0),
+    kind TEXT NOT NULL,
     payload TEXT NOT NULL,
-    PRIMARY KEY (logical_session_id, seq)
-) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 1;
+    PRIMARY KEY (logical_session_id, seq),
+    FOREIGN KEY (logical_session_id) REFERENCES sessions (logical_session_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS session_events_session_kind_seq
+ON session_events (logical_session_id, kind, seq DESC);
+
+CREATE INDEX IF NOT EXISTS sessions_created_idx
+ON sessions (created_at_ms DESC, logical_session_id DESC);
+
+CREATE TABLE IF NOT EXISTS harnesses (
+    harness_id TEXT PRIMARY KEY NOT NULL,
+    command TEXT NOT NULL,
+    consumer_subscription INTEGER NOT NULL DEFAULT 0,
+    login_command TEXT,
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS harness_args (
+    harness_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (harness_id, position),
+    FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS harness_env (
+    harness_id TEXT NOT NULL,
+    env_key TEXT NOT NULL,
+    env_value TEXT NOT NULL,
+    PRIMARY KEY (harness_id, env_key),
+    FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS harness_login_args (
+    harness_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (harness_id, position),
+    FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS local_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    tier_mode TEXT NOT NULL DEFAULT 'solo',
+    lead_harness_id TEXT,
+    lead_model_id TEXT,
+    middle_harness_id TEXT,
+    middle_model_id TEXT,
+    worker_harness_id TEXT,
+    worker_model_id TEXT,
+    allow_automated_workers INTEGER NOT NULL DEFAULT 0,
+    handoff_summarize_harness_id TEXT,
+    handoff_minimum_events INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (lead_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
+    FOREIGN KEY (middle_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
+    FOREIGN KEY (worker_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
+    FOREIGN KEY (handoff_summarize_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS additional_directories (
+    position INTEGER PRIMARY KEY NOT NULL,
+    path TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS fusion_profiles (
+    profile_name TEXT PRIMARY KEY NOT NULL,
+    tier_mode TEXT NOT NULL,
+    lead_harness_id TEXT NOT NULL,
+    lead_model_id TEXT,
+    middle_harness_id TEXT,
+    middle_model_id TEXT,
+    worker_harness_id TEXT,
+    worker_model_id TEXT,
+    FOREIGN KEY (lead_harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE,
+    FOREIGN KEY (middle_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
+    FOREIGN KEY (worker_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS acp_registry_agents (
+    agent_id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    version TEXT NOT NULL,
+    description TEXT NOT NULL,
+    repository TEXT,
+    website TEXT,
+    binary_cmd TEXT,
+    npx_package TEXT,
+    uvx_package TEXT,
+    synced_at_ms INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS acp_registry_agent_args (
+    agent_id TEXT NOT NULL,
+    distribution_kind TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (agent_id, distribution_kind, position),
+    FOREIGN KEY (agent_id) REFERENCES acp_registry_agents (agent_id) ON DELETE CASCADE
+);

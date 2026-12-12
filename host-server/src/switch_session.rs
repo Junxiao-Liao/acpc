@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use acpc_core::registry::{Harness, Registry};
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
@@ -38,27 +37,17 @@ pub(crate) async fn switch_session(
             .await
             .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?;
         let registry = state
-            .registry
-            .refresh()
+            .store
+            .load_registry()
             .await
             .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable"))?;
-        if !matches!(registry.harness(&body.harness), Ok(Harness::Stdio { .. })) {
+        if registry.harness(&body.harness).is_err() {
             return Err(ApiError(
                 StatusCode::BAD_REQUEST,
                 "unknown or unsupported harness",
             ));
         }
-        let local = Registry {
-            harnesses: registry
-                .harnesses
-                .iter()
-                .filter(|(_, harness)| matches!(harness, Harness::Stdio { .. }))
-                .map(|(id, harness)| (id.clone(), harness.clone()))
-                .collect(),
-            handoff: registry.handoff.clone(),
-            additional_directories: Vec::new(),
-        };
-        live.switch_local_harness(Arc::new(local), cwd, body.harness.clone())
+        live.switch_local_harness(Arc::new(registry), cwd, body.harness.clone())
             .await
             .map_err(|_| ApiError(StatusCode::CONFLICT, "harness switch not completed"))?;
         Ok(Json(json!({"harness":body.harness})))

@@ -1,4 +1,3 @@
-use acpc_core::registry::Harness;
 use acpc_core::{LiveSession, NativeConnection, Peer, connect};
 use acpc_protocol::events::Event;
 use axum::Json;
@@ -19,7 +18,8 @@ pub(crate) const SESSION_LIMIT: usize = 16;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateSessionBody {
-    harness: String,
+    #[serde(default)]
+    harness: Option<String>,
     workspace: String,
 }
 
@@ -44,16 +44,26 @@ async fn create_session_inner(
         return Err(ApiError(StatusCode::CONFLICT, "session limit reached"));
     }
     let registry = state
-        .registry
-        .refresh()
+        .store
+        .load_registry()
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable"))?;
+    let settings = state
+        .store
+        .load_settings()
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "settings unavailable"))?;
+    let harness_id = body
+        .harness
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .or_else(|| settings.effective_lead(&registry))
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, "no harness configured"))?
+        .to_owned();
     let harness = registry
-        .harness(&body.harness)
+        .harness(&harness_id)
         .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "unknown harness"))?;
-    if !matches!(harness, Harness::Stdio { .. }) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "unsupported harness"));
-    }
     let wire_cwd = harness
         .wire_cwd(&workspace)
         .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?
@@ -74,12 +84,21 @@ async fn create_session_inner(
     let connection = NativeConnection::open_with_forms(Peer::new(transport), true)
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?;
-    let session = connection
+    let mut session = connection
         .new_session(&wire_cwd)
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed"))?;
+    if settings.lead_harness.as_deref() == Some(harness_id.as_str())
+        && let Some(model_id) = settings
+            .lead_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+    {
+        let _ = session.set_model(model_id).await;
+    }
     let binding = Event::HarnessBound {
-        harness_id: body.harness.clone(),
+        harness_id,
         native_session_id: session.native_id.clone(),
         cwd: Some(wire_cwd.clone()),
     };
@@ -96,7 +115,13 @@ async fn create_session_inner(
             "session recording failed",
         ));
     }
-    let live = LiveSession::start(session, state.store.clone(), logical_session_id, lease);
+    let live = LiveSession::start(
+        session,
+        state.store.clone(),
+        logical_session_id,
+        lease,
+        workspace,
+    );
     sessions.insert(logical_session_id, live);
     Ok((StatusCode::CREATED, Json(json!({"id":logical_session_id}))))
 }

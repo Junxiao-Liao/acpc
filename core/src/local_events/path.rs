@@ -11,14 +11,14 @@ pub(super) fn prepare_database_path(data_dir: &Path) -> anyhow::Result<PathBuf> 
     restrict_modes(&mut builder, &mut options);
     builder.create(data_dir).with_context(|| {
         format!(
-            "failed to create local event directory {}",
+            "failed to create local acpc directory {}",
             data_dir.display()
         )
     })?;
-    let database_path = data_dir.join("events.sqlite3");
+    let database_path = data_dir.join("acpc.db");
     drop(options.open(&database_path).with_context(|| {
         format!(
-            "failed to create local event database {}",
+            "failed to create local acpc database {}",
             database_path.display()
         )
     })?);

@@ -1,35 +1,31 @@
 use std::io;
+use std::path::Path;
+use std::time::Duration;
 
+use acpc_core::LocalEventStore;
 use acpc_core::approvals::DecisionBroker;
-use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
+use acpc_core::orchestration::OrchestrationConfig;
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
-use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
-use crossterm::event::KeyEvent;
+use crossterm::event::Event as TermEvent;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::{mpsc, watch};
-use uuid::Uuid;
 
 use crate::remote_bridge::LiveBridge;
-use crate::terminal_session::TerminalSessionContext;
 use crate::tui_app::bridge::{handle_active_command, recv_bridge};
-use crate::tui_app::input::{UiAction, handle_key};
+use crate::tui_app::input::{UiAction, handle_key, handle_paste};
+use crate::tui_app::render;
+use crate::tui_app::session_ops::{ActiveSession, open_pending_form_from_broker, refresh_events};
 use crate::tui_app::state::TuiState;
-use crate::tui_app::{refresh_events, render};
 
 pub(super) struct TurnRunContext<'a> {
     pub terminal: &'a mut Terminal<CrosstermBackend<io::Stdout>>,
-    pub session: &'a mut Session,
+    pub active: &'a mut ActiveSession,
     pub store: &'a LocalEventStore,
     pub store_watch: &'a mut watch::Receiver<()>,
-    pub logical_session_id: Uuid,
-    pub queue: &'a TurnQueue,
-    pub broker: &'a DecisionBroker,
-    pub orchestration: Option<(&'a str, Option<&'a str>)>,
-    pub orch_session: &'a mut OrchestrationSession,
-    pub context: &'a TerminalSessionContext<'a>,
-    pub key_rx: &'a mut mpsc::Receiver<KeyEvent>,
+    pub local_cwd: &'a Path,
+    pub event_rx: &'a mut mpsc::Receiver<TermEvent>,
     pub bridge: &'a mut Option<LiveBridge>,
     pub state: &'a mut TuiState,
     pub quitting: &'a mut bool,
@@ -39,66 +35,55 @@ pub(super) struct TurnRunContext<'a> {
 pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyhow::Result<()> {
     let TurnRunContext {
         terminal,
-        session,
+        active,
         store,
         store_watch,
-        logical_session_id,
-        queue,
-        broker,
-        orchestration,
-        orch_session,
-        context,
-        key_rx,
+        local_cwd,
+        event_rx,
         bridge,
         state,
         quitting,
         deferred_switch,
     } = ctx;
 
-    if let Some((worker, middle)) = orchestration {
-        let registry = context.registry.snapshot().await;
-        let update_store = store.clone();
-        let prompt = orch_session.run_turn(
-            session,
+    let mut ticker = tokio::time::interval(Duration::from_millis(120));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    if let Some(orch) = state.orchestration.clone() {
+        let registry = store.load_registry().await?;
+        let queue = &active.queue;
+        let broker = &active.broker;
+        let logical_session_id = active.logical_session_id;
+        let prompt = active.orch_session.run_turn_to_store(
+            &mut active.session,
             OrchestrationConfig {
-                registry: registry.as_ref(),
-                local_cwd: context.local_cwd,
-                middle,
-                worker,
+                registry: &registry,
+                local_cwd,
+                middle: orch.middle.as_deref(),
+                middle_model: orch.middle_model.as_deref(),
+                worker: &orch.worker,
+                worker_model: orch.worker_model.as_deref(),
             },
             &turn.text,
-            async move |event| {
-                update_store
-                    .append(
-                        logical_session_id,
-                        Event::OrchestrationUpdate {
-                            session_id: event.session_id,
-                            update: event.update,
-                        },
-                    )
-                    .await?;
-                Ok(())
-            },
+            store,
+            logical_session_id,
         );
         tokio::pin!(prompt);
         let outcome = loop {
             tokio::select! {
                 result = &mut prompt => break result,
+                _ = ticker.tick() => {
+                    state.tick = state.tick.wrapping_add(1);
+                    let _ = terminal.draw(|frame| render::draw(frame, state));
+                }
                 changed = store_watch.changed() => {
                     if changed.is_ok() {
                         refresh_events(store, logical_session_id, state).await;
                         let _ = terminal.draw(|frame| render::draw(frame, state));
                     }
                 }
-                Some(key) = key_rx.recv() => {
-                    match handle_key(state, key) {
-                        UiAction::Quit => *quitting = true,
-                        UiAction::SubmitPrompt(text) => {
-                            let _ = queue.submit(text).await;
-                        }
-                        UiAction::SwitchHarness(target) => *deferred_switch = Some(target),
-                        _ => {}
-                    }
+                Some(ev) = event_rx.recv() => {
+                    handle_active_term_event(ev, queue, broker, turn, state, quitting, deferred_switch).await;
                     let _ = terminal.draw(|frame| render::draw(frame, state));
                 }
             }
@@ -113,7 +98,10 @@ pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyh
     }
 
     let update_store = store.clone();
-    let prompt = session.prompt_controlled(
+    let logical_session_id = active.logical_session_id;
+    let queue = &active.queue;
+    let broker = &active.broker;
+    let prompt = active.session.prompt_controlled(
         &turn.text,
         Some(broker),
         turn.cancellation.clone(),
@@ -128,36 +116,18 @@ pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyh
     let outcome = loop {
         tokio::select! {
             result = &mut prompt => break result,
+            _ = ticker.tick() => {
+                state.tick = state.tick.wrapping_add(1);
+                let _ = terminal.draw(|frame| render::draw(frame, state));
+            }
             changed = store_watch.changed() => {
                 if changed.is_ok() {
                     refresh_events(store, logical_session_id, state).await;
                     let _ = terminal.draw(|frame| render::draw(frame, state));
                 }
             }
-            Some(key) = key_rx.recv() => {
-                match handle_key(state, key) {
-                    UiAction::Quit => {
-                        *quitting = true;
-                        let _ = queue.cancel_active(turn.id).await;
-                    }
-                    UiAction::CancelTurn => {
-                        let _ = queue.cancel_active(turn.id).await;
-                    }
-                    UiAction::SubmitPrompt(text) => {
-                        let _ = queue.submit(text).await;
-                    }
-                    UiAction::ResolvePermission(id, decision) => {
-                        let _ = broker.resolve(id, decision).await;
-                    }
-                    UiAction::ResolveForm(id, decision) => {
-                        let _ = broker.resolve_form(id, decision).await;
-                    }
-                    UiAction::SwitchHarness(target) => {
-                        state.notice = format!("Switch to {target} deferred until turn finishes.");
-                        *deferred_switch = Some(target);
-                    }
-                    _ => {}
-                }
+            Some(ev) = event_rx.recv() => {
+                handle_active_term_event(ev, queue, broker, turn, state, quitting, deferred_switch).await;
                 let _ = terminal.draw(|frame| render::draw(frame, state));
             }
             Some(cmd) = recv_bridge(bridge) => {
@@ -171,5 +141,47 @@ pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyh
             let _ = queue.finish(turn.id, TurnOutcome::Failed).await;
             Err(error)
         }
+    }
+}
+
+async fn handle_active_term_event(
+    ev: TermEvent,
+    queue: &TurnQueue,
+    broker: &DecisionBroker,
+    turn: &QueuedTurn,
+    state: &mut TuiState,
+    quitting: &mut bool,
+    deferred_switch: &mut Option<String>,
+) {
+    match ev {
+        TermEvent::Resize(_, _) => {}
+        TermEvent::Paste(text) => handle_paste(state, &text),
+        TermEvent::Key(key) => match handle_key(state, key) {
+            UiAction::Quit => {
+                *quitting = true;
+                let _ = queue.cancel_active(turn.id).await;
+            }
+            UiAction::CancelTurn => {
+                let _ = queue.cancel_active(turn.id).await;
+            }
+            UiAction::SubmitPrompt(text) => {
+                let _ = queue.submit(text).await;
+            }
+            UiAction::ResolvePermission(id, decision) => {
+                let _ = broker.resolve(id, decision).await;
+            }
+            UiAction::ResolveForm(id, decision) => {
+                let _ = broker.resolve_form(id, decision).await;
+            }
+            UiAction::OpenFormOverlay => {
+                open_pending_form_from_broker(Some(broker), state).await;
+            }
+            UiAction::SwitchHarness(target) => {
+                state.notice = format!("Switch to {target} deferred until turn finishes.");
+                *deferred_switch = Some(target);
+            }
+            _ => {}
+        },
+        _ => {}
     }
 }

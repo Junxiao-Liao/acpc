@@ -343,26 +343,28 @@ def replay_events(completed):
     return [json.loads(line) for line in completed.stdout.splitlines()]
 
 
-def registry_text(version, behavior, log_path, pid_path, resume_marker=None):
-    registry = {
-        "harnesses": {
-            "mock": {
-                "transport": "stdio",
-                "command": sys.executable,
-                "args": [str(SCRIPT), "--mock-harness"],
-                "env": {
-                    CREDENTIAL_NAME: CREDENTIAL_VALUE,
-                    "ACPC_MOCK_VERSION": str(version),
-                    "ACPC_MOCK_BEHAVIOR": behavior,
-                    "ACPC_MOCK_LOG": str(log_path),
-                    "ACPC_MOCK_PID": str(pid_path),
-                },
-            }
-        }
+from local_db import seed_harness
+
+
+def seed_mock_db(data_dir, version, behavior, log_path, pid_path, resume_marker=None):
+    env = {
+        CREDENTIAL_NAME: CREDENTIAL_VALUE,
+        "ACPC_MOCK_VERSION": str(version),
+        "ACPC_MOCK_BEHAVIOR": behavior,
+        "ACPC_MOCK_LOG": str(log_path),
+        "ACPC_MOCK_PID": str(pid_path),
     }
     if resume_marker is not None:
-        registry["harnesses"]["mock"]["env"]["ACPC_MOCK_RESUME_MARKER"] = str(resume_marker)
-    return json.dumps(registry)
+        env["ACPC_MOCK_RESUME_MARKER"] = str(resume_marker)
+    seed_harness(
+        executable_path(),
+        data_dir,
+        "mock",
+        sys.executable,
+        args=[str(SCRIPT), "--mock-harness"],
+        env=env,
+        default=True,
+    )
 
 
 def executable_path():
@@ -375,17 +377,14 @@ def run_cli(version, behavior="normal", extra_args=None):
         temporary_path = Path(temporary)
         workspace = temporary_path / "workspace"
         workspace.mkdir()
-        registry = temporary_path / "registry.json"
         log_path = temporary_path / "fixture.log"
         pid_path = temporary_path / "harness.pid"
         data_dir = temporary_path / "data"
-        registry.write_text(registry_text(version, behavior, log_path, pid_path), encoding="utf-8")
+        seed_mock_db(data_dir, version, behavior, log_path, pid_path)
         environment = os.environ.copy()
         environment.pop(CREDENTIAL_NAME, None)
         command = [
             str(executable_path()),
-            "--registry",
-            str(registry),
             "--harness",
             "mock",
             "--cwd",
@@ -408,12 +407,19 @@ def run_cli(version, behavior="normal", extra_args=None):
         if session_id is not None:
             replay = run_replay(data_dir, session_id)
             replay_after = run_replay(data_dir, session_id, 2)
+        sessions_out = subprocess.run(
+            [str(executable_path()), "--data-dir", str(data_dir), "sessions"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        ).stdout
+        has_sessions = "No local sessions yet." not in sessions_out
         return (
             completed,
             fixture_log,
             replay,
             replay_after,
-            data_dir.exists(),
+            has_sessions,
             harness_is_closed(pid_path),
         )
 
@@ -539,7 +545,7 @@ def validate_native_list(completed, fixture_log, data_dir_existed, harness_close
     if fixture_log:
         raise AssertionError(f"native list fixture diagnostic was not empty: {fixture_log}")
     if data_dir_existed:
-        raise AssertionError("native list opened the local event store")
+        raise AssertionError("native list created a local session")
     if not harness_closed:
         raise AssertionError("native list harness did not close after disconnect")
 
@@ -553,22 +559,16 @@ def prepare_logical_resume(version, busy=False):
     root = Path(temporary.name)
     workspace = root / "workspace"
     workspace.mkdir()
-    registry = root / "registry.json"
     log_path = root / "fixture.log"
     pid_path = root / "harness.pid"
     data_dir = root / "data"
     marker = root / "ready-to-resume"
     behavior = "logical_resume_busy" if busy else "logical_resume"
-    registry.write_text(
-        registry_text(version, behavior, log_path, pid_path, marker),
-        encoding="utf-8",
-    )
+    seed_mock_db(data_dir, version, behavior, log_path, pid_path, marker)
     environment = os.environ.copy()
     environment.pop(CREDENTIAL_NAME, None)
     seed_command = [
         str(executable_path()),
-        "--registry",
-        str(registry),
         "--harness",
         "mock",
         "--cwd",
@@ -592,16 +592,14 @@ def prepare_logical_resume(version, busy=False):
         raise AssertionError(f"logical resume initial replay failed: {initial_replay.stderr}")
     initial_events = replay_events(initial_replay)
     marker.touch()
-    return temporary, root, registry, log_path, data_dir, environment, session_id, initial_events
+    return temporary, root, log_path, data_dir, environment, session_id, initial_events
 
 
 def logical_resume_case(version, busy=False):
-    temporary, _, registry, log_path, data_dir, environment, session_id, initial_events = prepare_logical_resume(version, busy)
+    temporary, _, log_path, data_dir, environment, session_id, initial_events = prepare_logical_resume(version, busy)
     with temporary:
         command = [
             str(executable_path()),
-            "--registry",
-            str(registry),
             "--resume",
             session_id,
             "--data-dir",
@@ -664,14 +662,12 @@ def logical_resume_case(version, busy=False):
 
 
 def logical_resume_workspace_case():
-    temporary, root, registry, _, data_dir, environment, session_id, initial_events = prepare_logical_resume(1)
+    temporary, root, _, data_dir, environment, session_id, initial_events = prepare_logical_resume(1)
     with temporary:
         other = root / "other"
         other.mkdir()
         command = [
             str(executable_path()),
-            "--registry",
-            str(registry),
             "--resume",
             session_id,
             "--cwd",

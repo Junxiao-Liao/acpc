@@ -1,36 +1,36 @@
+pub mod acp_registry;
 pub mod approvals;
 pub mod handoff;
 pub mod harness_login;
+pub mod harness_probe;
 pub mod live_session;
 pub mod local_events;
 mod logical_resume;
 pub mod orchestration;
 pub mod peer;
 pub mod registry;
-mod registry_binary;
-mod registry_catalog;
-mod registry_document;
-pub mod registry_file;
-mod registry_package;
-mod registry_resolution;
 pub mod session;
 pub mod skills;
 pub mod transport;
 pub mod turn_queue;
 
 mod native_connection;
-mod remote_connection;
-mod remote_endpoint;
-mod remote_http;
-mod remote_recovery;
-mod remote_websocket;
 mod stdio;
 
+pub use acp_registry::{
+    CachedRegistryAgent, OFFICIAL_ACP_REGISTRY_URL, RegistryAgentCandidate,
+    RegistryCatalogSnapshot, RegistryResolution, cached_registry_catalog, sync_official_registry,
+};
+pub use harness_probe::{HarnessProbeResult, probe_harness};
 pub use live_session::LiveSession;
 pub use local_events::{LocalEventStore, SessionLease};
 pub use logical_resume::resume_logical_session;
 pub use native_connection::NativeConnection;
 pub use peer::Peer;
+pub use registry::{
+    ActiveOrchestration, FusionProfile, HandoffPolicy, Harness, LocalSettings, Registry, TierMode,
+    default_data_dir, validate_harness_id, validate_profile_name,
+};
 pub use session::Session;
 pub use stdio::connect_process;
 pub use transport::connect;

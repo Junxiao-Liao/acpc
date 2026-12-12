@@ -230,11 +230,21 @@ def harness_entry(role, version, scenario, log, sync, hold=""):
     }
 
 
-def write_registry(path, log, sync, scenario, versions, hold=""):
-    document = {"harnesses": {}}
+from local_db import seed_harness
+
+
+def seed_harnesses(data, log, sync, scenario, versions, hold=""):
     for role, version in versions.items():
-        document["harnesses"][role] = harness_entry(role, version, scenario, log, sync, hold)
-    path.write_text(json.dumps(document), encoding="utf-8")
+        entry = harness_entry(role, version, scenario, log, sync, hold)
+        seed_harness(
+            executable(),
+            data,
+            role,
+            entry["command"],
+            args=entry["args"],
+            env=entry["env"],
+            default=(role == "lead"),
+        )
 
 
 def replay_events(data, stderr):
@@ -262,10 +272,9 @@ def run_case(root, scenario, versions, extra_args=None, opt_in=True):
     log = root / "fixture.jsonl"
     sync = root / "sync"
     sync.mkdir()
-    registry = root / "registry.json"
     data = root / "data"
-    write_registry(registry, log, sync, scenario, versions)
-    command = [str(executable()), "--registry", str(registry), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data), "--prompt", "root task", "--worker", "worker"]
+    seed_harnesses(data, log, sync, scenario, versions)
+    command = [str(executable()), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data), "--prompt", "root task", "--worker", "worker"]
     if "middle" in versions:
         command += ["--middle", "middle"]
     if opt_in:
@@ -273,7 +282,7 @@ def run_case(root, scenario, versions, extra_args=None, opt_in=True):
     if extra_args:
         command += extra_args
     completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
-    return completed, read_rows(log), replay_events(data, completed.stderr) if (data / "events.db").exists() or data.exists() else [], log
+    return completed, read_rows(log), replay_events(data, completed.stderr) if (data / "acpc.db").exists() and completed.returncode == 0 else [], log
 
 
 def assert_no_diagnostics(rows):
@@ -391,10 +400,9 @@ def live_projection_case():
         sync = root / "sync"
         sync.mkdir()
         gate = sync / "gate"
-        registry = root / "registry.json"
         data = root / "data"
-        write_registry(registry, log, sync, "tier2", {"lead": 1, "worker": 1}, gate)
-        command = [str(executable()), "--registry", str(registry), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data), "--prompt", "root task", "--worker", "worker", "--allow-automated-workers"]
+        seed_harnesses(data, log, sync, "tier2", {"lead": 1, "worker": 1}, gate)
+        command = [str(executable()), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data), "--prompt", "root task", "--worker", "worker", "--allow-automated-workers"]
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         lines = []
         line_queue = queue.Queue()

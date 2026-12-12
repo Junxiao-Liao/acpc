@@ -166,21 +166,22 @@ def executable():
     return ROOT / "target" / "debug" / "acpc"
 
 
-def write_registry(path, log, behavior):
-    document = {
-        "harnesses": {
-            "elicit": {
-                "transport": "stdio",
-                "command": sys.executable,
-                "args": [str(SCRIPT), "--mock"],
-                "env": {
-                    "ACPC_ELICIT_LOG": str(log),
-                    "ACPC_ELICIT_BEHAVIOR": behavior,
-                },
-            }
-        }
-    }
-    path.write_text(json.dumps(document), encoding="utf-8")
+from local_db import seed_harness
+
+
+def seed_elicit_db(data, log, behavior):
+    seed_harness(
+        executable(),
+        data,
+        "elicit",
+        sys.executable,
+        args=[str(SCRIPT), "--mock"],
+        env={
+            "ACPC_ELICIT_LOG": str(log),
+            "ACPC_ELICIT_BEHAVIOR": behavior,
+        },
+        default=True,
+    )
 
 
 def send_line(process, line):
@@ -230,10 +231,9 @@ def interactive_case():
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "fixture.log"
-        registry = root / "registry.json"
         data = root / "data"
-        write_registry(registry, log, "interactive")
-        command = [str(executable()), "--registry", str(registry), "--harness", "elicit", "--cwd", str(workspace), "--data-dir", str(data)]
+        seed_elicit_db(data, log, "interactive")
+        command = [str(executable()), "--harness", "elicit", "--cwd", str(workspace), "--data-dir", str(data)]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         captured = bytearray()
         send_line(process, "hello")
@@ -278,10 +278,9 @@ def headless_case():
         workspace = root / "workspace"
         workspace.mkdir()
         log = root / "fixture.log"
-        registry = root / "registry.json"
         data = root / "data"
-        write_registry(registry, log, "headless")
-        command = [str(executable()), "--registry", str(registry), "--harness", "elicit", "--cwd", str(workspace), "--data-dir", str(data), "--prompt", "hello"]
+        seed_elicit_db(data, log, "headless")
+        command = [str(executable()), "--harness", "elicit", "--cwd", str(workspace), "--data-dir", str(data), "--prompt", "hello"]
         completed = subprocess.run(command, capture_output=True, text=True, timeout=15)
         if completed.returncode != 0:
             raise AssertionError(f"headless elicitation failed: {completed.stderr}")

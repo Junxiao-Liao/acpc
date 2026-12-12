@@ -122,26 +122,27 @@ def executable():
     return ROOT / "target" / "debug" / "acpc"
 
 
-def write_registry(path, log, marker, count_path, version, behavior="cancel", release=None, prompt_count=None):
-    document = {
-        "harnesses": {
-            "turns": {
-                "transport": "stdio",
-                "command": sys.executable,
-                "args": [str(SCRIPT), "--mock"],
-                "env": {
-                    "ACPC_TURN_VERSION": str(version),
-                    "ACPC_TURN_LOG": str(log),
-                    "ACPC_TURN_MARKER": str(marker),
-                    "ACPC_TURN_CANCEL_COUNT": str(count_path),
-                    "ACPC_TURN_BEHAVIOR": behavior,
-                    "ACPC_TURN_RELEASE": str(release or ""),
-                    "ACPC_TURN_PROMPT_COUNT": str(prompt_count or ""),
-                },
-            }
-        }
-    }
-    path.write_text(json.dumps(document), encoding="utf-8")
+from local_db import seed_harness
+
+
+def seed_turns_db(data, log, marker, count_path, version, behavior="cancel", release=None, prompt_count=None):
+    seed_harness(
+        executable(),
+        data,
+        "turns",
+        sys.executable,
+        args=[str(SCRIPT), "--mock"],
+        env={
+            "ACPC_TURN_VERSION": str(version),
+            "ACPC_TURN_LOG": str(log),
+            "ACPC_TURN_MARKER": str(marker),
+            "ACPC_TURN_CANCEL_COUNT": str(count_path),
+            "ACPC_TURN_BEHAVIOR": behavior,
+            "ACPC_TURN_RELEASE": str(release or ""),
+            "ACPC_TURN_PROMPT_COUNT": str(prompt_count or ""),
+        },
+        default=True,
+    )
 
 
 def wait_for_marker(path):
@@ -197,10 +198,9 @@ def cancel_case(version):
         log = root / "fixture.log"
         marker = root / "first-dispatched"
         count_path = root / "cancel-count"
-        registry = root / "registry.json"
         data = root / "data"
-        write_registry(registry, log, marker, count_path, version)
-        command = [str(executable()), "--registry", str(registry), "--harness", "turns", "--cwd", str(workspace), "--data-dir", str(data)]
+        seed_turns_db(data, log, marker, count_path, version)
+        command = [str(executable()), "--harness", "turns", "--cwd", str(workspace), "--data-dir", str(data)]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         process.stdin.write("first\n")
         process.stdin.flush()
@@ -258,10 +258,9 @@ def capacity_case():
         log = root / "fixture.log"
         marker = root / "first-dispatched"
         count_path = root / "cancel-count"
-        registry = root / "registry.json"
         data = root / "data"
-        write_registry(registry, log, marker, count_path, 1, "capacity")
-        command = [str(executable()), "--registry", str(registry), "--harness", "turns", "--cwd", str(workspace), "--data-dir", str(data)]
+        seed_turns_db(data, log, marker, count_path, 1, "capacity")
+        command = [str(executable()), "--harness", "turns", "--cwd", str(workspace), "--data-dir", str(data)]
         lines = ["queued-" + str(index) for index in range(1, 18)]
         payload = "\n".join(lines + ["/cancel-turn"]) + "\n"
         completed = subprocess.run(command, input="first\n" + payload, capture_output=True, text=True, timeout=30)
@@ -304,10 +303,9 @@ def discard_case():
         count_path = root / "cancel-count"
         prompt_count = root / "prompt-count"
         release = root / "close-now"
-        registry = root / "registry.json"
         data = root / "data"
-        write_registry(registry, log, marker, count_path, 1, "close", release, prompt_count)
-        command = [str(executable()), "--registry", str(registry), "--harness", "turns", "--cwd", str(workspace), "--data-dir", str(data)]
+        seed_turns_db(data, log, marker, count_path, 1, "close", release, prompt_count)
+        command = [str(executable()), "--harness", "turns", "--cwd", str(workspace), "--data-dir", str(data)]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         captured_stderr = bytearray()
         process.stdin.write(b"first\n")

@@ -5,7 +5,6 @@ use anyhow::anyhow;
 use serde_json::Value;
 use tokio::time::timeout;
 
-use crate::remote_connection::RemoteConnection;
 use crate::transport::WireTransport;
 
 pub struct Peer {
@@ -80,24 +79,11 @@ impl Peer {
         }
     }
 
-    pub(crate) fn remote(&self) -> Option<&RemoteConnection> {
-        self.io.remote.as_ref()
-    }
-
-    pub(crate) async fn wait_remote_closed(&self) {
-        if self.io.remote.is_some() {
-            self.io.outgoing.closed().await;
-        } else {
-            std::future::pending::<()>().await;
-        }
-    }
-
     pub async fn shutdown(self) {
         let WireTransport {
             outgoing,
             incoming,
             shutdown,
-            ..
         } = self.io;
         drop(incoming);
         drop(outgoing);

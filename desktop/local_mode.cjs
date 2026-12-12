@@ -7,15 +7,14 @@ const { localRequest } = require('./local_requests.cjs')
 const { readCloudCache } = require('./cloud_cache.cjs')
 const { openLocalBridge } = require('./local_bridge.cjs')
 
-const FAILURE = 'Could not open local mode. Check the registry, workspace, and desktop build.'
+const FAILURE = 'Could not open local mode. Check the workspace and desktop build.'
 const TITLES = {
-  registry: 'Choose registry JSON',
-  data: 'Choose TUI data folder',
+  data: 'Choose optional acpc data folder',
   workspace: 'Choose workspace folder',
 }
 
 function installLocalMode(launcherForEvent) {
-  const selected = { registry: null, data: null, workspace: null }
+  const selected = { data: null, workspace: app.getPath('home') }
   const bridges = new Map()
   let closing = false
   let startup = null
@@ -41,11 +40,10 @@ function installLocalMode(launcherForEvent) {
 
   ipcMain.handle('choose-local-path', async (event, key) => {
     const owner = launcherForEvent(event)
-    if (!owner || !(key === 'registry' || key === 'data' || key === 'workspace')) return null
+    if (!owner || !(key === 'data' || key === 'workspace')) return null
     const result = await dialog.showOpenDialog(owner, {
       title: TITLES[key],
-      properties: [key === 'registry' ? 'openFile' : 'openDirectory'],
-      ...(key === 'registry' ? { filters: [{ name: 'Registry JSON', extensions: ['json'] }] } : {}),
+      properties: ['openDirectory'],
     })
     if (result.canceled || !launcherForEvent(event)) return null
     selected[key] = result.filePaths[0]
@@ -119,8 +117,8 @@ function installLocalMode(launcherForEvent) {
   ipcMain.handle('open-local-acpc', async (event) => {
     if (!launcherForEvent(event)) return 'This window cannot open local mode.'
     if (closing || pending !== null || local !== null) return 'Local mode is already open or opening.'
-    if (!selected.registry || !selected.data || !selected.workspace) return 'Choose the registry, data folder, and workspace folder first.'
-    const paths = { registry: selected.registry, data: selected.data, workspace: selected.workspace }
+    if (!selected.workspace) return 'Choose a workspace folder first.'
+    const paths = { data: selected.data, workspace: selected.workspace }
     const controller = new AbortController()
     startup = controller
     pending = open(paths, controller.signal).finally(() => {

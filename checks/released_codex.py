@@ -101,11 +101,17 @@ wire_api = "responses"
     env = {"PATH": os.environ["PATH"], "HOME": str(home)}
     subprocess.run(["git", "init", "-q"], cwd=workspace, env=env, check=True)
     data = root / "data"
-    registry = root / "registry.json"
-    entry = {"transport": "stdio", "command": str(codex), "args": [],
-             "env": {"HOME": str(home), "CODEX_HOME": str(codex_home)}}
-    harnesses = {name: entry for name in ("codex", "lead", "middle", "worker")}
-    registry.write_text(json.dumps({"harnesses": harnesses}), encoding="utf-8")
+    from local_db import seed_harness
+    for name in ("codex", "lead", "middle", "worker"):
+        seed_harness(
+            executable_path(),
+            data,
+            name,
+            codex,
+            args=[],
+            env={"HOME": str(home), "CODEX_HOME": str(codex_home)},
+            default=(name == "codex"),
+        )
 
     def acpc(*arguments):
         completed = subprocess.run([str(executable_path()), "--data-dir", str(data), *arguments],
@@ -116,12 +122,12 @@ wire_api = "responses"
     def events(logical_id):
         return [json.loads(line) for line in acpc("--replay", logical_id).stdout.splitlines()]
 
-    return acpc, events, registry, workspace, data, env
+    return acpc, events, workspace, data, env
 
 
 def run_acpc(codex, root, server):
-    acpc, events, registry, workspace, _, _ = prepare(codex, root, server)
-    launch = ["--registry", str(registry), "--harness", "codex", "--cwd", str(workspace)]
+    acpc, events, workspace, _, _ = prepare(codex, root, server)
+    launch = ["--harness", "codex", "--cwd", str(workspace)]
     first_prompt, first_reply = TURNS[0]
     opened = acpc(*launch, "--prompt", first_prompt)
     assert opened.stdout == first_reply, opened.stdout
@@ -136,7 +142,7 @@ def run_acpc(codex, root, server):
     assert any(row["sessionId"] == native_id and row["cwd"] == str(workspace) for row in listing), listing
 
     second_prompt, second_reply = TURNS[1]
-    resumed = acpc("--registry", str(registry), "--resume", logical_id, "--prompt", second_prompt)
+    resumed = acpc("--resume", logical_id, "--prompt", second_prompt)
     assert resumed.stdout == second_reply, resumed.stdout
     replayed = events(logical_id)
     assert replayed[:len(first)] == first, replayed
@@ -148,8 +154,8 @@ def run_acpc(codex, root, server):
 
 
 def run_orchestration(codex, root, server, tier):
-    acpc, events, registry, workspace, _, _ = prepare(codex, root, server)
-    command = ["--registry", str(registry), "--harness", "lead", "--cwd", str(workspace),
+    acpc, events, workspace, _, _ = prepare(codex, root, server)
+    command = ["--harness", "lead", "--cwd", str(workspace),
                "--prompt", ROOT_TASK, "--worker", "worker", "--allow-automated-workers"]
     if tier == 3:
         command.extend(["--middle", "middle"])

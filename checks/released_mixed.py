@@ -76,23 +76,19 @@ input_image = false
     assert completed.returncode == 0, (completed.returncode, completed.stdout, completed.stderr)
 
 
-def register_lh(lh, root, registry, workspace, env, lh_port):
+def register_lh(lh, root, data, workspace, env, lh_port):
+    from local_db import seed_harness
+    from stdio import executable_path
+
     install_provider(lh, root, workspace, env, lh_port)
     configure_model(lh, workspace, env)
-    payload = json.loads(registry.read_text(encoding="utf-8"))
-    payload["harnesses"]["lh"] = {
-        "transport": "stdio",
-        "command": str(lh),
-        "args": ["acp"],
-        "env": {"HOME": env["HOME"]},
-    }
-    registry.write_text(json.dumps(payload), encoding="utf-8")
+    seed_harness(executable_path(), data, "lh", lh, args=["acp"], env={"HOME": env["HOME"]})
 
 
 def run_mixed(codex, root, server, lh, lh_port, tier):
-    acpc, events, registry, workspace, _, env = prepare(codex, root, server)
-    register_lh(lh, root, registry, workspace, env, lh_port)
-    command = ["--registry", str(registry), "--harness", "lead", "--cwd", str(workspace), "--prompt", ROOT_TASK,
+    acpc, events, workspace, data, env = prepare(codex, root, server)
+    register_lh(lh, root, data, workspace, env, lh_port)
+    command = ["--harness", "lead", "--cwd", str(workspace), "--prompt", ROOT_TASK,
                "--worker", "lh" if tier == 2 else "worker", "--allow-automated-workers"]
     if tier == 3:
         command.extend(["--middle", "lh"])

@@ -5,17 +5,14 @@ edition.workspace = true
 
 [dependencies]
 acpc-protocol = { path = "../protocol" }
-agent-client-protocol.workspace = true
-agent-client-protocol-http.workspace = true
 anyhow.workspace = true
+dirs.workspace = true
 futures-util.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-semver = "1"
-sha2 = "0.10"
-reqwest.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-tokio-tungstenite.workspace = true
-rusqlite.workspace = true
+turso.workspace = true
 uuid.workspace = true

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 
+from local_db import seed_harness
 from stdio import executable_path, session_id_from_stderr
 
 
@@ -22,10 +23,7 @@ def check(lh):
         env = {"PATH": os.environ["PATH"], "HOME": str(home)}
         subprocess.run(["git", "init", "-q"], cwd=workspace, env=env, check=True)
         data = root / "data"
-        registry = root / "registry.json"
-        registry.write_text(json.dumps({"harnesses": {"lh": {
-            "transport": "stdio", "command": str(lh), "args": ["acp"], "env": {"HOME": str(home)},
-        }}}), encoding="utf-8")
+        seed_harness(executable_path(), data, "lh", lh, args=["acp"], env={"HOME": str(home)}, default=True)
 
         def acpc(*arguments):
             completed = subprocess.run([str(executable_path()), "--data-dir", str(data), *arguments],
@@ -33,7 +31,7 @@ def check(lh):
             assert completed.returncode == 0, (arguments, completed.returncode, completed.stdout, completed.stderr)
             return completed
 
-        launch = ["--registry", str(registry), "--harness", "lh", "--cwd", str(workspace)]
+        launch = ["--harness", "lh", "--cwd", str(workspace)]
         opened = acpc(*launch, "--prompt", "/session")
         logical_id = session_id_from_stderr(opened.stderr)
         assert logical_id is not None, opened.stderr
@@ -46,7 +44,7 @@ def check(lh):
         listing = lines(acpc(*launch, "--list-native").stdout)
         assert any(row["sessionId"] == native_id and row["cwd"] == str(workspace) for row in listing), listing
 
-        resumed = acpc("--registry", str(registry), "--resume", logical_id, "--prompt", "/session")
+        resumed = acpc("--resume", logical_id, "--prompt", "/session")
         assert resumed.stdout == opened.stdout, (opened.stdout, resumed.stdout)
         replayed = lines(acpc("--replay", logical_id).stdout)
         assert replayed[:len(first)] == first, replayed

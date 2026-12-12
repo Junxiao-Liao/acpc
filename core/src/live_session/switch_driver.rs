@@ -8,7 +8,6 @@ use crate::handoff::{HandoffSource, record_switch, stage_switch};
 use crate::live_session::handle::Shared;
 use crate::live_session::switch_request::SwitchRequest;
 use crate::local_events::LocalEventStore;
-use crate::registry::Harness;
 use crate::session::Session;
 
 pub(super) async fn switch(
@@ -35,13 +34,7 @@ async fn replace_session(
         binding.native_session_id == session.native_id && binding.harness_id != request.target,
         "invalid harness switch source or target"
     );
-    ensure!(
-        matches!(
-            request.registry.harness(&request.target)?,
-            Harness::Stdio { .. }
-        ),
-        "switch target must be a local harness"
-    );
+    let _ = request.registry.harness(&request.target)?;
     let prepared = stage_switch(
         store,
         id,

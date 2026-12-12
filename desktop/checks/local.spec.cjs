@@ -18,7 +18,7 @@ function alive(pid) {
 async function openLocalWindow(electronApp, launcher) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const waiting = electronApp.waitForEvent('window', { timeout: 2_500 }).catch(() => null)
-    await launcher.getByRole('button', { name: 'Open local sessions' }).click()
+    await launcher.getByRole('button', { name: 'Open local workspace' }).click()
     const window = await waiting
     if (window !== null) return window
     const status = (await launcher.locator('#local-status').textContent()) ?? ''
@@ -36,16 +36,14 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
   fs.mkdirSync(workspace)
   fs.mkdirSync(data)
   const python = process.env.ACPC_PYTHON ?? execFileSync('which', ['python'], { encoding: 'utf8' }).trim()
-  const registry = path.join(root, 'registry.json')
-  fs.writeFileSync(registry, JSON.stringify({
-    harnesses: {
-      fixture: {
-        transport: 'stdio',
-        command: python,
-        args: [path.resolve(__dirname, '..', '..', 'checks', 'sidecar.py'), '--fixture'],
-      },
-    },
-  }))
+  const acpcBin = path.resolve(__dirname, '..', '..', 'target', 'debug', process.platform === 'win32' ? 'acpc.exe' : 'acpc')
+  execFileSync(acpcBin, [
+    '--data-dir', data,
+    'harness', 'add', 'fixture', python,
+    '--arg', path.resolve(__dirname, '..', '..', 'checks', 'sidecar.py'),
+    '--arg', '--fixture',
+    '--default',
+  ])
   const executable = path.join(__dirname, '..', 'dist', 'acpc-linux-' + process.arch, 'acpc')
   let electronApp
   try {
@@ -57,19 +55,15 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
         const next = queue.shift()
         if (!next) throw new Error('unexpected chooser')
         const properties = options.properties ?? []
-        if (next.key === 'registry' && !properties.includes('openFile')) throw new Error('registry chooser is not a file picker')
-        if (next.key !== 'registry' && !properties.includes('openDirectory')) throw new Error('folder chooser is not a directory picker')
+        if (!properties.includes('openDirectory')) throw new Error('folder chooser is not a directory picker')
         return { canceled: false, filePaths: [next.value] }
       }
     }, [
-      { key: 'registry', value: registry },
       { key: 'data', value: data },
       { key: 'workspace', value: workspace },
     ])
 
-    await launcher.getByRole('button', { name: 'Registry JSON' }).click()
-    await expect(launcher.locator('#local-path-registry-value')).toHaveText(registry)
-    await launcher.getByRole('button', { name: 'TUI data folder' }).click()
+    await launcher.getByRole('button', { name: 'Custom data folder (optional)' }).click()
     await expect(launcher.locator('#local-path-data-value')).toHaveText(data)
     await launcher.getByRole('button', { name: 'Workspace folder' }).click()
     await expect(launcher.locator('#local-path-workspace-value')).toHaveText(workspace)
@@ -101,21 +95,31 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'cloudCache',
       'controls',
       'create',
+      'deleteHarness',
+      'deleteProfile',
       'events',
       'harnesses',
       'notify',
       'pollLogin',
+      'probeHarness',
+      'profiles',
       'prompt',
+      'registryCatalog',
       'release',
       'resolveForm',
       'resolvePermission',
       'resume',
+      'saveHarness',
+      'saveProfile',
+      'saveSettings',
       'searchModels',
       'sessions',
       'setModel',
+      'settings',
       'skills',
       'startLogin',
       'switchHarness',
+      'syncRegistry',
     ])
     expect(isolation.functions).toBe(true)
 

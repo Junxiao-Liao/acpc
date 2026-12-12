@@ -37,15 +37,14 @@ pub(super) async fn publish_usage(
     .map_err(|_| anyhow::anyhow!("orchestration projection closed"))
 }
 
-pub(super) async fn deliver(
+pub(super) fn expand_message(
     message: ProjectionMessage,
     usage: &mut UsageRollup,
-    output: &mut impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
-) -> anyhow::Result<()> {
-    let changes = match message {
+) -> Vec<OrchestrationUpdate> {
+    match message {
         ProjectionMessage::Usage { session_id, patch } => usage.apply(&session_id, patch),
         ProjectionMessage::Update(update) => {
-            let changes = if update.update.get("sessionUpdate").and_then(Value::as_str)
+            let mut changes = if update.update.get("sessionUpdate").and_then(Value::as_str)
                 == Some("subagent_update")
             {
                 update
@@ -58,11 +57,20 @@ pub(super) async fn deliver(
             } else {
                 Vec::new()
             };
-            output(update).await?;
-            changes
+            let mut result = Vec::with_capacity(1 + changes.len());
+            result.push(update);
+            result.append(&mut changes);
+            result
         }
-    };
-    for change in changes {
+    }
+}
+
+pub(super) async fn deliver(
+    message: ProjectionMessage,
+    usage: &mut UsageRollup,
+    output: &mut impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    for change in expand_message(message, usage) {
         output(change).await?;
     }
     Ok(())

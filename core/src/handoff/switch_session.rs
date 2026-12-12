@@ -12,7 +12,7 @@ use crate::handoff::summary::summarize;
 use crate::local_events::LocalEventStore;
 use crate::native_connection::NativeConnection;
 use crate::peer::Peer;
-use crate::registry::{Harness, Registry};
+use crate::registry::Registry;
 use crate::session::Session;
 use crate::transport::connect;
 
@@ -45,8 +45,7 @@ pub(crate) async fn stage_switch(
     to_harness: &str,
 ) -> anyhow::Result<(Session, Vec<Event>)> {
     let target = registry.harness(to_harness)?;
-    let compile_cwd =
-        (source.is_local && matches!(target, Harness::Stdio { .. })).then_some(local_cwd);
+    let compile_cwd = source.is_local.then_some(local_cwd);
     let (artifact, event_count) = compile_handoff(store, logical_session_id, compile_cwd).await?;
     let mut summarized = false;
     let mut summary = None;
@@ -66,7 +65,7 @@ pub(crate) async fn stage_switch(
     let connection = NativeConnection::open_with_forms(Peer::new(transport), true).await?;
     let capabilities = connection.capabilities();
     let additional_directories = if capabilities.additional_directories {
-        match target_directories(registry, target, local_cwd).await {
+        match target_directories(registry, local_cwd).await {
             Ok(directories) => directories,
             Err(error) => {
                 connection.shutdown().await;
@@ -123,14 +122,7 @@ pub(crate) async fn record_switch(
     Ok(session)
 }
 
-async fn target_directories(
-    registry: &Registry,
-    target: &Harness,
-    local_cwd: &Path,
-) -> anyhow::Result<Vec<String>> {
-    if !matches!(target, Harness::Stdio { .. }) {
-        return Ok(Vec::new());
-    }
+async fn target_directories(registry: &Registry, local_cwd: &Path) -> anyhow::Result<Vec<String>> {
     let mut directories = Vec::new();
     for directory in &registry.additional_directories {
         let path = PathBuf::from(directory);

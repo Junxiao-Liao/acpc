@@ -92,6 +92,9 @@ def start_smtp_sink():
     return sock, port, codes
 
 
+from local_db import seed_harness
+
+
 def check_local_login_models_and_skills():
     with tempfile.TemporaryDirectory() as temp:
         base = Path(temp)
@@ -100,32 +103,21 @@ def check_local_login_models_and_skills():
         data_dir = base / "data"
         data_dir.mkdir()
         pty_script = ROOT / "checks" / "tui_pty.py"
-        registry_path = base / "registry.json"
-        registry_path.write_text(
-            json.dumps(
-                {
-                    "harnesses": {
-                        "demo": {
-                            "transport": "stdio",
-                            "command": sys.executable,
-                            "args": [str(pty_script), "--mock-agent"],
-                            "env": {"ACPC_PTY_ROLE": "single", "SECRET_TOKEN": "do-not-leak"},
-                            "login": {
-                                "command": sys.executable,
-                                "args": [str(pty_script), "--mock-login"],
-                            },
-                        }
-                    }
-                }
-            ),
-            encoding="utf-8",
+        seed_harness(
+            ROOT / "target" / "debug" / ("acpc.exe" if os.name == "nt" else "acpc"),
+            data_dir,
+            "demo",
+            sys.executable,
+            args=[str(pty_script), "--mock-agent"],
+            env={"ACPC_PTY_ROLE": "single", "SECRET_TOKEN": "do-not-leak"},
+            login_command=sys.executable,
+            login_args=[str(pty_script), "--mock-login"],
+            default=True,
         )
         token = "a" * 64
         proc = subprocess.Popen(
             [
                 str(host_binary()),
-                "--registry",
-                str(registry_path),
                 "--data-dir",
                 str(data_dir),
                 "--workspace-root",

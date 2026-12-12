@@ -103,16 +103,54 @@ def executable():
     return ROOT / "target" / "debug" / "acpc"
 
 
-def registry(path, log, secondary, summarizer=None):
-    entries = {}
+from local_db import seed_harness
+
+
+def seed_handoff_db(data, log, secondary, summarizer=None):
     for key, role in (("source", "source"), ("secondary", secondary)):
-        entries[key] = {"transport": "stdio", "command": sys.executable, "args": [str(SCRIPT), "--mock"], "env": {"ACPC_ROLE": role, "ACPC_HANDOFF_LOG": str(log)}}
+        seed_harness(
+            executable(),
+            data,
+            key,
+            sys.executable,
+            args=[str(SCRIPT), "--mock"],
+            env={"ACPC_ROLE": role, "ACPC_HANDOFF_LOG": str(log)},
+            default=(key == "source"),
+        )
     for role in ("summarizer", "summarizer_error"):
-        entries[role] = {"transport": "stdio", "command": sys.executable, "args": [str(SCRIPT), "--mock"], "env": {"ACPC_ROLE": role, "ACPC_HANDOFF_LOG": str(log)}}
-    document = {"harnesses": entries, "additional_directories": ["shared"]}
+        seed_harness(
+            executable(),
+            data,
+            role,
+            sys.executable,
+            args=[str(SCRIPT), "--mock"],
+            env={"ACPC_ROLE": role, "ACPC_HANDOFF_LOG": str(log)},
+        )
+    subprocess.run(
+        [str(executable()), "--data-dir", str(data), "config", "add-dir", "shared"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
     if summarizer:
-        document["handoff"] = {"summarize_with": summarizer, "minimum_events": 1}
-    path.write_text(json.dumps(document), encoding="utf-8")
+        subprocess.run(
+            [
+                str(executable()),
+                "--data-dir",
+                str(data),
+                "config",
+                "handoff",
+                "--summarize-with",
+                summarizer,
+                "--minimum-events",
+                "1",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
 
 
 def run_case(secondary, summarizer=None):
@@ -121,10 +159,9 @@ def run_case(secondary, summarizer=None):
         workspace = root / "workspace"
         (workspace / "shared").mkdir(parents=True)
         log = root / "fixture.jsonl"
-        reg = root / "registry.json"
         data = root / "data"
-        registry(reg, log, secondary, summarizer)
-        command = [str(executable()), "--registry", str(reg), "--harness", "source", "--cwd", str(workspace), "--data-dir", str(data)]
+        seed_handoff_db(data, log, secondary, summarizer)
+        command = [str(executable()), "--harness", "source", "--cwd", str(workspace), "--data-dir", str(data)]
         completed = subprocess.run(command, input="hello\n/switch secondary\ncontinue\n/quit\n", capture_output=True, text=True, timeout=30)
         records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
         session_id = None
