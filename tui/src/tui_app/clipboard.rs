@@ -50,8 +50,7 @@ fn try_os_clipboard(text: &str) -> bool {
             .into_iter()
             .any(|(program, args)| run_clipboard_program(program, args, text));
     }
-    if std::env::var_os("WAYLAND_DISPLAY").is_some()
-        && run_clipboard_program("wl-copy", &[], text)
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() && run_clipboard_program("wl-copy", &[], text)
     {
         return true;
     }
@@ -63,8 +62,8 @@ fn try_os_clipboard(text: &str) -> bool {
             return true;
         }
     }
-    let is_wsl = std::env::var_os("WSL_DISTRO_NAME").is_some()
-        || std::env::var_os("WSL_INTEROP").is_some();
+    let is_wsl =
+        std::env::var_os("WSL_DISTRO_NAME").is_some() || std::env::var_os("WSL_INTEROP").is_some();
     if is_wsl {
         if run_clipboard_program("powershell.exe", ps_args, text)
             || run_clipboard_program("pwsh.exe", ps_args, text)

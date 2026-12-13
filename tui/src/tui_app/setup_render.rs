@@ -366,7 +366,9 @@ fn render_configured_pane(
         if setup.left_selected < scroll {
             scroll = setup.left_selected;
         } else if view_h > 0 && setup.left_selected >= scroll + view_h {
-            scroll = (setup.left_selected + 1).saturating_sub(view_h).min(max_scroll);
+            scroll = (setup.left_selected + 1)
+                .saturating_sub(view_h)
+                .min(max_scroll);
         }
     }
     let visible_lines: Vec<Line<'static>> = rows

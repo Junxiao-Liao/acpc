@@ -139,15 +139,12 @@ pub async fn apply_idle_action(
             );
         }
         UiAction::ProbeActiveHarnessForPicker(harness_id) => {
-            let found = state
-                .cached_setup
-                .as_ref()
-                .and_then(|snap| {
-                    snap.harnesses
-                        .iter()
-                        .find(|(id, _)| id == &harness_id)
-                        .map(|(_, h)| h.clone())
-                });
+            let found = state.cached_setup.as_ref().and_then(|snap| {
+                snap.harnesses
+                    .iter()
+                    .find(|(id, _)| id == &harness_id)
+                    .map(|(_, h)| h.clone())
+            });
             let harness = match found {
                 Some(h) => Some(h),
                 None => store
@@ -157,8 +154,7 @@ pub async fn apply_idle_action(
                     .and_then(|reg| reg.harness(&harness_id).ok().cloned()),
             };
             if let Some(harness) = harness {
-                let (op_id, cancel) =
-                    state.start_pending_op(format!("Probing '{harness_id}'..."));
+                let (op_id, cancel) = state.start_pending_op(format!("Probing '{harness_id}'..."));
                 spawn_probe_harness(
                     store.clone(),
                     ProbeRequest {

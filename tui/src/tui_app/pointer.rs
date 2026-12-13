@@ -357,8 +357,8 @@ fn transcript_pos(col: u16, row: u16, metrics: &RenderMetrics) -> (usize, usize)
     let clamped_row = row.clamp(area.y, area.y + area.height.saturating_sub(1));
     let clamped_col = col.clamp(area.x, area.x + area.width.saturating_sub(1));
     let rel_row = clamped_row.saturating_sub(area.y) as usize;
-    let abs_line = (metrics.start_line + rel_row)
-        .min(metrics.transcript_cache.lines.len().saturating_sub(1));
+    let abs_line =
+        (metrics.start_line + rel_row).min(metrics.transcript_cache.lines.len().saturating_sub(1));
     (abs_line, clamped_col.saturating_sub(area.x) as usize)
 }
 

@@ -25,7 +25,10 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         return;
     }
 
-    let fullscreen_overlay = matches!(state.overlay, Some(Overlay::Setup(_) | Overlay::Help { .. }));
+    let fullscreen_overlay = matches!(
+        state.overlay,
+        Some(Overlay::Setup(_) | Overlay::Help { .. })
+    );
     if !fullscreen_overlay {
         let approval_height = if state.pending_permissions.is_empty() {
             0

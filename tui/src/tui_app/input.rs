@@ -351,10 +351,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             let max_scroll = metrics
                 .total_lines
                 .saturating_sub(metrics.transcript_area.height as usize);
-            state.scroll_from_bottom = state
-                .scroll_from_bottom
-                .saturating_add(8)
-                .min(max_scroll);
+            state.scroll_from_bottom = state.scroll_from_bottom.saturating_add(8).min(max_scroll);
             UiAction::None
         }
         KeyCode::PageDown => {

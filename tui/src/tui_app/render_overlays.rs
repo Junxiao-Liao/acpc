@@ -80,18 +80,14 @@ fn render_help_screen(
     } else {
         vec![Span::styled("Esc close ", Style::default().fg(TEXT_MUTED))]
     };
-    let body = render_screen_chrome(
-        frame,
-        area,
-        &["acpc", "Help"],
-        right_spans,
-        &hints,
-        hit_map,
-    );
+    let body = render_screen_chrome(frame, area, &["acpc", "Help"], right_spans, &hints, hit_map);
     hit_map.push_scroll_zone(body, ScrollZone::OverlayList);
     let lines = vec![
         section_line("Commands"),
-        kv("/setup  /harnesses", "Configure harnesses, tiers, and models"),
+        kv(
+            "/setup  /harnesses",
+            "Configure harnesses, tiers, and models",
+        ),
         kv("/tiers  /fusion", "Configure 1/2/3-tier harnesses"),
         kv("/model [query]", "Select model"),
         kv("/switch [harness]", "Switch active harness"),
@@ -113,7 +109,10 @@ fn render_help_screen(
         kv("Ctrl+W", "Toggle workers pane"),
         kv("Ctrl+S", "Toggle terminal Copy Mode"),
         kv("Esc", "Cancel op / close overlay / cancel turn"),
-        kv("Ctrl+C", "Copy selection / cancel / clear / double-press quit"),
+        kv(
+            "Ctrl+C",
+            "Copy selection / cancel / clear / double-press quit",
+        ),
     ];
     let total = lines.len();
     let view_h = body.height as usize;
@@ -235,9 +234,7 @@ fn render_model_picker_dock(
         if picker.selected < scroll {
             scroll = picker.selected;
         } else if view_h > 0 && picker.selected >= scroll + view_h {
-            scroll = (picker.selected + 1)
-                .saturating_sub(view_h)
-                .min(max_scroll);
+            scroll = (picker.selected + 1).saturating_sub(view_h).min(max_scroll);
         }
         let mut lines = Vec::with_capacity(view_h);
         for (offset, model) in result.matches.iter().skip(scroll).take(view_h).enumerate() {

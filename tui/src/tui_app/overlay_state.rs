@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{
-    Harness, LocalSettings, RegistryAgentCandidate, RegistryResolution, TierMode,
-};
+use acpc_core::{Harness, LocalSettings, RegistryAgentCandidate, RegistryResolution, TierMode};
 use acpc_protocol::capabilities::{HarnessLoginStatus, ResearchDepth, SessionModel};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 
