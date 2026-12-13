@@ -222,6 +222,9 @@ export function HarnessesPanel({
       const targetId = editingId ?? undefined
       const reply = requireData(requireSuccess(await api.probeHarness(built.input, targetId)))
       if (reply.ok) {
+        if (reply.resolved_command && reply.resolved_args) {
+          setCommandLine(formatCommandLine(reply.resolved_command, reply.resolved_args))
+        }
         if (reply.models && reply.models.length > 0) {
           setProbedModels(reply.models)
           if (defaultModel.trim() === '' && reply.current_model) {
@@ -273,7 +276,22 @@ export function HarnessesPanel({
 
     setBusyAction('save-form')
     try {
-      requireSuccess(await api.saveHarness(built.id, built.input))
+      let inputToSave = built.input
+      if (inputToSave.args.length === 0 && probedModels.length === 0) {
+        try {
+          const probe = await api.probeHarness(inputToSave)
+          if (probe.status === 200 && probe.data?.ok && probe.data.resolved_args) {
+            inputToSave = {
+              ...inputToSave,
+              command: probe.data.resolved_command ?? inputToSave.command,
+              args: probe.data.resolved_args,
+            }
+          }
+        } catch {
+          // keep bare command when unreachable
+        }
+      }
+      requireSuccess(await api.saveHarness(built.id, inputToSave))
       if (editingId !== null && editingId !== built.id) {
         requireSuccess(await api.deleteHarness(editingId))
       }
@@ -386,7 +404,7 @@ export function HarnessesPanel({
         <input
           id="harness-cmd"
           value={commandLine}
-          placeholder="e.g. lh acp, codex-acp, or npx -y @pkg/agent"
+          placeholder="e.g. lh, codex-acp (bare commands auto-probe `<cmd> acp`)"
           onChange={(e) => setCommandLine(e.currentTarget.value)}
           required
         />

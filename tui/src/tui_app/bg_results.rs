@@ -5,7 +5,7 @@ use acpc_core::LocalEventStore;
 use crate::remote_bridge::LiveBridge;
 use crate::tui_app::background::{BgResult, load_setup_snapshot};
 use crate::tui_app::bridge::open_bridge;
-use crate::tui_app::overlay_state::{Overlay, SetupScreen, SetupStep};
+use crate::tui_app::overlay_state::{Overlay, SetupScreen, SetupStep, format_cmd_line};
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, finalize_active};
 use crate::tui_app::state::{ToastKind, TuiState};
 
@@ -16,20 +16,17 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             match outcome {
                 Ok((catalog, snapshot)) => {
                     let count = catalog.agents.len();
+                    state.cached_setup = Some(snapshot.clone());
                     if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
                         setup.apply_snapshot(
                             snapshot,
                             &state.harness,
                             state.controls.current_model.as_deref(),
                         );
-                        setup.status =
-                            format!("Synced {count} agent(s) from the official ACP Registry.");
+                        setup.status = format!("Synced {count} agent(s).");
                         setup.status_is_error = false;
                     }
-                    state.set_toast(
-                        format!("Synced {count} ACP Registry agent(s)."),
-                        ToastKind::Success,
-                    );
+                    state.set_toast(format!("Synced {count} agent(s)."), ToastKind::Success);
                 }
                 Err(error) => {
                     if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
@@ -49,24 +46,47 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
         } => {
             state.finish_pending_op(op_id);
             match outcome {
-                Ok(result) => {
+                Ok((resolved, result)) => {
                     let summary = result.summary();
-                    if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                        if let Some(id) = harness_id.as_deref()
-                            && !result.models.is_empty()
-                        {
-                            setup
+                    if let Some(id) = harness_id.as_deref()
+                        && let Some(cached) = state.cached_setup.as_mut()
+                    {
+                        if !result.models.is_empty() {
+                            cached
                                 .harness_models
                                 .insert(id.to_owned(), result.models.clone());
                         }
+                        if let Some((_, existing)) =
+                            cached.harnesses.iter_mut().find(|(hid, _)| hid == id)
+                        {
+                            *existing = resolved.clone();
+                        }
+                    }
+                    if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                        if let Some(id) = harness_id.as_deref() {
+                            if !result.models.is_empty() {
+                                setup
+                                    .harness_models
+                                    .insert(id.to_owned(), result.models.clone());
+                            }
+                            if let Some((_, existing)) =
+                                setup.configured.iter_mut().find(|(hid, _)| hid == id)
+                            {
+                                *existing = resolved.clone();
+                            }
+                        }
                         if in_form && let Some(form) = setup.form.as_mut() {
+                            let resolved_cmd = format_cmd_line(&resolved.command, &resolved.args);
+                            if !resolved_cmd.is_empty() {
+                                form.command_line.set_value(resolved_cmd);
+                            }
                             form.probe_status = Some(Ok(summary.clone()));
                             if !result.models.is_empty() {
                                 form.probed_models = result.models.clone();
                             }
                             return;
                         }
-                        setup.status = format!("Probe '{label}': OK · {summary}");
+                        setup.status = format!("Probe '{label}': {summary}");
                         setup.status_is_error = false;
                     } else if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut()
                         && !result.models.is_empty()
@@ -91,19 +111,43 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             }
         }
         BgResult::SetupLoaded { op_id, snapshot } => {
-            state.finish_pending_op(op_id);
+            if let Some(id) = op_id {
+                state.finish_pending_op(id);
+            }
+            state.cached_setup = Some(snapshot.clone());
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
                 setup.apply_snapshot(
                     snapshot,
                     &state.harness,
                     state.controls.current_model.as_deref(),
                 );
+            } else if let Some(Overlay::SwitchHarness {
+                harnesses,
+                selected,
+                ..
+            }) = state.overlay.as_mut()
+            {
+                *harnesses = snapshot.harnesses.into_iter().map(|(id, _)| id).collect();
+                *selected = (*selected).min(harnesses.len().saturating_sub(1));
+            }
+        }
+        BgResult::SessionsLoaded { sessions } => {
+            state.cached_sessions = sessions.clone();
+            if let Some(Overlay::Sessions {
+                sessions: shown,
+                selected,
+                ..
+            }) = state.overlay.as_mut()
+            {
+                *shown = sessions;
+                *selected = (*selected).min(shown.len().saturating_sub(1));
             }
         }
         BgResult::HarnessSaved {
             op_id,
             id,
             snapshot,
+            note,
             error,
         } => {
             state.finish_pending_op(op_id);
@@ -119,6 +163,11 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 state.set_toast(format!("Save failed: {err}"), ToastKind::Error);
                 return;
             }
+            state.cached_setup = Some(snapshot.clone());
+            let saved_msg = match note {
+                Some(extra) => format!("Saved '{id}' ({extra})."),
+                None => format!("Saved '{id}'."),
+            };
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
                 setup.form = None;
                 setup.pending_consent = None;
@@ -127,12 +176,10 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                     &state.harness,
                     state.controls.current_model.as_deref(),
                 );
-                setup.status = format!(
-                    "Saved '{id}'. Add more harnesses, configure Tiers/Models (2/3), or click Start Session."
-                );
+                setup.status = saved_msg.clone();
                 setup.status_is_error = false;
             }
-            state.set_toast(format!("Saved harness '{id}'."), ToastKind::Success);
+            state.set_toast(saved_msg, ToastKind::Success);
         }
         BgResult::HarnessDeleted {
             op_id,
@@ -145,16 +192,17 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 state.set_toast(format!("Delete failed: {err}"), ToastKind::Error);
                 return;
             }
+            state.cached_setup = Some(snapshot.clone());
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
                 setup.apply_snapshot(
                     snapshot,
                     &state.harness,
                     state.controls.current_model.as_deref(),
                 );
-                setup.status = format!("Removed harness '{id}'.");
+                setup.status = format!("Removed '{id}'.");
                 setup.status_is_error = false;
             }
-            state.set_toast(format!("Removed harness '{id}'."), ToastKind::Info);
+            state.set_toast(format!("Removed '{id}'."), ToastKind::Info);
         }
         BgResult::HarnessModelUpdated {
             op_id,
@@ -168,20 +216,18 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 state.set_toast(format!("Model update failed: {err}"), ToastKind::Error);
                 return;
             }
-            let desc = model_id.as_deref().unwrap_or("agent default");
+            state.cached_setup = Some(snapshot.clone());
+            let desc = model_id.as_deref().unwrap_or("default");
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
                 setup.apply_snapshot(
                     snapshot,
                     &state.harness,
                     state.controls.current_model.as_deref(),
                 );
-                setup.status = format!("Default model for '{id}' set to {desc}.");
+                setup.status = format!("'{id}' default model: {desc}");
                 setup.status_is_error = false;
             }
-            state.set_toast(
-                format!("'{id}' default model -> {desc}"),
-                ToastKind::Success,
-            );
+            state.set_toast(format!("'{id}' model: {desc}"), ToastKind::Success);
         }
     }
 }

@@ -19,7 +19,7 @@ Examples:
 #[command(
     name = "acpc",
     version,
-    about = "Local ACP multi-harness client and 1/2/3-tier Fusion orchestrator",
+    about = "Local ACP multi-harness client and 1/2/3-tier orchestrator",
     after_help = EXAMPLES
 )]
 pub struct Arguments {
@@ -174,7 +174,7 @@ pub enum CliCommand {
         #[command(subcommand)]
         action: HarnessCommand,
     },
-    #[command(about = "Inspect or configure 1/2/3-tier Fusion defaults")]
+    #[command(about = "Inspect or configure 1/2/3-tier defaults")]
     Fusion {
         #[command(subcommand)]
         action: FusionCommand,

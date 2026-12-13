@@ -18,7 +18,10 @@ impl LocalEventStore {
     }
 
     pub async fn list_registry_cache(&self) -> anyhow::Result<Vec<CachedRegistryAgent>> {
-        let connection = self.connection().await?;
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
         let mut by_id = BTreeMap::new();
         let mut rows = connection
             .query(

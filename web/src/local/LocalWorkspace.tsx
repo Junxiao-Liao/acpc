@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type {
   CloudCacheSnapshot,
-  FusionProfile,
   Harness,
   LocalSettings,
   LoginStatus,
@@ -19,7 +18,6 @@ export function LocalWorkspace() {
   const api = window.acpcLocal
   const [harnesses, setHarnesses] = useState<Harness[] | null>(null)
   const [settings, setSettings] = useState<LocalSettings | null>(null)
-  const [profiles, setProfiles] = useState<FusionProfile[]>([])
   const [sessions, setSessions] = useState<Summary[] | null>(null)
   const [cloudCache, setCloudCache] = useState<CloudCacheSnapshot | null>(null)
   const [harness, setHarness] = useState('')
@@ -50,20 +48,17 @@ export function LocalWorkspace() {
   const refresh = useCallback(async () => {
     if (api === undefined) return
     try {
-      const [harnessReply, settingsReply, profilesReply, sessionReply, cached] = await Promise.all([
+      const [harnessReply, settingsReply, sessionReply, cached] = await Promise.all([
         api.harnesses(),
         api.settings(),
-        api.profiles(),
         api.sessions(),
         api.cloudCache().catch(() => null),
       ])
       const harnessList = requireData(requireSuccess(harnessReply))
       const loadedSettings = requireData(requireSuccess(settingsReply))
-      const loadedProfiles = requireData(requireSuccess(profilesReply))
       const sessionList = requireData(requireSuccess(sessionReply))
       setHarnesses(harnessList)
       setSettings(loadedSettings)
-      setProfiles(loadedProfiles)
       setSessions(sessionList)
       setCloudCache(cached)
       setActiveIds((current) => {
@@ -194,10 +189,10 @@ export function LocalWorkspace() {
 
   const tierBadge =
     settings?.tier_mode === 'three_tier'
-      ? '3-tier Fusion'
+      ? '3-tier'
       : settings?.tier_mode === 'two_tier'
-        ? '2-tier Fusion'
-        : '1-tier Solo'
+        ? '2-tier'
+        : '1-tier'
 
   const showStepper = panel !== 'none' || (harnesses !== null && harnesses.length === 0)
 
@@ -223,7 +218,7 @@ export function LocalWorkspace() {
             className={panel === 'tiers' ? undefined : 'quiet-button'}
             onClick={() => setPanel((current) => (current === 'tiers' ? 'none' : 'tiers'))}
           >
-            Tiers / Fusion
+            Tiers
           </button>
           <button
             type="button"
@@ -287,7 +282,6 @@ export function LocalWorkspace() {
         <FusionPanel
           harnesses={harnesses ?? []}
           settings={settings}
-          profiles={profiles}
           initialTab={panel}
           onSaved={refresh}
           onClose={() => setPanel('none')}

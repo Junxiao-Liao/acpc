@@ -6,11 +6,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::tui_app::input::{FusionApply, UiAction};
 use crate::tui_app::overlay_state::{
     HarnessForm, HarnessPane, ModelPickerState, ModelPickerTarget, Overlay, RunnerConsent,
-    SetupScreen, SetupStep, TierRow, non_empty,
+    SetupScreen, SetupStep, TierDropdown, TierRow, non_empty,
 };
 use crate::tui_app::setup_form_input::{
-    cycle_str, handle_form_key, handle_models_step_key, handle_save_profile_input, step_tier_row,
-    take_form_model_picker,
+    handle_form_key, handle_models_step_key, step_tier_row, take_form_model_picker,
 };
 use crate::tui_app::state::TuiState;
 use crate::tui_app::text_input::TextInput;
@@ -25,11 +24,11 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             state.overlay = Some(Overlay::Setup(setup));
             return UiAction::None;
         }
-        if setup.pending_consent.take().is_some() {
+        if setup.tier_dropdown.take().is_some() {
             state.overlay = Some(Overlay::Setup(setup));
             return UiAction::None;
         }
-        if setup.saving_profile.take().is_some() {
+        if setup.pending_consent.take().is_some() {
             state.overlay = Some(Overlay::Setup(setup));
             return UiAction::None;
         }
@@ -83,6 +82,7 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
                         default_model: None,
                     },
                     discovered_models: Vec::new(),
+                    auto_detect: false,
                 }
             }
             KeyCode::Char('n') | KeyCode::Char('N') => {
@@ -105,12 +105,6 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
         return action;
     }
 
-    if setup.saving_profile.is_some() {
-        let action = handle_save_profile_input(&mut setup, key);
-        state.overlay = Some(Overlay::Setup(setup));
-        return action;
-    }
-
     if setup.filtering {
         match key.code {
             KeyCode::Enter => {
@@ -128,23 +122,35 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
         return UiAction::None;
     }
 
-    match key.code {
-        KeyCode::Char('1') => {
-            setup.step = SetupStep::Harnesses;
-            state.overlay = Some(Overlay::Setup(setup));
-            return UiAction::None;
+    if setup.tier_dropdown.is_none() {
+        match key.code {
+            KeyCode::Char('1') => {
+                setup.step = SetupStep::Harnesses;
+                state.overlay = Some(Overlay::Setup(setup));
+                return UiAction::None;
+            }
+            KeyCode::Char('2') => {
+                setup.step = SetupStep::Tiers;
+                state.overlay = Some(Overlay::Setup(setup));
+                return UiAction::None;
+            }
+            KeyCode::Char('3') => {
+                setup.step = SetupStep::Models;
+                state.overlay = Some(Overlay::Setup(setup));
+                return UiAction::None;
+            }
+            KeyCode::Char('[') => {
+                setup.step = SetupStep::from_index((setup.step.index() + 2) % 3);
+                state.overlay = Some(Overlay::Setup(setup));
+                return UiAction::None;
+            }
+            KeyCode::Char(']') => {
+                setup.step = SetupStep::from_index((setup.step.index() + 1) % 3);
+                state.overlay = Some(Overlay::Setup(setup));
+                return UiAction::None;
+            }
+            _ => {}
         }
-        KeyCode::Char('2') => {
-            setup.step = SetupStep::Tiers;
-            state.overlay = Some(Overlay::Setup(setup));
-            return UiAction::None;
-        }
-        KeyCode::Char('3') => {
-            setup.step = SetupStep::Models;
-            state.overlay = Some(Overlay::Setup(setup));
-            return UiAction::None;
-        }
-        _ => {}
     }
 
     let mut keep_setup = true;
@@ -167,19 +173,6 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
 }
 
 pub fn start_session_from_setup(setup: &SetupScreen) -> UiAction {
-    if setup.tier_mode != TierMode::Solo && !setup.allow_automated_workers {
-        return UiAction::ApplyFusion(FusionApply {
-            tier_mode: TierMode::Solo,
-            lead_harness: setup.lead_harness.clone(),
-            lead_model: non_empty(&setup.lead_model),
-            middle_harness: None,
-            middle_model: None,
-            worker_harness: None,
-            worker_model: None,
-            allow_automated_workers: false,
-            save_default: true,
-        });
-    }
     UiAction::ApplyFusion(build_fusion_apply(setup, true))
 }
 
@@ -197,7 +190,7 @@ pub fn build_fusion_apply(setup: &SetupScreen, save_default: bool) -> FusionAppl
         worker_model: (setup.tier_mode != TierMode::Solo)
             .then(|| non_empty(&setup.worker_model))
             .flatten(),
-        allow_automated_workers: setup.allow_automated_workers,
+        allow_automated_workers: setup.tier_mode != TierMode::Solo,
         save_default,
     }
 }
@@ -220,6 +213,7 @@ pub fn activate_registry_row(setup: &mut SetupScreen, index: usize) -> UiAction 
                 default_model: None,
             },
             discovered_models: Vec::new(),
+            auto_detect: false,
         },
         RegistryResolution::PackageRunner {
             runner,
@@ -446,16 +440,50 @@ fn handle_tiers_step_key(
     if setup.configured.is_empty() {
         return UiAction::None;
     }
+    let names: Vec<String> = setup.configured.iter().map(|(id, _)| id.clone()).collect();
+    if let Some(mut dd) = setup.tier_dropdown {
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                dd.selected = dd.selected.saturating_sub(1);
+                if dd.selected < dd.scroll {
+                    dd.scroll = dd.selected;
+                }
+                setup.tier_dropdown = Some(dd);
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if dd.selected + 1 < names.len() {
+                    dd.selected += 1;
+                }
+                setup.tier_dropdown = Some(dd);
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                if let Some(chosen) = names.get(dd.selected).cloned() {
+                    setup.set_harness_for_tier_row(dd.row, chosen);
+                }
+                setup.tier_dropdown = None;
+            }
+            KeyCode::Left => {
+                setup.tier_dropdown = None;
+                step_tier_row(setup, &names, dd.row, -1);
+            }
+            KeyCode::Right => {
+                setup.tier_dropdown = None;
+                step_tier_row(setup, &names, dd.row, 1);
+            }
+            _ => {}
+        }
+        return UiAction::None;
+    }
+
     let rows = setup.tier_rows();
     let count = rows.len();
     let focused = rows[setup.tier_focused.min(count.saturating_sub(1))];
-    let names: Vec<String> = setup.configured.iter().map(|(id, _)| id.clone()).collect();
     match key.code {
-        KeyCode::Up | KeyCode::BackTab => {
+        KeyCode::Up | KeyCode::BackTab | KeyCode::Char('k') => {
             setup.tier_focused = (setup.tier_focused + count - 1) % count;
             UiAction::None
         }
-        KeyCode::Down | KeyCode::Tab => {
+        KeyCode::Down | KeyCode::Tab | KeyCode::Char('j') => {
             setup.tier_focused = (setup.tier_focused + 1) % count;
             UiAction::None
         }
@@ -467,72 +495,16 @@ fn handle_tiers_step_key(
             step_tier_row(setup, &names, focused, 1);
             UiAction::None
         }
-        KeyCode::Char(' ') => {
-            if focused == TierRow::AuthorizeWorkers {
-                setup.allow_automated_workers = !setup.allow_automated_workers;
-                setup.status.clear();
-            } else {
-                setup.tier_mode = setup.tier_mode.next();
-                setup.clamp_selections();
-            }
-            UiAction::None
-        }
-        KeyCode::Char('s') if focused == TierRow::Profile => {
-            setup.saving_profile = Some(TextInput::default());
-            UiAction::None
-        }
-        KeyCode::Char('d') if focused == TierRow::Profile => {
-            if let Some(prof) = setup.profiles.get(setup.selected_profile) {
-                return UiAction::DeleteFusionProfile(prof.name.clone());
-            }
-            UiAction::None
-        }
-        KeyCode::Enter => match focused {
-            TierRow::LeadHarness => {
-                cycle_str(&names, &mut setup.lead_harness, 1);
+        KeyCode::Char(' ') | KeyCode::Enter => match focused {
+            TierRow::Mode => {
+                step_tier_row(setup, &names, TierRow::Mode, 1);
                 UiAction::None
             }
-            TierRow::MiddleHarness => {
-                cycle_str(&names, &mut setup.middle_harness, 1);
-                UiAction::None
-            }
-            TierRow::WorkerHarness => {
-                cycle_str(&names, &mut setup.worker_harness, 1);
-                UiAction::None
-            }
-            TierRow::AuthorizeWorkers => {
-                setup.allow_automated_workers = !setup.allow_automated_workers;
-                setup.status.clear();
-                UiAction::None
-            }
-            TierRow::Profile => {
-                if let Some(prof) = setup.profiles.get(setup.selected_profile).cloned() {
-                    setup.tier_mode = prof.tier_mode;
-                    setup.lead_harness = prof.lead_harness;
-                    setup.lead_model = prof.lead_model.unwrap_or_default();
-                    if let Some(mid) = prof.middle_harness {
-                        setup.middle_harness = mid;
-                    }
-                    setup.middle_model = prof.middle_model.unwrap_or_default();
-                    if let Some(wk) = prof.worker_harness {
-                        setup.worker_harness = wk;
-                    }
-                    setup.worker_model = prof.worker_model.unwrap_or_default();
-                    if prof.tier_mode != TierMode::Solo {
-                        setup.allow_automated_workers = true;
-                    }
-                    setup.clamp_selections();
-                    setup.status = format!("Loaded profile '{}'.", prof.name);
-                    setup.status_is_error = false;
-                }
+            TierRow::LeadHarness | TierRow::MiddleHarness | TierRow::WorkerHarness => {
+                open_tier_dropdown(setup, focused);
                 UiAction::None
             }
             TierRow::SaveDefaults | TierRow::ApplySession => {
-                if setup.tier_mode != TierMode::Solo && !setup.allow_automated_workers {
-                    setup.status = "Authorize automated downstream workers first.".to_owned();
-                    setup.status_is_error = true;
-                    return UiAction::None;
-                }
                 if !setup.first_run {
                     *keep_setup = false;
                 }
@@ -541,4 +513,18 @@ fn handle_tiers_step_key(
         },
         _ => UiAction::None,
     }
+}
+
+pub fn open_tier_dropdown(setup: &mut SetupScreen, row: TierRow) {
+    let current = setup.harness_for_tier_row(row).unwrap_or("");
+    let selected = setup
+        .configured
+        .iter()
+        .position(|(id, _)| id == current)
+        .unwrap_or(0);
+    setup.tier_dropdown = Some(TierDropdown {
+        row,
+        selected,
+        scroll: 0,
+    });
 }

@@ -21,7 +21,7 @@ pub use acp_registry::{
     CachedRegistryAgent, OFFICIAL_ACP_REGISTRY_URL, RegistryAgentCandidate,
     RegistryCatalogSnapshot, RegistryResolution, cached_registry_catalog, sync_official_registry,
 };
-pub use harness_probe::{HarnessProbeResult, probe_harness};
+pub use harness_probe::{HarnessProbeResult, probe_harness, probe_harness_auto};
 pub use live_session::LiveSession;
 pub use local_events::{LocalEventStore, SessionLease};
 pub use logical_resume::resume_logical_session;

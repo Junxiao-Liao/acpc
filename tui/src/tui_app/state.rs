@@ -7,12 +7,13 @@ use acpc_protocol::approvals::PermissionCard;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::elicitation::ElicitationCard;
 use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::local_sessions::LocalSessionSummary;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::tui_app::background::PendingOp;
+use crate::tui_app::background::{PendingOp, SetupSnapshot};
 use crate::tui_app::editor::ComposerEditor;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::selection::{DragSelection, RenderedLine, ScreenSelection};
@@ -52,14 +53,22 @@ pub struct Toast {
 }
 
 #[derive(Default)]
+pub struct TranscriptCache {
+    pub version: u64,
+    pub wrap_width: usize,
+    pub spinner_tick: Option<u64>,
+    pub lines: Vec<RenderedLine>,
+    pub code_blocks: Vec<String>,
+}
+
+#[derive(Default)]
 pub struct RenderMetrics {
     pub hit_map: HitMap,
     pub transcript_area: Rect,
     pub composer_area: Rect,
     pub start_line: usize,
     pub total_lines: usize,
-    pub line_index: Vec<RenderedLine>,
-    pub code_blocks: Vec<String>,
+    pub transcript_cache: TranscriptCache,
     pub frame_buffer: Option<Buffer>,
 }
 
@@ -105,6 +114,9 @@ pub struct TuiState {
     pub screen_selection: Option<ScreenSelection>,
     pub last_ctrl_c: Option<Instant>,
     pub last_seq: i64,
+    pub transcript_version: u64,
+    pub cached_setup: Option<SetupSnapshot>,
+    pub cached_sessions: Vec<LocalSessionSummary>,
 }
 
 impl TuiState {
@@ -151,7 +163,25 @@ impl TuiState {
             screen_selection: None,
             last_ctrl_c: None,
             last_seq: 0,
+            transcript_version: 1,
+            cached_setup: None,
+            cached_sessions: Vec::new(),
         }
+    }
+
+    pub fn bump_transcript(&mut self) {
+        self.transcript_version = self.transcript_version.wrapping_add(1).max(1);
+    }
+
+    pub fn has_live_spinner_in_transcript(&self) -> bool {
+        (self.active_turn.is_some() && self.streaming_assistant.is_empty())
+            || self.transcript.iter().any(|item| {
+                matches!(
+                    item,
+                    TranscriptItem::Tool { status, .. }
+                        if !matches!(status.as_str(), "completed" | "done" | "ok" | "failed" | "error" | "cancelled")
+                )
+            })
     }
 
     pub fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {
@@ -243,6 +273,7 @@ impl TuiState {
         self.drag_selection = None;
         self.screen_selection = None;
         self.last_seq = 0;
+        self.bump_transcript();
     }
 
     pub fn tier_summary(&self) -> String {
@@ -258,6 +289,7 @@ impl TuiState {
     pub fn push_system(&mut self, text: impl Into<String>) {
         self.flush_streaming();
         self.transcript.push(TranscriptItem::System(text.into()));
+        self.bump_transcript();
     }
 
     pub fn apply_event(&mut self, record: &SessionEvent) {
@@ -291,6 +323,7 @@ impl TuiState {
                     self.turn_started_at = Some(Instant::now());
                 }
                 self.transcript.push(TranscriptItem::User(text.clone()));
+                self.bump_transcript();
             }
             Event::AgentUpdate { update } => {
                 self.controls.apply_session_update(update);
@@ -354,13 +387,19 @@ impl TuiState {
     }
 
     pub fn flush_streaming(&mut self) {
+        let mut changed = false;
         if !self.streaming_thought.is_empty() {
             let text = std::mem::take(&mut self.streaming_thought);
             self.transcript.push(TranscriptItem::Thought(text));
+            changed = true;
         }
         if !self.streaming_assistant.is_empty() {
             let text = std::mem::take(&mut self.streaming_assistant);
             self.transcript.push(TranscriptItem::Assistant(text));
+            changed = true;
+        }
+        if changed {
+            self.bump_transcript();
         }
     }
 
@@ -370,48 +409,36 @@ impl TuiState {
             .and_then(Value::as_str)
             .unwrap_or("");
         match kind {
-            "agent_thought_chunk" => {
+            "agent_thought_chunk" | "agent_thought" => {
                 if let Some(text) = update
                     .get("content")
-                    .and_then(|value| value.get("text"))
+                    .and_then(|v| v.get("text"))
                     .and_then(Value::as_str)
                 {
-                    self.streaming_thought.push_str(text);
+                    if kind == "agent_thought_chunk" {
+                        self.streaming_thought.push_str(text);
+                    } else {
+                        self.streaming_thought = text.to_owned();
+                    }
+                    self.bump_transcript();
                 }
             }
-            "agent_thought" => {
-                if let Some(text) = update
-                    .get("content")
-                    .and_then(|value| value.get("text"))
-                    .and_then(Value::as_str)
-                {
-                    self.streaming_thought = text.to_owned();
-                }
-            }
-            "agent_message_chunk" => {
+            "agent_message_chunk" | "agent_message" => {
                 if !self.streaming_thought.is_empty() {
                     let thought = std::mem::take(&mut self.streaming_thought);
                     self.transcript.push(TranscriptItem::Thought(thought));
                 }
                 if let Some(text) = update
                     .get("content")
-                    .and_then(|value| value.get("text"))
+                    .and_then(|v| v.get("text"))
                     .and_then(Value::as_str)
                 {
-                    self.streaming_assistant.push_str(text);
-                }
-            }
-            "agent_message" => {
-                if !self.streaming_thought.is_empty() {
-                    let thought = std::mem::take(&mut self.streaming_thought);
-                    self.transcript.push(TranscriptItem::Thought(thought));
-                }
-                if let Some(text) = update
-                    .get("content")
-                    .and_then(|value| value.get("text"))
-                    .and_then(Value::as_str)
-                {
-                    self.streaming_assistant = text.to_owned();
+                    if kind == "agent_message_chunk" {
+                        self.streaming_assistant.push_str(text);
+                    } else {
+                        self.streaming_assistant = text.to_owned();
+                    }
+                    self.bump_transcript();
                 }
             }
             "tool_call" | "tool_call_update" => {
@@ -446,6 +473,7 @@ impl TuiState {
                         *existing_title = title;
                     }
                     *existing_status = status;
+                    self.bump_transcript();
                     return;
                 }
                 self.transcript.push(TranscriptItem::Tool {
@@ -453,6 +481,7 @@ impl TuiState {
                     title,
                     status,
                 });
+                self.bump_transcript();
             }
             "usage_update" => {
                 self.update_usage_summary(update);

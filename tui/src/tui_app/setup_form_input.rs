@@ -1,4 +1,4 @@
-use acpc_core::{FusionProfile, TierMode};
+use acpc_core::TierMode;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui_app::input::UiAction;
@@ -133,11 +133,13 @@ pub fn submit_form(form: &mut HarnessForm) -> UiAction {
     match form.to_harness() {
         Ok((id, harness)) => {
             form.error.clear();
+            let auto_detect = harness.args.is_empty() && form.probed_models.is_empty();
             UiAction::SaveHarness {
                 original_id: form.original_id.clone(),
                 id,
                 harness,
                 discovered_models: form.probed_models.clone(),
+                auto_detect,
             }
         }
         Err(message) => {
@@ -145,37 +147,6 @@ pub fn submit_form(form: &mut HarnessForm) -> UiAction {
             UiAction::None
         }
     }
-}
-
-pub fn handle_save_profile_input(setup: &mut SetupScreen, key: KeyEvent) -> UiAction {
-    let Some(input) = setup.saving_profile.as_mut() else {
-        return UiAction::None;
-    };
-    if key.code == KeyCode::Enter {
-        let name = input.value().trim().to_owned();
-        setup.saving_profile = None;
-        if name.is_empty() {
-            return UiAction::None;
-        }
-        return UiAction::SaveFusionProfile(FusionProfile {
-            name,
-            tier_mode: setup.tier_mode,
-            lead_harness: setup.lead_harness.clone(),
-            lead_model: non_empty(&setup.lead_model),
-            middle_harness: (setup.tier_mode == TierMode::ThreeTier)
-                .then(|| setup.middle_harness.clone()),
-            middle_model: (setup.tier_mode == TierMode::ThreeTier)
-                .then(|| non_empty(&setup.middle_model))
-                .flatten(),
-            worker_harness: (setup.tier_mode != TierMode::Solo)
-                .then(|| setup.worker_harness.clone()),
-            worker_model: (setup.tier_mode != TierMode::Solo)
-                .then(|| non_empty(&setup.worker_model))
-                .flatten(),
-        });
-    }
-    input.handle_key(key);
-    UiAction::None
 }
 
 pub fn handle_models_step_key(
@@ -235,21 +206,21 @@ pub fn handle_models_step_key(
 
 pub fn step_tier_row(setup: &mut SetupScreen, names: &[String], row: TierRow, delta: isize) {
     match row {
+        TierRow::Mode => {
+            setup.tier_mode = match (setup.tier_mode, delta >= 0) {
+                (TierMode::Solo, true) => TierMode::TwoTier,
+                (TierMode::TwoTier, true) => TierMode::ThreeTier,
+                (TierMode::ThreeTier, true) => TierMode::Solo,
+                (TierMode::Solo, false) => TierMode::ThreeTier,
+                (TierMode::TwoTier, false) => TierMode::Solo,
+                (TierMode::ThreeTier, false) => TierMode::TwoTier,
+            };
+            setup.tier_dropdown = None;
+            setup.clamp_selections();
+        }
         TierRow::LeadHarness => cycle_str(names, &mut setup.lead_harness, delta),
         TierRow::MiddleHarness => cycle_str(names, &mut setup.middle_harness, delta),
         TierRow::WorkerHarness => cycle_str(names, &mut setup.worker_harness, delta),
-        TierRow::AuthorizeWorkers => {
-            setup.allow_automated_workers = !setup.allow_automated_workers;
-            setup.status.clear();
-        }
-        TierRow::Profile if !setup.profiles.is_empty() => {
-            let len = setup.profiles.len();
-            setup.selected_profile = if delta >= 0 {
-                (setup.selected_profile + 1) % len
-            } else {
-                (setup.selected_profile + len - 1) % len
-            };
-        }
         _ => {}
     }
 }

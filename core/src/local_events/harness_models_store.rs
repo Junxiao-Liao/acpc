@@ -7,7 +7,10 @@ use super::database::LocalEventStore;
 
 impl LocalEventStore {
     pub async fn list_harness_models(&self, harness_id: &str) -> anyhow::Result<Vec<SessionModel>> {
-        let connection = self.connection().await?;
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
         let mut rows = connection
             .query(
                 "SELECT model_id, name, description
@@ -34,7 +37,10 @@ impl LocalEventStore {
     pub async fn list_all_harness_models(
         &self,
     ) -> anyhow::Result<BTreeMap<String, Vec<SessionModel>>> {
-        let connection = self.connection().await?;
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
         let mut rows = connection
             .query(
                 "SELECT harness_id, model_id, name, description

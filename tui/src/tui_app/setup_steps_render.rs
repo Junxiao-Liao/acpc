@@ -26,8 +26,8 @@ pub fn render_harness_form_view(
     hit_map: &mut HitMap,
 ) {
     let title = match &form.original_id {
-        Some(id) => format!("Edit Local ACP Harness '{id}'"),
-        None => "Add Local ACP Harness".to_owned(),
+        Some(id) => format!("Edit Harness '{id}'"),
+        None => "Add Harness".to_owned(),
     };
     let block = panel_block(&title, true);
     let inner = block.inner(area);
@@ -43,7 +43,7 @@ pub fn render_harness_form_view(
     let mut row_y = inner.y;
 
     let intro = if form.hint.is_empty() {
-        "Enter the launch command (e.g. `lh acp` or `codex-acp`). Harness ID is auto-derived."
+        "Enter command (e.g. `lh` or `codex-acp`). Bare commands auto-probe `<cmd> acp` then `<cmd>`."
     } else {
         form.hint.trim_start()
     };
@@ -63,7 +63,7 @@ pub fn render_harness_form_view(
     };
     let mut cmd_spans =
         form.command_line
-            .render_spans(cmd_focused, "e.g. lh acp", false, field_w, cmd_bg);
+            .render_spans(cmd_focused, "e.g. lh or codex-acp", false, field_w, cmd_bg);
     if !derived.is_empty() {
         cmd_spans.push(Span::styled(
             format!("  → id: {derived}"),
@@ -256,18 +256,14 @@ pub fn render_harness_form_view(
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
         format!("{spin} Probing...")
     } else {
-        "Test & Discover Models".to_owned()
+        "Probe".to_owned()
     };
     let probe_span = button_span(
         &probe_label,
         focused_slot == HarnessFormSlot::Probe,
         TOOL_COLOR,
     );
-    let save_span = button_span(
-        "Save Harness",
-        focused_slot == HarnessFormSlot::Save,
-        ACCENT,
-    );
+    let save_span = button_span("Save", focused_slot == HarnessFormSlot::Save, ACCENT);
     let cancel_span = button_span(
         "Cancel",
         focused_slot == HarnessFormSlot::Cancel,
@@ -386,7 +382,7 @@ pub fn render_tiers_step(
     setup: &SetupScreen,
     hit_map: &mut HitMap,
 ) {
-    let block = panel_block("Orchestration Topology (1 / 2 / 3-Tier Fusion)", true);
+    let block = panel_block("Tiers", true);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.height < 4 || inner.width < 20 {
@@ -395,7 +391,7 @@ pub fn render_tiers_step(
     if setup.configured.is_empty() {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                "  Add at least one harness in Step 1 (Harnesses) first.",
+                "  Add at least one harness in Step 1 first.",
                 Style::default().fg(WARN_COLOR),
             ))),
             inner,
@@ -404,162 +400,165 @@ pub fn render_tiers_step(
     }
 
     let w = inner.width as usize;
-    let cards = [
-        (TierMode::Solo, "1-tier Solo", "Direct Client ↔ Agent"),
-        (TierMode::TwoTier, "2-tier Fusion", "Lead → Worker"),
-        (
-            TierMode::ThreeTier,
-            "3-tier Fusion",
-            "Lead → Middle → Worker",
-        ),
-    ];
-    let mut card_spans = vec![Span::raw("  ")];
-    let mut cx = inner.x + 2;
-    for (idx, (mode, label, desc)) in cards.iter().enumerate() {
-        let active = setup.tier_mode == *mode;
-        let text = format!(" {label} ({desc}) ");
-        let cw = text.width() as u16;
-        let style = if active {
-            Style::default()
-                .fg(Color::Black)
-                .bg(ACCENT)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(TEXT_MUTED).bg(SURFACE_RAISED)
-        };
-        hit_map.push_target(Rect::new(cx, inner.y, cw, 1), HitTarget::TierCard(idx));
-        card_spans.push(Span::styled(text, style));
-        card_spans.push(Span::raw("  "));
-        cx = cx.saturating_add(cw + 2);
-    }
-    let mut lines = vec![Line::from(card_spans), Line::raw("")];
-    let mut row_y = inner.y + 2;
-
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let mut row_y = inner.y;
     let tier_rows = setup.tier_rows();
+
     for (idx, row) in tier_rows.iter().enumerate() {
-        let focused = idx == setup.tier_focused;
+        let focused = idx == setup.tier_focused && setup.tier_dropdown.is_none();
         let bg = if focused { ROW_FOCUS_BG } else { Color::Reset };
         match row {
-            TierRow::LeadHarness => {
-                lines.push(styled_field_row(
-                    focused,
-                    w,
-                    "Lead harness",
-                    18,
-                    vec![Span::styled(
-                        format!("‹ {} ›", setup.lead_harness),
-                        Style::default().fg(TEXT_STRONG).bg(bg),
-                    )],
-                    "←→ switch · owns architecture & final review",
-                ));
-                hit_map.push_target(
-                    Rect::new(inner.x, row_y, inner.width, 1),
-                    HitTarget::FusionRow(idx),
-                );
-            }
-            TierRow::MiddleHarness => {
-                lines.push(styled_field_row(
-                    focused,
-                    w,
-                    "Middle harness",
-                    18,
-                    vec![Span::styled(
-                        format!("‹ {} ›", setup.middle_harness),
-                        Style::default().fg(TEXT_STRONG).bg(bg),
-                    )],
-                    "←→ switch · module implementation",
-                ));
-                hit_map.push_target(
-                    Rect::new(inner.x, row_y, inner.width, 1),
-                    HitTarget::FusionRow(idx),
-                );
-            }
-            TierRow::WorkerHarness => {
-                lines.push(styled_field_row(
-                    focused,
-                    w,
-                    "Worker harness",
-                    18,
-                    vec![Span::styled(
-                        format!("‹ {} ›", setup.worker_harness),
-                        Style::default().fg(TEXT_STRONG).bg(bg),
-                    )],
-                    "←→ switch · bounded execution & checks",
-                ));
-                hit_map.push_target(
-                    Rect::new(inner.x, row_y, inner.width, 1),
-                    HitTarget::FusionRow(idx),
-                );
-            }
-            TierRow::AuthorizeWorkers => {
-                let text = if setup.allow_automated_workers {
-                    "[x] Authorized for automated downstream delegation"
-                } else {
-                    "[ ] Required: press Space/Enter to authorize automated workers"
-                };
-                lines.push(styled_field_row(
-                    focused,
-                    w,
-                    "Delegation",
-                    18,
-                    vec![Span::styled(
-                        text.to_owned(),
+            TierRow::Mode => {
+                let cards = [
+                    (TierMode::Solo, "1-tier"),
+                    (TierMode::TwoTier, "2-tier (Lead → Worker)"),
+                    (TierMode::ThreeTier, "3-tier (Lead → Middle → Worker)"),
+                ];
+                let mut mode_spans = Vec::new();
+                let mut cx = inner.x + 2 + 16;
+                for (card_idx, (mode, label)) in cards.iter().enumerate() {
+                    let active = setup.tier_mode == *mode;
+                    let text = format!(" {label} ");
+                    let cw = text.width() as u16;
+                    let style = if active {
                         Style::default()
-                            .fg(if setup.allow_automated_workers {
-                                OK_COLOR
-                            } else {
-                                WARN_COLOR
-                            })
-                            .bg(bg),
-                    )],
-                    "Space toggle",
-                ));
-                hit_map.push_target(
-                    Rect::new(inner.x, row_y, inner.width, 1),
-                    HitTarget::FusionRow(idx),
-                );
-            }
-            TierRow::Profile => {
-                let value_spans = if let Some(input) = &setup.saving_profile {
-                    let mut sp = vec![Span::styled(
-                        "Save as: ",
-                        Style::default().fg(ACCENT).bg(bg),
-                    )];
-                    sp.extend(input.render_spans(true, "profile name", false, 24, bg));
-                    sp
-                } else if let Some(prof) = setup.profiles.get(setup.selected_profile) {
-                    vec![Span::styled(
-                        format!("‹ {} ({}) ›", prof.name, prof.tier_mode.label()),
-                        Style::default().fg(ACCENT).bg(bg),
-                    )]
-                } else {
-                    vec![Span::styled(
-                        "(no saved profiles)",
-                        Style::default().fg(TEXT_FAINT).bg(bg),
-                    )]
-                };
-                let hint = if setup.saving_profile.is_some() {
-                    "Enter save · Esc cancel"
-                } else {
-                    "←→ pick · Enter load · s save · d del"
-                };
+                            .fg(Color::Black)
+                            .bg(ACCENT)
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default().fg(TEXT_MUTED).bg(SURFACE_RAISED)
+                    };
+                    hit_map.push_target(Rect::new(cx, row_y, cw, 1), HitTarget::TierCard(card_idx));
+                    mode_spans.push(Span::styled(text, style));
+                    mode_spans.push(Span::styled(" ", Style::default().bg(bg)));
+                    cx = cx.saturating_add(cw + 1);
+                }
                 lines.push(styled_field_row(
                     focused,
                     w,
-                    "Saved profile",
-                    18,
-                    value_spans,
+                    "Mode",
+                    16,
+                    mode_spans,
+                    if focused { "←→ switch" } else { "" },
+                ));
+                lines.push(Line::raw(""));
+                row_y += 1;
+            }
+            TierRow::LeadHarness | TierRow::MiddleHarness | TierRow::WorkerHarness => {
+                let (label, value, role_hint) = match row {
+                    TierRow::LeadHarness => ("Lead", setup.lead_harness.as_str(), "lead"),
+                    TierRow::MiddleHarness => ("Middle", setup.middle_harness.as_str(), "middle"),
+                    _ => ("Worker", setup.worker_harness.as_str(), "worker"),
+                };
+                let dd_open = setup.tier_dropdown.is_some_and(|dd| dd.row == *row);
+                let arrow = if dd_open { "▴" } else { "▾" };
+                let row_bg = if focused || dd_open {
+                    ROW_FOCUS_BG
+                } else {
+                    Color::Reset
+                };
+                let hint = if setup.configured.len() > 1 {
+                    "←→ cycle · Enter list"
+                } else {
+                    role_hint
+                };
+                lines.push(styled_field_row(
+                    focused || dd_open,
+                    w,
+                    label,
+                    16,
+                    vec![Span::styled(
+                        format!("‹ {value} {arrow} ›"),
+                        Style::default().fg(TEXT_STRONG).bg(row_bg),
+                    )],
                     hint,
                 ));
                 hit_map.push_target(
                     Rect::new(inner.x, row_y, inner.width, 1),
                     HitTarget::FusionRow(idx),
                 );
+                if let Some(dd) = setup.tier_dropdown
+                    && dd.row == *row
+                {
+                    let max_visible = 6usize.min(setup.configured.len());
+                    let max_scroll = setup.configured.len().saturating_sub(max_visible);
+                    let mut scroll = dd.scroll.min(max_scroll);
+                    if dd.selected < scroll {
+                        scroll = dd.selected;
+                    } else if max_visible > 0 && dd.selected >= scroll + max_visible {
+                        scroll = (dd.selected + 1)
+                            .saturating_sub(max_visible)
+                            .min(max_scroll);
+                    }
+                    for (offset, (hid, harness)) in setup
+                        .configured
+                        .iter()
+                        .skip(scroll)
+                        .take(max_visible)
+                        .enumerate()
+                    {
+                        let abs_idx = scroll + offset;
+                        let is_sel = abs_idx == dd.selected;
+                        let is_cur = hid == value;
+                        let item_bg = if is_sel { ROW_FOCUS_BG } else { SURFACE_RAISED };
+                        let marker = if is_sel {
+                            "▶ "
+                        } else if is_cur {
+                            "✓ "
+                        } else {
+                            "  "
+                        };
+                        let cmd = format_cmd_line(&harness.command, &harness.args);
+                        let mut spans = vec![
+                            Span::raw("                  "),
+                            Span::styled(
+                                format!("{marker}{hid}"),
+                                Style::default()
+                                    .fg(if is_sel {
+                                        ACCENT
+                                    } else if is_cur {
+                                        OK_COLOR
+                                    } else {
+                                        TEXT_STRONG
+                                    })
+                                    .bg(item_bg)
+                                    .add_modifier(if is_sel {
+                                        Modifier::BOLD
+                                    } else {
+                                        Modifier::empty()
+                                    }),
+                            ),
+                            Span::styled(
+                                format!("  {cmd} "),
+                                Style::default().fg(TEXT_MUTED).bg(item_bg),
+                            ),
+                        ];
+                        let used: usize = spans.iter().map(|s| s.content.as_ref().width()).sum();
+                        let box_w = w.min(64);
+                        if used < box_w {
+                            spans.push(Span::styled(
+                                " ".repeat(box_w - used),
+                                Style::default().bg(item_bg),
+                            ));
+                        }
+                        row_y += 1;
+                        hit_map.push_target(
+                            Rect::new(
+                                inner.x + 18,
+                                row_y,
+                                inner.width.saturating_sub(18).min(46),
+                                1,
+                            ),
+                            HitTarget::TierDropdownOption(abs_idx),
+                        );
+                        lines.push(Line::from(spans));
+                    }
+                }
             }
             TierRow::SaveDefaults => {
                 lines.push(Line::raw(""));
                 row_y += 1;
-                let btn = button_span("Save Topology as Default", focused, ACCENT);
+                let btn = button_span("Save", focused, ACCENT);
                 let bw = btn.content.as_ref().width() as u16;
                 hit_map.push_target(
                     Rect::new(inner.x + 2, row_y, bw, 1),
@@ -568,7 +567,7 @@ pub fn render_tiers_step(
                 lines.push(Line::from(vec![Span::raw("  "), btn]));
             }
             TierRow::ApplySession => {
-                let btn = button_span("Apply to Current Session Only", focused, TOOL_COLOR);
+                let btn = button_span("Apply to this session", focused, TOOL_COLOR);
                 let bw = btn.content.as_ref().width() as u16;
                 hit_map.push_target(
                     Rect::new(inner.x + 2, row_y, bw, 1),
@@ -585,7 +584,7 @@ pub fn render_tiers_step(
         lines.push(Line::raw(""));
         lines.push(Line::from(Span::styled(
             format!(
-                "  ⚠ Consumer subscription ToS notice: [{}] marked consumer_subscription.",
+                "  Note: [{}] marked consumer-subscription; check provider ToS for automated workers.",
                 flagged.join(", ")
             ),
             Style::default().fg(WARN_COLOR),

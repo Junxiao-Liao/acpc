@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import type { FusionProfile, Harness, LocalSettings, TierMode } from './api'
+import type { Harness, LocalSettings, TierMode } from './api'
 import { errorMessage, requireData, requireSuccess } from './api'
 
 type Props = {
   harnesses: Harness[]
   settings: LocalSettings
-  profiles: FusionProfile[]
   initialTab?: 'tiers' | 'models'
   onSaved: () => Promise<void>
   onClose: () => void
@@ -22,7 +21,6 @@ function emptyToNull(value: string): string | null {
 export function FusionPanel({
   harnesses,
   settings,
-  profiles,
   initialTab = 'tiers',
   onSaved,
   onClose,
@@ -38,9 +36,7 @@ export function FusionPanel({
   const [middleModel, setMiddleModel] = useState(settings.middle_model ?? '')
   const [workerHarness, setWorkerHarness] = useState(settings.worker_harness ?? fallback)
   const [workerModel, setWorkerModel] = useState(settings.worker_model ?? '')
-  const [allowWorkers, setAllowWorkers] = useState(settings.allow_automated_workers)
   const [harnessDraftModels, setHarnessDraftModels] = useState<Record<string, string>>({})
-  const [profileName, setProfileName] = useState('')
   const [status, setStatus] = useState('')
   const [busyAction, setBusyAction] = useState<string | null>(null)
 
@@ -60,7 +56,6 @@ export function FusionPanel({
     setMiddleModel(settings.middle_model ?? '')
     setWorkerHarness((prev) => valid(settings.worker_harness ?? prev))
     setWorkerModel(settings.worker_model ?? '')
-    setAllowWorkers(settings.allow_automated_workers)
   }, [settings, harnesses, fallback])
 
   useEffect(() => {
@@ -146,10 +141,6 @@ export function FusionPanel({
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (api === undefined || busy) return
-    if (tierMode !== 'solo' && !allowWorkers) {
-      setStatus('Authorize automated downstream workers before enabling 2-tier or 3-tier Fusion.')
-      return
-    }
     setBusyAction('save-tiers')
     try {
       const next: LocalSettings = {
@@ -161,66 +152,13 @@ export function FusionPanel({
         middle_model: tierMode === 'three_tier' ? emptyToNull(middleModel) : null,
         worker_harness: tierMode !== 'solo' ? emptyToNull(workerHarness) : null,
         worker_model: tierMode !== 'solo' ? emptyToNull(workerModel) : null,
-        allow_automated_workers: allowWorkers,
+        allow_automated_workers: tierMode !== 'solo',
       }
       requireSuccess(await api.saveSettings(next))
       await onSaved()
-      setStatus('Saved Fusion tier settings to shared Turso DB.')
+      setStatus('Saved tier settings.')
     } catch (error) {
-      setStatus(errorMessage(error, 'Could not save Fusion settings.'))
-    } finally {
-      setBusyAction(null)
-    }
-  }
-
-  const saveAsProfile = async () => {
-    if (api === undefined || busy || profileName.trim() === '' || leadHarness === '') return
-    setBusyAction('save-profile')
-    try {
-      const name = profileName.trim()
-      requireSuccess(
-        await api.saveProfile(name, {
-          name,
-          tier_mode: tierMode,
-          lead_harness: leadHarness,
-          lead_model: emptyToNull(leadModel),
-          middle_harness: tierMode === 'three_tier' ? emptyToNull(middleHarness) : null,
-          middle_model: tierMode === 'three_tier' ? emptyToNull(middleModel) : null,
-          worker_harness: tierMode !== 'solo' ? emptyToNull(workerHarness) : null,
-          worker_model: tierMode !== 'solo' ? emptyToNull(workerModel) : null,
-        }),
-      )
-      setProfileName('')
-      await onSaved()
-      setStatus(`Saved profile "${name}".`)
-    } catch (error) {
-      setStatus(errorMessage(error, 'Could not save profile.'))
-    } finally {
-      setBusyAction(null)
-    }
-  }
-
-  const loadProfile = (profile: FusionProfile) => {
-    setTierMode(profile.tier_mode)
-    setLeadHarness(profile.lead_harness)
-    setLeadModel(profile.lead_model ?? '')
-    if (profile.middle_harness) setMiddleHarness(profile.middle_harness)
-    setMiddleModel(profile.middle_model ?? '')
-    if (profile.worker_harness) setWorkerHarness(profile.worker_harness)
-    setWorkerModel(profile.worker_model ?? '')
-    if (profile.tier_mode !== 'solo') setAllowWorkers(true)
-    setStatus(`Loaded profile "${profile.name}". Click Save Fusion defaults to apply.`)
-  }
-
-  const deleteProfile = async (name: string) => {
-    if (api === undefined || busy) return
-    setBusyAction(`delete-profile:${name}`)
-    try {
-      requireSuccess(await api.deleteProfile(name))
-      await onSaved()
-      setStatus(`Removed profile "${name}".`)
-    } catch (error) {
-      setStatus(errorMessage(error, 'Could not delete profile.'))
+      setStatus(errorMessage(error, 'Could not save tier settings.'))
     } finally {
       setBusyAction(null)
     }
@@ -272,7 +210,7 @@ export function FusionPanel({
   }
 
   return (
-    <section className="create-panel" aria-label="Fusion and Model Configuration">
+    <section className="create-panel" aria-label="Tiers and Model Configuration">
       <div className="panel-header-row">
         <div className="secret-tools">
           <button
@@ -280,14 +218,14 @@ export function FusionPanel({
             className={tab === 'tiers' ? undefined : 'quiet-button'}
             onClick={() => setTab('tiers')}
           >
-            Step 2 · Tiers &amp; Fusion
+            Step 2 · Tiers
           </button>
           <button
             type="button"
             className={tab === 'models' ? undefined : 'quiet-button'}
             onClick={() => setTab('models')}
           >
-            Step 3 · Per-Harness Models
+            Step 3 · Models
           </button>
         </div>
         <div className="secret-tools">
@@ -370,10 +308,10 @@ export function FusionPanel({
                 onClick={() => setTierMode(mode)}
               >
                 {mode === 'solo'
-                  ? '1-tier Solo'
+                  ? '1-tier'
                   : mode === 'two_tier'
-                    ? '2-tier Fusion'
-                    : '3-tier Fusion'}
+                    ? '2-tier'
+                    : '3-tier'}
               </button>
             ))}
           </div>
@@ -437,72 +375,18 @@ export function FusionPanel({
                 workerModel,
                 setWorkerModel,
               )}
-              <label>
-                <input
-                  type="checkbox"
-                  checked={allowWorkers}
-                  onChange={(e) => setAllowWorkers(e.currentTarget.checked)}
-                />{' '}
-                Authorize automated downstream workers
-              </label>
               {consumerFlagged.length > 0 && (
                 <p className="catalog-notice" role="status">
-                  Warning: [{consumerFlagged.join(', ')}] marked consumer_subscription; verify
-                  provider Terms of Service before automated delegation.
+                  Note: [{consumerFlagged.join(', ')}] marked consumer-subscription; check provider
+                  Terms of Service for automated workers.
                 </p>
               )}
             </>
           )}
 
           <button type="submit" disabled={busy}>
-            {busyAction === 'save-tiers' ? 'Saving...' : 'Save Fusion defaults'}
+            {busyAction === 'save-tiers' ? 'Saving...' : 'Save'}
           </button>
-
-          <div className="panel-header-row">
-            <input
-              aria-label="Profile name"
-              value={profileName}
-              placeholder="Save preset as..."
-              onChange={(e) => setProfileName(e.currentTarget.value)}
-            />
-            <button
-              type="button"
-              className="quiet-button"
-              disabled={busy || profileName.trim() === ''}
-              onClick={() => void saveAsProfile()}
-            >
-              Save profile
-            </button>
-          </div>
-          {profiles.length > 0 && (
-            <ul className="nav-list">
-              {profiles.map((prof) => (
-                <li key={prof.name} className="panel-header-row">
-                  <button
-                    type="button"
-                    className="quiet-button"
-                    onClick={() => loadProfile(prof)}
-                  >
-                    {prof.name} (
-                    {prof.tier_mode === 'solo'
-                      ? '1-tier'
-                      : prof.tier_mode === 'two_tier'
-                        ? '2-tier'
-                        : '3-tier'}
-                    )
-                  </button>
-                  <button
-                    type="button"
-                    className="quiet-button"
-                    disabled={busy}
-                    onClick={() => void deleteProfile(prof.name)}
-                  >
-                    Delete
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
         </form>
       )}
       {status !== '' && (

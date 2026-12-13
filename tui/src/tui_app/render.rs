@@ -7,6 +7,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::commands::{SlashCommand, match_slash_commands};
+use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render_overlays::render_overlay;
 use crate::tui_app::render_transcript::render_body;
 use crate::tui_app::selection::apply_screen_highlight;
@@ -17,138 +18,144 @@ use crate::tui_app::theme::{
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, apply_hover_highlight};
 
-pub fn draw(frame: &mut Frame<'_>, state: &TuiState) -> RenderMetrics {
-    let mut metrics = RenderMetrics::default();
+pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics) {
+    metrics.hit_map = HitMap::default();
     let area = frame.area();
     if area.width < 12 || area.height < 6 {
-        return metrics;
+        return;
     }
 
-    let approval_height = if state.pending_permissions.is_empty() {
-        0
-    } else {
-        4
-    };
-    let has_banner = approval_height == 0
-        && (state.toast.is_some()
-            || state.pending_op.is_some()
-            || !state.pending_forms.is_empty()
-            || !state.notice.is_empty());
-    let notice_height = u16::from(has_banner);
-    let composer_max = (area.height / 3).clamp(1, 6) as usize;
-    let composer_rows = state
-        .editor
-        .visual_height(area.width as usize, composer_max);
+    let fullscreen_overlay = matches!(state.overlay, Some(Overlay::Setup(_) | Overlay::Help { .. }));
+    if !fullscreen_overlay {
+        let approval_height = if state.pending_permissions.is_empty() {
+            0
+        } else {
+            4
+        };
+        let has_banner = approval_height == 0
+            && (state.toast.is_some()
+                || state.pending_op.is_some()
+                || !state.pending_forms.is_empty()
+                || !state.notice.is_empty());
+        let notice_height = u16::from(has_banner);
+        let composer_max = (area.height / 3).clamp(1, 6) as usize;
+        let composer_rows = state
+            .editor
+            .visual_height(area.width as usize, composer_max);
 
-    let vertical = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(4),
-            Constraint::Length(approval_height),
-            Constraint::Length(notice_height),
-            Constraint::Length(1),
-            Constraint::Length(composer_rows),
-            Constraint::Length(1),
-            Constraint::Length(1),
-        ])
-        .split(area);
+        let vertical = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Min(4),
+                Constraint::Length(approval_height),
+                Constraint::Length(notice_height),
+                Constraint::Length(1),
+                Constraint::Length(composer_rows),
+                Constraint::Length(1),
+                Constraint::Length(1),
+            ])
+            .split(area);
 
-    let body_area = vertical[0];
-    let approval_area = vertical[1];
-    let notice_area = vertical[2];
-    let top_rule_area = vertical[3];
-    let composer_area = vertical[4];
-    let bottom_rule_area = vertical[5];
-    let status_area = vertical[6];
+        let body_area = vertical[0];
+        let approval_area = vertical[1];
+        let notice_area = vertical[2];
+        let top_rule_area = vertical[3];
+        let composer_area = vertical[4];
+        let bottom_rule_area = vertical[5];
+        let status_area = vertical[6];
 
-    metrics.composer_area = composer_area;
-    render_body(frame, body_area, state, &mut metrics);
+        metrics.composer_area = composer_area;
+        render_body(frame, body_area, state, metrics);
 
-    if approval_height > 0
-        && let Some(card) = state.pending_permissions.first()
-    {
-        render_approval_card(
-            frame,
-            approval_area,
-            card,
-            state.approval_selected,
-            state.approval_in_grace(),
-            &mut metrics.hit_map,
-        );
-    } else if notice_height > 0 {
-        render_notice_line(frame, notice_area, state, &mut metrics.hit_map);
-    }
-
-    let rule = "─".repeat(area.width as usize);
-    let rule_color = if state.active_turn.is_some() || state.pending_op.is_some() {
-        ACCENT
-    } else if state.overlay.is_none() {
-        BORDER_FOCUS
-    } else {
-        BORDER
-    };
-    frame.render_widget(
-        Paragraph::new(Span::styled(rule.clone(), Style::default().fg(rule_color))),
-        top_rule_area,
-    );
-    frame.render_widget(
-        Paragraph::new(Span::styled(rule, Style::default().fg(BORDER))),
-        bottom_rule_area,
-    );
-
-    let placeholder = if state.logical_session_id.is_none() {
-        "Configure a harness with /setup or /harnesses to start"
-    } else if state.active_turn.is_some() {
-        "Type to queue a follow-up prompt (Esc to cancel active turn)"
-    } else {
-        "Ask anything...  (/model, /fusion, /setup, /resume, /help)"
-    };
-    let composer_focused = state.overlay.is_none();
-    let rendered = state.editor.render(
-        composer_area.width as usize,
-        composer_area.height as usize,
-        composer_focused,
-        placeholder,
-    );
-    frame.render_widget(Paragraph::new(rendered.lines), composer_area);
-    if composer_focused {
-        metrics
-            .hit_map
-            .push_target(composer_area, HitTarget::Composer);
-    }
-    render_status_bar(frame, status_area, state, &mut metrics.hit_map);
-
-    if state.overlay.is_none() {
-        let matches = match_slash_commands(state.editor.text());
-        if !matches.is_empty() {
-            render_slash_popup(
+        if approval_height > 0
+            && let Some(card) = state.pending_permissions.first()
+        {
+            render_approval_card(
                 frame,
-                top_rule_area,
-                &matches,
-                state.slash_selected,
+                approval_area,
+                card,
+                state.approval_selected,
+                state.approval_in_grace(),
                 &mut metrics.hit_map,
             );
+        } else if notice_height > 0 {
+            render_notice_line(frame, notice_area, state, &mut metrics.hit_map);
         }
-        if state.pending_permissions.is_empty() || !state.editor.is_empty() {
-            frame.set_cursor_position((
-                composer_area.x.saturating_add(rendered.cursor_col),
-                composer_area.y.saturating_add(rendered.cursor_row),
-            ));
+
+        let rule = "─".repeat(area.width as usize);
+        let rule_color = if state.active_turn.is_some() || state.pending_op.is_some() {
+            ACCENT
+        } else if state.overlay.is_none() {
+            BORDER_FOCUS
+        } else {
+            BORDER
+        };
+        frame.render_widget(
+            Paragraph::new(Span::styled(rule.clone(), Style::default().fg(rule_color))),
+            top_rule_area,
+        );
+        frame.render_widget(
+            Paragraph::new(Span::styled(rule, Style::default().fg(BORDER))),
+            bottom_rule_area,
+        );
+
+        let placeholder = if state.logical_session_id.is_none() {
+            "Run /setup to configure a harness"
+        } else if state.active_turn.is_some() {
+            "Type to queue a follow-up (Esc cancels)"
+        } else {
+            "Type a message or /help"
+        };
+        let composer_focused = state.overlay.is_none();
+        let rendered = state.editor.render(
+            composer_area.width as usize,
+            composer_area.height as usize,
+            composer_focused,
+            placeholder,
+        );
+        frame.render_widget(Paragraph::new(rendered.lines), composer_area);
+        if composer_focused {
+            metrics
+                .hit_map
+                .push_target(composer_area, HitTarget::Composer);
         }
-    } else if let Some(overlay) = &state.overlay {
+        render_status_bar(frame, status_area, state, &mut metrics.hit_map);
+
+        if state.overlay.is_none() {
+            let matches = match_slash_commands(state.editor.text());
+            if !matches.is_empty() {
+                render_slash_popup(
+                    frame,
+                    top_rule_area,
+                    &matches,
+                    state.slash_selected,
+                    &mut metrics.hit_map,
+                );
+            }
+            if state.pending_permissions.is_empty() || !state.editor.is_empty() {
+                frame.set_cursor_position((
+                    composer_area.x.saturating_add(rendered.cursor_col),
+                    composer_area.y.saturating_add(rendered.cursor_row),
+                ));
+            }
+        }
+    }
+
+    if let Some(overlay) = &state.overlay {
         render_overlay(frame, area, state, overlay, &mut metrics.hit_map);
     }
 
     if state.screen_selection.is_some() {
+        metrics.frame_buffer = Some(frame.buffer_mut().clone());
         apply_screen_highlight(frame.buffer_mut(), state.screen_selection.as_ref());
+    } else {
+        metrics.frame_buffer = None;
     }
     apply_hover_highlight(
         frame.buffer_mut(),
         &metrics.hit_map,
         state.hover_target.as_ref(),
     );
-    metrics.frame_buffer = Some(frame.buffer_mut().clone());
-    metrics
 }
 
 fn render_approval_card(
@@ -180,9 +187,9 @@ fn render_approval_card(
         col = col.saturating_add(w + 1);
     }
     let title = if in_grace {
-        " Approval Required · review… "
+        " Approval… "
     } else {
-        " Approval Required (←→ / Enter / click or hotkey) "
+        " Approval "
     };
     let block = Block::default()
         .borders(Borders::ALL)
@@ -419,9 +426,6 @@ fn render_slash_popup(
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(BORDER_FOCUS))
-        .title(Span::styled(
-            " Commands (Tab complete, Enter or click run) ",
-            Style::default().fg(TEXT_MUTED),
-        ));
+        .title(Span::styled(" Commands ", Style::default().fg(TEXT_MUTED)));
     frame.render_widget(Paragraph::new(lines).block(block), popup);
 }

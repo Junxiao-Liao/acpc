@@ -50,20 +50,30 @@ fn try_os_clipboard(text: &str) -> bool {
             .into_iter()
             .any(|(program, args)| run_clipboard_program(program, args, text));
     }
-    let unix_candidates: &[(&str, &[&str])] = &[
-        ("wl-copy", &[]),
-        ("xclip", &["-selection", "clipboard"]),
-        ("xsel", &["--clipboard", "--input"]),
-        ("powershell.exe", ps_args),
-        ("pwsh.exe", ps_args),
-    ];
-    if unix_candidates
-        .iter()
-        .any(|(program, args)| run_clipboard_program(program, args, text))
+    if std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && run_clipboard_program("wl-copy", &[], text)
     {
         return true;
     }
-    text.is_ascii() && run_clipboard_program("clip.exe", &[], text)
+    if std::env::var_os("DISPLAY").is_some() {
+        if run_clipboard_program("xclip", &["-selection", "clipboard"], text) {
+            return true;
+        }
+        if run_clipboard_program("xsel", &["--clipboard", "--input"], text) {
+            return true;
+        }
+    }
+    let is_wsl = std::env::var_os("WSL_DISTRO_NAME").is_some()
+        || std::env::var_os("WSL_INTEROP").is_some();
+    if is_wsl {
+        if run_clipboard_program("powershell.exe", ps_args, text)
+            || run_clipboard_program("pwsh.exe", ps_args, text)
+        {
+            return true;
+        }
+        return text.is_ascii() && run_clipboard_program("clip.exe", &[], text);
+    }
+    false
 }
 
 fn run_clipboard_program(program: &str, args: &[&str], text: &str) -> bool {

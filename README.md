@@ -1,12 +1,12 @@
 # acpc
 
-Generic, config-only multi-harness [ACP](https://agentclientprotocol.com/) client and pure-ACP message-passing meta-harness built on one Rust core (`acpc-core`).
+Generic, config-only multi-harness [ACP](https://agentclientprotocol.com/) client and pure-ACP message-passing orchestrator built on one Rust core (`acpc-core`).
 
 ## Core features
 
-- **Zero-config local ACP client** — run `acpc` directly for a full-screen 3-step Setup Hub (`1 Harnesses -> 2 Tiers -> 3 Models`; zero hardcoded harnesses; explicit non-blocking sync from the official ACP Registry with local-`PATH`-first resolution and explicit `npx`/`uvx` consent, simplified custom harness form with auto-derived ID & per-harness default model, and live ACP handshake + model discovery probing) backed by one shared local Turso database (`acpc.db`) across TUI and Electron Desktop, with ACP v2 preferred and v1 fallback
-- **Pure-ACP 1/2/3-tier Fusion orchestration** — interactive `/model` & `/fusion` configurator for Lead/Middle/Worker harnesses, per-harness default models & per-tier overrides, saved profiles, live worker cards, and usage rollups with zero MCP injection
-- **Modern harness TUI & Electron desktop** — frameless `ratatui` TUI (markdown with drag-to-copy selection & code-block copy buttons, native Copy Mode via `Ctrl+S`, full mouse click/hover, draggable scrollbars & split-pane dividers, updating tool rows, multiline cursor editor, slash autocomplete, inline approvals, structured ACP v2 forms, `/resume`, `/switch`, `--plain` fallback) plus Electron Desktop sharing the exact same local Turso DB with real-time SSE streaming and 3-step Harnesses/Tiers/Models UI
+- **Zero-config local ACP client** — run `acpc` directly for 3-step Setup (`1 Harnesses -> 2 Tiers -> 3 Models`; zero hardcoded harnesses; explicit non-blocking sync from the official ACP Registry with local-`PATH`-first resolution and explicit `npx`/`uvx` consent, custom harness form where bare commands auto-probe `<cmd> acp` then `<cmd>`, and live ACP handshake + model discovery probing) backed by one shared local Turso database (`acpc.db`) across TUI and Electron Desktop, with ACP v2 preferred and v1 fallback
+- **Pure-ACP 1/2/3-tier orchestration** — interactive `/model` & `/tiers` configurator (keyboard-navigable tier tabs, inline `←`/`→` cycling + `Enter`/click harness dropdown, per-harness default models & per-tier overrides, live worker cards, and usage rollups with zero MCP injection)
+- **TUI & Electron desktop** — frameless `ratatui` TUI (markdown with drag-to-copy selection & code-block copy buttons, native Copy Mode via `Ctrl+S`, mouse click/hover, draggable scrollbars & split-pane dividers, updating tool rows, multiline cursor editor, slash autocomplete, inline approvals, structured ACP v2 forms, `/resume`, `/switch`, `--plain` fallback) plus Electron Desktop sharing the exact same local Turso DB with real-time SSE streaming and 3-step Harnesses/Tiers/Models UI
 - **Canonical history and mid-session switching** — local event store, `-c`/`--continue`, `-r`/`--resume`, native `session/list` import, and semantic handoff across harnesses
 - **Hosted Web PWA and live remote control** — optional cloud Chats/Projects (Turso, email OTP + JWT, sandboxed HTML/SVG/Markdown/Mermaid/CSV/JSON previews, Web Push), ephemeral Secret Chats, and live bridged Agentic Works excluded from cloud persistence
 
@@ -16,7 +16,7 @@ Generic, config-only multi-harness [ACP](https://agentclientprotocol.com/) clien
 acpc
 ```
 
-On first run, `acpc` opens a full-screen 3-step Setup Hub (`1 Harnesses -> 2 Tiers -> 3 Models`) with zero built-in harnesses: explicitly sync the official ACP Registry in the background (resolved against your local `PATH` first, with explicit consent required for `npx`/`uvx` package runners) or add any custom local ACP command (auto-deriving the harness ID), test & discover its ACP models, and configure tiers and default models. Inside a session, use `/model` to pick from available models with live fuzzy search, `/fusion` to configure 1/2/3-tier orchestration, `/harnesses` to manage harnesses, `/resume` to switch sessions, `Ctrl+S` to toggle native terminal Copy Mode, and `/help` for all commands and keybindings.
+On first run, `acpc` opens 3-step Setup (`1 Harnesses -> 2 Tiers -> 3 Models`) with zero built-in harnesses: sync the official ACP Registry in the background (resolved against your local `PATH` first, with explicit consent required for `npx`/`uvx` package runners) or add any custom local ACP command (entering a bare command auto-probes `<cmd> acp` then `<cmd>`), probe its ACP models, and configure tiers and default models. Inside a session, use `/model` to pick from available models with live fuzzy search, `/tiers` (aliases `/tier`, `/fusion`) to configure 1/2/3-tier orchestration, `/harnesses` to manage harnesses, `/resume` to switch sessions, `Ctrl+S` to toggle native terminal Copy Mode, and `/help` for all commands and keybindings.
 
 You can also manage harnesses or Fusion settings non-interactively:
 

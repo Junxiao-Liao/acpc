@@ -141,16 +141,19 @@ def mock_login():
     print("Authorized", flush=True)
 
 
-def run_pty(cmd, interactions):
+def run_pty(cmd, interactions, extra_env=None):
     master_fd, slave_fd = pty.openpty()
     fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 110, 0, 0))
+    env = {**os.environ, "TERM": "xterm-256color"}
+    if extra_env:
+        env.update(extra_env)
     proc = subprocess.Popen(
         cmd,
         stdin=slave_fd,
         stdout=slave_fd,
         stderr=slave_fd,
         close_fds=True,
-        env={**os.environ, "TERM": "xterm-256color"},
+        env=env,
     )
     os.close(slave_fd)
     collected = bytearray()
@@ -196,10 +199,10 @@ def check_first_run_onboarding(cwd, data_dir):
     )
     assert code == 0, f"first-run onboarding exited with {code}: {out[-400:]}"
     assert "1 Harnesses" in out and "2 Tiers" in out and "3 Models" in out, (
-        f"missing 3-step Setup Hub: {out[-500:]}"
+        f"missing 3-step Setup: {out[-500:]}"
     )
-    assert "Sync official ACP Registry" in out, f"missing explicit registry sync option: {out[-500:]}"
-    assert "+ Add custom" in out, f"missing top-pinned Add custom action: {out[-500:]}"
+    assert "Sync ACP Registry" in out, f"missing explicit registry sync option: {out[-500:]}"
+    assert "+ Add harness" in out, f"missing top-pinned Add harness action: {out[-500:]}"
 
 
 def check_registry_sync_consent_and_probe(cwd, data_dir, bin_dir):
@@ -531,23 +534,33 @@ def check_fullscreen_zero_arg_and_fusion(cwd, data_dir):
             pump(0.2)
             if "echo(model-alpha)" in text():
                 break
-        os.write(fd, b"/fusion\r")
-        pump(0.4)
+        os.write(fd, b"/tiers\r")
+        pump(0.35)
+        os.write(fd, b"\x1b[C")
+        pump(0.2)
+        os.write(fd, b"\x1b[B")
+        pump(0.15)
+        os.write(fd, b"\r")
+        pump(0.2)
         os.write(fd, b"\x1b")
-        pump(0.25)
+        pump(0.15)
+        os.write(fd, b"\x1b")
+        pump(0.2)
         os.write(fd, b"/harnesses\r")
         pump(0.35)
         os.write(fd, b"\x1b")
-        pump(0.25)
+        pump(0.2)
         os.write(fd, b"/model\r")
         pump(0.35)
         os.write(fd, b"\x1b")
-        pump(0.25)
+        pump(0.2)
         os.write(fd, b"/help\r")
         pump(0.35)
         os.write(fd, b"\x1b")
-        pump(0.25)
-        os.write(fd, b"/quit\r")
+        pump(0.2)
+        os.write(fd, b"\x03")
+        pump(0.15)
+        os.write(fd, b"\x03")
         pump(0.3)
 
     code, out = run_pty(
@@ -556,9 +569,13 @@ def check_fullscreen_zero_arg_and_fusion(cwd, data_dir):
     )
     assert code == 0, f"fullscreen TUI exited with {code}: {out[-400:]}"
     assert "echo(model-alpha)" in out and "hello tui" in out, f"missing echoed response: {out[-400:]}"
-    assert "1-tier Solo" in out and "2-tier Fusion" in out, f"missing /fusion tiers step: {out[-500:]}"
-    assert "Your Harnesses" in out and "ACP Registry" in out, f"missing /harnesses step: {out[-500:]}"
+    assert "1-tier" in out and "2-tier (Lead" in out, f"missing /tiers step: {out[-500:]}"
+    assert "Worker" in out, f"keyboard right-arrow did not switch to 2-tier: {out[-500:]}"
+    assert "Harnesses" in out and "ACP Registry" in out, f"missing /harnesses step: {out[-500:]}"
     assert "Alpha Fast" in out and "Beta Deep" in out, f"missing /model immediate list: {out[-500:]}"
+    assert "local ACP meta-harness" not in out and "Quick actions" not in out, (
+        f"hype wording still rendered: {out[:500]}"
+    )
 
 
 def check_plain_features(cwd, data_dir):
@@ -615,6 +632,70 @@ def check_interactive_orchestration_with_worker_model(cwd, data_dir):
     assert "worker-done(model-beta)" in proc.stdout, f"missing per-tier model worker output: {proc.stdout}"
 
 
+def check_bare_command_autodetect(cwd, data_dir, bin_dir):
+    subcmd_bin = bin_dir / "mock-subcmd"
+    subcmd_bin.write_text(
+        f'#!/bin/sh\nif [ "$1" = "acp" ]; then\n  exec "{sys.executable}" "{SCRIPT}" --mock-agent\nfi\nexit 1\n',
+        encoding="utf-8",
+    )
+    subcmd_bin.chmod(0o755)
+
+    bare_bin = bin_dir / "mock-bare"
+    bare_bin.write_text(
+        f'#!/bin/sh\nif [ "$#" -eq 0 ]; then\n  exec "{sys.executable}" "{SCRIPT}" --mock-agent\nfi\nexit 1\n',
+        encoding="utf-8",
+    )
+    bare_bin.chmod(0o755)
+
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
+
+    def interact(fd, pump, text):
+        pump(0.5)
+        os.write(fd, b"n")
+        pump(0.2)
+        os.write(fd, b"mock-subcmd\t\t\t\t\r")
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            pump(0.15)
+            if "Saved 'mock-subcmd'" in text():
+                break
+        os.write(fd, b"n")
+        pump(0.2)
+        os.write(fd, b"mock-bare\t\t\t\t\r")
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            pump(0.15)
+            if "Saved 'mock-bare'" in text():
+                break
+        os.write(fd, b"\x03")
+        pump(0.15)
+        os.write(fd, b"\x03")
+        pump(0.2)
+
+    code, out = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        extra_env={"PATH": env["PATH"]},
+    )
+    assert code == 0, f"autodetect TUI exited with {code}: {out[-600:]}"
+
+    listed = subprocess.run(
+        [str(acpc_binary()), "--data-dir", str(data_dir), "harness", "list"],
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert listed.returncode == 0, f"harness list failed: {listed.stderr}"
+    assert "mock-subcmd\tmock-subcmd acp" in listed.stdout or "mock-subcmd (default)\tmock-subcmd acp" in listed.stdout, (
+        f"expected bare command to auto-detect `acp` arg: {listed.stdout!r}\nSCREEN:\n{out[-800:]}"
+    )
+    assert "mock-bare\tmock-bare\n" in listed.stdout or "mock-bare\tmock-bare\t" in listed.stdout, (
+        f"expected standalone binary to fall back to bare command: {listed.stdout!r}\nSCREEN:\n{out[-800:]}"
+    )
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--mock-agent":
         mock_agent()
@@ -631,6 +712,7 @@ def main():
         check_first_run_onboarding(workspace, base / "data-empty")
         bin_dir = base / "bin"
         bin_dir.mkdir()
+        check_bare_command_autodetect(workspace, base / "data-autodetect", bin_dir)
         check_registry_sync_consent_and_probe(workspace, base / "data-registry", bin_dir)
         check_self_update(base)
         check_uninstall(base)

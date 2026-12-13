@@ -73,6 +73,29 @@ impl HarnessProbeResult {
     }
 }
 
+pub async fn probe_harness_auto(
+    harness: &Harness,
+    local_cwd: &Path,
+) -> anyhow::Result<(Harness, HarnessProbeResult)> {
+    if !harness.args.is_empty() {
+        let result = probe_harness(harness, local_cwd).await?;
+        return Ok((harness.clone(), result));
+    }
+    let mut with_acp = harness.clone();
+    with_acp.args = vec!["acp".to_owned()];
+    match probe_harness(&with_acp, local_cwd).await {
+        Ok(result) => Ok((with_acp, result)),
+        Err(acp_err) => match probe_harness(harness, local_cwd).await {
+            Ok(result) => Ok((harness.clone(), result)),
+            Err(bare_err) => Err(anyhow!(
+                "'{} acp' failed ({acp_err}); '{}' failed ({bare_err})",
+                harness.command,
+                harness.command
+            )),
+        },
+    }
+}
+
 pub async fn probe_harness(
     harness: &Harness,
     local_cwd: &Path,

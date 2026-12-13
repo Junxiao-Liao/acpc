@@ -131,8 +131,7 @@ async fn main() -> anyhow::Result<()> {
             }
             Some(active)
         }
-        None if settings.allow_automated_workers => settings.active_orchestration(),
-        None => None,
+        None => settings.active_orchestration(),
     };
 
     let harness_id = if resume_id.is_some() {

@@ -1,6 +1,6 @@
 use std::io;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use acpc_core::LocalEventStore;
 use acpc_core::approvals::DecisionBroker;
@@ -14,11 +14,14 @@ use tokio::sync::{mpsc, watch};
 
 use crate::remote_bridge::LiveBridge;
 use crate::tui_app::bridge::{handle_active_command, recv_bridge};
+use crate::tui_app::drain_and_coalesce_events;
 use crate::tui_app::input::{UiAction, handle_key, handle_paste};
 use crate::tui_app::pointer::{PointerState, handle_mouse};
 use crate::tui_app::render;
 use crate::tui_app::session_ops::{ActiveSession, open_pending_form_from_broker, refresh_events};
 use crate::tui_app::state::{RenderMetrics, TuiState};
+
+const MIN_STREAM_FRAME_GAP: Duration = Duration::from_millis(25);
 
 pub(super) struct TurnRunContext<'a> {
     pub terminal: &'a mut Terminal<CrosstermBackend<io::Stdout>>,
@@ -55,6 +58,8 @@ pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyh
 
     let mut ticker = tokio::time::interval(Duration::from_millis(100));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut last_draw = Instant::now() - MIN_STREAM_FRAME_GAP;
+    let mut pending_stream_draw = false;
 
     if let Some(orch) = state.orchestration.clone() {
         let registry = store.load_registry().await?;
@@ -82,30 +87,53 @@ pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyh
                 _ = ticker.tick() => {
                     state.tick = state.tick.wrapping_add(1);
                     state.prune_expired_toast();
+                    pending_stream_draw = false;
                     draw_into_metrics(terminal, state, last_metrics);
+                    last_draw = Instant::now();
                 }
                 changed = store_watch.changed() => {
                     if changed.is_ok() {
                         refresh_events(store, logical_session_id, state).await;
-                        draw_into_metrics(terminal, state, last_metrics);
+                        if last_draw.elapsed() >= MIN_STREAM_FRAME_GAP {
+                            pending_stream_draw = false;
+                            draw_into_metrics(terminal, state, last_metrics);
+                            last_draw = Instant::now();
+                        } else {
+                            pending_stream_draw = true;
+                        }
                     }
                 }
-                Some(ev) = event_rx.recv() => {
-                    if handle_active_term_event(
-                        ev,
-                        queue,
-                        broker,
-                        turn,
-                        state,
-                        pointer,
-                        last_metrics,
-                        quitting,
-                        deferred_switch,
-                        toggle_copy_mode,
-                    )
-                    .await
-                    {
+                Some(first_ev) = event_rx.recv() => {
+                    let batch = drain_and_coalesce_events(first_ev, event_rx);
+                    let mut redraw = pending_stream_draw;
+                    for ev in batch {
+                        if handle_active_term_event(
+                            ev,
+                            queue,
+                            broker,
+                            turn,
+                            state,
+                            pointer,
+                            last_metrics,
+                            quitting,
+                            deferred_switch,
+                            toggle_copy_mode,
+                        )
+                        .await
+                        {
+                            redraw = true;
+                        }
+                        if *quitting {
+                            break;
+                        }
+                    }
+                    if *quitting {
+                        return Ok(());
+                    }
+                    if redraw {
+                        pending_stream_draw = false;
                         draw_into_metrics(terminal, state, last_metrics);
+                        last_draw = Instant::now();
                     }
                 }
             }
@@ -141,30 +169,53 @@ pub(super) async fn run_turn(turn: &QueuedTurn, ctx: TurnRunContext<'_>) -> anyh
             _ = ticker.tick() => {
                 state.tick = state.tick.wrapping_add(1);
                 state.prune_expired_toast();
+                pending_stream_draw = false;
                 draw_into_metrics(terminal, state, last_metrics);
+                last_draw = Instant::now();
             }
             changed = store_watch.changed() => {
                 if changed.is_ok() {
                     refresh_events(store, logical_session_id, state).await;
-                    draw_into_metrics(terminal, state, last_metrics);
+                    if last_draw.elapsed() >= MIN_STREAM_FRAME_GAP {
+                        pending_stream_draw = false;
+                        draw_into_metrics(terminal, state, last_metrics);
+                        last_draw = Instant::now();
+                    } else {
+                        pending_stream_draw = true;
+                    }
                 }
             }
-            Some(ev) = event_rx.recv() => {
-                if handle_active_term_event(
-                    ev,
-                    queue,
-                    broker,
-                    turn,
-                    state,
-                    pointer,
-                    last_metrics,
-                    quitting,
-                    deferred_switch,
-                    toggle_copy_mode,
-                )
-                .await
-                {
+            Some(first_ev) = event_rx.recv() => {
+                let batch = drain_and_coalesce_events(first_ev, event_rx);
+                let mut redraw = pending_stream_draw;
+                for ev in batch {
+                    if handle_active_term_event(
+                        ev,
+                        queue,
+                        broker,
+                        turn,
+                        state,
+                        pointer,
+                        last_metrics,
+                        quitting,
+                        deferred_switch,
+                        toggle_copy_mode,
+                    )
+                    .await
+                    {
+                        redraw = true;
+                    }
+                    if *quitting {
+                        break;
+                    }
+                }
+                if *quitting {
+                    return Ok(());
+                }
+                if redraw {
+                    pending_stream_draw = false;
                     draw_into_metrics(terminal, state, last_metrics);
+                    last_draw = Instant::now();
                 }
             }
             Some(cmd) = recv_bridge(bridge) => {
@@ -186,13 +237,9 @@ fn draw_into_metrics(
     state: &TuiState,
     last_metrics: &mut RenderMetrics,
 ) {
-    let mut slot = None;
     let _ = terminal.draw(|frame| {
-        slot = Some(render::draw(frame, state));
+        render::draw(frame, state, last_metrics);
     });
-    if let Some(m) = slot {
-        *last_metrics = m;
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -221,7 +268,7 @@ async fn handle_active_term_event(
     match action {
         UiAction::Quit => {
             *quitting = true;
-            let _ = queue.cancel_active(turn.id).await;
+            turn.cancellation.cancel();
         }
         UiAction::CancelTurn => {
             let _ = queue.cancel_active(turn.id).await;

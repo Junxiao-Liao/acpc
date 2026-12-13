@@ -18,6 +18,7 @@ const SCHEMA: &str = include_str!("schema.sql");
 #[derive(Clone)]
 pub struct LocalEventStore {
     pub(super) database: turso::Database,
+    pub(super) reader: Arc<Mutex<Option<turso::Connection>>>,
     pub(super) writer: Arc<Mutex<()>>,
     pub(super) changes: tokio::sync::watch::Sender<()>,
     data_dir: Option<PathBuf>,
@@ -67,6 +68,7 @@ impl LocalEventStore {
         let (changes, _) = tokio::sync::watch::channel(());
         Self {
             database,
+            reader: Arc::new(Mutex::new(None)),
             writer: Arc::new(Mutex::new(())),
             changes,
             data_dir,
@@ -91,6 +93,16 @@ impl LocalEventStore {
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.execute_batch("PRAGMA foreign_keys = ON").await?;
         Ok(connection)
+    }
+
+    pub(super) async fn read_connection(
+        &self,
+    ) -> anyhow::Result<tokio::sync::MutexGuard<'_, Option<turso::Connection>>> {
+        let mut guard = self.reader.lock().await;
+        if guard.is_none() {
+            *guard = Some(self.connection().await?);
+        }
+        Ok(guard)
     }
 
     pub fn data_dir(&self) -> Option<&Path> {
@@ -157,7 +169,10 @@ impl LocalEventStore {
     }
 
     pub async fn latest_binding(&self, logical_session_id: Uuid) -> anyhow::Result<StoredBinding> {
-        let connection = self.connection().await?;
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
         let key = logical_session_id.to_string();
         let mut session_rows = connection
             .query(
@@ -213,13 +228,19 @@ impl LocalEventStore {
     }
 
     pub async fn exists(&self, logical_session_id: Uuid) -> anyhow::Result<bool> {
-        let connection = self.connection().await?;
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
         let key = logical_session_id.to_string();
-        session_exists(&connection, &key).await
+        session_exists(connection, &key).await
     }
 
     pub async fn recent_sessions(&self) -> anyhow::Result<Vec<LocalSessionSummary>> {
-        let connection = self.connection().await?;
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
         let mut rows = connection
             .query(include_str!("recent_sessions.sql"), ())
             .await?;
@@ -238,7 +259,10 @@ impl LocalEventStore {
     }
 
     pub async fn latest_session_for_cwd(&self, cwd: &str) -> anyhow::Result<Option<Uuid>> {
-        let connection = self.connection().await?;
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
         let mut rows = connection
             .query(
                 "SELECT logical_session_id FROM sessions WHERE cwd = ?1 ORDER BY created_at_ms DESC, logical_session_id DESC LIMIT 1",
@@ -258,10 +282,13 @@ impl LocalEventStore {
         after_seq: i64,
     ) -> anyhow::Result<Vec<SessionEvent>> {
         ensure!(after_seq >= 0, "replay cursor must not be negative");
-        let connection = self.connection().await?;
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
         let key = logical_session_id.to_string();
         ensure!(
-            session_exists(&connection, &key).await?,
+            session_exists(connection, &key).await?,
             "unknown logical session"
         );
         let mut rows = connection

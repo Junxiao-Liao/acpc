@@ -11,7 +11,7 @@ use crate::tui_app::overlay_state::{HarnessForm, HarnessPane, Overlay, SetupStep
 use crate::tui_app::render::approval_choices;
 use crate::tui_app::setup_form_input::{submit_form, trigger_form_probe};
 use crate::tui_app::setup_input::{
-    activate_registry_row, build_fusion_apply, open_model_picker_for_setup_row,
+    activate_registry_row, build_fusion_apply, open_model_picker_for_setup_row, open_tier_dropdown,
     start_session_from_setup,
 };
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
@@ -63,13 +63,10 @@ pub fn dispatch_click(
         }
         HitTarget::WelcomeAction(cmd) => dispatch_composer_line(state, cmd),
         HitTarget::CopyCodeBlock(idx) => {
-            if let Some(code) = metrics.code_blocks.get(idx) {
+            if let Some(code) = metrics.transcript_cache.code_blocks.get(idx) {
                 let _ = copy_text(code);
                 let lines = code.lines().count().max(1);
-                state.set_toast(
-                    format!("Copied code block ({lines} line(s))"),
-                    ToastKind::Success,
-                );
+                state.set_toast(format!("Copied code ({lines} line(s))"), ToastKind::Success);
             }
             UiAction::None
         }
@@ -102,6 +99,7 @@ pub fn dispatch_click(
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
                 setup.form = None;
                 setup.pending_consent = None;
+                setup.tier_dropdown = None;
                 setup.filtering = false;
                 setup.step = SetupStep::from_index(step_idx);
             }
@@ -185,6 +183,7 @@ pub fn dispatch_click(
                         default_model: None,
                     },
                     discovered_models: Vec::new(),
+                    auto_detect: false,
                 };
             }
             UiAction::None
@@ -258,41 +257,46 @@ pub fn dispatch_click(
                     2 => TierMode::ThreeTier,
                     _ => TierMode::Solo,
                 };
+                setup.tier_focused = 0;
+                setup.tier_dropdown = None;
                 setup.clamp_selections();
             }
             UiAction::None
         }
         HitTarget::FusionRow(idx) => {
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                let was_sel = setup.tier_focused == idx;
                 setup.tier_focused = idx;
                 let rows = setup.tier_rows();
                 if let Some(row) = rows.get(idx).copied() {
-                    if matches!(row, TierRow::AuthorizeWorkers) {
-                        setup.allow_automated_workers = !setup.allow_automated_workers;
-                        setup.status.clear();
-                    } else if was_sel || is_double {
-                        let names: Vec<String> =
-                            setup.configured.iter().map(|(id, _)| id.clone()).collect();
-                        match row {
-                            TierRow::LeadHarness => cycle_next(&names, &mut setup.lead_harness),
-                            TierRow::MiddleHarness => cycle_next(&names, &mut setup.middle_harness),
-                            TierRow::WorkerHarness => cycle_next(&names, &mut setup.worker_harness),
-                            _ => {}
+                    match row {
+                        TierRow::LeadHarness | TierRow::MiddleHarness | TierRow::WorkerHarness => {
+                            if setup.tier_dropdown.is_some_and(|dd| dd.row == row) {
+                                setup.tier_dropdown = None;
+                            } else {
+                                open_tier_dropdown(setup, row);
+                            }
+                        }
+                        _ => {
+                            setup.tier_dropdown = None;
                         }
                     }
                 }
             }
             UiAction::None
         }
+        HitTarget::TierDropdownOption(idx) => {
+            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut()
+                && let Some(dd) = setup.tier_dropdown.take()
+                && let Some((id, _)) = setup.configured.get(idx)
+            {
+                let chosen = id.clone();
+                setup.set_harness_for_tier_row(dd.row, chosen);
+            }
+            UiAction::None
+        }
         HitTarget::FusionAction(kind) => {
             if let Some(Overlay::Setup(mut setup)) = state.overlay.take() {
-                if setup.tier_mode != TierMode::Solo && !setup.allow_automated_workers {
-                    setup.status = "Authorize automated downstream workers first.".to_owned();
-                    setup.status_is_error = true;
-                    state.overlay = Some(Overlay::Setup(setup));
-                    return UiAction::None;
-                }
+                setup.tier_dropdown = None;
                 let save_default = kind == "save";
                 let action = UiAction::ApplyFusion(build_fusion_apply(&setup, save_default));
                 if setup.first_run {
@@ -448,12 +452,4 @@ pub fn dispatch_click(
         }
         _ => UiAction::None,
     }
-}
-
-fn cycle_next(list: &[String], current: &mut String) {
-    if list.is_empty() {
-        return;
-    }
-    let idx = list.iter().position(|id| id == current).unwrap_or(0);
-    *current = list[(idx + 1) % list.len()].clone();
 }

@@ -21,7 +21,10 @@ impl LocalEventStore {
     }
 
     pub async fn list_harnesses(&self) -> anyhow::Result<BTreeMap<String, Harness>> {
-        let connection = self.connection().await?;
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
         let mut harnesses = BTreeMap::new();
         let mut rows = connection
             .query(
@@ -146,7 +149,10 @@ impl LocalEventStore {
     }
 
     pub async fn load_settings(&self) -> anyhow::Result<LocalSettings> {
-        let connection = self.connection().await?;
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
         let mut rows = connection
             .query(
                 "SELECT tier_mode, lead_harness_id, lead_model_id, middle_harness_id, middle_model_id,
@@ -210,7 +216,10 @@ impl LocalEventStore {
     }
 
     pub async fn list_profiles(&self) -> anyhow::Result<Vec<FusionProfile>> {
-        let connection = self.connection().await?;
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
         let mut rows = connection
             .query(
                 "SELECT profile_name, tier_mode, lead_harness_id, lead_model_id,

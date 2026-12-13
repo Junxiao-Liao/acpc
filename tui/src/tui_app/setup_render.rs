@@ -11,7 +11,7 @@ use crate::tui_app::setup_models_render::render_models_step;
 use crate::tui_app::setup_steps_render::{
     render_consent_view, render_harness_form_view, render_tiers_step,
 };
-use crate::tui_app::state::TuiState;
+use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{
     ACCENT, ERR_COLOR, OK_COLOR, ROW_FOCUS_BG, SPINNER, SURFACE_RAISED, TEXT, TEXT_FAINT,
     TEXT_MUTED, TOOL_COLOR, WARN_COLOR,
@@ -40,6 +40,16 @@ pub fn render_setup_screen(
         right_spans.push(Span::styled(
             format!("{spin} {} ({secs}s · Esc cancel) ", op.label),
             Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+        ));
+    } else if let Some(toast) = &state.toast {
+        let color = match toast.kind {
+            ToastKind::Info => TOOL_COLOR,
+            ToastKind::Success => OK_COLOR,
+            ToastKind::Error => ERR_COLOR,
+        };
+        right_spans.push(Span::styled(
+            format!("{} ", toast.message),
+            Style::default().fg(color),
         ));
     } else if !setup.configured.is_empty() {
         right_spans.push(Span::styled(
@@ -114,16 +124,16 @@ fn build_setup_hints(setup: &SetupScreen) -> Vec<(&'static str, &'static str, Hi
     if setup.form.is_some() {
         return vec![
             ("Tab/↑↓", "field", HitTarget::ActionHint("next")),
-            ("Ctrl+T", "test & discover", HitTarget::FormProbeButton),
+            ("Ctrl+T", "probe", HitTarget::FormProbeButton),
             ("Enter", "next/save", HitTarget::FormSaveButton),
             ("Esc", "back", HitTarget::FormCancelButton),
         ];
     }
     match setup.step {
         SetupStep::Harnesses => vec![
-            ("1-3", "steps", HitTarget::SetupStep(1)),
+            ("1-3 / []", "steps", HitTarget::SetupStep(1)),
             ("Tab", "pane", HitTarget::ActionHint("pane")),
-            ("n", "custom", HitTarget::SetupAddCustom),
+            ("n", "add", HitTarget::SetupAddCustom),
             ("s", "sync", HitTarget::SetupSyncRegistry),
             ("/", "filter", HitTarget::SetupFilterInput),
             ("t", "probe", HitTarget::ActionHint("probe")),
@@ -132,22 +142,32 @@ fn build_setup_hints(setup: &SetupScreen) -> Vec<(&'static str, &'static str, Hi
             ("d", "del", HitTarget::ActionHint("delete")),
             ("Ctrl+Enter", "start", HitTarget::SetupStartSession),
         ],
-        SetupStep::Tiers => vec![
-            ("1-3", "steps", HitTarget::SetupStep(2)),
-            ("↑↓", "row", HitTarget::ActionHint("next")),
-            ("←→", "change", HitTarget::ActionHint("cycle")),
-            ("Enter", "apply", HitTarget::FusionAction("save")),
-            (
-                "Esc",
-                if setup.first_run { "quit" } else { "close" },
-                HitTarget::CloseOverlay,
-            ),
-        ],
+        SetupStep::Tiers => {
+            if setup.tier_dropdown.is_some() {
+                vec![
+                    ("↑↓", "select", HitTarget::ActionHint("next")),
+                    ("Enter", "choose", HitTarget::ActionHint("choose")),
+                    ("Esc", "close list", HitTarget::ActionHint("cancel")),
+                ]
+            } else {
+                vec![
+                    ("1-3 / []", "steps", HitTarget::SetupStep(2)),
+                    ("↑↓", "row", HitTarget::ActionHint("next")),
+                    ("←→", "switch", HitTarget::ActionHint("cycle")),
+                    ("Enter", "list / save", HitTarget::FusionAction("save")),
+                    (
+                        "Esc",
+                        if setup.first_run { "quit" } else { "close" },
+                        HitTarget::CloseOverlay,
+                    ),
+                ]
+            }
+        }
         SetupStep::Models => vec![
-            ("1-3", "steps", HitTarget::SetupStep(0)),
+            ("1-3 / []", "steps", HitTarget::SetupStep(0)),
             ("↑↓", "row", HitTarget::ActionHint("next")),
-            ("Enter", "pick model", HitTarget::ActionHint("pick")),
-            ("p", "probe models", HitTarget::ActionHint("probe")),
+            ("Enter", "pick", HitTarget::ActionHint("pick")),
+            ("p", "probe", HitTarget::ActionHint("probe")),
             ("Ctrl+Enter", "start", HitTarget::SetupStartSession),
             (
                 "Esc",
@@ -163,25 +183,15 @@ fn render_step_strip(frame: &mut Frame<'_>, area: Rect, setup: &SetupScreen, hit
     let mut col = area.x + 2;
     for step in SetupStep::ALL {
         let active = setup.step == *step;
-        let done = match step {
-            SetupStep::Harnesses | SetupStep::Tiers => !setup.configured.is_empty(),
-            SetupStep::Models => setup
-                .configured
-                .iter()
-                .any(|(_, h)| h.default_model.is_some()),
-        };
-        let check = if done { "✓ " } else { "" };
-        let label = format!(" {check}{} ", step.label());
+        let label = format!(" {} ", step.label());
         let w = label.width() as u16;
         let style = if active {
             Style::default()
                 .fg(Color::Black)
                 .bg(ACCENT)
                 .add_modifier(Modifier::BOLD)
-        } else if done {
-            Style::default().fg(OK_COLOR).bg(SURFACE_RAISED)
         } else {
-            Style::default().fg(TEXT_MUTED)
+            Style::default().fg(TEXT_MUTED).bg(SURFACE_RAISED)
         };
         hit_map.push_target(
             Rect::new(col, area.y, w, 1),
@@ -269,7 +279,7 @@ fn render_configured_pane(
     hit_map: &mut HitMap,
 ) {
     let focused = setup.active_pane == HarnessPane::Configured;
-    let block = panel_block("Your Harnesses & Quick Actions", focused);
+    let block = panel_block("Harnesses", focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.height == 0 || inner.width < 8 {
@@ -285,7 +295,7 @@ fn render_configured_pane(
         full_row(
             add_sel,
             content_w,
-            "+ Add custom local ACP harness",
+            "+ Add harness",
             "[n]",
             TOOL_COLOR,
             TEXT_FAINT,
@@ -296,28 +306,21 @@ fn render_configured_pane(
     let sync_sel = focused && setup.left_selected == 1;
     let sync_label = if state.pending_op.is_some() {
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
-        format!("{spin} Syncing official ACP Registry...")
+        format!("{spin} Syncing ACP Registry...")
     } else if setup.registry_synced_at_ms.is_some() {
-        "⟳ Refresh official ACP Registry".to_owned()
+        "⟳ Refresh ACP Registry".to_owned()
     } else {
-        "⟳ Sync official ACP Registry".to_owned()
+        "⟳ Sync ACP Registry".to_owned()
     };
     rows.push((
-        full_row(
-            sync_sel,
-            content_w,
-            &sync_label,
-            "[s · user-triggered]",
-            ACCENT,
-            TEXT_FAINT,
-        ),
+        full_row(sync_sel, content_w, &sync_label, "[s]", ACCENT, TEXT_FAINT),
         HitTarget::SetupSyncRegistry,
     ));
 
     if setup.configured.is_empty() {
         rows.push((
             Line::from(Span::styled(
-                "  No harnesses yet. Add a custom command or sync the ACP Registry.",
+                "  No harnesses configured. Press n to add one or s to sync registry.",
                 Style::default().fg(TEXT_FAINT),
             )),
             HitTarget::SetupAddCustom,
@@ -358,7 +361,14 @@ fn render_configured_pane(
 
     let view_h = inner.height as usize;
     let max_scroll = rows.len().saturating_sub(view_h);
-    let scroll = setup.left_scroll.min(max_scroll);
+    let mut scroll = setup.left_scroll.min(max_scroll);
+    if focused {
+        if setup.left_selected < scroll {
+            scroll = setup.left_selected;
+        } else if view_h > 0 && setup.left_selected >= scroll + view_h {
+            scroll = (setup.left_selected + 1).saturating_sub(view_h).min(max_scroll);
+        }
+    }
     let visible_lines: Vec<Line<'static>> = rows
         .iter()
         .skip(scroll)
@@ -407,11 +417,8 @@ fn render_registry_pane(
 ) {
     let focused = setup.active_pane == HarnessPane::Registry;
     let title = match setup.registry_synced_at_ms {
-        Some(_) => format!(
-            "ACP Registry ({} cached · PATH first)",
-            setup.registry_agents.len()
-        ),
-        None => "ACP Registry (not synced · click Sync or press s)".to_owned(),
+        Some(_) => format!("ACP Registry ({})", setup.registry_agents.len()),
+        None => "ACP Registry".to_owned(),
     };
     let block = panel_block(&title, focused);
     let inner = block.inner(area);
@@ -455,13 +462,13 @@ fn render_registry_pane(
     if reg_list.is_empty() {
         let msg = if state.pending_op.is_some() {
             let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
-            format!("  {spin} Fetching official ACP Registry...")
+            format!("  {spin} Syncing ACP Registry...")
         } else if setup.registry_synced_at_ms.is_none() {
-            "  No network calls on startup. Press 's' or click Sync to fetch catalog.".to_owned()
+            "  Not synced. Press s to fetch registry.".to_owned()
         } else if setup.filter.is_empty() {
-            "  All synced registry agents are already configured.".to_owned()
+            "  All registry agents are configured.".to_owned()
         } else {
-            format!("  No registry agents match '{}'.", setup.filter.value())
+            format!("  No agents match '{}'.", setup.filter.value())
         };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
@@ -477,7 +484,16 @@ fn render_registry_pane(
     let view_h = list_area.height as usize;
     let content_w = list_area.width.saturating_sub(1) as usize;
     let max_scroll = reg_list.len().saturating_sub(view_h);
-    let scroll = setup.right_scroll.min(max_scroll);
+    let mut scroll = setup.right_scroll.min(max_scroll);
+    if focused && !setup.filtering {
+        if setup.right_selected < scroll {
+            scroll = setup.right_selected;
+        } else if view_h > 0 && setup.right_selected >= scroll + view_h {
+            scroll = (setup.right_selected + 1)
+                .saturating_sub(view_h)
+                .min(max_scroll);
+        }
+    }
     let mut lines = Vec::with_capacity(view_h);
     for (offset, agent) in reg_list.iter().skip(scroll).take(view_h).enumerate() {
         let abs_idx = scroll + offset;

@@ -34,7 +34,7 @@ pub fn render_switch_dock(
         frame,
         area,
         desired,
-        "Switch Harness (Semantic Handoff)",
+        "Switch Harness",
         "Enter switch · Esc close",
         hit_map,
     );
@@ -42,7 +42,12 @@ pub fn render_switch_dock(
     let view_h = inner.height as usize;
     let content_w = inner.width.saturating_sub(1) as usize;
     let max_scroll = harnesses.len().saturating_sub(view_h);
-    let start = scroll.min(max_scroll);
+    let mut start = scroll.min(max_scroll);
+    if selected < start {
+        start = selected;
+    } else if view_h > 0 && selected >= start + view_h {
+        start = (selected + 1).saturating_sub(view_h).min(max_scroll);
+    }
     let mut lines = Vec::new();
     for (offset, id) in harnesses.iter().skip(start).take(view_h).enumerate() {
         let abs = start + offset;
@@ -100,7 +105,7 @@ pub fn render_sessions_dock(
         frame,
         area,
         desired,
-        "Resume Local Session",
+        "Sessions",
         "Enter resume · n new · Esc close",
         hit_map,
     );
@@ -108,7 +113,7 @@ pub fn render_sessions_dock(
     if sessions.is_empty() {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                "  No saved local sessions yet. Press 'n' to start a fresh session.",
+                "  No saved sessions. Press n to start a new session.",
                 Style::default().fg(TEXT_MUTED),
             ))),
             inner,
@@ -118,7 +123,12 @@ pub fn render_sessions_dock(
     let view_h = inner.height as usize;
     let content_w = inner.width.saturating_sub(1) as usize;
     let max_scroll = sessions.len().saturating_sub(view_h);
-    let start = scroll.min(max_scroll);
+    let mut start = scroll.min(max_scroll);
+    if selected < start {
+        start = selected;
+    } else if view_h > 0 && selected >= start + view_h {
+        start = (selected + 1).saturating_sub(view_h).min(max_scroll);
+    }
     let mut lines = Vec::new();
     for (offset, item) in sessions.iter().skip(start).take(view_h).enumerate() {
         let abs = start + offset;

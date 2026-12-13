@@ -69,14 +69,26 @@ fn render_transcript(
     };
     metrics.transcript_area = content_area;
     let wrap_width = content_area.width.max(12) as usize;
-    let (rendered_lines, code_blocks) = build_transcript_lines(state, wrap_width);
-    let total_lines = rendered_lines.len();
+    let spinner_tick = state.has_live_spinner_in_transcript().then_some(state.tick);
+    let cache = &mut metrics.transcript_cache;
+    if cache.version != state.transcript_version
+        || cache.wrap_width != wrap_width
+        || cache.spinner_tick != spinner_tick
+    {
+        let (lines, code_blocks) = build_transcript_lines(state, wrap_width);
+        cache.version = state.transcript_version;
+        cache.wrap_width = wrap_width;
+        cache.spinner_tick = spinner_tick;
+        cache.lines = lines;
+        cache.code_blocks = code_blocks;
+    }
+    let total_lines = cache.lines.len();
     let viewport_h = content_area.height as usize;
     let max_scroll = total_lines.saturating_sub(viewport_h);
     let start_line = max_scroll.saturating_sub(state.scroll_from_bottom);
     let end_line = (start_line + viewport_h).min(total_lines);
 
-    for (offset, line) in rendered_lines[start_line..end_line].iter().enumerate() {
+    for (offset, line) in cache.lines[start_line..end_line].iter().enumerate() {
         if let Some(block_idx) = line.copy_block {
             let row_y = content_area.y + offset as u16;
             metrics.hit_map.push_target(
@@ -87,7 +99,7 @@ fn render_transcript(
     }
 
     let visible_lines = apply_transcript_highlight(
-        &rendered_lines[start_line..end_line],
+        &cache.lines[start_line..end_line],
         start_line,
         state.drag_selection.as_ref(),
     );
@@ -106,8 +118,6 @@ fn render_transcript(
 
     metrics.start_line = start_line;
     metrics.total_lines = total_lines;
-    metrics.line_index = rendered_lines;
-    metrics.code_blocks = code_blocks;
 }
 
 fn build_transcript_lines(state: &TuiState, wrap_width: usize) -> (Vec<RenderedLine>, Vec<String>) {
@@ -292,30 +302,21 @@ fn build_transcript_lines(state: &TuiState, wrap_width: usize) -> (Vec<RenderedL
 fn render_welcome(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
     let model = state.controls.current_model.as_deref().unwrap_or("default");
     let harness_label = if state.harness.is_empty() {
-        "none configured".to_owned()
+        "none".to_owned()
     } else {
         format!("{} ({model})", state.harness)
     };
     let cwd = state.local_cwd.display().to_string();
     let quick_y = area.y + 7;
-    let quick_items = [
-        ("/setup", "setup"),
-        ("/model", "models"),
-        ("/fusion", "tiers"),
-        ("/resume", "sessions"),
-        ("/help", "help"),
-    ];
-    let mut quick_spans = vec![Span::styled(
-        "  Quick actions  ",
-        Style::default().fg(TEXT_FAINT),
-    )];
-    let mut col = area.x + 17;
-    for (idx, (cmd, label)) in quick_items.iter().enumerate() {
+    let quick_items = ["/setup", "/model", "/tiers", "/resume", "/help"];
+    let mut quick_spans = vec![Span::raw("  ")];
+    let mut col = area.x + 2;
+    for (idx, cmd) in quick_items.iter().enumerate() {
         if idx > 0 {
-            quick_spans.push(Span::styled("  ", Style::default()));
+            quick_spans.push(Span::raw("  "));
             col += 2;
         }
-        let chip = format!(" {cmd} ({label}) ");
+        let chip = format!(" {cmd} ");
         let cw = chip.width() as u16;
         if col + cw <= area.x + area.width {
             hit_map.push_target(
@@ -341,7 +342,6 @@ fn render_welcome(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: 
                 "acpc",
                 Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
             ),
-            Span::styled("  local ACP meta-harness", Style::default().fg(TEXT_MUTED)),
         ]),
         Line::raw(""),
         Line::from(vec![
@@ -349,7 +349,7 @@ fn render_welcome(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: 
             Span::styled(harness_label, Style::default().fg(TEXT_STRONG)),
         ]),
         Line::from(vec![
-            Span::styled("  Fusion    ", Style::default().fg(TEXT_FAINT)),
+            Span::styled("  Tiers     ", Style::default().fg(TEXT_FAINT)),
             Span::styled(state.tier_summary(), Style::default().fg(TOOL_COLOR)),
         ]),
         Line::from(vec![
@@ -358,11 +358,6 @@ fn render_welcome(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: 
         ]),
         Line::raw(""),
         Line::from(quick_spans),
-        Line::raw(""),
-        Line::from(Span::styled(
-            "  Tip: drag in transcript to copy clean markdown · drag scrollbars/dividers · Ctrl+S native Copy Mode",
-            Style::default().fg(TEXT_FAINT),
-        )),
     ];
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
 }
@@ -407,7 +402,7 @@ fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: 
     );
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            " Workers (drag ◄│► to resize)",
+            " Workers",
             Style::default().fg(TEXT_MUTED).add_modifier(Modifier::BOLD),
         ))),
         header,

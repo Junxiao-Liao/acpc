@@ -77,7 +77,7 @@ export function buildHarnessFromForm(fields: {
 }): { ok: true; id: string; input: HarnessInput } | { ok: false; error: string } {
   const tokens = splitCommandLine(fields.commandLine)
   if (tokens.length === 0) {
-    return { ok: false, error: 'Command is required (e.g. `lh acp` or `codex-acp`).' }
+    return { ok: false, error: 'Command is required (e.g. `lh` or `codex-acp`).' }
   }
   const id = fields.idOverride.trim() || deriveHarnessId(fields.commandLine)
   if (id === '') {

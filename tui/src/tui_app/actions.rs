@@ -9,8 +9,9 @@ use tokio::sync::mpsc;
 
 use crate::remote_bridge::LiveBridge;
 use crate::tui_app::background::{
-    BgResult, ProbeRequest, load_setup_snapshot, spawn_delete_harness, spawn_probe_harness,
-    spawn_reload_setup, spawn_save_harness, spawn_set_harness_default_model, spawn_sync_registry,
+    BgResult, ProbeRequest, SaveHarnessRequest, load_setup_snapshot, spawn_delete_harness,
+    spawn_load_sessions, spawn_probe_harness, spawn_reload_setup, spawn_save_harness,
+    spawn_set_harness_default_model, spawn_sync_registry,
 };
 use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::input::UiAction;
@@ -37,12 +38,12 @@ pub fn toggle_copy_mode(state: &mut TuiState) {
         state.screen_selection = None;
         set_mouse_capture(false);
         state.set_toast(
-            "Copy Mode ON (native terminal selection enabled · Ctrl+S to exit)",
+            "Copy Mode ON (terminal selection active · Ctrl+S exit)",
             ToastKind::Info,
         );
     } else {
         set_mouse_capture(true);
-        state.set_toast("Copy Mode OFF (mouse interaction active)", ToastKind::Info);
+        state.set_toast("Copy Mode OFF", ToastKind::Info);
     }
 }
 
@@ -88,7 +89,17 @@ pub async fn apply_idle_action(
         }
         UiAction::OpenFormOverlay => open_pending_form(active.as_ref(), state).await,
         UiAction::OpenSetup(step) => {
-            let snapshot = load_setup_snapshot(store).await;
+            let snapshot = match state.cached_setup.clone() {
+                Some(cached) => {
+                    spawn_reload_setup(None, store.clone(), bg_tx.clone());
+                    cached
+                }
+                None => {
+                    let loaded = load_setup_snapshot(store).await;
+                    state.cached_setup = Some(loaded.clone());
+                    loaded
+                }
+            };
             let setup = SetupScreen::from_snapshot(
                 snapshot,
                 active.is_none(),
@@ -103,7 +114,7 @@ pub async fn apply_idle_action(
             state.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
         }
         UiAction::SyncRegistry => {
-            let (op_id, cancel) = state.start_pending_op("Syncing official ACP Registry...");
+            let (op_id, cancel) = state.start_pending_op("Syncing ACP Registry...");
             spawn_sync_registry(op_id, store.clone(), cancel, bg_tx.clone());
         }
         UiAction::ProbeHarness {
@@ -112,8 +123,7 @@ pub async fn apply_idle_action(
             harness,
             in_form,
         } => {
-            let (op_id, cancel) =
-                state.start_pending_op(format!("Probing '{label}' & discovering models..."));
+            let (op_id, cancel) = state.start_pending_op(format!("Probing '{label}'..."));
             spawn_probe_harness(
                 store.clone(),
                 ProbeRequest {
@@ -129,18 +139,33 @@ pub async fn apply_idle_action(
             );
         }
         UiAction::ProbeActiveHarnessForPicker(harness_id) => {
-            if let Ok(registry) = store.load_registry().await
-                && let Ok(harness) = registry.harness(&harness_id)
-            {
+            let found = state
+                .cached_setup
+                .as_ref()
+                .and_then(|snap| {
+                    snap.harnesses
+                        .iter()
+                        .find(|(id, _)| id == &harness_id)
+                        .map(|(_, h)| h.clone())
+                });
+            let harness = match found {
+                Some(h) => Some(h),
+                None => store
+                    .load_registry()
+                    .await
+                    .ok()
+                    .and_then(|reg| reg.harness(&harness_id).ok().cloned()),
+            };
+            if let Some(harness) = harness {
                 let (op_id, cancel) =
-                    state.start_pending_op(format!("Probing models for '{harness_id}'..."));
+                    state.start_pending_op(format!("Probing '{harness_id}'..."));
                 spawn_probe_harness(
                     store.clone(),
                     ProbeRequest {
                         op_id,
                         label: harness_id.clone(),
                         harness_id: Some(harness_id),
-                        harness: harness.clone(),
+                        harness,
                         local_cwd: local_cwd.to_path_buf(),
                         in_form: false,
                     },
@@ -154,15 +179,26 @@ pub async fn apply_idle_action(
             id,
             harness,
             discovered_models,
+            auto_detect,
         } => {
-            let (op_id, _) = state.start_pending_op(format!("Saving '{id}'..."));
+            let label = if auto_detect && harness.args.is_empty() {
+                format!("Detecting & saving '{id}'...")
+            } else {
+                format!("Saving '{id}'...")
+            };
+            let (op_id, cancel) = state.start_pending_op(label);
             spawn_save_harness(
-                op_id,
                 store.clone(),
-                original_id,
-                id,
-                harness,
-                discovered_models,
+                SaveHarnessRequest {
+                    op_id,
+                    original_id,
+                    id,
+                    harness,
+                    local_cwd: local_cwd.to_path_buf(),
+                    discovered_models,
+                    auto_detect,
+                },
+                cancel,
                 bg_tx.clone(),
             );
         }
@@ -175,10 +211,17 @@ pub async fn apply_idle_action(
             spawn_set_harness_default_model(op_id, store.clone(), id, model_id, bg_tx.clone());
         }
         UiAction::SelectDefaultHarness(id) => {
-            if let Ok(mut settings) = store.load_settings().await {
-                settings.lead_harness = Some(id.clone());
-                let _ = store.save_settings(&settings).await;
+            if let Some(cached) = state.cached_setup.as_mut() {
+                cached.settings.lead_harness = Some(id.clone());
             }
+            let store_bg = store.clone();
+            let id_bg = id.clone();
+            tokio::spawn(async move {
+                if let Ok(mut settings) = store_bg.load_settings().await {
+                    settings.lead_harness = Some(id_bg);
+                    let _ = store_bg.save_settings(&settings).await;
+                }
+            });
             if let Some(live) = active.as_ref()
                 && state.harness != id
             {
@@ -199,19 +242,25 @@ pub async fn apply_idle_action(
             }
         }
         UiAction::ApplyFusion(apply) => {
-            if apply.save_default
-                && let Ok(mut settings) = store.load_settings().await
-            {
-                settings.tier_mode = apply.tier_mode;
-                settings.lead_harness = Some(apply.lead_harness.clone());
-                settings.lead_model = apply.lead_model.clone();
-                settings.middle_harness = apply.middle_harness.clone();
-                settings.middle_model = apply.middle_model.clone();
-                settings.worker_harness = apply.worker_harness.clone();
-                settings.worker_model = apply.worker_model.clone();
-                settings.allow_automated_workers = apply.allow_automated_workers;
-                if let Err(error) = store.save_settings(&settings).await {
-                    state.set_toast(format!("Save Fusion failed: {error}"), ToastKind::Error);
+            if apply.save_default {
+                let mut next_settings = state
+                    .cached_setup
+                    .as_ref()
+                    .map(|snap| snap.settings.clone())
+                    .unwrap_or_default();
+                next_settings.tier_mode = apply.tier_mode;
+                next_settings.lead_harness = Some(apply.lead_harness.clone());
+                next_settings.lead_model = apply.lead_model.clone();
+                next_settings.middle_harness = apply.middle_harness.clone();
+                next_settings.middle_model = apply.middle_model.clone();
+                next_settings.worker_harness = apply.worker_harness.clone();
+                next_settings.worker_model = apply.worker_model.clone();
+                next_settings.allow_automated_workers = apply.allow_automated_workers;
+                if let Some(cached) = state.cached_setup.as_mut() {
+                    cached.settings = next_settings.clone();
+                }
+                if let Err(error) = store.save_settings(&next_settings).await {
+                    state.set_toast(format!("Save tiers failed: {error}"), ToastKind::Error);
                     return;
                 }
             }
@@ -260,7 +309,7 @@ pub async fn apply_idle_action(
                     }
                 }
                 state.set_toast(
-                    format!("Applied Fusion ({}).", state.tier_summary()),
+                    format!("Tiers: {}", state.tier_summary()),
                     ToastKind::Success,
                 );
             } else if !apply.lead_harness.is_empty() {
@@ -282,31 +331,18 @@ pub async fn apply_idle_action(
                 );
             }
         }
-        UiAction::SaveFusionProfile(profile) => {
-            let name = profile.name.clone();
-            match store.save_profile(&profile).await {
-                Ok(()) => {
-                    let (op_id, _) = state.start_pending_op("Refreshing profiles...");
-                    spawn_reload_setup(op_id, store.clone(), bg_tx.clone());
-                    state.set_toast(format!("Saved profile '{name}'."), ToastKind::Success);
-                }
-                Err(error) => {
-                    state.set_toast(format!("Profile save failed: {error}"), ToastKind::Error);
-                }
-            }
-        }
-        UiAction::DeleteFusionProfile(name) => {
-            let _ = store.delete_profile(&name).await;
-            let (op_id, _) = state.start_pending_op("Refreshing profiles...");
-            spawn_reload_setup(op_id, store.clone(), bg_tx.clone());
-            state.set_toast(format!("Removed profile '{name}'."), ToastKind::Info);
-        }
         UiAction::OpenSwitchOverlay => {
-            let harnesses = store
-                .list_harnesses()
-                .await
-                .map(|map| map.into_keys().collect())
-                .unwrap_or_default();
+            let harnesses: Vec<String> = match state.cached_setup.as_ref() {
+                Some(cached) => {
+                    spawn_reload_setup(None, store.clone(), bg_tx.clone());
+                    cached.harnesses.iter().map(|(id, _)| id.clone()).collect()
+                }
+                None => store
+                    .list_harnesses()
+                    .await
+                    .map(|map| map.into_keys().collect())
+                    .unwrap_or_default(),
+            };
             state.overlay = Some(Overlay::SwitchHarness {
                 harnesses,
                 selected: 0,
@@ -377,7 +413,8 @@ pub async fn apply_idle_action(
             }
         }
         UiAction::OpenSessionsOverlay => {
-            let sessions = store.recent_sessions().await.unwrap_or_default();
+            let sessions = state.cached_sessions.clone();
+            spawn_load_sessions(store.clone(), bg_tx.clone());
             state.overlay = Some(Overlay::Sessions {
                 sessions,
                 selected: 0,

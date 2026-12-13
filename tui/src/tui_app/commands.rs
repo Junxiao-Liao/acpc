@@ -7,75 +7,59 @@ pub struct SlashCommand {
 pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
         name: "/setup",
-        description: "Open full-screen Setup Hub (Harnesses · Tiers · Models)",
+        description: "Harnesses, tiers, and models",
     },
     SlashCommand {
         name: "/model",
-        description: "Open fuzzy model picker (set session or harness default)",
+        description: "Select model",
     },
     SlashCommand {
-        name: "/fusion",
-        description: "Configure 1/2/3-tier Fusion (Lead / Middle / Worker)",
-    },
-    SlashCommand {
-        name: "/tier",
-        description: "Alias for /fusion tier orchestration setup",
+        name: "/tiers",
+        description: "Configure 1/2/3-tier harnesses",
     },
     SlashCommand {
         name: "/harnesses",
-        description: "Manage local ACP harnesses, sync registry, probe models",
-    },
-    SlashCommand {
-        name: "/config",
-        description: "Open full-screen Setup & Config hub",
+        description: "Add, edit, probe, or sync harnesses",
     },
     SlashCommand {
         name: "/switch",
-        description: "Switch active harness with Semantic Handoff",
+        description: "Switch active harness",
     },
     SlashCommand {
         name: "/resume",
-        description: "Browse and resume a previous local session",
-    },
-    SlashCommand {
-        name: "/sessions",
-        description: "Alias for /resume session picker",
+        description: "Resume a previous session",
     },
     SlashCommand {
         name: "/new",
-        description: "Start a fresh session in this workspace",
-    },
-    SlashCommand {
-        name: "/clear",
-        description: "Start a fresh session (alias for /new)",
+        description: "Start a new session",
     },
     SlashCommand {
         name: "/research",
-        description: "Run structured /research with depth selection",
+        description: "Run structured research",
     },
     SlashCommand {
         name: "/login",
-        description: "Run the active harness login flow",
+        description: "Run harness login",
     },
     SlashCommand {
         name: "/workers",
-        description: "Toggle resizable live worker activity split pane",
+        description: "Toggle workers pane",
     },
     SlashCommand {
         name: "/bridge",
-        description: "Connect or disconnect remote-control bridge",
+        description: "Connect or disconnect remote bridge",
     },
     SlashCommand {
         name: "/cancel",
-        description: "Cancel the currently running turn",
+        description: "Cancel active turn",
     },
     SlashCommand {
         name: "/help",
-        description: "Show commands, keybindings, and mouse controls",
+        description: "Commands and keybindings",
     },
     SlashCommand {
         name: "/quit",
-        description: "Exit acpc cleanly",
+        description: "Exit",
     },
 ];
 

@@ -12,9 +12,10 @@ use crate::tui_app::render_docks::{
     render_sessions_dock, render_switch_dock,
 };
 use crate::tui_app::setup_render::render_setup_screen;
-use crate::tui_app::state::TuiState;
+use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{
-    ACCENT, OK_COLOR, ROW_FOCUS_BG, TEXT, TEXT_MUTED, TEXT_STRONG, TOOL_COLOR, WARN_COLOR,
+    ACCENT, ERR_COLOR, OK_COLOR, ROW_FOCUS_BG, TEXT, TEXT_MUTED, TEXT_STRONG, TOOL_COLOR,
+    WARN_COLOR,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, button_span, full_row, render_dock_chrome, render_screen_chrome,
@@ -66,88 +67,53 @@ fn render_help_screen(
         ("↑↓/Wheel", "scroll", HitTarget::ActionHint("scroll")),
         ("Esc", "close", HitTarget::CloseOverlay),
     ];
+    let right_spans = if let Some(toast) = &state.toast {
+        let color = match toast.kind {
+            ToastKind::Info => TOOL_COLOR,
+            ToastKind::Success => OK_COLOR,
+            ToastKind::Error => ERR_COLOR,
+        };
+        vec![Span::styled(
+            format!("{} ", toast.message),
+            Style::default().fg(color),
+        )]
+    } else {
+        vec![Span::styled("Esc close ", Style::default().fg(TEXT_MUTED))]
+    };
     let body = render_screen_chrome(
         frame,
         area,
         &["acpc", "Help"],
-        vec![Span::styled("Esc close ", Style::default().fg(TEXT_MUTED))],
+        right_spans,
         &hints,
         hit_map,
     );
     hit_map.push_scroll_zone(body, ScrollZone::OverlayList);
     let lines = vec![
-        section_line("Slash Commands"),
-        kv(
-            "/setup  /harnesses  /config",
-            "Full-screen Setup Hub (Harnesses · Tiers · Models)",
-        ),
-        kv(
-            "/fusion  /tier",
-            "Configure 1/2/3-tier Fusion topology & profiles",
-        ),
-        kv(
-            "/model [query]",
-            "Instant fuzzy model picker (set for session or harness default)",
-        ),
-        kv(
-            "/switch [harness]",
-            "Switch active harness mid-session with Semantic Handoff",
-        ),
-        kv(
-            "/resume  /sessions",
-            "Browse and resume any previous local session",
-        ),
-        kv(
-            "/new  /clear",
-            "Start a fresh session in the current workspace",
-        ),
-        kv(
-            "/research [depth] [topic]",
-            "Launch structured /research with depth selection",
-        ),
-        kv(
-            "/login",
-            "Run the configured login flow for the active harness",
-        ),
-        kv(
-            "/workers",
-            "Toggle the resizable live worker activity split pane",
-        ),
-        kv(
-            "/bridge",
-            "Connect or disconnect remote-control bridge to host-server",
-        ),
-        kv("/cancel", "Cancel the active turn"),
-        kv("/quit  /exit", "Exit acpc cleanly"),
+        section_line("Commands"),
+        kv("/setup  /harnesses", "Configure harnesses, tiers, and models"),
+        kv("/tiers  /fusion", "Configure 1/2/3-tier harnesses"),
+        kv("/model [query]", "Select model"),
+        kv("/switch [harness]", "Switch active harness"),
+        kv("/resume  /sessions", "Resume a previous session"),
+        kv("/new  /clear", "Start a new session"),
+        kv("/research [depth] [topic]", "Run structured research"),
+        kv("/login", "Run harness login"),
+        kv("/workers", "Toggle workers pane"),
+        kv("/bridge", "Connect or disconnect remote bridge"),
+        kv("/cancel", "Cancel active turn"),
+        kv("/quit  /exit", "Exit"),
         Line::raw(""),
-        section_line("Keyboard & Mouse"),
-        kv("Enter / Shift+Enter", "Send prompt / Insert newline"),
-        kv("Ctrl+O", "Open Setup Hub (Harnesses)"),
-        kv("Ctrl+P", "Open Setup Hub (Tiers / Fusion)"),
-        kv("Ctrl+K", "Open instant fuzzy Model Picker"),
-        kv("Ctrl+R", "Open Resume Sessions dock"),
-        kv(
-            "Ctrl+W",
-            "Toggle Workers split pane (drag divider bar to resize)",
-        ),
-        kv("Ctrl+S", "Toggle native Copy Mode (disables mouse capture)"),
-        kv(
-            "Mouse drag in transcript",
-            "Select & copy clean markdown source (double-click word, triple-click line)",
-        ),
-        kv("Click [copy] on code", "Copy raw code block to clipboard"),
-        kv(
-            "Drag scrollbars / dividers",
-            "Smooth scroll any pane or resize split panes",
-        ),
-        kv(
-            "Esc",
-            "Cancel pending op, clear selection, close dock/screen, or cancel turn",
-        ),
-        kv(
-            "Ctrl+C",
-            "Copy selection -> cancel op/turn -> clear input -> double-press quit",
-        ),
+        section_line("Keys"),
+        kv("Enter / Shift+Enter", "Send / newline"),
+        kv("Ctrl+O", "Harnesses"),
+        kv("Ctrl+P", "Tiers"),
+        kv("Ctrl+K", "Models"),
+        kv("Ctrl+R", "Sessions"),
+        kv("Ctrl+W", "Toggle workers pane"),
+        kv("Ctrl+S", "Toggle terminal Copy Mode"),
+        kv("Esc", "Cancel op / close overlay / cancel turn"),
+        kv("Ctrl+C", "Copy selection / cancel / clear / double-press quit"),
     ];
     let total = lines.len();
     let view_h = body.height as usize;
@@ -265,7 +231,14 @@ fn render_model_picker_dock(
         );
     } else {
         let max_scroll = result.matches.len().saturating_sub(view_h);
-        let scroll = picker.scroll.min(max_scroll);
+        let mut scroll = picker.scroll.min(max_scroll);
+        if picker.selected < scroll {
+            scroll = picker.selected;
+        } else if view_h > 0 && picker.selected >= scroll + view_h {
+            scroll = (picker.selected + 1)
+                .saturating_sub(view_h)
+                .min(max_scroll);
+        }
         let mut lines = Vec::with_capacity(view_h);
         for (offset, model) in result.matches.iter().skip(scroll).take(view_h).enumerate() {
             let abs_idx = scroll + offset;

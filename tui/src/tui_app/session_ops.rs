@@ -241,16 +241,24 @@ pub async fn build_active_model_picker(
 ) -> ModelPickerState {
     let mut models = state.controls.models.clone();
     if models.is_empty() && !state.harness.is_empty() {
-        models = store
-            .list_harness_models(&state.harness)
-            .await
-            .unwrap_or_default();
+        if let Some(cached) = state
+            .cached_setup
+            .as_ref()
+            .and_then(|snap| snap.harness_models.get(&state.harness))
+        {
+            models = cached.clone();
+        } else {
+            models = store
+                .list_harness_models(&state.harness)
+                .await
+                .unwrap_or_default();
+        }
     }
     ModelPickerState {
         title: if state.harness.is_empty() {
-            "Choose Model".to_owned()
+            "Model".to_owned()
         } else {
-            format!("Choose Model · {}", state.harness)
+            format!("Model · {}", state.harness)
         },
         harness_id: state.harness.clone(),
         models,

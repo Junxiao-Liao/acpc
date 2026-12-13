@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use acpc_core::{FusionProfile, Harness, TierMode};
+use acpc_core::{Harness, TierMode};
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::{ResearchDepth, SessionModel, format_research_command};
 use acpc_protocol::elicitation::FormDecision;
@@ -50,6 +50,7 @@ pub enum UiAction {
         id: String,
         harness: Harness,
         discovered_models: Vec<SessionModel>,
+        auto_detect: bool,
     },
     DeleteHarness(String),
     SetHarnessDefaultModel {
@@ -58,8 +59,6 @@ pub enum UiAction {
     },
     SelectDefaultHarness(String),
     ApplyFusion(FusionApply),
-    SaveFusionProfile(FusionProfile),
-    DeleteFusionProfile(String),
     OpenSwitchOverlay,
     SwitchHarness(String),
     SelectModel(String),
@@ -99,8 +98,6 @@ pub fn handle_paste(state: &mut TuiState, text: &str) {
                     }
                 } else if setup.filtering {
                     setup.filter.insert_str(text);
-                } else if let Some(profile_input) = setup.saving_profile.as_mut() {
-                    profile_input.insert_str(text);
                 }
             }
             Overlay::ModelPicker(picker) => {
@@ -140,6 +137,11 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 return UiAction::Quit;
             }
             state.overlay = None;
+            state.last_ctrl_c = Some(Instant::now());
+            state.set_toast(
+                "Press Ctrl+C again to exit (or type /quit).",
+                ToastKind::Info,
+            );
             return UiAction::None;
         }
         if state.active_turn.is_some() {
@@ -346,7 +348,13 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
         }
         KeyCode::PageUp => {
-            state.scroll_from_bottom = state.scroll_from_bottom.saturating_add(8);
+            let max_scroll = metrics
+                .total_lines
+                .saturating_sub(metrics.transcript_area.height as usize);
+            state.scroll_from_bottom = state
+                .scroll_from_bottom
+                .saturating_add(8)
+                .min(max_scroll);
             UiAction::None
         }
         KeyCode::PageDown => {
@@ -474,7 +482,7 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     if text == "/harnesses" || text == "/config" || text == "/setup" {
         return UiAction::OpenSetup(SetupStep::Harnesses);
     }
-    if text == "/fusion" || text == "/tier" {
+    if text == "/tiers" || text == "/tier" || text == "/fusion" {
         return UiAction::OpenSetup(SetupStep::Tiers);
     }
     if text == "/model" {
@@ -482,7 +490,7 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     }
     if let Some(query) = text.strip_prefix("/model ") {
         let query = query.trim();
-        if query.eq_ignore_ascii_case("fusion") {
+        if query.eq_ignore_ascii_case("tiers") || query.eq_ignore_ascii_case("fusion") {
             return UiAction::OpenSetup(SetupStep::Tiers);
         }
         if state.controls.models.iter().any(|model| model.id == query) {
@@ -549,13 +557,13 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
 
 fn copy_active_selection(state: &mut TuiState, metrics: &RenderMetrics) -> bool {
     if let Some(sel) = state.drag_selection.take()
-        && let Some(text) = extract_markdown(&metrics.line_index, &sel)
+        && let Some(text) = extract_markdown(&metrics.transcript_cache.lines, &sel)
     {
         let _ = copy_text(&text);
         let lines = text.lines().count().max(1);
         let chars = text.chars().count();
         state.set_toast(
-            format!("Copied markdown ({lines} line(s), {chars} chars)"),
+            format!("Copied ({lines} line(s), {chars} chars)"),
             ToastKind::Success,
         );
         return true;
@@ -566,10 +574,7 @@ fn copy_active_selection(state: &mut TuiState, metrics: &RenderMetrics) -> bool 
     {
         let _ = copy_text(&text);
         let lines = text.lines().count().max(1);
-        state.set_toast(
-            format!("Copied selection ({lines} line(s))"),
-            ToastKind::Success,
-        );
+        state.set_toast(format!("Copied ({lines} line(s))"), ToastKind::Success);
         return true;
     }
     false

@@ -17,7 +17,7 @@ pub fn render_models_step(
     setup: &SetupScreen,
     hit_map: &mut HitMap,
 ) {
-    let block = panel_block("Per-Harness Default Models & Tier Model Overrides", true);
+    let block = panel_block("Models", true);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.height < 3 || inner.width < 20 {
@@ -26,7 +26,7 @@ pub fn render_models_step(
     if setup.configured.is_empty() {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                "  Add at least one harness in Step 1 (Harnesses) first.",
+                "  Add at least one harness in Step 1 first.",
                 Style::default().fg(WARN_COLOR),
             ))),
             inner,
@@ -40,7 +40,7 @@ pub fn render_models_step(
     let mut idx = 0usize;
 
     lines.push(Line::from(Span::styled(
-        "  Harness Defaults (Enter pick model · p probe models · Backspace clear)",
+        "  Harness defaults (Enter pick · p probe · Backspace clear)",
         Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
     )));
     row_y += 1;
@@ -77,7 +77,7 @@ pub fn render_models_step(
     lines.push(Line::raw(""));
     lines.push(Line::from(Span::styled(
         format!(
-            "  Active {} Tier Overrides (optional · inherits harness default when blank)",
+            "  {} tier overrides (inherits harness default when blank)",
             setup.tier_mode.label()
         ),
         Style::default().fg(TOOL_COLOR).add_modifier(Modifier::BOLD),

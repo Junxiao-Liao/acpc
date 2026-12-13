@@ -43,6 +43,7 @@ pub enum HitTarget {
     FormCancelButton,
     TierCard(usize),
     FusionRow(usize),
+    TierDropdownOption(usize),
     FusionAction(&'static str),
     ModelSetupRow(usize),
     ModelSetupProbe(usize),
@@ -293,21 +294,11 @@ pub fn panel_block(title: &str, focused: bool) -> Block<'static> {
     } else {
         Style::default().fg(TEXT_MUTED)
     };
-    let mut block = Block::default()
+    Block::default()
         .borders(Borders::ALL)
         .border_type(border_type)
         .border_style(Style::default().fg(border_color))
-        .title(Span::styled(format!(" {title} "), title_style));
-    if focused {
-        block = block.title_top(
-            Line::from(Span::styled(
-                " ● active ",
-                Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
-            ))
-            .right_aligned(),
-        );
-    }
-    block
+        .title(Span::styled(format!(" {title} "), title_style))
 }
 
 pub fn render_screen_chrome(

@@ -1,12 +1,15 @@
 use std::collections::BTreeMap;
 
 use acpc_core::{
-    FusionProfile, Harness, LocalSettings, RegistryAgentCandidate, RegistryResolution, TierMode,
+    Harness, LocalSettings, RegistryAgentCandidate, RegistryResolution, TierMode,
 };
 use acpc_protocol::capabilities::{HarnessLoginStatus, ResearchDepth, SessionModel};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 
 use crate::tui_app::background::SetupSnapshot;
+pub use crate::tui_app::command_line::{
+    derive_id_from_command, format_cmd_line, non_empty, split_tokens,
+};
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::text_input::TextInput;
 
@@ -184,7 +187,7 @@ impl HarnessForm {
     pub fn to_harness(&self) -> Result<(String, Harness), String> {
         let tokens = split_tokens(self.command_line.value());
         let Some(command) = tokens.first().cloned() else {
-            return Err("Command is required (e.g. lh acp or codex-acp).".to_owned());
+            return Err("Command is required (e.g. lh or codex-acp).".to_owned());
         };
         let args = tokens[1..].to_vec();
         let id = self.derived_id();
@@ -278,13 +281,19 @@ pub struct ModelPickerState {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TierRow {
+    Mode,
     LeadHarness,
     MiddleHarness,
     WorkerHarness,
-    AuthorizeWorkers,
-    Profile,
     SaveDefaults,
     ApplySession,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TierDropdown {
+    pub row: TierRow,
+    pub selected: usize,
+    pub scroll: usize,
 }
 
 #[derive(Clone)]
@@ -311,11 +320,8 @@ pub struct SetupScreen {
     pub middle_model: String,
     pub worker_harness: String,
     pub worker_model: String,
-    pub allow_automated_workers: bool,
-    pub profiles: Vec<FusionProfile>,
-    pub selected_profile: usize,
-    pub saving_profile: Option<TextInput>,
     pub tier_focused: usize,
+    pub tier_dropdown: Option<TierDropdown>,
     pub model_selected: usize,
     pub status: String,
     pub status_is_error: bool,
@@ -352,11 +358,8 @@ impl SetupScreen {
             middle_model: String::new(),
             worker_harness: String::new(),
             worker_model: String::new(),
-            allow_automated_workers: false,
-            profiles: Vec::new(),
-            selected_profile: 0,
-            saving_profile: None,
             tier_focused: 0,
+            tier_dropdown: None,
             model_selected: 0,
             status: String::new(),
             status_is_error: false,
@@ -375,7 +378,6 @@ impl SetupScreen {
         self.harness_models = snapshot.harness_models;
         self.registry_agents = snapshot.catalog.agents;
         self.registry_synced_at_ms = snapshot.catalog.synced_at_ms;
-        self.profiles = snapshot.profiles;
         let names: Vec<String> = self.configured.iter().map(|(id, _)| id.clone()).collect();
         let fallback = names.first().cloned().unwrap_or_default();
         let settings: LocalSettings = snapshot.settings;
@@ -404,7 +406,6 @@ impl SetupScreen {
             .unwrap_or_default();
         self.middle_model = settings.middle_model.unwrap_or_default();
         self.worker_model = settings.worker_model.unwrap_or_default();
-        self.allow_automated_workers = settings.allow_automated_workers;
         self.clamp_selections();
     }
 
@@ -413,13 +414,18 @@ impl SetupScreen {
         self.left_selected = self.left_selected.min(left_total.saturating_sub(1));
         let reg_len = self.filtered_registry().len();
         self.right_selected = self.right_selected.min(reg_len.saturating_sub(1));
-        let tier_len = self.tier_rows().len();
-        self.tier_focused = self.tier_focused.min(tier_len.saturating_sub(1));
+        let tier_rows = self.tier_rows();
+        self.tier_focused = self.tier_focused.min(tier_rows.len().saturating_sub(1));
         let model_len = self.model_rows_count();
         self.model_selected = self.model_selected.min(model_len.saturating_sub(1));
-        self.selected_profile = self
-            .selected_profile
-            .min(self.profiles.len().saturating_sub(1));
+        if let Some(mut dd) = self.tier_dropdown {
+            if self.configured.is_empty() || !tier_rows.contains(&dd.row) {
+                self.tier_dropdown = None;
+            } else {
+                dd.selected = dd.selected.min(self.configured.len().saturating_sub(1));
+                self.tier_dropdown = Some(dd);
+            }
+        }
     }
 
     pub fn filtered_registry(&self) -> Vec<&RegistryAgentCandidate> {
@@ -437,20 +443,36 @@ impl SetupScreen {
     }
 
     pub fn tier_rows(&self) -> Vec<TierRow> {
-        let mut rows = vec![TierRow::LeadHarness];
+        let mut rows = vec![TierRow::Mode, TierRow::LeadHarness];
         if self.tier_mode == TierMode::ThreeTier {
             rows.push(TierRow::MiddleHarness);
         }
         if self.tier_mode != TierMode::Solo {
             rows.push(TierRow::WorkerHarness);
-            rows.push(TierRow::AuthorizeWorkers);
         }
-        rows.push(TierRow::Profile);
         rows.push(TierRow::SaveDefaults);
         if !self.first_run {
             rows.push(TierRow::ApplySession);
         }
         rows
+    }
+
+    pub fn harness_for_tier_row(&self, row: TierRow) -> Option<&str> {
+        match row {
+            TierRow::LeadHarness => Some(&self.lead_harness),
+            TierRow::MiddleHarness => Some(&self.middle_harness),
+            TierRow::WorkerHarness => Some(&self.worker_harness),
+            _ => None,
+        }
+    }
+
+    pub fn set_harness_for_tier_row(&mut self, row: TierRow, value: String) {
+        match row {
+            TierRow::LeadHarness => self.lead_harness = value,
+            TierRow::MiddleHarness => self.middle_harness = value,
+            TierRow::WorkerHarness => self.worker_harness = value,
+            _ => {}
+        }
     }
 
     pub fn model_rows_count(&self) -> usize {
@@ -524,95 +546,4 @@ pub enum Overlay {
     },
     Bridge(BridgeOverlay),
     Form(FormState),
-}
-
-pub fn split_tokens(input: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    let mut quote: Option<char> = None;
-    for ch in input.chars() {
-        match quote {
-            Some(q) if ch == q => quote = None,
-            Some(_) => current.push(ch),
-            None if ch == '"' || ch == '\'' => quote = Some(ch),
-            None if ch.is_whitespace() => {
-                if !current.is_empty() {
-                    tokens.push(std::mem::take(&mut current));
-                }
-            }
-            None => current.push(ch),
-        }
-    }
-    if !current.is_empty() {
-        tokens.push(current);
-    }
-    tokens
-}
-
-pub fn format_cmd_line(command: &str, args: &[String]) -> String {
-    if command.is_empty() {
-        return String::new();
-    }
-    if args.is_empty() {
-        return command.to_owned();
-    }
-    let mut parts = vec![quote_if_needed(command)];
-    for arg in args {
-        parts.push(quote_if_needed(arg));
-    }
-    parts.join(" ")
-}
-
-fn quote_if_needed(token: &str) -> String {
-    if token.chars().any(char::is_whitespace) {
-        format!("\"{token}\"")
-    } else {
-        token.to_owned()
-    }
-}
-
-pub fn derive_id_from_command(cmd_line: &str) -> String {
-    let tokens = split_tokens(cmd_line);
-    let Some(first) = tokens.first() else {
-        return String::new();
-    };
-    let basename = first.rsplit(['/', '\\']).next().unwrap_or(first);
-    let stripped = basename
-        .strip_suffix(".exe")
-        .or_else(|| basename.strip_suffix(".cmd"))
-        .unwrap_or(basename);
-    let cleaned: String = stripped
-        .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
-        .collect();
-    if cleaned.eq_ignore_ascii_case("npx") || cleaned.eq_ignore_ascii_case("uvx") {
-        for tok in tokens.iter().skip(1) {
-            if !tok.starts_with('-') {
-                let pkg = tok
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or(tok)
-                    .split('@')
-                    .next()
-                    .unwrap_or(tok);
-                let derived: String = pkg
-                    .chars()
-                    .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
-                    .collect();
-                if !derived.is_empty() {
-                    return derived;
-                }
-            }
-        }
-    }
-    cleaned
-}
-
-pub fn non_empty(value: &str) -> Option<String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed.to_owned())
-    }
 }

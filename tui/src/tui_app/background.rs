@@ -3,10 +3,11 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use acpc_core::{
-    FusionProfile, Harness, HarnessProbeResult, LocalEventStore, LocalSettings,
-    RegistryCatalogSnapshot, cached_registry_catalog, probe_harness, sync_official_registry,
+    Harness, HarnessProbeResult, LocalEventStore, LocalSettings, RegistryCatalogSnapshot,
+    cached_registry_catalog, probe_harness_auto, sync_official_registry,
 };
 use acpc_protocol::capabilities::SessionModel;
+use acpc_protocol::local_sessions::LocalSessionSummary;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -17,10 +18,10 @@ pub struct PendingOp {
     pub cancel: CancellationToken,
 }
 
+#[derive(Clone)]
 pub struct SetupSnapshot {
     pub harnesses: Vec<(String, Harness)>,
     pub settings: LocalSettings,
-    pub profiles: Vec<FusionProfile>,
     pub catalog: RegistryCatalogSnapshot,
     pub harness_models: BTreeMap<String, Vec<SessionModel>>,
 }
@@ -35,16 +36,20 @@ pub enum BgResult {
         label: String,
         harness_id: Option<String>,
         in_form: bool,
-        outcome: Result<HarnessProbeResult, String>,
+        outcome: Result<(Harness, HarnessProbeResult), String>,
     },
     SetupLoaded {
-        op_id: u64,
+        op_id: Option<u64>,
         snapshot: SetupSnapshot,
+    },
+    SessionsLoaded {
+        sessions: Vec<LocalSessionSummary>,
     },
     HarnessSaved {
         op_id: u64,
         id: String,
         snapshot: SetupSnapshot,
+        note: Option<String>,
         error: Option<String>,
     },
     HarnessDeleted {
@@ -63,10 +68,9 @@ pub enum BgResult {
 }
 
 pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
-    let (harnesses_res, settings_res, profiles_res, catalog_res, models_res) = tokio::join!(
+    let (harnesses_res, settings_res, catalog_res, models_res) = tokio::join!(
         store.list_harnesses(),
         store.load_settings(),
-        store.list_profiles(),
         cached_registry_catalog(store),
         store.list_all_harness_models(),
     );
@@ -75,7 +79,6 @@ pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
             .map(|map| map.into_iter().collect())
             .unwrap_or_default(),
         settings: settings_res.unwrap_or_default(),
-        profiles: profiles_res.unwrap_or_default(),
         catalog: catalog_res.unwrap_or_default(),
         harness_models: models_res.unwrap_or_default(),
     }
@@ -128,14 +131,17 @@ pub fn spawn_probe_harness(
     tokio::spawn(async move {
         let outcome = tokio::select! {
             _ = cancel.cancelled() => Err("Probe cancelled.".to_owned()),
-            res = probe_harness(&harness, &local_cwd) => match res {
-                Ok(result) => {
-                    if let Some(id) = harness_id.as_deref()
-                        && !result.models.is_empty()
-                    {
-                        let _ = store.replace_harness_models(id, result.models.clone()).await;
+            res = probe_harness_auto(&harness, &local_cwd) => match res {
+                Ok((resolved, result)) => {
+                    if let Some(id) = harness_id.as_deref() {
+                        if resolved.args != harness.args {
+                            let _ = store.upsert_harness(id, &resolved).await;
+                        }
+                        if !result.models.is_empty() {
+                            let _ = store.replace_harness_models(id, result.models.clone()).await;
+                        }
                     }
-                    Ok(result)
+                    Ok((resolved, result))
                 }
                 Err(error) => Err(error.to_string()),
             }
@@ -150,16 +156,52 @@ pub fn spawn_probe_harness(
     });
 }
 
+pub struct SaveHarnessRequest {
+    pub op_id: u64,
+    pub original_id: Option<String>,
+    pub id: String,
+    pub harness: Harness,
+    pub local_cwd: PathBuf,
+    pub discovered_models: Vec<SessionModel>,
+    pub auto_detect: bool,
+}
+
 pub fn spawn_save_harness(
-    op_id: u64,
     store: LocalEventStore,
-    original_id: Option<String>,
-    id: String,
-    harness: Harness,
-    discovered_models: Vec<SessionModel>,
+    req: SaveHarnessRequest,
+    cancel: CancellationToken,
     tx: mpsc::UnboundedSender<BgResult>,
 ) {
+    let SaveHarnessRequest {
+        op_id,
+        original_id,
+        id,
+        mut harness,
+        local_cwd,
+        mut discovered_models,
+        auto_detect,
+    } = req;
     tokio::spawn(async move {
+        let mut note = None;
+        if auto_detect && harness.args.is_empty() {
+            let detected = tokio::select! {
+                _ = cancel.cancelled() => None,
+                res = probe_harness_auto(&harness, &local_cwd) => Some(res),
+            };
+            if let Some(Ok((resolved, probe))) = detected {
+                if resolved.args != harness.args {
+                    note = Some(format!(
+                        "detected `{} {}`",
+                        resolved.command,
+                        resolved.args.join(" ")
+                    ));
+                }
+                harness = resolved;
+                if discovered_models.is_empty() && !probe.models.is_empty() {
+                    discovered_models = probe.models;
+                }
+            }
+        }
         if let Some(old_id) = original_id
             && old_id != id
         {
@@ -179,6 +221,7 @@ pub fn spawn_save_harness(
             op_id,
             id,
             snapshot,
+            note,
             error,
         });
     });
@@ -226,9 +269,20 @@ pub fn spawn_set_harness_default_model(
     });
 }
 
-pub fn spawn_reload_setup(op_id: u64, store: LocalEventStore, tx: mpsc::UnboundedSender<BgResult>) {
+pub fn spawn_reload_setup(
+    op_id: Option<u64>,
+    store: LocalEventStore,
+    tx: mpsc::UnboundedSender<BgResult>,
+) {
     tokio::spawn(async move {
         let snapshot = load_setup_snapshot(&store).await;
         let _ = tx.send(BgResult::SetupLoaded { op_id, snapshot });
+    });
+}
+
+pub fn spawn_load_sessions(store: LocalEventStore, tx: mpsc::UnboundedSender<BgResult>) {
+    tokio::spawn(async move {
+        let sessions = store.recent_sessions().await.unwrap_or_default();
+        let _ = tx.send(BgResult::SessionsLoaded { sessions });
     });
 }

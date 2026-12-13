@@ -44,7 +44,7 @@ pub fn handle_mouse(
                 .hit_map
                 .scroll_zone_at(mouse.column, mouse.row)
                 .unwrap_or(ScrollZone::Transcript);
-            scroll_zone_by(state, zone, -3);
+            scroll_zone_by(state, zone, -3, metrics);
             (UiAction::None, true)
         }
         MouseEventKind::ScrollDown => {
@@ -52,7 +52,7 @@ pub fn handle_mouse(
                 .hit_map
                 .scroll_zone_at(mouse.column, mouse.row)
                 .unwrap_or(ScrollZone::Transcript);
-            scroll_zone_by(state, zone, 3);
+            scroll_zone_by(state, zone, 3, metrics);
             (UiAction::None, true)
         }
         MouseEventKind::Down(MouseButton::Left) => {
@@ -185,25 +185,22 @@ fn pointer_up(
     if pointer.dragged {
         update_selection(state, col, row, metrics, true);
         if let Some(sel) = state.drag_selection
-            && let Some(text) = extract_markdown(&metrics.line_index, &sel)
+            && let Some(text) = extract_markdown(&metrics.transcript_cache.lines, &sel)
         {
             let _ = copy_text(&text);
             let lines = text.lines().count().max(1);
             let chars = text.chars().count();
             state.set_toast(
-                format!("Copied markdown ({lines} line(s), {chars} chars)"),
+                format!("Copied ({lines} line(s), {chars} chars)"),
                 ToastKind::Success,
             );
-        } else if let Some(sel) = state.screen_selection
+        } else if let Some(sel) = state.screen_selection.take()
             && let Some(buf) = metrics.frame_buffer.as_ref()
             && let Some(text) = extract_screen_text(buf, &sel)
         {
             let _ = copy_text(&text);
             let lines = text.lines().count().max(1);
-            state.set_toast(
-                format!("Copied selection ({lines} line(s))"),
-                ToastKind::Success,
-            );
+            state.set_toast(format!("Copied ({lines} line(s))"), ToastKind::Success);
         }
         pointer.press_origin = None;
         pointer.dragged = false;
@@ -244,7 +241,7 @@ fn pointer_up(
             .unwrap_or(1);
         pointer.last_transcript_click = Some((now, line, c, count));
         if count >= 2
-            && let Some(rendered) = metrics.line_index.get(line)
+            && let Some(rendered) = metrics.transcript_cache.lines.get(line)
             && let Some((start, end)) = if count == 2 {
                 word_selection(rendered, c)
             } else {
@@ -255,7 +252,7 @@ fn pointer_up(
             sel.finish(line, end);
             state.drag_selection = Some(sel);
             state.screen_selection = None;
-            if let Some(text) = extract_markdown(&metrics.line_index, &sel) {
+            if let Some(text) = extract_markdown(&metrics.transcript_cache.lines, &sel) {
                 let _ = copy_text(&text);
                 let label = if count == 2 { "word" } else { "line" };
                 state.set_toast(format!("Copied {label}"), ToastKind::Success);
@@ -268,12 +265,17 @@ fn pointer_up(
     (UiAction::None, true)
 }
 
-fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize) {
+fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics: &RenderMetrics) {
     match zone {
         ScrollZone::Transcript => {
+            let max_scroll = metrics
+                .total_lines
+                .saturating_sub(metrics.transcript_area.height as usize);
             if delta < 0 {
-                state.scroll_from_bottom =
-                    state.scroll_from_bottom.saturating_add((-delta) as usize);
+                state.scroll_from_bottom = state
+                    .scroll_from_bottom
+                    .saturating_add((-delta) as usize)
+                    .min(max_scroll);
             } else {
                 state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(delta as usize);
             }
@@ -343,7 +345,7 @@ fn apply_delta(current: usize, delta: isize) -> usize {
 fn point_in_transcript(col: u16, row: u16, metrics: &RenderMetrics) -> bool {
     let area = metrics.transcript_area;
     area.height > 0
-        && !metrics.line_index.is_empty()
+        && !metrics.transcript_cache.lines.is_empty()
         && row >= area.y
         && row < area.y + area.height
         && col >= area.x
@@ -355,7 +357,8 @@ fn transcript_pos(col: u16, row: u16, metrics: &RenderMetrics) -> (usize, usize)
     let clamped_row = row.clamp(area.y, area.y + area.height.saturating_sub(1));
     let clamped_col = col.clamp(area.x, area.x + area.width.saturating_sub(1));
     let rel_row = clamped_row.saturating_sub(area.y) as usize;
-    let abs_line = (metrics.start_line + rel_row).min(metrics.line_index.len().saturating_sub(1));
+    let abs_line = (metrics.start_line + rel_row)
+        .min(metrics.transcript_cache.lines.len().saturating_sub(1));
     (abs_line, clamped_col.saturating_sub(area.x) as usize)
 }
 
@@ -366,7 +369,7 @@ fn update_selection(
     metrics: &RenderMetrics,
     finish: bool,
 ) {
-    if state.drag_selection.is_some() && !metrics.line_index.is_empty() {
+    if state.drag_selection.is_some() && !metrics.transcript_cache.lines.is_empty() {
         let (line, c) = transcript_pos(col, row, metrics);
         if let Some(sel) = state.drag_selection.as_mut() {
             if finish {

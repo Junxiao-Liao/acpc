@@ -121,7 +121,6 @@ async fn execute_turn(
 ) -> anyhow::Result<()> {
     if let Some(local_cwd) = input.local_cwd.as_deref()
         && let Ok(settings) = input.store.load_settings().await
-        && settings.allow_automated_workers
         && let Some(active) = settings.active_orchestration()
         && let Ok(registry) = input.store.load_registry().await
     {

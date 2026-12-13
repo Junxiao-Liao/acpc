@@ -1,6 +1,6 @@
 use acpc_core::{
     FusionProfile, Harness, LocalSettings, RegistryCatalogSnapshot, cached_registry_catalog,
-    probe_harness, sync_official_registry,
+    probe_harness_auto, sync_official_registry,
 };
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -111,8 +111,8 @@ pub(crate) async fn probe_harness_config(
             "harness command must not be empty",
         ));
     }
-    match probe_harness(&request.harness, &state.workspace_root).await {
-        Ok(result) => {
+    match probe_harness_auto(&request.harness, &state.workspace_root).await {
+        Ok((resolved, result)) => {
             if let Some(id) = request
                 .harness_id
                 .as_deref()
@@ -135,6 +135,8 @@ pub(crate) async fn probe_harness_config(
                 "models": result.models,
                 "current_model": result.current_model,
                 "session_note": result.session_note,
+                "resolved_command": resolved.command,
+                "resolved_args": resolved.args,
             })))
         }
         Err(error) => Ok(Json(json!({

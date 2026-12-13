@@ -55,6 +55,8 @@ export type HarnessProbeReply =
       models?: SessionModel[]
       current_model?: string | null
       session_note?: string | null
+      resolved_command?: string
+      resolved_args?: string[]
     }
   | { ok: false; error: string }
 export type TierMode = 'solo' | 'two_tier' | 'three_tier'
