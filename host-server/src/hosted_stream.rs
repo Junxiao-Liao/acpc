@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::pin::Pin;
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
 use acpc_core::EventSubscription;
 use acpc_protocol::events::SessionEvent;
 use axum::extract::ws::WebSocketUpgrade;
@@ -113,6 +114,7 @@ where
     Box::pin(stream)
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn subscription_feed(
     access: StreamAccess,
     subscription: EventSubscription,
