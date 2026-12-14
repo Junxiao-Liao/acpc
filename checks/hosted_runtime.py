@@ -81,6 +81,9 @@ while True:
     elif method == "session/new":
         require(params.get("cwd") == "/workspace")
         write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": "hosted-runtime-fixture"}})
+    elif method == "session/set_model":
+        require(params.get("modelId") == "fixture-model")
+        write({"jsonrpc": "2.0", "id": request_id, "result": {}})
     elif method == "session/prompt":
         session = params.get("sessionId")
         require(session == "hosted-runtime-fixture")
@@ -224,13 +227,32 @@ def assert_container_set(expected):
         raise AssertionError("hosted runtime container set changed")
 
 
-def write_config(path, podman, image, args, workspace_root=None):
+def write_config(path, podman, image, args, workspace_root=None, cloud_targets=False):
     config = {
         "podman": podman,
         "image": image,
         "command": "/usr/local/bin/python",
         "args": args,
     }
+    if cloud_targets:
+        config.update(
+            default_target="fixture",
+            targets={
+                "fixture": {
+                    "image": image,
+                    "command": config["command"],
+                    "args": args,
+                    "default_model": "fixture-model",
+                    "models": {
+                        "fixture-model": {
+                            "tokenizer": "cl100k_base",
+                            "context_tokens": 16384,
+                            "reserve_tokens": 2048,
+                        }
+                    },
+                }
+            },
+        )
     if workspace_root is not None:
         config["workspace_root"] = str(workspace_root)
     path.write_text(json.dumps(config), encoding="utf-8")
@@ -836,7 +858,7 @@ def main():
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         valid_config = root / "runtime.json"
-        write_config(valid_config, podman, image_id, ["-u", "-c", AGENT_SCRIPT])
+        write_config(valid_config, podman, image_id, ["-u", "-c", AGENT_SCRIPT], cloud_targets=True)
         completed = run_probe(valid_config)
         if completed.returncode != 0 or completed.stdout != "Hosted runtime ready\n":
             raise AssertionError("hosted runtime probe failed: " + completed.stderr)
@@ -859,7 +881,7 @@ def main():
         workspace_root.mkdir()
         workspace_root.chmod(0o700)
         workspace_config = root / "workspace-runtime.json"
-        write_config(workspace_config, podman, image_id, ["-u", "-c", AGENT_SCRIPT], workspace_root=workspace_root)
+        write_config(workspace_config, podman, image_id, ["-u", "-c", AGENT_SCRIPT], workspace_root=workspace_root, cloud_targets=True)
         secret_case(root, workspace_config, initial_containers)
         if any(workspace_root.iterdir()):
             raise AssertionError("secret chats unexpectedly used hosted workspaces")

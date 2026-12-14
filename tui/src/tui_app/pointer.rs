@@ -45,6 +45,17 @@ pub fn handle_mouse(
                 .scroll_zone_at(mouse.column, mouse.row)
                 .unwrap_or(ScrollZone::Transcript);
             scroll_zone_by(state, zone, -3, metrics);
+            let max_scroll = metrics
+                .total_lines
+                .saturating_sub(metrics.transcript_area.height as usize);
+            let near_top = state.scroll_from_bottom >= max_scroll.saturating_sub(2);
+            if zone == ScrollZone::Transcript
+                && max_scroll > 0
+                && near_top
+                && state.session_history.can_load_older()
+            {
+                return (UiAction::LoadOlderHistory, true);
+            }
             (UiAction::None, true)
         }
         MouseEventKind::ScrollDown => {

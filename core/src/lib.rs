@@ -23,7 +23,7 @@ pub use acp_registry::{
 };
 pub use harness_probe::{HarnessProbeResult, probe_harness, probe_harness_auto};
 pub use live_session::LiveSession;
-pub use local_events::{LocalEventStore, SessionLease};
+pub use local_events::{EventSubscription, LocalEventStore, SessionLease};
 pub use logical_resume::resume_logical_session;
 pub use native_connection::NativeConnection;
 pub use peer::Peer;

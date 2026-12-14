@@ -1,3 +1,7 @@
+mod attention;
+mod dispatch;
+mod history;
+mod notifications;
 mod routes;
 mod store;
 

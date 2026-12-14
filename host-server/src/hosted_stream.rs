@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::pin::Pin;
 use std::time::Duration;
 
+use acpc_core::EventSubscription;
 use acpc_protocol::events::SessionEvent;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::http::{HeaderMap, StatusCode};
@@ -105,6 +106,42 @@ where
                     }
                     _ = wait_closed(&mut closed) => return None,
                     _ = sleep(Duration::from_secs(1)) => {}
+                }
+            }
+        },
+    );
+    Box::pin(stream)
+}
+
+pub(crate) fn subscription_feed(
+    access: StreamAccess,
+    subscription: EventSubscription,
+    closed: Option<watch::Receiver<bool>>,
+) -> HostedFeed {
+    let state = (access, subscription, VecDeque::new(), closed);
+    let stream = stream::unfold(
+        state,
+        |(access, mut subscription, mut queue, mut closed)| async move {
+            loop {
+                if let Some(closed) = &closed
+                    && (*closed.borrow() || closed.has_changed().is_err())
+                {
+                    return None;
+                }
+                if !access.valid().await {
+                    return None;
+                }
+                if let Some(stored) = queue.pop_front() {
+                    return Some((stored, (access, subscription, queue, closed)));
+                }
+                tokio::select! {
+                    batch = subscription.next_batch() => {
+                        match batch {
+                            Ok(batch) => queue.extend(batch.iter().cloned()),
+                            Err(_) => return None,
+                        }
+                    }
+                    _ = wait_closed(&mut closed) => return None,
                 }
             }
         },

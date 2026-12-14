@@ -1,16 +1,15 @@
 use std::path::Path;
 
 use acpc_core::LocalEventStore;
-use acpc_core::approvals::DecisionBroker;
-use acpc_core::turn_queue::TurnQueue;
 use acpc_protocol::remote_work::BridgeServerMessage;
 use serde_json::json;
-use uuid::Uuid;
+use tokio::sync::mpsc;
 
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
 };
-use crate::tui_app::session_ops::{ActiveSession, perform_switch};
+use crate::tui_app::session_ops::SwitchHarnessRequest;
+use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, spawn_switch_harness};
 use crate::tui_app::state::TuiState;
 
 pub(super) async fn open_bridge(
@@ -28,7 +27,7 @@ pub(super) async fn open_bridge(
         title: format!("TUI {harness}"),
         harness: harness.to_owned(),
         cwd: local_cwd.display().to_string(),
-        controls: active.session.controls().clone(),
+        controls: active.live.controls().await,
     };
     start_bridge(registration, store.clone()).await
 }
@@ -46,10 +45,11 @@ pub(super) async fn handle_idle_command(
     store: &LocalEventStore,
     local_cwd: &Path,
     state: &mut TuiState,
+    sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) {
     match cmd.message {
         BridgeServerMessage::SubmitPrompt { request_id, text } => {
-            match active.queue.submit(text).await {
+            match active.live.submit(text).await {
                 Ok(turn_id) => {
                     reply_bridge(&cmd.reply, request_id, true, json!({"turn_id": turn_id})).await
                 }
@@ -68,7 +68,7 @@ pub(super) async fn handle_idle_command(
             request_id,
             turn_id,
         } => {
-            let requested = active.queue.cancel_active(turn_id).await.unwrap_or(false);
+            let requested = active.live.cancel(turn_id).await.unwrap_or(false);
             reply_bridge(
                 &cmd.reply,
                 request_id,
@@ -81,7 +81,7 @@ pub(super) async fn handle_idle_command(
             request_id,
             decision_id,
             decision,
-        } => match active.broker.resolve(decision_id, decision).await {
+        } => match active.live.broker().resolve(decision_id, decision).await {
             Ok(status) => {
                 reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await
             }
@@ -99,7 +99,12 @@ pub(super) async fn handle_idle_command(
             request_id,
             decision_id,
             decision,
-        } => match active.broker.resolve_form(decision_id, decision).await {
+        } => match active
+            .live
+            .broker()
+            .resolve_form(decision_id, decision)
+            .await
+        {
             Ok(status) => {
                 reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await
             }
@@ -117,22 +122,27 @@ pub(super) async fn handle_idle_command(
             request_id,
             harness,
         } => {
-            perform_switch(active, store, local_cwd, &harness, state).await;
-            let ok = state.harness == harness;
-            reply_bridge(
-                &cmd.reply,
-                request_id,
-                ok,
-                json!({"harness": state.harness}),
-            )
-            .await;
+            let (op_id, cancel) = state.start_pending_op(format!("Switching to '{harness}'..."));
+            spawn_switch_harness(
+                store.clone(),
+                SwitchHarnessRequest {
+                    op_id,
+                    live: active.live.clone(),
+                    local_cwd: local_cwd.to_path_buf(),
+                    target: harness,
+                    post_model: None,
+                    bridge_reply: Some((cmd.reply.clone(), request_id)),
+                },
+                cancel,
+                sess_tx.clone(),
+            );
         }
         BridgeServerMessage::SetModel {
             request_id,
             model_id,
-        } => match active.session.set_model(&model_id).await {
+        } => match active.live.set_model(model_id.clone()).await {
             Ok(()) => {
-                state.controls = active.session.controls().clone();
+                state.controls = active.live.controls().await;
                 reply_bridge(&cmd.reply, request_id, true, json!({"model": model_id})).await;
             }
             Err(error) => {
@@ -145,94 +155,21 @@ pub(super) async fn handle_idle_command(
                 .await
             }
         },
-        BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => {}
-    }
-}
-
-pub(super) async fn handle_active_command(
-    cmd: BridgeCommand,
-    queue: &TurnQueue,
-    broker: &DecisionBroker,
-    active_turn_id: Uuid,
-) {
-    match cmd.message {
-        BridgeServerMessage::SubmitPrompt { request_id, text } => match queue.submit(text).await {
-            Ok(turn_id) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"turn_id": turn_id})).await
-            }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await
-            }
-        },
-        BridgeServerMessage::CancelTurn {
-            request_id,
-            turn_id,
-        } => {
-            let requested = if turn_id == active_turn_id {
-                queue.cancel_active(turn_id).await.unwrap_or(false)
-            } else {
-                false
-            };
-            reply_bridge(
-                &cmd.reply,
-                request_id,
-                true,
-                json!({"requested": requested}),
-            )
-            .await;
-        }
-        BridgeServerMessage::ResolvePermission {
+        BridgeServerMessage::GetForm {
             request_id,
             decision_id,
-            decision,
-        } => match broker.resolve(decision_id, decision).await {
-            Ok(status) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await
-            }
-            Err(error) => {
+        } => match active.live.broker().form(decision_id).await {
+            Some(form) => reply_bridge(&cmd.reply, request_id, true, json!(form)).await,
+            None => {
                 reply_bridge(
                     &cmd.reply,
                     request_id,
                     false,
-                    error_payload(&error.to_string()),
+                    error_payload("form unavailable"),
                 )
                 .await
             }
         },
-        BridgeServerMessage::ResolveForm {
-            request_id,
-            decision_id,
-            decision,
-        } => match broker.resolve_form(decision_id, decision).await {
-            Ok(status) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await
-            }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await
-            }
-        },
-        BridgeServerMessage::SwitchHarness { request_id, .. }
-        | BridgeServerMessage::SetModel { request_id, .. } => {
-            reply_bridge(
-                &cmd.reply,
-                request_id,
-                false,
-                error_payload("turn is active"),
-            )
-            .await;
-        }
         BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => {}
     }
 }

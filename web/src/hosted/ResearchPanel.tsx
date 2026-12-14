@@ -1,31 +1,33 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import type { ResearchDepth, ResearchEvidence } from './types'
+import { useSheetDismiss } from '../features/useSheetDismiss'
 
 type Props = {
   evidence: ResearchEvidence[]
   busy: boolean
-  onRun: (topic: string, depth: ResearchDepth) => Promise<void>
+  onRun: (topic: string, depth: ResearchDepth) => Promise<boolean>
   onClose: () => void
 }
 
 export function ResearchPanel({ evidence, busy, onRun, onClose }: Props) {
+  const closeRef = useRef<HTMLButtonElement>(null)
+  useSheetDismiss(onClose, closeRef)
   const [depth, setDepth] = useState<ResearchDepth>('standard')
   const [topic, setTopic] = useState('')
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (topic.trim() === '' || busy) return
-    await onRun(topic.trim(), depth)
-    setTopic('')
+    if (await onRun(topic.trim(), depth)) setTopic('')
   }
 
   return (
     <section className="create-panel" aria-label="Research run">
       <div className="panel-header-row">
         <strong>/research run</strong>
-        <button type="button" className="quiet-button" onClick={onClose}>
+        <button ref={closeRef} type="button" className="quiet-button" onClick={onClose}>
           Close
         </button>
       </div>

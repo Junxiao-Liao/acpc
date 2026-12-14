@@ -4,6 +4,7 @@ import { session, HostedError } from './hosted/api'
 import { SignIn } from './hosted/SignIn'
 import { useHosted } from './hosted/store'
 import { Workspace } from './hosted/Workspace'
+import { purgeDrafts } from './features/conversation/useDraft'
 
 export default function App() {
   const identity = useHosted((state) => state.identity)
@@ -13,10 +14,41 @@ export default function App() {
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    let active = false
+    let disposed = false
+    const revalidate = () => {
+      if (document.visibilityState !== 'visible' || active || disposed) return
+      const prior = useHosted.getState().identity
+      active = true
+      session().then(
+        (current) => {
+          if (useHosted.getState().identity !== prior || disposed) return
+          if (prior === null || prior.email !== current.email) setIdentity(current)
+        },
+        (error: unknown) => {
+          if (useHosted.getState().identity !== prior || disposed) return
+          if (error instanceof HostedError && error.status === 401) setIdentity(null)
+        },
+      ).finally(() => {
+        active = false
+      })
+    }
+    const visible = () => revalidate()
+    document.addEventListener('visibilitychange', visible)
+    window.addEventListener('focus', revalidate)
+    return () => {
+      disposed = true
+      document.removeEventListener('visibilitychange', visible)
+      window.removeEventListener('focus', revalidate)
+    }
+  }, [setIdentity])
+
+  useEffect(() => {
     const controller = new AbortController()
     session(controller.signal).then(
       (current) => {
         if (controller.signal.aborted) return
+        if (useHosted.getState().identity !== null && useHosted.getState().identity?.email !== current.email) purgeDrafts()
         setIdentity(current)
         setChecked(true)
         setFailed(false)

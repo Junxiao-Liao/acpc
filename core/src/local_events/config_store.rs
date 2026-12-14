@@ -164,7 +164,8 @@ impl LocalEventStore {
             .await?;
         let mut settings = if let Some(row) = rows.next().await? {
             let mode_text: String = row.get(0)?;
-            let tier_mode = TierMode::parse(&mode_text).unwrap_or(TierMode::Solo);
+            let tier_mode = TierMode::parse(&mode_text)
+                .ok_or_else(|| anyhow!("stored tier mode is invalid"))?;
             let lead_harness = optional_text(&row, 1)?;
             let lead_model = optional_text(&row, 2)?;
             let middle_harness = optional_text(&row, 3)?;
@@ -235,7 +236,8 @@ impl LocalEventStore {
             let lead_harness: String = row.get(2)?;
             profiles.push(FusionProfile {
                 name,
-                tier_mode: TierMode::parse(&mode_text).unwrap_or(TierMode::Solo),
+                tier_mode: TierMode::parse(&mode_text)
+                    .ok_or_else(|| anyhow!("stored profile tier mode is invalid"))?,
                 lead_harness,
                 lead_model: optional_text(&row, 3)?,
                 middle_harness: optional_text(&row, 4)?,

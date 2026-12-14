@@ -367,9 +367,25 @@ fn parse_inline(text: &str, base: Style) -> Vec<Span<'static>> {
 }
 
 fn flush(spans: &mut Vec<Span<'static>>, current: &mut String, style: Style) {
-    if !current.is_empty() {
-        spans.push(Span::styled(std::mem::take(current), style));
+    if current.is_empty() {
+        return;
     }
+    let text = std::mem::take(current);
+    let mut plain = String::new();
+    let push_plain = |spans: &mut Vec<Span<'static>>, plain: &mut String| {
+        if !plain.is_empty() {
+            spans.push(Span::styled(std::mem::take(plain), style));
+        }
+    };
+    for ch in text.chars() {
+        if ch == ' ' {
+            push_plain(spans, &mut plain);
+            spans.push(Span::styled(" ", style.add_modifier(Modifier::BOLD)));
+        } else {
+            plain.push(ch);
+        }
+    }
+    push_plain(spans, &mut plain);
 }
 
 fn find_char(chars: &[char], start: usize, target: char) -> Option<usize> {

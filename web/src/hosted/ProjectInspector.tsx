@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { addProjectFile, deleteProjectFile, listProjectFiles, updateProject } from './api'
+import { TargetCatalogFields } from './TargetCatalogFields'
 import type { Project, ProjectFile } from './types'
+import { useSheetDismiss } from '../features/useSheetDismiss'
 
 type Props = {
   project: Project
@@ -19,6 +21,8 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
   const [fileContent, setFileContent] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  useSheetDismiss(onClose, closeRef)
 
   const loadFiles = useCallback(async () => {
     try {
@@ -85,10 +89,10 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
   }
 
   return (
-    <section className="create-panel" aria-label={`Project settings for ${project.title}`}>
+    <section className="create-panel project-inspector" aria-label={`Project settings for ${project.title}`}>
       <div className="panel-header-row">
         <strong>Project: {project.title}</strong>
-        <button type="button" className="quiet-button" onClick={onClose}>
+        <button ref={closeRef} type="button" className="quiet-button" onClick={onClose}>
           Close
         </button>
       </div>
@@ -102,23 +106,15 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
           value={instructions}
           onChange={(event) => setInstructions(event.currentTarget.value)}
         />
-        <label htmlFor="edit-project-harness">Default harness</label>
-        <input
-          id="edit-project-harness"
-          type="text"
-          maxLength={120}
-          value={defaultHarness}
-          placeholder="e.g. lh or codex"
-          onChange={(event) => setDefaultHarness(event.currentTarget.value)}
-        />
-        <label htmlFor="edit-project-model">Default model</label>
-        <input
-          id="edit-project-model"
-          type="text"
-          maxLength={120}
-          value={defaultModel}
-          placeholder="Optional model ID"
-          onChange={(event) => setDefaultModel(event.currentTarget.value)}
+        <TargetCatalogFields
+          idPrefix="edit-project"
+          harness={defaultHarness}
+          model={defaultModel}
+          disabled={busy}
+          onChange={(nextHarness, nextModel) => {
+            setDefaultHarness(nextHarness)
+            setDefaultModel(nextModel)
+          }}
         />
         <button type="submit" disabled={busy}>Save project settings</button>
       </form>

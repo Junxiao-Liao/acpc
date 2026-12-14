@@ -12,12 +12,14 @@ const MAX_LIMIT: i64 = 100;
 pub(super) struct PageQuery {
     limit: Option<i64>,
     before: Option<String>,
+    project_id: Option<Uuid>,
 }
 
 pub(super) struct CatalogPage {
     pub(super) created_at_ms: i64,
     pub(super) id: String,
     pub(super) limit: i64,
+    pub(super) project_id: Option<Uuid>,
 }
 
 pub(super) fn parse(
@@ -44,5 +46,6 @@ pub(super) fn parse(
         created_at_ms,
         id,
         limit,
+        project_id: query.project_id,
     })
 }

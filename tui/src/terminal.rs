@@ -480,6 +480,21 @@ async fn handle_plain_bridge_command(
                 .await
             }
         },
+        BridgeServerMessage::GetForm {
+            request_id,
+            decision_id,
+        } => match broker.form(decision_id).await {
+            Some(form) => reply_bridge(&cmd.reply, request_id, true, json!(form)).await,
+            None => {
+                reply_bridge(
+                    &cmd.reply,
+                    request_id,
+                    false,
+                    error_payload("form unavailable"),
+                )
+                .await
+            }
+        },
         BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => {}
     }
 }

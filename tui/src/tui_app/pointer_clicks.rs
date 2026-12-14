@@ -7,7 +7,9 @@ use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::input::{UiAction, dispatch_composer_line, hotkey_to_decision};
 use crate::tui_app::input_overlays::{apply_model_picker_choice, resolve_picker_selection};
-use crate::tui_app::overlay_state::{HarnessForm, HarnessPane, Overlay, SetupStep, TierRow};
+use crate::tui_app::overlay_state::{
+    HarnessForm, HarnessPane, Overlay, SetupStep, TierRow, session_matches,
+};
 use crate::tui_app::render::approval_choices;
 use crate::tui_app::setup_form_input::{submit_form, trigger_form_probe};
 use crate::tui_app::setup_input::{
@@ -58,6 +60,9 @@ pub fn dispatch_click(
             UiAction::None
         }
         HitTarget::StatusScrollBottom => {
+            if state.session_history.truncated_newer {
+                return UiAction::JumpLatestHistory;
+            }
             state.scroll_from_bottom = 0;
             UiAction::None
         }
@@ -332,6 +337,11 @@ pub fn dispatch_click(
             UiAction::None
         }
         HitTarget::PickerRow(idx) => match state.overlay.take() {
+            Some(Overlay::FirstRun { .. }) => match idx {
+                0 => UiAction::OpenQuickCommand,
+                1 => UiAction::OpenQuickRegistry,
+                _ => UiAction::OpenSetup(SetupStep::Harnesses),
+            },
             Some(Overlay::ModelPicker(mut picker)) => {
                 let was_sel = picker.selected == idx;
                 picker.selected = idx;
@@ -370,16 +380,26 @@ pub fn dispatch_click(
                 sessions,
                 selected,
                 scroll,
+                query,
             }) => {
-                if (selected == idx || is_double)
-                    && let Some(item) = sessions.get(idx)
+                let visible = sessions
+                    .iter()
+                    .filter(|item| session_matches(item, query.value()))
+                    .count();
+                if idx < visible
+                    && (selected == idx || is_double)
+                    && let Some(item) = sessions
+                        .iter()
+                        .filter(|item| session_matches(item, query.value()))
+                        .nth(idx)
                 {
-                    return UiAction::ResumeSession(item.id);
+                    return UiAction::OpenSessionHistory(item.id);
                 }
                 state.overlay = Some(Overlay::Sessions {
                     sessions,
-                    selected: idx,
+                    selected: idx.min(visible.saturating_sub(1)),
                     scroll,
+                    query,
                 });
                 UiAction::None
             }

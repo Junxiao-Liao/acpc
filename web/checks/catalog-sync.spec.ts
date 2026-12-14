@@ -63,17 +63,18 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
   const pageB = await context.newPage()
   await pageA.goto('/')
   await pageB.goto('/')
-  await expect(pageA.getByText('Fixture project')).toBeVisible()
-  await expect(pageB.getByText('Fixture project')).toBeVisible()
+  await expect(pageA.getByRole('heading', { name: 'Fixture project' })).toBeVisible()
+  await expect(pageB.getByRole('heading', { name: 'Fixture project' })).toBeVisible()
   await expect.poll(() => streamRequests, { timeout: 10000 }).toBeGreaterThanOrEqual(2)
 
+  await pageA.getByText('More actions').click()
   await pageA.getByRole('button', { name: 'New project', exact: true }).click()
   await pageA.getByLabel('Project title').fill('Cross-tab project')
   const readsBefore = catalogReads
   await pageA.getByRole('button', { name: 'Create project', exact: true }).click()
 
-  await expect(pageB.getByText('Cross-tab project')).toBeVisible()
-  await expect(pageA.getByText('Cross-tab project')).toBeVisible()
+  await expect(pageB.getByRole('heading', { name: 'Cross-tab project' })).toBeVisible()
+  await expect(pageA.getByRole('heading', { name: 'Cross-tab project' })).toBeVisible()
   expect(catalogReads).toBeGreaterThan(readsBefore)
   expect(streamBodies.length).toBeGreaterThanOrEqual(1)
   for (const body of streamBodies) {
@@ -84,8 +85,8 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
   await expect.poll(() => streamRequests, { timeout: 10000 }).toBeGreaterThanOrEqual(4)
   projects.push({ id: 'aa14c3f2-0000-4000-8000-9c9f5c6c0002', title: 'External project', instructions: '', created_at_ms: 99 })
   releaseStreams()
-  await expect(pageB.getByText('External project')).toBeVisible()
-  await expect(pageA.getByText('External project')).toBeVisible()
+  await expect(pageB.getByRole('heading', { name: 'External project' })).toBeVisible()
+  await expect(pageA.getByRole('heading', { name: 'External project' })).toBeVisible()
 
   await pageA.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expect(pageA.getByLabel('Email address')).toBeVisible()

@@ -4,6 +4,7 @@ use anyhow::{anyhow, ensure};
 use tokio::time::timeout;
 use uuid::Uuid;
 
+use crate::approvals::DecisionBroker;
 use crate::handoff::{HandoffSource, record_switch, stage_switch};
 use crate::live_session::handle::Shared;
 use crate::live_session::switch_request::SwitchRequest;
@@ -15,11 +16,17 @@ pub(super) async fn switch(
     store: &LocalEventStore,
     id: Uuid,
     shared: &Shared,
+    broker: &DecisionBroker,
     request: SwitchRequest,
-) {
+) -> bool {
     let result = replace_session(session, store, id, shared, &request).await;
+    let succeeded = result.is_ok();
+    if succeeded {
+        broker.clear_grants().await;
+    }
     shared.admission.lock().await.switching = false;
     let _ = request.reply.send(result);
+    succeeded
 }
 
 async fn replace_session(

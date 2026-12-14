@@ -44,6 +44,7 @@ export type RemoteWorkSummary = {
   active: boolean
   created_at_ms: number
   controls?: SessionControls
+  expires_at_ms?: number
 }
 export type Conversation = {
   kind: 'cloud' | 'secret' | 'work'
@@ -52,6 +53,8 @@ export type Conversation = {
   origin?: 'local' | 'hosted'
   harness?: string
   cwd?: string
+  controls?: SessionControls
+  expires_at_ms?: number
 }
 export type SessionEvent = {
   logical_session_id: string
@@ -63,4 +66,54 @@ export type SessionEvent = {
   card?: unknown
   decision_id?: unknown
   turn_id?: unknown
+}
+
+export type AttemptPreview = {
+  status: 'idle' | 'starting' | 'compacting' | 'generating' | 'saving' | 'saved' | 'failed' | 'unknown'
+  request_id?: string | null
+  turn_id?: string | null
+  text?: string | null
+  head?: number | null
+  error?: string | null
+}
+
+export type TargetChoice = {
+  harness: string
+  models: string[]
+  default_model?: string | null
+}
+
+export type TargetsResponse = {
+  targets: TargetChoice[]
+  harness: string | null
+  model: string | null
+  source: 'chat' | 'project' | 'host' | null
+}
+
+export type AttentionItem = {
+  kind: string
+  id: string
+  decision_id: string
+  type: string
+  origin?: string | null
+  expires_at_ms?: number | null
+}
+
+export type HistoryPage = {
+  version: number
+  logical_session_id: string
+  head: number
+  floor: number
+  before: number | null
+  state: SessionEvent[]
+  events: SessionEvent[]
+}
+
+export type BridgeSnapshot = {
+  version: number
+  logical_session_id: string
+  head: number
+  floor: number
+  state: SessionEvent[]
+  events: SessionEvent[]
 }

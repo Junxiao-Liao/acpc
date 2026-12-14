@@ -77,6 +77,10 @@ pub enum BridgeServerMessage {
         decision_id: Uuid,
         decision: FormDecision,
     },
+    GetForm {
+        request_id: Uuid,
+        decision_id: Uuid,
+    },
     SwitchHarness {
         request_id: Uuid,
         harness: String,

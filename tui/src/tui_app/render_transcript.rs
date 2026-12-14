@@ -69,18 +69,9 @@ fn render_transcript(
     };
     metrics.transcript_area = content_area;
     let wrap_width = content_area.width.max(12) as usize;
-    let spinner_tick = state.has_live_spinner_in_transcript().then_some(state.tick);
     let cache = &mut metrics.transcript_cache;
-    if cache.version != state.transcript_version
-        || cache.wrap_width != wrap_width
-        || cache.spinner_tick != spinner_tick
-    {
-        let (lines, code_blocks) = build_transcript_lines(state, wrap_width);
-        cache.version = state.transcript_version;
-        cache.wrap_width = wrap_width;
-        cache.spinner_tick = spinner_tick;
-        cache.lines = lines;
-        cache.code_blocks = code_blocks;
+    if cache.version != state.transcript_version || cache.wrap_width != wrap_width {
+        refresh_transcript_cache(state, wrap_width, cache);
     }
     let total_lines = cache.lines.len();
     let viewport_h = content_area.height as usize;
@@ -98,11 +89,22 @@ fn render_transcript(
         }
     }
 
-    let visible_lines = apply_transcript_highlight(
+    let highlighted = apply_transcript_highlight(
         &cache.lines[start_line..end_line],
         start_line,
         state.drag_selection.as_ref(),
     );
+    let visible_lines = highlighted
+        .into_iter()
+        .enumerate()
+        .map(|(offset, line)| {
+            if cache.lines[start_line + offset].animated {
+                animate_spinner_line(line, state.tick)
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>();
     frame.render_widget(Paragraph::new(visible_lines), content_area);
 
     if let Some(sb) = render_scrollbar(
@@ -120,120 +122,229 @@ fn render_transcript(
     metrics.total_lines = total_lines;
 }
 
+fn animate_spinner_line(mut line: Line<'static>, tick: u64) -> Line<'static> {
+    let spinner = SPINNER[(tick as usize) % SPINNER.len()];
+    if let Some(span) = line.spans.first_mut()
+        && span.content.starts_with("  ")
+    {
+        span.content = span.content.replacen(SPINNER[0], spinner, 1).into();
+    }
+    line
+}
+
+pub fn measure_transcript_lines(
+    state: &TuiState,
+    wrap_width: usize,
+) -> (Vec<RenderedLine>, Vec<String>) {
+    build_transcript_lines(state, wrap_width)
+}
+
+fn refresh_transcript_cache(
+    state: &TuiState,
+    wrap_width: usize,
+    cache: &mut crate::tui_app::state::TranscriptCache,
+) {
+    let mut item_lines = Vec::with_capacity(state.transcript.len());
+    let mut item_blocks = Vec::with_capacity(state.transcript.len());
+    let new_len = state.transcript.len();
+    let old_len = cache.items.len();
+    let mut prefix = 0usize;
+    while prefix < new_len.min(old_len) && state.transcript[prefix] == cache.items[prefix] {
+        prefix += 1;
+    }
+    let mut suffix = 0usize;
+    while suffix < (new_len - prefix).min(old_len - prefix)
+        && state.transcript[new_len - 1 - suffix] == cache.items[old_len - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    for (index, item) in state.transcript.iter().enumerate() {
+        let old_index = if cache.wrap_width == wrap_width && index < prefix {
+            Some(index)
+        } else if cache.wrap_width == wrap_width && index >= new_len.saturating_sub(suffix) {
+            let offset = index - new_len.saturating_sub(suffix);
+            Some(old_len - suffix + offset).filter(|old| *old < old_len)
+        } else {
+            None
+        };
+        if let Some(old_index) = old_index
+            && cache.items.get(old_index) == Some(item)
+            && cache.item_lines.get(old_index).is_some()
+            && cache.item_blocks.get(old_index).is_some()
+        {
+            item_lines.push(cache.item_lines[old_index].clone());
+            item_blocks.push(cache.item_blocks[old_index].clone());
+        } else {
+            let (lines, blocks) = wrap_block(item, wrap_width);
+            item_lines.push(lines);
+            item_blocks.push(blocks);
+        }
+    }
+    let mut lines = Vec::new();
+    let mut code_blocks = Vec::new();
+    for (block_lines, blocks) in item_lines.iter().zip(item_blocks.iter()) {
+        append_block(
+            &mut lines,
+            &mut code_blocks,
+            block_lines.clone(),
+            blocks.clone(),
+        );
+    }
+    append_streaming(state, wrap_width, &mut lines, &mut code_blocks);
+    cache.version = state.transcript_version;
+    cache.wrap_width = wrap_width;
+    cache.items = state.transcript.clone();
+    cache.item_lines = item_lines;
+    cache.item_blocks = item_blocks;
+    cache.lines = lines;
+    cache.code_blocks = code_blocks;
+}
+
 fn build_transcript_lines(state: &TuiState, wrap_width: usize) -> (Vec<RenderedLine>, Vec<String>) {
     let mut lines: Vec<RenderedLine> = Vec::new();
     let mut code_blocks: Vec<String> = Vec::new();
-
     for item in &state.transcript {
-        match item {
-            TranscriptItem::User(text) => {
-                for (line_idx, raw) in text.lines().enumerate() {
-                    let chunks = wrap_source_plain(raw, wrap_width.saturating_sub(2).max(8));
-                    for (chunk_idx, chunk) in chunks.into_iter().enumerate() {
-                        let prefix = if line_idx == 0 && chunk_idx == 0 {
-                            "› "
-                        } else {
-                            "  "
-                        };
-                        let line = Line::from(vec![
-                            Span::styled(
-                                prefix,
-                                Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
-                            ),
+        let (block_lines, blocks) = wrap_block(item, wrap_width);
+        append_block(&mut lines, &mut code_blocks, block_lines, blocks);
+    }
+    append_streaming(state, wrap_width, &mut lines, &mut code_blocks);
+    (lines, code_blocks)
+}
+
+fn append_block(
+    lines: &mut Vec<RenderedLine>,
+    code_blocks: &mut Vec<String>,
+    block_lines: Vec<RenderedLine>,
+    blocks: Vec<String>,
+) {
+    let offset = code_blocks.len();
+    code_blocks.extend(blocks);
+    lines.extend(block_lines.into_iter().map(|mut line| {
+        if let Some(block_idx) = line.copy_block.as_mut() {
+            *block_idx += offset;
+        }
+        line
+    }));
+}
+
+pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine>, Vec<String>) {
+    let mut lines: Vec<RenderedLine> = Vec::new();
+    let mut code_blocks: Vec<String> = Vec::new();
+    match item {
+        TranscriptItem::User(text) => {
+            for (line_idx, raw) in text.lines().enumerate() {
+                let chunks = wrap_source_plain(raw, wrap_width.saturating_sub(2).max(8));
+                for (chunk_idx, chunk) in chunks.into_iter().enumerate() {
+                    let prefix = if line_idx == 0 && chunk_idx == 0 {
+                        "› "
+                    } else {
+                        "  "
+                    };
+                    let line = Line::from(vec![
+                        Span::styled(
+                            prefix,
+                            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(
+                            chunk.clone(),
+                            Style::default().fg(USER_COLOR).add_modifier(Modifier::BOLD),
+                        ),
+                    ]);
+                    lines.push(RenderedLine::plain(
+                        line,
+                        chunk,
+                        2,
+                        (chunk_idx > 0).then_some(""),
+                    ));
+                }
+            }
+            lines.push(RenderedLine::empty());
+        }
+        TranscriptItem::Thought(text) => {
+            lines.push(RenderedLine::plain(
+                Line::from(Span::styled(
+                    "  thinking",
+                    Style::default()
+                        .fg(TEXT_FAINT)
+                        .add_modifier(Modifier::ITALIC),
+                )),
+                String::new(),
+                2,
+                None,
+            ));
+            for raw in text.lines() {
+                let chunks = wrap_source_plain(raw, wrap_width.saturating_sub(4).max(8));
+                for (idx, chunk) in chunks.into_iter().enumerate() {
+                    lines.push(RenderedLine::plain(
+                        Line::from(vec![
+                            Span::styled("  │ ", Style::default().fg(TEXT_FAINT)),
                             Span::styled(
                                 chunk.clone(),
-                                Style::default().fg(USER_COLOR).add_modifier(Modifier::BOLD),
+                                Style::default()
+                                    .fg(TEXT_MUTED)
+                                    .add_modifier(Modifier::ITALIC),
                             ),
-                        ]);
-                        lines.push(RenderedLine::plain(
-                            line,
-                            chunk,
-                            2,
-                            (chunk_idx > 0).then_some(""),
-                        ));
-                    }
+                        ]),
+                        chunk,
+                        4,
+                        (idx > 0).then_some(""),
+                    ));
                 }
-                lines.push(RenderedLine::empty());
             }
-            TranscriptItem::Thought(text) => {
-                lines.push(RenderedLine::plain(
-                    Line::from(Span::styled(
-                        "  thinking",
-                        Style::default()
-                            .fg(TEXT_FAINT)
-                            .add_modifier(Modifier::ITALIC),
-                    )),
-                    String::new(),
-                    2,
-                    None,
-                ));
-                for raw in text.lines() {
-                    let chunks = wrap_source_plain(raw, wrap_width.saturating_sub(4).max(8));
-                    for (idx, chunk) in chunks.into_iter().enumerate() {
-                        lines.push(RenderedLine::plain(
-                            Line::from(vec![
-                                Span::styled("  │ ", Style::default().fg(TEXT_FAINT)),
-                                Span::styled(
-                                    chunk.clone(),
-                                    Style::default()
-                                        .fg(TEXT_MUTED)
-                                        .add_modifier(Modifier::ITALIC),
-                                ),
-                            ]),
-                            chunk,
-                            4,
-                            (idx > 0).then_some(""),
-                        ));
-                    }
-                }
-                lines.push(RenderedLine::empty());
-            }
-            TranscriptItem::Assistant(text) => {
-                let offset = code_blocks.len();
-                let mut md = render_markdown_wrapped(text, wrap_width);
-                for rendered in &mut md.lines {
-                    if let Some(block_idx) = rendered.copy_block.as_mut() {
-                        *block_idx += offset;
-                    }
-                }
-                code_blocks.extend(md.code_blocks);
-                lines.extend(md.lines);
-                lines.push(RenderedLine::empty());
-            }
-            TranscriptItem::Tool { title, status, .. } => {
-                let (glyph, color) = match status.as_str() {
-                    "completed" | "done" | "ok" => ("✓", OK_COLOR),
-                    "failed" | "error" => ("✗", ERR_COLOR),
-                    "cancelled" => ("○", WARN_COLOR),
-                    _ => (SPINNER[(state.tick as usize) % SPINNER.len()], TOOL_COLOR),
-                };
-                let src = format!("{title} [{status}]");
-                lines.push(RenderedLine::plain(
-                    Line::from(vec![
-                        Span::styled(format!("  {glyph} "), Style::default().fg(color)),
-                        Span::styled(title.clone(), Style::default().fg(TEXT_MUTED)),
-                        Span::styled(format!("  [{status}]"), Style::default().fg(TEXT_FAINT)),
-                    ]),
-                    src,
-                    4,
-                    None,
-                ));
-            }
-            TranscriptItem::System(text) => {
-                lines.push(RenderedLine::plain(
-                    Line::from(vec![
-                        Span::styled("  · ", Style::default().fg(TEXT_FAINT)),
-                        Span::styled(text.clone(), Style::default().fg(TEXT_MUTED)),
-                    ]),
-                    text.clone(),
-                    4,
-                    None,
-                ));
-                lines.push(RenderedLine::empty());
+            lines.push(RenderedLine::empty());
+        }
+        TranscriptItem::Assistant(text) => {
+            let mut md = render_markdown_wrapped(text, wrap_width);
+            code_blocks.append(&mut md.code_blocks);
+            lines.extend(md.lines);
+            lines.push(RenderedLine::empty());
+        }
+        TranscriptItem::Tool { title, status, .. } => {
+            let (glyph, color) = match status.as_str() {
+                "completed" | "done" | "ok" => ("✓", OK_COLOR),
+                "failed" | "error" => ("✗", ERR_COLOR),
+                "cancelled" => ("○", WARN_COLOR),
+                _ => (SPINNER[0], TOOL_COLOR),
+            };
+            let src = format!("{title} [{status}]");
+            let rendered = RenderedLine::plain(
+                Line::from(vec![
+                    Span::styled(format!("  {glyph} "), Style::default().fg(color)),
+                    Span::styled(title.clone(), Style::default().fg(TEXT_MUTED)),
+                    Span::styled(format!("  [{status}]"), Style::default().fg(TEXT_FAINT)),
+                ]),
+                src,
+                4,
+                None,
+            );
+            if matches!(glyph, "⠋") {
+                lines.push(rendered.animated());
+            } else {
+                lines.push(rendered);
             }
         }
+        TranscriptItem::System(text) => {
+            lines.push(RenderedLine::plain(
+                Line::from(vec![
+                    Span::styled("  · ", Style::default().fg(TEXT_FAINT)),
+                    Span::styled(text.clone(), Style::default().fg(TEXT_MUTED)),
+                ]),
+                text.clone(),
+                4,
+                None,
+            ));
+            lines.push(RenderedLine::empty());
+        }
     }
+    (lines, code_blocks)
+}
 
+fn append_streaming(
+    state: &TuiState,
+    wrap_width: usize,
+    lines: &mut Vec<RenderedLine>,
+    code_blocks: &mut Vec<String>,
+) {
     if !state.streaming_thought.is_empty() {
         lines.push(RenderedLine::plain(
             Line::from(Span::styled(
@@ -277,26 +388,27 @@ fn build_transcript_lines(state: &TuiState, wrap_width: usize) -> (Vec<RenderedL
         code_blocks.extend(md.code_blocks);
         lines.extend(md.lines);
     } else if state.active_turn.is_some() {
-        let spinner = SPINNER[(state.tick as usize) % SPINNER.len()];
+        let spinner = SPINNER[0];
         let elapsed = state
             .turn_started_at
             .map(|start| format!(" ({}s)", start.elapsed().as_secs()))
             .unwrap_or_default();
-        lines.push(RenderedLine::plain(
-            Line::from(vec![
-                Span::styled(format!("  {spinner} "), Style::default().fg(ACCENT)),
-                Span::styled(
-                    format!("Working{elapsed}..."),
-                    Style::default().fg(TEXT_MUTED),
-                ),
-            ]),
-            String::new(),
-            4,
-            None,
-        ));
+        lines.push(
+            RenderedLine::plain(
+                Line::from(vec![
+                    Span::styled(format!("  {spinner} "), Style::default().fg(ACCENT)),
+                    Span::styled(
+                        format!("Working{elapsed}..."),
+                        Style::default().fg(TEXT_MUTED),
+                    ),
+                ]),
+                String::new(),
+                4,
+                None,
+            )
+            .animated(),
+        );
     }
-
-    (lines, code_blocks)
 }
 
 fn render_welcome(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
@@ -355,6 +467,21 @@ fn render_welcome(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: 
         Line::from(vec![
             Span::styled("  Workspace ", Style::default().fg(TEXT_FAINT)),
             Span::styled(cwd, Style::default().fg(TEXT_MUTED)),
+        ]),
+        Line::from(vec![
+            Span::styled("  State     ", Style::default().fg(TEXT_FAINT)),
+            Span::styled(
+                if state.session_connected {
+                    "connected"
+                } else {
+                    "disconnected — launches on first send"
+                },
+                Style::default().fg(if state.session_connected {
+                    OK_COLOR
+                } else {
+                    WARN_COLOR
+                }),
+            ),
         ]),
         Line::raw(""),
         Line::from(quick_spans),

@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use acpc_core::approvals::BrokerCard;
 use acpc_core::{LiveSession, LocalEventStore};
 use acpc_protocol::events::Event;
 use axum::http::StatusCode;
@@ -10,6 +11,7 @@ use uuid::Uuid;
 
 use crate::ApiError;
 use crate::hosted_runtime::HostedRuntime;
+use crate::live_changes::LiveChanges;
 use crate::web_push::WebPushService;
 
 const SECRET_CHAT_LIMIT: usize = 8;
@@ -25,6 +27,7 @@ struct Inner {
     web_push: Option<WebPushService>,
     slots: Arc<Semaphore>,
     sessions: Mutex<BTreeMap<Uuid, Chat>>,
+    live: LiveChanges,
 }
 
 struct Chat {
@@ -34,6 +37,7 @@ struct Chat {
     _slot: OwnedSemaphorePermit,
     _expiry: oneshot::Sender<()>,
     closed: watch::Sender<bool>,
+    expires_at_ms: i64,
 }
 
 impl Chat {
@@ -44,8 +48,12 @@ impl Chat {
 }
 
 impl SecretChats {
-    pub(crate) fn runtime(&self) -> HostedRuntime {
-        self.inner.runtime.clone()
+    pub(crate) fn subscribe_live(&self, owner: &str) -> watch::Receiver<()> {
+        self.inner.live.watch(owner)
+    }
+
+    fn notify_live(&self, owner: &str) {
+        self.inner.live.notify(owner);
     }
 
     pub(crate) fn new(runtime: HostedRuntime, web_push: Option<WebPushService>) -> Self {
@@ -55,6 +63,7 @@ impl SecretChats {
                 web_push,
                 slots: Arc::new(Semaphore::new(SECRET_CHAT_LIMIT)),
                 sessions: Mutex::new(BTreeMap::new()),
+                live: LiveChanges::default(),
             }),
         }
     }
@@ -97,42 +106,48 @@ impl SecretChats {
         let session = LiveSession::start_ephemeral(session, store.clone(), id);
         let (expiry, expiry_closed) = oneshot::channel();
         let (closed, closed_rx) = watch::channel(false);
-        if let Some(push) = self.inner.web_push.clone() {
+        {
+            let push = self.inner.web_push.clone();
             let push_store = store.clone();
             let push_owner = owner.clone();
+            let live = self.inner.live.clone();
             tokio::spawn(async move {
-                let mut cursor = 0i64;
-                let mut store_watch = push_store.watch();
+                let Ok(mut subscription) = push_store.subscribe(id, 0).await else {
+                    return;
+                };
                 let mut closed_watch = closed_rx;
                 loop {
-                    if let Ok(events) = push_store.replay(id, cursor).await {
-                        for item in events {
-                            cursor = cursor.max(item.seq);
-                            match item.event {
-                                Event::PermissionRequested { card } => {
-                                    push.notify_owner(
-                                        &push_owner,
-                                        "Approval needed in Secret Chat".to_owned(),
-                                        card.title,
-                                        format!("acpc-secret-perm-{id}-{}", card.decision_id),
-                                    );
-                                }
-                                Event::ElicitationRequested { card } => {
-                                    push.notify_owner(
-                                        &push_owner,
-                                        "Input requested in Secret Chat".to_owned(),
-                                        card.message,
-                                        format!("acpc-secret-form-{id}-{}", card.decision_id),
-                                    );
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
                     tokio::select! {
-                        changed = store_watch.changed() => {
-                            if changed.is_err() {
+                        batch = subscription.next_batch() => {
+                            let Ok(batch) = batch else {
                                 break;
+                            };
+                            for item in batch.iter() {
+                                if matches!(item.event, Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } | Event::PermissionResolved { .. } | Event::ElicitationResolved { .. }) {
+                                    live.notify(&push_owner);
+                                }
+                                let Some(push) = &push else {
+                                    continue;
+                                };
+                                match &item.event {
+                                    Event::PermissionRequested { card } => {
+                                        push.notify_owner(
+                                            &push_owner,
+                                            "Approval needed in Secret Chat".to_owned(),
+                                            "Open acpc to review this request.".to_owned(),
+                                            format!("acpc-decision-{}", card.decision_id),
+                                        );
+                                    }
+                                    Event::ElicitationRequested { card } => {
+                                        push.notify_owner(
+                                            &push_owner,
+                                            "Input requested in Secret Chat".to_owned(),
+                                            "Open acpc to review this request.".to_owned(),
+                                            format!("acpc-decision-{}", card.decision_id),
+                                        );
+                                    }
+                                    _ => {}
+                                }
                             }
                         }
                         _ = closed_watch.changed() => {
@@ -144,6 +159,7 @@ impl SecretChats {
                 }
             });
         }
+        let owner_key = owner.clone();
         let chat = Chat {
             owner,
             session,
@@ -151,8 +167,10 @@ impl SecretChats {
             _slot: slot,
             _expiry: expiry,
             closed,
+            expires_at_ms: now_ms() + SECRET_CHAT_LIFETIME.as_millis() as i64,
         };
         self.inner.sessions.lock().await.insert(id, chat);
+        self.notify_live(&owner_key);
         let inner = Arc::downgrade(&self.inner);
         tokio::spawn(async move {
             tokio::select! {
@@ -164,7 +182,9 @@ impl SecretChats {
             };
             let entry = inner.sessions.lock().await.remove(&id);
             if let Some(entry) = entry {
+                let owner = entry.owner.clone();
                 entry.stop().await;
+                inner.live.notify(&owner);
             }
         });
         Ok(id)
@@ -200,6 +220,47 @@ impl SecretChats {
         Ok((chat.store.clone(), chat.closed.subscribe()))
     }
 
+    pub(crate) async fn expires_at(&self, id: Uuid, owner: &str) -> Result<i64, ApiError> {
+        let sessions = self.inner.sessions.lock().await;
+        sessions
+            .get(&id)
+            .filter(|chat| chat.owner.as_str() == owner)
+            .map(|chat| chat.expires_at_ms)
+            .ok_or(ApiError(StatusCode::NOT_FOUND, "secret chat not found"))
+    }
+
+    pub(crate) async fn attention(&self, owner: &str) -> Vec<serde_json::Value> {
+        let entries = {
+            let sessions = self.inner.sessions.lock().await;
+            sessions
+                .iter()
+                .filter(|(_, chat)| chat.owner.as_str() == owner)
+                .map(|(id, chat)| (*id, chat.session.clone(), chat.expires_at_ms))
+                .collect::<Vec<_>>()
+        };
+        let mut output = Vec::new();
+        for (id, session, expires_at_ms) in entries {
+            for card in session.broker().cards().await {
+                let mut item = match card {
+                    BrokerCard::Permission(card) => serde_json::json!({
+                        "decision_id": card.decision_id,
+                        "type": "permission",
+                        "origin": card.origin,
+                    }),
+                    BrokerCard::Form(view) => serde_json::json!({
+                        "decision_id": view.card.decision_id,
+                        "type": "form",
+                    }),
+                };
+                item["kind"] = serde_json::json!("secret");
+                item["id"] = serde_json::json!(id);
+                item["expires_at_ms"] = serde_json::json!(expires_at_ms);
+                output.push(item);
+            }
+        }
+        output
+    }
+
     pub(super) async fn close(&self, id: Uuid, owner: &str) -> Result<(), ApiError> {
         let entry = {
             let mut sessions = self.inner.sessions.lock().await;
@@ -216,6 +277,14 @@ impl SecretChats {
             return Err(ApiError(StatusCode::NOT_FOUND, "secret chat not found"));
         };
         entry.stop().await;
+        self.notify_live(owner);
         Ok(())
     }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
 }

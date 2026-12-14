@@ -8,8 +8,8 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
 use crate::tui_app::render_docks::{
-    render_bridge_dock, render_form_dock, render_login_dock, render_research_dock,
-    render_sessions_dock, render_switch_dock,
+    render_bridge_dock, render_first_run_dock, render_form_dock, render_login_dock,
+    render_research_dock, render_sessions_dock, render_switch_dock,
 };
 use crate::tui_app::setup_render::render_setup_screen;
 use crate::tui_app::state::{ToastKind, TuiState};
@@ -30,6 +30,7 @@ pub fn render_overlay(
     hit_map: &mut HitMap,
 ) {
     match overlay {
+        Overlay::FirstRun { selected } => render_first_run_dock(frame, area, *selected, hit_map),
         Overlay::Setup(setup) => render_setup_screen(frame, area, state, setup, hit_map),
         Overlay::Help { scroll } => render_help_screen(frame, area, state, *scroll, hit_map),
         Overlay::ModelPicker(picker) => {
@@ -44,7 +45,10 @@ pub fn render_overlay(
             sessions,
             selected,
             scroll,
-        } => render_sessions_dock(frame, area, state, sessions, *selected, *scroll, hit_map),
+            query,
+        } => render_sessions_dock(
+            frame, area, state, sessions, *selected, *scroll, query, hit_map,
+        ),
         Overlay::Research { depth, topic } => {
             render_research_dock(frame, area, state, *depth, topic, hit_map)
         }

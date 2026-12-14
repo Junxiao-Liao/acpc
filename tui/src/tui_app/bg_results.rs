@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use acpc_core::LocalEventStore;
+use acpc_core::{ActiveOrchestration, LocalEventStore};
 
 use crate::remote_bridge::LiveBridge;
 use crate::tui_app::background::{BgResult, load_setup_snapshot};
@@ -18,13 +18,19 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                     let count = catalog.agents.len();
                     state.cached_setup = Some(snapshot.clone());
                     if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                        let load_error = snapshot.load_error.clone();
                         setup.apply_snapshot(
                             snapshot,
                             &state.harness,
                             state.controls.current_model.as_deref(),
                         );
-                        setup.status = format!("Synced {count} agent(s).");
-                        setup.status_is_error = false;
+                        if let Some(error) = load_error {
+                            setup.status = format!("Setup data load failed: {error}");
+                            setup.status_is_error = true;
+                        } else {
+                            setup.status = format!("Synced {count} agent(s).");
+                            setup.status_is_error = false;
+                        }
                     }
                     state.set_toast(format!("Synced {count} agent(s)."), ToastKind::Success);
                 }
@@ -116,11 +122,16 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             }
             state.cached_setup = Some(snapshot.clone());
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                let load_error = snapshot.load_error.clone();
                 setup.apply_snapshot(
                     snapshot,
                     &state.harness,
                     state.controls.current_model.as_deref(),
                 );
+                if let Some(error) = load_error {
+                    setup.status = format!("Setup data load failed: {error}");
+                    setup.status_is_error = true;
+                }
             } else if let Some(Overlay::SwitchHarness {
                 harnesses,
                 selected,
@@ -131,16 +142,45 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 *selected = (*selected).min(harnesses.len().saturating_sub(1));
             }
         }
-        BgResult::SessionsLoaded { sessions } => {
-            state.cached_sessions = sessions.clone();
-            if let Some(Overlay::Sessions {
-                sessions: shown,
-                selected,
-                ..
-            }) = state.overlay.as_mut()
-            {
-                *shown = sessions;
-                *selected = (*selected).min(shown.len().saturating_sub(1));
+        BgResult::SessionsLoaded { sessions } => match sessions {
+            Ok(sessions) => {
+                state.cached_sessions = sessions.clone();
+                if let Some(Overlay::Sessions {
+                    sessions: shown,
+                    selected,
+                    ..
+                }) = state.overlay.as_mut()
+                {
+                    *shown = sessions;
+                    *selected = (*selected).min(shown.len().saturating_sub(1));
+                }
+            }
+            Err(error) => {
+                state.set_toast(
+                    format!("Recent sessions load failed: {error}"),
+                    ToastKind::Error,
+                );
+            }
+        },
+        BgResult::HistoryLoaded {
+            op_id,
+            session_id,
+            outcome,
+        } => {
+            if !state.finish_pending_op(op_id) || state.logical_session_id != Some(session_id) {
+                return;
+            }
+            match outcome {
+                Ok(page) => {
+                    crate::tui_app::history_view::apply_latest_page(state, page);
+                    state.set_toast(
+                        "Viewing saved history; /connect resumes it or type to connect and send.",
+                        ToastKind::Info,
+                    );
+                }
+                Err(error) => {
+                    state.set_toast(format!("History load failed: {error}"), ToastKind::Error);
+                }
             }
         }
         BgResult::HarnessSaved {
@@ -164,6 +204,7 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 return;
             }
             state.cached_setup = Some(snapshot.clone());
+            let load_error = snapshot.load_error.clone();
             let saved_msg = match note {
                 Some(extra) => format!("Saved '{id}' ({extra})."),
                 None => format!("Saved '{id}'."),
@@ -176,8 +217,13 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                     &state.harness,
                     state.controls.current_model.as_deref(),
                 );
-                setup.status = saved_msg.clone();
-                setup.status_is_error = false;
+                if let Some(error) = load_error {
+                    setup.status = format!("Setup data load failed: {error}");
+                    setup.status_is_error = true;
+                } else {
+                    setup.status = saved_msg.clone();
+                    setup.status_is_error = false;
+                }
             }
             state.set_toast(saved_msg, ToastKind::Success);
         }
@@ -193,14 +239,20 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 return;
             }
             state.cached_setup = Some(snapshot.clone());
+            let load_error = snapshot.load_error.clone();
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
                 setup.apply_snapshot(
                     snapshot,
                     &state.harness,
                     state.controls.current_model.as_deref(),
                 );
-                setup.status = format!("Removed '{id}'.");
-                setup.status_is_error = false;
+                if let Some(error) = load_error {
+                    setup.status = format!("Setup data load failed: {error}");
+                    setup.status_is_error = true;
+                } else {
+                    setup.status = format!("Removed '{id}'.");
+                    setup.status_is_error = false;
+                }
             }
             state.set_toast(format!("Removed '{id}'."), ToastKind::Info);
         }
@@ -217,6 +269,7 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 return;
             }
             state.cached_setup = Some(snapshot.clone());
+            let load_error = snapshot.load_error.clone();
             let desc = model_id.as_deref().unwrap_or("default");
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
                 setup.apply_snapshot(
@@ -224,14 +277,20 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                     &state.harness,
                     state.controls.current_model.as_deref(),
                 );
-                setup.status = format!("'{id}' default model: {desc}");
-                setup.status_is_error = false;
+                if let Some(error) = load_error {
+                    setup.status = format!("Setup data load failed: {error}");
+                    setup.status_is_error = true;
+                } else {
+                    setup.status = format!("'{id}' default model: {desc}");
+                    setup.status_is_error = false;
+                }
             }
             state.set_toast(format!("'{id}' model: {desc}"), ToastKind::Success);
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn apply_session_bg_result(
     result: SessionBgResult,
     active: &mut Option<ActiveSession>,
@@ -240,20 +299,63 @@ pub async fn apply_session_bg_result(
     store: &LocalEventStore,
     local_cwd: &Path,
     state: &mut TuiState,
+    orchestration_override: Option<ActiveOrchestration>,
 ) {
     match result {
         SessionBgResult::Started {
             op_id,
             outcome,
             notice,
+            initial_prompt,
         } => {
-            state.finish_pending_op(op_id);
+            let current = state.finish_pending_op(op_id);
             match outcome {
+                Ok(launched) if !current => {
+                    launched.launched.session.shutdown().await;
+                    if let Some(text) = initial_prompt {
+                        state.editor.set_text(text);
+                    }
+                }
                 Ok(launched) => {
+                    if let Some(old) = active.as_ref()
+                        && !old.live.is_idle().await
+                    {
+                        launched.launched.session.shutdown().await;
+                        if let Some(text) = initial_prompt {
+                            state.editor.set_text(text);
+                        }
+                        state.set_toast(
+                            "Existing session has active or queued work; launch discarded.",
+                            ToastKind::Error,
+                        );
+                        return;
+                    }
+                    if let Some(old_bridge) = bridge.take() {
+                        old_bridge.cancel.cancel();
+                        state.bridge_active = false;
+                    }
                     if let Some(old) = active.take() {
                         old.shutdown().await;
                     }
-                    let started = finalize_active(launched, store, state).await;
+                    let started =
+                        finalize_active(*launched, store, state, orchestration_override).await;
+                    if let Some(text) = initial_prompt
+                        && let Err(error) = started.live.submit(text.clone()).await
+                    {
+                        state.editor.set_text(text);
+                        state.set_toast(format!("Prompt error: {error}"), ToastKind::Error);
+                    }
+                    let queued = std::mem::take(&mut state.queued_launch_prompts);
+                    for text in queued {
+                        if let Err(error) = started.live.submit(text.clone()).await {
+                            state.queued_launch_prompts.push(text);
+                            state.set_toast(
+                                format!("Queued prompt error: {error}"),
+                                ToastKind::Error,
+                            );
+                            break;
+                        }
+                    }
                     if let Some((host, token)) = pending_bridge.take()
                         && let Ok(opened) =
                             open_bridge(&started, store, local_cwd, &state.harness, host, token)
@@ -267,8 +369,11 @@ pub async fn apply_session_bg_result(
                     state.set_toast(notice, ToastKind::Success);
                 }
                 Err(error) => {
+                    if let Some(text) = initial_prompt {
+                        state.editor.set_text(text);
+                    }
                     state.set_toast(format!("Launch failed: {error}"), ToastKind::Error);
-                    if active.is_none() {
+                    if active.is_none() && state.harness.is_empty() {
                         let snapshot = load_setup_snapshot(store).await;
                         let mut setup = SetupScreen::from_snapshot(
                             snapshot,
@@ -288,28 +393,23 @@ pub async fn apply_session_bg_result(
             op_id,
             target,
             outcome,
-            post_model,
+            post_model_outcome,
         } => {
             state.finish_pending_op(op_id);
             match outcome {
-                Ok(mut replacement) => {
-                    if let Some(model_id) = post_model.as_deref() {
-                        let _ = replacement.set_model(model_id).await;
+                Ok(()) => {
+                    if let Some(live) = active.as_ref() {
+                        state.controls = live.live.controls().await;
                     }
-                    if let Some(live) = active.as_mut() {
-                        let old_orch = std::mem::take(&mut live.orch_session);
-                        old_orch.shutdown().await;
-                        state.controls = replacement.controls().clone();
-                        let old = std::mem::replace(&mut live.session, replacement);
-                        old.shutdown().await;
-                        live.broker = acpc_core::approvals::DecisionBroker::new(
-                            store.clone(),
-                            live.logical_session_id,
+                    state.harness = target.clone();
+                    state.workers.clear();
+                    if let Some(Err(error)) = post_model_outcome {
+                        state.set_toast(
+                            format!("Switched to {target}; model update failed: {error}"),
+                            ToastKind::Error,
                         );
-                        state.harness = target.clone();
-                        state.set_toast(format!("Switched to '{target}'."), ToastKind::Success);
                     } else {
-                        replacement.shutdown().await;
+                        state.set_toast(format!("Switched to {target}."), ToastKind::Success);
                     }
                 }
                 Err(error) => {

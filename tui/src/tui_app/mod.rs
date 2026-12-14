@@ -5,9 +5,12 @@ mod bridge;
 mod clipboard;
 mod command_line;
 mod commands;
+mod connect_actions;
 mod editor;
 mod form_state;
 mod frame_scheduler;
+mod history_actions;
+mod history_view;
 mod input;
 mod input_overlays;
 mod markdown;
@@ -26,17 +29,19 @@ mod setup_models_render;
 mod setup_render;
 mod setup_steps_render;
 mod state;
+mod state_updates;
 mod text_input;
 mod theme;
-mod turn_runner;
 mod ui_chrome;
 
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use acpc_core::harness_login::HarnessLoginAttempt;
-use acpc_core::{ActiveOrchestration, LocalEventStore};
+use acpc_core::{ActiveOrchestration, EventSubscription, LocalEventStore};
+use acpc_protocol::events::SessionEvent;
 use crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
     Event as TermEvent,
@@ -45,26 +50,26 @@ use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
+use futures_util::StreamExt;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::remote_bridge::LiveBridge;
-use crate::tui_app::actions::{apply_idle_action, toggle_copy_mode};
-use crate::tui_app::background::{BgResult, load_setup_snapshot, spawn_load_sessions};
+use crate::tui_app::actions::apply_idle_action;
+use crate::tui_app::background::{BgResult, load_startup_snapshot, spawn_load_sessions};
 use crate::tui_app::bg_results::{apply_bg_result, apply_session_bg_result};
 use crate::tui_app::bridge::{handle_idle_command, recv_bridge};
 use crate::tui_app::frame_scheduler::FrameScheduler;
 use crate::tui_app::input::{UiAction, handle_key, handle_paste};
-use crate::tui_app::overlay_state::{Overlay, SetupScreen, SetupStep};
+use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer::{PointerState, handle_mouse};
 use crate::tui_app::session_ops::{
-    ActiveSession, SessionBgResult, StartSessionRequest, SwitchHarnessRequest, refresh_events,
-    spawn_resume_session, spawn_start_session, spawn_switch_harness,
+    ActiveSession, SessionBgResult, StartSessionRequest, spawn_start_session,
 };
 use crate::tui_app::state::{RenderMetrics, TuiState};
-use crate::tui_app::turn_runner::{TurnRunContext, run_turn};
 
 pub struct AppLaunch {
     pub store: LocalEventStore,
@@ -125,11 +130,47 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     } = launch;
 
     let mut state = TuiState::new(local_cwd.clone());
-    let snapshot = load_setup_snapshot(&store).await;
-    let initial_orch = orchestration_override.or_else(|| snapshot.settings.active_orchestration());
+    let (snapshot, startup_error) = match load_startup_snapshot(&store).await {
+        Ok(snapshot) => (snapshot, None),
+        Err(error) => (Default::default(), Some(error.to_string())),
+    };
+    let initial_orch = orchestration_override
+        .clone()
+        .or_else(|| snapshot.settings.active_orchestration());
     if let Some(orch) = initial_orch {
         state.show_workers_pane = true;
         state.orchestration = Some(orch);
+    }
+    state.harness = harness_override
+        .clone()
+        .or_else(|| {
+            snapshot
+                .settings
+                .lead_harness
+                .as_deref()
+                .filter(|id| snapshot.harnesses.iter().any(|(known, _)| known == *id))
+                .map(str::to_owned)
+                .or_else(|| snapshot.harnesses.first().map(|(id, _)| id.clone()))
+        })
+        .unwrap_or_default();
+    state.controls.current_model = model_override
+        .clone()
+        .or_else(|| {
+            if snapshot.settings.lead_harness.as_deref() == Some(state.harness.as_str()) {
+                snapshot.settings.lead_model.clone()
+            } else {
+                None
+            }
+        })
+        .or_else(|| {
+            snapshot
+                .harnesses
+                .iter()
+                .find(|(id, _)| id == &state.harness)
+                .and_then(|(_, harness)| harness.default_model().map(str::to_owned))
+        });
+    if let Some(error) = startup_error {
+        state.notice = format!("Startup settings load failed: {error}");
     }
 
     let (bg_tx, mut bg_rx) = mpsc::unbounded_channel::<BgResult>();
@@ -139,43 +180,52 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
 
     state.cached_setup = Some(snapshot.clone());
     spawn_load_sessions(store.clone(), bg_tx.clone());
-    if snapshot.harnesses.is_empty() {
-        let setup = SetupScreen::from_snapshot(snapshot, true, SetupStep::Harnesses, "", None);
-        state.overlay = Some(Overlay::Setup(Box::new(setup)));
+    if snapshot.harnesses.is_empty() && state.notice.is_empty() {
+        state.overlay = Some(Overlay::FirstRun { selected: 0 });
     } else if open_resume_picker {
-        let sessions = store.recent_sessions().await.unwrap_or_default();
-        state.cached_sessions = sessions.clone();
-        state.overlay = Some(Overlay::Sessions {
-            sessions,
-            selected: 0,
-            scroll: 0,
-        });
+        match store.recent_sessions().await {
+            Ok(sessions) => {
+                state.cached_sessions = sessions.clone();
+                state.overlay = Some(Overlay::Sessions {
+                    sessions,
+                    selected: 0,
+                    scroll: 0,
+                    query: Default::default(),
+                });
+            }
+            Err(error) => {
+                state.notice = format!("Recent sessions load failed: {error}");
+            }
+        }
     } else if let Some(id) = resume_id {
+        state.logical_session_id = Some(id);
+        if let Some(model) = model_override.clone() {
+            state.controls.current_model = Some(model);
+        }
         let (op_id, cancel) = state.start_pending_op("Resuming session...");
-        spawn_resume_session(
+        crate::tui_app::session_ops::spawn_resume_session(
             op_id,
             store.clone(),
             id,
-            model_override,
+            model_override.clone(),
+            None,
             cancel,
             sess_tx.clone(),
         );
-    } else {
-        let target_label = harness_override
-            .clone()
-            .or_else(|| snapshot.settings.lead_harness.clone())
-            .or_else(|| snapshot.harnesses.first().map(|(id, _)| id.clone()))
-            .unwrap_or_else(|| "harness".to_owned());
+    } else if import_native.is_some() || pending_bridge.is_some() {
+        let target_label = state.harness.clone();
         let (op_id, cancel) = state.start_pending_op(format!("Connecting to '{target_label}'..."));
         spawn_start_session(
             store.clone(),
             StartSessionRequest {
                 op_id,
                 local_cwd: local_cwd.clone(),
-                harness_id: harness_override,
-                model_id: model_override,
+                harness_id: harness_override
+                    .or_else(|| (!state.harness.is_empty()).then_some(state.harness.clone())),
+                model_id: model_override.or_else(|| state.controls.current_model.clone()),
                 import_native,
                 notice: format!("Connected to '{target_label}'."),
+                initial_prompt: None,
             },
             cancel,
             sess_tx.clone(),
@@ -188,36 +238,15 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     terminal.clear()?;
 
     let (event_tx, mut event_rx) = mpsc::channel(256);
-    let reader_stop = tokio_util::sync::CancellationToken::new();
-    let stop_clone = reader_stop.clone();
-    std::thread::Builder::new()
-        .name("acpc-tui-input".into())
-        .spawn(move || {
-            while !stop_clone.is_cancelled() {
-                if event::poll(Duration::from_millis(10)).unwrap_or(false)
-                    && let Ok(ev) = event::read()
-                    && matches!(
-                        ev,
-                        TermEvent::Key(_)
-                            | TermEvent::Mouse(_)
-                            | TermEvent::Paste(_)
-                            | TermEvent::Resize(_, _)
-                    )
-                    && event_tx.blocking_send(ev).is_err()
-                {
-                    break;
-                }
-            }
-        })?;
+    let input_cancel = CancellationToken::new();
+    spawn_terminal_event_reader(event_tx, input_cancel.clone());
 
-    let mut store_watch = store.watch();
     let mut login_attempt: Option<HarnessLoginAttempt> = None;
     let mut bridge: Option<LiveBridge> = None;
-    let mut deferred_switch: Option<String> = None;
     let mut quitting = false;
     let mut dirty = true;
-    let mut needs_event_refresh = false;
-    let mut needs_queue_check = false;
+    let mut event_subscription: Option<(Uuid, EventSubscription)> = None;
+    let mut subscription_failed_for: Option<Uuid> = None;
     let mut scheduler = FrameScheduler::new();
     let mut pointer = PointerState::default();
     let mut last_metrics = RenderMetrics::default();
@@ -226,15 +255,43 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         if quitting {
             break Ok(());
         }
-        if needs_event_refresh {
-            needs_event_refresh = false;
-            if let Some(live) = active.as_ref() {
-                refresh_events(&store, live.logical_session_id, &mut state).await;
-                dirty = true;
+        let active_id = active.as_ref().map(|live| live.logical_session_id);
+        if event_subscription.as_ref().map(|(id, _)| *id) != active_id {
+            event_subscription = None;
+        }
+        if let Some(id) = active_id
+            && event_subscription.is_none()
+            && subscription_failed_for != Some(id)
+        {
+            match store.subscribe(id, state.last_seq).await {
+                Ok(subscription) => {
+                    event_subscription = Some((id, subscription));
+                    dirty = true;
+                }
+                Err(error) => {
+                    subscription_failed_for = Some(id);
+                    state.notice = format!("History subscription failed: {error}");
+                    dirty = true;
+                }
             }
         }
         if login_attempt.is_some() && poll_login(&mut login_attempt, &mut state).await {
             dirty = true;
+        }
+        if let Some(live) = active.as_ref()
+            && let Some(error) = live.live.driver_error().await
+        {
+            let message = format!("Session driver stopped: {error}");
+            if state.notice != message {
+                state.notice = message;
+                state.active_turn = None;
+                state.turn_started_at = None;
+                state.queued_count = 0;
+                state.pending_permissions.clear();
+                state.pending_forms.clear();
+                state.session_connected = false;
+                dirty = true;
+            }
         }
         if state.prune_expired_toast() {
             dirty = true;
@@ -247,78 +304,27 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             }
             dirty = false;
         }
-        if let (Some(live), Some(target)) = (active.as_ref(), deferred_switch.take()) {
-            let (op_id, cancel) = state.start_pending_op(format!("Switching to '{target}'..."));
-            spawn_switch_harness(
-                store.clone(),
-                SwitchHarnessRequest {
-                    op_id,
-                    logical_session_id: live.logical_session_id,
-                    local_cwd: local_cwd.clone(),
-                    from_harness: state.harness.clone(),
-                    target,
-                    post_model: None,
-                },
-                cancel,
-                sess_tx.clone(),
-            );
-            dirty = true;
-            continue;
-        }
-        if needs_queue_check {
-            needs_queue_check = false;
-            if let Some(live) = active.as_mut()
-                && let Some(turn) = live.queue.begin_next().await?
-            {
-                state.active_turn = Some(turn.id);
-                state.turn_started_at = Some(Instant::now());
-                let mut toggle_copy = false;
-                let outcome = run_turn(
-                    &turn,
-                    TurnRunContext {
-                        terminal: &mut terminal,
-                        active: live,
-                        store: &store,
-                        store_watch: &mut store_watch,
-                        local_cwd: &local_cwd,
-                        event_rx: &mut event_rx,
-                        bridge: &mut bridge,
-                        state: &mut state,
-                        pointer: &mut pointer,
-                        last_metrics: &mut last_metrics,
-                        quitting: &mut quitting,
-                        deferred_switch: &mut deferred_switch,
-                        toggle_copy_mode: &mut toggle_copy,
-                    },
-                )
-                .await;
-                if quitting {
-                    break Ok(());
-                }
-                if toggle_copy {
-                    toggle_copy_mode(&mut state);
-                }
-                state.controls = live.session.controls().clone();
-                if let Err(error) = outcome {
-                    let _ = live.queue.discard_waiting().await;
-                    state.push_system(format!("Turn error: {error}"));
-                }
-                needs_event_refresh = true;
-                needs_queue_check = true;
-                dirty = true;
-                continue;
-            }
-        }
-
         tokio::select! {
             _ = scheduler.next_wakeup(&state, login_attempt.is_some()) => {
                 state.tick = state.tick.wrapping_add(1);
                 dirty = true;
             }
-            changed = store_watch.changed() => {
-                if changed.is_ok() {
-                    needs_event_refresh = true;
+            batch = next_history_batch(&mut event_subscription) => {
+                match batch {
+                    Ok(batch) => {
+                        for event in batch.iter() {
+                            state.session_history.remember_live(event);
+                            state.apply_event(event);
+                        }
+                    }
+                    Err(error) => {
+                        if let Some((id, _)) = event_subscription.take() {
+                            subscription_failed_for = Some(id);
+                        }
+                        state.notice = format!("History subscription failed: {error}");
+                    }
                 }
+                dirty = true;
             }
             Some(bg) = bg_rx.recv() => {
                 apply_bg_result(bg, &mut state);
@@ -336,13 +342,12 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                     &store,
                     &local_cwd,
                     &mut state,
+                    orchestration_override.clone(),
                 )
                 .await;
-                needs_event_refresh = true;
-                needs_queue_check = true;
                 dirty = true;
             }
-            Some(first_ev) = event_rx.recv() => {
+            first_ev = next_terminal_event(&mut event_rx) => {
                 let batch = drain_and_coalesce_events(first_ev, &mut event_rx);
                 for ev in batch {
                     let (action, changed) = match ev {
@@ -358,9 +363,6 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                         _ => (UiAction::None, false),
                     };
                     if !matches!(action, UiAction::None) {
-                        if matches!(action, UiAction::SubmitPrompt(_)) {
-                            needs_queue_check = true;
-                        }
                         apply_idle_action(
                             action,
                             &mut active,
@@ -371,6 +373,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                             &bg_tx,
                             &sess_tx,
                             &mut state,
+                            &last_metrics,
                             &mut quitting,
                         )
                         .await;
@@ -385,8 +388,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             }
             Some(cmd) = recv_bridge(&mut bridge) => {
                 if let Some(live) = active.as_mut() {
-                    handle_idle_command(cmd, live, &store, &local_cwd, &mut state).await;
-                    needs_queue_check = true;
+                    handle_idle_command(cmd, live, &store, &local_cwd, &mut state, &sess_tx).await;
                     dirty = true;
                 }
             }
@@ -394,7 +396,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     };
 
     drop(guard.take());
-    reader_stop.cancel();
+    input_cancel.cancel();
     if let Some(op) = state.pending_op.take() {
         op.cancel.cancel();
     }
@@ -412,15 +414,15 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
 
 pub(super) fn drain_and_coalesce_events(
     first: TermEvent,
-    rx: &mut mpsc::Receiver<TermEvent>,
+    events: &mut mpsc::Receiver<TermEvent>,
 ) -> Vec<TermEvent> {
     let mut batch = Vec::with_capacity(8);
     push_coalesced(&mut batch, first);
-    while let Ok(next) = rx.try_recv() {
-        push_coalesced(&mut batch, next);
-        if batch.len() >= 64 {
+    while batch.len() < 64 {
+        let Ok(next) = events.try_recv() else {
             break;
-        }
+        };
+        push_coalesced(&mut batch, next);
     }
     batch
 }
@@ -453,6 +455,36 @@ fn push_coalesced(batch: &mut Vec<TermEvent>, ev: TermEvent) {
     batch.push(ev);
 }
 
+async fn next_terminal_event(events: &mut mpsc::Receiver<TermEvent>) -> TermEvent {
+    match events.recv().await {
+        Some(event) => event,
+        None => std::future::pending::<TermEvent>().await,
+    }
+}
+
+fn spawn_terminal_event_reader(tx: mpsc::Sender<TermEvent>, cancel: CancellationToken) {
+    tokio::spawn(async move {
+        let mut events = event::EventStream::new();
+        loop {
+            tokio::select! {
+                _ = cancel.cancelled() => break,
+                next = events.next() => {
+                    match next {
+                        Some(Ok(event)) => {
+                            if tx.send(event).await.is_err() {
+                                break;
+                            }
+                        }
+                        Some(Err(_)) => tokio::task::yield_now().await,
+                        None => break,
+                    }
+                }
+            }
+        }
+        drop(events);
+    });
+}
+
 async fn poll_login(attempt: &mut Option<HarnessLoginAttempt>, state: &mut TuiState) -> bool {
     let Some(active) = attempt.as_ref() else {
         return false;
@@ -468,4 +500,13 @@ async fn poll_login(attempt: &mut Option<HarnessLoginAttempt>, state: &mut TuiSt
         return true;
     }
     false
+}
+
+async fn next_history_batch(
+    subscription: &mut Option<(Uuid, EventSubscription)>,
+) -> anyhow::Result<Arc<[SessionEvent]>> {
+    match subscription {
+        Some((_, subscription)) => subscription.next_batch().await,
+        None => std::future::pending().await,
+    }
 }

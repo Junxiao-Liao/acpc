@@ -1,11 +1,19 @@
 use acpc_protocol::session_path::absolute_wire_path;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+use crate::approvals::DecisionBroker;
 
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::orchestration::usage_update::UsagePatch;
 
-pub(super) type ProjectionSender = tokio::sync::mpsc::Sender<ProjectionMessage>;
+#[derive(Clone)]
+pub(super) struct ProjectionSender {
+    pub tx: tokio::sync::mpsc::Sender<ProjectionMessage>,
+    pub broker: Option<DecisionBroker>,
+    pub cancellation: CancellationToken,
+}
 
 pub(super) enum ProjectionMessage {
     Update(OrchestrationUpdate),
@@ -19,9 +27,20 @@ pub(super) async fn publish(
     sink: &ProjectionSender,
     update: OrchestrationUpdate,
 ) -> anyhow::Result<()> {
-    sink.send(ProjectionMessage::Update(update))
+    sink.tx
+        .send(ProjectionMessage::Update(update))
         .await
         .map_err(|_| anyhow::anyhow!("orchestration projection closed"))
+}
+
+pub(super) async fn publish_active(
+    sink: &ProjectionSender,
+    update: OrchestrationUpdate,
+) -> anyhow::Result<()> {
+    if sink.cancellation.is_cancelled() {
+        return Err(anyhow::anyhow!("orchestration turn cancelled"));
+    }
+    publish(sink, update).await
 }
 
 pub(super) async fn publish_usage(
@@ -29,12 +48,13 @@ pub(super) async fn publish_usage(
     session_id: &str,
     patch: UsagePatch,
 ) -> anyhow::Result<()> {
-    sink.send(ProjectionMessage::Usage {
-        session_id: session_id.to_owned(),
-        patch,
-    })
-    .await
-    .map_err(|_| anyhow::anyhow!("orchestration projection closed"))
+    sink.tx
+        .send(ProjectionMessage::Usage {
+            session_id: session_id.to_owned(),
+            patch,
+        })
+        .await
+        .map_err(|_| anyhow::anyhow!("orchestration projection closed"))
 }
 
 pub(super) fn expand_message(

@@ -309,6 +309,98 @@ async def run_bridge_scenario(port, token, push_received):
         )
         assert status == 200 and len(events) == 1 and events[0]["seq"] == 1, (status, events)
 
+        for seq in range(2, 4098):
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "event",
+                        "event": {
+                            "logical_session_id": work_id,
+                            "seq": seq,
+                            "kind": "agent_update",
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "messageId": "long-tail",
+                                "content": {"type": "text", "text": f"event {seq}"},
+                            },
+                        },
+                    }
+                )
+            )
+
+        async def snapshot_at_head(expected_head):
+            deadline = time.monotonic() + 10
+            latest = None
+            while time.monotonic() < deadline:
+                status, snapshot = await asyncio.to_thread(
+                    http_json, port, "GET", f"/api/works/{work_id}/snapshot", None, headers
+                )
+                latest = (status, snapshot)
+                if status == 200 and snapshot.get("head") == expected_head:
+                    return snapshot
+                await asyncio.sleep(0.05)
+            raise AssertionError(f"snapshot did not reach {expected_head}: {latest!r}")
+
+        snapshot = await snapshot_at_head(4097)
+        assert snapshot["version"] == 1 and snapshot["logical_session_id"] == work_id, snapshot
+        assert snapshot["floor"] == 2 and len(snapshot["events"]) == 4096, (
+            snapshot["floor"],
+            len(snapshot["events"]),
+        )
+        assert [event["seq"] for event in snapshot["events"][:3]] == [2, 3, 4]
+        assert [event["seq"] for event in snapshot["events"][-3:]] == [4095, 4096, 4097]
+        assert all(
+            event["seq"] == snapshot["floor"] + index
+            for index, event in enumerate(snapshot["events"])
+        )
+        assert [event["seq"] for event in snapshot["state"]] == [1], snapshot["state"][:5]
+        assert snapshot["state"][0]["kind"] == "permission_requested", snapshot["state"][0]
+
+        duplicate = {
+            "logical_session_id": work_id,
+            "seq": 4097,
+            "kind": "agent_update",
+            "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "duplicate"}},
+        }
+        await ws.send(json.dumps({"type": "event", "event": duplicate}))
+        await asyncio.sleep(0.25)
+        snapshot = await snapshot_at_head(4097)
+        assert not any(event.get("seq") == 4097 and "duplicate" in json.dumps(event) for event in snapshot["events"])
+
+        next_event = {
+            "logical_session_id": work_id,
+            "seq": 4098,
+            "kind": "agent_update",
+            "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "after duplicate"}},
+        }
+        await ws.send(json.dumps({"type": "event", "event": next_event}))
+        snapshot = await snapshot_at_head(4098)
+        assert snapshot["floor"] == 3 and snapshot["events"][-1]["seq"] == 4098
+
+        status, tail = await asyncio.to_thread(
+            http_json, port, "GET", f"/api/works/{work_id}/events?after_seq=4097", None, headers
+        )
+        assert status == 200 and [event["seq"] for event in tail] == [4098], (status, tail[-3:])
+        status, empty = await asyncio.to_thread(
+            http_json, port, "GET", f"/api/works/{work_id}/events?after_seq=4098", None, headers
+        )
+        assert status == 200 and empty == [], (status, empty)
+
+        gap_event = {
+            "logical_session_id": work_id,
+            "seq": 4100,
+            "kind": "agent_update",
+            "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "gap"}},
+        }
+        await ws.send(json.dumps({"type": "event", "event": gap_event}))
+        await asyncio.wait_for(ws.wait_closed(), timeout=5)
+        status, after_gap = await asyncio.to_thread(
+            http_json, port, "GET", f"/api/works/{work_id}/events?after_seq=4098", None, headers
+        )
+        assert status in (200, 404), (status, after_gap)
+        if status == 200:
+            assert after_gap == [], after_gap
+
 
 def check_hosted_bridge_push_and_projects():
     push_server, push_port, push_received = start_push_receiver()
@@ -459,7 +551,11 @@ def check_hosted_bridge_push_and_projects():
                 {"harness": "codex", "model": "model-beta"},
                 headers=auth_headers,
             )
-            assert status == 200 and len(switch_events) == 2, (status, switch_events)
+            assert status == 404 and switch_events == "hosted runtime unavailable", (status, switch_events)
+            status, after_rejected_switch = http_json(
+                port, "GET", f"/api/cloud/chats/{cid}/events?after_seq=0", headers=auth_headers
+            )
+            assert status == 200 and after_rejected_switch == [], (status, after_rejected_switch)
 
             asyncio.run(run_bridge_scenario(port, token, push_received))
         finally:

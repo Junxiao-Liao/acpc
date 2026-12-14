@@ -29,7 +29,13 @@ pub(super) fn parse_request(
                 .filter(|subject| subject.get("type").and_then(Value::as_str) == Some("tool_call"))
                 .and_then(|subject| subject.get("toolCall"))
                 .and_then(Value::as_object);
-            let raw_title = params.get("title").and_then(Value::as_str);
+            let raw_title = params.get("title").and_then(Value::as_str).or_else(|| {
+                params
+                    .get("toolCall")
+                    .and_then(|tool_call| tool_call.get("title"))
+                    .and_then(Value::as_str)
+            });
+            let tool_call = tool_call.or_else(|| params.get("toolCall").and_then(Value::as_object));
             (tool_call, raw_title)
         }
     };
@@ -73,6 +79,7 @@ pub(super) fn parse_request(
             can_approve: allow_once.is_some(),
             can_deny: reject_once.is_some(),
             can_always_this_session: allow_once.is_some() && exact_action.is_some(),
+            origin: None,
         },
         allow_once,
         reject_once,

@@ -1,6 +1,6 @@
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(target_os = "linux")]
 use acpc_core::{LiveSession, LocalEventStore};
@@ -9,42 +9,50 @@ use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::remote_work::{BridgeServerMessage, RemoteWorkOrigin, RemoteWorkSummary};
 use axum::http::StatusCode;
 use serde_json::Value;
-#[cfg(target_os = "linux")]
-use serde_json::json;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
-use tokio::time::timeout;
 use uuid::Uuid;
 
+use super::history::{BridgeEventRejection, BridgeHistory, BridgeSnapshot};
+use super::notifications::maybe_push_event;
 use crate::ApiError;
 #[cfg(target_os = "linux")]
 use crate::hosted_runtime::HostedRuntime;
+use crate::live_changes::LiveChanges;
 use crate::web_push::WebPushService;
 
 const MAX_WORKS_PER_OWNER: usize = 16;
 const MAX_BUFFERED_EVENTS: usize = 4096;
-const BRIDGE_RPC_TIMEOUT: Duration = Duration::from_secs(30);
 
 type PendingReply = oneshot::Sender<Result<Value, ApiError>>;
 
 #[derive(Clone, Default)]
 pub(crate) struct RemoteWorks {
-    inner: Arc<Inner>,
+    pub(super) inner: Arc<Inner>,
 }
 
-#[derive(Default)]
-struct Inner {
-    works: Mutex<BTreeMap<Uuid, WorkEntry>>,
+pub(super) struct Inner {
+    pub(super) works: Mutex<BTreeMap<Uuid, WorkEntry>>,
+    live: LiveChanges,
 }
 
-struct WorkEntry {
-    owner: String,
-    summary: RemoteWorkSummary,
-    changes: watch::Sender<()>,
-    closed: watch::Sender<bool>,
-    backend: WorkBackend,
+impl Default for Inner {
+    fn default() -> Self {
+        Self {
+            works: Mutex::new(BTreeMap::new()),
+            live: LiveChanges::default(),
+        }
+    }
 }
 
-enum WorkBackend {
+pub(super) struct WorkEntry {
+    pub(super) owner: String,
+    pub(super) summary: RemoteWorkSummary,
+    pub(super) changes: watch::Sender<()>,
+    pub(super) closed: watch::Sender<bool>,
+    pub(super) backend: WorkBackend,
+}
+
+pub(super) enum WorkBackend {
     Bridged(Arc<BridgedState>),
     #[cfg(target_os = "linux")]
     Hosted {
@@ -54,9 +62,9 @@ enum WorkBackend {
 }
 
 pub(super) struct BridgedState {
-    events: Mutex<VecDeque<SessionEvent>>,
-    outbound: mpsc::Sender<BridgeServerMessage>,
-    pending: Mutex<HashMap<Uuid, PendingReply>>,
+    pub(super) history: Mutex<BridgeHistory>,
+    pub(super) outbound: mpsc::Sender<BridgeServerMessage>,
+    pub(super) pending: Mutex<HashMap<Uuid, PendingReply>>,
 }
 
 impl WorkEntry {
@@ -89,6 +97,14 @@ pub(super) struct BridgedRegistration {
 }
 
 impl RemoteWorks {
+    pub(crate) fn subscribe_live(&self, owner: &str) -> watch::Receiver<()> {
+        self.inner.live.watch(owner)
+    }
+
+    fn notify_live(&self, owner: &str) {
+        self.inner.live.notify(owner);
+    }
+
     pub(super) async fn register_bridged(
         &self,
         registration: BridgedRegistration,
@@ -102,21 +118,32 @@ impl RemoteWorks {
             controls,
             outbound,
         } = registration;
+        let owner_key = owner.clone();
         let mut works = self.inner.works.lock().await;
-        if let Some(existing) = works.get(&id)
-            && existing.owner != owner
-        {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                "work identifier unavailable",
-            ));
+        if let Some(existing) = works.get(&id) {
+            if existing.owner != owner {
+                return Err(ApiError(
+                    StatusCode::CONFLICT,
+                    "work identifier unavailable",
+                ));
+            }
+            match &existing.backend {
+                WorkBackend::Bridged(_) => {}
+                #[cfg(target_os = "linux")]
+                WorkBackend::Hosted { .. } => {
+                    return Err(ApiError(
+                        StatusCode::CONFLICT,
+                        "work identifier unavailable",
+                    ));
+                }
+            }
         }
         let owner_count = works.values().filter(|entry| entry.owner == owner).count();
         if !works.contains_key(&id) && owner_count >= MAX_WORKS_PER_OWNER {
             return Err(ApiError(StatusCode::CONFLICT, "remote work limit reached"));
         }
         let state = Arc::new(BridgedState {
-            events: Mutex::new(VecDeque::new()),
+            history: Mutex::new(BridgeHistory::default()),
             outbound,
             pending: Mutex::new(HashMap::new()),
         });
@@ -143,7 +170,15 @@ impl RemoteWorks {
             },
         ) {
             previous.closed.send_replace(true);
+            match &previous.backend {
+                WorkBackend::Bridged(previous_state) => {
+                    let _ = previous_state.outbound.try_send(BridgeServerMessage::Close);
+                }
+                #[cfg(target_os = "linux")]
+                WorkBackend::Hosted { .. } => {}
+            }
         }
+        self.notify_live(&owner_key);
         Ok(state)
     }
 
@@ -155,6 +190,7 @@ impl RemoteWorks {
         runtime: HostedRuntime,
         push: Option<WebPushService>,
     ) -> Result<RemoteWorkSummary, ApiError> {
+        let owner_key = owner.clone();
         {
             let works = self.inner.works.lock().await;
             let owner_count = works.values().filter(|entry| entry.owner == owner).count();
@@ -210,24 +246,27 @@ impl RemoteWorks {
         let changes_tx = changes.clone();
         let watcher_store = store.clone();
         let push_owner = owner.clone();
+        let live = self.inner.live.clone();
+        let live_owner = owner.clone();
         tokio::spawn(async move {
-            let mut cursor = 0i64;
-            let mut store_watch = watcher_store.watch();
+            let Ok(mut subscription) = watcher_store.subscribe(id, 0).await else {
+                return;
+            };
             let mut closed_watch = closed_rx;
             loop {
-                if let Ok(events) = watcher_store.replay(id, cursor).await {
-                    for event in events {
-                        cursor = cursor.max(event.seq);
-                        if let Some(push) = &push {
-                            maybe_push_event(push, &push_owner, id, &event.event);
-                        }
-                        changes_tx.send_replace(());
-                    }
-                }
                 tokio::select! {
-                    changed = store_watch.changed() => {
-                        if changed.is_err() {
+                    batch = subscription.next_batch() => {
+                        let Ok(batch) = batch else {
                             break;
+                        };
+                        for event in batch.iter() {
+                            if let Some(push) = &push {
+                                maybe_push_event(push, &push_owner, id, &event.event);
+                            }
+                            changes_tx.send_replace(());
+                            if matches!(event.event, Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } | Event::PermissionResolved { .. } | Event::ElicitationResolved { .. }) {
+                                live.notify(&live_owner);
+                            }
                         }
                     }
                     _ = closed_watch.changed() => {
@@ -246,6 +285,7 @@ impl RemoteWorks {
             backend: WorkBackend::Hosted { session, store },
         };
         self.inner.works.lock().await.insert(id, entry);
+        self.notify_live(&owner_key);
         Ok(summary)
     }
 
@@ -253,54 +293,57 @@ impl RemoteWorks {
         &self,
         owner: &str,
         id: Uuid,
+        state: &Arc<BridgedState>,
         event: SessionEvent,
         push: Option<&WebPushService>,
-    ) {
-        let state = {
+    ) -> Result<(), BridgeEventRejection> {
+        let changes = {
             let mut works = self.inner.works.lock().await;
             let Some(entry) = works.get_mut(&id).filter(|entry| entry.owner == owner) else {
-                return;
+                return Err(BridgeEventRejection::Replaced);
             };
+            if !matches!(&entry.backend, WorkBackend::Bridged(current) if Arc::ptr_eq(current, state))
+            {
+                return Err(BridgeEventRejection::Replaced);
+            }
+            state
+                .history
+                .lock()
+                .await
+                .push(event.clone(), id, MAX_BUFFERED_EVENTS)?;
             if let Event::HarnessBound { harness_id, .. } = &event.event {
                 entry.summary.harness = harness_id.clone();
             } else if let Event::AgentUpdate { update } = &event.event {
                 entry.summary.controls.apply_session_update(update);
             }
-            let changes = entry.changes.clone();
-            match &entry.backend {
-                WorkBackend::Bridged(state) => Some((Arc::clone(state), changes)),
-                #[cfg(target_os = "linux")]
-                WorkBackend::Hosted { .. } => None,
-            }
-        };
-        let Some((state, changes)) = state else {
-            return;
+            entry.changes.clone()
         };
         if let Some(push) = push {
             maybe_push_event(push, owner, id, &event.event);
         }
-        let mut events = state.events.lock().await;
-        if events.back().is_some_and(|last| event.seq <= last.seq) {
-            return;
-        }
-        if events.len() >= MAX_BUFFERED_EVENTS {
-            events.pop_front();
-        }
-        events.push_back(event);
         changes.send_replace(());
+        self.notify_live(owner);
+        Ok(())
     }
 
     pub(super) async fn update_bridged_controls(
         &self,
         owner: &str,
         id: Uuid,
+        state: &Arc<BridgedState>,
         controls: SessionControls,
-    ) {
+    ) -> Result<(), BridgeEventRejection> {
         let mut works = self.inner.works.lock().await;
-        if let Some(entry) = works.get_mut(&id).filter(|entry| entry.owner == owner) {
-            entry.summary.controls = controls;
-            entry.changes.send_replace(());
+        let Some(entry) = works.get_mut(&id).filter(|entry| entry.owner == owner) else {
+            return Err(BridgeEventRejection::Replaced);
+        };
+        if !matches!(&entry.backend, WorkBackend::Bridged(current) if Arc::ptr_eq(current, state)) {
+            return Err(BridgeEventRejection::Replaced);
         }
+        entry.summary.controls = controls;
+        entry.changes.send_replace(());
+        self.notify_live(owner);
+        Ok(())
     }
 
     pub(super) async fn complete_bridged_response(
@@ -354,6 +397,7 @@ impl RemoteWorks {
         };
         if let Some(entry) = removed {
             entry.stop().await;
+            self.notify_live(owner);
         }
     }
 
@@ -406,13 +450,8 @@ impl RemoteWorks {
         };
         match source {
             Source::Bridged(state) => {
-                let events = state.events.lock().await;
-                Ok(events
-                    .iter()
-                    .filter(|event| event.seq > after_seq)
-                    .take(128)
-                    .cloned()
-                    .collect())
+                let history = state.history.lock().await;
+                Ok(history.tail_after(after_seq, 128))
             }
             #[cfg(target_os = "linux")]
             Source::Hosted(store) => store
@@ -420,6 +459,28 @@ impl RemoteWorks {
                 .await
                 .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "work replay failed")),
         }
+    }
+
+    pub(super) async fn snapshot(&self, owner: &str, id: Uuid) -> Result<BridgeSnapshot, ApiError> {
+        let state = {
+            let works = self.inner.works.lock().await;
+            let entry = works
+                .get(&id)
+                .filter(|entry| entry.owner == owner)
+                .ok_or(ApiError(StatusCode::NOT_FOUND, "remote work not found"))?;
+            match &entry.backend {
+                WorkBackend::Bridged(state) => Arc::clone(state),
+                #[cfg(target_os = "linux")]
+                WorkBackend::Hosted { .. } => {
+                    return Err(ApiError(
+                        StatusCode::NOT_FOUND,
+                        "bridge snapshot unavailable",
+                    ));
+                }
+            }
+        };
+        let history = state.history.lock().await;
+        Ok(history.snapshot(id))
     }
 
     pub(super) async fn stream_handles(
@@ -435,115 +496,6 @@ impl RemoteWorks {
         Ok((entry.changes.subscribe(), entry.closed.subscribe()))
     }
 
-    pub(super) async fn dispatch(
-        &self,
-        owner: &str,
-        id: Uuid,
-        command: BridgeServerMessage,
-    ) -> Result<Value, ApiError> {
-        enum Target {
-            Bridged(Arc<BridgedState>),
-            #[cfg(target_os = "linux")]
-            Hosted(LiveSession),
-        }
-        let target = {
-            let works = self.inner.works.lock().await;
-            let entry = works
-                .get(&id)
-                .filter(|entry| entry.owner == owner)
-                .ok_or(ApiError(StatusCode::NOT_FOUND, "remote work not found"))?;
-            match &entry.backend {
-                WorkBackend::Bridged(state) => Target::Bridged(Arc::clone(state)),
-                #[cfg(target_os = "linux")]
-                WorkBackend::Hosted { session, .. } => Target::Hosted(session.clone()),
-            }
-        };
-        match target {
-            Target::Bridged(state) => {
-                let request_id = match &command {
-                    BridgeServerMessage::SubmitPrompt { request_id, .. }
-                    | BridgeServerMessage::CancelTurn { request_id, .. }
-                    | BridgeServerMessage::ResolvePermission { request_id, .. }
-                    | BridgeServerMessage::ResolveForm { request_id, .. }
-                    | BridgeServerMessage::SwitchHarness { request_id, .. }
-                    | BridgeServerMessage::SetModel { request_id, .. } => *request_id,
-                    _ => return Err(ApiError(StatusCode::BAD_REQUEST, "invalid remote command")),
-                };
-                let (tx, rx) = oneshot::channel();
-                state.pending.lock().await.insert(request_id, tx);
-                if state.outbound.send(command).await.is_err() {
-                    state.pending.lock().await.remove(&request_id);
-                    return Err(ApiError(StatusCode::GONE, "remote work disconnected"));
-                }
-                match timeout(BRIDGE_RPC_TIMEOUT, rx).await {
-                    Ok(Ok(result)) => result,
-                    Ok(Err(_)) => Err(ApiError(StatusCode::GONE, "remote work disconnected")),
-                    Err(_) => {
-                        state.pending.lock().await.remove(&request_id);
-                        Err(ApiError(
-                            StatusCode::GATEWAY_TIMEOUT,
-                            "remote work timed out",
-                        ))
-                    }
-                }
-            }
-            #[cfg(target_os = "linux")]
-            Target::Hosted(session) => match command {
-                BridgeServerMessage::SubmitPrompt { text, .. } => {
-                    let turn_id = session
-                        .submit(text)
-                        .await
-                        .map_err(|_| ApiError(StatusCode::CONFLICT, "prompt not accepted"))?;
-                    Ok(json!({"turn_id": turn_id}))
-                }
-                BridgeServerMessage::CancelTurn { turn_id, .. } => {
-                    let requested = session.cancel(turn_id).await.map_err(|_| {
-                        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "cancel failed")
-                    })?;
-                    Ok(json!({"requested": requested}))
-                }
-                BridgeServerMessage::ResolvePermission {
-                    decision_id,
-                    decision,
-                    ..
-                } => {
-                    let status = session
-                        .broker()
-                        .resolve(decision_id, decision)
-                        .await
-                        .map_err(|_| {
-                            ApiError(StatusCode::INTERNAL_SERVER_ERROR, "decision failed")
-                        })?;
-                    Ok(json!({"status": status}))
-                }
-                BridgeServerMessage::ResolveForm {
-                    decision_id,
-                    decision,
-                    ..
-                } => {
-                    let status = session
-                        .broker()
-                        .resolve_form(decision_id, decision)
-                        .await
-                        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "form failed"))?;
-                    Ok(json!({"status": status}))
-                }
-                BridgeServerMessage::SetModel { model_id, .. } => {
-                    session
-                        .set_model(model_id.clone())
-                        .await
-                        .map_err(|_| ApiError(StatusCode::CONFLICT, "model change rejected"))?;
-                    Ok(json!({"model": model_id}))
-                }
-                BridgeServerMessage::SwitchHarness { .. } => Err(ApiError(
-                    StatusCode::NOT_IMPLEMENTED,
-                    "hosted work harness switching is unavailable",
-                )),
-                _ => Err(ApiError(StatusCode::BAD_REQUEST, "invalid command")),
-            },
-        }
-    }
-
     pub(super) async fn close(&self, owner: &str, id: Uuid) -> Result<(), ApiError> {
         let entry = {
             let mut works = self.inner.works.lock().await;
@@ -557,29 +509,8 @@ impl RemoteWorks {
             return Err(ApiError(StatusCode::NOT_FOUND, "remote work not found"));
         };
         entry.stop().await;
+        self.notify_live(owner);
         Ok(())
-    }
-}
-
-fn maybe_push_event(push: &WebPushService, owner: &str, work_id: Uuid, event: &Event) {
-    match event {
-        Event::PermissionRequested { card } => {
-            push.notify_owner(
-                owner,
-                "Approval needed in acpc".to_owned(),
-                card.title.clone(),
-                format!("acpc-perm-{work_id}-{}", card.decision_id),
-            );
-        }
-        Event::ElicitationRequested { card } => {
-            push.notify_owner(
-                owner,
-                "Input requested in acpc".to_owned(),
-                card.message.clone(),
-                format!("acpc-form-{work_id}-{}", card.decision_id),
-            );
-        }
-        _ => {}
     }
 }
 

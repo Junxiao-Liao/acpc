@@ -7,6 +7,7 @@ use acpc_core::{
     cached_registry_catalog, probe_harness_auto, sync_official_registry,
 };
 use acpc_protocol::capabilities::SessionModel;
+use acpc_protocol::history::HistoryPage;
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -18,12 +19,13 @@ pub struct PendingOp {
     pub cancel: CancellationToken,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct SetupSnapshot {
     pub harnesses: Vec<(String, Harness)>,
     pub settings: LocalSettings,
     pub catalog: RegistryCatalogSnapshot,
     pub harness_models: BTreeMap<String, Vec<SessionModel>>,
+    pub load_error: Option<String>,
 }
 
 pub enum BgResult {
@@ -43,7 +45,12 @@ pub enum BgResult {
         snapshot: SetupSnapshot,
     },
     SessionsLoaded {
-        sessions: Vec<LocalSessionSummary>,
+        sessions: Result<Vec<LocalSessionSummary>, String>,
+    },
+    HistoryLoaded {
+        op_id: u64,
+        session_id: uuid::Uuid,
+        outcome: Result<HistoryPage, String>,
     },
     HarnessSaved {
         op_id: u64,
@@ -67,6 +74,18 @@ pub enum BgResult {
     },
 }
 
+pub async fn load_startup_snapshot(store: &LocalEventStore) -> anyhow::Result<SetupSnapshot> {
+    let harnesses = store.list_harnesses().await?;
+    let settings = store.load_settings().await?;
+    Ok(SetupSnapshot {
+        harnesses: harnesses.into_iter().collect(),
+        settings,
+        catalog: RegistryCatalogSnapshot::default(),
+        harness_models: BTreeMap::new(),
+        load_error: None,
+    })
+}
+
 pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
     let (harnesses_res, settings_res, catalog_res, models_res) = tokio::join!(
         store.list_harnesses(),
@@ -74,13 +93,29 @@ pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
         cached_registry_catalog(store),
         store.list_all_harness_models(),
     );
+    let mut errors = Vec::new();
+    let harnesses = harnesses_res.unwrap_or_else(|error| {
+        errors.push(format!("harnesses: {error}"));
+        Default::default()
+    });
+    let settings = settings_res.unwrap_or_else(|error| {
+        errors.push(format!("settings: {error}"));
+        Default::default()
+    });
+    let catalog = catalog_res.unwrap_or_else(|error| {
+        errors.push(format!("registry catalog: {error}"));
+        Default::default()
+    });
+    let harness_models = models_res.unwrap_or_else(|error| {
+        errors.push(format!("models: {error}"));
+        Default::default()
+    });
     SetupSnapshot {
-        harnesses: harnesses_res
-            .map(|map| map.into_iter().collect())
-            .unwrap_or_default(),
-        settings: settings_res.unwrap_or_default(),
-        catalog: catalog_res.unwrap_or_default(),
-        harness_models: models_res.unwrap_or_default(),
+        harnesses: harnesses.into_iter().collect(),
+        settings,
+        catalog,
+        harness_models,
+        load_error: (!errors.is_empty()).then(|| errors.join("; ")),
     }
 }
 
@@ -282,7 +317,29 @@ pub fn spawn_reload_setup(
 
 pub fn spawn_load_sessions(store: LocalEventStore, tx: mpsc::UnboundedSender<BgResult>) {
     tokio::spawn(async move {
-        let sessions = store.recent_sessions().await.unwrap_or_default();
+        let sessions = store
+            .recent_sessions()
+            .await
+            .map_err(|error| error.to_string());
         let _ = tx.send(BgResult::SessionsLoaded { sessions });
+    });
+}
+
+pub fn spawn_load_history(
+    op_id: u64,
+    store: LocalEventStore,
+    session_id: uuid::Uuid,
+    tx: mpsc::UnboundedSender<BgResult>,
+) {
+    tokio::spawn(async move {
+        let outcome = store
+            .history_page(session_id, None)
+            .await
+            .map_err(|error| error.to_string());
+        let _ = tx.send(BgResult::HistoryLoaded {
+            op_id,
+            session_id,
+            outcome,
+        });
     });
 }

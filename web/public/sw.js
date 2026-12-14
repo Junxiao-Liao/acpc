@@ -7,40 +7,52 @@ self.addEventListener('activate', (event) => {
 })
 
 self.addEventListener('push', (event) => {
-  let payload = { title: 'acpc', body: 'Action required in acpc.', tag: 'acpc-approval' }
+  let tag = null
   if (event.data) {
     try {
       const parsed = event.data.json()
-      if (parsed && typeof parsed === 'object') {
-        payload = {
-          title: typeof parsed.title === 'string' && parsed.title !== '' ? parsed.title : payload.title,
-          body: typeof parsed.body === 'string' && parsed.body !== '' ? parsed.body : payload.body,
-          tag: typeof parsed.tag === 'string' && parsed.tag !== '' ? parsed.tag : payload.tag,
-        }
+      if (parsed && typeof parsed === 'object' && typeof parsed.tag === 'string' && /^acpc-decision-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(parsed.tag)) {
+        tag = parsed.tag
       }
-    } catch {
-      const text = event.data.text()
-      if (text) payload.body = text
-    }
+    } catch {}
   }
+  if (tag === null) return
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      tag: payload.tag,
+    self.registration.showNotification('acpc', {
+      body: 'Open acpc to review this request.',
+      tag,
       icon: '/acpc-192.png',
       renotify: true,
     }),
   )
 })
 
+let pendingDecision = null
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'acpc-decision-request' && pendingDecision !== null && event.source && 'postMessage' in event.source) {
+    event.source.postMessage({ type: 'acpc-decision-notification', decisionId: pendingDecision })
+    pendingDecision = null
+  }
+})
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
+  const match = /^acpc-decision-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/.exec(event.notification.tag || '')
+  const decisionId = match === null ? null : match[1]
+  const payload = { type: 'acpc-decision-notification', decisionId }
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if ('focus' in client) return client.focus()
+        if ('focus' in client) {
+          client.postMessage(payload)
+          return client.focus()
+        }
       }
-      if (self.clients.openWindow) return self.clients.openWindow('/')
+      if (self.clients.openWindow) {
+        pendingDecision = decisionId
+        return self.clients.openWindow('/')
+      }
       return undefined
     }),
   )

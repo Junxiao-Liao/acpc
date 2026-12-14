@@ -4,7 +4,6 @@ const { app, BrowserWindow, Notification, dialog, ipcMain, session } = require('
 const { PAGE, serveLocalAssets } = require('./local_assets.cjs')
 const { launchSidecar } = require('./local_sidecar.cjs')
 const { localRequest } = require('./local_requests.cjs')
-const { readCloudCache } = require('./cloud_cache.cjs')
 const { openLocalBridge } = require('./local_bridge.cjs')
 
 const FAILURE = 'Could not open local mode. Check the workspace and desktop build.'
@@ -195,11 +194,6 @@ function installLocalMode(launcherForEvent) {
     return false
   })
 
-  ipcMain.handle('local-acpc-cloud-cache', async (event) => {
-    if (!isLocalWindowEvent(event)) return null
-    return readCloudCache()
-  })
-
   ipcMain.handle('local-acpc-bridge-connect', async (event, payload) => {
     if (!isLocalWindowEvent(event)) return { ok: false, error: 'Forbidden.' }
     if (!payload || typeof payload !== 'object') return { ok: false, error: 'Invalid bridge request.' }
@@ -218,12 +212,20 @@ function installLocalMode(launcherForEvent) {
         cwd: local.workspace,
         hostOrigin,
         token,
+        onClose: () => {
+          if (bridges.get(sessionId) === bridge) bridges.delete(sessionId)
+        },
       })
       bridges.set(sessionId, bridge)
       return { ok: true, error: null }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : 'Could not open remote bridge.' }
     }
+  })
+
+  ipcMain.handle('local-acpc-bridge-status', async (event, sessionId) => {
+    if (!isLocalWindowEvent(event) || typeof sessionId !== 'string') return false
+    return bridges.has(sessionId)
   })
 
   ipcMain.handle('local-acpc-bridge-disconnect', async (event, sessionId) => {

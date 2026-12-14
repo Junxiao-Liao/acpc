@@ -1,3 +1,4 @@
+use anyhow::anyhow;
 use uuid::Uuid;
 
 use crate::orchestration::answer::collect_answer;
@@ -6,7 +7,7 @@ use crate::orchestration::child::ChildSession;
 use crate::orchestration::driver::{OrchestrationConfig, run_middle_inner};
 use crate::orchestration::messages::{WORKER_ROLE, bounded_report, task_payload};
 use crate::orchestration::projection::{
-    ProjectionSender, agent_text, publish, scoped, session_message, subagent,
+    ProjectionSender, agent_text, publish_active, scoped, session_message, subagent,
 };
 
 pub(super) async fn execute_worker_action(
@@ -24,7 +25,7 @@ pub(super) async fn execute_worker_action(
             let harness = config.worker;
             let model_id = config.worker_model;
             let wire_cwd = configured_wire_cwd(config, harness);
-            publish(
+            publish_active(
                 sender,
                 scoped(
                     parent_scope,
@@ -32,7 +33,7 @@ pub(super) async fn execute_worker_action(
                 ),
             )
             .await?;
-            publish(
+            publish_active(
                 sender,
                 scoped(
                     parent_scope,
@@ -40,12 +41,13 @@ pub(super) async fn execute_worker_action(
                 ),
             )
             .await?;
-            match ChildSession::open(
+            match open_child(
                 config.registry,
                 config.local_cwd,
                 harness,
                 model_id,
                 projection_id.clone(),
+                sender,
             )
             .await
             {
@@ -53,6 +55,7 @@ pub(super) async fn execute_worker_action(
                     let result = run_worker_inner(&mut child, &task, sender).await;
                     finish_assignment(child, worker, result, parent_scope, sender).await
                 }
+                Err(error) if sender.cancellation.is_cancelled() => Err(error),
                 Err(_) => {
                     failed_without_child(worker, projection_id, wire_cwd, parent_scope, sender)
                         .await
@@ -64,28 +67,35 @@ pub(super) async fn execute_worker_action(
             task,
             mut child,
         } => {
-            publish(
-                sender,
-                scoped(
-                    parent_scope,
-                    subagent(
-                        &child.projection_id,
-                        &worker,
-                        &child.wire_cwd,
-                        "running",
-                        None,
+            let publication = async {
+                publish_active(
+                    sender,
+                    scoped(
+                        parent_scope,
+                        subagent(
+                            &child.projection_id,
+                            &worker,
+                            &child.wire_cwd,
+                            "running",
+                            None,
+                        ),
                     ),
-                ),
-            )
-            .await?;
-            publish(
-                sender,
-                scoped(
-                    parent_scope,
-                    session_message(parent_scope, &child.projection_id, &task),
-                ),
-            )
-            .await?;
+                )
+                .await?;
+                publish_active(
+                    sender,
+                    scoped(
+                        parent_scope,
+                        session_message(parent_scope, &child.projection_id, &task),
+                    ),
+                )
+                .await
+            }
+            .await;
+            if let Err(error) = publication {
+                child.shutdown().await;
+                return Err(error);
+            }
             let result = run_worker_inner(&mut child, &task, sender).await;
             finish_assignment(child, worker, result, parent_scope, sender).await
         }
@@ -106,7 +116,7 @@ pub(super) async fn execute_middle_action(
         ActionPlan::Spawn { worker, task } => {
             let projection_id = Uuid::new_v4().to_string();
             let wire_cwd = configured_wire_cwd(config, middle_harness);
-            publish(
+            publish_active(
                 sender,
                 scoped(
                     parent_scope,
@@ -114,7 +124,7 @@ pub(super) async fn execute_middle_action(
                 ),
             )
             .await?;
-            publish(
+            publish_active(
                 sender,
                 scoped(
                     parent_scope,
@@ -122,12 +132,13 @@ pub(super) async fn execute_middle_action(
                 ),
             )
             .await?;
-            match ChildSession::open(
+            match open_child(
                 config.registry,
                 config.local_cwd,
                 middle_harness,
                 config.middle_model,
                 projection_id.clone(),
+                sender,
             )
             .await
             {
@@ -135,6 +146,7 @@ pub(super) async fn execute_middle_action(
                     let result = run_middle_inner(&mut child, config, &task, sender).await;
                     finish_assignment(child, worker, result, parent_scope, sender).await
                 }
+                Err(error) if sender.cancellation.is_cancelled() => Err(error),
                 Err(_) => {
                     failed_without_child(worker, projection_id, wire_cwd, parent_scope, sender)
                         .await
@@ -146,28 +158,35 @@ pub(super) async fn execute_middle_action(
             task,
             mut child,
         } => {
-            publish(
-                sender,
-                scoped(
-                    parent_scope,
-                    subagent(
-                        &child.projection_id,
-                        &worker,
-                        &child.wire_cwd,
-                        "running",
-                        None,
+            let publication = async {
+                publish_active(
+                    sender,
+                    scoped(
+                        parent_scope,
+                        subagent(
+                            &child.projection_id,
+                            &worker,
+                            &child.wire_cwd,
+                            "running",
+                            None,
+                        ),
                     ),
-                ),
-            )
-            .await?;
-            publish(
-                sender,
-                scoped(
-                    parent_scope,
-                    session_message(parent_scope, &child.projection_id, &task),
-                ),
-            )
-            .await?;
+                )
+                .await?;
+                publish_active(
+                    sender,
+                    scoped(
+                        parent_scope,
+                        session_message(parent_scope, &child.projection_id, &task),
+                    ),
+                )
+                .await
+            }
+            .await;
+            if let Err(error) = publication {
+                child.shutdown().await;
+                return Err(error);
+            }
             let result = run_middle_inner(&mut child, config, &task, sender).await;
             finish_assignment(child, worker, result, parent_scope, sender).await
         }
@@ -187,6 +206,31 @@ async fn run_worker_inner(
     collect_answer(native, &prompt, &child.projection_id, sender).await
 }
 
+async fn open_child(
+    registry: &crate::registry::Registry,
+    local_cwd: &std::path::Path,
+    harness: &str,
+    model_id: Option<&str>,
+    projection_id: String,
+    sender: &ProjectionSender,
+) -> anyhow::Result<ChildSession> {
+    let opening = ChildSession::open(registry, local_cwd, harness, model_id, projection_id);
+    tokio::pin!(opening);
+    let selected = tokio::select! {
+        _ = sender.cancellation.cancelled() => None,
+        opened = &mut opening => Some(opened),
+    };
+    match selected {
+        Some(opened) => opened,
+        None => {
+            if let Ok(child) = opening.await {
+                child.shutdown().await;
+            }
+            Err(anyhow!("orchestration turn cancelled"))
+        }
+    }
+}
+
 async fn finish_assignment(
     child: ChildSession,
     worker: String,
@@ -194,26 +238,37 @@ async fn finish_assignment(
     parent_scope: &str,
     sender: &ProjectionSender,
 ) -> anyhow::Result<ActionOutcome> {
+    if sender.cancellation.is_cancelled() {
+        child.shutdown().await;
+        return Err(anyhow!("orchestration turn cancelled"));
+    }
     match result {
         Ok(answer) => {
-            publish(sender, scoped(&child.projection_id, agent_text(&answer))).await?;
             let text = bounded_report(&answer);
-            publish(
-                sender,
-                scoped(
-                    parent_scope,
-                    session_message(&child.projection_id, parent_scope, &text),
-                ),
-            )
-            .await?;
-            publish(
-                sender,
-                scoped(
-                    parent_scope,
-                    subagent(&child.projection_id, &worker, &child.wire_cwd, "idle", None),
-                ),
-            )
-            .await?;
+            let publication = async {
+                publish_active(sender, scoped(&child.projection_id, agent_text(&answer))).await?;
+                publish_active(
+                    sender,
+                    scoped(
+                        parent_scope,
+                        session_message(&child.projection_id, parent_scope, &text),
+                    ),
+                )
+                .await?;
+                publish_active(
+                    sender,
+                    scoped(
+                        parent_scope,
+                        subagent(&child.projection_id, &worker, &child.wire_cwd, "idle", None),
+                    ),
+                )
+                .await
+            }
+            .await;
+            if let Err(error) = publication {
+                child.shutdown().await;
+                return Err(error);
+            }
             Ok(ActionOutcome {
                 worker,
                 status: "completed",
@@ -225,7 +280,7 @@ async fn finish_assignment(
             let projection_id = child.projection_id.clone();
             let wire_cwd = child.wire_cwd.clone();
             child.shutdown().await;
-            publish(
+            publish_active(
                 sender,
                 scoped(
                     parent_scope,
@@ -233,7 +288,7 @@ async fn finish_assignment(
                 ),
             )
             .await?;
-            publish(
+            publish_active(
                 sender,
                 scoped(
                     parent_scope,
@@ -260,7 +315,7 @@ async fn cancel_action(
     let projection_id = child.projection_id.clone();
     let wire_cwd = child.wire_cwd.clone();
     child.shutdown().await;
-    publish(
+    publish_active(
         sender,
         scoped(
             parent_scope,
@@ -268,7 +323,7 @@ async fn cancel_action(
         ),
     )
     .await?;
-    publish(
+    publish_active(
         sender,
         scoped(
             parent_scope,
@@ -297,7 +352,7 @@ async fn failed_without_child(
     parent_scope: &str,
     sender: &ProjectionSender,
 ) -> anyhow::Result<ActionOutcome> {
-    publish(
+    publish_active(
         sender,
         scoped(
             parent_scope,
@@ -305,7 +360,7 @@ async fn failed_without_child(
         ),
     )
     .await?;
-    publish(
+    publish_active(
         sender,
         scoped(
             parent_scope,

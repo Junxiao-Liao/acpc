@@ -111,6 +111,21 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 - The placeholder remains API-only; the optional Web build adds the client. These Compose templates still do not launch agents, bypass OTP, or provide a live deployment, and there is no live Cloudflare verification in this repository yet.
 - Caddy terminates TLS with automatic certificates; do not disable TLS verification or expose additional ports.
 
+
+## Optional hosted agent runtime
+
+The Compose templates intentionally omit agent execution. Durable hosted chat turns, Secret Chats, target validation, context budgeting, and hosted compaction require a separate rootless-Podman runtime configuration passed with `--secret-chat-runtime`; without it those routes fail closed with `404 hosted runtime unavailable` while sign-in, catalog, replay, and live bridge control remain available.
+
+Copy `runtime.example.json` privately, replace the image digest, command, model IDs, and token budgets, then validate it on the host before enabling it:
+
+```sh
+acpc-host --check-hosted-runtime /path/to/runtime.json
+```
+
+The top-level `image`, `command`, and `args` remain required compatibility launch fields and must use the same digest-pinned image and absolute in-container entrypoint shape even when all durable turns use named targets. Each target declares its exact digest-pinned image, entrypoint, default model, and per-model `tokenizer`, `context_tokens`, and `reserve_tokens`. Supported tokenizers are `cl100k_base` and `o200k_base`; `reserve_tokens` must leave room for the response. `default_target` must name a configured target. `workspace_root` is optional, but when present hosted durable turns mount one per-chat workspace. Runtime containers are launched with no network, a read-only root, all capabilities dropped, a 64 MiB tmpfs workspace unless a lease is mounted, one CPU, 512 MiB memory, and a 64-process limit.
+
+Rootless Podman must be available to the host-server process as the same user that runs it. The provided read-only Compose image does not bundle or mount a working rootless Podman environment; run the host binary natively for hosted turns or deliberately extend the deployment image and user namespace setup. Do not expose a rootful Docker or Podman socket as a substitute.
+
 ## OpenTofu or Terraform
 
 The `deploy/tofu` configuration can drive either ingress template on an existing Linux machine with local Docker Compose v2 and the prebuilt host binary (release by default). Copy the example variables and edit them:

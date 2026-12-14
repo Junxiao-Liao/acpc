@@ -13,6 +13,7 @@ pub struct RenderedLine {
     pub join_with_previous: Option<&'static str>,
     pub col_to_source_byte: Vec<usize>,
     pub copy_block: Option<usize>,
+    pub animated: bool,
 }
 
 impl RenderedLine {
@@ -24,6 +25,7 @@ impl RenderedLine {
             join_with_previous: None,
             col_to_source_byte: Vec::new(),
             copy_block: None,
+            animated: false,
         }
     }
 
@@ -41,7 +43,13 @@ impl RenderedLine {
             join_with_previous,
             col_to_source_byte,
             copy_block: None,
+            animated: false,
         }
+    }
+
+    pub fn animated(mut self) -> Self {
+        self.animated = true;
+        self
     }
 
     pub fn with_copy_block(mut self, block_index: usize) -> Self {

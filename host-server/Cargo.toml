@@ -33,5 +33,8 @@ turso = { workspace = true, optional = true }
 tokio.workspace = true
 uuid.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+tiktoken-rs = { version = "0.7", optional = true }
+
 [features]
-cloud-catalog = ["dep:turso"]
+cloud-catalog = ["dep:turso", "dep:tiktoken-rs"]

@@ -16,9 +16,18 @@ const MIME = {
 }
 
 const EMAIL = 'reader@example.test'
+const ALT_EMAIL = 'second@example.test'
 const CODE = '123456'
-const COOKIE = 'desktop-fixture'
-const PROJECT = { id: '6cf13a75-b566-4af7-9e79-4ab6147fc6ca', title: 'Desktop fixture project', instructions: '', created_at_ms: 1 }
+const ACCOUNTS = {
+  [EMAIL]: {
+    cookie: 'desktop-fixture-reader',
+    project: { id: '6cf13a75-b566-4af7-9e79-4ab6147fc6ca', title: 'Desktop fixture project', instructions: '', created_at_ms: 1 },
+  },
+  [ALT_EMAIL]: {
+    cookie: 'desktop-fixture-second',
+    project: { id: '7cf13a75-b566-4af7-9e79-4ab6147fc6cb', title: 'Second fixture project', instructions: '', created_at_ms: 2 },
+  },
+}
 
 function readBody(request) {
   return new Promise((resolve, reject) => {
@@ -38,7 +47,8 @@ async function openFixture() {
   const cert = readFileSync(certPath)
   const fingerprint = new X509Certificate(cert).fingerprint256
   const dist = path.join(__dirname, '..', '..', 'web', 'dist')
-  const counters = { redirectRequests: 0, otpRequested: false, blockedConnections: 0 }
+  const counters = { redirectRequests: 0, blockedConnections: 0, logoutStarted: false }
+  const pendingOtps = new Set()
 
   const blocked = https.createServer({ key, cert }, (_request, response) => {
     response.writeHead(200, { 'cache-control': 'no-store', 'content-type': 'text/plain' })
@@ -66,26 +76,32 @@ async function openFixture() {
         return
       }
       if (url.pathname.startsWith('/api/')) {
-        const authed = (request.headers.cookie ?? '').includes(`__Host-acpc=${COOKIE}`)
+        const cookies = request.headers.cookie ?? ''
+        const email = Object.keys(ACCOUNTS).find((candidate) => cookies.includes(`__Host-acpc=${ACCOUNTS[candidate].cookie}`))
+        const authed = email !== undefined
         if (url.pathname === '/api/auth/otp/request' && request.method === 'POST') {
           const body = JSON.parse(await readBody(request))
-          if (body.email !== EMAIL) return fail(400, 'unexpected fixture email')
-          counters.otpRequested = true
+          if (ACCOUNTS[body.email] === undefined) return fail(400, 'unexpected fixture email')
+          pendingOtps.add(body.email)
           return json(202, { status: 'accepted' })
         }
         if (url.pathname === '/api/auth/otp/verify' && request.method === 'POST') {
           const body = JSON.parse(await readBody(request))
-          if (!counters.otpRequested || body.email !== EMAIL || body.code !== CODE) return fail(400, 'unexpected fixture verify')
-          return json(200, { email: EMAIL }, { 'set-cookie': `__Host-acpc=${COOKIE}; Path=/; Secure; HttpOnly; SameSite=Lax` })
+          if (!pendingOtps.has(body.email) || ACCOUNTS[body.email] === undefined || body.code !== CODE) return fail(400, 'unexpected fixture verify')
+          pendingOtps.delete(body.email)
+          return json(200, { email: body.email }, { 'set-cookie': `__Host-acpc=${ACCOUNTS[body.email].cookie}; Path=/; Secure; HttpOnly; SameSite=Lax` })
         }
         if (!authed) return fail(401, 'unauthorized')
-        if (url.pathname === '/api/auth/session' && request.method === 'GET') return json(200, { email: EMAIL })
+        if (url.pathname === '/api/auth/session' && request.method === 'GET') return json(200, { email })
         if (url.pathname === '/api/auth/logout' && request.method === 'POST') {
-          response.writeHead(204, { 'cache-control': 'no-store', 'set-cookie': '__Host-acpc=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0' })
-          response.end()
+          counters.logoutStarted = true
+          setTimeout(() => {
+            response.writeHead(204, { 'cache-control': 'no-store', 'set-cookie': '__Host-acpc=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0' })
+            response.end()
+          }, 700)
           return
         }
-        if (url.pathname === '/api/cloud/projects' && request.method === 'GET') return json(200, url.searchParams.has('before') ? [] : [PROJECT])
+        if (url.pathname === '/api/cloud/projects' && request.method === 'GET') return json(200, url.searchParams.has('before') ? [] : [ACCOUNTS[email].project])
         if (url.pathname === '/api/cloud/chats' && request.method === 'GET') return json(200, [])
         if (url.pathname === '/api/cloud/catalog/changes' && request.method === 'GET') {
           response.writeHead(204, { 'cache-control': 'no-store' })
@@ -133,4 +149,4 @@ async function openFixture() {
   }
 }
 
-module.exports = { openFixture, EMAIL, CODE }
+module.exports = { openFixture, EMAIL, ALT_EMAIL, CODE }

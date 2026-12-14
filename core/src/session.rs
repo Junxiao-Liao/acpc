@@ -21,6 +21,7 @@ pub struct Session {
     peer: Peer,
     pub negotiated: Negotiated,
     pub native_id: String,
+    pub(crate) scope: Uuid,
     forms: bool,
     controls: SessionControls,
 }
@@ -31,6 +32,7 @@ impl Session {
             peer,
             negotiated,
             native_id,
+            scope: Uuid::new_v4(),
             forms,
             controls: SessionControls::default(),
         }
@@ -74,6 +76,13 @@ impl Session {
                 .await
             {
                 Ok(response) => {
+                    if let Some(echo) = model_echo(&response)
+                        && echo != model_id
+                    {
+                        return Err(anyhow!(
+                            "harness reported current model {echo} instead of {model_id}"
+                        ));
+                    }
                     self.controls.apply_session_response(&response);
                     self.controls.current_model = Some(model_id.to_owned());
                     return Ok(());
@@ -107,6 +116,13 @@ impl Session {
                     .peer
                     .call("session/set_config_option", config_params("model"))
                     .await?;
+                if let Some(echo) = model_echo(&response)
+                    && echo != model_id
+                {
+                    return Err(anyhow!(
+                        "harness reported current model {echo} instead of {model_id}"
+                    ));
+                }
                 self.controls.apply_session_response(&response);
                 self.controls.current_model = Some(model_id.to_owned());
                 Ok(())
@@ -305,8 +321,8 @@ impl Session {
                         else {
                             continue;
                         };
-                        self.controls.apply_session_update(update);
                         on_update(update.clone()).await?;
+                        self.controls.apply_session_update(update);
                         if version != Version::V2 {
                             continue;
                         }
@@ -394,6 +410,35 @@ async fn wait_for_decision(
             Ok(response.await.ok())
         }
     }
+}
+
+fn model_echo(response: &Value) -> Option<String> {
+    if let Some(current) = response
+        .get("models")
+        .and_then(|models| models.get("currentModelId"))
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+    {
+        return Some(current.to_owned());
+    }
+    response
+        .get("configOptions")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter(|option| {
+            option
+                .get("id")
+                .or_else(|| option.get("configId"))
+                .and_then(Value::as_str)
+                .is_some_and(|id| id == "model" || id.ends_with("model"))
+        })
+        .find_map(|option| {
+            option
+                .get("currentValue")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+        })
 }
 
 fn is_method_not_found(error: &anyhow::Error) -> bool {

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
+import { fetchSecretStatus } from './api'
 import { ArtifactPane } from './ArtifactPane'
+import { CloudTargetControl } from './CloudTargetControl'
 import type { Artifact } from './artifacts'
 import { pendingForms } from './formProjection'
 import { ModelSearchControl } from './ModelSearchControl'
@@ -10,62 +12,152 @@ import { pendingPermissions } from './permissions'
 import { ResearchPanel } from './ResearchPanel'
 import { SecretFormPrompt } from './SecretFormPrompt'
 import { SecretTurnControls } from './SecretTurnControls'
-import { Transcript } from './Transcript'
+import { Composer } from '../features/conversation/Composer'
+import { DecisionDock } from '../features/decisions/DecisionDock'
+import { draftKey, getDraft, purgeDrafts, useDraft } from '../features/conversation/useDraft'
+import { Transcript } from '../features/conversation/Transcript'
+import { ReadingPane } from '../features/conversation/ReadingPane'
+import { DetailsInspector } from '../features/conversation/DetailsInspector'
+import { Markdown } from '../features/conversation/Markdown'
+import { projectWorkers } from '../features/conversation/workers'
 import { projectSecretTurns } from './turnProjection'
 import type { Conversation as Selection } from './types'
 import { UsageBadge } from './UsageBadge'
 import { useConversation } from './useConversation'
+import { useHosted } from './store'
 
-export function Conversation({ selection, onClosed }: { selection: Selection; onClosed: (id: string) => void }) {
+const scrollPositions = new Map<string, number>()
+const focusWanted = new Map<string, boolean>()
+
+export function Conversation({
+  selection,
+  onClosed,
+  attentionCount = 0,
+  focusDecisionId = null,
+  onDecisionFocusConsumed,
+}: {
+  selection: Selection
+  onClosed: (id: string) => void
+  attentionCount?: number
+  focusDecisionId?: string | null
+  onDecisionFocusConsumed?: () => void
+}) {
   const view = useConversation(selection, onClosed)
-  const [draft, setDraft] = useState('')
+  const identity = useHosted((state) => state.identity)
+  const draftId = draftKey(identity?.email ?? 'hosted', selection.kind, selection.id)
+  const [draft, setDraft] = useDraft(draftId)
   const [preview, setPreview] = useState<Artifact | null>(null)
+  const [expiresAt, setExpiresAt] = useState<number | null>(selection.expires_at_ms ?? null)
   const [showResearch, setShowResearch] = useState(false)
   const [showSwitch, setShowSwitch] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
   const [targetHarness, setTargetHarness] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const sentRef = useRef(false)
+  const prependHeightRef = useRef<number | null>(null)
+  const restoredRef = useRef(false)
+  const [showJump, setShowJump] = useState(false)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const region = scrollRef.current
     if (region === null) return
-    if (stickRef.current || sentRef.current) region.scrollTop = region.scrollHeight
+    if (prependHeightRef.current !== null) {
+      region.style.scrollBehavior = 'auto'
+      region.scrollTop += region.scrollHeight - prependHeightRef.current
+      region.style.scrollBehavior = ''
+      prependHeightRef.current = null
+    } else if (!restoredRef.current && view.ready) {
+      const saved = scrollPositions.get(draftId)
+      if (saved !== undefined) {
+        region.style.scrollBehavior = 'auto'
+        region.scrollTop = Math.min(saved, Math.max(0, region.scrollHeight - region.clientHeight))
+        region.style.scrollBehavior = ''
+        stickRef.current = region.scrollHeight - region.scrollTop - region.clientHeight < 40
+      } else {
+        region.style.scrollBehavior = 'auto'
+        region.scrollTop = region.scrollHeight
+        region.style.scrollBehavior = ''
+        stickRef.current = true
+      }
+      restoredRef.current = true
+      if (focusWanted.get(draftId) === true) document.getElementById('composer-message')?.focus()
+    } else if (stickRef.current || sentRef.current) {
+      region.scrollTop = region.scrollHeight
+      setShowJump(false)
+    } else {
+      setShowJump(true)
+    }
     sentRef.current = false
-  }, [view.events])
+  }, [view.preview, view.ready, view.rows, draftId])
 
   useEffect(() => {
-    setDraft('')
     setPreview(null)
     setShowResearch(false)
     setShowSwitch(false)
+    setShowDetails(false)
     setTargetHarness('')
-    stickRef.current = true
-  }, [selection.id, selection.kind])
+    restoredRef.current = false
+    return () => {
+      const region = scrollRef.current
+      if (restoredRef.current && region !== null) scrollPositions.set(draftId, region.scrollTop)
+      focusWanted.set(draftId, document.activeElement instanceof HTMLElement && document.activeElement.id === 'composer-message')
+    }
+  }, [selection.id, selection.kind, draftId])
 
   useEffect(() => {
     if (view.closed) setPreview(null)
   }, [view.closed])
 
+  useEffect(() => {
+    if (selection.kind !== 'secret') return
+    const controller = new AbortController()
+    void fetchSecretStatus(selection.id, controller.signal).then((status) => {
+      if (!controller.signal.aborted) setExpiresAt(status.expires_at_ms)
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [selection.id, selection.kind])
+
+  useEffect(() => {
+    if (selection.kind !== 'secret' || expiresAt === null) return
+    const remaining = expiresAt - Date.now()
+    if (remaining <= 0) {
+      purgeDrafts(draftKey(identity?.email ?? 'hosted', selection.kind, selection.id))
+      onClosed(selection.id)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      purgeDrafts(draftKey(identity?.email ?? 'hosted', selection.kind, selection.id))
+      onClosed(selection.id)
+    }, remaining + 100)
+    return () => window.clearTimeout(timer)
+  }, [expiresAt, identity?.email, onClosed, selection.id, selection.kind])
+
+
   const onScroll = () => {
     const region = scrollRef.current
-    if (region === null) return
+    if (region === null || !restoredRef.current) return
+    scrollPositions.set(draftId, region.scrollTop)
     stickRef.current = region.scrollHeight - region.scrollTop - region.clientHeight < 40
+    setShowJump(!stickRef.current)
   }
+
+  const openArtifact = useCallback((artifact: Artifact) => {
+    setShowDetails(false)
+    setPreview(artifact)
+  }, [])
 
   const interactive = (selection.kind === 'secret' || selection.kind === 'work') && !view.closed
-  const approvals = interactive ? pendingPermissions(view.events) : []
-  const forms = selection.kind === 'secret' && !view.closed ? pendingForms(view.events) : []
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    const text = draft.trim()
-    if (text === '' || view.sending || !view.ready || view.closed) return
-    sentRef.current = true
-    const accepted = await view.send(text)
-    if (accepted) setDraft('')
-    else sentRef.current = false
-  }
+  const approvals = useMemo(() => interactive ? pendingPermissions(view.liveEvents) : [], [interactive, view.liveEvents])
+  const decisionFormsEnabled = (selection.kind === 'secret' || selection.kind === 'work') && !view.closed
+  const forms = useMemo(() => decisionFormsEnabled ? pendingForms(view.liveEvents) : [], [decisionFormsEnabled, view.liveEvents])
+  const turns = useMemo(() => projectSecretTurns(view.liveEvents), [view.liveEvents])
+  const activeTurn = turns.active !== null
+  const workers = useMemo(() => projectWorkers(view.liveEvents), [view.liveEvents])
+  const canSwitch = selection.kind === 'work' && selection.origin === 'local'
+  const canResearch =
+    selection.kind === 'cloud' || (selection.kind === 'work' && selection.controls?.supports_research === true)
+  const canSelectModel = selection.kind === 'work' && (selection.controls?.models.length ?? 0) > 0
 
   const submitSwitch = async (event: FormEvent) => {
     event.preventDefault()
@@ -78,54 +170,88 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
     }
   }
 
-  return (
-    <section className="conversation" aria-label="Conversation">
-      <header className="conversation-header">
-        <div className="conversation-title-group">
-          <h2>{selection.title}</h2>
-          {selection.kind === 'work' && (
-            <span className="work-chip">
-              {selection.origin === 'local' ? 'Remote local work' : 'Hosted work'}
-              {selection.harness ? ` · ${selection.harness}` : ''}
-            </span>
-          )}
-          <UsageBadge events={view.events} />
-        </div>
-        <div className="secret-tools">
-          {(selection.kind === 'cloud' || selection.kind === 'work') && !view.closed && (
-            <>
-              <button type="button" className="quiet-button" onClick={() => setShowResearch((v) => !v)}>
-                Research
-              </button>
-              <button type="button" className="quiet-button" onClick={() => setShowSwitch((v) => !v)}>
-                Switch harness
-              </button>
-            </>
-          )}
-          {selection.kind === 'work' && !view.closed && (
-            <ModelSearchControl
-              search={view.searchModels}
-              onSelect={async (modelId) => {
-                await view.selectModel(modelId)
-              }}
-            />
-          )}
-          {selection.kind === 'secret' && (
-            <>
-              <span className="memory-chip">Memory only</span>
-              <button type="button" className="quiet-button" onClick={() => void view.closeChat()} disabled={view.closing}>
-                Close Secret Chat
-              </button>
-            </>
-          )}
-          {selection.kind === 'work' && (
-            <button type="button" className="quiet-button" onClick={() => void view.closeChat()} disabled={view.closing}>
-              Detach work
+  const label = selection.kind === 'cloud'
+    ? 'Saved on host'
+    : selection.kind === 'secret'
+      ? 'Secret · memory only'
+      : selection.origin === 'local'
+        ? 'Local on this device'
+        : 'Live work'
+  const attention = (
+    <>
+      {selection.kind === 'work' && (
+        <span className="work-chip">
+          {selection.origin === 'local' ? 'Remote local work' : 'Hosted work'}
+          {selection.harness ? ` · ${selection.harness}` : ''}
+        </span>
+      )}
+      {attentionCount > 0 && <span className="nav-badge">Needs attention {attentionCount}</span>}
+      <UsageBadge events={view.liveEvents} />
+    </>
+  )
+  const actions = (
+    <>
+      {(canResearch || canSwitch) && !view.closed && (
+        <>
+          {canResearch && (
+            <button type="button" className="quiet-button" onClick={() => { setShowDetails(false); setShowResearch((v) => !v) }}>
+              Research
             </button>
           )}
-        </div>
-      </header>
-      {showSwitch && !view.closed && (
+          {canSwitch && (
+            <button type="button" className="quiet-button" onClick={() => setShowSwitch((v) => !v)}>
+              Switch harness
+            </button>
+          )}
+        </>
+      )}
+      {!view.closed && (
+        <button type="button" className="quiet-button" onClick={() => { setShowResearch(false); setShowDetails((value) => !value) }}>
+          Details
+        </button>
+      )}
+      {canSelectModel && !view.closed && (
+        <ModelSearchControl
+          currentModel={selection.controls?.current_model}
+          search={view.searchModels}
+          onSelect={async (modelId) => {
+            await view.selectModel(modelId)
+          }}
+        />
+      )}
+      {selection.kind === 'cloud' && !view.closed && (
+        <CloudTargetControl
+          chatId={selection.id}
+          idle={!view.sending && !activeTurn && (view.preview === null || ['idle', 'saved', 'failed', 'unknown'].includes(view.preview.status))}
+          onSwitch={view.switchCloudTarget}
+        />
+      )}
+      {selection.kind === 'secret' && (
+        <>
+          <span className="memory-chip">
+            Memory only{expiresAt !== null ? ` · expires ${new Date(expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+          </span>
+          <button type="button" className="quiet-button" onClick={() => void view.closeChat()} disabled={view.closing}>
+            Close Secret Chat
+          </button>
+          <span className="menu-note">Closing discards the memory-only Secret session.</span>
+        </>
+      )}
+      {selection.kind === 'work' && (
+        <>
+          <button type="button" className="quiet-button" onClick={() => void view.closeChat()} disabled={view.closing}>
+            Detach work
+          </button>
+          <span className="menu-note">
+            {selection.origin === 'local' ? 'Detaching closes this live view; the local session continues on this device.' : 'Closing hosted work stops its hosted session.'}
+          </span>
+        </>
+      )}
+    </>
+  )
+  const footer = (
+    <>
+      {showSwitch && canSwitch && !view.closed && (
         <section className="create-panel" aria-label="Switch harness">
           <form className="create-form" onSubmit={(event) => void submitSwitch(event)}>
             <label htmlFor="switch-harness-name">Target harness</label>
@@ -142,65 +268,115 @@ export function Conversation({ selection, onClosed }: { selection: Selection; on
           </form>
         </section>
       )}
-      {showResearch && !view.closed && (
-        <ResearchPanel
-          evidence={view.researchEvidence}
-          busy={view.sending}
-          onRun={async (topic, depth) => {
-            await view.runResearch(topic, depth)
-          }}
-          onClose={() => setShowResearch(false)}
-        />
-      )}
-      <div className="conversation-content">
-        <div className="transcript-scroll" ref={scrollRef} onScroll={onScroll}>
-          <Transcript events={view.events} onPreview={setPreview} />
-        </div>
-        {!view.closed && preview !== null && (
-          <ArtifactPane artifact={preview} onClose={() => setPreview(null)} />
-        )}
-      </div>
-      {forms.length > 0 && (
-        <section className="permission-prompts" aria-label="Pending forms">
-          {forms.map((form) => (
-            <SecretFormPrompt chatId={selection.id} pending={form} key={form.id} />
-          ))}
-        </section>
-      )}
-      {approvals.length > 0 && (
-        <section className="permission-prompts" aria-label="Pending approvals">
-          {approvals.map((card) => (
-            <PermissionPrompt key={card.id} card={card} decide={view.decidePermission} />
-          ))}
-        </section>
-      )}
+      <DecisionDock
+        items={[
+          ...forms.map((form) => ({
+            id: form.id,
+            title: form.message,
+            origin: selection.kind === 'secret' ? 'Secret chat' : 'Work',
+            scope: selection.title,
+            details: 'Typed form input',
+            body: <SecretFormPrompt chatId={selection.id} pending={form} kind={selection.kind === 'work' ? 'work' : 'secret'} key={form.id} />,
+          })),
+          ...approvals.map((card) => ({
+            id: card.id,
+            title: card.title,
+            origin: selection.kind === 'work' ? (selection.origin === 'local' ? 'Local work' : 'Hosted work') : 'Secret chat',
+            scope: selection.title,
+            details: 'Permission request',
+            body: <PermissionPrompt key={card.id} card={card} decide={view.decidePermission} />,
+          })),
+        ]}
+        focusDecisionId={focusDecisionId}
+        onFocusConsumed={onDecisionFocusConsumed}
+      />
       {interactive && (
-        <SecretTurnControls turns={projectSecretTurns(view.events)} stop={view.stopTurn} />
+        <SecretTurnControls turns={turns} stop={view.stopTurn} />
       )}
+      {view.earlierHistoryUnavailable && <p className="conversation-notice">Earlier history unavailable.</p>}
       {view.notice !== null && <p role="status" className="conversation-notice">{view.notice}</p>}
-      <form className="composer" onSubmit={submit}>
-        <label htmlFor="composer-message">Message</label>
-        <div className="composer-row">
-          <textarea
-            id="composer-message"
-            rows={3}
-            maxLength={3000}
-            value={draft}
-            placeholder="Message... (Enter to send, Shift+Enter for newline)"
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault()
-                event.currentTarget.form?.requestSubmit()
-              }
-            }}
-            disabled={view.closed || view.sending}
+      <Composer
+        draft={draft}
+        setDraft={setDraft}
+        sending={view.sending}
+        disabled={view.closed || !view.ready}
+        placeholder="Message…"
+        onSend={async () => {
+          const original = draft
+          const text = original.trim()
+          if (text === '') return false
+          sentRef.current = true
+          const accepted = await view.send(text)
+          if (accepted && getDraft(draftId) === original) setDraft('')
+          else sentRef.current = false
+          return accepted
+        }}
+      />
+    </>
+  )
+
+  return (
+    <ReadingPane
+      title={selection.title}
+      label={label}
+      attention={attention}
+      actions={actions}
+      scrollRef={scrollRef}
+      onScroll={onScroll}
+      inspector={
+        !view.closed && preview !== null ? (
+          <ArtifactPane artifact={preview} onClose={() => setPreview(null)} />
+        ) : showResearch && canResearch && !view.closed ? (
+          <ResearchPanel
+            evidence={view.researchEvidence}
+            busy={view.sending}
+            onRun={async (topic, depth) => view.runResearch(topic, depth)}
+            onClose={() => setShowResearch(false)}
           />
-          <button type="submit" disabled={!view.ready || view.sending || view.closed || draft.trim() === ''}>
-            Send
+        ) : showDetails && !view.closed ? (
+          <DetailsInspector events={view.liveEvents} workers={workers} onClose={() => setShowDetails(false)} />
+        ) : undefined
+      }
+      footer={footer}
+    >
+      {view.canLoadOlder && (
+        <div className="history-more">
+          <button
+            type="button"
+            className="quiet-button"
+            disabled={view.loadingOlder}
+            onClick={() => {
+              prependHeightRef.current = scrollRef.current?.scrollHeight ?? null
+              view.loadOlder()
+            }}
+          >
+            Load older history
           </button>
         </div>
-      </form>
-    </section>
+      )}
+      <Transcript events={view.events} rows={view.rows} onPreview={openArtifact} />
+      {view.preview !== null && view.preview.status !== 'idle' && view.preview.status !== 'saved' && (
+        <section className="provisional-preview" aria-label="Unsaved reply preview">
+          <div className="row-meta">
+            Unsaved · {view.preview.status === 'starting' ? 'Starting' : view.preview.status === 'compacting' ? 'Compacting' : view.preview.status === 'saving' ? 'Saving' : view.preview.status === 'failed' ? 'Failed' : view.preview.status === 'unknown' ? 'Unknown outcome' : 'Generating'}
+          </div>
+          {typeof view.preview.text === 'string' && view.preview.text !== '' && <Markdown source={view.preview.text} />}
+        </section>
+      )}
+      {(showJump || !view.atLatest) && (
+        <button
+          type="button"
+          className="jump-latest"
+          onClick={() => {
+            view.returnToLatest()
+            stickRef.current = true
+            if (scrollRef.current !== null) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+            setShowJump(false)
+          }}
+        >
+          {view.atLatest ? "Jump to latest" : "Return to latest"}
+        </button>
+      )}
+    </ReadingPane>
   )
 }

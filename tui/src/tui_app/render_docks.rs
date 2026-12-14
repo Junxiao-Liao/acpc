@@ -8,7 +8,7 @@ use ratatui::widgets::{Paragraph, Wrap};
 use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::form_state::{FormFieldKind, FormState};
-use crate::tui_app::overlay_state::BridgeOverlay;
+use crate::tui_app::overlay_state::{BridgeOverlay, session_matches};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
@@ -39,7 +39,8 @@ pub fn render_switch_dock(
         hit_map,
     );
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-    let view_h = inner.height as usize;
+    let list_y = inner.y + 1;
+    let view_h = inner.height.saturating_sub(2) as usize;
     let content_w = inner.width.saturating_sub(1) as usize;
     let max_scroll = harnesses.len().saturating_sub(view_h);
     let mut start = scroll.min(max_scroll);
@@ -63,7 +64,7 @@ pub fn render_switch_dock(
         hit_map.push_target(
             Rect::new(
                 inner.x,
-                inner.y + offset as u16,
+                list_y + offset as u16,
                 inner.width.saturating_sub(1),
                 1,
             ),
@@ -74,9 +75,9 @@ pub fn render_switch_dock(
         Paragraph::new(lines),
         Rect::new(
             inner.x,
-            inner.y,
+            list_y,
             inner.width.saturating_sub(1),
-            inner.height,
+            inner.height.saturating_sub(1),
         ),
     );
     if let Some(sb) = render_scrollbar(
@@ -91,6 +92,7 @@ pub fn render_switch_dock(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_sessions_dock(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -98,31 +100,46 @@ pub fn render_sessions_dock(
     sessions: &[LocalSessionSummary],
     selected: usize,
     scroll: usize,
+    query: &TextInput,
     hit_map: &mut HitMap,
 ) {
-    let desired = (sessions.len().clamp(3, 12) + 4) as u16;
+    let filtered: Vec<_> = sessions
+        .iter()
+        .filter(|item| session_matches(item, query.value()))
+        .collect();
+    let desired = (filtered.len().clamp(3, 12) + 5) as u16;
     let inner = render_dock_chrome(
         frame,
         area,
         desired,
         "Sessions",
-        "Enter resume · n new · Esc close",
+        "Enter open · Ctrl+Enter resume · Ctrl+N new · Esc close",
         hit_map,
     );
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-    if sessions.is_empty() {
+    let search = Line::from(vec![
+        Span::styled("  search: ", Style::default().fg(TEXT_MUTED)),
+        Span::styled(query.value(), Style::default().fg(TEXT)),
+        Span::styled("_", Style::default().fg(TEXT_MUTED)),
+    ]);
+    frame.render_widget(
+        Paragraph::new(search),
+        Rect::new(inner.x, inner.y, inner.width.saturating_sub(1), 1),
+    );
+    if filtered.is_empty() {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                "  No saved sessions. Press n to start a new session.",
+                "  No matching sessions. Ctrl+N starts a new session.",
                 Style::default().fg(TEXT_MUTED),
             ))),
             inner,
         );
         return;
     }
-    let view_h = inner.height as usize;
+    let list_y = inner.y + 1;
+    let view_h = inner.height.saturating_sub(2) as usize;
     let content_w = inner.width.saturating_sub(1) as usize;
-    let max_scroll = sessions.len().saturating_sub(view_h);
+    let max_scroll = filtered.len().saturating_sub(view_h);
     let mut start = scroll.min(max_scroll);
     if selected < start {
         start = selected;
@@ -130,21 +147,28 @@ pub fn render_sessions_dock(
         start = (selected + 1).saturating_sub(view_h).min(max_scroll);
     }
     let mut lines = Vec::new();
-    for (offset, item) in sessions.iter().skip(start).take(view_h).enumerate() {
+    for (offset, item) in filtered.iter().skip(start).take(view_h).enumerate() {
         let abs = start + offset;
         let short = &item.id.to_string()[..8];
+        let title = item
+            .title
+            .as_deref()
+            .filter(|text| !text.trim().is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("#{short}"));
+        let harness = item.harness.as_deref().unwrap_or("unknown");
         lines.push(full_row(
             abs == selected,
             content_w,
-            &format!("#{short}"),
-            &item.cwd,
+            &title,
+            &format!("{harness} · {}", item.cwd),
             TEXT,
             TEXT_MUTED,
         ));
         hit_map.push_target(
             Rect::new(
                 inner.x,
-                inner.y + offset as u16,
+                list_y + offset as u16,
                 inner.width.saturating_sub(1),
                 1,
             ),
@@ -155,20 +179,78 @@ pub fn render_sessions_dock(
         Paragraph::new(lines),
         Rect::new(
             inner.x,
-            inner.y,
+            list_y,
             inner.width.saturating_sub(1),
-            inner.height,
+            inner.height.saturating_sub(1),
         ),
     );
     if let Some(sb) = render_scrollbar(
         frame,
         inner,
-        sessions.len(),
+        filtered.len(),
         view_h,
         start,
         state.active_scrollbar_drag == Some(ScrollZone::OverlayList),
     ) {
         hit_map.push_scrollbar(ScrollZone::OverlayList, sb);
+    }
+}
+
+pub fn render_first_run_dock(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    selected: usize,
+    hit_map: &mut HitMap,
+) {
+    let inner = render_dock_chrome(
+        frame,
+        area,
+        9,
+        "Quick Start",
+        "Enter choose · c command · r registry · a advanced",
+        hit_map,
+    );
+    let rows = [
+        (
+            "Harness command",
+            "Enter an explicit command such as `agent --acp`",
+        ),
+        (
+            "ACP Registry",
+            "Choose a catalog agent; sync remains explicit",
+        ),
+        (
+            "Advanced setup",
+            "Open the full harness, tier, and model setup",
+        ),
+    ];
+    for (index, (title, detail)) in rows.iter().enumerate() {
+        let row = full_row(
+            index == selected,
+            inner.width.saturating_sub(1) as usize,
+            title,
+            detail,
+            TEXT,
+            TEXT_MUTED,
+        );
+        frame.render_widget(
+            Paragraph::new(row),
+            Rect::new(
+                inner.x,
+                inner.y + index as u16,
+                inner.width.saturating_sub(1),
+                1,
+            ),
+        );
+        hit_map.push_target(
+            Rect::new(
+                inner.x,
+                inner.y + index as u16,
+                inner.width.saturating_sub(1),
+                1,
+            ),
+            HitTarget::PickerRow(index),
+        );
     }
 }
 

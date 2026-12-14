@@ -47,7 +47,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
   const executable = path.join(__dirname, '..', 'dist', 'acpc-linux-' + process.arch, 'acpc')
   let electronApp
   try {
-    electronApp = await _electron.launch({ executablePath: executable, chromiumSandbox: true })
+    electronApp = await _electron.launch({ executablePath: executable, chromiumSandbox: true, args: [`--user-data-dir=${path.join(root, 'electron-data')}`] })
     const launcher = await electronApp.firstWindow()
     await electronApp.evaluate(({ dialog }, choices) => {
       const queue = [...choices]
@@ -72,11 +72,18 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     await expect(local).toHaveURL('acpc-local://app/desktop-local.html')
     await local.waitForLoadState('domcontentloaded')
     await local.locator('#harness').selectOption('fixture')
-    await local.getByRole('button', { name: 'New session' }).click()
+    await local.locator('.topbar .desk-more summary').click()
+    await expect(local.getByRole('button', { name: 'Harnesses' })).toBeVisible()
+    await local.keyboard.press('Escape')
     await expect(local.getByLabel('Message')).toBeEnabled()
     await local.getByLabel('Message').fill('held prompt')
     await local.getByRole('button', { name: 'Send' }).click()
     await expect(local.locator('.transcript')).toContainText('fixture running', { timeout: 15_000 })
+    await local.locator('.reading-pane .desk-more summary').click()
+    await local.getByRole('button', { name: 'Details', exact: true }).click()
+    await expect(local.getByLabel('Conversation details')).toBeVisible()
+    await local.getByLabel('Conversation details').getByRole('button', { name: 'Close' }).click()
+    await expect(local.getByLabel('Conversation details')).toHaveCount(0)
 
     const isolation = await local.evaluate(() => ({
       require: typeof window.require === 'undefined',
@@ -89,16 +96,20 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     expect(isolation.process).toBe(true)
     expect(isolation.acpcLauncher).toBe(true)
     expect(isolation.keys).toEqual([
+      'attention',
       'bridgeConnect',
       'bridgeDisconnect',
+      'bridgeStatus',
       'cancelTurn',
-      'cloudCache',
       'controls',
       'create',
+      'decisions',
       'deleteHarness',
       'deleteProfile',
       'events',
+      'form',
       'harnesses',
+      'history',
       'notify',
       'pollLogin',
       'probeHarness',
@@ -139,9 +150,6 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     await local.getByRole('button', { name: /Saved session/ }).first().click()
     await expect(local.locator('.transcript')).toContainText('held prompt', { timeout: 15_000 })
     await expect(local.locator('.transcript')).toContainText('fixture running')
-    await expect(local.getByLabel('Message')).toBeDisabled()
-
-    await local.getByRole('button', { name: 'Resume session' }).click()
     await expect(local.getByLabel('Message')).toBeEnabled({ timeout: 10_000 })
     await local.getByLabel('Message').fill('second check')
     await local.getByRole('button', { name: 'Send' }).click()

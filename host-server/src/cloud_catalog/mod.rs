@@ -2,6 +2,8 @@
 mod change_stream;
 #[cfg(feature = "cloud-catalog")]
 mod changes;
+#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+mod chat_turns;
 #[cfg(feature = "cloud-catalog")]
 mod page;
 #[cfg(feature = "cloud-catalog")]
@@ -14,6 +16,8 @@ mod records;
 mod routes;
 #[cfg(feature = "cloud-catalog")]
 mod store;
+#[cfg(feature = "cloud-catalog")]
+mod store_helpers;
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 mod turn;
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]

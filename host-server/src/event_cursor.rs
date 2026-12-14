@@ -1,16 +1,12 @@
 use std::collections::VecDeque;
-use std::time::Duration;
 
-use acpc_core::LocalEventStore;
+use acpc_core::{EventSubscription, LocalEventStore};
 use acpc_protocol::events::SessionEvent;
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
-use tokio::sync::watch;
-use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::ApiError;
-use crate::extract::replay_error;
 
 #[derive(Deserialize)]
 pub(crate) struct EventsQuery {
@@ -18,10 +14,7 @@ pub(crate) struct EventsQuery {
 }
 
 pub(crate) struct EventCursor {
-    store: LocalEventStore,
-    changes: watch::Receiver<()>,
-    logical_session_id: Uuid,
-    cursor: i64,
+    subscription: EventSubscription,
     pending: VecDeque<SessionEvent>,
 }
 
@@ -34,49 +27,31 @@ impl EventCursor {
         if cursor < 0 {
             return Err(ApiError(StatusCode::BAD_REQUEST, "invalid replay cursor"));
         }
-        let changes = store.watch();
-        if !store
-            .exists(logical_session_id)
+        let subscription = store
+            .subscribe(logical_session_id, cursor)
             .await
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "event replay failed"))?
-        {
-            return Err(ApiError(StatusCode::NOT_FOUND, "unknown session"));
-        }
-        let initial = store
-            .replay(logical_session_id, cursor)
-            .await
-            .map_err(replay_error)?;
+            .map_err(|error| {
+                if error.to_string().contains("unknown logical session") {
+                    ApiError(StatusCode::NOT_FOUND, "unknown session")
+                } else if error.to_string().contains("ahead of committed history") {
+                    ApiError(StatusCode::BAD_REQUEST, "invalid replay cursor")
+                } else {
+                    ApiError(StatusCode::INTERNAL_SERVER_ERROR, "event replay failed")
+                }
+            })?;
         Ok(Self {
-            store,
-            changes,
-            logical_session_id,
-            cursor,
-            pending: initial.into(),
+            subscription,
+            pending: VecDeque::new(),
         })
     }
 
     pub(crate) async fn next(&mut self) -> anyhow::Result<SessionEvent> {
         loop {
             if let Some(event) = self.pending.pop_front() {
-                self.cursor = event.seq;
                 return Ok(event);
             }
-            let events = self
-                .store
-                .replay(self.logical_session_id, self.cursor)
-                .await?;
-            if events.is_empty() {
-                tokio::select! {
-                    changed = self.changes.changed() => {
-                        if changed.is_err() {
-                            sleep(Duration::from_secs(1)).await;
-                        }
-                    }
-                    _ = sleep(Duration::from_secs(1)) => {}
-                }
-            } else {
-                self.pending.extend(events);
-            }
+            let batch = self.subscription.next_batch().await?;
+            self.pending.extend(batch.iter().cloned());
         }
     }
 }

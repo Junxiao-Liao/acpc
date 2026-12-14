@@ -21,6 +21,10 @@ pub(crate) fn router() -> Router<HostedAuth> {
         .route("/api/secret-chats", axum::routing::post(create_chat))
         .route("/api/secret-chats/{id}", axum::routing::delete(close_chat))
         .route(
+            "/api/secret-chats/{id}/status",
+            axum::routing::get(chat_status),
+        )
+        .route(
             "/api/secret-chats/{id}/prompts",
             axum::routing::post(submit_prompt),
         )
@@ -62,10 +66,26 @@ async fn create_chat(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let chats = chats(&auth)?;
     commit(async move {
-        let id = chats.create(owner).await?;
-        Ok((StatusCode::CREATED, Json(json!({"id":id}))))
+        let id = chats.create(owner.clone()).await?;
+        let expires_at_ms = chats.expires_at(id, &owner).await?;
+        Ok((
+            StatusCode::CREATED,
+            Json(json!({"id":id,"expires_at_ms":expires_at_ms})),
+        ))
     })
     .await
+}
+
+async fn chat_status(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let chats = chats(&auth)?;
+    let expires_at_ms = chats.expires_at(id, &owner).await?;
+    Ok(Json(json!({"id":id,"expires_at_ms":expires_at_ms})))
 }
 
 async fn close_chat(
@@ -184,18 +204,11 @@ async fn chat_feed(
     let seq = parse_cursor(query_value(query)?.after_seq, &headers)?;
     let owner = access.owner().to_owned();
     let (store, closed) = chats(&auth)?.stream_store(id, &owner).await?;
-    let changes = store.watch();
-    let initial = store.replay(id, seq).await.map_err(replay_error)?;
-    Ok(hosted_stream::feed(
+    let subscription = store.subscribe(id, seq).await.map_err(replay_error)?;
+    Ok(hosted_stream::subscription_feed(
         access,
-        seq,
-        initial,
-        changes,
+        subscription,
         Some(closed),
-        move |seq| {
-            let store = store.clone();
-            async move { store.replay(id, seq).await.map_err(replay_error) }
-        },
     ))
 }
 

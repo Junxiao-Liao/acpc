@@ -29,11 +29,66 @@ def write(message):
         raise SystemExit(0)
 
 
+def record(row):
+    path = os.environ.get("ACPC_SIDECAR_LOG", "")
+    if path:
+        with open(path, "a", encoding="utf-8") as log:
+            log.write(json.dumps(row, separators=(",", ":")) + "\n")
+
+
+def payload_task(text):
+    try:
+        line = text.strip().splitlines()[-1]
+        return json.loads(line).get("task", "")
+    except (IndexError, json.JSONDecodeError, AttributeError):
+        return ""
+
+
+def notify(session, update):
+    write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}})
+
+
+def dispatch(actions):
+    return "ACPC_DISPATCH " + json.dumps({"actions": actions}, separators=(",", ":"))
+
+
+def answer_prompt(request_id, session, text):
+    notify(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+    write({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
+
+
+def permission_request(session):
+    return {
+        "jsonrpc": "2.0",
+        "id": "shared-permission",
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": session,
+            "toolCall": {
+                "toolCallId": "call-1",
+                "kind": "edit",
+                "title": "Update notes",
+                "rawInput": {"path": "notes.txt"},
+                "locations": [{"path": "notes.txt"}],
+            },
+            "options": [
+                {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+            ],
+        },
+    }
+
+
 def fixture():
+    role = os.environ.get("ACPC_SIDECAR_ROLE", "fixture")
+    scenario = os.environ.get("ACPC_SIDECAR_SCENARIO", "plain")
+    session = "sidecar-session"
     pending_prompt = None
+    prompt_count = 0
     while True:
         line = sys.stdin.readline()
         if not line:
+            record({"role": role, "kind": "close"})
             return
         try:
             message = json.loads(line)
@@ -48,16 +103,48 @@ def fixture():
             cwd = params.get("cwd")
             if cwd:
                 (Path(cwd) / "fixture-pid").write_text(str(os.getpid()), encoding="utf-8")
-            write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": "sidecar-session"}})
+            record({"role": role, "kind": "new", "pid": os.getpid()})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": session}})
         elif method == "session/load":
             write({"jsonrpc": "2.0", "id": request_id, "result": {}})
         elif method == "session/prompt":
-            session = params.get("sessionId")
-            write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "fixture running"}}}})
-            pending_prompt = request_id
+            prompt_count += 1
+            text = "".join(part.get("text", "") for part in params.get("prompt", []) if isinstance(part, dict))
+            task = payload_task(text)
+            record({"role": role, "kind": "prompt", "pid": os.getpid(), "promptCount": prompt_count, "task": task, "text": text})
+            if role == "lead":
+                if prompt_count == 1:
+                    if scenario == "approvals":
+                        answer_prompt(request_id, session, dispatch([
+                            {"action": "spawn", "worker": "alpha", "task": "alpha-task"},
+                            {"action": "spawn", "worker": "beta", "task": "beta-task"},
+                        ]))
+                    elif scenario == "stop":
+                        answer_prompt(request_id, session, dispatch([{"action": "spawn", "worker": "helper", "task": "hold-task"}]))
+                    else:
+                        answer_prompt(request_id, session, "lead final")
+                else:
+                    answer_prompt(request_id, session, "lead follow-up final")
+            elif role == "worker":
+                if scenario == "approvals":
+                    pending_prompt = request_id
+                    write(permission_request(session))
+                elif scenario == "stop" and task == "hold-task":
+                    pending_prompt = request_id
+                else:
+                    answer_prompt(request_id, session, task + " answer")
+            else:
+                write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "fixture running"}}}})
+                pending_prompt = request_id
         elif method == "session/cancel":
+            record({"role": role, "kind": "cancel"})
             if pending_prompt is not None:
                 write({"jsonrpc": "2.0", "id": pending_prompt, "result": {"stopReason": "cancelled"}})
+                pending_prompt = None
+        elif method is None and request_id == "shared-permission":
+            record({"role": role, "kind": "permission-response", "result": message.get("result")})
+            if pending_prompt is not None:
+                answer_prompt(pending_prompt, session, "permission answer")
                 pending_prompt = None
 
 
@@ -164,6 +251,13 @@ def sidecar_case():
             args=[str(SCRIPT), "--fixture"],
             default=True,
         )
+        seed_harness(
+            acpc_binary(),
+            data,
+            "alt",
+            sys.executable,
+            args=[str(SCRIPT), "--fixture"],
+        )
         token = secrets.token_hex(32)
         command = [
             str(host_binary()),
@@ -219,6 +313,9 @@ def sidecar_case():
                 return events if any(event["kind"] == "agent_update" and event.get("update", {}).get("content", {}).get("text") == "fixture running" for event in events) else None
 
             wait_for(chunk_seen, "fixture running chunk")
+            status, rejected_switch = request("POST", session_base + "/switch", token, {"harness": "alt"})
+            assert status == 409, (status, rejected_switch)
+            assert int((project / "fixture-pid").read_text(encoding="utf-8").strip()) == active_pid
             status, second_turn = request("POST", session_base + "/prompts", token, {"text": "queued turn"})
             assert status == 202, (status, second_turn)
             assert second_turn["turn_id"] != first_turn["turn_id"], (first_turn, second_turn)
@@ -280,11 +377,167 @@ def sidecar_case():
             cleanup_host(manual)
 
 
+def seed_orchestrated(data, scenario, log):
+    for role in ("lead", "worker"):
+        seed_harness(
+            acpc_binary(),
+            data,
+            role,
+            sys.executable,
+            args=[str(SCRIPT), "--fixture"],
+            env={
+                "ACPC_SIDECAR_ROLE": role,
+                "ACPC_SIDECAR_SCENARIO": scenario,
+                "ACPC_SIDECAR_LOG": str(log),
+            },
+            default=(role == "lead"),
+        )
+    subprocess.run(
+        [
+            str(acpc_binary()),
+            "--data-dir",
+            str(data),
+            "fusion",
+            "set",
+            "--mode",
+            "2-tier",
+            "--lead",
+            "lead",
+            "--worker",
+            "worker",
+            "--allow-automated-workers",
+            "true",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+
+def read_log(path):
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def launch_orch_case(root, scenario):
+    workspace_root = root / "workspaces"
+    project = workspace_root / "project"
+    project.mkdir(parents=True)
+    data = root / "data"
+    log = root / "fixture.jsonl"
+    seed_orchestrated(data, scenario, log)
+    token = secrets.token_hex(32)
+    command = [
+        str(host_binary()),
+        "--port", "0",
+        "--data-dir", str(data),
+        "--workspace-root", str(workspace_root),
+        "--shutdown-on-stdin-eof",
+    ]
+    process, base = launch(command, token)
+    return process, base, token, log
+
+
+def events(base, token, session_id):
+    status, body = request("GET", base + "/api/sessions/" + session_id + "/events?after_seq=0", token)
+    assert status == 200, (status, body)
+    return body
+
+
+def orchestrated_stop_case():
+    with tempfile.TemporaryDirectory(prefix="acpc-orch-stop-") as temp:
+        root = Path(temp)
+        process, base, token, log = launch_orch_case(root, "stop")
+        try:
+            status, created = request("POST", base + "/api/sessions", token, {"harness": "lead", "workspace": "project"})
+            assert status == 201, (status, created)
+            session_id = created["id"]
+            session_base = base + "/api/sessions/" + session_id
+            status, first_turn = request("POST", session_base + "/prompts", token, {"text": "start worker"})
+            assert status == 202, (status, first_turn)
+            wait_for(
+                lambda: any(row.get("role") == "worker" and row.get("task") == "hold-task" for row in read_log(log)),
+                "orchestrated child prompt",
+            )
+            status, second_turn = request("POST", session_base + "/prompts", token, {"text": "queued follow-up"})
+            assert status == 202, (status, second_turn)
+            status, cancelled = request("POST", session_base + "/turns/" + first_turn["turn_id"] + "/cancel", token)
+            assert status == 200 and cancelled == {"requested": True}, (status, cancelled)
+
+            def finished_follow_up():
+                rows = events(base, token, session_id)
+                first_cancel = next((index for index, event in enumerate(rows) if event["kind"] == "prompt_cancelled" and event.get("turn_id") == first_turn["turn_id"]), None)
+                second_finish = next((index for index, event in enumerate(rows) if event["kind"] == "prompt_finished" and event.get("turn_id") == second_turn["turn_id"]), None)
+                if first_cancel is None or second_finish is None:
+                    return None
+                return rows if first_cancel < second_finish else None
+
+            rows = wait_for(finished_follow_up, "queued follow-up after child cancellation")
+            assert not any(event["kind"] == "queued_prompt_discarded" and event.get("turn_id") == second_turn["turn_id"] for event in rows), rows
+            wait_for(
+                lambda: any(row.get("role") == "worker" and row.get("kind") == "cancel" for row in read_log(log)),
+                "orchestrated child cancellation",
+            )
+            worker_prompt = next(row for row in read_log(log) if row.get("role") == "worker" and row.get("task") == "hold-task")
+            wait_for(lambda: not process_exists(worker_prompt["pid"]), "cancelled child shutdown")
+        finally:
+            cleanup_host(process)
+
+
+def orchestrated_approvals_case():
+    with tempfile.TemporaryDirectory(prefix="acpc-orch-approvals-") as temp:
+        root = Path(temp)
+        process, base, token, log = launch_orch_case(root, "approvals")
+        try:
+            status, created = request("POST", base + "/api/sessions", token, {"harness": "lead", "workspace": "project"})
+            assert status == 201, (status, created)
+            session_id = created["id"]
+            session_base = base + "/api/sessions/" + session_id
+            status, turn = request("POST", session_base + "/prompts", token, {"text": "approve workers"})
+            assert status == 202, (status, turn)
+
+            def two_cards():
+                rows = events(base, token, session_id)
+                cards = [event["card"] for event in rows if event["kind"] == "permission_requested"]
+                return cards if len(cards) == 2 else None
+
+            cards = wait_for(two_cards, "simultaneous child permission cards")
+            assert len({card["decision_id"] for card in cards}) == 2, cards
+            assert len({card.get("origin") for card in cards}) == 2 and all(card.get("origin") for card in cards), cards
+            for card in cards:
+                status, resolution = request(
+                    "POST",
+                    session_base + "/permissions/" + card["decision_id"],
+                    token,
+                    {"decision": "approve"},
+                )
+                assert status == 200 and resolution == {"status": "resolved"}, (status, resolution)
+
+            def terminal():
+                rows = events(base, token, session_id)
+                if any(event["kind"] == "prompt_finished" and event.get("turn_id") == turn["turn_id"] for event in rows):
+                    return rows
+                return None
+
+            rows = wait_for(terminal, "approved orchestration terminal outcome")
+            assert sum(1 for event in rows if event["kind"] == "prompt_finished") == 1, rows
+            assert not any(event["kind"] in ("prompt_failed", "prompt_cancelled") for event in rows), rows
+            responses = [row for row in read_log(log) if row.get("kind") == "permission-response"]
+            assert len(responses) == 2, responses
+            assert all(((row.get("result") or {}).get("outcome") or {}).get("optionId") == "once" for row in responses), responses
+        finally:
+            cleanup_host(process)
+
+
 def main():
     if "--fixture" in sys.argv:
         fixture()
         return
     sidecar_case()
+    orchestrated_stop_case()
+    orchestrated_approvals_case()
     print("sidecar ok")
 
 

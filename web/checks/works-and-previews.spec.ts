@@ -23,6 +23,15 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
     origin: 'local',
     active: true,
     created_at_ms: 30,
+    controls: {
+      models: [
+        { id: 'model-alpha', name: 'Alpha Fast' },
+        { id: 'model-beta', name: 'Beta Reasoning' },
+      ],
+      current_model: 'model-alpha',
+      commands: [],
+      supports_research: false,
+    },
   }
   const decisionId = '44444444-4444-4444-8444-444444444444'
   const files: Array<{ id: string; project_id: string; name: string; content: string; created_at_ms: number }> = []
@@ -71,6 +80,13 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
     {
       logical_session_id: work.id,
       seq: 2,
+      kind: 'orchestration_update',
+      session_id: 'worker-1',
+      update: { sessionUpdate: 'subagent_update', sessionId: 'worker-1', title: 'Scout worker', state: { state: 'running' } },
+    },
+    {
+      logical_session_id: work.id,
+      seq: 3,
       kind: 'agent_update',
       update: { sessionUpdate: 'usage_update', used: 1200, size: 64000, cost: { amount: 0.0125, currency: 'USD' } },
     },
@@ -117,7 +133,7 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
       approvedDecision = (route.request().postDataJSON() as { decision: string }).decision
       workEvents.push({
         logical_session_id: work.id,
-        seq: 3,
+        seq: 4,
         kind: 'permission_resolved',
         decision_id: decisionId,
       } as never)
@@ -130,7 +146,11 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   })
 
   await page.goto('/')
+  await page.getByRole('button', { name: 'Chats' }).first().click()
   await page.getByRole('button', { name: 'Diagram review' }).click()
+  await expect(page.getByRole('button', { name: 'Switch harness' })).toHaveCount(0)
+  await page.locator('.desk-more summary').click()
+  await expect(page.getByRole('button', { name: 'Research' })).toBeVisible()
 
   const pane = page.getByRole('region', { name: 'Artifact preview' })
   const frame = pane.frameLocator('iframe')
@@ -155,7 +175,16 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
 
   await page.getByRole('button', { name: /Local TUI Session/ }).click()
   await expect(page.getByLabel('Session usage')).toContainText('ctx 1200/64000')
-  await page.getByRole('button', { name: 'Model: default' }).click()
+  await page.locator('.desk-more summary').click()
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  const details = page.getByLabel('Conversation details')
+  await expect(details).toContainText('Scout worker')
+  await expect(details).toContainText('ctx 1200/64000')
+  await details.getByRole('button', { name: 'Close' }).click()
+  await page.locator('.desk-more summary').click()
+  await expect(page.getByRole('button', { name: 'Switch harness' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Research' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Model: model-alpha' }).click()
   await expect(page.getByRole('button', { name: /Alpha Fast/ })).toBeVisible()
   await page.getByLabel('Search models').fill('beta')
   await page.getByRole('button', { name: /Beta Reasoning/ }).click()

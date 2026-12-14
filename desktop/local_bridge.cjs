@@ -1,6 +1,6 @@
 const { remoteOrigin } = require('./remote_origin.cjs')
 
-function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, token }) {
+function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, token, onClose }) {
   const origin = remoteOrigin(hostOrigin)
   if (origin === null) throw new Error('Bridge host must be an HTTPS origin.')
   if (typeof token !== 'string' || token.trim().length < 8) throw new Error('A valid bearer token is required.')
@@ -8,45 +8,82 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
   const wsUrl = origin.replace(/^https:/, 'wss:') + '/api/remote-works/connect'
   let closed = false
   let cursor = 0
-  let pollTimer = null
+  let streamStop = null
+  let reconnectTimer = null
+  let heartbeatTimer = null
   const ws = new WebSocket(wsUrl, {
     headers: { Authorization: `Bearer ${token.trim()}` },
   })
 
   const sendJson = (payload) => {
+    if (ws.bufferedAmount > 4 * 1024 * 1024) {
+      close()
+      return
+    }
     if (!closed && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload))
     }
   }
 
-  const pumpEvents = async () => {
-    if (closed || ws.readyState !== WebSocket.OPEN) return
-    try {
-      const reply = await sidecar.request('GET', `/api/sessions/${sessionId}/events?after_seq=${cursor}`)
-      if (reply.status === 200 && Array.isArray(reply.data)) {
-        for (const event of reply.data) {
-          if (typeof event.seq === 'number' && event.seq > cursor) {
-            cursor = event.seq
-            sendJson({ type: 'event', event })
-          }
+  const stopStream = () => {
+    if (streamStop !== null) {
+      const stop = streamStop
+      streamStop = null
+      stop()
+    }
+  }
+
+  const startStream = () => {
+    if (closed || ws.readyState !== WebSocket.OPEN || streamStop !== null) return
+    streamStop = sidecar.streamEvents(
+      sessionId,
+      cursor,
+      (event) => {
+        if (closed || !event || event.logical_session_id !== sessionId) return
+        if (typeof event.seq !== 'number' || event.seq <= cursor) return
+        if (event.seq !== cursor + 1) {
+          stopStream()
+          startStream()
+          return
         }
-      }
-    } catch {}
+        cursor = event.seq
+        sendJson({ type: 'event', event })
+      },
+      () => {
+        if (streamStop !== null) streamStop = null
+        if (closed) return
+        if (reconnectTimer !== null) clearTimeout(reconnectTimer)
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null
+          startStream()
+        }, 1000)
+      },
+    )
   }
 
   ws.addEventListener('open', () => {
-    sendJson({
-      type: 'register',
-      id: sessionId,
-      title: title || `Desktop ${harness || 'local'}`,
-      harness: harness || 'local',
-      cwd: cwd || '.',
-      controls: { models: [], commands: [], supports_research: false },
-    })
-    pollTimer = setInterval(() => {
-      void pumpEvents()
-    }, 250)
-    void pumpEvents()
+    void (async () => {
+      let controls = { models: [], commands: [], supports_research: false }
+      try {
+        const reply = await sidecar.request('GET', `/api/sessions/${sessionId}/controls`)
+        if (reply.status >= 200 && reply.status < 300 && reply.data && typeof reply.data === 'object') {
+          controls = reply.data
+        }
+      } catch {}
+      if (closed) return
+      sendJson({
+        type: 'register',
+        id: sessionId,
+        title: title || `Desktop ${harness || 'local'}`,
+        harness: harness || 'local',
+        cwd: cwd || '.',
+        controls,
+      })
+      heartbeatTimer = setInterval(() => {
+        sendJson({ type: 'heartbeat' })
+      }, 20_000)
+      startStream()
+    })()
   })
 
   ws.addEventListener('message', (event) => {
@@ -67,6 +104,8 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
           reply = await sidecar.request('POST', `/api/sessions/${sessionId}/turns/${message.turn_id}/cancel`)
         } else if (message.type === 'resolve_permission') {
           reply = await sidecar.request('POST', `/api/sessions/${sessionId}/permissions/${message.decision_id}`, { decision: message.decision })
+        } else if (message.type === 'get_form') {
+          reply = await sidecar.request('GET', `/api/sessions/${sessionId}/forms/${message.decision_id}`)
         } else if (message.type === 'resolve_form') {
           reply = await sidecar.request('POST', `/api/sessions/${sessionId}/forms/${message.decision_id}`, message.decision)
         } else if (message.type === 'switch_harness') {
@@ -91,9 +130,15 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
   const close = () => {
     if (closed) return
     closed = true
-    if (pollTimer !== null) {
-      clearInterval(pollTimer)
-      pollTimer = null
+    if (typeof onClose === 'function') onClose()
+    stopStream()
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer)
+      heartbeatTimer = null
     }
     try {
       ws.close()

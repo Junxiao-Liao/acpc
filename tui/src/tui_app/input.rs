@@ -31,10 +31,17 @@ pub struct FusionApply {
 pub enum UiAction {
     None,
     SubmitPrompt(String),
+    Connect,
+    ImportNative(String),
+    OpenSessionHistory(Uuid),
+    LoadOlderHistory,
+    JumpLatestHistory,
     CancelTurn,
     ResolvePermission(Uuid, PermissionDecision),
     ResolveForm(Uuid, FormDecision),
     OpenSetup(SetupStep),
+    OpenQuickCommand,
+    OpenQuickRegistry,
     OpenModelPicker(String),
     OpenFormModelPicker,
     SyncRegistry,
@@ -351,8 +358,17 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             let max_scroll = metrics
                 .total_lines
                 .saturating_sub(metrics.transcript_area.height as usize);
-            state.scroll_from_bottom = state.scroll_from_bottom.saturating_add(8).min(max_scroll);
-            UiAction::None
+            let next = state.scroll_from_bottom.saturating_add(8);
+            state.scroll_from_bottom = if max_scroll == 0 && state.scroll_from_bottom > 0 {
+                next
+            } else {
+                next.min(max_scroll)
+            };
+            if state.scroll_from_bottom >= max_scroll && state.session_history.can_load_older() {
+                UiAction::LoadOlderHistory
+            } else {
+                UiAction::None
+            }
         }
         KeyCode::PageDown => {
             state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(8);
@@ -364,6 +380,9 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         }
         KeyCode::End => {
             if state.editor.is_empty() {
+                if state.session_history.truncated_newer {
+                    return UiAction::JumpLatestHistory;
+                }
                 state.scroll_from_bottom = 0;
             } else {
                 state.editor.move_line_end();
@@ -468,6 +487,16 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     }
     if text == "/workers" {
         state.show_workers_pane = !state.show_workers_pane;
+        return UiAction::None;
+    }
+    if text == "/connect" || text == "/live" {
+        return UiAction::Connect;
+    }
+    if let Some(native) = text.strip_prefix("/import ") {
+        let native = native.trim();
+        if !native.is_empty() {
+            return UiAction::ImportNative(native.to_owned());
+        }
         return UiAction::None;
     }
     if text == "/new" || text == "/clear" {

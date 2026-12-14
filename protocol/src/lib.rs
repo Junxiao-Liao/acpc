@@ -3,6 +3,7 @@ pub mod capabilities;
 pub mod elicitation;
 pub mod events;
 pub mod handoff;
+pub mod history;
 pub mod local_sessions;
 pub mod native_sessions;
 pub mod negotiation;

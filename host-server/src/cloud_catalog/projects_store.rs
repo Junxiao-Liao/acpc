@@ -56,6 +56,25 @@ impl CloudCatalog {
         Ok(record)
     }
 
+    pub(super) async fn project_defaults(
+        &self,
+        owner: &str,
+        project_id: Uuid,
+    ) -> Result<(Option<String>, Option<String>), ApiError> {
+        let connection = self.connection().await.map_err(|_| unavailable())?;
+        let mut rows = connection
+            .query(
+                "SELECT d.default_harness, d.default_model FROM chat_projects p LEFT JOIN project_defaults d ON d.owner = p.owner AND d.project_id = p.id WHERE p.owner = ?1 AND p.id = ?2",
+                turso::params![owner, project_id.to_string()],
+            )
+            .await
+            .map_err(|_| unavailable())?;
+        let Some(row) = rows.next().await.map_err(|_| unavailable())? else {
+            return Err(ApiError(StatusCode::NOT_FOUND, "cloud project not found"));
+        };
+        Ok((optional_text(&row, 0)?, optional_text(&row, 1)?))
+    }
+
     pub(super) async fn update_project(
         &self,
         owner: String,

@@ -5,8 +5,8 @@
   "name": "acpc",
   "short_name": "acpc",
   "display": "standalone",
-  "background_color": "#f6f0e5",
-  "theme_color": "#eae3d3",
+  "background_color": "#f8f6ef",
+  "theme_color": "#f8f6ef",
   "icons": [
     {
       "src": "/acpc-192.png",

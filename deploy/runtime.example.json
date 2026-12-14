@@ -1,0 +1,23 @@
+{
+  "podman": "/usr/bin/podman",
+  "image": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "command": "/usr/local/bin/example-agent",
+  "args": ["acp"],
+  "default_target": "example",
+  "workspace_root": "/var/lib/acpc/workspaces",
+  "targets": {
+    "example": {
+      "image": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "command": "/usr/local/bin/example-agent",
+      "args": ["acp"],
+      "default_model": "example-model",
+      "models": {
+        "example-model": {
+          "tokenizer": "cl100k_base",
+          "context_tokens": 32768,
+          "reserve_tokens": 4096
+        }
+      }
+    }
+  }
+}

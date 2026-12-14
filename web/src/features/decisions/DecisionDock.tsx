@@ -1,0 +1,110 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
+import type { ReactNode } from 'react'
+
+export type DecisionDockItem = {
+  id: string
+  title: string
+  origin: string
+  scope?: string
+  details?: string
+  body: ReactNode
+}
+
+export function DecisionDock({
+  items,
+  focusDecisionId,
+  onFocusConsumed,
+}: {
+  items: DecisionDockItem[]
+  focusDecisionId?: string | null
+  onFocusConsumed?: () => void
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [showOthers, setShowOthers] = useState(false)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const reviewGuardUntil = useRef(0)
+  const reviewedId = useRef<string | null>(null)
+  const focusAvailable = focusDecisionId !== null && focusDecisionId !== undefined && items.some((item) => item.id === focusDecisionId)
+  const focusMissing = focusDecisionId !== null && focusDecisionId !== undefined && !focusAvailable
+  const ids = useMemo(() => items.map((item) => item.id).join('\n'), [items])
+
+  useEffect(() => {
+    setShowOthers(false)
+  }, [focusDecisionId])
+
+  useEffect(() => {
+    if (focusAvailable) {
+      setSelectedId(focusDecisionId ?? null)
+      return
+    }
+    if (focusMissing && !showOthers) return
+    setSelectedId((current) => current !== null && items.some((item) => item.id === current) ? current : items[0]?.id ?? null)
+  }, [items, focusAvailable, focusDecisionId, focusMissing, showOthers, ids])
+
+  const activeId = selectedId ?? items[0]?.id ?? null
+  useEffect(() => {
+    if (focusAvailable && activeId === focusDecisionId) {
+      titleRef.current?.focus()
+      onFocusConsumed?.()
+    }
+  }, [focusAvailable, focusDecisionId, activeId, onFocusConsumed])
+
+  useEffect(() => {
+    if (activeId !== null && reviewedId.current !== activeId) {
+      reviewedId.current = activeId
+      reviewGuardUntil.current = Date.now() + 350
+    }
+  }, [activeId])
+
+  if (items.length === 0 && focusDecisionId == null) return null
+
+  const guardKeys = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    if (!(event.target instanceof HTMLElement) || event.target.closest('button,input,select') === null) return
+    if (event.repeat || Date.now() < reviewGuardUntil.current) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
+
+  if (focusMissing && !showOthers) {
+    return (
+      <section className="decision-dock" aria-label="Pending decisions">
+        <h2 className="decision-title">That request is no longer pending</h2>
+        <p className="decision-details">It may have expired or been resolved elsewhere.</p>
+        {items.length > 0 && (
+          <button type="button" className="quiet-button" onClick={() => setShowOthers(true)}>
+            Show other pending requests
+          </button>
+        )}
+      </section>
+    )
+  }
+
+  if (items.length === 0) return null
+  const currentIndex = Math.max(0, items.findIndex((item) => item.id === activeId))
+  const current = items[currentIndex]
+  return (
+    <section className="decision-dock" aria-label="Pending decisions" onKeyDownCapture={guardKeys}>
+      <header className="decision-dock-header">
+        <div>
+          <strong>Needs review {currentIndex + 1} of {items.length}</strong>
+          <span className="decision-origin">{current.origin}{current.scope !== undefined ? ` · ${current.scope}` : ''}</span>
+        </div>
+        {items.length > 1 && (
+          <button
+            type="button"
+            className="quiet-button"
+            onClick={() => setSelectedId(items[(currentIndex + 1) % items.length].id)}
+          >
+            Next
+          </button>
+        )}
+      </header>
+      <h2 ref={titleRef} tabIndex={-1} className="decision-title">{current.title}</h2>
+      {current.details !== undefined && <p className="decision-details">{current.details}</p>}
+      {current.body}
+    </section>
+  )
+}

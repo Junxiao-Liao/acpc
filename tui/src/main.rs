@@ -221,8 +221,11 @@ async fn parse_resume_arg(
         let cwd_str = local_cwd
             .to_str()
             .ok_or_else(|| anyhow!("workspace path is not valid UTF-8"))?;
-        let latest = store.latest_session_for_cwd(cwd_str).await?;
-        return Ok((latest, false));
+        let latest = store
+            .latest_session_for_cwd(cwd_str)
+            .await?
+            .ok_or_else(|| anyhow!("no saved session exists for this workspace"))?;
+        return Ok((Some(latest), false));
     }
     match resume {
         None => Ok((None, false)),

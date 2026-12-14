@@ -1,38 +1,39 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
-  cancelSecretTurn,
-  cancelWorkTurn,
-  closeSecret,
-  closeWork,
   conversationPath,
+  fetchCloudHistory,
   fetchEvents,
+  fetchWorkSnapshot,
   listCloudResearch,
-  resolveSecretPermission,
-  resolveWorkPermission,
-  searchWorkModels,
   session,
-  setWorkModel,
-  submitCloud,
-  submitCloudResearch,
-  submitSecret,
-  submitWork,
-  switchCloudChat,
-  switchWorkHarness,
   HostedError,
 } from './api'
 import type { PermissionDecision } from './permissions'
 import { useHosted } from './store'
-import type { Conversation, ModelSearchResult, ResearchDepth, ResearchEvidence, SessionEvent } from './types'
+import { useConversationActions } from './useConversationActions'
+import { urgentEvent, validBridgeSnapshot, validHistoryPage, validSessionEvent } from './conversationValidation'
+import { createTimeline } from '../features/conversation/timeline'
+import type { TimelineRow } from '../features/conversation/timeline'
+import type { AttemptPreview, BridgeSnapshot, Conversation, ModelSearchResult, ResearchDepth, ResearchEvidence, SessionEvent } from './types'
 
 export type ConversationView = {
   events: SessionEvent[]
+  liveEvents: SessionEvent[]
+  rows: readonly TimelineRow[]
   ready: boolean
   notice: string | null
   closed: boolean
   sending: boolean
   closing: boolean
   researchEvidence: ResearchEvidence[]
+  preview: AttemptPreview | null
+  earlierHistoryUnavailable: boolean
+  canLoadOlder: boolean
+  loadingOlder: boolean
+  atLatest: boolean
+  loadOlder: () => void
+  returnToLatest: () => void
   send: (text: string) => Promise<boolean>
   closeChat: () => Promise<void>
   decidePermission: (decisionId: string, decision: PermissionDecision) => Promise<boolean>
@@ -41,70 +42,222 @@ export type ConversationView = {
   runResearch: (topic: string, depth: ResearchDepth) => Promise<boolean>
   searchModels: (query: string) => Promise<ModelSearchResult>
   selectModel: (modelId: string) => Promise<boolean>
+  switchCloudTarget: (harness: string, model: string) => Promise<boolean>
 }
 
 export function useConversation(selection: Conversation, onClosed: (id: string) => void): ConversationView {
   const setIdentity = useHosted((state) => state.setIdentity)
   const [events, setEvents] = useState<SessionEvent[]>([])
+  const [controlEvents, setControlEvents] = useState<readonly SessionEvent[]>([])
+  const [rows, setRows] = useState<readonly TimelineRow[]>([])
   const [ready, setReady] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [closed, setClosed] = useState(false)
   const [sending, setSending] = useState(false)
   const [closing, setClosing] = useState(false)
   const [researchEvidence, setResearchEvidence] = useState<ResearchEvidence[]>([])
+  const [preview, setPreview] = useState<AttemptPreview | null>(null)
+  const [earlierHistoryUnavailable, setEarlierHistoryUnavailable] = useState(false)
+  const [canLoadOlder, setCanLoadOlder] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [atLatest, setAtLatest] = useState(true)
   const eventsRef = useRef<SessionEvent[]>([])
   const cursorRef = useRef(0)
+  const floorRef = useRef(1)
   const readyRef = useRef(false)
+  const closedRef = useRef(false)
   const sendingRef = useRef(false)
   const streamRef = useRef<EventSource | null>(null)
+  const previewStreamRef = useRef<EventSource | null>(null)
+  const promptRequestRef = useRef<{ text: string; id: string } | null>(null)
+  const researchRequestRef = useRef<{ text: string; depth: ResearchDepth; id: string } | null>(null)
   const probeRef = useRef({ at: 0, active: false })
+  const previewReconcileRef = useRef(new Set<string>())
   const lifetimeRef = useRef<AbortController | null>(null)
+  const publishRef = useRef<(urgent?: boolean) => void>(() => {})
   const kind = selection.kind
   const id = selection.id
+  const timeline = useMemo(() => createTimeline(id), [id])
+  const syncTimeline = useCallback(() => {
+    const snapshot = timeline.snapshot()
+    eventsRef.current = snapshot.events
+    cursorRef.current = timeline.cursor()
+    floorRef.current = snapshot.floor
+  }, [timeline])
 
   useEffect(() => {
     const controller = new AbortController()
     lifetimeRef.current = controller
     eventsRef.current = []
     cursorRef.current = 0
+    floorRef.current = 1
     readyRef.current = false
+    closedRef.current = false
     probeRef.current = { at: 0, active: false }
+    previewReconcileRef.current.clear()
     setEvents([])
+    setControlEvents([])
+    setRows([])
     setReady(false)
     setNotice(null)
     setClosed(false)
     setResearchEvidence([])
+    setPreview(null)
+    promptRequestRef.current = null
+    researchRequestRef.current = null
+    setEarlierHistoryUnavailable(false)
+    setCanLoadOlder(false)
+    setLoadingOlder(false)
     let retryTimer: number | null = null
     let reattachTimer: number | null = null
+    let frame: number | null = null
+    let snapshotAttempted = false
+    let attachActive = false
+    let catchingUp = true
 
     const alive = () => !controller.signal.aborted
 
-    const apply = (event: SessionEvent): 'applied' | 'stale' | 'gap' => {
-      if (typeof event !== 'object' || event === null) return 'stale'
-      if (event.logical_session_id !== id) return 'stale'
-      if (!Number.isSafeInteger(event.seq) || event.seq <= 0) return 'stale'
-      if (event.seq <= cursorRef.current) return 'stale'
-      if (event.seq !== cursorRef.current + 1) return 'gap'
-      cursorRef.current = event.seq
-      eventsRef.current = [...eventsRef.current, event]
-      if (alive()) setEvents(eventsRef.current)
+    const flush = () => {
+      frame = null
+      if (alive()) {
+        const snapshot = timeline.snapshot()
+        setEvents([...eventsRef.current])
+        setRows(snapshot.rows)
+        setControlEvents(snapshot.controlEvents)
+        setAtLatest(snapshot.atLatest)
+      }
+    }
+
+    const publish = (urgent = false) => {
+      if (!alive()) return
+      if (urgent) {
+        if (frame !== null) window.cancelAnimationFrame(frame)
+        flush()
+        return
+      }
+      if (frame === null) frame = window.requestAnimationFrame(flush)
+    }
+    publishRef.current = publish
+
+    const canonicalHasTurn = (turnId: string | null | undefined): boolean =>
+      turnId !== null && turnId !== undefined && eventsRef.current.some((event) => event.turn_id === turnId && (event.kind === 'prompt_finished' || event.kind === 'prompt_failed' || event.kind === 'prompt_cancelled'))
+
+    const acceptPreview = (value: unknown) => {
+      if (!alive() || typeof value !== 'object' || value === null) return
+      const candidate = value as AttemptPreview
+      if (typeof candidate.status !== 'string' || candidate.status === 'idle') return
+      if (typeof candidate.head === 'number' && candidate.head < cursorRef.current && candidate.status !== 'saved') return
+      if (canonicalHasTurn(candidate.turn_id)) {
+        setPreview(null)
+        return
+      }
+      if (candidate.status === 'saved' && typeof candidate.head === 'number' && candidate.head <= cursorRef.current) {
+        setPreview(null)
+        return
+      }
+      if (candidate.status === 'saved' && typeof candidate.head === 'number' && candidate.head > cursorRef.current) {
+        const key = `${candidate.request_id ?? candidate.turn_id ?? 'saved'}:${candidate.head}`
+        if (!previewReconcileRef.current.has(key)) {
+          previewReconcileRef.current.add(key)
+          void fetchEvents({ kind, id }, cursorRef.current, controller.signal)
+            .then((batch) => {
+              if (!controller.signal.aborted && Array.isArray(batch)) applyBatch(batch)
+            })
+            .catch(() => {})
+            .finally(() => previewReconcileRef.current.delete(key))
+        }
+      }
+      setPreview(candidate)
+    }
+
+    const applyBatch = (batch: SessionEvent[]): 'applied' | 'stale' | 'gap' => {
+      if (batch.some((event) => !validSessionEvent(id, event))) return 'stale'
+      if (batch.every((event) => event.seq <= cursorRef.current)) return 'stale'
+      const before = cursorRef.current
+      if (!timeline.apply(batch)) return 'gap'
+      syncTimeline()
+      const terminalTurns = new Set<string>()
+      for (const event of batch) {
+        if (typeof event.turn_id === 'string' && (event.kind === 'prompt_finished' || event.kind === 'prompt_failed' || event.kind === 'prompt_cancelled')) terminalTurns.add(event.turn_id)
+      }
+      if (terminalTurns.size > 0) {
+        setPreview((current) => current !== null && typeof current.turn_id === 'string' && terminalTurns.has(current.turn_id as string) ? null : current)
+      }
+      if (!catchingUp && cursorRef.current !== before) publish(batch.some(urgentEvent))
       return 'applied'
+    }
+
+    const apply = (event: SessionEvent): 'applied' | 'stale' | 'gap' => applyBatch([event])
+
+    const clearTimers = () => {
+      if (retryTimer !== null) window.clearTimeout(retryTimer)
+      if (reattachTimer !== null) window.clearTimeout(reattachTimer)
+      if (frame !== null) window.cancelAnimationFrame(frame)
+      retryTimer = null
+      reattachTimer = null
+      frame = null
     }
 
     const markClosed = () => {
       if (!alive()) return
-      if (retryTimer !== null) window.clearTimeout(retryTimer)
-      if (reattachTimer !== null) window.clearTimeout(reattachTimer)
-      retryTimer = null
-      reattachTimer = null
+      clearTimers()
       streamRef.current?.close()
       streamRef.current = null
       eventsRef.current = []
       setEvents([])
+      setRows([])
+      closedRef.current = true
       setClosed(true)
       setReady(false)
       readyRef.current = false
       setNotice(kind === 'work' ? 'Remote work disconnected.' : 'Secret chat closed.')
+    }
+
+    const failHistory = (message: string) => {
+      if (!alive()) return
+      readyRef.current = false
+      setReady(false)
+      setNotice(message)
+    }
+
+    const recoverSnapshot = async (): Promise<boolean> => {
+      if (kind !== 'work' || snapshotAttempted) return false
+      snapshotAttempted = true
+      let snapshot: BridgeSnapshot
+      try {
+        snapshot = await fetchWorkSnapshot(id, controller.signal)
+      } catch (error) {
+        if (!alive()) return false
+        if (closedRef.current) return false
+        if (error instanceof HostedError && (error.status === 404 || error.status === 410)) {
+          markClosed()
+        } else {
+          failHistory('Could not verify the remote work history.')
+        }
+        return false
+      }
+      if (!alive() || closedRef.current) return false
+      if (!validBridgeSnapshot(snapshot, id) || snapshot.head < cursorRef.current) {
+        failHistory('Could not verify the remote work history.')
+        return false
+      }
+      const opened = timeline.open({
+        version: snapshot.version,
+        logical_session_id: snapshot.logical_session_id,
+        head: snapshot.head,
+        floor: snapshot.floor,
+        before: null,
+        state: snapshot.state,
+        events: snapshot.events,
+      })
+      if (!opened) {
+        failHistory('Could not verify the remote work history.')
+        return false
+      }
+      syncTimeline()
+      setEarlierHistoryUnavailable(snapshot.floor > 1)
+      if (!catchingUp) publish(true)
+      return true
     }
 
     const probe = () => {
@@ -121,7 +274,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
         checks.push(
           fetchEvents({ kind, id }, cursorRef.current, controller.signal).catch((error: unknown) => {
             if (!alive()) return
-            if (error instanceof HostedError && error.status === 404) markClosed()
+            if (error instanceof HostedError && (error.status === 404 || error.status === 410)) markClosed()
           }),
         )
       }
@@ -131,70 +284,149 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     }
 
     const attach = async (): Promise<void> => {
-      for (;;) {
-        let page: SessionEvent[]
-        try {
-          page = await fetchEvents({ kind, id }, cursorRef.current, controller.signal)
-        } catch (error) {
-          if (!alive()) return
-          if (error instanceof HostedError && error.status === 401) {
-            setIdentity(null)
-            return
-          }
-          if (error instanceof HostedError && error.status === 404) {
-            if (kind === 'secret' || kind === 'work') {
-              markClosed()
-            } else {
-              setNotice('Conversation unavailable.')
+      if (!alive() || attachActive) return
+      attachActive = true
+      snapshotAttempted = false
+      catchingUp = true
+      try {
+        if (kind === 'cloud') {
+          let opened = false
+          try {
+            const page = await fetchCloudHistory(id, undefined, controller.signal)
+            if (!alive() || closedRef.current) return
+            if (!validHistoryPage(page, id)) {
+              failHistory('Could not verify the conversation history.')
+              return
             }
+            if (!timeline.open(page)) {
+              failHistory('Could not verify the conversation history.')
+              return
+            }
+            syncTimeline()
+            setEarlierHistoryUnavailable(false)
+            setCanLoadOlder(page.floor > 1)
+            opened = true
+          } catch (error) {
+            if (!alive()) return
+            if (!(error instanceof HostedError && error.status === 404)) {
+              if (error instanceof HostedError && error.status === 401) {
+                setIdentity(null)
+                return
+              }
+              setNotice((current) => (current === null || current === 'Reconnecting' ? 'Reconnecting' : current))
+              retryTimer = window.setTimeout(() => {
+                retryTimer = null
+                if (alive()) void attach()
+              }, 2000)
+              return
+            }
+          }
+          if (opened) {
+            catchingUp = false
+            publish(true)
+            readyRef.current = true
+            setReady(true)
+            setNotice(null)
+            openStream()
+            openPreviewStream()
+            void listCloudResearch(id, controller.signal)
+              .then((items) => {
+                if (alive() && Array.isArray(items)) setResearchEvidence(items)
+              })
+              .catch(() => {})
             return
           }
-          setNotice((current) => (current === null || current === 'Reconnecting' ? 'Reconnecting' : current))
-          retryTimer = window.setTimeout(() => {
-            retryTimer = null
-            if (alive()) void attach()
-          }, 2000)
-          return
         }
-        if (!alive()) return
-        if (!Array.isArray(page)) {
-          readyRef.current = false
-          setReady(false)
-          setNotice('Could not read the conversation.')
-          return
-        }
-        const before = cursorRef.current
-        let gap = false
-        for (const event of page) {
-          if (apply(event) === 'gap') {
-            gap = true
-            break
+        for (;;) {
+          let page: SessionEvent[]
+          try {
+            page = await fetchEvents({ kind, id }, cursorRef.current, controller.signal)
+          } catch (error) {
+            if (!alive()) return
+            if (error instanceof HostedError && error.status === 401) {
+              setIdentity(null)
+              return
+            }
+            if (error instanceof HostedError && (error.status === 404 || error.status === 410)) {
+              if (kind === 'secret' || kind === 'work') {
+                markClosed()
+              } else {
+                setNotice('Conversation unavailable.')
+              }
+              return
+            }
+            setNotice((current) => (current === null || current === 'Reconnecting' ? 'Reconnecting' : current))
+            retryTimer = window.setTimeout(() => {
+              retryTimer = null
+              if (alive()) void attach()
+            }, 2000)
+            return
+          }
+          if (!alive() || closedRef.current) return
+          if (!Array.isArray(page)) {
+            failHistory('Could not read the conversation.')
+            return
+          }
+          const before = cursorRef.current
+          const gap = applyBatch(page) === 'gap'
+          if (gap) {
+            if (await recoverSnapshot()) continue
+            if (closedRef.current) return
+            failHistory('Could not verify the conversation history.')
+            return
+          }
+          if (page.length === 0) break
+          if (before === cursorRef.current) {
+            failHistory('Conversation history stopped advancing.')
+            return
           }
         }
-        if (gap || (page.length >= 96 && before === cursorRef.current)) {
-          readyRef.current = false
-          setReady(false)
-          setNotice('Could not read the conversation.')
+        if (!alive() || closedRef.current) return
+        catchingUp = false
+        publish(true)
+        readyRef.current = true
+        setReady(true)
+        setNotice(null)
+        openStream()
+        openPreviewStream()
+        if (kind === 'cloud') {
+          void listCloudResearch(id, controller.signal)
+            .then((items) => {
+              if (alive() && Array.isArray(items)) setResearchEvidence(items)
+            })
+            .catch(() => {})
+        }
+      } finally {
+        attachActive = false
+      }
+    }
+
+    const openPreviewStream = () => {
+      if (!alive() || kind !== 'cloud') return
+      previewStreamRef.current?.close()
+      const stream = new EventSource(`${conversationPath({ kind, id })}/preview`)
+      previewStreamRef.current = stream
+      stream.addEventListener('preview', (frame) => {
+        try {
+          acceptPreview(JSON.parse((frame as MessageEvent).data as string))
+        } catch {
           return
         }
-        if (page.length < 96) break
-      }
-      if (!alive()) return
-      readyRef.current = true
-      setReady(true)
-      setNotice(null)
-      openStream()
-      if (kind === 'cloud') {
-        void listCloudResearch(id, controller.signal)
-          .then((items) => {
-            if (alive() && Array.isArray(items)) setResearchEvidence(items)
-          })
-          .catch(() => {})
+      })
+      stream.onerror = () => {
+        if (!alive() || previewStreamRef.current !== stream) return
+        if (stream.readyState === EventSource.CLOSED) {
+          previewStreamRef.current = null
+          window.setTimeout(() => {
+            if (alive() && readyRef.current && previewStreamRef.current === null) openPreviewStream()
+          }, 2000)
+        }
       }
     }
 
     const openStream = () => {
       if (!alive()) return
+      streamRef.current?.close()
       const stream = new EventSource(`${conversationPath({ kind, id })}/stream?after_seq=${cursorRef.current}`)
       streamRef.current = stream
       stream.addEventListener('session_event', (frame) => {
@@ -236,226 +468,54 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
 
     return () => {
       lifetimeRef.current = null
+      publishRef.current = () => {}
       controller.abort()
-      if (retryTimer !== null) window.clearTimeout(retryTimer)
-      if (reattachTimer !== null) window.clearTimeout(reattachTimer)
+      clearTimers()
       streamRef.current?.close()
       streamRef.current = null
+      previewStreamRef.current?.close()
+      previewStreamRef.current = null
     }
-  }, [kind, id, setIdentity])
+  }, [kind, id, setIdentity, syncTimeline, timeline])
 
-  const appendBatch = useCallback(
-    (batch: SessionEvent[]) => {
-      let changed = false
-      for (const event of batch) {
-        if (typeof event !== 'object' || event === null) continue
-        if (event.logical_session_id !== id) continue
-        if (!Number.isSafeInteger(event.seq) || event.seq !== cursorRef.current + 1) continue
-        cursorRef.current = event.seq
-        eventsRef.current = [...eventsRef.current, event]
-        changed = true
-      }
-      if (changed) setEvents(eventsRef.current)
-    },
-    [id],
-  )
-
-  const send = useCallback(
-    async (text: string): Promise<boolean> => {
-      const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || !readyRef.current || sendingRef.current || closed) return false
-      sendingRef.current = true
-      setSending(true)
-      try {
-        if (kind === 'cloud') {
-          const batch = await submitCloud(id, text, cursorRef.current, signal)
-          if (signal.aborted) return false
-          if (Array.isArray(batch)) appendBatch(batch)
-        } else if (kind === 'work') {
-          await submitWork(id, text, signal)
-        } else {
-          await submitSecret(id, text, signal)
-        }
-        if (signal.aborted) return false
-        setNotice(null)
-        return true
-      } catch (error) {
-        if (signal.aborted) return false
-        if (error instanceof HostedError) {
-          if (error.status === 401) setIdentity(null)
-          else if (error.status === 409) setNotice('Another turn is running or the conversation changed. Wait for the latest reply, then try again.')
-          else if (error.status === 503) setNotice('Hosted runtime unavailable.')
-          else setNotice('Send failed.')
-        } else {
-          setNotice('Send failed.')
-        }
-        return false
-      } finally {
-        sendingRef.current = false
-        if (!signal.aborted) setSending(false)
-      }
-    },
-    [kind, id, setIdentity, closed, appendBatch],
-  )
-
-  const closeChat = useCallback(async () => {
+  const loadOlder = useCallback(() => {
     const signal = lifetimeRef.current?.signal
-    if (signal === undefined || signal.aborted || (kind !== 'secret' && kind !== 'work') || closing) return
-    setClosing(true)
-    try {
-      if (kind === 'work') await closeWork(id, signal)
-      else await closeSecret(id, signal)
-      if (!signal.aborted && useHosted.getState().active?.id === id) onClosed(id)
-    } catch (error) {
-      if (signal.aborted) return
-      if (error instanceof HostedError && error.status === 404) {
-        if (useHosted.getState().active?.id === id) onClosed(id)
-      } else if (error instanceof HostedError && error.status === 401) {
-        setIdentity(null)
-      } else {
-        setNotice('Close failed.')
-      }
-    } finally {
-      if (!signal.aborted) setClosing(false)
-    }
-  }, [kind, id, closing, onClosed, setIdentity])
-
-  const decidePermission = useCallback(
-    async (decisionId: string, decision: PermissionDecision): Promise<boolean> => {
-      const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || closed || (kind !== 'secret' && kind !== 'work')) return false
+    const before = floorRef.current
+    if (kind !== 'cloud' || before <= 1 || signal === undefined || signal.aborted) return
+    setLoadingOlder(true)
+    void (async () => {
       try {
-        const { status } =
-          kind === 'work'
-            ? await resolveWorkPermission(id, decisionId, decision, signal)
-            : await resolveSecretPermission(id, decisionId, decision, signal)
-        if (signal.aborted) return false
-        if (status === 'resolved' || status === 'already_resolved') return true
-        setNotice(status === 'unknown' ? 'This approval is no longer available.' : 'This approval option was not accepted.')
-        return false
-      } catch (error) {
-        if (signal.aborted) return false
-        if (error instanceof HostedError && error.status === 401) setIdentity(null)
-        else if (error instanceof HostedError && error.status === 404 && useHosted.getState().active?.id === id) onClosed(id)
-        else setNotice('Could not send the approval decision.')
-        return false
-      }
-    },
-    [closed, id, kind, onClosed, setIdentity],
-  )
-
-  const stopTurn = useCallback(
-    async (turnId: string): Promise<boolean> => {
-      const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || closed || (kind !== 'secret' && kind !== 'work')) return false
-      try {
-        const { requested } =
-          kind === 'work'
-            ? await cancelWorkTurn(id, turnId, signal)
-            : await cancelSecretTurn(id, turnId, signal)
-        if (signal.aborted) return false
-        if (requested === true) return true
-        setNotice('No stop was recorded for this reply.')
-      } catch (error) {
-        if (signal.aborted) return false
-        if (error instanceof HostedError && error.status === 401) setIdentity(null)
-        else if (error instanceof HostedError && error.status === 404 && useHosted.getState().active?.id === id) onClosed(id)
-        else setNotice('Could not stop the reply.')
-      }
-      return false
-    },
-    [closed, id, kind, onClosed, setIdentity],
-  )
-
-  const switchHarness = useCallback(
-    async (harness: string): Promise<boolean> => {
-      const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || closed) return false
-      try {
-        if (kind === 'cloud') {
-          const batch = await switchCloudChat(id, harness, undefined, signal)
-          if (!signal.aborted && Array.isArray(batch)) appendBatch(batch)
-          setNotice(`Switched harness to ${harness}.`)
-          return true
+        const page = await fetchCloudHistory(id, before, signal)
+        if (signal.aborted) return
+        if (!validHistoryPage(page, id) || page.before !== before || page.head !== before - 1) {
+          setNotice('Could not verify older conversation history.')
+          return
         }
-        if (kind === 'work') {
-          await switchWorkHarness(id, harness, signal)
-          setNotice(`Switched harness to ${harness}.`)
-          return true
+        if (!timeline.prepend(page)) {
+          setNotice('Could not verify older conversation history.')
+          return
         }
-        return false
-      } catch {
-        if (!signal.aborted) setNotice('Could not switch harness right now.')
-        return false
-      }
-    },
-    [closed, id, kind, appendBatch],
-  )
-
-  const runResearch = useCallback(
-    async (topic: string, depth: ResearchDepth): Promise<boolean> => {
-      const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || closed) return false
-      if (kind !== 'cloud') {
-        return send(`/research --depth ${depth} ${topic}`)
-      }
-      sendingRef.current = true
-      setSending(true)
-      try {
-        const { events: batch, evidence } = await submitCloudResearch(id, topic, depth, cursorRef.current, signal)
-        if (signal.aborted) return false
-        if (Array.isArray(batch)) appendBatch(batch)
-        if (evidence) setResearchEvidence((prev) => [evidence, ...prev])
-        setNotice(null)
-        return true
-      } catch {
-        if (!signal.aborted) setNotice('Research run failed or is unavailable on this host.')
-        return false
+        syncTimeline()
+        setCanLoadOlder(page.floor > 1)
+        publishRef.current(true)
+      } catch (error) {
+        if (signal.aborted) return
+        if (error instanceof HostedError && error.status === 401) setIdentity(null)
+        else setNotice('Could not load older history.')
       } finally {
-        sendingRef.current = false
-        if (!signal.aborted) setSending(false)
+        if (!signal.aborted) setLoadingOlder(false)
       }
-    },
-    [closed, id, kind, send, appendBatch],
-  )
+    })()
+  }, [id, kind, setIdentity, syncTimeline, timeline])
 
-  const searchModels = useCallback(
-    async (query: string): Promise<ModelSearchResult> => {
-      const signal = lifetimeRef.current?.signal
-      if (kind === 'work') return searchWorkModels(id, query, signal)
-      return {
-        guidance: 'No models reported for this session.',
-        matches: [],
-        total_available: 0,
-      }
-    },
-    [id, kind],
-  )
+  const returnToLatest = useCallback(() => {
+    timeline.showLatest()
+    syncTimeline()
+    setCanLoadOlder(timeline.snapshot().floor > 1)
+    publishRef.current(true)
+  }, [syncTimeline, timeline])
 
-  const selectModel = useCallback(
-    async (modelId: string): Promise<boolean> => {
-      const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || kind !== 'work') return false
-      try {
-        await setWorkModel(id, modelId, signal)
-        setNotice(`Model switched to ${modelId}.`)
-        return true
-      } catch {
-        if (!signal.aborted) setNotice('Could not change model right now.')
-        return false
-      }
-    },
-    [id, kind],
-  )
-
-  return {
-    events,
-    ready,
-    notice,
-    closed,
-    sending,
-    closing,
-    researchEvidence,
+  const {
     send,
     closeChat,
     decidePermission,
@@ -464,5 +524,58 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     runResearch,
     searchModels,
     selectModel,
+    switchCloudTarget,
+  } = useConversationActions({
+    kind,
+    id,
+    closed,
+    closing,
+    previewStatus: preview?.status ?? null,
+    lifetimeRef,
+    readyRef,
+    sendingRef,
+    cursorRef,
+    eventsRef,
+    promptRequestRef,
+    researchRequestRef,
+    publishRef,
+    timeline,
+    setIdentity,
+    setSending,
+    setClosing,
+    setNotice,
+    setPreview,
+    setResearchEvidence,
+    onClosed,
+  })
+
+  const liveEvents = useMemo(() => [...controlEvents, ...events], [controlEvents, events])
+
+  return {
+    events,
+    liveEvents,
+    rows,
+    ready,
+    notice,
+    closed,
+    sending,
+    closing,
+    researchEvidence,
+    preview,
+    earlierHistoryUnavailable,
+    canLoadOlder,
+    loadingOlder,
+    atLatest,
+    loadOlder,
+    returnToLatest,
+    send,
+    closeChat,
+    decidePermission,
+    stopTurn,
+    switchHarness,
+    runResearch,
+    searchModels,
+    selectModel,
+    switchCloudTarget,
   }
 }

@@ -58,8 +58,11 @@ async fn resume(
             .replace_harness_models(&binding.harness_id, session.controls().models.clone())
             .await;
     }
-    if let Some(model_id) = harness.effective_model(input.model_id) {
-        let _ = session.set_model(model_id).await;
+    if let Some(model_id) = harness.effective_model(input.model_id)
+        && let Err(error) = session.set_model(model_id).await
+    {
+        session.shutdown().await;
+        return Err(error);
     }
     Ok(LaunchedSession {
         session_lease,
@@ -93,8 +96,11 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
             .replace_harness_models(harness_id, session.controls().models.clone())
             .await;
     }
-    if let Some(model_id) = harness.effective_model(input.model_id) {
-        let _ = session.set_model(model_id).await;
+    if let Some(model_id) = harness.effective_model(input.model_id)
+        && let Err(error) = session.set_model(model_id).await
+    {
+        session.shutdown().await;
+        return Err(error);
     }
     if let Err(error) = input.store.create(logical_session_id, &wire_cwd).await {
         session.shutdown().await;

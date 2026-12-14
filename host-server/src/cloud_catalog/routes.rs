@@ -40,6 +40,7 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
             "/api/cloud/catalog/changes",
             routing::get(super::change_stream::changes),
         )
+        .route("/api/cloud/targets", routing::get(cloud_targets))
         .route(
             "/api/cloud/chats",
             routing::post(create_chat).get(list_chats),
@@ -47,6 +48,8 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
         .route("/api/cloud/chats/{id}/events", routing::get(chat_events))
         .route("/api/cloud/chats/{id}/stream", routing::get(chat_stream))
         .route("/api/cloud/chats/{id}/ws", routing::get(chat_websocket))
+        .route("/api/cloud/chats/{id}/targets", routing::get(chat_targets))
+        .route("/api/cloud/chats/{id}/history", routing::get(chat_history))
         .route("/api/cloud/chats/{id}/switch", routing::post(switch_chat))
         .route(
             "/api/cloud/chats/{id}/research",
@@ -58,6 +61,14 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
 #[cfg(target_os = "linux")]
 fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
     router
+        .route(
+            "/api/cloud/chats/{id}/attempt",
+            routing::get(super::chat_turns::attempts::get_attempt),
+        )
+        .route(
+            "/api/cloud/chats/{id}/preview",
+            routing::get(super::chat_turns::attempts::preview),
+        )
         .route(
             "/api/cloud/chats/{id}/prompts",
             routing::post(super::turn::submit),
@@ -142,9 +153,92 @@ async fn chat_events(
     Ok(Json(events))
 }
 
+#[derive(serde::Deserialize)]
+pub(super) struct HistoryQuery {
+    before: Option<i64>,
+}
+
+#[cfg(target_os = "linux")]
+async fn chat_history(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<HistoryQuery>, QueryRejection>,
+) -> Result<Json<acpc_protocol::history::HistoryPage>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let query = query_value(query)?;
+    let page = super::chat_turns::history::history_page(&catalog, &owner, id, query.before).await?;
+    Ok(Json(page))
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn chat_history() -> Result<Json<acpc_protocol::history::HistoryPage>, ApiError> {
+    Err(ApiError(
+        StatusCode::NOT_FOUND,
+        "hosted runtime unavailable",
+    ))
+}
+
+#[cfg(target_os = "linux")]
+async fn cloud_targets(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+) -> Result<Json<super::chat_turns::routing::TargetsResponse>, ApiError> {
+    hosted_auth::authenticated_email(&auth, &headers).await?;
+    let runtime = auth.runtime.clone().ok_or(ApiError(
+        StatusCode::NOT_FOUND,
+        "hosted runtime unavailable",
+    ))?;
+    let response = super::chat_turns::routing::targets_response(&runtime, None)?;
+    Ok(Json(response))
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn cloud_targets() -> Result<Json<serde_json::Value>, ApiError> {
+    Err(ApiError(
+        StatusCode::NOT_FOUND,
+        "hosted runtime unavailable",
+    ))
+}
+
+#[cfg(target_os = "linux")]
+async fn chat_targets(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<super::chat_turns::routing::TargetsResponse>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let runtime = auth.runtime.clone().ok_or(ApiError(
+        StatusCode::NOT_FOUND,
+        "hosted runtime unavailable",
+    ))?;
+    let effective =
+        match super::chat_turns::routing::effective_target(&catalog, &runtime, &owner, id).await {
+            Ok(effective) => Some(effective),
+            Err(error) if error.0 == StatusCode::NOT_FOUND => return Err(error),
+            Err(_) => None,
+        };
+    let response = super::chat_turns::routing::targets_response(&runtime, effective.as_ref())?;
+    Ok(Json(response))
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn chat_targets() -> Result<Json<serde_json::Value>, ApiError> {
+    Err(ApiError(
+        StatusCode::NOT_FOUND,
+        "hosted runtime unavailable",
+    ))
+}
+
+#[cfg(target_os = "linux")]
 async fn switch_chat(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
+    Extension(admission): Extension<super::turn_admission::TurnAdmission>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ChatSwitchInput>, JsonRejection>,
@@ -156,9 +250,62 @@ async fn switch_chat(
         valid_title(&body.harness).ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid harness"))?;
     let model = valid_optional_identifier(body.model)
         .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid model"))?;
-    let events =
-        commit(async move { catalog.switch_chat_harness(owner, id, harness, model).await }).await?;
-    Ok(Json(events))
+    let runtime = auth.runtime.clone().ok_or(ApiError(
+        StatusCode::NOT_FOUND,
+        "hosted runtime unavailable",
+    ))?;
+    let (_, target) = runtime.target(Some(&harness)).map_err(|_| {
+        ApiError(
+            StatusCode::CONFLICT,
+            "requested hosted target is unavailable",
+        )
+    })?;
+    let model = match model {
+        Some(model) if target.models.contains_key(&model) => model,
+        Some(_) => {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "requested model is unavailable for target",
+            ));
+        }
+        None => target.default_model.clone(),
+    };
+    catalog.chat_exists(&owner, id).await?;
+    let target = target.clone();
+    commit(async move {
+        let _permit = admission.try_acquire(&owner, id)?;
+        let probe = runtime
+            .start_target(&target, &model, None, false)
+            .await
+            .map_err(|_| {
+                ApiError(
+                    StatusCode::BAD_GATEWAY,
+                    "hosted target launch or model validation failed",
+                )
+            })?;
+        let native_id = probe.native_id.clone();
+        probe.shutdown().await;
+        super::chat_turns::routing::commit_switch(
+            &catalog, &owner, id, &harness, &model, &native_id,
+        )
+        .await
+    })
+    .await?;
+    Ok(Json(Vec::new()))
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn switch_chat(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<ChatSwitchInput>, JsonRejection>,
+) -> Result<Json<Vec<SessionEvent>>, ApiError> {
+    let _ = (auth, headers, path_value(id)?, json_body(body)?);
+    Err(ApiError(
+        StatusCode::NOT_FOUND,
+        "hosted runtime unavailable",
+    ))
 }
 
 async fn list_research(
@@ -188,6 +335,7 @@ async fn create_project(
         .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default harness"))?;
     let default_model = valid_optional_identifier(body.default_model)
         .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default model"))?;
+    validate_project_defaults(&auth, default_harness.as_deref(), default_model.as_deref())?;
     let record = commit(async move {
         catalog
             .create_project(owner, title, instructions, default_harness, default_model)
@@ -210,18 +358,28 @@ async fn update_project(
     let instructions = body.instructions.map(validate_instructions).transpose()?;
     let default_harness = match body.default_harness {
         Some(value) => Some(
-            valid_optional_identifier(Some(value))
+            valid_optional_identifier(value)
                 .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default harness"))?,
         ),
         None => None,
     };
     let default_model = match body.default_model {
         Some(value) => Some(
-            valid_optional_identifier(Some(value))
+            valid_optional_identifier(value)
                 .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default model"))?,
         ),
         None => None,
     };
+    let (current_harness, current_model) = catalog.project_defaults(&owner, id).await?;
+    let merged_harness = match &default_harness {
+        Some(value) => value.clone(),
+        None => current_harness,
+    };
+    let merged_model = match &default_model {
+        Some(value) => value.clone(),
+        None => current_model,
+    };
+    validate_project_defaults(&auth, merged_harness.as_deref(), merged_model.as_deref())?;
     let record = commit(async move {
         catalog
             .update_project(owner, id, instructions, default_harness, default_model)
@@ -300,7 +458,13 @@ async fn create_chat(
     let title =
         valid_title(&body.title).ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid title"))?;
     let project_id = body.project_id;
-    let record = commit(async move { catalog.create_chat(owner, project_id, title).await }).await?;
+    let requested_id = body.id;
+    let record = commit(async move {
+        catalog
+            .create_chat(owner, requested_id, project_id, title)
+            .await
+    })
+    .await?;
     Ok((StatusCode::CREATED, Json(record)))
 }
 
@@ -313,6 +477,57 @@ async fn list_chats(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let records = catalog.list_chats(owner, page::parse(query)?).await?;
     Ok(Json(records))
+}
+
+#[cfg(target_os = "linux")]
+fn validate_project_defaults(
+    auth: &HostedAuth,
+    harness: Option<&str>,
+    model: Option<&str>,
+) -> Result<(), ApiError> {
+    let Some(runtime) = &auth.runtime else {
+        return Ok(());
+    };
+    let host_default = runtime.target(None).ok().map(|(harness, _)| harness);
+    let effective_harness = harness.or(host_default);
+    if let Some(harness) = effective_harness {
+        runtime.target(Some(harness)).map_err(|_| {
+            ApiError(
+                StatusCode::CONFLICT,
+                "requested hosted target is unavailable",
+            )
+        })?;
+    }
+    if let Some(model) = model {
+        let Some(harness) = effective_harness else {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "project default model has no hosted target",
+            ));
+        };
+        let (_, target) = runtime.target(Some(harness)).map_err(|_| {
+            ApiError(
+                StatusCode::CONFLICT,
+                "requested hosted target is unavailable",
+            )
+        })?;
+        if !target.models.contains_key(model) {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "requested model is unavailable for target",
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn validate_project_defaults(
+    _auth: &HostedAuth,
+    _harness: Option<&str>,
+    _model: Option<&str>,
+) -> Result<(), ApiError> {
+    Ok(())
 }
 
 fn validate_instructions(instructions: String) -> Result<String, ApiError> {

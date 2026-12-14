@@ -71,41 +71,55 @@ pub async fn start_bridge(
     let task_cancel = cancel.clone();
     let session_id = registration.logical_session_id;
     tokio::spawn(async move {
-        let mut cursor = 0i64;
-        let mut poll = tokio::time::interval(Duration::from_millis(120));
-        poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut subscription = match store.subscribe(session_id, 0).await {
+            Ok(subscription) => subscription,
+            Err(_) => {
+                let _ = send_bounded(&mut sink, Message::Close(None)).await;
+                return;
+            }
+        };
         let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 _ = task_cancel.cancelled() => {
-                    let _ = sink.send(Message::Close(None)).await;
+                    let _ = send_bounded(&mut sink, Message::Close(None)).await;
                     break;
                 }
                 Some(message) = out_rx.recv() => {
-                    if let Ok(text) = serde_json::to_string(&message)
-                        && sink.send(Message::Text(text.into())).await.is_err()
-                    {
+                    let sent = match serde_json::to_string(&message) {
+                        Ok(text) => send_bounded(&mut sink, Message::Text(text.into())).await,
+                        Err(_) => false,
+                    };
+                    if !sent {
                         break;
                     }
                 }
-                _ = poll.tick() => {
-                    if let Ok(events) = store.replay(session_id, cursor).await {
-                        for event in events {
-                            cursor = cursor.max(event.seq);
-                            let packet = BridgeClientMessage::Event { event };
-                            if let Ok(text) = serde_json::to_string(&packet)
-                                && sink.send(Message::Text(text.into())).await.is_err()
-                            {
-                                return;
-                            }
+                batch = subscription.next_batch() => {
+                    let Ok(batch) = batch else {
+                        break;
+                    };
+                    let mut sent = true;
+                    for event in batch.iter() {
+                        let packet = BridgeClientMessage::Event { event: event.clone() };
+                        sent = match serde_json::to_string(&packet) {
+                            Ok(text) => send_bounded(&mut sink, Message::Text(text.into())).await,
+                            Err(_) => false,
+                        };
+                        if !sent {
+                            break;
                         }
+                    }
+                    if !sent {
+                        break;
                     }
                 }
                 _ = heartbeat.tick() => {
-                    if let Ok(text) = serde_json::to_string(&BridgeClientMessage::Heartbeat)
-                        && sink.send(Message::Text(text.into())).await.is_err()
-                    {
+                    let sent = match serde_json::to_string(&BridgeClientMessage::Heartbeat) {
+                        Ok(text) => send_bounded(&mut sink, Message::Text(text.into())).await,
+                        Err(_) => false,
+                    };
+                    if !sent {
                         break;
                     }
                 }
@@ -126,7 +140,7 @@ pub async fn start_bridge(
                             }
                         }
                         Some(Ok(Message::Ping(payload))) => {
-                            if sink.send(Message::Pong(payload)).await.is_err() {
+                            if !send_bounded(&mut sink, Message::Pong(payload)).await {
                                 break;
                             }
                         }
@@ -160,4 +174,13 @@ pub async fn reply_bridge(
 
 pub fn error_payload(message: &str) -> Value {
     json!({"error": message})
+}
+
+async fn send_bounded<S>(sink: &mut S, message: Message) -> bool
+where
+    S: futures_util::Sink<Message> + Unpin,
+{
+    tokio::time::timeout(Duration::from_secs(5), sink.send(message))
+        .await
+        .is_ok_and(|result| result.is_ok())
 }

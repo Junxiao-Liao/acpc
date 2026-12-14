@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { fetchSecretForm, resolveSecretForm, HostedError } from './api'
+import { fetchSecretForm, fetchWorkForm, resolveSecretForm, resolveWorkForm, HostedError } from './api'
 import { SecretFormField } from './SecretFormField'
 import { formContent } from './formProjection'
 import type { FormDecision, FormField, FormRequest } from './formProjection'
 import { useHosted } from './store'
 
-export function SecretFormPrompt({ chatId, pending }: { chatId: string; pending: FormRequest }) {
+export function SecretFormPrompt({ chatId, pending, kind = 'secret' }: { chatId: string; pending: FormRequest; kind?: 'secret' | 'work' }) {
   const setIdentity = useHosted((state) => state.setIdentity)
   const [fields, setFields] = useState<FormField[] | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -24,7 +24,8 @@ export function SecretFormPrompt({ chatId, pending }: { chatId: string; pending:
     setFields(null)
     setNotice(null)
     setUnavailable(false)
-    fetchSecretForm(chatId, pending.id, controller.signal)
+    const load = kind === 'work' ? fetchWorkForm : fetchSecretForm
+    load(chatId, pending.id, controller.signal)
       .then(({ card, fields: loaded }) => {
         if (controller.signal.aborted) return
         if (card.decision_id === pending.id) setFields(loaded)
@@ -47,7 +48,7 @@ export function SecretFormPrompt({ chatId, pending }: { chatId: string; pending:
       lifetimeRef.current = null
       controller.abort()
     }
-  }, [chatId, pending.id, reload, setIdentity])
+  }, [chatId, pending.id, reload, setIdentity, kind])
 
   const decide = useCallback(
     async (decision: FormDecision): Promise<void> => {
@@ -57,7 +58,8 @@ export function SecretFormPrompt({ chatId, pending }: { chatId: string; pending:
       setBusy(true)
       setNotice(null)
       try {
-        const { status } = await resolveSecretForm(chatId, pending.id, decision, signal)
+        const resolve = kind === 'work' ? resolveWorkForm : resolveSecretForm
+        const { status } = await resolve(chatId, pending.id, decision, signal)
         if (signal.aborted) return
         if (status === 'resolved' || status === 'already_resolved') {
           setAwaitingConfirmation(true)
@@ -85,7 +87,7 @@ export function SecretFormPrompt({ chatId, pending }: { chatId: string; pending:
         }
       }
     },
-    [chatId, pending.id, setIdentity],
+    [chatId, pending.id, setIdentity, kind],
   )
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -101,7 +103,6 @@ export function SecretFormPrompt({ chatId, pending }: { chatId: string; pending:
 
   return (
     <article className="permission-prompt secret-form">
-      <p>{pending.message}</p>
       <p className="secret-form-hint">Do not enter credentials or secrets.</p>
       {!awaitingConfirmation && (unavailable || (fields === null && notice !== null)) ? (
         <div className="permission-options">

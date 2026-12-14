@@ -1,15 +1,15 @@
 use std::path::{Path, PathBuf};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
-use acpc_core::handoff::{HandoffSource, prepare_switch};
-use acpc_core::orchestration::OrchestrationSession;
-use acpc_core::turn_queue::TurnQueue;
-use acpc_core::{ActiveOrchestration, LocalEventStore, Session, SessionLease, TierMode};
+use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, TierMode};
+use acpc_protocol::history::HistoryPage;
+use acpc_protocol::remote_work::BridgeClientMessage;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::launch_session::{self, LaunchInput};
+use crate::remote_bridge::{error_payload, reply_bridge};
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::input::FusionApply;
 use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget, Overlay};
@@ -17,32 +17,33 @@ use crate::tui_app::state::TuiState;
 use crate::tui_app::text_input::TextInput;
 
 pub struct ActiveSession {
-    pub _lease: SessionLease,
-    pub session: Session,
+    pub live: LiveSession,
     pub logical_session_id: Uuid,
-    pub broker: DecisionBroker,
-    pub queue: TurnQueue,
-    pub orch_session: OrchestrationSession,
 }
 
 impl ActiveSession {
     pub async fn shutdown(self) {
-        self.orch_session.shutdown().await;
-        self.session.shutdown().await;
+        self.live.stop().await;
     }
+}
+
+pub struct StartedOutcome {
+    pub launched: launch_session::LaunchedSession,
+    pub history: Result<HistoryPage, String>,
 }
 
 pub enum SessionBgResult {
     Started {
         op_id: u64,
-        outcome: Result<launch_session::LaunchedSession, String>,
+        outcome: Result<Box<StartedOutcome>, String>,
         notice: String,
+        initial_prompt: Option<String>,
     },
     Switched {
         op_id: u64,
         target: String,
-        outcome: Result<Session, String>,
-        post_model: Option<String>,
+        outcome: Result<(), String>,
+        post_model_outcome: Option<Result<(), String>>,
     },
 }
 
@@ -53,6 +54,19 @@ pub struct StartSessionRequest {
     pub model_id: Option<String>,
     pub import_native: Option<String>,
     pub notice: String,
+    pub initial_prompt: Option<String>,
+}
+
+async fn started_outcome(
+    store: LocalEventStore,
+    launched: anyhow::Result<launch_session::LaunchedSession>,
+) -> Result<Box<StartedOutcome>, String> {
+    let launched = launched.map_err(|error| error.to_string())?;
+    let history = store
+        .history_page(launched.logical_session_id, None)
+        .await
+        .map_err(|error| error.to_string());
+    Ok(Box::new(StartedOutcome { launched, history }))
 }
 
 pub fn spawn_start_session(
@@ -68,22 +82,30 @@ pub fn spawn_start_session(
         model_id,
         import_native,
         notice,
+        initial_prompt,
     } = req;
     tokio::spawn(async move {
-        let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err("Connection cancelled.".to_owned()),
-            res = start_new_session_raw(
-                &store,
-                &local_cwd,
-                harness_id.as_deref(),
-                model_id.as_deref(),
-                import_native.as_deref(),
-            ) => res.map_err(|e| e.to_string()),
+        let outcome = if cancel.is_cancelled() {
+            Err("Connection cancelled.".to_owned())
+        } else {
+            started_outcome(
+                store.clone(),
+                start_new_session_raw(
+                    &store,
+                    &local_cwd,
+                    harness_id.as_deref(),
+                    model_id.as_deref(),
+                    import_native.as_deref(),
+                )
+                .await,
+            )
+            .await
         };
         let _ = tx.send(SessionBgResult::Started {
             op_id,
             outcome,
             notice,
+            initial_prompt,
         });
     });
 }
@@ -93,32 +115,37 @@ pub fn spawn_resume_session(
     store: LocalEventStore,
     logical_session_id: Uuid,
     model_override: Option<String>,
+    initial_prompt: Option<String>,
     cancel: CancellationToken,
     tx: mpsc::UnboundedSender<SessionBgResult>,
 ) {
     tokio::spawn(async move {
         let short = logical_session_id.to_string()[..8].to_owned();
-        let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err("Resume cancelled.".to_owned()),
-            res = resume_existing_raw(&store, logical_session_id, model_override.as_deref()) => {
-                res.map_err(|e| e.to_string())
-            }
+        let outcome = if cancel.is_cancelled() {
+            Err("Resume cancelled.".to_owned())
+        } else {
+            started_outcome(
+                store.clone(),
+                resume_existing_raw(&store, logical_session_id, model_override.as_deref()).await,
+            )
+            .await
         };
         let _ = tx.send(SessionBgResult::Started {
             op_id,
             outcome,
             notice: format!("Resumed session #{short}."),
+            initial_prompt,
         });
     });
 }
 
 pub struct SwitchHarnessRequest {
     pub op_id: u64,
-    pub logical_session_id: Uuid,
+    pub live: LiveSession,
     pub local_cwd: PathBuf,
-    pub from_harness: String,
     pub target: String,
     pub post_model: Option<String>,
+    pub bridge_reply: Option<(mpsc::Sender<BridgeClientMessage>, Uuid)>,
 }
 
 pub fn spawn_switch_harness(
@@ -129,36 +156,46 @@ pub fn spawn_switch_harness(
 ) {
     let SwitchHarnessRequest {
         op_id,
-        logical_session_id,
+        live,
         local_cwd,
-        from_harness,
         target,
         post_model,
+        bridge_reply,
     } = req;
     tokio::spawn(async move {
-        let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err("Switch cancelled.".to_owned()),
-            res = async {
-                let registry = store.load_registry().await?;
-                prepare_switch(
-                    &store,
-                    logical_session_id,
-                    &registry,
-                    &local_cwd,
-                    HandoffSource {
-                        harness_id: from_harness.as_str(),
-                        is_local: true,
-                    },
-                    &target,
-                )
-                .await
-            } => res.map_err(|e| e.to_string()),
+        let outcome = if cancel.is_cancelled() {
+            (Err("Switch cancelled.".to_owned()), None)
+        } else {
+            let result = async {
+                let registry = std::sync::Arc::new(store.load_registry().await?);
+                live.switch_local_harness(registry, local_cwd, target.clone())
+                    .await?;
+                let mut post_model_outcome = None;
+                if let Some(model_id) = post_model {
+                    post_model_outcome =
+                        Some(live.set_model(model_id).await.map_err(|e| e.to_string()));
+                }
+                anyhow::Ok(post_model_outcome)
+            }
+            .await;
+            match result {
+                Ok(post_model_outcome) => (Ok(()), post_model_outcome),
+                Err(error) => (Err(error.to_string()), None),
+            }
         };
+        let (outcome, post_model_outcome) = outcome;
+        if let Some((reply, request_id)) = bridge_reply {
+            let (ok, payload) = match &outcome {
+                Ok(()) => (true, serde_json::json!({"harness": target})),
+                Err(error) => (false, error_payload(error)),
+            };
+            reply_bridge(&reply, request_id, ok, payload).await;
+        }
         let _ = tx.send(SessionBgResult::Switched {
             op_id,
             target,
             outcome,
-            post_model,
+            post_model_outcome,
         });
     });
 }
@@ -215,22 +252,32 @@ pub async fn resume_existing_raw(
 }
 
 pub async fn finalize_active(
-    launched: launch_session::LaunchedSession,
+    started: StartedOutcome,
     store: &LocalEventStore,
     state: &mut TuiState,
+    orchestration_override: Option<ActiveOrchestration>,
 ) -> ActiveSession {
+    let StartedOutcome { launched, history } = started;
     let logical_session_id = launched.logical_session_id;
     let controls = launched.session.controls().clone();
     state.local_cwd = launched.local_cwd.clone();
     state.reset_for_session(logical_session_id, launched.harness_id, controls);
-    refresh_events(store, logical_session_id, state).await;
-    ActiveSession {
-        _lease: launched.session_lease,
-        session: launched.session,
+    match history {
+        Ok(page) => crate::tui_app::history_view::apply_latest_page(state, page),
+        Err(error) => state.notice = format!("History load failed: {error}"),
+    }
+    state.session_connected = true;
+    let live = LiveSession::start_local_with_policy(
+        launched.session,
+        store.clone(),
         logical_session_id,
-        broker: DecisionBroker::new(store.clone(), logical_session_id),
-        queue: TurnQueue::new(store.clone(), logical_session_id),
-        orch_session: OrchestrationSession::default(),
+        launched.session_lease,
+        launched.local_cwd.clone(),
+        orchestration_override,
+    );
+    ActiveSession {
+        live,
+        logical_session_id,
     }
 }
 
@@ -297,7 +344,7 @@ pub fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestrati
 }
 
 pub async fn open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
-    open_pending_form_from_broker(active.map(|live| &live.broker), state).await;
+    open_pending_form_from_broker(active.map(|active| active.live.broker()), state).await;
 }
 
 pub async fn open_pending_form_from_broker(broker: Option<&DecisionBroker>, state: &mut TuiState) {
@@ -315,59 +362,4 @@ pub async fn open_pending_form_from_broker(broker: Option<&DecisionBroker>, stat
         }
     }
     state.overlay = Some(Overlay::Form(FormState::from_card(first)));
-}
-
-pub async fn perform_switch(
-    active: &mut ActiveSession,
-    store: &LocalEventStore,
-    local_cwd: &Path,
-    target: &str,
-    state: &mut TuiState,
-) {
-    if target.is_empty() || target == state.harness.as_str() {
-        return;
-    }
-    let Ok(registry) = store.load_registry().await else {
-        state.notice = "Switch failed: registry unavailable.".to_owned();
-        return;
-    };
-    match prepare_switch(
-        store,
-        active.logical_session_id,
-        &registry,
-        local_cwd,
-        HandoffSource {
-            harness_id: state.harness.as_str(),
-            is_local: true,
-        },
-        target,
-    )
-    .await
-    {
-        Ok(replacement) => {
-            let old_orch = std::mem::take(&mut active.orch_session);
-            old_orch.shutdown().await;
-            state.controls = replacement.controls().clone();
-            let old = std::mem::replace(&mut active.session, replacement);
-            old.shutdown().await;
-            active.broker = DecisionBroker::new(store.clone(), active.logical_session_id);
-            state.harness = target.to_owned();
-            state.notice = format!("Switched to {target}.");
-        }
-        Err(error) => {
-            state.notice = format!("Switch failed: {error}");
-        }
-    }
-}
-
-pub async fn refresh_events(
-    store: &LocalEventStore,
-    logical_session_id: Uuid,
-    state: &mut TuiState,
-) {
-    if let Ok(events) = store.replay(logical_session_id, state.last_seq).await {
-        for event in &events {
-            state.apply_event(event);
-        }
-    }
 }

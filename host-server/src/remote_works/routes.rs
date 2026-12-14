@@ -13,6 +13,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use super::history::BridgeEventRejection;
 use super::store::BridgedRegistration;
 use crate::ApiError;
 use crate::event_cursor::{EventsQuery, parse_cursor};
@@ -67,6 +68,7 @@ pub(crate) fn router() -> Router<HostedAuth> {
         )
         .route("/api/works/{id}", routing::delete(close_work))
         .route("/api/works/{id}/events", routing::get(work_events))
+        .route("/api/works/{id}/snapshot", routing::get(work_snapshot))
         .route("/api/works/{id}/stream", routing::get(work_stream))
         .route("/api/works/{id}/ws", routing::get(work_websocket))
         .route("/api/works/{id}/prompts", routing::post(submit_prompt))
@@ -80,7 +82,7 @@ pub(crate) fn router() -> Router<HostedAuth> {
         )
         .route(
             "/api/works/{id}/forms/{decision_id}",
-            routing::post(resolve_form),
+            routing::get(get_form).post(resolve_form),
         )
         .route("/api/works/{id}/switch", routing::post(switch_harness))
         .route("/api/works/{id}/model", routing::post(set_model))
@@ -156,14 +158,22 @@ async fn run_bridge_socket(auth: HostedAuth, owner: String, socket: WebSocket) {
                     Some(Ok(Message::Text(text))) => {
                         match serde_json::from_str::<BridgeClientMessage>(&text) {
                             Ok(BridgeClientMessage::Event { event }) => {
-                                auth.remote_works
-                                    .push_bridged_event(&owner, id, event, auth.web_push.as_ref())
-                                    .await;
+                                match auth.remote_works
+                                    .push_bridged_event(&owner, id, &state, event, auth.web_push.as_ref())
+                                    .await
+                                {
+                                    Ok(()) | Err(BridgeEventRejection::Duplicate) => {}
+                                    Err(_) => break,
+                                }
                             }
                             Ok(BridgeClientMessage::Controls { controls }) => {
-                                auth.remote_works
-                                    .update_bridged_controls(&owner, id, controls)
-                                    .await;
+                                if auth.remote_works
+                                    .update_bridged_controls(&owner, id, &state, controls)
+                                    .await
+                                    .is_err()
+                                {
+                                    break;
+                                }
                             }
                             Ok(BridgeClientMessage::Response { request_id, ok, payload }) => {
                                 auth.remote_works
@@ -213,13 +223,13 @@ async fn create_hosted_work(
         .title
         .unwrap_or_else(|| "Hosted Agentic Work".to_owned());
     let runtime = auth
-        .secret_chats
+        .runtime
         .as_ref()
         .ok_or(ApiError(
             StatusCode::NOT_FOUND,
             "hosted works runtime unavailable",
         ))?
-        .runtime();
+        .clone();
     let push = auth.web_push.clone();
     let works = auth.remote_works.clone();
     let created =
@@ -272,6 +282,19 @@ async fn work_events(
     }
     let events = auth.remote_works.replay(&owner, id, after_seq).await?;
     Ok(Json(serde_json::to_value(events).map_err(|_| {
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
+    })?))
+}
+
+async fn work_snapshot(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let snapshot = auth.remote_works.snapshot(&owner, id).await?;
+    Ok(Json(serde_json::to_value(snapshot).map_err(|_| {
         ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
     })?))
 }
@@ -396,6 +419,27 @@ async fn resolve_permission(
         )
         .await?;
     Ok(Json(reply))
+}
+
+async fn get_form(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let (id, decision_id) = path_value(ids)?;
+    let payload = auth
+        .remote_works
+        .dispatch(
+            &owner,
+            id,
+            BridgeServerMessage::GetForm {
+                request_id: Uuid::new_v4(),
+                decision_id,
+            },
+        )
+        .await?;
+    Ok(Json(payload))
 }
 
 async fn resolve_form(

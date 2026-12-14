@@ -1,0 +1,138 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+#[cfg(target_os = "linux")]
+use acpc_core::LiveSession;
+use acpc_protocol::remote_work::BridgeServerMessage;
+use axum::http::StatusCode;
+use serde_json::Value;
+#[cfg(target_os = "linux")]
+use serde_json::json;
+use tokio::sync::oneshot;
+use tokio::time::timeout;
+use uuid::Uuid;
+
+use super::store::{BridgedState, RemoteWorks, WorkBackend};
+use crate::ApiError;
+
+const BRIDGE_RPC_TIMEOUT: Duration = Duration::from_secs(30);
+
+impl RemoteWorks {
+    pub(super) async fn dispatch(
+        &self,
+        owner: &str,
+        id: Uuid,
+        command: BridgeServerMessage,
+    ) -> Result<Value, ApiError> {
+        enum Target {
+            Bridged(Arc<BridgedState>),
+            #[cfg(target_os = "linux")]
+            Hosted(LiveSession),
+        }
+        let target = {
+            let works = self.inner.works.lock().await;
+            let entry = works
+                .get(&id)
+                .filter(|entry| entry.owner == owner)
+                .ok_or(ApiError(StatusCode::NOT_FOUND, "remote work not found"))?;
+            match &entry.backend {
+                WorkBackend::Bridged(state) => Target::Bridged(Arc::clone(state)),
+                #[cfg(target_os = "linux")]
+                WorkBackend::Hosted { session, .. } => Target::Hosted(session.clone()),
+            }
+        };
+        match target {
+            Target::Bridged(state) => {
+                let request_id = match &command {
+                    BridgeServerMessage::SubmitPrompt { request_id, .. }
+                    | BridgeServerMessage::CancelTurn { request_id, .. }
+                    | BridgeServerMessage::ResolvePermission { request_id, .. }
+                    | BridgeServerMessage::ResolveForm { request_id, .. }
+                    | BridgeServerMessage::GetForm { request_id, .. }
+                    | BridgeServerMessage::SwitchHarness { request_id, .. }
+                    | BridgeServerMessage::SetModel { request_id, .. } => *request_id,
+                    _ => return Err(ApiError(StatusCode::BAD_REQUEST, "invalid remote command")),
+                };
+                let (tx, rx) = oneshot::channel();
+                state.pending.lock().await.insert(request_id, tx);
+                if state.outbound.send(command).await.is_err() {
+                    state.pending.lock().await.remove(&request_id);
+                    return Err(ApiError(StatusCode::GONE, "remote work disconnected"));
+                }
+                match timeout(BRIDGE_RPC_TIMEOUT, rx).await {
+                    Ok(Ok(result)) => result,
+                    Ok(Err(_)) => Err(ApiError(StatusCode::GONE, "remote work disconnected")),
+                    Err(_) => {
+                        state.pending.lock().await.remove(&request_id);
+                        Err(ApiError(
+                            StatusCode::GATEWAY_TIMEOUT,
+                            "remote work timed out",
+                        ))
+                    }
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Target::Hosted(session) => match command {
+                BridgeServerMessage::SubmitPrompt { text, .. } => {
+                    let turn_id = session
+                        .submit(text)
+                        .await
+                        .map_err(|_| ApiError(StatusCode::CONFLICT, "prompt not accepted"))?;
+                    Ok(json!({"turn_id": turn_id}))
+                }
+                BridgeServerMessage::CancelTurn { turn_id, .. } => {
+                    let requested = session.cancel(turn_id).await.map_err(|_| {
+                        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "cancel failed")
+                    })?;
+                    Ok(json!({"requested": requested}))
+                }
+                BridgeServerMessage::ResolvePermission {
+                    decision_id,
+                    decision,
+                    ..
+                } => {
+                    let status = session
+                        .broker()
+                        .resolve(decision_id, decision)
+                        .await
+                        .map_err(|_| {
+                            ApiError(StatusCode::INTERNAL_SERVER_ERROR, "decision failed")
+                        })?;
+                    Ok(json!({"status": status}))
+                }
+                BridgeServerMessage::ResolveForm {
+                    decision_id,
+                    decision,
+                    ..
+                } => {
+                    let status = session
+                        .broker()
+                        .resolve_form(decision_id, decision)
+                        .await
+                        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "form failed"))?;
+                    Ok(json!({"status": status}))
+                }
+                BridgeServerMessage::GetForm { decision_id, .. } => {
+                    match session.broker().form(decision_id).await {
+                        Some(form) => Ok(serde_json::to_value(form).map_err(|_| {
+                            ApiError(StatusCode::INTERNAL_SERVER_ERROR, "form encoding failed")
+                        })?),
+                        None => Err(ApiError(StatusCode::NOT_FOUND, "form unavailable")),
+                    }
+                }
+                BridgeServerMessage::SetModel { model_id, .. } => {
+                    session
+                        .set_model(model_id.clone())
+                        .await
+                        .map_err(|_| ApiError(StatusCode::CONFLICT, "model change rejected"))?;
+                    Ok(json!({"model": model_id}))
+                }
+                BridgeServerMessage::SwitchHarness { .. } => Err(ApiError(
+                    StatusCode::NOT_IMPLEMENTED,
+                    "hosted work harness switching is unavailable",
+                )),
+                _ => Err(ApiError(StatusCode::BAD_REQUEST, "invalid command")),
+            },
+        }
+    }
+}

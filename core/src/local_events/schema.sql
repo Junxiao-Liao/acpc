@@ -19,6 +19,18 @@ ON session_events (logical_session_id, kind, seq DESC);
 CREATE INDEX IF NOT EXISTS sessions_created_idx
 ON sessions (created_at_ms DESC, logical_session_id DESC);
 
+CREATE TABLE IF NOT EXISTS session_history_checkpoints (
+    logical_session_id TEXT PRIMARY KEY NOT NULL,
+    version INTEGER NOT NULL,
+    floor INTEGER NOT NULL CHECK (floor > 0),
+    head INTEGER NOT NULL CHECK (head >= 0),
+    state_json TEXT NOT NULL,
+    facts_json TEXT NOT NULL,
+    checksum TEXT NOT NULL,
+    updated_at_ms INTEGER NOT NULL,
+    FOREIGN KEY (logical_session_id) REFERENCES sessions (logical_session_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS harnesses (
     harness_id TEXT PRIMARY KEY NOT NULL,
     command TEXT NOT NULL,

@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type {
-  CloudCacheSnapshot,
   Harness,
   LocalSettings,
   LoginStatus,
   Summary,
 } from './api'
 import { errorMessage, requireData, requireSuccess } from './api'
+import { MoreMenu } from '../features/conversation/ReadingPane'
 import { FusionPanel } from './FusionPanel'
 import { HarnessesPanel } from './HarnessesPanel'
 import { LocalConversation } from './LocalConversation'
+import { LocalNewSession } from './LocalNewSession'
 
 type ActivePanel = 'none' | 'harnesses' | 'tiers' | 'models'
 
@@ -19,12 +20,17 @@ export function LocalWorkspace() {
   const [harnesses, setHarnesses] = useState<Harness[] | null>(null)
   const [settings, setSettings] = useState<LocalSettings | null>(null)
   const [sessions, setSessions] = useState<Summary[] | null>(null)
-  const [cloudCache, setCloudCache] = useState<CloudCacheSnapshot | null>(null)
   const [harness, setHarness] = useState('')
   const [panel, setPanel] = useState<ActivePanel>('none')
+  const [navCollapsed, setNavCollapsed] = useState(true)
   const [notice, setNotice] = useState('')
   const [loginStatus, setLoginStatus] = useState<LoginStatus | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [sessionQuery, setSessionQuery] = useState('')
+  const [attentionCount, setAttentionCount] = useState(0)
+  const [attentionItems, setAttentionItems] = useState<Array<{ type: string; kind?: string; id?: string; decision_id?: string }>>([])
+  const [attentionChooserOpen, setAttentionChooserOpen] = useState(false)
+  const [attentionFocus, setAttentionFocus] = useState<{ sessionId: string; decisionId: string } | null>(null)
   const [activeIds, setActiveIds] = useState<ReadonlySet<string>>(new Set())
   const [busyLabel, setBusyLabel] = useState<string | null>(null)
   const loginPollRef = useRef<{ cancelled: boolean; timer?: ReturnType<typeof setTimeout> }>({
@@ -48,11 +54,10 @@ export function LocalWorkspace() {
   const refresh = useCallback(async () => {
     if (api === undefined) return
     try {
-      const [harnessReply, settingsReply, sessionReply, cached] = await Promise.all([
+      const [harnessReply, settingsReply, sessionReply] = await Promise.all([
         api.harnesses(),
         api.settings(),
         api.sessions(),
-        api.cloudCache().catch(() => null),
       ])
       const harnessList = requireData(requireSuccess(harnessReply))
       const loadedSettings = requireData(requireSuccess(settingsReply))
@@ -60,7 +65,6 @@ export function LocalWorkspace() {
       setHarnesses(harnessList)
       setSettings(loadedSettings)
       setSessions(sessionList)
-      setCloudCache(cached)
       setActiveIds((current) => {
         const next = new Set<string>()
         for (const s of sessionList) {
@@ -68,6 +72,7 @@ export function LocalWorkspace() {
             next.add(s.id)
           }
         }
+        if (next.size === current.size && [...next].every((id) => current.has(id))) return current
         return next
       })
       const preferred =
@@ -86,9 +91,87 @@ export function LocalWorkspace() {
     }
   }, [api])
 
+  const refreshAttention = useCallback(async (): Promise<Array<{ type: string; kind?: string; id?: string; decision_id?: string }>> => {
+    if (api?.attention === undefined) return []
+    try {
+      const reply = await api.attention()
+      if (reply.status === 200 && Array.isArray(reply.data)) {
+        setAttentionCount(reply.data.length)
+        setAttentionItems(reply.data)
+        return reply.data
+      }
+    } catch {}
+    return []
+  }, [api])
+
+  const openAttention = useCallback(async (decisionId?: string) => {
+    const items = await refreshAttention()
+    const reachable = items.filter((entry) => typeof entry.id === 'string' && sessions?.some((session) => session.id === entry.id))
+    const item = decisionId === undefined
+      ? reachable[0]
+      : reachable.find((entry) => entry.decision_id === decisionId)
+    if (item?.id !== undefined && typeof item.decision_id === 'string') {
+      setAttentionFocus({ sessionId: item.id, decisionId: item.decision_id })
+      setSelectedId(item.id)
+      setAttentionChooserOpen(false)
+      setNavCollapsed(true)
+    } else setNotice('That request is no longer pending or was resolved elsewhere.')
+  }, [refreshAttention, sessions])
+
+  const openAttentionList = useCallback(async () => {
+    const items = await refreshAttention()
+    const reachable = items.filter((entry) => typeof entry.id === 'string' && sessions?.some((session) => session.id === entry.id))
+    if (reachable.length === 0) {
+      setNotice('There are no pending requests.')
+    } else if (reachable.length === 1) {
+      void openAttention(reachable[0].decision_id)
+    } else {
+      setAttentionChooserOpen(true)
+    }
+  }, [refreshAttention, sessions, openAttention])
+
   useEffect(() => {
     void refresh()
-  }, [refresh])
+    void refreshAttention()
+  }, [refresh, refreshAttention])
+
+  useEffect(() => {
+    const update = () => void refreshAttention()
+    const visible = () => {
+      if (document.visibilityState === 'visible') update()
+    }
+    window.addEventListener('acpc-local-decisions', update)
+    document.addEventListener('visibilitychange', visible)
+    return () => {
+      window.removeEventListener('acpc-local-decisions', update)
+      document.removeEventListener('visibilitychange', visible)
+    }
+  }, [refreshAttention])
+
+  useEffect(() => {
+    if (api === undefined || typeof api.subscribeSession !== 'function') return
+    const subscribeSession = api.subscribeSession
+    let dead = false
+    const subscriptions: Array<() => void> = []
+    for (const id of activeIds) {
+      if (id === selectedId) continue
+      void api.history(id).then((reply) => {
+        if (dead || reply.status < 200 || reply.status >= 300 || reply.data === null) return
+        const unsubscribe = subscribeSession(
+          id,
+          reply.data.head,
+          () => void refreshAttention(),
+          () => {},
+        )
+        if (dead) unsubscribe()
+        else subscriptions.push(unsubscribe)
+      }).catch(() => {})
+    }
+    return () => {
+      dead = true
+      for (const unsubscribe of subscriptions.splice(0)) unsubscribe()
+    }
+  }, [api, activeIds, refreshAttention, selectedId])
 
   const mutate = async (label: string, action: () => Promise<void>) => {
     if (busy) return
@@ -107,6 +190,7 @@ export function LocalWorkspace() {
         const created = requireData(requireSuccess(await api.create(harness)))
         setActiveIds((current) => new Set(current).add(created.id))
         setSelectedId(created.id)
+        setNavCollapsed(true)
         setPanel('none')
         await refresh()
       } catch (error) {
@@ -155,17 +239,21 @@ export function LocalWorkspace() {
       }
     })
 
-  const resume = (id: string) =>
-    mutate(`Resuming session ${id.slice(0, 8)}...`, async () => {
-      if (api === undefined) return
-      try {
-        requireSuccess(await api.resume(id))
-        setActiveIds((current) => new Set(current).add(id))
-        setNotice('')
-      } catch (error) {
-        setNotice(errorMessage(error, 'Could not resume the session.'))
-      }
-    })
+  const resume = async (id: string): Promise<boolean> => {
+    if (api === undefined || busy) return false
+    setBusyLabel(`Resuming session ${id.slice(0, 8)}...`)
+    try {
+      requireSuccess(await api.resume(id))
+      setActiveIds((current) => new Set(current).add(id))
+      setNotice('')
+      return true
+    } catch (error) {
+      setNotice(errorMessage(error, 'Could not resume the session.'))
+      return false
+    } finally {
+      setBusyLabel(null)
+    }
+  }
 
   const release = (id: string) =>
     mutate(`Stopping session ${id.slice(0, 8)}...`, async () => {
@@ -198,6 +286,18 @@ export function LocalWorkspace() {
 
   return (
     <div className="workspace">
+      <button
+        type="button"
+        className="nav-toggle"
+        aria-expanded={!navCollapsed}
+        aria-controls="local-sidebar"
+        aria-label="Conversations"
+        onClick={() => setNavCollapsed((current) => !current)}
+      >
+        <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
+          <path d="M4 6h14M4 11h14M4 16h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      </button>
       <header className="topbar">
         <div className="topbar-brand">
           <span className="brand-mark">acpc</span>
@@ -208,33 +308,43 @@ export function LocalWorkspace() {
         <div className="topbar-actions">
           <button
             type="button"
-            className={panel === 'harnesses' ? undefined : 'quiet-button'}
-            onClick={() => setPanel((current) => (current === 'harnesses' ? 'none' : 'harnesses'))}
-          >
-            Harnesses
-          </button>
-          <button
-            type="button"
-            className={panel === 'tiers' ? undefined : 'quiet-button'}
-            onClick={() => setPanel((current) => (current === 'tiers' ? 'none' : 'tiers'))}
-          >
-            Tiers
-          </button>
-          <button
-            type="button"
-            className={panel === 'models' ? undefined : 'quiet-button'}
-            onClick={() => setPanel((current) => (current === 'models' ? 'none' : 'models'))}
-          >
-            Models
-          </button>
-          <button
-            type="button"
             className="quiet-button"
-            disabled={busy || harness === ''}
-            onClick={() => void startLogin()}
+            disabled={attentionCount === 0}
+            onClick={() => void openAttentionList()}
           >
-            Harness login
+            Needs attention{attentionCount > 0 ? ` (${attentionCount})` : ''}
           </button>
+          <MoreMenu label="Advanced setup">
+            <button
+              type="button"
+              className={panel === 'harnesses' ? undefined : 'quiet-button'}
+              onClick={() => setPanel((current) => (current === 'harnesses' ? 'none' : 'harnesses'))}
+            >
+              Harnesses
+            </button>
+            <button
+              type="button"
+              className={panel === 'tiers' ? undefined : 'quiet-button'}
+              onClick={() => setPanel((current) => (current === 'tiers' ? 'none' : 'tiers'))}
+            >
+              Tiers
+            </button>
+            <button
+              type="button"
+              className={panel === 'models' ? undefined : 'quiet-button'}
+              onClick={() => setPanel((current) => (current === 'models' ? 'none' : 'models'))}
+            >
+              Models
+            </button>
+            <button
+              type="button"
+              className="quiet-button"
+              disabled={busy || harness === ''}
+              onClick={() => void startLogin()}
+            >
+              Harness login
+            </button>
+          </MoreMenu>
         </div>
       </header>
       {showStepper && (
@@ -329,8 +439,30 @@ export function LocalWorkspace() {
           {notice}
         </p>
       )}
+      {attentionChooserOpen && attentionItems.length > 1 && (
+        <section className="attention-chooser" aria-label="Pending requests">
+          <div className="panel-header-row">
+            <strong>Choose a request</strong>
+            <button type="button" className="quiet-button" onClick={() => setAttentionChooserOpen(false)}>Close</button>
+          </div>
+          {attentionItems.map((item) => {
+            const session = sessions?.find((entry) => entry.id === item.id)
+            if (session === undefined || typeof item.decision_id !== 'string') return null
+            return (
+              <button
+                type="button"
+                key={item.decision_id}
+                className="attention-choice"
+                onClick={() => void openAttention(item.decision_id)}
+              >
+                {session.title ?? session.id.slice(0, 8)} · local · {item.type}
+              </button>
+            )
+          })}
+        </section>
+      )}
       <div className="workspace-body">
-        <aside className="sidebar">
+        <aside id="local-sidebar" className={navCollapsed ? 'sidebar sidebar-collapsed' : 'sidebar'}>
           <div className="nav-group">
             <label htmlFor="harness">Harness</label>
             <select
@@ -346,8 +478,12 @@ export function LocalWorkspace() {
                 </option>
               ))}
             </select>
-            <button type="button" disabled={busy || harness === ''} onClick={() => void create()}>
-              {busyLabel?.startsWith('Starting') ? 'Starting...' : 'New session'}
+            <button type="button" disabled={busy || harness === ''} onClick={() => {
+              setAttentionFocus(null)
+              setSelectedId(null)
+              setNavCollapsed(true)
+            }}>
+              New chat
             </button>
             <button
               type="button"
@@ -357,9 +493,24 @@ export function LocalWorkspace() {
             >
               Refresh sessions
             </button>
+            <button type="button" className="quiet-button" disabled={attentionCount === 0} onClick={() => void openAttentionList()}>
+              Needs attention{attentionCount > 0 ? ` (${attentionCount})` : ''}
+            </button>
           </div>
+          <label htmlFor="session-search">Search sessions</label>
+          <input
+            id="session-search"
+            type="search"
+            value={sessionQuery}
+            placeholder="Title, folder, or harness"
+            onChange={(event) => setSessionQuery(event.currentTarget.value)}
+          />
           <ul className="nav-list">
-            {(sessions ?? []).map((item) => {
+            {(sessions ?? []).filter((item) => {
+              const query = sessionQuery.trim().toLowerCase()
+              if (query === '') return true
+              return [item.title, item.cwd, item.harness, item.id].some((value) => value?.toLowerCase().includes(query))
+            }).map((item) => {
               const live = activeIds.has(item.id)
               return (
                 <li key={item.id}>
@@ -368,43 +519,52 @@ export function LocalWorkspace() {
                     className="nav-chat"
                     aria-label={'Saved session ' + item.id}
                     aria-current={selectedId === item.id ? 'true' : undefined}
-                    onClick={() => setSelectedId(item.id)}
+                    onClick={() => {
+                      setAttentionFocus(null)
+                      setSelectedId(item.id)
+                      setNavCollapsed(true)
+                    }}
                   >
                     {live && <span className="session-dot" aria-label="active" />}
-                    {item.id.slice(0, 8)} {item.cwd}
+                    {item.title ?? item.id.slice(0, 8)} {item.cwd}{item.harness ? ` · ${item.harness}` : ''}
                   </button>
                 </li>
               )
             })}
           </ul>
-          {cloudCache !== null && cloudCache.chats.length > 0 && (
-            <section className="nav-group" aria-label="Cached cloud chats">
-              <h3 className="nav-project">Cloud Cache ({cloudCache.chats.length})</h3>
-              <ul className="nav-list">
-                {cloudCache.chats.slice(0, 10).map((chat) => (
-                  <li key={chat.id} className="muted-block">
-                    {chat.title}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
         </aside>
         <main className="workspace-main">
           {selectedId === null ? (
-            <p className="empty-state">
-              Choose a saved session, configure Harnesses / Tiers / Models above, or start a new
-              session.
-            </p>
+            (harnesses?.length ?? 0) > 0 ? (
+              <LocalNewSession
+                key={harness}
+                harness={harness}
+                busy={busy}
+                onStarted={(id) => {
+                  setActiveIds((current) => new Set(current).add(id))
+                  setSelectedId(id)
+                  setNavCollapsed(true)
+                }}
+                onRefresh={refresh}
+                onNotice={setNotice}
+              />
+            ) : (
+              <p className="empty-state">
+                Add a harness command or choose one from the registry in Advanced setup.
+              </p>
+            )
           ) : (
             <LocalConversation
               key={selectedId}
               id={selectedId}
+              title={sessions?.find((item) => item.id === selectedId)?.title}
               active={activeIds.has(selectedId)}
               busy={busy}
               harnesses={harnesses ?? []}
-              onResume={() => void resume(selectedId)}
+              onResume={() => resume(selectedId)}
               onRelease={() => void release(selectedId)}
+              focusDecisionId={attentionFocus?.sessionId === selectedId ? attentionFocus.decisionId : null}
+              onDecisionFocusConsumed={() => setAttentionFocus(null)}
             />
           )}
         </main>

@@ -8,6 +8,8 @@ use uuid::Uuid;
 #[cfg(feature = "cloud-catalog")]
 use crate::ApiError;
 use crate::hosted_runtime::command::ContainerCommands;
+#[cfg(feature = "cloud-catalog")]
+use crate::hosted_runtime::config::Target;
 use crate::hosted_runtime::config::{self, RuntimeConfig};
 #[cfg(feature = "cloud-catalog")]
 use crate::hosted_runtime::workspace::WorkspaceLease;
@@ -25,20 +27,47 @@ impl HostedRuntime {
     }
 
     pub(crate) async fn start(&self) -> anyhow::Result<Session> {
-        start_container(ContainerCommands::new(self.0.clone()), false).await
+        start_container(ContainerCommands::new(self.0.legacy()), false).await
     }
 
     pub(crate) async fn start_secret_chat(&self) -> anyhow::Result<Session> {
-        start_container(ContainerCommands::new(self.0.clone()), true).await
+        start_container(ContainerCommands::new(self.0.legacy()), true).await
     }
 
     #[cfg(feature = "cloud-catalog")]
-    pub(crate) async fn start_workspace(&self, lease: &WorkspaceLease) -> anyhow::Result<Session> {
-        start_container(
-            ContainerCommands::new(self.0.clone()).with_workspace(lease),
-            false,
-        )
-        .await
+    pub(crate) fn target(&self, name: Option<&str>) -> anyhow::Result<(&str, &Target)> {
+        self.0.target(name)
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) fn target_names(&self) -> Vec<String> {
+        self.0.target_names()
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) fn has_targets(&self) -> bool {
+        self.0.has_targets()
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) async fn start_target(
+        &self,
+        target: &Target,
+        model: &str,
+        lease: Option<&WorkspaceLease>,
+        forms: bool,
+    ) -> anyhow::Result<Session> {
+        let commands = ContainerCommands::new(self.0.with_target(target));
+        let commands = match lease {
+            Some(lease) => commands.with_workspace(lease),
+            None => commands,
+        };
+        let mut session = start_container(commands, forms).await?;
+        if let Err(error) = session.set_model(model).await {
+            session.shutdown().await;
+            return Err(error);
+        }
+        Ok(session)
     }
 
     #[cfg(feature = "cloud-catalog")]

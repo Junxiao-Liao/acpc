@@ -362,6 +362,10 @@ impl SetupScreen {
             status: String::new(),
             status_is_error: false,
         };
+        if let Some(error) = snapshot.load_error.clone() {
+            screen.status = format!("Setup data load failed: {error}");
+            screen.status_is_error = true;
+        }
         screen.apply_snapshot(snapshot, active_harness, active_model);
         screen
     }
@@ -517,8 +521,31 @@ pub struct BridgeOverlay {
     pub error: String,
 }
 
-#[derive(Clone)]
+pub fn session_matches(item: &LocalSessionSummary, query: &str) -> bool {
+    let query = query.trim().to_ascii_lowercase();
+    if query.is_empty() {
+        return true;
+    }
+    item.id.to_string().contains(&query)
+        || item.cwd.to_ascii_lowercase().contains(&query)
+        || item
+            .title
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .contains(&query)
+        || item
+            .harness
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .contains(&query)
+}
+
 pub enum Overlay {
+    FirstRun {
+        selected: usize,
+    },
     Help {
         scroll: usize,
     },
@@ -533,6 +560,7 @@ pub enum Overlay {
         sessions: Vec<LocalSessionSummary>,
         selected: usize,
         scroll: usize,
+        query: TextInput,
     },
     Research {
         depth: ResearchDepth,

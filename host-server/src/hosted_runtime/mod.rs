@@ -5,6 +5,8 @@ mod runtime;
 #[cfg(feature = "cloud-catalog")]
 mod workspace;
 
+#[cfg(feature = "cloud-catalog")]
+pub(crate) use config::{ModelBudget, Target};
 pub use probe::check;
 pub(crate) use runtime::HostedRuntime;
 #[cfg(feature = "cloud-catalog")]

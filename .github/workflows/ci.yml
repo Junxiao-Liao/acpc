@@ -151,6 +151,8 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/hosted_runtime.py
       - if: matrix.os == 'ubuntu-latest'
+        run: python checks/hosted_runtime_mock.py
+      - if: matrix.os == 'ubuntu-latest'
         run: ACPC_TEST_CLOUD_CATALOG=1 python checks/auth.py
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/remote_works.py
@@ -324,7 +326,7 @@ jobs:
             bump_lock "$tag"
             bump_desktop_json "$tag"
             git add Cargo.toml Cargo.lock desktop/package.json desktop/package-lock.json
-            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore: bump version to $tag [skip ci]"
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore: bump version to $tag [skip ci]" -m "Align the Rust workspace and desktop package manifests and lockfiles so every published binary and installer reports $tag."
             git push origin "acpc-release-version:${GITHUB_REF_NAME}"
             release_sha="$(git rev-parse HEAD)"
           fi

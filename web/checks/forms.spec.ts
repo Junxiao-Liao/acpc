@@ -74,8 +74,9 @@ test('secret chat forms render typed fields and post exact wire values', async (
   const expected = { action: 'accept', content: { choice: 'wire-value', flag: false, count: 0, tags: ['wire-a', 'wire-b'], note: 'browser-answer' } }
   try {
     await page.goto('/')
+    await page.getByText('More actions').click()
     await page.getByRole('button', { name: 'New Secret Chat' }).click()
-    const region = page.getByRole('region', { name: 'Pending forms' })
+    const region = page.getByRole('region', { name: 'Pending decisions' })
     await expect(region).toBeVisible()
     await expect(region.getByText('<b>Ordinary details</b>')).toBeVisible()
     expect(await region.locator('b').count()).toBe(0)
@@ -98,7 +99,7 @@ test('secret chat forms render typed fields and post exact wire values', async (
     await expect(region.getByText('Waiting for confirmation.')).toBeVisible()
 
     releaseStream()
-    await expect(page.getByRole('region', { name: 'Pending forms' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Pending decisions' })).toHaveCount(0)
     await expect(page.getByText('browser-answer')).toHaveCount(0)
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
   } finally {

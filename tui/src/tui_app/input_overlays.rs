@@ -4,7 +4,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui_app::form_state::{FormFieldKind, FormState};
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{BridgeOverlay, ModelPickerState, ModelPickerTarget, Overlay};
+use crate::tui_app::overlay_state::{
+    BridgeOverlay, ModelPickerState, ModelPickerTarget, Overlay, SetupStep, session_matches,
+};
 use crate::tui_app::setup_input::{build_fusion_apply, handle_setup_key};
 use crate::tui_app::state::TuiState;
 
@@ -34,6 +36,37 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     };
     let mut keep_overlay = true;
     let action = match &mut overlay {
+        Overlay::FirstRun { selected } => match key.code {
+            KeyCode::Up | KeyCode::Left => {
+                *selected = selected.saturating_sub(1);
+                UiAction::None
+            }
+            KeyCode::Down | KeyCode::Right | KeyCode::Tab => {
+                *selected = (*selected + 1).min(2);
+                UiAction::None
+            }
+            KeyCode::Char('c') | KeyCode::Char('C') => {
+                keep_overlay = false;
+                UiAction::OpenQuickCommand
+            }
+            KeyCode::Char('r') | KeyCode::Char('R') => {
+                keep_overlay = false;
+                UiAction::OpenQuickRegistry
+            }
+            KeyCode::Char('a') | KeyCode::Char('A') => {
+                keep_overlay = false;
+                UiAction::OpenSetup(SetupStep::Harnesses)
+            }
+            KeyCode::Enter => {
+                keep_overlay = false;
+                match *selected {
+                    0 => UiAction::OpenQuickCommand,
+                    1 => UiAction::OpenQuickRegistry,
+                    _ => UiAction::OpenSetup(SetupStep::Harnesses),
+                }
+            }
+            _ => UiAction::None,
+        },
         Overlay::Help { scroll } => match key.code {
             KeyCode::Up | KeyCode::Char('k') => {
                 *scroll = scroll.saturating_sub(1);
@@ -103,34 +136,65 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             sessions,
             selected,
             scroll,
-        } => match key.code {
-            KeyCode::Up | KeyCode::Char('k') => {
-                *selected = selected.saturating_sub(1);
-                if *selected < *scroll {
-                    *scroll = *selected;
+            query,
+        } => {
+            let visible = sessions
+                .iter()
+                .filter(|item| session_matches(item, query.value()))
+                .count();
+            if key.modifiers.contains(KeyModifiers::CONTROL) {
+                match key.code {
+                    KeyCode::Enter => {
+                        if let Some(item) = sessions
+                            .iter()
+                            .filter(|item| session_matches(item, query.value()))
+                            .nth(*selected)
+                        {
+                            return UiAction::ResumeSession(item.id);
+                        }
+                        return UiAction::None;
+                    }
+                    KeyCode::Char('n') | KeyCode::Char('N') => {
+                        return UiAction::NewSession;
+                    }
+                    _ => {}
                 }
-                UiAction::None
             }
-            KeyCode::Down | KeyCode::Char('j') => {
-                if *selected + 1 < sessions.len() {
-                    *selected += 1;
+            match key.code {
+                KeyCode::Up => {
+                    *selected = selected.saturating_sub(1);
+                    if *selected < *scroll {
+                        *scroll = *selected;
+                    }
+                    UiAction::None
                 }
-                UiAction::None
-            }
-            KeyCode::Char('n') => {
-                keep_overlay = false;
-                UiAction::NewSession
-            }
-            KeyCode::Enter => {
-                if let Some(item) = sessions.get(*selected) {
-                    keep_overlay = false;
-                    UiAction::ResumeSession(item.id)
-                } else {
+                KeyCode::Down => {
+                    if *selected + 1 < visible {
+                        *selected += 1;
+                    }
+                    UiAction::None
+                }
+                KeyCode::Enter => {
+                    if let Some(item) = sessions
+                        .iter()
+                        .filter(|item| session_matches(item, query.value()))
+                        .nth(*selected)
+                    {
+                        keep_overlay = false;
+                        UiAction::OpenSessionHistory(item.id)
+                    } else {
+                        UiAction::None
+                    }
+                }
+                _ => {
+                    if query.handle_key(key) {
+                        *selected = 0;
+                        *scroll = 0;
+                    }
                     UiAction::None
                 }
             }
-            _ => UiAction::None,
-        },
+        }
         Overlay::Research { depth, topic } => match key.code {
             KeyCode::Tab => {
                 *depth = match depth {

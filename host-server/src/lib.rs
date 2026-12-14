@@ -3,9 +3,11 @@ pub(crate) mod cloud_catalog;
 mod event_cursor;
 mod extract;
 pub mod hosted_auth;
+mod hosted_live;
 #[cfg(target_os = "linux")]
 pub mod hosted_runtime;
 mod hosted_stream;
+mod live_changes;
 mod local_catalog;
 mod local_lifecycle;
 mod login_routes;
@@ -42,7 +44,7 @@ pub struct HostState {
     store: LocalEventStore,
     workspace_root: PathBuf,
     skills_root: Option<PathBuf>,
-    sessions: Arc<Mutex<BTreeMap<Uuid, LiveSession>>>,
+    pub(crate) sessions: Arc<Mutex<BTreeMap<Uuid, LiveSession>>>,
     login_attempts: LoginAttempts,
     local_lifecycle: Arc<RwLock<bool>>,
     token: Arc<str>,
@@ -146,6 +148,7 @@ pub fn router(state: HostState) -> Router {
                 .delete(login_routes::cancel_harness_login),
         )
         .route("/api/skills", axum::routing::get(login_routes::list_skills))
+        .route("/api/attention", axum::routing::get(routes::attention))
         .route(
             "/api/sessions/{id}",
             axum::routing::delete(sessions::delete_session),
@@ -188,7 +191,11 @@ pub fn router(state: HostState) -> Router {
         )
         .route(
             "/api/sessions/{id}/forms/{decision_id}",
-            axum::routing::post(routes::resolve_form),
+            axum::routing::get(routes::get_form).post(routes::resolve_form),
+        )
+        .route(
+            "/api/sessions/{id}/history",
+            axum::routing::get(routes::history),
         )
         .route(
             "/api/sessions/{id}/events",

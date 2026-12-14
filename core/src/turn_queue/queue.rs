@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
 use acpc_protocol::events::{Event, SessionEvent};
@@ -17,6 +17,7 @@ const EVENT_CHANNEL_CAPACITY: usize = 64;
 struct State {
     waiting: VecDeque<QueuedTurn>,
     active: Option<QueuedTurn>,
+    finishing: HashSet<Uuid>,
 }
 
 #[derive(Clone)]
@@ -24,6 +25,7 @@ pub struct TurnQueue {
     store: LocalEventStore,
     session_id: Uuid,
     state: Arc<Mutex<State>>,
+    mutation: Arc<Mutex<()>>,
     events: broadcast::Sender<SessionEvent>,
 }
 
@@ -36,7 +38,9 @@ impl TurnQueue {
             state: Arc::new(Mutex::new(State {
                 waiting: VecDeque::new(),
                 active: None,
+                finishing: HashSet::new(),
             })),
+            mutation: Arc::new(Mutex::new(())),
             events,
         }
     }
@@ -60,11 +64,14 @@ impl TurnQueue {
             "queued prompt exceeds the local size limit"
         );
         let id = Uuid::new_v4();
-        let mut state = self.state.lock().await;
-        ensure!(
-            state.waiting.len() < WAITING_LIMIT,
-            "queued prompt limit reached"
-        );
+        let _mutation = self.mutation.lock().await;
+        {
+            let state = self.state.lock().await;
+            ensure!(
+                state.waiting.len() < WAITING_LIMIT,
+                "queued prompt limit reached"
+            );
+        }
         let committed = self
             .store
             .append(
@@ -75,6 +82,7 @@ impl TurnQueue {
                 },
             )
             .await?;
+        let mut state = self.state.lock().await;
         state.waiting.push_back(QueuedTurn {
             id,
             text,
@@ -85,12 +93,16 @@ impl TurnQueue {
     }
 
     pub async fn begin_next(&self) -> anyhow::Result<Option<QueuedTurn>> {
-        let mut state = self.state.lock().await;
-        if state.active.is_some() {
-            return Ok(None);
-        }
-        let Some(next) = state.waiting.front().cloned() else {
-            return Ok(None);
+        let _mutation = self.mutation.lock().await;
+        let next = {
+            let state = self.state.lock().await;
+            if state.active.is_some() {
+                return Ok(None);
+            }
+            let Some(next) = state.waiting.front().cloned() else {
+                return Ok(None);
+            };
+            next
         };
         let committed = self
             .store
@@ -102,40 +114,84 @@ impl TurnQueue {
                 },
             )
             .await?;
-        let next = state
+        let mut state = self.state.lock().await;
+        ensure!(state.active.is_none(), "another turn became active");
+        let popped = state
             .waiting
             .pop_front()
             .ok_or_else(|| anyhow::anyhow!("queued prompt disappeared"))?;
-        state.active = Some(next.clone());
+        ensure!(
+            popped.id == next.id,
+            "queued prompt changed during submission"
+        );
+        state.active = Some(popped.clone());
         let _ = self.events.send(committed);
-        Ok(Some(next))
+        Ok(Some(popped))
     }
 
     pub async fn finish(&self, id: Uuid, outcome: TurnOutcome) -> anyhow::Result<()> {
-        let mut state = self.state.lock().await;
-        ensure!(
-            state.active.as_ref().is_some_and(|active| active.id == id),
-            "turn is not active"
-        );
+        let _mutation = self.mutation.lock().await;
+        let (active, outcome) = {
+            let mut state = self.state.lock().await;
+            ensure!(
+                state.active.as_ref().is_some_and(|active| active.id == id)
+                    && !state.finishing.contains(&id),
+                "turn is not active"
+            );
+            state.finishing.insert(id);
+            let active = state
+                .active
+                .as_ref()
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("turn is not active"))?;
+            let outcome = if active.cancellation.is_cancelled() {
+                TurnOutcome::Cancelled
+            } else {
+                outcome
+            };
+            (active, outcome)
+        };
         let event = match outcome {
             TurnOutcome::Finished => Event::PromptFinished { turn_id: Some(id) },
             TurnOutcome::Cancelled => Event::PromptCancelled { turn_id: id },
             TurnOutcome::Failed => Event::PromptFailed { turn_id: Some(id) },
         };
-        let committed = self.store.append(self.session_id, event).await?;
+        let committed = match self.store.append(self.session_id, event).await {
+            Ok(committed) => committed,
+            Err(error) => {
+                self.state.lock().await.finishing.remove(&id);
+                return Err(error);
+            }
+        };
+        let mut state = self.state.lock().await;
+        state.finishing.remove(&id);
+        ensure!(
+            state
+                .active
+                .as_ref()
+                .is_some_and(|current| current.id == active.id),
+            "turn is not active"
+        );
         state.active = None;
         let _ = self.events.send(committed);
         Ok(())
     }
 
     pub async fn cancel_active(&self, id: Uuid) -> anyhow::Result<bool> {
-        let state = self.state.lock().await;
-        let Some(active) = state.active.as_ref() else {
-            return Ok(false);
+        let _mutation = self.mutation.lock().await;
+        let active = {
+            let state = self.state.lock().await;
+            let Some(active) = state.active.as_ref() else {
+                return Ok(false);
+            };
+            if active.id != id
+                || active.cancellation.is_cancelled()
+                || state.finishing.contains(&id)
+            {
+                return Ok(false);
+            }
+            active.clone()
         };
-        if active.id != id || active.cancellation.is_cancelled() {
-            return Ok(false);
-        }
         let committed = self
             .store
             .append(
@@ -148,18 +204,27 @@ impl TurnQueue {
         Ok(true)
     }
 
-    pub async fn discard_waiting(&self) -> anyhow::Result<()> {
-        let mut state = self.state.lock().await;
-        if state.waiting.is_empty() {
-            return Ok(());
+    pub(crate) async fn cancel_active_turn(&self) {
+        if let Some(active) = self.state.lock().await.active.as_ref() {
+            active.cancellation.cancel();
         }
-        let events = state
-            .waiting
-            .iter()
-            .map(|turn| Event::QueuedPromptDiscarded { turn_id: turn.id })
-            .collect();
+    }
+
+    pub async fn discard_waiting(&self) -> anyhow::Result<()> {
+        let _mutation = self.mutation.lock().await;
+        let events = {
+            let state = self.state.lock().await;
+            if state.waiting.is_empty() {
+                return Ok(());
+            }
+            state
+                .waiting
+                .iter()
+                .map(|turn| Event::QueuedPromptDiscarded { turn_id: turn.id })
+                .collect::<Vec<_>>()
+        };
         let committed = self.store.append_batch(self.session_id, events).await?;
-        state.waiting.clear();
+        self.state.lock().await.waiting.clear();
         for event in committed {
             let _ = self.events.send(event);
         }

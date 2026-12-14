@@ -53,7 +53,7 @@ export function ModelSearchControl({ currentModel, disabled, search, onSelect }:
   }
 
   return (
-    <div className="inline-control">
+    <div className="inline-control" data-menu-keep>
       <button
         type="button"
         className="quiet-button"

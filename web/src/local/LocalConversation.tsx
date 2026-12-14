@@ -1,35 +1,48 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import type { Artifact } from '../hosted/artifacts'
 import { ArtifactPane } from '../hosted/ArtifactPane'
-import type { FormDecision } from '../hosted/formProjection'
 import { pendingForms } from '../hosted/formProjection'
 import { ModelSearchControl } from '../hosted/ModelSearchControl'
 import { PermissionPrompt } from '../hosted/PermissionPrompt'
 import type { PermissionDecision } from '../hosted/permissions'
 import { pendingPermissions } from '../hosted/permissions'
 import { SecretTurnControls } from '../hosted/SecretTurnControls'
-import { Transcript } from '../hosted/Transcript'
+import { Composer } from '../features/conversation/Composer'
+import { draftKey, getDraft, useDraft } from '../features/conversation/useDraft'
+import { Transcript } from '../features/conversation/Transcript'
+import { ReadingPane } from '../features/conversation/ReadingPane'
+import { DetailsInspector } from '../features/conversation/DetailsInspector'
+import { DecisionDock } from '../features/decisions/DecisionDock'
 import { projectSecretTurns } from '../hosted/turnProjection'
+import { projectWorkers } from '../features/conversation/workers'
 import type { ModelSearchResult } from '../hosted/types'
 import { UsageBadge } from '../hosted/UsageBadge'
 import type { Harness } from './api'
 import { replyError } from './api'
 import { useLocalEvents } from './useLocalEvents'
+import { LocalFormPrompt } from './LocalFormPrompt'
+
+const scrollPositions = new Map<string, number>()
+const focusWanted = new Map<string, boolean>()
 
 type Props = {
   id: string
+  title?: string
   active: boolean
   busy: boolean
   harnesses: Harness[]
-  onResume: () => void
+  onResume: () => Promise<boolean>
   onRelease: () => void
+  focusDecisionId?: string | null
+  onDecisionFocusConsumed?: () => void
 }
 
-export function LocalConversation({ id, active, busy, harnesses, onResume, onRelease }: Props) {
-  const { events, failed } = useLocalEvents(id)
-  const [draft, setDraft] = useState('')
+export function LocalConversation({ id, title, active, busy, harnesses, onResume, onRelease, focusDecisionId = null, onDecisionFocusConsumed }: Props) {
+  const { events, liveEvents, rows, ready, failed, canLoadOlder, loadingOlder, atLatest, loadOlder, returnToLatest } = useLocalEvents(id)
+  const draftId = draftKey('local', 'session', id)
+  const [draft, setDraft] = useDraft(draftId)
   const [preview, setPreview] = useState<Artifact | null>(null)
   const [notice, setNotice] = useState('')
   const [sending, setSending] = useState(false)
@@ -37,16 +50,129 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
   const [currentModel, setCurrentModel] = useState<string | undefined>(undefined)
   const [switchTarget, setSwitchTarget] = useState('')
   const [showBridge, setShowBridge] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
+  const [showJump, setShowJump] = useState(false)
   const [bridgeHost, setBridgeHost] = useState('')
   const [bridgeToken, setBridgeToken] = useState('')
   const [bridged, setBridged] = useState(false)
-  const [formInputs, setFormInputs] = useState<Record<string, string>>({})
   const notifiedIds = useRef<Set<string>>(new Set())
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef(true)
+  const restoredRef = useRef(false)
+  const prependHeightRef = useRef<number | null>(null)
 
-  const approvals = active ? pendingPermissions(events) : []
-  const forms = active ? pendingForms(events) : []
-  const turns = projectSecretTurns(events)
-  const workers = projectWorkers(events)
+  const projectedApprovals = useMemo(() => active ? pendingPermissions(liveEvents) : [], [active, liveEvents])
+  const projectedForms = useMemo(() => active ? pendingForms(liveEvents) : [], [active, liveEvents])
+  const [liveDecisionIds, setLiveDecisionIds] = useState<ReadonlySet<string> | null>(null)
+  const turns = useMemo(() => projectSecretTurns(liveEvents), [liveEvents])
+  const workers = useMemo(() => projectWorkers(liveEvents), [liveEvents])
+
+  const decisionKey = [...projectedApprovals.map((card) => `p:${card.id}`), ...projectedForms.map((form) => `f:${form.id}`)]
+    .sort()
+    .join('|')
+
+  useEffect(() => {
+    window.dispatchEvent(new Event('acpc-local-decisions'))
+  }, [decisionKey])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!active || decisionKey === '') {
+      setLiveDecisionIds(decisionKey === '' ? new Set() : null)
+      return
+    }
+    const api = window.acpcLocal
+    if (api === undefined) {
+      setLiveDecisionIds(null)
+      return
+    }
+    void (async () => {
+      try {
+        const reply = await api.decisions(id)
+        if (cancelled) return
+        if (reply.status !== 200 || reply.data === null) {
+          setLiveDecisionIds(null)
+          return
+        }
+        const ids = new Set<string>()
+        for (const entry of reply.data) {
+          const direct = entry.card?.decision_id
+          const nested = entry.card?.card?.decision_id
+          if (typeof direct === 'string') ids.add(direct)
+          if (typeof nested === 'string') ids.add(nested)
+        }
+        setLiveDecisionIds(ids)
+      } catch {
+        if (!cancelled) setLiveDecisionIds(null)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [active, decisionKey, id])
+
+  const approvals = liveDecisionIds === null
+    ? []
+    : projectedApprovals.filter((card) => liveDecisionIds.has(card.id))
+  const forms = liveDecisionIds === null
+    ? []
+    : projectedForms.filter((form) => liveDecisionIds.has(form.id))
+
+  useEffect(() => {
+    restoredRef.current = false
+    prependHeightRef.current = null
+  }, [draftId])
+
+  useLayoutEffect(() => {
+    const region = scrollRef.current
+    if (region === null) return
+    if (prependHeightRef.current !== null) {
+      region.style.scrollBehavior = 'auto'
+      region.scrollTop += region.scrollHeight - prependHeightRef.current
+      region.style.scrollBehavior = ''
+      prependHeightRef.current = null
+      return
+    }
+    if (!restoredRef.current && ready) {
+      const saved = scrollPositions.get(draftId)
+      if (saved === undefined) {
+        region.style.scrollBehavior = 'auto'
+        region.scrollTop = region.scrollHeight
+        region.style.scrollBehavior = ''
+        stickRef.current = true
+      } else {
+        region.style.scrollBehavior = 'auto'
+        region.scrollTop = Math.min(saved, Math.max(0, region.scrollHeight - region.clientHeight))
+        region.style.scrollBehavior = ''
+        stickRef.current = region.scrollHeight - region.scrollTop - region.clientHeight < 40
+      }
+      restoredRef.current = true
+      if (focusWanted.get(draftId) === true) document.getElementById('composer-message')?.focus()
+      return
+    }
+    if (stickRef.current) region.scrollTop = region.scrollHeight
+  }, [ready, rows, draftId])
+
+  useEffect(() => {
+    return () => {
+      const region = scrollRef.current
+      if (restoredRef.current && region !== null) scrollPositions.set(draftId, region.scrollTop)
+      focusWanted.set(draftId, document.activeElement instanceof HTMLElement && document.activeElement.id === 'composer-message')
+    }
+  }, [draftId])
+
+  const saveScroll = () => {
+    const region = scrollRef.current
+    if (region === null || !restoredRef.current) return
+    scrollPositions.set(draftId, region.scrollTop)
+    stickRef.current = region.scrollHeight - region.scrollTop - region.clientHeight < 40
+    setShowJump(!stickRef.current)
+  }
+
+  const openArtifact = useCallback((artifact: Artifact) => {
+    setShowDetails(false)
+    setPreview(artifact)
+  }, [])
 
   const refreshControls = useCallback(async () => {
     const api = window.acpcLocal
@@ -60,8 +186,7 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
         setCurrentModel(reply.data.current_model)
       }
     } catch {
-      // keep previous model readout
-    }
+      }
   }, [active, id])
 
   useEffect(() => {
@@ -70,37 +195,61 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
 
   useEffect(() => {
     const api = window.acpcLocal
+    if (api === undefined || !active) {
+      setBridged(false)
+      return
+    }
+    let cancelled = false
+    void api.bridgeStatus(id).then((value) => {
+      if (!cancelled) setBridged(value === true)
+    }).catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [active, id])
+
+  useEffect(() => {
+    const api = window.acpcLocal
     if (api === undefined || !active) return
     for (const card of approvals) {
       if (!notifiedIds.current.has(card.id)) {
         notifiedIds.current.add(card.id)
-        if (!document.hasFocus()) void api.notify('Approval needed in acpc', card.title)
+        if (!document.hasFocus()) void api.notify('Approval needed in acpc', 'Open acpc to review this request.')
       }
     }
     for (const form of forms) {
       if (!notifiedIds.current.has(form.id)) {
         notifiedIds.current.add(form.id)
-        if (!document.hasFocus()) void api.notify('Form input needed in acpc', form.message)
+        if (!document.hasFocus()) void api.notify('Form input needed in acpc', 'Open acpc to review this request.')
       }
     }
   }, [active, approvals, forms])
 
-  const send = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const send = async (): Promise<boolean> => {
     const api = window.acpcLocal
-    if (api === undefined || !active || sending || busy) return
-    if (draft.trim() === '' || draft.length > 3000) return
+    const original = draft
+    if (api === undefined || sending || busy || original.trim() === '' || original.length > 3000) return false
     setSending(true)
     try {
-      const reply = await api.prompt(id, draft)
-      if (reply.status === 202) {
-        setDraft('')
-        setNotice('')
-      } else {
-        setNotice(replyError(reply, 'Could not send the message. Try again.'))
+      if (!active) {
+        setNotice('Resuming the saved session before sending…')
+        const resumed = await onResume()
+        if (!resumed) {
+          setNotice('Could not resume the saved session. A new session was not substituted; the draft is preserved.')
+          return false
+        }
       }
+      const reply = await api.prompt(id, original)
+      if (reply.status === 202) {
+        if (getDraft(draftId) === original) setDraft('')
+        setNotice('')
+        return true
+      }
+      setNotice(replyError(reply, 'Could not send the message. Try again.'))
+      return false
     } catch {
       setNotice('Could not send the message. Try again.')
+      return false
     } finally {
       setSending(false)
     }
@@ -122,41 +271,6 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
     },
     [active, id],
   )
-
-  const submitForm = async (decisionId: string, action: 'accept' | 'decline' | 'cancel') => {
-    const api = window.acpcLocal
-    if (api === undefined || !active || actionBusy) return
-    setActionBusy(true)
-    try {
-      if (action === 'accept') {
-        const raw = formInputs[decisionId] ?? '{}'
-        const parsed = JSON.parse(raw) as Record<string, unknown>
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-          setNotice('Form answer must be a JSON object.')
-          return
-        }
-        const reply = await api.resolveForm(id, decisionId, {
-          action: 'accept',
-          content: parsed as Extract<FormDecision, { action: 'accept' }>['content'],
-        })
-        if (reply.status < 200 || reply.status >= 300) {
-          setNotice(replyError(reply, 'Could not submit the form answer.'))
-          return
-        }
-      } else {
-        const reply = await api.resolveForm(id, decisionId, { action })
-        if (reply.status < 200 || reply.status >= 300) {
-          setNotice(replyError(reply, 'Could not submit the form answer.'))
-          return
-        }
-      }
-      setNotice('')
-    } catch {
-      setNotice('Could not submit the form answer.')
-    } finally {
-      setActionBusy(false)
-    }
-  }
 
   const stopTurn = useCallback(
     async (turnId: string): Promise<boolean> => {
@@ -270,79 +384,83 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
     }
   }
 
-  return (
-    <section className="conversation" aria-label="Conversation">
-      <header className="conversation-header">
-        <div className="conversation-title-group">
-          <h2>{id.slice(0, 8)}</h2>
-          {bridged && <span className="work-chip">Bridge live</span>}
-          <UsageBadge events={events} />
-        </div>
-        <div className="secret-tools">
-          {active && harnesses.length > 1 && (
-            <>
-              <select
-                aria-label="Switch harness"
-                value={switchTarget}
-                disabled={actionBusy || busy}
-                onChange={(event) => setSwitchTarget(event.currentTarget.value)}
-              >
-                <option value="">Switch harness...</option>
-                {harnesses.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.id}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="quiet-button"
-                disabled={actionBusy || busy || switchTarget === ''}
-                onClick={() => void switchHarness()}
-              >
-                Switch
-              </button>
-            </>
-          )}
-          {active && (
-            <ModelSearchControl
-              currentModel={currentModel}
-              disabled={actionBusy || busy}
-              search={searchModels}
-              onSelect={selectModel}
-            />
-          )}
-          {active &&
-            (bridged ? (
-              <button
-                type="button"
-                className="quiet-button"
-                disabled={actionBusy || busy}
-                onClick={() => void disconnectBridge()}
-              >
-                Disconnect bridge
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="quiet-button"
-                disabled={actionBusy || busy}
-                onClick={() => setShowBridge((v) => !v)}
-              >
-                Remote bridge
-              </button>
+  const attention = (
+    <>
+      {bridged && <span className="work-chip">Bridge live</span>}
+      <UsageBadge events={liveEvents} />
+    </>
+  )
+  const actions = (
+    <>
+      {active && harnesses.length > 1 && (
+        <>
+          <select
+            aria-label="Switch harness"
+            value={switchTarget}
+            disabled={actionBusy || busy}
+            onChange={(event) => setSwitchTarget(event.currentTarget.value)}
+          >
+            <option value="">Switch harness...</option>
+            {harnesses.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.id}
+              </option>
             ))}
-          {active ? (
-            <button type="button" className="quiet-button" disabled={busy} onClick={onRelease}>
-              Stop session
-            </button>
-          ) : (
-            <button type="button" className="quiet-button" disabled={busy} onClick={onResume}>
-              Resume session
-            </button>
-          )}
-        </div>
-      </header>
+          </select>
+          <button
+            type="button"
+            className="quiet-button"
+            disabled={actionBusy || busy || switchTarget === ''}
+            onClick={() => void switchHarness()}
+          >
+            Switch
+          </button>
+        </>
+      )}
+      {active && (
+        <ModelSearchControl
+          currentModel={currentModel}
+          disabled={actionBusy || busy}
+          search={searchModels}
+          onSelect={selectModel}
+        />
+      )}
+      <button type="button" className="quiet-button" onClick={() => setShowDetails((value) => !value)}>
+        Details
+      </button>
+      {active &&
+        (bridged ? (
+          <button
+            type="button"
+            className="quiet-button"
+            disabled={actionBusy || busy}
+            onClick={() => void disconnectBridge()}
+          >
+            Disconnect bridge
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="quiet-button"
+            disabled={actionBusy || busy}
+            onClick={() => setShowBridge((v) => !v)}
+          >
+            Remote bridge
+          </button>
+        ))}
+      {active ? (
+        <button type="button" className="quiet-button" disabled={busy} onClick={onRelease}>
+          Stop session
+        </button>
+      ) : (
+        <button type="button" className="quiet-button" disabled={busy} onClick={onResume}>
+          Connect
+        </button>
+      )}
+    </>
+  )
+  const footer = (
+    <>
       {showBridge && active && (
         <section className="create-panel" aria-label="Connect remote bridge">
           <form className="create-form" onSubmit={(event) => void connectBridge(event)}>
@@ -369,76 +487,28 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
           </form>
         </section>
       )}
-      <div className="conversation-content">
-        <div className="transcript-scroll">
-          {workers.length > 0 && (
-            <section className="create-panel" aria-label="Fusion workers">
-              <strong>Fusion Workers</strong>
-              <ul className="nav-list">
-                {workers.map((worker) => (
-                  <li key={worker.id} className="muted-block">
-                    <strong>{worker.title}</strong> [{worker.status}] {worker.summary}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          <Transcript events={events} onPreview={setPreview} />
-        </div>
-        {preview !== null && <ArtifactPane artifact={preview} onClose={() => setPreview(null)} />}
-      </div>
-      {forms.length > 0 && (
-        <section className="permission-prompts" aria-label="Pending forms">
-          {forms.map((form) => (
-            <article key={form.id} className="permission-card">
-              <p className="permission-title">{form.message}</p>
-              <input
-                type="text"
-                aria-label={`Form answer for ${form.message}`}
-                value={formInputs[form.id] ?? '{}'}
-                onChange={(event) =>
-                  setFormInputs((current) => ({
-                    ...current,
-                    [form.id]: event.currentTarget.value,
-                  }))
-                }
-              />
-              <div className="permission-actions">
-                <button
-                  type="button"
-                  disabled={actionBusy}
-                  onClick={() => void submitForm(form.id, 'accept')}
-                >
-                  Submit
-                </button>
-                <button
-                  type="button"
-                  className="quiet-button"
-                  disabled={actionBusy}
-                  onClick={() => void submitForm(form.id, 'decline')}
-                >
-                  Decline
-                </button>
-                <button
-                  type="button"
-                  className="quiet-button"
-                  disabled={actionBusy}
-                  onClick={() => void submitForm(form.id, 'cancel')}
-                >
-                  Cancel
-                </button>
-              </div>
-            </article>
-          ))}
-        </section>
-      )}
-      {approvals.length > 0 && (
-        <section className="permission-prompts" aria-label="Pending approvals">
-          {approvals.map((card) => (
-            <PermissionPrompt key={card.id} card={card} decide={decidePermission} />
-          ))}
-        </section>
-      )}
+      <DecisionDock
+        items={[
+          ...forms.map((form) => ({
+            id: form.id,
+            title: form.message,
+            origin: 'Local on this device',
+            scope: title ?? id.slice(0, 8),
+            details: 'Typed form input',
+            body: <LocalFormPrompt sessionId={id} pending={form} key={form.id} />,
+          })),
+          ...approvals.map((card) => ({
+            id: card.id,
+            title: card.title,
+            origin: 'Local on this device',
+            scope: title ?? id.slice(0, 8),
+            details: 'Permission request',
+            body: <PermissionPrompt key={card.id} card={card} decide={decidePermission} />,
+          })),
+        ]}
+        focusDecisionId={focusDecisionId}
+        onFocusConsumed={onDecisionFocusConsumed}
+      />
       {active && <SecretTurnControls turns={turns} stop={stopTurn} />}
       {failed && (
         <p role="status" className="conversation-notice">
@@ -450,84 +520,62 @@ export function LocalConversation({ id, active, busy, harnesses, onResume, onRel
           {notice}
         </p>
       )}
-      <form className="composer" onSubmit={(event) => void send(event)}>
-        <label htmlFor="composer-message">Message</label>
-        <div className="composer-row">
-          <textarea
-            id="composer-message"
-            rows={3}
-            maxLength={3000}
-            value={draft}
-            placeholder="Message... (Enter to send, Shift+Enter for newline)"
-            onChange={(event) => setDraft(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault()
-                event.currentTarget.form?.requestSubmit()
-              }
-            }}
-            disabled={!active || sending || busy}
-          />
-          <button type="submit" disabled={!active || sending || busy || draft.trim() === ''}>
-            Send
-          </button>
-        </div>
-      </form>
-    </section>
+      <Composer
+        draft={draft}
+        setDraft={setDraft}
+        sending={sending}
+        disabled={busy}
+        placeholder={active ? 'Message…' : 'Type to resume and send…'}
+        onSend={() => {
+          stickRef.current = true
+          return send()
+        }}
+      />
+    </>
   )
-}
 
-type WorkerRow = { id: string; title: string; status: string; summary: string }
-
-function projectWorkers(events: Array<Record<string, unknown>>): WorkerRow[] {
-  const map = new Map<string, WorkerRow>()
-  for (const ev of events) {
-    if (ev.kind !== 'orchestration_update' || typeof ev.update !== 'object' || ev.update === null) {
-      continue
-    }
-    const update = ev.update as Record<string, unknown>
-    const sessionId = typeof ev.session_id === 'string' ? ev.session_id : 'worker'
-    if (update.sessionUpdate === 'subagent_update') {
-      const id =
-        (typeof update.sessionId === 'string' && update.sessionId) ||
-        (typeof update.subagentId === 'string' && update.subagentId) ||
-        sessionId
-      const title = typeof update.title === 'string' ? update.title : id
-      const stateObj =
-        typeof update.state === 'object' && update.state !== null
-          ? (update.state as Record<string, unknown>)
-          : null
-      const status =
-        (stateObj && typeof stateObj.state === 'string' && stateObj.state) ||
-        (typeof update.status === 'string' && update.status) ||
-        'running'
-      const prev = map.get(id)
-      map.set(id, { id, title, status, summary: prev?.summary ?? '' })
-    } else if (update.sessionUpdate === 'session_message') {
-      const sender =
-        typeof update.senderSessionId === 'string' ? update.senderSessionId : sessionId
-      const recipient =
-        typeof update.recipientSessionId === 'string' ? update.recipientSessionId : sessionId
-      const target = map.has(sender) ? sender : recipient
-      const content = update.content
-      let text = ''
-      if (Array.isArray(content) && content.length > 0 && typeof content[0]?.text === 'string') {
-        text = content[0].text
-      } else if (
-        typeof content === 'object' &&
-        content !== null &&
-        typeof (content as { text?: unknown }).text === 'string'
-      ) {
-        text = (content as { text: string }).text
+  return (
+    <ReadingPane
+      title={title ?? id.slice(0, 8)}
+      label="Local on this device"
+      attention={attention}
+      actions={actions}
+      scrollRef={scrollRef}
+      onScroll={saveScroll}
+      inspector={
+        preview !== null ? (
+          <ArtifactPane artifact={preview} onClose={() => setPreview(null)} />
+        ) : showDetails ? (
+          <DetailsInspector events={liveEvents} workers={workers} onClose={() => setShowDetails(false)} />
+        ) : undefined
       }
-      const prev = map.get(target)
-      map.set(target, {
-        id: target,
-        title: prev?.title ?? target,
-        status: prev?.status ?? 'active',
-        summary: text.slice(0, 120),
-      })
-    }
-  }
-  return Array.from(map.values())
+      footer={footer}
+    >
+      {canLoadOlder && (
+        <p className="conversation-notice">
+          <button type="button" className="quiet-button" disabled={loadingOlder} onClick={() => {
+            prependHeightRef.current = scrollRef.current?.scrollHeight ?? null
+            loadOlder()
+          }}>
+            {loadingOlder ? 'Loading older history...' : 'Load older history'}
+          </button>
+        </p>
+      )}
+      <Transcript events={events} rows={rows} onPreview={openArtifact} />
+      {(showJump || !atLatest) && (
+        <button
+          type="button"
+          className="jump-latest"
+          onClick={() => {
+            returnToLatest()
+            stickRef.current = true
+            if (scrollRef.current !== null) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+            setShowJump(false)
+          }}
+        >
+          {atLatest ? "Jump to latest" : "Return to latest"}
+        </button>
+      )}
+    </ReadingPane>
+  )
 }

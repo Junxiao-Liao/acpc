@@ -1,5 +1,7 @@
+use std::collections::HashSet;
 use std::fs::{DirBuilder, OpenOptions, TryLockError};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use uuid::Uuid;
 
@@ -7,9 +9,24 @@ use super::path::restrict_modes;
 
 pub struct SessionLease {
     _lock: std::fs::File,
+    id: Uuid,
+    owners: Arc<Mutex<HashSet<Uuid>>>,
 }
 
-pub(super) fn try_claim(root: &Path, id: Uuid) -> anyhow::Result<Option<SessionLease>> {
+impl Drop for SessionLease {
+    fn drop(&mut self) {
+        self.owners
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&self.id);
+    }
+}
+
+pub(super) fn try_claim(
+    root: &Path,
+    id: Uuid,
+    owners: Arc<Mutex<HashSet<Uuid>>>,
+) -> anyhow::Result<Option<SessionLease>> {
     let directory = root.join("session-leases");
     let mut builder = DirBuilder::new();
     builder.recursive(true);
@@ -19,7 +36,17 @@ pub(super) fn try_claim(root: &Path, id: Uuid) -> anyhow::Result<Option<SessionL
     builder.create(&directory)?;
     let file = options.open(directory.join(id.to_string()))?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(SessionLease { _lock: file })),
+        Ok(()) => {
+            owners
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(id);
+            Ok(Some(SessionLease {
+                _lock: file,
+                id,
+                owners,
+            }))
+        }
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(error)) => Err(error.into()),
     }

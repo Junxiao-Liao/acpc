@@ -6,6 +6,10 @@ pub struct SlashCommand {
 
 pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
+        name: "/connect",
+        description: "Connect the current session",
+    },
+    SlashCommand {
         name: "/setup",
         description: "Harnesses, tiers, and models",
     },
@@ -24,6 +28,10 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
         name: "/switch",
         description: "Switch active harness",
+    },
+    SlashCommand {
+        name: "/import",
+        description: "Import a native harness session",
     },
     SlashCommand {
         name: "/resume",

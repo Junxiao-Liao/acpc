@@ -42,6 +42,7 @@ pub(crate) fn router(auth: HostedAuth) -> Router {
         .route("/api/auth/session", axum::routing::get(session))
         .route("/api/auth/logout", axum::routing::post(logout))
         .merge(crate::remote_works::router())
+        .merge(crate::hosted_live::router())
         .merge(crate::web_push::router());
     #[cfg(target_os = "linux")]
     let router = if auth.secret_chats.is_some() {

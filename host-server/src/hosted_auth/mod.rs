@@ -12,6 +12,8 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, Semaphore, mpsc};
 
 use crate::cloud_catalog::CatalogRoutes;
+#[cfg(target_os = "linux")]
+use crate::hosted_runtime::HostedRuntime;
 use crate::remote_works::RemoteWorks;
 #[cfg(target_os = "linux")]
 use crate::secret_chats::SecretChats;
@@ -33,6 +35,8 @@ pub struct HostedAuth {
     pub(crate) stream_slots: Arc<Semaphore>,
     pub(crate) remote_works: RemoteWorks,
     pub(crate) web_push: Option<WebPushService>,
+    #[cfg(target_os = "linux")]
+    pub(crate) runtime: Option<HostedRuntime>,
     #[cfg(target_os = "linux")]
     pub(crate) secret_chats: Option<SecretChats>,
 }
@@ -61,6 +65,8 @@ impl HostedAuth {
             remote_works: RemoteWorks::default(),
             web_push: settings.web_push,
             #[cfg(target_os = "linux")]
+            runtime: None,
+            #[cfg(target_os = "linux")]
             secret_chats: None,
         })
     }
@@ -68,10 +74,9 @@ impl HostedAuth {
     #[cfg(target_os = "linux")]
     pub async fn open_with_secret_chats(path: &Path, runtime_path: &Path) -> anyhow::Result<Self> {
         let mut auth = Self::open(path).await?;
-        auth.secret_chats = Some(SecretChats::new(
-            crate::hosted_runtime::HostedRuntime::open(runtime_path).await?,
-            auth.web_push.clone(),
-        ));
+        let runtime = crate::hosted_runtime::HostedRuntime::open(runtime_path).await?;
+        auth.secret_chats = Some(SecretChats::new(runtime.clone(), auth.web_push.clone()));
+        auth.runtime = Some(runtime);
         Ok(auth)
     }
 }

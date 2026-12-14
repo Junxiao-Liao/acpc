@@ -9,6 +9,7 @@ import pty
 import re
 import select
 import shutil
+import sqlite3
 import stat
 import struct
 import subprocess
@@ -18,6 +19,7 @@ import tempfile
 import termios
 import threading
 import time
+import uuid
 
 from local_db import seed_harness
 
@@ -42,6 +44,10 @@ def write_msg(obj):
 
 def mock_agent():
     role = os.environ.get("ACPC_PTY_ROLE", "single")
+    marker = os.environ.get("ACPC_AGENT_START_MARKER")
+    if marker:
+        with open(marker, "a", encoding="utf-8") as handle:
+            handle.write(f"{os.getpid()}\n")
     session_id = f"sess-{role}"
     current_model = "model-alpha"
     while True:
@@ -84,6 +90,35 @@ def mock_agent():
                     },
                 }
             )
+        elif method in ("session/resume", "session/load"):
+            write_msg(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": session_id,
+                        "update": {"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"},
+                    },
+                }
+            )
+            write_msg(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "models": {
+                            "currentModelId": current_model,
+                            "availableModels": [
+                                {"modelId": "model-alpha", "name": "Alpha Fast"},
+                                {"modelId": "model-beta", "name": "Beta Deep"},
+                            ],
+                        },
+                        "availableCommands": [
+                            {"name": "research", "description": "Deep research run"}
+                        ],
+                    },
+                }
+            )
         elif method == "session/set_model":
             current_model = params.get("modelId", current_model)
             write_msg({"jsonrpc": "2.0", "id": req_id, "result": {}})
@@ -100,7 +135,25 @@ def mock_agent():
                     },
                 }
             )
-            if role == "lead" and "ACPC WORKER REPORTS:" not in prompt_text:
+            if prompt_text == "approval keep":
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "pty-permission",
+                        "method": "session/request_permission",
+                        "params": {
+                            "sessionId": session_id,
+                            "toolCall": {"toolCallId": "pty-tool", "title": "live approval survives paging", "kind": "execute", "rawInput": {}},
+                            "options": [
+                                {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                                {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+                            ],
+                        },
+                    }
+                )
+                response = sys.stdin.readline()
+                reply = "approval done"
+            elif role == "lead" and "ACPC WORKER REPORTS:" not in prompt_text:
                 reply = 'ACPC_DISPATCH {"actions":[{"action":"spawn","worker":"helper","task":"check pty"}]}'
             elif role == "worker":
                 reply = f"worker-done({current_model}): ok"
@@ -190,19 +243,24 @@ def run_pty(cmd, interactions, extra_env=None):
 def check_first_run_onboarding(cwd, data_dir):
     def interact(fd, pump, text):
         pump(0.8)
-        os.write(fd, b"\x1b")
+        os.write(fd, b"\r")
+        pump(0.5)
+        os.write(fd, b"\x03")
         pump(0.3)
 
     code, out = run_pty(
         [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
         interact,
     )
-    assert code == 0, f"first-run onboarding exited with {code}: {out[-400:]}"
-    assert "1 Harnesses" in out and "2 Tiers" in out and "3 Models" in out, (
-        f"missing 3-step Setup: {out[-500:]}"
+    assert code == 0, f"first-run quick start exited with {code}: {out[-400:]}"
+    assert "Quick Start" in out, f"missing first-run quick start: {out[-500:]}"
+    assert "Harness" in out and "command" in out and "ACP" in out and "Registry" in out and "Advanced" in out and "setup" in out, (
+        f"missing quick start choices: {out[-500:]}"
     )
-    assert "Sync ACP Registry" in out, f"missing explicit registry sync option: {out[-500:]}"
-    assert "+ Add harness" in out, f"missing top-pinned Add harness action: {out[-500:]}"
+    assert "1 Harnesses" in out and "2 Tiers" in out and "3 Models" in out, (
+        f"missing advanced 3-step Setup after quick command choice: {out[-500:]}"
+    )
+    assert "Command" in out and "Save" in out, f"missing explicit harness command form: {out[-500:]}"
 
 
 def check_registry_sync_consent_and_probe(cwd, data_dir, bin_dir):
@@ -578,6 +636,386 @@ def check_fullscreen_zero_arg_and_fusion(cwd, data_dir):
     )
 
 
+def seed_history_boundary(data_dir, cwd, count):
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    session_id = str(uuid.uuid4())
+    connection.execute(
+        "INSERT INTO sessions (logical_session_id, cwd, created_at_ms) VALUES (?, ?, ?)",
+        (session_id, str(cwd), int(time.time() * 1000) + count),
+    )
+
+    def write(seq, kind, payload):
+        connection.execute(
+            "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES (?, ?, ?, ?)",
+            (session_id, seq, kind, json.dumps(payload, separators=(",", ":"))),
+        )
+
+    write(1, "session_created", {"kind": "session_created"})
+    write(
+        2,
+        "harness_bound",
+        {
+            "kind": "harness_bound",
+            "harness_id": "main",
+            "native_session_id": "sess-single",
+            "cwd": str(cwd),
+        },
+    )
+    for seq in range(3, count - 1):
+        write(
+            seq,
+            "agent_update",
+            {
+                "kind": "agent_update",
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": "x"},
+                },
+            },
+        )
+    write(
+        count - 1,
+        "agent_update",
+        {
+            "kind": "agent_update",
+            "update": {
+                "sessionUpdate": "agent_message",
+                "content": {"type": "text", "text": f"boundary-{count}"},
+            },
+        },
+    )
+    write(count, "prompt_finished", {"kind": "prompt_finished"})
+    connection.commit()
+    connection.close()
+
+
+def check_history_page_boundaries(cwd, data_dir):
+    for count in (255, 256, 257, 513):
+        seed_history_boundary(data_dir, cwd, count)
+
+        def interact(fd, pump, text):
+            deadline = time.monotonic() + 6.0
+            while time.monotonic() < deadline:
+                pump(0.15)
+                if f"boundary-{count}" in text():
+                    break
+            os.write(fd, b"\x03")
+            pump(0.15)
+            os.write(fd, b"\x03")
+            pump(0.2)
+
+        code, out = run_pty(
+            [
+                str(acpc_binary()),
+                "--cwd",
+                str(cwd),
+                "--data-dir",
+                str(data_dir),
+                "--continue",
+            ],
+            interact,
+        )
+        assert code == 0, f"history boundary {count} exited with {code}: {out[-400:]}"
+        assert f"boundary-{count}" in out, f"history boundary {count} missing tail: {out[-600:]}"
+        assert "History refresh failed" not in out, f"history boundary {count} refresh error: {out[-600:]}"
+
+def seed_turn_history(data_dir, cwd, turns=13, bulky_first_turn=False, stale_approval=False):
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    session_id = str(uuid.uuid4())
+    connection.execute(
+        "INSERT INTO sessions (logical_session_id, cwd, created_at_ms) VALUES (?, ?, ?)",
+        (session_id, str(cwd), int(time.time() * 1000)),
+    )
+
+    seq = 0
+
+    def write(kind, payload):
+        nonlocal seq
+        seq += 1
+        connection.execute(
+            "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES (?, ?, ?, ?)",
+            (session_id, seq, kind, json.dumps(payload, separators=(",", ":"))),
+        )
+
+    write("session_created", {"kind": "session_created"})
+    write(
+        "harness_bound",
+        {
+            "kind": "harness_bound",
+            "harness_id": "main",
+            "native_session_id": "sess-single",
+            "cwd": str(cwd),
+        },
+    )
+    for turn in range(turns):
+        turn_id = str(uuid.uuid4())
+        write(
+            "prompt_submitted",
+            {"kind": "prompt_submitted", "text": f"question-{turn}", "turn_id": turn_id},
+        )
+        if stale_approval and turn == 0:
+            write(
+                "permission_requested",
+                {
+                    "kind": "permission_requested",
+                    "card": {
+                        "decision_id": str(uuid.uuid4()),
+                        "title": "stale approval must not be actionable",
+                        "can_approve": True,
+                        "can_deny": True,
+                        "can_always_this_session": True,
+                    },
+                },
+            )
+        chunks = 10000 if bulky_first_turn and turn == 0 else 1
+        for _ in range(chunks):
+            write(
+                "agent_update",
+                {
+                    "kind": "agent_update",
+                    "update": {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": "x"},
+                    },
+                },
+            )
+        write(
+            "agent_update",
+            {
+                "kind": "agent_update",
+                "update": {
+                    "sessionUpdate": "agent_message",
+                    "content": {"type": "text", "text": f"answer-{turn}"},
+                },
+            },
+        )
+        write("prompt_finished", {"kind": "prompt_finished", "turn_id": turn_id})
+    connection.commit()
+    connection.close()
+    return session_id
+
+
+def mutate_history_replacement(data_dir):
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    row = connection.execute("SELECT logical_session_id, MAX(seq) FROM session_events GROUP BY logical_session_id").fetchone()
+    assert row is not None
+    session_id, seq = row
+
+    def write(kind, payload):
+        nonlocal seq
+        seq += 1
+        connection.execute(
+            "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES (?, ?, ?, ?)",
+            (session_id, seq, kind, json.dumps(payload, separators=(",", ":"))),
+        )
+
+    def agent(update):
+        write("agent_update", {"kind": "agent_update", "update": update})
+
+    agent({"sessionUpdate": "agent_message", "messageId": "replace-me", "content": [{"type": "text", "text": "outdated replacement source"}]})
+    agent({"sessionUpdate": "tool_call", "toolCallId": "remove-tool", "title": "temporary tool", "status": "running"})
+    agent({"sessionUpdate": "agent_message", "messageId": "replace-me", "content": [{"type": "text", "text": "replacement survived tool"}]})
+    agent({"sessionUpdate": "agent_message", "messageId": "delete-me", "content": [{"type": "text", "text": "deleted message marker"}]})
+    agent({"sessionUpdate": "agent_message", "messageId": "delete-me", "content": None})
+    agent({"sessionUpdate": "tool_call_update", "toolCallId": "remove-tool", "status": "deleted"})
+    connection.commit()
+    connection.close()
+
+
+def check_history_replacement_deletion_and_live_decision(cwd, data_dir):
+    seed_turn_history(data_dir, cwd, turns=13)
+    mutate_history_replacement(data_dir)
+
+    def interact(fd, pump, text):
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline:
+            pump(0.15)
+            if "replacement survived tool" in text():
+                break
+        assert "replacement survived tool" in text(), f"replacement missing: {text()[-700:]}"
+        assert "outdated replacement source" not in text(), f"outdated message visible: {text()[-700:]}"
+        assert "deleted message marker" not in text(), f"deleted message visible: {text()[-700:]}"
+        assert "temporary tool" not in text(), f"deleted tool visible: {text()[-700:]}"
+        os.write(fd, b"approval keep\r")
+        deadline = time.monotonic() + 6.0
+        while time.monotonic() < deadline:
+            pump(0.15)
+            if "live approval survives paging" in text():
+                break
+        assert "live approval survives paging" in text(), f"live decision missing: {text()[-800:]}"
+        for _ in range(14):
+            os.write(fd, b"\x1b[5~")
+            pump(0.04)
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            pump(0.15)
+            if "answer-0" in text():
+                break
+        assert "answer-0" in text(), f"older page missing: {text()[-800:]}"
+        assert "live approval survives paging" in text(), f"live decision lost after paging: {text()[-900:]}"
+        close_after(fd, pump, text, "answer-0", ctrl_c_count=3)
+
+    code, out = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir), "--continue"],
+        interact,
+    )
+    assert code == 0, f"replacement/decision history exited with {code}: {out[-600:]}"
+
+
+def close_after(fd, pump, text, marker, timeout=6.0, ctrl_c_count=2):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        pump(0.15)
+        if marker in text():
+            break
+    for _ in range(ctrl_c_count):
+        os.write(fd, b"\x03")
+        pump(0.15)
+    pump(0.1)
+
+
+def check_lazy_launch_and_failed_draft(cwd, data_dir, fail_data_dir, temp_base):
+    marker = temp_base / "agent-started"
+    env = {"ACPC_AGENT_START_MARKER": str(marker)}
+
+    def interact(fd, pump, text):
+        pump(0.8)
+        assert not marker.exists(), "harness process started before the first prompt"
+        os.write(fd, b"lazy launch draft\r")
+        close_after(fd, pump, text, "echo(model-alpha): lazy launch draft")
+
+    code, out = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        extra_env=env,
+    )
+    assert code == 0, f"lazy launch TUI exited with {code}: {out[-500:]}"
+    assert marker.exists(), "first prompt did not launch the harness process"
+    assert "echo(model-alpha):lazylaunchdraft" in "".join(out.split()), f"deferred prompt was not sent: {out[-600:]}"
+    assert "disconnected" in out, f"disconnected startup state missing: {out[-500:]}"
+
+    def failed_interact(fd, pump, text):
+        pump(0.8)
+        os.write(fd, b"keep this draft\r")
+        close_after(fd, pump, text, "Launch failed", ctrl_c_count=3)
+
+    code, out = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(fail_data_dir)],
+        failed_interact,
+    )
+    assert code == 0, f"failed launch TUI exited with {code}: {out[-500:]}"
+    assert "Launch failed" in out, f"missing launch failure notice: {out[-600:]}"
+    assert "keepthisdraft" in "".join(out.split()), f"failed launch did not preserve draft: {out[-600:]}"
+
+
+def check_large_history_paging_and_checkpoint(cwd, data_dir):
+    seed_turn_history(data_dir, cwd, bulky_first_turn=True)
+
+    def interact(fd, pump, text):
+        close_after(fd, pump, text, "answer-12", timeout=8.0)
+
+    code, out = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir), "--continue"],
+        interact,
+    )
+    assert code == 0, f"large history open exited with {code}: {out[-500:]}"
+    assert "answer-12" in out, f"latest marker missing from 10000-row history: {out[-600:]}"
+    assert "answer-0" not in out, f"oldest turn unexpectedly included in latest page: {out[-600:]}"
+
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    row = connection.execute(
+        "SELECT head, state_json, facts_json, checksum FROM session_history_checkpoints LIMIT 1"
+    ).fetchone()
+    assert row is not None, "opening latest history did not create a checkpoint"
+    original_checksum = row[3]
+    connection.execute("UPDATE session_history_checkpoints SET checksum = 'corrupted'")
+    connection.commit()
+    connection.close()
+
+    code, out = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir), "--continue"],
+        interact,
+    )
+    assert code == 0, f"mutated checkpoint open exited with {code}: {out[-500:]}"
+    assert "answer-12" in out, f"mutated checkpoint prevented correct rebuild: {out[-600:]}"
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    repaired = connection.execute(
+        "SELECT checksum FROM session_history_checkpoints LIMIT 1"
+    ).fetchone()
+    connection.close()
+    assert repaired is not None and repaired[0] != "corrupted", "mutated checkpoint was not rebuilt"
+    assert repaired[0] == original_checksum, f"rebuilt checkpoint changed unexpectedly: {repaired[0]} != {original_checksum}"
+
+    def older_interact(fd, pump, text):
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline:
+            pump(0.15)
+            if "answer-12" in text():
+                break
+        assert "answer-0" not in text(), "older turn visible before paging"
+        for _ in range(12):
+            os.write(fd, b"\x1b[5~")
+            pump(0.04)
+        close_after(fd, pump, text, "answer-0", timeout=5.0)
+
+    code, out = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir), "--continue"],
+        older_interact,
+    )
+    assert code == 0, f"older history paging exited with {code}: {out[-500:]}"
+    assert "answer-0" in out, f"older page did not load: {out[-700:]}"
+
+
+def check_offline_history_hides_stale_approval(cwd, data_dir):
+    seed_turn_history(data_dir, cwd, turns=13, stale_approval=True)
+
+    def interact(fd, pump, text):
+        close_after(fd, pump, text, "answer-12")
+
+    code, out = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir), "--continue"],
+        interact,
+    )
+    assert code == 0, f"stale approval history exited with {code}: {out[-500:]}"
+    assert "answer-12" in out, f"history missing in stale approval check: {out[-600:]}"
+    assert "stale approval must not be actionable" not in out, (
+        f"offline history surfaced a stale approval: {out[-700:]}"
+    )
+
+
+def check_history_commit_failure(cwd, data_dir):
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    connection.execute(
+        "CREATE TRIGGER aborting_agent_update BEFORE INSERT ON session_events "
+        "WHEN NEW.kind = 'agent_update' BEGIN SELECT RAISE(ABORT, 'forced history failure'); END"
+    )
+    connection.commit()
+    connection.close()
+
+    def interact(fd, pump, text):
+        pump(0.8)
+        os.write(fd, b"trigger write failure\r")
+        deadline = time.monotonic() + 7.0
+        while time.monotonic() < deadline:
+            pump(0.15)
+            current = text()
+            if "forced history failure" in current or "Session driver stopped" in current:
+                break
+        for _ in range(3):
+            os.write(fd, b"\x03")
+            pump(0.15)
+        pump(0.1)
+
+    code, out = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+    )
+    assert code == 0, f"commit failure TUI exited with {code}: {out[-500:]}"
+    assert "forced history failure" in out or "Session driver stopped" in out, (
+        f"commit failure was not surfaced: {out[-800:]}"
+    )
+
+
 def check_plain_features(cwd, data_dir):
     proc = subprocess.run(
         [
@@ -651,7 +1089,7 @@ def check_bare_command_autodetect(cwd, data_dir, bin_dir):
 
     def interact(fd, pump, text):
         pump(0.5)
-        os.write(fd, b"n")
+        os.write(fd, b"\r")
         pump(0.2)
         os.write(fd, b"mock-subcmd\t\t\t\t\r")
         deadline = time.monotonic() + 5.0
@@ -717,7 +1155,7 @@ def main():
         check_self_update(base)
         check_uninstall(base)
 
-        for folder in ("data-pty", "data-plain", "data-orch"):
+        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision"):
             data_dir = base / folder
             seed_harness(
                 acpc_binary(),
@@ -725,7 +1163,10 @@ def main():
                 "main",
                 sys.executable,
                 args=[str(SCRIPT), "--mock-agent"],
-                env={"ACPC_PTY_ROLE": "single"},
+                env={
+                    "ACPC_PTY_ROLE": "single",
+                    **({"ACPC_AGENT_START_MARKER": str(base / "agent-started")} if folder == "data-lazy" else {}),
+                },
                 login_command=sys.executable,
                 login_args=[str(SCRIPT), "--mock-login"],
                 default=True,
@@ -748,7 +1189,20 @@ def main():
                 consumer_subscription=True,
             )
 
+        seed_harness(
+            acpc_binary(),
+            base / "data-failed",
+            "missing",
+            str(base / "definitely-missing-agent"),
+            default=True,
+        )
         check_fullscreen_zero_arg_and_fusion(workspace, base / "data-pty")
+        check_lazy_launch_and_failed_draft(workspace, base / "data-lazy", base / "data-failed", base)
+        check_large_history_paging_and_checkpoint(workspace, base / "data-large")
+        check_offline_history_hides_stale_approval(workspace, base / "data-stale")
+        check_history_replacement_deletion_and_live_decision(workspace, base / "data-decision")
+        check_history_commit_failure(workspace, base / "data-poison")
+        check_history_page_boundaries(workspace, base / "data-pty")
         check_plain_features(workspace, base / "data-plain")
         check_interactive_orchestration_with_worker_model(workspace, base / "data-orch")
         print("tui_pty checks passed")

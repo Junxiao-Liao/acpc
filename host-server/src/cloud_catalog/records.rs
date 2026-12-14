@@ -16,8 +16,8 @@ pub(super) struct ProjectInput {
 #[serde(deny_unknown_fields)]
 pub(super) struct ProjectUpdateInput {
     pub(super) instructions: Option<String>,
-    pub(super) default_harness: Option<String>,
-    pub(super) default_model: Option<String>,
+    pub(super) default_harness: Option<Option<String>>,
+    pub(super) default_model: Option<Option<String>>,
 }
 
 #[derive(Deserialize)]
@@ -30,6 +30,7 @@ pub(super) struct ProjectFileInput {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ChatInput {
+    pub(super) id: Option<Uuid>,
     pub(super) title: String,
     pub(super) project_id: Option<Uuid>,
 }
@@ -70,7 +71,7 @@ pub(super) struct ChatRecord {
     pub(super) created_at_ms: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(super) struct ResearchEvidenceRecord {
     pub(super) id: Uuid,
     pub(super) chat_id: Uuid,

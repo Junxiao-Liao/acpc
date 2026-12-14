@@ -1,4 +1,4 @@
-import type { FormDecision } from '../hosted/formProjection'
+import type { FormDecision, FormView } from '../hosted/formProjection'
 import type { PermissionDecision, PermissionStatus } from '../hosted/permissions'
 import type {
   ModelSearchResult,
@@ -8,7 +8,23 @@ import type {
 } from '../hosted/types'
 
 export type Reply<T> = { status: number; data: T | null; error?: string | null }
-export type Summary = { id: string; cwd: string; created_at_ms: number; active?: boolean }
+export type Summary = {
+  id: string
+  cwd: string
+  created_at_ms: number
+  active?: boolean
+  title?: string
+  harness?: string
+}
+export type HistoryPage = {
+  version: number
+  logical_session_id: string
+  head: number
+  floor: number
+  before: number | null
+  state: SessionEvent[]
+  events: SessionEvent[]
+}
 export type HarnessLoginConfig = { command: string; args: string[] }
 export type Harness = {
   id: string
@@ -91,13 +107,6 @@ export type LoginStatus =
   | { state: 'succeeded'; message: string }
   | { state: 'failed'; message: string }
 export type LoginPoll = { attempt_id: string; status: LoginStatus }
-export type CloudCacheSnapshot = {
-  origin: string | null
-  synced_at_ms: number | null
-  projects: Array<{ id: string; title: string }>
-  chats: Array<{ id: string; title: string; project_id: string | null }>
-}
-
 export type LocalApi = {
   harnesses: () => Promise<Reply<Harness[]>>
   registryCatalog: () => Promise<Reply<RegistryCatalogSnapshot>>
@@ -115,7 +124,11 @@ export type LocalApi = {
   create: (harness: string) => Promise<Reply<{ id: string }>>
   resume: (id: string) => Promise<Reply<{ id: string }>>
   release: (id: string) => Promise<Reply<null>>
+  history: (id: string, before?: number) => Promise<Reply<HistoryPage>>
   events: (id: string, afterSeq: number) => Promise<Reply<SessionEvent[]>>
+  attention?: () => Promise<Reply<Array<{ type: string; kind?: string; id?: string; decision_id?: string }>>>
+  form?: (id: string, decisionId: string) => Promise<Reply<FormView>>
+  decisions: (id: string) => Promise<Reply<Array<{ type: string; card?: { decision_id?: string; card?: { decision_id?: string } } }>>>
   subscribeSession?: (
     id: string,
     afterSeq: number,
@@ -133,9 +146,9 @@ export type LocalApi = {
   startLogin: (harness: string) => Promise<Reply<LoginPoll>>
   pollLogin: (harness: string, attemptId: string) => Promise<Reply<LoginPoll>>
   notify: (title: string, body: string) => Promise<boolean>
-  cloudCache: () => Promise<CloudCacheSnapshot | null>
   bridgeConnect: (sessionId: string, harness: string, hostOrigin: string, token: string) => Promise<{ ok: boolean; error: string | null }>
   bridgeDisconnect: (sessionId: string) => Promise<boolean>
+  bridgeStatus: (sessionId: string) => Promise<boolean>
 }
 
 declare global {

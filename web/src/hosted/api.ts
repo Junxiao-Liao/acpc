@@ -1,8 +1,12 @@
 import type { FormDecision, FormView } from './formProjection'
 import type { PermissionDecision, PermissionStatus } from './permissions'
 import type {
+  AttemptPreview,
+  AttentionItem,
+  BridgeSnapshot,
   Identity,
   Metadata,
+  HistoryPage,
   ModelSearchResult,
   Project,
   ProjectFile,
@@ -10,6 +14,7 @@ import type {
   ResearchDepth,
   ResearchEvidence,
   SessionEvent,
+  TargetsResponse,
 } from './types'
 
 export class HostedError extends Error {
@@ -53,22 +58,19 @@ export function logout(signal?: AbortSignal): Promise<unknown> {
   return request('/api/auth/logout', { method: 'POST', signal })
 }
 
-export async function catalog<T extends Metadata>(
+export function catalogPage<T extends Metadata>(
   path: '/api/cloud/projects' | '/api/cloud/chats',
-  signal?: AbortSignal,
+  options: { before?: string | null; projectId?: string; limit?: number; signal?: AbortSignal } = {},
 ): Promise<T[]> {
-  const items: T[] = []
-  let before: string | null = null
-  for (;;) {
-    const suffix: string = before === null ? '?limit=100' : `?limit=100&before=${encodeURIComponent(before)}`
-    const page: T[] = await request<T[]>(path + suffix, { signal })
-    items.push(...page)
-    if (page.length < 100) return items
-    const last: T = page[page.length - 1]
-    const cursor: string = `${last.created_at_ms}:${last.id}`
-    if (cursor === before) throw new Error('Catalog cursor failed to advance')
-    before = cursor
-  }
+  const params = new URLSearchParams()
+  params.set('limit', String(options.limit ?? 50))
+  if (options.before !== undefined && options.before !== null) params.set('before', options.before)
+  if (options.projectId !== undefined) params.set('project_id', options.projectId)
+  return request<T[]>(`${path}?${params.toString()}`, { signal: options.signal })
+}
+
+export function catalogCursor(item: Metadata): string {
+  return `${item.created_at_ms}:${item.id}`
 }
 
 export function conversationPath(selection: { kind: 'cloud' | 'secret' | 'work'; id: string }): string {
@@ -85,12 +87,43 @@ export function fetchEvents(
   return request<SessionEvent[]>(`${conversationPath(selection)}/events?after_seq=${afterSeq}`, { signal })
 }
 
-export function submitCloud(id: string, text: string, afterSeq: number, signal?: AbortSignal): Promise<SessionEvent[]> {
+export function fetchCloudHistory(id: string, before?: number, signal?: AbortSignal): Promise<HistoryPage> {
+  const suffix = before === undefined ? '' : `?before=${before}`
+  return request<HistoryPage>(`/api/cloud/chats/${encodeURIComponent(id)}/history${suffix}`, { signal })
+}
+
+export function fetchWorkSnapshot(id: string, signal?: AbortSignal): Promise<BridgeSnapshot> {
+  return request<BridgeSnapshot>(`/api/works/${encodeURIComponent(id)}/snapshot`, { signal })
+}
+
+export function submitCloud(
+  id: string,
+  text: string,
+  afterSeq: number,
+  requestId: string,
+  signal?: AbortSignal,
+): Promise<SessionEvent[]> {
   return request<SessionEvent[]>(`/api/cloud/chats/${encodeURIComponent(id)}/prompts`, {
     method: 'POST',
-    body: { text, after_seq: afterSeq },
+    body: { text, after_seq: afterSeq, request_id: requestId },
     signal,
   })
+}
+
+export function fetchAttempt(id: string, requestId: string, signal?: AbortSignal): Promise<AttemptPreview> {
+  return request<AttemptPreview>(`/api/cloud/chats/${encodeURIComponent(id)}/attempt?request_id=${encodeURIComponent(requestId)}`, { signal })
+}
+
+export function fetchChatTargets(id: string, signal?: AbortSignal): Promise<TargetsResponse> {
+  return request<TargetsResponse>(`/api/cloud/chats/${encodeURIComponent(id)}/targets`, { signal })
+}
+
+export function fetchCloudTargets(signal?: AbortSignal): Promise<TargetsResponse> {
+  return request<TargetsResponse>('/api/cloud/targets', { signal })
+}
+
+export function fetchAttention(signal?: AbortSignal): Promise<AttentionItem[]> {
+  return request<AttentionItem[]>('/api/attention', { signal })
 }
 
 export function switchCloudChat(id: string, harness: string, model?: string, signal?: AbortSignal): Promise<SessionEvent[]> {
@@ -110,11 +143,12 @@ export function submitCloudResearch(
   topic: string,
   depth: ResearchDepth,
   afterSeq: number,
+  requestId: string,
   signal?: AbortSignal,
 ): Promise<{ events: SessionEvent[]; evidence: ResearchEvidence }> {
   return request(`/api/cloud/chats/${encodeURIComponent(id)}/research`, {
     method: 'POST',
-    body: { topic, depth, after_seq: afterSeq },
+    body: { topic, depth, after_seq: afterSeq, request_id: requestId },
     signal,
   })
 }
@@ -194,16 +228,20 @@ export function deleteProjectFile(projectId: string, fileId: string, signal?: Ab
   })
 }
 
-export function createChat(title: string, projectId: string | null, signal?: AbortSignal): Promise<{ id: string }> {
-  return request<{ id: string }>('/api/cloud/chats', {
+export function createChat(title: string, projectId: string | null, id: string, signal?: AbortSignal): Promise<{ id: string; title?: string }> {
+  return request<{ id: string; title?: string }>('/api/cloud/chats', {
     method: 'POST',
-    body: projectId === null ? { title } : { title, project_id: projectId },
+    body: projectId === null ? { title, id } : { title, project_id: projectId, id },
     signal,
   })
 }
 
-export function createSecret(signal?: AbortSignal): Promise<{ id: string }> {
-  return request<{ id: string }>('/api/secret-chats', { method: 'POST', signal })
+export function createSecret(signal?: AbortSignal): Promise<{ id: string; expires_at_ms: number }> {
+  return request<{ id: string; expires_at_ms: number }>('/api/secret-chats', { method: 'POST', signal })
+}
+
+export function fetchSecretStatus(id: string, signal?: AbortSignal): Promise<{ id: string; expires_at_ms: number }> {
+  return request<{ id: string; expires_at_ms: number }>(`/api/secret-chats/${encodeURIComponent(id)}/status`, { signal })
 }
 
 export function resolveSecretPermission(
@@ -253,6 +291,10 @@ export function resolveWorkPermission(
     body: { decision },
     signal,
   })
+}
+
+export function fetchWorkForm(id: string, decisionId: string, signal?: AbortSignal): Promise<FormView> {
+  return request(`/api/works/${encodeURIComponent(id)}/forms/${encodeURIComponent(decisionId)}`, { signal })
 }
 
 export function resolveWorkForm(

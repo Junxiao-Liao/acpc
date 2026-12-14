@@ -59,11 +59,31 @@ function localRequest(action, args) {
     case 'release':
       if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
       return ['DELETE', `/api/sessions/${args[0]}`]
+    case 'history': {
+      if (args.length < 1 || args.length > 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      if (args.length === 2) {
+        const before = args[1]
+        if (typeof before !== 'number' || !Number.isSafeInteger(before) || before < 1) return null
+        return ['GET', `/api/sessions/${args[0]}/history?before=${before}`]
+      }
+      return ['GET', `/api/sessions/${args[0]}/history`]
+    }
     case 'events': {
       if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
       const after = args[1]
       if (typeof after !== 'number' || !Number.isSafeInteger(after) || after < 0) return null
       return ['GET', `/api/sessions/${args[0]}/events?after_seq=${after}`]
+    }
+    case 'attention':
+      return args.length === 0 ? ['GET', '/api/attention'] : null
+    case 'form': {
+      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      if (typeof args[1] !== 'string' || !UUID.test(args[1])) return null
+      return ['GET', `/api/sessions/${args[0]}/forms/${args[1]}`]
+    }
+    case 'decisions': {
+      if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      return ['GET', `/api/sessions/${args[0]}/decisions`]
     }
     case 'prompt': {
       if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null

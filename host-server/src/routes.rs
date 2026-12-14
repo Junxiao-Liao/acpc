@@ -1,3 +1,4 @@
+use acpc_core::approvals::BrokerCard;
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::elicitation::FormDecision;
 use axum::Json;
@@ -13,6 +14,30 @@ use crate::extract::{json_body, path_value, query_value, replay_error};
 use crate::mutation::commit;
 use crate::sessions::live_session;
 use crate::{ApiError, HostState};
+
+pub(crate) async fn attention(State(state): State<HostState>) -> Json<Value> {
+    let sessions = state.sessions.lock().await;
+    let mut items = Vec::new();
+    for (id, session) in sessions.iter() {
+        for card in session.broker().cards().await {
+            let mut item = match card {
+                BrokerCard::Permission(card) => json!({
+                    "decision_id": card.decision_id,
+                    "type": "permission",
+                    "origin": card.origin,
+                }),
+                BrokerCard::Form(view) => json!({
+                    "decision_id": view.card.decision_id,
+                    "type": "form",
+                }),
+            };
+            item["kind"] = json!("local");
+            item["id"] = json!(id);
+            items.push(item);
+        }
+    }
+    Json(json!(items))
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -96,6 +121,20 @@ pub(crate) async fn resolve_permission(
     .await
 }
 
+pub(crate) async fn get_form(
+    State(state): State<HostState>,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let (id, decision_id) = path_value(ids)?;
+    let session = live_session(&state, id).await?;
+    let form = session
+        .broker()
+        .form(decision_id)
+        .await
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "form unavailable"))?;
+    Ok(Json(json!(form)))
+}
+
 pub(crate) async fn resolve_form(
     State(state): State<HostState>,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
@@ -118,6 +157,38 @@ pub(crate) async fn resolve_form(
         Ok(Json(json!({"status":status})))
     })
     .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HistoryQuery {
+    pub before: Option<i64>,
+}
+
+pub(crate) async fn history(
+    State(state): State<HostState>,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<HistoryQuery>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let id = path_value(id)?;
+    let query = query_value(query)?;
+    if query.before.is_some_and(|before| before < 1) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid history cursor"));
+    }
+    if !state
+        .store
+        .exists(id)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "history load failed"))?
+    {
+        return Err(ApiError(StatusCode::NOT_FOUND, "unknown session"));
+    }
+    let page = state
+        .store
+        .history_page(id, query.before)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "history load failed"))?;
+    Ok(Json(json!(page)))
 }
 
 pub(crate) async fn events(

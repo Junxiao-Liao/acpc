@@ -24,6 +24,7 @@ const RESOLVED_LIMIT: usize = 512;
 pub struct DecisionBroker {
     store: LocalEventStore,
     logical_session_id: Uuid,
+    scope: Uuid,
     state: Arc<Mutex<DecisionState>>,
     notifications: broadcast::Sender<SessionEvent>,
 }
@@ -32,11 +33,14 @@ struct DecisionState {
     pending: BTreeMap<Uuid, PendingDecision>,
     forms: BTreeMap<Uuid, PendingForm>,
     resolved: VecDeque<Uuid>,
-    grants: HashSet<[u8; 32]>,
+    resolving: HashSet<Uuid>,
+    opening_rpc: HashSet<(Uuid, String)>,
+    grants: HashSet<(Uuid, [u8; 32])>,
     next_sequence: u64,
 }
 
 struct PendingDecision {
+    scope: Uuid,
     rpc_id: Value,
     card: PermissionCard,
     allow_once: Option<String>,
@@ -47,6 +51,7 @@ struct PendingDecision {
 }
 
 struct PendingForm {
+    scope: Uuid,
     rpc_id: Value,
     card: ElicitationCard,
     schema: ValidatedForm,
@@ -85,14 +90,24 @@ impl DecisionBroker {
         Self {
             store,
             logical_session_id: session_id,
+            scope: session_id,
             state: Arc::new(Mutex::new(DecisionState {
                 pending: BTreeMap::new(),
                 forms: BTreeMap::new(),
                 resolved: VecDeque::new(),
+                resolving: HashSet::new(),
+                opening_rpc: HashSet::new(),
                 grants: HashSet::new(),
                 next_sequence: 0,
             })),
             notifications,
+        }
+    }
+
+    pub(crate) fn scoped(&self, scope: Uuid) -> Self {
+        Self {
+            scope,
+            ..self.clone()
         }
     }
 
@@ -156,33 +171,38 @@ impl DecisionBroker {
         id: Uuid,
         decision: PermissionDecision,
     ) -> anyhow::Result<DecisionAcknowledgment> {
-        let mut state = self.state.lock().await;
-        if state.resolved.contains(&id) {
-            return Ok(DecisionAcknowledgment::AlreadyResolved);
-        }
-        let Some(pending) = state.pending.get(&id) else {
-            return Ok(DecisionAcknowledgment::Unknown);
-        };
-        let (option, exact_action) = match decision {
-            PermissionDecision::Approve => {
-                let Some(option) = pending.allow_once.clone() else {
-                    return Ok(DecisionAcknowledgment::Invalid);
-                };
-                (Some(option), None)
+        let (option, exact_action) = {
+            let mut state = self.state.lock().await;
+            if state.resolved.contains(&id) || state.resolving.contains(&id) {
+                return Ok(DecisionAcknowledgment::AlreadyResolved);
             }
-            PermissionDecision::AlwaysThisSession => {
-                let (Some(option), Some(action)) =
-                    (pending.allow_once.clone(), pending.exact_action)
-                else {
-                    return Ok(DecisionAcknowledgment::Invalid);
-                };
-                if state.grants.len() >= GRANT_LIMIT {
-                    return Ok(DecisionAcknowledgment::Invalid);
+            let Some(pending) = state.pending.get(&id) else {
+                return Ok(DecisionAcknowledgment::Unknown);
+            };
+            let pending_scope = pending.scope;
+            let prepared = match decision {
+                PermissionDecision::Approve => {
+                    let Some(option) = pending.allow_once.clone() else {
+                        return Ok(DecisionAcknowledgment::Invalid);
+                    };
+                    (Some(option), None)
                 }
-                (Some(option), Some(action))
-            }
-            PermissionDecision::Deny => (pending.reject_once.clone(), None),
-            PermissionDecision::Cancel => (None, None),
+                PermissionDecision::AlwaysThisSession => {
+                    let (Some(option), Some(action)) =
+                        (pending.allow_once.clone(), pending.exact_action)
+                    else {
+                        return Ok(DecisionAcknowledgment::Invalid);
+                    };
+                    if state.grants.len() >= GRANT_LIMIT {
+                        return Ok(DecisionAcknowledgment::Invalid);
+                    }
+                    (Some(option), Some((pending_scope, action)))
+                }
+                PermissionDecision::Deny => (pending.reject_once.clone(), None),
+                PermissionDecision::Cancel => (None, None),
+            };
+            state.resolving.insert(id);
+            prepared
         };
         let event = self
             .store
@@ -193,12 +213,21 @@ impl DecisionBroker {
                     decision,
                 },
             )
-            .await?;
+            .await;
+        let event = match event {
+            Ok(event) => event,
+            Err(error) => {
+                self.state.lock().await.resolving.remove(&id);
+                return Err(error);
+            }
+        };
+        let mut state = self.state.lock().await;
+        state.resolving.remove(&id);
         let Some(pending) = state.pending.remove(&id) else {
             return Ok(DecisionAcknowledgment::AlreadyResolved);
         };
-        if let Some(action) = exact_action {
-            state.grants.insert(action);
+        if let Some((scope, action)) = exact_action {
+            state.grants.insert((scope, action));
         }
         push_resolved(&mut state, id);
         let _ = self.notifications.send(event);
@@ -213,22 +242,26 @@ impl DecisionBroker {
         id: Uuid,
         decision: FormDecision,
     ) -> anyhow::Result<DecisionAcknowledgment> {
-        let mut state = self.state.lock().await;
-        if state.resolved.contains(&id) {
-            return Ok(DecisionAcknowledgment::AlreadyResolved);
-        }
-        let Some(pending) = state.forms.get(&id) else {
-            return Ok(DecisionAcknowledgment::Unknown);
-        };
-        let (outcome, action, content) = match decision {
-            FormDecision::Accept { content } => {
-                if !pending.schema.valid_content(&content) {
-                    return Ok(DecisionAcknowledgment::Invalid);
-                }
-                (FormOutcome::Accepted, "accept", Some(content))
+        let (outcome, action, content) = {
+            let mut state = self.state.lock().await;
+            if state.resolved.contains(&id) || state.resolving.contains(&id) {
+                return Ok(DecisionAcknowledgment::AlreadyResolved);
             }
-            FormDecision::Decline => (FormOutcome::Declined, "decline", None),
-            FormDecision::Cancel => (FormOutcome::Cancelled, "cancel", None),
+            let Some(pending) = state.forms.get(&id) else {
+                return Ok(DecisionAcknowledgment::Unknown);
+            };
+            let prepared = match decision {
+                FormDecision::Accept { content } => {
+                    if !pending.schema.valid_content(&content) {
+                        return Ok(DecisionAcknowledgment::Invalid);
+                    }
+                    (FormOutcome::Accepted, "accept", Some(content))
+                }
+                FormDecision::Decline => (FormOutcome::Declined, "decline", None),
+                FormDecision::Cancel => (FormOutcome::Cancelled, "cancel", None),
+            };
+            state.resolving.insert(id);
+            prepared
         };
         let event = self
             .store
@@ -239,7 +272,16 @@ impl DecisionBroker {
                     outcome,
                 },
             )
-            .await?;
+            .await;
+        let event = match event {
+            Ok(event) => event,
+            Err(error) => {
+                self.state.lock().await.resolving.remove(&id);
+                return Err(error);
+            }
+        };
+        let mut state = self.state.lock().await;
+        state.resolving.remove(&id);
         let Some(pending) = state.forms.remove(&id) else {
             return Ok(DecisionAcknowledgment::AlreadyResolved);
         };
@@ -258,21 +300,29 @@ impl DecisionBroker {
         version: acpc_protocol::negotiation::Version,
     ) -> anyhow::Result<ApprovalOpening> {
         let mut state = self.state.lock().await;
-        if duplicate_rpc(&state, &rpc_id) {
+        let rpc_key = serde_json::to_string(&rpc_id).unwrap_or_default();
+        if duplicate_rpc(&state, &rpc_id, self.scope)
+            || state.opening_rpc.contains(&(self.scope, rpc_key.clone()))
+        {
             return Ok(ApprovalOpening::Ignored);
         }
-        let Some(request) = parse_request(rpc_id.clone(), params, version) else {
+        let Some(mut request) = parse_request(rpc_id.clone(), params, version) else {
             return Ok(ApprovalOpening::Reply(reply(rpc_id, None)));
         };
-        if pending_count(&state) >= PENDING_LIMIT {
+        if self.scope != self.logical_session_id {
+            request.card.origin = Some(self.scope.to_string());
+        }
+        if pending_count(&state) + state.opening_rpc.len() >= PENDING_LIMIT {
             return Ok(ApprovalOpening::Reply(reply(rpc_id, None)));
         }
+        state.opening_rpc.insert((self.scope, rpc_key.clone()));
         if request.allow_once.is_some()
             && request
                 .exact_action
                 .as_ref()
-                .is_some_and(|action| state.grants.contains(action))
+                .is_some_and(|action| state.grants.contains(&(self.scope, *action)))
         {
+            drop(state);
             let events = self
                 .store
                 .append_batch(
@@ -287,7 +337,20 @@ impl DecisionBroker {
                         },
                     ],
                 )
-                .await?;
+                .await;
+            let events = match events {
+                Ok(events) => events,
+                Err(error) => {
+                    self.state
+                        .lock()
+                        .await
+                        .opening_rpc
+                        .remove(&(self.scope, rpc_key));
+                    return Err(error);
+                }
+            };
+            let mut state = self.state.lock().await;
+            state.opening_rpc.remove(&(self.scope, rpc_key));
             push_resolved(&mut state, request.card.decision_id);
             for event in events {
                 let _ = self.notifications.send(event);
@@ -297,6 +360,7 @@ impl DecisionBroker {
                 request.allow_once.as_deref(),
             )));
         }
+        drop(state);
         let event = self
             .store
             .append(
@@ -305,13 +369,27 @@ impl DecisionBroker {
                     card: request.card.clone(),
                 },
             )
-            .await?;
+            .await;
+        let event = match event {
+            Ok(event) => event,
+            Err(error) => {
+                self.state
+                    .lock()
+                    .await
+                    .opening_rpc
+                    .remove(&(self.scope, rpc_key));
+                return Err(error);
+            }
+        };
         let decision_id = request.card.decision_id;
         let (sender, response) = oneshot::channel();
+        let mut state = self.state.lock().await;
+        state.opening_rpc.remove(&(self.scope, rpc_key));
         let sequence = next_sequence(&mut state);
         state.pending.insert(
             decision_id,
             PendingDecision {
+                scope: self.scope,
                 rpc_id: request.rpc_id,
                 card: request.card,
                 allow_once: request.allow_once,
@@ -335,32 +413,51 @@ impl DecisionBroker {
         native_id: &str,
     ) -> anyhow::Result<ApprovalOpening> {
         let mut state = self.state.lock().await;
-        if duplicate_rpc(&state, &rpc_id) {
+        let rpc_key = serde_json::to_string(&rpc_id).unwrap_or_default();
+        if duplicate_rpc(&state, &rpc_id, self.scope)
+            || state.opening_rpc.contains(&(self.scope, rpc_key.clone()))
+        {
             return Ok(ApprovalOpening::Ignored);
         }
         let Ok(schema) = parse_form(params, native_id) else {
             return Ok(ApprovalOpening::Reply(invalid_params(rpc_id)));
         };
-        if pending_count(&state) >= PENDING_LIMIT {
+        if pending_count(&state) + state.opening_rpc.len() >= PENDING_LIMIT {
             return Ok(ApprovalOpening::Reply(cancel_reply(rpc_id)));
         }
+        state.opening_rpc.insert((self.scope, rpc_key.clone()));
         let card = ElicitationCard {
             decision_id: Uuid::new_v4(),
             message: schema.message.clone(),
         };
+        drop(state);
         let event = self
             .store
             .append(
                 self.logical_session_id,
                 Event::ElicitationRequested { card: card.clone() },
             )
-            .await?;
+            .await;
+        let event = match event {
+            Ok(event) => event,
+            Err(error) => {
+                self.state
+                    .lock()
+                    .await
+                    .opening_rpc
+                    .remove(&(self.scope, rpc_key));
+                return Err(error);
+            }
+        };
         let decision_id = card.decision_id;
         let (sender, response) = oneshot::channel();
+        let mut state = self.state.lock().await;
+        state.opening_rpc.remove(&(self.scope, rpc_key));
         let sequence = next_sequence(&mut state);
         state.forms.insert(
             decision_id,
             PendingForm {
+                scope: self.scope,
                 rpc_id,
                 card,
                 schema,
@@ -375,6 +472,10 @@ impl DecisionBroker {
         })
     }
 
+    pub(crate) async fn clear_grants(&self) {
+        self.state.lock().await.grants.clear();
+    }
+
     pub(crate) async fn cancel_decision(&self, id: Uuid) -> anyhow::Result<()> {
         let form = self.state.lock().await.forms.contains_key(&id);
         if form {
@@ -386,11 +487,29 @@ impl DecisionBroker {
     }
 
     pub(crate) async fn cancel_pending(&self) -> anyhow::Result<()> {
+        self.cancel_pending_matching(Some(self.scope)).await
+    }
+
+    pub(crate) async fn cancel_all_pending(&self) -> anyhow::Result<()> {
+        self.cancel_pending_matching(None).await
+    }
+
+    async fn cancel_pending_matching(&self, scope: Option<Uuid>) -> anyhow::Result<()> {
         let (permissions, forms) = {
             let state = self.state.lock().await;
             (
-                state.pending.keys().copied().collect::<Vec<_>>(),
-                state.forms.keys().copied().collect::<Vec<_>>(),
+                state
+                    .pending
+                    .iter()
+                    .filter(|(_, pending)| scope.is_none_or(|scope| pending.scope == scope))
+                    .map(|(id, _)| *id)
+                    .collect::<Vec<_>>(),
+                state
+                    .forms
+                    .iter()
+                    .filter(|(_, pending)| scope.is_none_or(|scope| pending.scope == scope))
+                    .map(|(id, _)| *id)
+                    .collect::<Vec<_>>(),
             )
         };
         let mut result = Ok(());
@@ -409,8 +528,13 @@ impl DecisionBroker {
             }
         }
         let mut state = self.state.lock().await;
-        state.pending.clear();
-        state.forms.clear();
+        let resolving = state.resolving.clone();
+        state.pending.retain(|id, pending| {
+            resolving.contains(id) || scope.is_some_and(|scope| pending.scope != scope)
+        });
+        state.forms.retain(|id, pending| {
+            resolving.contains(id) || scope.is_some_and(|scope| pending.scope != scope)
+        });
         result
     }
 
@@ -420,13 +544,15 @@ impl DecisionBroker {
             state
                 .pending
                 .iter()
-                .find(|(_, pending)| pending.rpc_id == *rpc_id)
+                .find(|(_, pending)| pending.scope == self.scope && pending.rpc_id == *rpc_id)
                 .map(|(id, _)| *id)
                 .or_else(|| {
                     state
                         .forms
                         .iter()
-                        .find(|(_, pending)| pending.rpc_id == *rpc_id)
+                        .find(|(_, pending)| {
+                            pending.scope == self.scope && pending.rpc_id == *rpc_id
+                        })
                         .map(|(id, _)| *id)
                 })
         };
@@ -437,15 +563,15 @@ impl DecisionBroker {
     }
 }
 
-fn duplicate_rpc(state: &DecisionState, rpc_id: &Value) -> bool {
+fn duplicate_rpc(state: &DecisionState, rpc_id: &Value, scope: Uuid) -> bool {
     state
         .pending
         .values()
-        .any(|pending| pending.rpc_id == *rpc_id)
+        .any(|pending| pending.scope == scope && pending.rpc_id == *rpc_id)
         || state
             .forms
             .values()
-            .any(|pending| pending.rpc_id == *rpc_id)
+            .any(|pending| pending.scope == scope && pending.rpc_id == *rpc_id)
 }
 
 fn pending_count(state: &DecisionState) -> usize {

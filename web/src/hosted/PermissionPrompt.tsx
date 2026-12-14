@@ -22,7 +22,6 @@ export function PermissionPrompt({
   }
   return (
     <article className="permission-prompt">
-      <p>{card.title}</p>
       <div className="permission-options">
         {card.canApprove && (
           <button type="button" disabled={busy} onClick={() => void select('approve')}>

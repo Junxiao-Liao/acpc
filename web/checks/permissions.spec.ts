@@ -22,6 +22,7 @@ test('secret chat approvals post decisions and dismiss across tabs', async ({ pa
     kind: 'permission_resolved',
     decision_id: decisionId,
   }
+  const replay: Array<typeof requested | typeof resolved> = [requested]
   const decisions: unknown[] = []
   let releaseStream: () => void = () => {}
   const streamReady = new Promise<void>((resolve) => {
@@ -37,12 +38,14 @@ test('secret chat approvals post decisions and dismiss across tabs', async ({ pa
       return route.fulfill({ json: { id: secret.id } })
     }
     if (url.pathname === `/api/secret-chats/${secret.id}/events`) {
-      return route.fulfill({ json: [requested] })
+      const after = Number(url.searchParams.get('after_seq') ?? 0)
+      return route.fulfill({ json: replay.filter((entry) => entry.seq > after) })
     }
     if (url.pathname === `/api/secret-chats/${secret.id}/stream`) {
       if (gatedStreams < 2) {
         gatedStreams += 1
         await streamReady
+        if (!replay.some((entry) => entry.seq === resolved.seq)) replay.push(resolved)
         const body = 'retry: 60000\n' + `id: 2\nevent: session_event\ndata: ${JSON.stringify(resolved)}\n\n`
         return route.fulfill({ contentType: 'text/event-stream', body })
       }
@@ -60,8 +63,9 @@ test('secret chat approvals post decisions and dismiss across tabs', async ({ pa
     const second = await context.newPage()
     await second.goto('/')
     for (const current of [page, second]) {
+      await current.getByText('More actions').click()
       await current.getByRole('button', { name: 'New Secret Chat' }).click()
-      const region = current.getByRole('region', { name: 'Pending approvals' })
+      const region = current.getByRole('region', { name: 'Pending decisions' })
       await expect(region).toBeVisible()
       await expect(region.getByText('<b>Read fixture</b>')).toBeVisible()
       expect(await region.locator('b').count()).toBe(0)
@@ -76,11 +80,11 @@ test('secret chat approvals post decisions and dismiss across tabs', async ({ pa
     expect(decisions[0]).toEqual({ decision: 'approve' })
     await expect(page.getByRole('button', { name: 'Approve once' })).toBeDisabled()
     await expect(second.getByRole('button', { name: 'Approve once' })).toBeEnabled()
-    await expect(page.getByRole('region', { name: 'Pending approvals' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Pending decisions' })).toBeVisible()
 
     releaseStream()
-    await expect(page.getByRole('region', { name: 'Pending approvals' })).toHaveCount(0)
-    await expect(second.getByRole('region', { name: 'Pending approvals' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Pending decisions' })).toHaveCount(0)
+    await expect(second.getByRole('region', { name: 'Pending decisions' })).toHaveCount(0)
   } finally {
     releaseStream()
   }

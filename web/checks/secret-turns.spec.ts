@@ -54,6 +54,7 @@ test('secret chat shows queued prompts and stops the active reply', async ({ pag
 
   try {
     await page.goto('/')
+    await page.getByText('More actions').click()
     await page.getByRole('button', { name: 'New Secret Chat' }).click()
     const turns = page.getByRole('region', { name: 'Secret Chat turns' })
     await expect(turns.getByText('Reply in progress')).toBeVisible()

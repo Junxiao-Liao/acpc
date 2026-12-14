@@ -58,7 +58,9 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
       })
     }
     if (url.pathname === `${selected}/prompts` && method === 'POST') {
-      expect(request.postDataJSON()).toEqual({ text: 'Add the next note.', after_seq: 3 })
+      const body = request.postDataJSON()
+      expect(body).toMatchObject({ text: 'Add the next note.', after_seq: 3 })
+      expect(body.request_id).toMatch(/^[0-9a-f-]{36}$/)
       const batch = [
         event(4, { kind: 'prompt_submitted', text: 'Add the next note.' }),
         event(5, answer('<b>Saved as text.</b>')),
@@ -75,7 +77,8 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
   await page.getByRole('button', { name: 'Send code' }).click()
   await page.getByLabel('Verification code').fill('123456')
   await page.getByRole('button', { name: 'Verify code' }).click()
-  await expect(page.getByText('Station notes')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Station notes' })).toBeVisible()
+  await page.getByRole('button', { name: 'Chats' }).click()
   await page.getByRole('button', { name: 'First conversation' }).click()
   await expect(page.getByText('A note from yesterday.')).toBeVisible()
   await page.getByRole('textbox', { name: 'Message' }).fill('Add the next note.')

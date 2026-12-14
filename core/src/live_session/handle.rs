@@ -8,10 +8,10 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
-use crate::live_session::driver;
+use crate::live_session::driver::{self, OrchestrationOverride};
 use crate::live_session::switch_request::{ModelRequest, SwitchRequest};
 use crate::local_events::{LocalEventStore, SessionLease};
-use crate::registry::Registry;
+use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::Session;
 use crate::turn_queue::TurnQueue;
 
@@ -25,6 +25,7 @@ pub(crate) struct Shared {
     pub notify: Arc<Notify>,
     pub cancellation: CancellationToken,
     pub controls: Arc<RwLock<SessionControls>>,
+    pub failure: Arc<Mutex<Option<String>>>,
 }
 
 struct Inner {
@@ -34,6 +35,7 @@ struct Inner {
     driver: Mutex<Option<JoinHandle<()>>>,
     switch_requests: Option<mpsc::Sender<SwitchRequest>>,
     model_requests: mpsc::Sender<ModelRequest>,
+    orchestration_override: Arc<Mutex<OrchestrationOverride>>,
 }
 
 impl Drop for Inner {
@@ -55,11 +57,39 @@ impl LiveSession {
         lease: SessionLease,
         local_cwd: PathBuf,
     ) -> Self {
-        Self::start_driver(session, store, id, Some(lease), Some(local_cwd))
+        Self::start_local(session, store, id, lease, local_cwd)
+    }
+
+    pub fn start_local(
+        session: Session,
+        store: LocalEventStore,
+        id: Uuid,
+        lease: SessionLease,
+        local_cwd: PathBuf,
+    ) -> Self {
+        Self::start_local_with_policy(session, store, id, lease, local_cwd, None)
+    }
+
+    pub fn start_local_with_policy(
+        session: Session,
+        store: LocalEventStore,
+        id: Uuid,
+        lease: SessionLease,
+        local_cwd: PathBuf,
+        orchestration_override: Option<ActiveOrchestration>,
+    ) -> Self {
+        Self::start_driver(
+            session,
+            store,
+            id,
+            Some(lease),
+            Some(local_cwd),
+            orchestration_override,
+        )
     }
 
     pub fn start_ephemeral(session: Session, store: LocalEventStore, id: Uuid) -> Self {
-        Self::start_driver(session, store, id, None, None)
+        Self::start_driver(session, store, id, None, None, None)
     }
 
     fn start_driver(
@@ -68,10 +98,16 @@ impl LiveSession {
         id: Uuid,
         lease: Option<SessionLease>,
         local_cwd: Option<PathBuf>,
+        orchestration_override: Option<ActiveOrchestration>,
     ) -> Self {
         let queue = TurnQueue::new(store.clone(), id);
         let broker = DecisionBroker::new(store.clone(), id);
         let controls = Arc::new(RwLock::new(session.controls().clone()));
+        let failure = Arc::new(Mutex::new(None));
+        let orchestration_override = Arc::new(Mutex::new(match orchestration_override {
+            Some(active) => OrchestrationOverride::Override(Some(active)),
+            None => OrchestrationOverride::Inherit,
+        }));
         let shared = Shared {
             admission: Arc::new(Mutex::new(Admission {
                 closed: false,
@@ -80,20 +116,28 @@ impl LiveSession {
             notify: Arc::new(Notify::new()),
             cancellation: CancellationToken::new(),
             controls: Arc::clone(&controls),
+            failure: Arc::clone(&failure),
         };
         let driver_shared = Shared {
             admission: Arc::clone(&shared.admission),
             notify: Arc::clone(&shared.notify),
             cancellation: shared.cancellation.clone(),
             controls,
+            failure,
         };
         let driver_queue = queue.clone();
         let driver_broker = broker.clone();
+        let driver_failure = Arc::clone(&driver_shared.failure);
+        let driver_override = Arc::clone(&orchestration_override);
         let local = lease.is_some();
         let (switch_requests, switches) = mpsc::channel(1);
         let (model_requests, models) = mpsc::channel(4);
+        if lease.is_none() {
+            store.mark_ephemeral_owner(id);
+        }
+        let driver_store = store.clone();
         let driver_task = tokio::spawn(async move {
-            driver::run(
+            let result = driver::run(
                 session,
                 driver::DriverInput {
                     store,
@@ -104,10 +148,17 @@ impl LiveSession {
                     shared: driver_shared,
                     switches,
                     models,
+                    orchestration_override: driver_override,
                 },
             )
             .await;
+            if let Err(error) = result {
+                *driver_failure.lock().await = Some(error.to_string());
+            }
             drop(lease);
+            if !local {
+                driver_store.unmark_ephemeral_owner(id);
+            }
         });
         Self {
             inner: Arc::new(Inner {
@@ -117,6 +168,7 @@ impl LiveSession {
                 driver: Mutex::new(Some(driver_task)),
                 switch_requests: local.then_some(switch_requests),
                 model_requests,
+                orchestration_override,
             }),
         }
     }
@@ -191,6 +243,10 @@ impl LiveSession {
             .map_err(|_| anyhow::anyhow!("session closed during switch"))?
     }
 
+    pub async fn is_idle(&self) -> bool {
+        self.inner.queue.is_idle().await
+    }
+
     pub fn broker(&self) -> &DecisionBroker {
         &self.inner.broker
     }
@@ -202,7 +258,7 @@ impl LiveSession {
     pub async fn set_model(&self, model_id: String) -> anyhow::Result<()> {
         let (reply, outcome) = oneshot::channel();
         {
-            let admission = self.inner.shared.admission.lock().await;
+            let mut admission = self.inner.shared.admission.lock().await;
             anyhow::ensure!(
                 !admission.closed
                     && !admission.switching
@@ -214,14 +270,36 @@ impl LiveSession {
                 self.inner.queue.is_idle().await,
                 "session has active or queued prompts"
             );
-            self.inner
+            admission.switching = true;
+            if let Err(error) = self
+                .inner
                 .model_requests
                 .try_send(ModelRequest { model_id, reply })
-                .map_err(|_| anyhow::anyhow!("session cannot change model"))?;
+            {
+                admission.switching = false;
+                let _ = error;
+                anyhow::bail!("session cannot change model");
+            }
         }
         outcome
             .await
             .map_err(|_| anyhow::anyhow!("session closed during model update"))?
+    }
+
+    pub async fn clear_orchestration_override(&self) {
+        *self.inner.orchestration_override.lock().await = OrchestrationOverride::Inherit;
+    }
+
+    pub async fn set_orchestration_override(&self, active: Option<ActiveOrchestration>) {
+        *self.inner.orchestration_override.lock().await = OrchestrationOverride::Override(active);
+    }
+
+    pub async fn driver_error(&self) -> Option<String> {
+        self.inner.shared.failure.lock().await.clone()
+    }
+
+    pub async fn is_finished(&self) -> bool {
+        self.driver_finished().await
     }
 
     async fn driver_finished(&self) -> bool {

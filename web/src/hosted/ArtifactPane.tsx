@@ -1,9 +1,12 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 
 import { artifactDocument } from './artifactDocument'
 import type { Artifact } from './artifacts'
+import { useSheetDismiss } from '../features/useSheetDismiss'
 
 export function ArtifactPane({ artifact, onClose }: { artifact: Artifact; onClose: () => void }) {
+  const closeRef = useRef<HTMLButtonElement>(null)
+  useSheetDismiss(onClose, closeRef)
   const document_ = useMemo(
     () => (artifact.kind === 'text' ? null : artifactDocument(artifact)),
     [artifact],
@@ -12,7 +15,7 @@ export function ArtifactPane({ artifact, onClose }: { artifact: Artifact; onClos
     <section className="artifact-pane" aria-label="Artifact preview">
       <header className="artifact-header">
         <h3>{artifact.label}</h3>
-        <button type="button" className="quiet-button" onClick={onClose}>
+        <button ref={closeRef} type="button" className="quiet-button" onClick={onClose}>
           Close preview
         </button>
       </header>

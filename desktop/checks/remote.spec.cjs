@@ -1,15 +1,19 @@
+const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { test, expect, _electron } = require('@playwright/test')
-const { openFixture, EMAIL, CODE } = require('./https_fixture.cjs')
+const { openFixture, EMAIL, ALT_EMAIL, CODE } = require('./https_fixture.cjs')
+const PROJECT_ID = '6cf13a75-b566-4af7-9e79-4ab6147fc6ca'
 
 test.setTimeout(60_000)
 
 test('packaged desktop opens hosted acpc over HTTPS only', async () => {
   const fixture = await openFixture()
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'acpc-desktop-remote-'))
   const executable = path.join(__dirname, '..', 'dist', 'acpc-linux-' + process.arch, 'acpc')
   let electronApp
   try {
-    electronApp = await _electron.launch({ executablePath: executable, chromiumSandbox: true })
+    electronApp = await _electron.launch({ executablePath: executable, chromiumSandbox: true, args: [`--user-data-dir=${userData}`] })
     const launcher = await electronApp.firstWindow()
     const input = launcher.getByLabel('Hosted server')
     const connect = launcher.getByRole('button', { name: 'Connect' })
@@ -84,10 +88,48 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     await remote.getByRole('button', { name: 'Send code' }).click()
     await remote.getByLabel('Verification code').fill(CODE)
     await remote.getByRole('button', { name: 'Verify code' }).click()
-    await expect(remote.getByText('Desktop fixture project')).toBeVisible()
+    await expect(remote.getByRole('heading', { name: 'Desktop fixture project' })).toBeVisible()
 
+    const cacheNames = async () => electronApp.evaluate(({ app }) => {
+      const fs = process.getBuiltinModule('node:fs')
+      const path = process.getBuiltinModule('node:path')
+      const directory = app.getPath('userData')
+      return fs.readdirSync(directory).filter((name) => name.startsWith('cloud-cache'))
+    })
+    await expect.poll(cacheNames, { timeout: 10_000 }).toHaveLength(1)
+    const names = await cacheNames()
+    expect(names[0]).toMatch(/^cloud-cache-[0-9a-f]{64}\.json$/)
+    const cached = await electronApp.evaluate(({ app }, name) => {
+      const fs = process.getBuiltinModule('node:fs')
+      const path = process.getBuiltinModule('node:path')
+      return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), name), 'utf8'))
+    }, names[0])
+    expect(cached.origin).toBe(fixture.origin)
+    expect(cached.email).toBe(EMAIL)
+    expect(cached.projects).toEqual([{ id: PROJECT_ID, title: 'Desktop fixture project', created_at_ms: 1 }])
+    expect(cached.chats).toEqual([])
+
+    const firstCacheName = names[0]
     await remote.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await expect.poll(() => fixture.counters.logoutStarted).toBe(true)
+    await expect.poll(cacheNames, { timeout: 2_000 }).toHaveLength(0)
     await expect(remote.getByLabel('Email address')).toBeVisible()
+
+    await remote.getByLabel('Email address').fill(ALT_EMAIL)
+    await remote.getByRole('button', { name: 'Send code' }).click()
+    await remote.getByLabel('Verification code').fill(CODE)
+    await remote.getByRole('button', { name: 'Verify code' }).click()
+    await expect(remote.getByRole('heading', { name: 'Second fixture project' })).toBeVisible()
+    await expect.poll(cacheNames, { timeout: 10_000 }).toHaveLength(1)
+    const secondNames = await cacheNames()
+    expect(secondNames[0]).not.toBe(firstCacheName)
+    const secondCached = await electronApp.evaluate(({ app }, name) => {
+      const fs = process.getBuiltinModule('node:fs')
+      const path = process.getBuiltinModule('node:path')
+      return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), name), 'utf8'))
+    }, secondNames[0])
+    expect(secondCached.email).toBe(ALT_EMAIL)
+    expect(secondCached.projects).toEqual([{ id: '7cf13a75-b566-4af7-9e79-4ab6147fc6cb', title: 'Second fixture project', created_at_ms: 2 }])
 
     await remote.close()
     await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => {
@@ -97,5 +139,6 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
   } finally {
     if (electronApp) await electronApp.close().catch(() => {})
     await fixture.close()
+    fs.rmSync(userData, { recursive: true, force: true })
   }
 })

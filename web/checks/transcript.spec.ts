@@ -57,6 +57,7 @@ test('projects activity cards and corrected messages in a secret chat transcript
 
   try {
     await page.goto('/')
+    await page.getByText('More actions').click()
     await page.getByRole('button', { name: 'New Secret Chat' }).click()
     const transcript = page.getByRole('list', { name: 'Transcript' })
     await expect(transcript.getByText('Provisional reply')).toBeVisible()
@@ -90,7 +91,10 @@ test('projects activity cards and corrected messages in a secret chat transcript
     expect(overflow).toBe(false)
 
     await page.getByRole('button', { name: 'Fixture cloud chat' }).click()
-    await expect(page.getByRole('list', { name: 'Transcript' })).toHaveCount(0)
+    const emptyTranscript = page.getByRole('list', { name: 'Transcript' })
+    await expect(emptyTranscript).toHaveCount(1)
+    await expect(emptyTranscript.getByText('No notes yet. Start the conversation below.')).toBeVisible()
+    await page.getByRole('button', { name: 'Conversations' }).click()
     await page.getByRole('button', { name: 'Secret chat', exact: true }).click()
     const revisited = page.getByRole('list', { name: 'Transcript' })
     await expect(revisited.getByText('Corrected reply (final)', { exact: true })).toBeVisible()

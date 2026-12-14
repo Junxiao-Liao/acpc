@@ -14,14 +14,15 @@ use crate::tui_app::background::{
     spawn_set_harness_default_model, spawn_sync_registry,
 };
 use crate::tui_app::bridge::open_bridge;
+use crate::tui_app::connect_actions::spawn_connect_current;
+use crate::tui_app::history_actions;
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{Overlay, SetupScreen, SetupStep};
+use crate::tui_app::overlay_state::{HarnessForm, HarnessPane, Overlay, SetupScreen, SetupStep};
 use crate::tui_app::session_ops::{
-    ActiveSession, SessionBgResult, StartSessionRequest, SwitchHarnessRequest,
-    build_active_model_picker, open_pending_form, orchestration_from_apply, spawn_resume_session,
-    spawn_start_session, spawn_switch_harness,
+    ActiveSession, SessionBgResult, SwitchHarnessRequest, build_active_model_picker,
+    open_pending_form, orchestration_from_apply, spawn_resume_session, spawn_switch_harness,
 };
-use crate::tui_app::state::{ToastKind, TuiState};
+use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 
 pub fn set_mouse_capture(enabled: bool) {
     if enabled {
@@ -58,18 +59,36 @@ pub async fn apply_idle_action(
     bg_tx: &mpsc::UnboundedSender<BgResult>,
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
     state: &mut TuiState,
+    metrics: &RenderMetrics,
     quitting: &mut bool,
 ) {
     match action {
-        UiAction::None | UiAction::CancelTurn | UiAction::OpenFormModelPicker => {}
+        UiAction::None | UiAction::OpenFormModelPicker => {}
+        UiAction::CancelTurn => {
+            if let (Some(live), Some(turn_id)) = (active.as_ref(), state.active_turn) {
+                let _ = live.live.cancel(turn_id).await;
+            }
+        }
         UiAction::Quit => *quitting = true,
         UiAction::ToggleCopyMode => toggle_copy_mode(state),
         UiAction::SubmitPrompt(text) => {
             if let Some(live) = active.as_ref() {
-                if let Err(error) = live.queue.submit(text).await {
+                if let Err(error) = live.live.submit(text.clone()).await {
+                    state.editor.set_text(text);
                     state.set_toast(format!("Prompt error: {error}"), ToastKind::Error);
                 }
-            } else {
+            } else if state.pending_op.is_some() {
+                state.queued_launch_prompts.push(text);
+                state.set_toast("Prompt queued until the session connects.", ToastKind::Info);
+            } else if !spawn_connect_current(
+                store,
+                local_cwd,
+                state,
+                sess_tx,
+                Some(text.clone()),
+                None,
+            ) {
+                state.editor.set_text(text);
                 let snapshot = load_setup_snapshot(store).await;
                 let setup =
                     SetupScreen::from_snapshot(snapshot, true, SetupStep::Harnesses, "", None);
@@ -77,37 +96,70 @@ pub async fn apply_idle_action(
                 state.set_toast("Configure a harness first.", ToastKind::Info);
             }
         }
+        UiAction::Connect => {
+            let finished = match active.as_ref() {
+                Some(live) => live.live.is_finished().await,
+                None => false,
+            };
+            if active.is_some() && !finished {
+                state.set_toast("Session is already connected.", ToastKind::Info);
+            } else {
+                if finished {
+                    if let Some(old) = active.take() {
+                        old.shutdown().await;
+                    }
+                    if let Some(old_bridge) = bridge.take() {
+                        old_bridge.cancel.cancel();
+                        state.bridge_active = false;
+                    }
+                }
+                if !spawn_connect_current(store, local_cwd, state, sess_tx, None, None) {
+                    state.set_toast("Configure a harness first.", ToastKind::Info);
+                }
+            }
+        }
+        UiAction::ImportNative(native) => {
+            if history_actions::replace_with_disconnected_import(active, bridge, state).await
+                && !spawn_connect_current(store, local_cwd, state, sess_tx, None, Some(native))
+            {
+                state.set_toast("Configure a harness first.", ToastKind::Info);
+            }
+        }
         UiAction::ResolvePermission(id, decision) => {
             if let Some(live) = active.as_ref() {
-                let _ = live.broker.resolve(id, decision).await;
+                let _ = live.live.broker().resolve(id, decision).await;
             }
         }
         UiAction::ResolveForm(id, decision) => {
             if let Some(live) = active.as_ref() {
-                let _ = live.broker.resolve_form(id, decision).await;
+                let _ = live.live.broker().resolve_form(id, decision).await;
             }
         }
         UiAction::OpenFormOverlay => open_pending_form(active.as_ref(), state).await,
         UiAction::OpenSetup(step) => {
-            let snapshot = match state.cached_setup.clone() {
-                Some(cached) => {
-                    spawn_reload_setup(None, store.clone(), bg_tx.clone());
-                    cached
-                }
-                None => {
-                    let loaded = load_setup_snapshot(store).await;
-                    state.cached_setup = Some(loaded.clone());
-                    loaded
-                }
-            };
-            let setup = SetupScreen::from_snapshot(
-                snapshot,
+            open_setup_step(store, bg_tx, state, active.is_none(), step, None).await;
+        }
+        UiAction::OpenQuickCommand => {
+            open_setup_step(
+                store,
+                bg_tx,
+                state,
                 active.is_none(),
-                step,
-                &state.harness,
-                state.controls.current_model.as_deref(),
-            );
-            state.overlay = Some(Overlay::Setup(Box::new(setup)));
+                SetupStep::Harnesses,
+                Some(QuickSetup::Command),
+            )
+            .await;
+        }
+        UiAction::OpenQuickRegistry => {
+            open_setup_step(
+                store,
+                bg_tx,
+                state,
+                active.is_none(),
+                SetupStep::Harnesses,
+                Some(QuickSetup::Registry),
+            )
+            .await;
         }
         UiAction::OpenModelPicker(query) => {
             let picker = build_active_model_picker(store, state, query).await;
@@ -226,11 +278,11 @@ pub async fn apply_idle_action(
                     store.clone(),
                     SwitchHarnessRequest {
                         op_id,
-                        logical_session_id: live.logical_session_id,
+                        live: live.live.clone(),
                         local_cwd: local_cwd.to_path_buf(),
-                        from_harness: state.harness.clone(),
                         target: id,
                         post_model: None,
+                        bridge_reply: None,
                     },
                     cancel,
                     sess_tx.clone(),
@@ -262,14 +314,19 @@ pub async fn apply_idle_action(
             }
             let next_orch = orchestration_from_apply(&apply);
             let orch_changed = state.orchestration != next_orch;
-            state.orchestration = next_orch;
+            state.orchestration = next_orch.clone();
             if state.orchestration.is_some() {
                 state.show_workers_pane = true;
             }
             if let Some(live) = active.as_mut() {
+                if apply.save_default {
+                    live.live.clear_orchestration_override().await;
+                } else {
+                    live.live
+                        .set_orchestration_override(next_orch.clone())
+                        .await;
+                }
                 if orch_changed {
-                    let old_orch = std::mem::take(&mut live.orch_session);
-                    old_orch.shutdown().await;
                     state.workers.clear();
                 }
                 if !apply.lead_harness.is_empty() && apply.lead_harness != state.harness {
@@ -279,11 +336,11 @@ pub async fn apply_idle_action(
                         store.clone(),
                         SwitchHarnessRequest {
                             op_id,
-                            logical_session_id: live.logical_session_id,
+                            live: live.live.clone(),
                             local_cwd: local_cwd.to_path_buf(),
-                            from_harness: state.harness.clone(),
                             target: apply.lead_harness,
                             post_model: apply.lead_model,
+                            bridge_reply: None,
                         },
                         cancel,
                         sess_tx.clone(),
@@ -293,8 +350,8 @@ pub async fn apply_idle_action(
                 if let Some(model_id) = apply.lead_model.as_deref()
                     && state.controls.current_model.as_deref() != Some(model_id)
                 {
-                    match live.session.set_model(model_id).await {
-                        Ok(()) => state.controls = live.session.controls().clone(),
+                    match live.live.set_model(model_id.to_owned()).await {
+                        Ok(()) => state.controls = live.live.controls().await,
                         Err(error) => {
                             state.set_toast(
                                 format!("Model update failed: {error}"),
@@ -309,21 +366,14 @@ pub async fn apply_idle_action(
                     ToastKind::Success,
                 );
             } else if !apply.lead_harness.is_empty() {
-                let target = apply.lead_harness.clone();
-                let (op_id, cancel) =
-                    state.start_pending_op(format!("Connecting to '{target}'..."));
-                spawn_start_session(
-                    store.clone(),
-                    StartSessionRequest {
-                        op_id,
-                        local_cwd: local_cwd.to_path_buf(),
-                        harness_id: Some(target.clone()),
-                        model_id: apply.lead_model,
-                        import_native: None,
-                        notice: format!("Connected to '{target}' ({}).", state.tier_summary()),
-                    },
-                    cancel,
-                    sess_tx.clone(),
+                state.harness = apply.lead_harness.clone();
+                state.controls.current_model = apply.lead_model.clone();
+                state.set_toast(
+                    format!(
+                        "Tiers: {} · connect on first send or /connect",
+                        state.tier_summary()
+                    ),
+                    ToastKind::Success,
                 );
             }
         }
@@ -355,11 +405,11 @@ pub async fn apply_idle_action(
                     store.clone(),
                     SwitchHarnessRequest {
                         op_id,
-                        logical_session_id: live.logical_session_id,
+                        live: live.live.clone(),
                         local_cwd: local_cwd.to_path_buf(),
-                        from_harness: state.harness.clone(),
                         target,
                         post_model: None,
+                        bridge_reply: None,
                     },
                     cancel,
                     sess_tx.clone(),
@@ -368,15 +418,21 @@ pub async fn apply_idle_action(
         }
         UiAction::SelectModel(model_id) => {
             if let Some(live) = active.as_mut() {
-                match live.session.set_model(&model_id).await {
+                match live.live.set_model(model_id.clone()).await {
                     Ok(()) => {
-                        state.controls = live.session.controls().clone();
+                        state.controls = live.live.controls().await;
                         state.set_toast(format!("Model set to {model_id}."), ToastKind::Success);
                     }
                     Err(error) => {
                         state.set_toast(format!("Model update failed: {error}"), ToastKind::Error);
                     }
                 }
+            } else {
+                state.controls.current_model = Some(model_id.clone());
+                state.set_toast(
+                    format!("Model {model_id} will apply when the session connects."),
+                    ToastKind::Info,
+                );
             }
         }
         UiAction::SelectModelAndSaveDefault {
@@ -387,9 +443,9 @@ pub async fn apply_idle_action(
                 .set_harness_default_model(&harness_id, Some(&model_id))
                 .await;
             if let Some(live) = active.as_mut() {
-                match live.session.set_model(&model_id).await {
+                match live.live.set_model(model_id.clone()).await {
                     Ok(()) => {
-                        state.controls = live.session.controls().clone();
+                        state.controls = live.live.controls().await;
                         state.set_toast(
                             format!(
                                 "Model set to {model_id} & saved as default for '{harness_id}'."
@@ -415,41 +471,38 @@ pub async fn apply_idle_action(
                 sessions,
                 selected: 0,
                 scroll: 0,
+                query: Default::default(),
             });
         }
-        UiAction::ResumeSession(id) => {
-            if let Some(old) = active.take() {
-                old.shutdown().await;
-            }
-            if let Some(old_bridge) = bridge.take() {
-                old_bridge.cancel.cancel();
-                state.bridge_active = false;
-            }
-            let (op_id, cancel) = state.start_pending_op("Resuming session...");
-            spawn_resume_session(op_id, store.clone(), id, None, cancel, sess_tx.clone());
+        UiAction::OpenSessionHistory(id) => {
+            history_actions::replace_with_saved_history(active, bridge, store, state, id, bg_tx)
+                .await;
         }
-        UiAction::NewSession => {
-            if let Some(old) = active.take() {
-                old.shutdown().await;
+        UiAction::ResumeSession(id) => {
+            if history_actions::busy_active(active).await {
+                history_actions::busy_toast(state);
+                return;
             }
-            if let Some(old_bridge) = bridge.take() {
-                old_bridge.cancel.cancel();
-                state.bridge_active = false;
-            }
-            let (op_id, cancel) = state.start_pending_op("Starting new session...");
-            spawn_start_session(
+            history_actions::shutdown_replacement(active, bridge, state).await;
+            let (op_id, cancel) = state.start_pending_op("Resuming session...");
+            spawn_resume_session(
+                op_id,
                 store.clone(),
-                StartSessionRequest {
-                    op_id,
-                    local_cwd: local_cwd.to_path_buf(),
-                    harness_id: None,
-                    model_id: None,
-                    import_native: None,
-                    notice: "Started a new session.".to_owned(),
-                },
+                id,
+                None,
+                None,
                 cancel,
                 sess_tx.clone(),
             );
+        }
+        UiAction::NewSession => {
+            history_actions::replace_with_disconnected_new(active, bridge, state).await;
+        }
+        UiAction::LoadOlderHistory => {
+            history_actions::load_older_history(store, state, metrics).await;
+        }
+        UiAction::JumpLatestHistory => {
+            history_actions::jump_latest_history(store, state).await;
         }
         UiAction::StartLogin => {
             let Ok(registry) = store.load_registry().await else {
@@ -508,4 +561,35 @@ pub async fn apply_idle_action(
             state.set_toast("Remote-control bridge disconnected.", ToastKind::Info);
         }
     }
+}
+
+enum QuickSetup {
+    Command,
+    Registry,
+}
+
+async fn open_setup_step(
+    store: &LocalEventStore,
+    bg_tx: &mpsc::UnboundedSender<BgResult>,
+    state: &mut TuiState,
+    first_run: bool,
+    step: SetupStep,
+    quick: Option<QuickSetup>,
+) {
+    let _ = bg_tx;
+    let snapshot = load_setup_snapshot(store).await;
+    state.cached_setup = Some(snapshot.clone());
+    let mut setup = SetupScreen::from_snapshot(
+        snapshot,
+        first_run,
+        step,
+        &state.harness,
+        state.controls.current_model.as_deref(),
+    );
+    match quick {
+        Some(QuickSetup::Command) => setup.form = Some(Box::new(HarnessForm::empty())),
+        Some(QuickSetup::Registry) => setup.active_pane = HarnessPane::Registry,
+        None => {}
+    }
+    state.overlay = Some(Overlay::Setup(Box::new(setup)));
 }

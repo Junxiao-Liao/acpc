@@ -56,7 +56,7 @@ export function SignIn() {
     <main className="auth-shell">
       <div className="auth-card">
         <p className="brand-mark">acpc</p>
-        <p className="brand-note">Field station sign-in</p>
+        <p className="brand-note">Sign in</p>
         {stage === 'email' ? (
           <form onSubmit={sendCode} className="auth-form">
             <label htmlFor="signin-email">Email address</label>
@@ -85,12 +85,17 @@ export function SignIn() {
               value={code}
               onChange={(event) => setCode(event.target.value)}
             />
-            <button type="submit" disabled={pending}>
-              Verify code
-            </button>
-            <button type="button" className="quiet-button" onClick={startOver} disabled={pending}>
-              Start over
-            </button>
+            <div className="auth-actions">
+              <button type="submit" disabled={pending}>
+                Verify code
+              </button>
+              <button type="button" className="quiet-button" onClick={(event) => void sendCode(event)} disabled={pending}>
+                Resend code
+              </button>
+              <button type="button" className="quiet-button" onClick={startOver} disabled={pending}>
+                Change email
+              </button>
+            </div>
           </form>
         )}
         {error !== null && <p role="alert">{error}</p>}

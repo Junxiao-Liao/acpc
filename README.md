@@ -6,9 +6,9 @@ Generic, config-only multi-harness [ACP](https://agentclientprotocol.com/) clien
 
 - **Zero-config local ACP client** — run `acpc` directly for 3-step Setup (`1 Harnesses -> 2 Tiers -> 3 Models`; zero hardcoded harnesses; explicit non-blocking sync from the official ACP Registry with local-`PATH`-first resolution and explicit `npx`/`uvx` consent, custom harness form where bare commands auto-probe `<cmd> acp` then `<cmd>`, and live ACP handshake + model discovery probing) backed by one shared local Turso database (`acpc.db`) across TUI and Electron Desktop, with ACP v2 preferred and v1 fallback
 - **Pure-ACP 1/2/3-tier orchestration** — interactive `/model` & `/tiers` configurator (keyboard-navigable tier tabs, inline `←`/`→` cycling + `Enter`/click harness dropdown, per-harness default models & per-tier overrides, live worker cards, and usage rollups with zero MCP injection)
-- **TUI & Electron desktop** — frameless `ratatui` TUI (markdown with drag-to-copy selection & code-block copy buttons, native Copy Mode via `Ctrl+S`, mouse click/hover, draggable scrollbars & split-pane dividers, updating tool rows, multiline cursor editor, slash autocomplete, inline approvals, structured ACP v2 forms, `/resume`, `/switch`, `--plain` fallback) plus Electron Desktop sharing the exact same local Turso DB with real-time SSE streaming and 3-step Harnesses/Tiers/Models UI
+- **TUI & Electron desktop** — frameless `ratatui` TUI (markdown with drag-to-copy selection & code-block copy buttons, native Copy Mode via `Ctrl+S`, mouse click/hover, draggable scrollbars & split-pane dividers, updating tool rows, multiline cursor editor, slash autocomplete, inline approvals, structured ACP v2 forms, `/resume`, `/switch`, `--plain` fallback) plus Electron Desktop sharing the exact same local Turso DB with real-time SSE streaming. The desktop local reading desk keeps saved history editable offline, resumes only on Send or explicit Connect, searches recents by title/folder/harness, separates Stop turn from Stop session/Disconnect bridge, and keeps the full Harnesses/Tiers/Models setup under Advanced
 - **Canonical history and mid-session switching** — local event store, `-c`/`--continue`, `-r`/`--resume`, native `session/list` import, and semantic handoff across harnesses
-- **Hosted Web PWA and live remote control** — optional cloud Chats/Projects (Turso, email OTP + JWT, sandboxed HTML/SVG/Markdown/Mermaid/CSV/JSON previews, Web Push), ephemeral Secret Chats, and live bridged Agentic Works excluded from cloud persistence
+- **Hosted Web PWA and live remote control** — optional cloud Chats/Projects (Turso, email OTP + JWT, sandboxed HTML/SVG/Markdown/Mermaid/CSV/JSON previews, Web Push), ephemeral Secret Chats, and live bridged Agentic Works excluded from cloud persistence. The responsive reading desk uses one aligned column, per-destination in-memory drafts, bounded tail-first history with explicit older pages, sanitized inline Markdown, a pinned typed decision dock, cross-session Needs attention over live owner-scoped invalidations, validated hosted harness/model targets, idempotent durable sends with unsaved preview reconciliation, and Secret expiry display
 
 ## Quick start
 
@@ -29,6 +29,8 @@ acpc fusion set --mode 2-tier --lead claude --worker codex --allow-automated-wor
 ```
 
 ## Install
+
+Published alpha releases provide the install script and packages below. Use the release installers for normal installations, or run from a source checkout with `cargo run -p acpc` and `cargo run -p acpc-host-server --features cloud-catalog` when developing or self-hosting from source.
 
 ### TUI (`acpc`)
 
@@ -61,4 +63,4 @@ Download an installer from [GitHub Releases](https://github.com/Junxiao-Liao/acp
 
 ### Host server and Web PWA
 
-Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` from [GitHub Releases](https://github.com/Junxiao-Liao/acpc/releases/latest), and follow [deploy/README.md](deploy/README.md).
+Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` from [GitHub Releases](https://github.com/Junxiao-Liao/acpc/releases/latest), and follow [deploy/README.md](deploy/README.md). The smoke Compose templates do not execute agents; optional durable hosted turns and Secret Chats require the rootless-Podman target/budget configuration described there and exemplified in [deploy/runtime.example.json](deploy/runtime.example.json).

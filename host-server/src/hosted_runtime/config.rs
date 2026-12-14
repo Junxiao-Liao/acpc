@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, ensure};
@@ -9,14 +10,37 @@ const ARGS_LIMIT: usize = 32 * 1024;
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct RuntimeConfig {
+pub(crate) struct RuntimeConfig {
     pub podman: PathBuf,
     pub image: String,
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
+    #[serde(default)]
+    pub default_target: Option<String>,
+    #[serde(default)]
+    pub targets: BTreeMap<String, Target>,
     #[cfg(feature = "cloud-catalog")]
     pub workspace_root: Option<PathBuf>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Target {
+    pub image: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    pub default_model: String,
+    pub models: BTreeMap<String, ModelBudget>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ModelBudget {
+    pub tokenizer: String,
+    pub context_tokens: usize,
+    pub reserve_tokens: usize,
 }
 
 pub(super) async fn read(path: &Path) -> anyhow::Result<RuntimeConfig> {
@@ -46,6 +70,49 @@ pub(super) async fn read(path: &Path) -> anyhow::Result<RuntimeConfig> {
     Ok(config)
 }
 
+impl RuntimeConfig {
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) fn target(&self, name: Option<&str>) -> anyhow::Result<(&str, &Target)> {
+        let name = match name {
+            Some(name) => name,
+            None => self
+                .default_target
+                .as_deref()
+                .ok_or_else(|| anyhow!("hosted runtime has no default target"))?,
+        };
+        self.targets
+            .get_key_value(name)
+            .map(|(name, target)| (name.as_str(), target))
+            .ok_or_else(|| anyhow!("hosted runtime target is unavailable"))
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) fn has_targets(&self) -> bool {
+        !self.targets.is_empty()
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) fn target_names(&self) -> Vec<String> {
+        self.targets.keys().cloned().collect()
+    }
+
+    pub(crate) fn legacy(&self) -> Self {
+        let mut legacy = self.clone();
+        legacy.targets.clear();
+        legacy.default_target = None;
+        legacy
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) fn with_target(&self, target: &Target) -> Self {
+        let mut selected = self.clone();
+        selected.image = target.image.clone();
+        selected.command = target.command.clone();
+        selected.args = target.args.clone();
+        selected
+    }
+}
+
 async fn validate(config: &mut RuntimeConfig) -> anyhow::Result<()> {
     ensure!(
         config.podman.is_absolute(),
@@ -61,7 +128,47 @@ async fn validate(config: &mut RuntimeConfig) -> anyhow::Result<()> {
             .is_file(),
         "invalid hosted runtime configuration"
     );
-    let Some(digest) = config.image.strip_prefix("sha256:") else {
+    validate_image(&config.image)?;
+    validate_command(&config.command)?;
+    validate_args(&config.args)?;
+    for (name, target) in &config.targets {
+        ensure!(
+            !name.trim().is_empty() && name.len() <= 120 && !name.chars().any(char::is_control),
+            "invalid hosted runtime configuration"
+        );
+        validate_image(&target.image)?;
+        validate_command(&target.command)?;
+        validate_args(&target.args)?;
+        ensure!(
+            target.models.contains_key(&target.default_model),
+            "invalid hosted runtime configuration"
+        );
+        for (model, budget) in &target.models {
+            ensure!(
+                !model.trim().is_empty()
+                    && model.len() <= 120
+                    && !model.chars().any(char::is_control)
+                    && budget.context_tokens > budget.reserve_tokens
+                    && matches!(budget.tokenizer.as_str(), "cl100k_base" | "o200k_base"),
+                "invalid hosted runtime configuration"
+            );
+        }
+    }
+    if let Some(default) = &config.default_target {
+        ensure!(
+            config.targets.contains_key(default),
+            "invalid hosted runtime configuration"
+        );
+    }
+    #[cfg(feature = "cloud-catalog")]
+    if let Some(root) = &config.workspace_root {
+        super::workspace::validate_root(root).await?;
+    }
+    Ok(())
+}
+
+fn validate_image(image: &str) -> anyhow::Result<()> {
+    let Some(digest) = image.strip_prefix("sha256:") else {
         return Err(anyhow!("invalid hosted runtime configuration"));
     };
     ensure!(
@@ -71,15 +178,23 @@ async fn validate(config: &mut RuntimeConfig) -> anyhow::Result<()> {
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
         "invalid hosted runtime configuration"
     );
-    let command = Path::new(&config.command);
+    Ok(())
+}
+
+fn validate_command(command: &str) -> anyhow::Result<()> {
+    let path = Path::new(command);
     ensure!(
-        config.command.starts_with('/')
-            && !config.command.ends_with('/')
-            && command.file_name().is_some()
-            && !config.command.chars().any(char::is_control),
+        command.starts_with('/')
+            && !command.ends_with('/')
+            && path.file_name().is_some()
+            && !command.chars().any(char::is_control),
         "invalid hosted runtime configuration"
     );
-    let total = config.args.iter().try_fold(0_usize, |total, arg| {
+    Ok(())
+}
+
+fn validate_args(args: &[String]) -> anyhow::Result<()> {
+    let total = args.iter().try_fold(0_usize, |total, arg| {
         if arg.contains('\0') {
             None
         } else {
@@ -90,9 +205,5 @@ async fn validate(config: &mut RuntimeConfig) -> anyhow::Result<()> {
         total.is_some_and(|total| total <= ARGS_LIMIT),
         "invalid hosted runtime configuration"
     );
-    #[cfg(feature = "cloud-catalog")]
-    if let Some(root) = &config.workspace_root {
-        super::workspace::validate_root(root).await?;
-    }
     Ok(())
 }

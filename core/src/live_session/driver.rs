@@ -1,20 +1,27 @@
+use std::mem;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use acpc_protocol::events::Event;
+use anyhow::{anyhow, ensure};
 use tokio::sync::{Mutex, mpsc};
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
-use crate::live_session::handle::{Admission, Shared};
+use crate::live_session::handle::Shared;
 use crate::live_session::switch_driver;
 use crate::live_session::switch_request::{ModelRequest, SwitchRequest};
 use crate::local_events::LocalEventStore;
 use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
-use crate::registry::ActiveOrchestration;
+use crate::registry::{ActiveOrchestration, Registry, TierMode};
 use crate::session::Session;
 use crate::turn_queue::{TurnOutcome, TurnQueue};
+
+#[derive(Clone)]
+pub(crate) enum OrchestrationOverride {
+    Inherit,
+    Override(Option<ActiveOrchestration>),
+}
 
 pub(super) struct DriverInput {
     pub store: LocalEventStore,
@@ -25,187 +32,304 @@ pub(super) struct DriverInput {
     pub shared: Shared,
     pub switches: mpsc::Receiver<SwitchRequest>,
     pub models: mpsc::Receiver<ModelRequest>,
+    pub orchestration_override: Arc<Mutex<OrchestrationOverride>>,
 }
 
-pub(super) async fn run(mut session: Session, mut input: DriverInput) {
-    let mut orch_session = OrchestrationSession::default();
+struct OrchestrationPlan {
+    registry: Registry,
+    cwd: PathBuf,
+    active: ActiveOrchestration,
+}
+
+pub(super) async fn run(mut session: Session, mut input: DriverInput) -> anyhow::Result<()> {
+    let mut orch_session: Option<OrchestrationSession> = None;
     let mut last_orch: Option<ActiveOrchestration> = None;
     let result = drive(&mut session, &mut input, &mut orch_session, &mut last_orch).await;
-    close_admission(&input.shared.admission, &input.shared.cancellation).await;
     if result.is_err() {
-        let _ = input.broker.cancel_pending().await;
+        input.queue.cancel_active_turn().await;
     }
-    let _ = input.queue.discard_waiting().await;
-    orch_session.shutdown().await;
+    input.shared.admission.lock().await.closed = true;
+    input.shared.cancellation.cancel();
+    let mut cleanup = input.queue.discard_waiting().await.err();
+    if let Err(error) = input.broker.cancel_all_pending().await
+        && cleanup.is_none()
+    {
+        cleanup = Some(error);
+    }
+    if let Some(orchestration) = orch_session {
+        orchestration.shutdown().await;
+    }
     session.shutdown().await;
+    match result {
+        Err(error) => Err(error),
+        Ok(()) => match cleanup {
+            Some(error) => Err(error),
+            None => Ok(()),
+        },
+    }
 }
 
 async fn drive(
     session: &mut Session,
     input: &mut DriverInput,
-    orch_session: &mut OrchestrationSession,
+    orch_session: &mut Option<OrchestrationSession>,
     last_orch: &mut Option<ActiveOrchestration>,
 ) -> anyhow::Result<()> {
     loop {
         if input.shared.cancellation.is_cancelled() {
-            return Ok(());
+            break;
         }
-        let turn = match input.queue.begin_next().await {
-            Ok(Some(turn)) => turn,
-            Ok(None) => {
-                tokio::select! {
-                    _ = input.shared.notify.notified() => {}
-                    _ = input.shared.cancellation.cancelled() => return Ok(()),
-                    Some(request) = input.switches.recv() => {
-                        let old = std::mem::take(orch_session);
-                        old.shutdown().await;
-                        *last_orch = None;
-                        switch_driver::switch(
-                            session,
-                            &input.store,
-                            input.logical_session_id,
-                            &input.shared,
-                            request,
-                        )
-                        .await;
+        if let Some(turn) = input.queue.begin_next().await? {
+            execute_turn(session, input, turn, orch_session, last_orch).await?;
+            continue;
+        }
+        tokio::select! {
+            _ = input.shared.cancellation.cancelled() => break,
+            _ = input.shared.notify.notified() => {}
+            Some(request) = input.switches.recv() => {
+                if switch_driver::switch(
+                    session,
+                    &input.store,
+                    input.logical_session_id,
+                    &input.shared,
+                    &input.broker,
+                    request,
+                )
+                .await
+                {
+                    if let Some(orchestration) = mem::take(orch_session) {
+                        orchestration.shutdown().await;
                     }
-                    Some(request) = input.models.recv() => {
-                        let result = session.set_model(&request.model_id).await;
-                        if result.is_ok() {
-                            *input.shared.controls.write().await = session.controls().clone();
-                        }
-                        let _ = request.reply.send(result);
-                    }
+                    *last_orch = None;
                 }
-                continue;
             }
-            Err(error) => return Err(error),
-        };
-        execute_turn(session, input, orch_session, last_orch, turn).await?;
+            Some(request) = input.models.recv() => {
+                let result = session.set_model(&request.model_id).await;
+                if result.is_ok() {
+                    *input.shared.controls.write().await = session.controls().clone();
+                }
+                input.shared.admission.lock().await.switching = false;
+                let _ = request.reply.send(result);
+            }
+        }
     }
+    input.queue.cancel_active_turn().await;
+    Ok(())
 }
 
-async fn run_orchestrated(
-    session: &mut Session,
-    orch_session: &mut OrchestrationSession,
-    registry: &crate::registry::Registry,
-    local_cwd: &std::path::Path,
-    active: &ActiveOrchestration,
-    text: &str,
-    input: &DriverInput,
-) -> anyhow::Result<()> {
-    orch_session
-        .run_turn_to_store(
-            session,
-            OrchestrationConfig {
-                registry,
-                local_cwd,
-                middle: active.middle.as_deref(),
-                middle_model: active.middle_model.as_deref(),
-                worker: &active.worker,
-                worker_model: active.worker_model.as_deref(),
-            },
-            text,
-            &input.store,
-            input.logical_session_id,
-        )
-        .await
+async fn orchestration_plan(input: &DriverInput) -> anyhow::Result<Option<OrchestrationPlan>> {
+    let Some(cwd) = input.local_cwd.clone() else {
+        return Ok(None);
+    };
+    let explicit = input.orchestration_override.lock().await.clone();
+    let active = match explicit {
+        OrchestrationOverride::Override(active) => active,
+        OrchestrationOverride::Inherit => {
+            let settings = input.store.load_settings().await?;
+            let active = settings.active_orchestration();
+            ensure!(
+                settings.tier_mode == TierMode::Solo || active.is_some(),
+                "invalid orchestration settings"
+            );
+            active
+        }
+    };
+    let Some(active) = active else {
+        return Ok(None);
+    };
+    let registry = input.store.load_registry().await?;
+    registry.harness(&active.worker)?;
+    if let Some(middle) = active.middle.as_deref() {
+        registry.harness(middle)?;
+    }
+    Ok(Some(OrchestrationPlan {
+        registry,
+        cwd,
+        active,
+    }))
 }
 
 async fn execute_turn(
     session: &mut Session,
     input: &DriverInput,
-    orch_session: &mut OrchestrationSession,
-    last_orch: &mut Option<ActiveOrchestration>,
     turn: crate::turn_queue::QueuedTurn,
+    orch_session: &mut Option<OrchestrationSession>,
+    last_orch: &mut Option<ActiveOrchestration>,
 ) -> anyhow::Result<()> {
-    if let Some(local_cwd) = input.local_cwd.as_deref()
-        && let Ok(settings) = input.store.load_settings().await
-        && let Some(active) = settings.active_orchestration()
-        && let Ok(registry) = input.store.load_registry().await
-    {
-        if last_orch.as_ref() != Some(&active) {
-            let old = std::mem::take(orch_session);
-            old.shutdown().await;
-            *last_orch = Some(active.clone());
-        }
-        let result = run_orchestrated(
-            session,
-            orch_session,
-            &registry,
-            local_cwd,
-            &active,
-            &turn.text,
-            input,
-        )
-        .await;
-        *input.shared.controls.write().await = session.controls().clone();
-        return match result {
-            Ok(()) => input.queue.finish(turn.id, TurnOutcome::Finished).await,
-            Err(error) => {
-                let _ = input.queue.finish(turn.id, TurnOutcome::Failed).await;
-                Err(error)
+    let planned = orchestration_plan(input).await;
+    let execution = match planned {
+        Err(error) => Err(error),
+        Ok(Some(plan)) => {
+            if last_orch.as_ref() != Some(&plan.active)
+                && let Some(old) = mem::take(orch_session)
+            {
+                old.shutdown().await;
             }
-        };
-    }
-
-    if last_orch.take().is_some() {
-        let old = std::mem::take(orch_session);
-        old.shutdown().await;
-    }
-
-    let result = {
-        let update_store = input.store.clone();
-        let controls_lock = Arc::clone(&input.shared.controls);
-        let logical_session_id = input.logical_session_id;
-        let prompt = session.prompt_controlled(
-            &turn.text,
-            Some(&input.broker),
-            turn.cancellation.clone(),
-            async move |update| -> anyhow::Result<()> {
-                let kind = update
-                    .get("sessionUpdate")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
-                if matches!(
-                    kind,
-                    "available_commands_update" | "current_model_update" | "config_option_update"
-                ) {
-                    controls_lock.write().await.apply_session_update(&update);
+            if orch_session.is_none() {
+                *orch_session = Some(OrchestrationSession::default());
+            }
+            *last_orch = Some(plan.active.clone());
+            let Some(orchestration) = orch_session.as_mut() else {
+                return Err(anyhow!("orchestration session unavailable"));
+            };
+            let run = orchestration.run_turn_to_store(
+                session,
+                OrchestrationConfig {
+                    registry: &plan.registry,
+                    local_cwd: &plan.cwd,
+                    middle: plan.active.middle.as_deref(),
+                    middle_model: plan.active.middle_model.as_deref(),
+                    worker: &plan.active.worker,
+                    worker_model: plan.active.worker_model.as_deref(),
+                },
+                &turn.text,
+                &input.store,
+                input.logical_session_id,
+                input.broker.clone(),
+                turn.cancellation.clone(),
+            );
+            tokio::pin!(run);
+            let mut writer_failure = input.store.writer_failure_watch(input.logical_session_id);
+            let existing_failure = { writer_failure.borrow().clone() };
+            if let Some(message) = existing_failure {
+                turn.cancellation.cancel();
+                let _ = run.await;
+                return Err(anyhow!(message));
+            }
+            enum Wait {
+                Completed(anyhow::Result<()>),
+                Shutdown,
+                WriterFailed(String),
+            }
+            let selected = tokio::select! {
+                biased;
+                _ = input.shared.cancellation.cancelled() => Wait::Shutdown,
+                changed = writer_failure.changed() => {
+                    let message = if changed.is_ok() {
+                        writer_failure.borrow().clone().unwrap_or_else(|| "session history write failed".to_owned())
+                    } else {
+                        "session history writer closed".to_owned()
+                    };
+                    Wait::WriterFailed(message)
                 }
-                update_store
-                    .append(logical_session_id, Event::AgentUpdate { update })
-                    .await?;
-                Ok(())
-            },
-        );
-        tokio::pin!(prompt);
-        let selected = tokio::select! {
-            result = &mut prompt => Some(result),
-            _ = input.shared.cancellation.cancelled() => None,
-        };
-        match selected {
-            Some(result) => result,
-            None => {
-                if input.queue.cancel_active(turn.id).await.is_err() {
+                result = &mut run => Wait::Completed(result),
+            };
+            match selected {
+                Wait::Completed(result) => result.map(|()| TurnOutcome::Finished),
+                Wait::Shutdown => {
                     turn.cancellation.cancel();
+                    run.await.map(|()| TurnOutcome::Finished)
                 }
-                prompt.await
+                Wait::WriterFailed(message) => {
+                    turn.cancellation.cancel();
+                    let _ = run.await;
+                    Err(anyhow!(message))
+                }
+            }
+        }
+        Ok(None) => {
+            if let Some(old) = mem::take(orch_session) {
+                old.shutdown().await;
+                *last_orch = None;
+            }
+            let update_store = input.store.clone();
+            let update_session_id = input.logical_session_id;
+            let controls_lock = Arc::clone(&input.shared.controls);
+            let prompt = session.prompt_controlled(
+                &turn.text,
+                Some(&input.broker),
+                turn.cancellation.clone(),
+                async move |update| {
+                    let kind = update
+                        .get("sessionUpdate")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("");
+                    let is_text_chunk =
+                        matches!(kind, "agent_message_chunk" | "agent_thought_chunk");
+                    let is_control = matches!(
+                        kind,
+                        "available_commands_update"
+                            | "current_model_update"
+                            | "config_option_update"
+                    );
+                    if is_text_chunk {
+                        update_store
+                            .enqueue_text(update_session_id, Event::AgentUpdate { update })
+                            .await?;
+                    } else {
+                        update_store
+                            .append(
+                                update_session_id,
+                                Event::AgentUpdate {
+                                    update: update.clone(),
+                                },
+                            )
+                            .await?;
+                        if is_control {
+                            controls_lock.write().await.apply_session_update(&update);
+                        }
+                    }
+                    Ok(())
+                },
+            );
+            tokio::pin!(prompt);
+            let mut writer_failure = input.store.writer_failure_watch(input.logical_session_id);
+            let existing_failure = { writer_failure.borrow().clone() };
+            if let Some(message) = existing_failure {
+                turn.cancellation.cancel();
+                let _ = prompt.await;
+                return Err(anyhow!(message));
+            }
+            enum Wait {
+                Completed(anyhow::Result<TurnOutcome>),
+                Shutdown,
+                WriterFailed(String),
+            }
+            let selected = tokio::select! {
+                biased;
+                _ = input.shared.cancellation.cancelled() => Wait::Shutdown,
+                changed = writer_failure.changed() => {
+                    let message = if changed.is_ok() {
+                        writer_failure.borrow().clone().unwrap_or_else(|| "session history write failed".to_owned())
+                    } else {
+                        "session history writer closed".to_owned()
+                    };
+                    Wait::WriterFailed(message)
+                }
+                result = &mut prompt => Wait::Completed(result),
+            };
+            match selected {
+                Wait::Completed(result) => result,
+                Wait::Shutdown => {
+                    turn.cancellation.cancel();
+                    prompt.await
+                }
+                Wait::WriterFailed(message) => {
+                    turn.cancellation.cancel();
+                    let _ = prompt.await;
+                    Err(anyhow!(message))
+                }
             }
         }
     };
-    *input.shared.controls.write().await = session.controls().clone();
-    match result {
-        Ok(outcome) => input.queue.finish(turn.id, outcome).await,
-        Err(error) => {
-            let _ = input.queue.finish(turn.id, TurnOutcome::Failed).await;
-            Err(error)
-        }
-    }
-}
 
-async fn close_admission(admission: &Arc<Mutex<Admission>>, cancellation: &CancellationToken) {
-    let mut admission = admission.lock().await;
-    admission.closed = true;
-    cancellation.cancel();
+    let (outcome, error) = match execution {
+        Ok(_) if turn.cancellation.is_cancelled() => (TurnOutcome::Cancelled, None),
+        Ok(outcome) => (outcome, None),
+        Err(_) if turn.cancellation.is_cancelled() => (TurnOutcome::Cancelled, None),
+        Err(error) => (TurnOutcome::Failed, Some(error)),
+    };
+    input.queue.finish(turn.id, outcome).await?;
+    *input.shared.controls.write().await = session.controls().clone();
+    if outcome != TurnOutcome::Finished {
+        if let Some(orchestration) = mem::take(orch_session) {
+            orchestration.shutdown().await;
+        }
+        *last_orch = None;
+    }
+    if let Some(error) = error {
+        Err(error)
+    } else {
+        Ok(())
+    }
 }

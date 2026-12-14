@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
 import type { Conversation, Identity } from './types'
+import { purgeDrafts } from '../features/conversation/useDraft'
 
 type HostedState = {
   identity: Identity | null
@@ -9,9 +10,13 @@ type HostedState = {
   select: (active: Conversation | null) => void
 }
 
-export const useHosted = create<HostedState>()((set) => ({
+export const useHosted = create<HostedState>()((set, get) => ({
   identity: null,
   active: null,
-  setIdentity: (identity) => set({ identity, active: null }),
+  setIdentity: (identity) => {
+    const previous = get().identity
+    if (previous !== null && previous.email !== identity?.email) purgeDrafts(`${previous.email}\n`)
+    set({ identity, active: null })
+  },
   select: (active) => set({ active }),
 }))

@@ -102,8 +102,10 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
             bottom_rule_area,
         );
 
-        let placeholder = if state.logical_session_id.is_none() {
+        let placeholder = if state.harness.is_empty() {
             "Run /setup to configure a harness"
+        } else if !state.session_connected {
+            "Type a message to connect, or /connect"
         } else if state.active_turn.is_some() {
             "Type to queue a follow-up (Esc cancels)"
         } else {
@@ -332,6 +334,9 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
             ACCENT,
             HitTarget::StatusScrollBottom,
         ));
+    }
+    if !state.session_connected {
+        right_items.push(("[offline]".to_owned(), WARN_COLOR, HitTarget::StatusHelp));
     }
     right_items.push((
         if state.copy_mode {
