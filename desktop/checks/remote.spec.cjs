@@ -104,6 +104,7 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
       const path = process.getBuiltinModule('node:path')
       return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), name), 'utf8'))
     }, names[0])
+    expect(fixture.counters.cacheTransients).toBe(1)
     expect(cached.origin).toBe(fixture.origin)
     expect(cached.email).toBe(EMAIL)
     expect(cached.projects).toEqual([{ id: PROJECT_ID, title: 'Desktop fixture project', created_at_ms: 1 }])

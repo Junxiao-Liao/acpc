@@ -219,6 +219,17 @@ def cleanup_host(process):
             pass
 
 
+def stop_orchestrated_host(process, log):
+    try:
+        if process.poll() is None:
+            process.stdin.close()
+            assert process.wait(timeout=15) == 0, process.returncode
+        pids = {row['pid'] for row in read_log(log) if row.get('kind') == 'new'}
+        wait_for(lambda: all(not process_exists(pid) for pid in pids), 'all orchestration processes to exit')
+    finally:
+        cleanup_host(process)
+
+
 def pid_alive(path):
     if not path.exists():
         return None
@@ -483,7 +494,7 @@ def orchestrated_stop_case():
             worker_prompt = next(row for row in read_log(log) if row.get("role") == "worker" and row.get("task") == "hold-task")
             wait_for(lambda: not process_exists(worker_prompt["pid"]), "cancelled child shutdown")
         finally:
-            cleanup_host(process)
+            stop_orchestrated_host(process, log)
 
 
 def orchestrated_approvals_case():
@@ -528,7 +539,7 @@ def orchestrated_approvals_case():
             assert len(responses) == 2, responses
             assert all(((row.get("result") or {}).get("outcome") or {}).get("optionId") == "once" for row in responses), responses
         finally:
-            cleanup_host(process)
+            stop_orchestrated_host(process, log)
 
 
 def main():

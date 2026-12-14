@@ -48,6 +48,8 @@ function createCloudCache(remoteSession, origin) {
   let file = null
   let running = null
   let queued = false
+  let retryTimer = null
+  let retryAttempts = 0
   let writes = Promise.resolve()
   const requestGenerations = new Map()
 
@@ -128,6 +130,10 @@ function createCloudCache(remoteSession, origin) {
   }
 
   const invalidate = () => {
+    if (retryTimer !== null) clearTimeout(retryTimer)
+    retryTimer = null
+    retryAttempts = 0
+    queued = false
     generation += 1
     signedIn = false
     syncedOnce = false
@@ -141,6 +147,17 @@ function createCloudCache(remoteSession, origin) {
     invalidate()
     adopt(email)
     queued = true
+  }
+
+  const scheduleRetry = (refreshGeneration) => {
+    if (refreshGeneration !== generation || !signedIn || retryTimer !== null || retryAttempts >= 4) return
+    const delay = 150 * (2 ** retryAttempts)
+    retryAttempts += 1
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      if (refreshGeneration !== generation || !signedIn) return
+      void refresh()
+    }, delay)
   }
 
   const performRefresh = async (refreshGeneration) => {
@@ -215,13 +232,26 @@ function createCloudCache(remoteSession, origin) {
       return running
     }
     const refreshGeneration = generation
-    running = performRefresh(refreshGeneration).finally(() => {
-      running = null
-      if (queued) {
-        queued = false
-        void refresh()
-      }
-    })
+    running = Promise.resolve()
+      .then(() => performRefresh(refreshGeneration))
+      .catch(() => false)
+      .then((done) => {
+        if (done) {
+          if (retryTimer !== null) clearTimeout(retryTimer)
+          retryTimer = null
+          retryAttempts = 0
+        } else {
+          scheduleRetry(refreshGeneration)
+        }
+        return done
+      })
+      .finally(() => {
+        running = null
+        if (queued) {
+          queued = false
+          void refresh()
+        }
+      })
     return running
   }
 
@@ -234,8 +264,9 @@ function createCloudCache(remoteSession, origin) {
   const apiPattern = `${origin}/api/*`
   remoteSession.webRequest.onBeforeRequest({ urls: [apiPattern] }, (details, callback) => {
     const own = isOwnRequest(details.url)
-    if (!own) requestGenerations.set(details.id, generation)
     const url = URL.parse(details.url)
+    if (!own && details.method === 'POST' && url?.pathname === '/api/auth/otp/verify') invalidate()
+    if (!own) requestGenerations.set(details.id, generation)
     if (!own && details.method === 'POST' && url?.pathname === '/api/auth/logout') invalidate()
     callback({})
   })
@@ -255,9 +286,12 @@ function createCloudCache(remoteSession, origin) {
       authenticated()
       return
     }
-    if (url.pathname === '/api/auth/session' && details.method === 'GET' && generation === 0) {
+    if (url.pathname === '/api/auth/session' && details.method === 'GET' && (generation === 0 || signedIn)) {
       authenticated()
       return
+    }
+    if (details.method === 'GET' && signedIn && !syncedOnce && (url.pathname === '/api/cloud/projects' || url.pathname === '/api/cloud/chats')) {
+      void refresh()
     }
     const metadataMutation =
       (details.method === 'POST' && (url.pathname === '/api/cloud/projects' || url.pathname === '/api/cloud/chats')) ||

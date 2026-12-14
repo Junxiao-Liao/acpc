@@ -47,7 +47,7 @@ async function openFixture() {
   const cert = readFileSync(certPath)
   const fingerprint = new X509Certificate(cert).fingerprint256
   const dist = path.join(__dirname, '..', '..', 'web', 'dist')
-  const counters = { redirectRequests: 0, blockedConnections: 0, logoutStarted: false }
+  const counters = { redirectRequests: 0, blockedConnections: 0, logoutStarted: false, cacheTransients: 0 }
   const pendingOtps = new Set()
 
   const blocked = https.createServer({ key, cert }, (_request, response) => {
@@ -100,6 +100,10 @@ async function openFixture() {
             response.end()
           }, 700)
           return
+        }
+        if ((url.pathname === '/api/cloud/projects' || url.pathname === '/api/cloud/chats') && request.method === 'GET' && url.searchParams.has('desktop_cache') && counters.cacheTransients === 0) {
+          counters.cacheTransients += 1
+          return fail(503, 'transient fixture cache failure')
         }
         if (url.pathname === '/api/cloud/projects' && request.method === 'GET') return json(200, url.searchParams.has('before') ? [] : [ACCOUNTS[email].project])
         if (url.pathname === '/api/cloud/chats' && request.method === 'GET') return json(200, [])
