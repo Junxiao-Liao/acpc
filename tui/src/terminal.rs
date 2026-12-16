@@ -4,12 +4,13 @@ use std::time::Duration;
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::handoff::{HandoffSource, prepare_switch};
 use acpc_core::harness_login::HarnessLoginAttempt;
+use acpc_core::model_effort::persist_remembered_thought_level;
 use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
 use acpc_core::turn_queue::{TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::capabilities::{HarnessLoginStatus, ResearchDepth, format_research_command};
 use acpc_protocol::events::Event;
-use acpc_protocol::remote_work::BridgeServerMessage;
+use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -38,6 +39,7 @@ pub async fn run_plain_or_oneshot(
                 &prompt,
                 OrchestrationConfig {
                     registry: &registry,
+                    store,
                     local_cwd: &context.local_cwd,
                     middle: active.middle.as_deref(),
                     middle_model: active.middle_model.as_deref(),
@@ -76,6 +78,7 @@ pub async fn run_plain_or_oneshot(
                         session,
                         OrchestrationConfig {
                             registry: &registry,
+                            store,
                             local_cwd: &context.local_cwd,
                             middle: active.middle.as_deref(),
                             middle_model: active.middle_model.as_deref(),
@@ -457,6 +460,14 @@ async fn handle_plain_bridge_command(
             )
             .await;
             let ok = context.current_harness.as_str() == harness.as_str();
+            if ok {
+                let _ = cmd
+                    .reply
+                    .send(BridgeClientMessage::Controls {
+                        controls: session.controls().clone(),
+                    })
+                    .await;
+            }
             reply_bridge(
                 &cmd.reply,
                 request_id,
@@ -469,7 +480,51 @@ async fn handle_plain_bridge_command(
             request_id,
             model_id,
         } => match session.set_model(&model_id).await {
-            Ok(()) => reply_bridge(&cmd.reply, request_id, true, json!({"model": model_id})).await,
+            Ok(()) => {
+                let _ = cmd
+                    .reply
+                    .send(BridgeClientMessage::Controls {
+                        controls: session.controls().clone(),
+                    })
+                    .await;
+                reply_bridge(&cmd.reply, request_id, true, json!({"model": model_id})).await
+            }
+            Err(error) => {
+                reply_bridge(
+                    &cmd.reply,
+                    request_id,
+                    false,
+                    error_payload(&error.to_string()),
+                )
+                .await
+            }
+        },
+        BridgeServerMessage::SetThoughtLevel {
+            request_id,
+            thought_level,
+        } => match session.set_thought_level(&thought_level).await {
+            Ok(()) => {
+                persist_remembered_thought_level(
+                    session,
+                    store,
+                    logical_session_id,
+                    &thought_level,
+                )
+                .await;
+                let _ = cmd
+                    .reply
+                    .send(BridgeClientMessage::Controls {
+                        controls: session.controls().clone(),
+                    })
+                    .await;
+                reply_bridge(
+                    &cmd.reply,
+                    request_id,
+                    true,
+                    json!({"thought_level": thought_level}),
+                )
+                .await
+            }
             Err(error) => {
                 reply_bridge(
                     &cmd.reply,

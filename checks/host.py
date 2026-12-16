@@ -3,6 +3,7 @@ import os
 import select
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -70,8 +71,41 @@ def finish_prompt(session, prompt_id, text, count):
     write({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn"}})
 
 
+def config_options(effort):
+    return [
+        {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "fixture-model",
+            "options": [
+                {
+                    "group": "fixture-provider",
+                    "name": "Fixture Provider",
+                    "options": [{"value": "fixture-model", "name": "Fixture Model"}],
+                }
+            ],
+        },
+        {
+            "id": "thought_level",
+            "name": "Reasoning effort",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": effort,
+            "options": [
+                {"value": "low", "name": "low"},
+                {"value": "medium", "name": "medium"},
+                {"value": "high", "name": "high"},
+            ],
+        },
+        {"id": "brave_mode", "name": "Brave mode", "type": "boolean", "currentValue": False},
+    ]
+
+
 def mock():
     session = "host-session"
+    effort = "low"
     prompts = 0
     pending_first = None
     while True:
@@ -85,7 +119,16 @@ def mock():
         elif method == "session/new":
             params = message.get("params") or {}
             log_entry({"kind": "session_new", "workspace": params.get("cwd")})
-            write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": session}})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": session, "configOptions": config_options(effort)}})
+        elif method == "session/set_config_option":
+            params = message.get("params") or {}
+            config_id = params.get("configId")
+            value = params.get("value")
+            log_entry({"kind": "set_config", "config": config_id, "value": value})
+            if config_id == "thought_level":
+                effort = value
+            notify(session, {"sessionUpdate": "config_option_update", "configOptions": config_options(effort)})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"configOptions": config_options(effort)}})
         elif method == "session/load":
             params = message.get("params") or {}
             log_entry({"kind": "session_load", "workspace": params.get("cwd"), "session": params.get("sessionId")})
@@ -279,6 +322,11 @@ def host_case():
         data = root / "data"
         log = root / "fixture.log"
         seed_fixture_db(data, log)
+        with sqlite3.connect(data / "acpc.db") as db:
+            db.execute(
+                "INSERT INTO harness_model_effort (harness_id, model_id, thought_level, updated_at_ms) VALUES (?, ?, ?, ?)",
+                ("fixture", "fixture-model", "high", 1),
+            )
         token = os.urandom(32).hex()
         command = [
             str(executable()),
@@ -356,6 +404,14 @@ def host_case():
             assert listed[0]["cwd"] == str(workspace.resolve()), listed
             assert isinstance(listed[0]["created_at_ms"], int) and listed[0]["created_at_ms"] > 0, listed
 
+            status, controls = http_request("GET", session_base + "/controls", token)
+            assert status == 200, (status, controls)
+            config = controls.get("config_options") or []
+            thought = next((item for item in config if item.get("category") == "thought_level"), None)
+            boolean = next((item for item in config if item.get("id") == "brave_mode"), None)
+            assert thought is not None and thought["kind"]["current_value"] == "high", controls
+            assert boolean is not None and boolean["kind"] == {"type": "boolean", "current_value": False}, controls
+
             stream = open_stream(session_base + "/stream?after_seq=0", token)
             initial = read_sse_until(stream, lambda events: len(events) >= 2, "initial session events")
             assert initial[0]["event"] == "session_event" and initial[0]["data"]["kind"] == "session_created", initial
@@ -423,6 +479,10 @@ def host_case():
             permission_responses = [entry for entry in entries if entry["kind"] == "permission_response"]
             session_new = [entry for entry in entries if entry["kind"] == "session_new"]
             assert entries[0]["kind"] == "session_new", entries
+            config_sets = [entry for entry in entries if entry["kind"] == "set_config"]
+            assert config_sets and config_sets[0]["config"] == "thought_level" and config_sets[0]["value"] == "high", entries
+            first_prompt_index = next(index for index, entry in enumerate(entries) if entry["kind"] == "prompt" and entry["count"] == 1)
+            assert entries.index(config_sets[0]) < first_prompt_index, entries
             assert len(session_new) == 1 and session_new[0]["workspace"] == os.path.realpath(workspace), session_new
             assert len(permission_responses) == 1, permission_responses
             assert len(prompts) == 2, prompts
@@ -432,6 +492,12 @@ def host_case():
             second_prompt = next(index for index, entry in enumerate(entries) if entry["kind"] == "prompt" and entry["count"] == 2)
             assert first_finish < second_prompt, entries
 
+            status, effort_result = http_request("POST", session_base + "/effort", token, {"thought_level": "medium"})
+            assert status == 200 and effort_result == {"thought_level": "medium"}, (status, effort_result)
+            status, controls = http_request("GET", session_base + "/controls", token)
+            assert status == 200, (status, controls)
+            thought = next((item for item in controls.get("config_options") or [] if item.get("category") == "thought_level"), None)
+            assert thought is not None and thought["kind"]["current_value"] == "medium", controls
             status, page = http_request("GET", session_base + "/events?after_seq=0", token)
             assert status == 200, (status, page)
             stream_payloads = [event["data"] for event in stream_events]
@@ -578,6 +644,32 @@ def host_case():
             stderr = process.stderr.read().decode("utf-8", errors="replace") if process.stderr else ""
             if process.returncode not in (0, -signal.SIGTERM, -signal.SIGKILL, None):
                 raise AssertionError("host failed: " + stderr)
+        log.unlink(missing_ok=True)
+        restarted = subprocess.run(
+            [
+                str(acpc_executable()),
+                "--data-dir",
+                str(data),
+                "--harness",
+                "fixture",
+                "--cwd",
+                str(workspace),
+                "--prompt",
+                "restart check",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert restarted.returncode == 0, (restarted.returncode, restarted.stdout, restarted.stderr)
+        entries = read_log(log)
+        thought_updates = [
+            entry for entry in entries
+            if entry["kind"] == "set_config" and entry["config"] == "thought_level"
+        ]
+        assert len(thought_updates) == 1 and thought_updates[0]["value"] == "medium", entries
+        first_prompt_index = next(index for index, entry in enumerate(entries) if entry["kind"] == "prompt")
+        assert entries.index(thought_updates[0]) < first_prompt_index, entries
 
 
 def main():

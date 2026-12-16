@@ -2,7 +2,10 @@ use std::path::{Path, PathBuf};
 
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::registry::Registry;
-use acpc_core::{NativeConnection, Peer, Session, SessionLease, connect, resume_logical_session};
+use acpc_core::{
+    NativeConnection, Peer, Session, SessionLease, connect, restore_remembered_thought_level,
+    resume_logical_session,
+};
 use acpc_protocol::events::Event;
 use anyhow::Context;
 use uuid::Uuid;
@@ -58,12 +61,20 @@ async fn resume(
             .replace_harness_models(&binding.harness_id, session.controls().models.clone())
             .await;
     }
-    if let Some(model_id) = harness.effective_model(input.model_id)
+    let requested_model = harness.effective_model(input.model_id).map(str::to_owned);
+    if let Some(model_id) = requested_model.as_deref()
         && let Err(error) = session.set_model(model_id).await
     {
         session.shutdown().await;
         return Err(error);
     }
+    restore_remembered_thought_level(
+        &mut session,
+        input.store,
+        &binding.harness_id,
+        requested_model.as_deref(),
+    )
+    .await;
     Ok(LaunchedSession {
         session_lease,
         session,
@@ -96,12 +107,20 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
             .replace_harness_models(harness_id, session.controls().models.clone())
             .await;
     }
-    if let Some(model_id) = harness.effective_model(input.model_id)
+    let requested_model = harness.effective_model(input.model_id).map(str::to_owned);
+    if let Some(model_id) = requested_model.as_deref()
         && let Err(error) = session.set_model(model_id).await
     {
         session.shutdown().await;
         return Err(error);
     }
+    restore_remembered_thought_level(
+        &mut session,
+        input.store,
+        harness_id,
+        requested_model.as_deref(),
+    )
+    .await;
     if let Err(error) = input.store.create(logical_session_id, &wire_cwd).await {
         session.shutdown().await;
         return Err(error);

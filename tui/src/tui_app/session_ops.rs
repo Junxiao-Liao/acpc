@@ -185,6 +185,13 @@ pub fn spawn_switch_harness(
         };
         let (outcome, post_model_outcome) = outcome;
         if let Some((reply, request_id)) = bridge_reply {
+            if outcome.is_ok() {
+                let _ = reply
+                    .send(BridgeClientMessage::Controls {
+                        controls: live.controls().await,
+                    })
+                    .await;
+            }
             let (ok, payload) = match &outcome {
                 Ok(()) => (true, serde_json::json!({"harness": target})),
                 Err(error) => (false, error_payload(error)),

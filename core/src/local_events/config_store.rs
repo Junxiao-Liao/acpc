@@ -148,6 +148,64 @@ impl LocalEventStore {
         Ok(updated > 0)
     }
 
+    pub async fn get_model_effort(
+        &self,
+        harness_id: &str,
+        model_id: &str,
+    ) -> anyhow::Result<Option<String>> {
+        let guard = self.read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
+        let mut rows = connection
+            .query(
+                "SELECT thought_level FROM harness_model_effort WHERE harness_id = ?1 AND model_id = ?2",
+                turso::params![harness_id.to_owned(), model_id.to_owned()],
+            )
+            .await?;
+        let Some(row) = rows.next().await? else {
+            return Ok(None);
+        };
+        let thought_level: String = row.get(0)?;
+        Ok((!thought_level.is_empty()).then_some(thought_level))
+    }
+
+    pub async fn set_model_effort(
+        &self,
+        harness_id: &str,
+        model_id: &str,
+        thought_level: &str,
+    ) -> anyhow::Result<()> {
+        ensure!(
+            !harness_id.trim().is_empty()
+                && !model_id.trim().is_empty()
+                && !thought_level.trim().is_empty(),
+            "model effort keys and value must not be empty"
+        );
+        let _guard = self.writer.lock().await;
+        let mut connection = self.connection().await?;
+        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
+        let transaction = connection.transaction().await?;
+        transaction
+            .execute(
+                "INSERT INTO harness_model_effort (harness_id, model_id, thought_level, updated_at_ms)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(harness_id, model_id) DO UPDATE SET
+                    thought_level = excluded.thought_level,
+                    updated_at_ms = excluded.updated_at_ms",
+                turso::params![
+                    harness_id.trim().to_owned(),
+                    model_id.trim().to_owned(),
+                    thought_level.trim().to_owned(),
+                    now_ms()?
+                ],
+            )
+            .await?;
+        transaction.commit().await?;
+        self.changes.send_replace(());
+        Ok(())
+    }
+
     pub async fn load_settings(&self) -> anyhow::Result<LocalSettings> {
         let guard = self.read_connection().await?;
         let connection = guard

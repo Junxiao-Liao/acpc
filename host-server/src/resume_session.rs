@@ -1,4 +1,4 @@
-use acpc_core::{LiveSession, resume_logical_session};
+use acpc_core::{LiveSession, restore_remembered_thought_level, resume_logical_session};
 use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
@@ -71,9 +71,17 @@ async fn resume_session_inner(
             .replace_harness_models(&binding.harness_id, session.controls().models.clone())
             .await;
     }
-    if let Some(model_id) = harness.default_model() {
+    let requested_model = harness.default_model().map(str::to_owned);
+    if let Some(model_id) = requested_model.as_deref() {
         let _ = session.set_model(model_id).await;
     }
+    restore_remembered_thought_level(
+        &mut session,
+        &state.store,
+        &binding.harness_id,
+        requested_model.as_deref(),
+    )
+    .await;
     let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
     let inserted = {
         let mut sessions = state.sessions.lock().await;

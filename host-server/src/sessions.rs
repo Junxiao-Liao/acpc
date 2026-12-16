@@ -1,4 +1,4 @@
-use acpc_core::{LiveSession, NativeConnection, Peer, connect};
+use acpc_core::{LiveSession, NativeConnection, Peer, connect, restore_remembered_thought_level};
 use acpc_protocol::events::Event;
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -117,9 +117,17 @@ async fn create_session_inner(
     } else {
         None
     };
-    if let Some(model_id) = harness.effective_model(tier_model) {
+    let requested_model = harness.effective_model(tier_model).map(str::to_owned);
+    if let Some(model_id) = requested_model.as_deref() {
         let _ = session.set_model(model_id).await;
     }
+    restore_remembered_thought_level(
+        &mut session,
+        &state.store,
+        &harness_id,
+        requested_model.as_deref(),
+    )
+    .await;
     let binding = Event::HarnessBound {
         harness_id,
         native_session_id: session.native_id.clone(),

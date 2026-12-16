@@ -20,6 +20,60 @@ pub struct SessionCommand {
     pub input_hint: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionConfigChoice {
+    pub value: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SessionConfigOptionKind {
+    Select {
+        current_value: String,
+        options: Vec<SessionConfigChoice>,
+    },
+    Boolean {
+        current_value: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionConfigOption {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    pub kind: SessionConfigOptionKind,
+}
+
+impl SessionConfigOption {
+    pub fn current_value_str(&self) -> Option<&str> {
+        match &self.kind {
+            SessionConfigOptionKind::Select { current_value, .. } => Some(current_value),
+            SessionConfigOptionKind::Boolean { .. } => None,
+        }
+    }
+
+    pub fn select_options(&self) -> Option<&[SessionConfigChoice]> {
+        match &self.kind {
+            SessionConfigOptionKind::Select { options, .. } => Some(options),
+            SessionConfigOptionKind::Boolean { .. } => None,
+        }
+    }
+
+    pub fn has_select_value(&self, value: &str) -> bool {
+        self.select_options()
+            .is_some_and(|options| options.iter().any(|option| option.value == value))
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionControls {
     #[serde(default)]
@@ -28,6 +82,8 @@ pub struct SessionControls {
     pub current_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_config_id: Option<String>,
+    #[serde(default)]
+    pub config_options: Vec<SessionConfigOption>,
     #[serde(default)]
     pub commands: Vec<SessionCommand>,
     #[serde(default)]
@@ -146,30 +202,68 @@ impl SessionControls {
         filter_models(&self.models, self.current_model.as_deref(), query)
     }
 
+    pub fn model_option(&self) -> Option<&SessionConfigOption> {
+        self.config_options
+            .iter()
+            .find(|option| {
+                option
+                    .category
+                    .as_deref()
+                    .is_some_and(|category| category.eq_ignore_ascii_case("model"))
+            })
+            .or_else(|| {
+                self.config_options.iter().find(|option| {
+                    option.category.is_none() && option.id.eq_ignore_ascii_case("model")
+                })
+            })
+    }
+
+    pub fn thought_level_option(&self) -> Option<&SessionConfigOption> {
+        self.config_options
+            .iter()
+            .find(|option| option.category.as_deref() == Some("thought_level"))
+    }
+
+    pub fn mode_option(&self) -> Option<&SessionConfigOption> {
+        self.config_options
+            .iter()
+            .find(|option| option.category.as_deref() == Some("mode"))
+    }
+
+    pub fn note_config_value(&mut self, config_id: &str, value: &str) {
+        if let Some(option) = self
+            .config_options
+            .iter_mut()
+            .find(|option| option.id == config_id)
+            && let SessionConfigOptionKind::Select { current_value, .. } = &mut option.kind
+        {
+            *current_value = value.to_owned();
+        }
+    }
+
     fn apply_config_options(&mut self, options: &[Value]) {
-        let Some(model_option) = options.iter().find(|item| is_model_config_option(item)) else {
+        self.config_options = options.iter().filter_map(parse_config_option).collect();
+        let Some(model_option) = self.model_option().cloned() else {
             return;
         };
-        let config_id = model_option
-            .get("id")
-            .or_else(|| model_option.get("configId"))
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .unwrap_or("model");
-        self.model_config_id = Some(config_id.to_owned());
+        self.model_config_id = Some(model_option.id.clone());
         if let Some(current) = model_option
-            .get("currentValue")
-            .and_then(Value::as_str)
+            .current_value_str()
             .filter(|value| !value.is_empty())
         {
             self.current_model = Some(current.to_owned());
         }
-        if let Some(raw_options) = model_option.get("options").and_then(Value::as_array) {
-            let mut parsed = Vec::new();
-            collect_config_select_options(raw_options, &mut parsed);
-            if !parsed.is_empty() {
-                self.models = parsed;
-            }
+        if let Some(choices) = model_option.select_options()
+            && !choices.is_empty()
+        {
+            self.models = choices
+                .iter()
+                .map(|choice| SessionModel {
+                    id: choice.value.clone(),
+                    name: choice.name.clone(),
+                    description: choice.description.clone(),
+                })
+                .collect();
         }
     }
 
@@ -315,26 +409,82 @@ fn is_subsequence(needle: &str, haystack: &str) -> bool {
     false
 }
 
-fn is_model_config_option(item: &Value) -> bool {
-    let category = item.get("category").and_then(Value::as_str).unwrap_or("");
-    if category.eq_ignore_ascii_case("model") {
-        return true;
-    }
+fn parse_config_option(item: &Value) -> Option<SessionConfigOption> {
     let id = item
-        .get("id")
-        .or_else(|| item.get("configId"))
+        .get("configId")
+        .or_else(|| item.get("id"))
         .and_then(Value::as_str)
-        .unwrap_or("");
-    id.eq_ignore_ascii_case("model")
+        .filter(|value| !value.is_empty())?;
+    let name = item
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(id);
+    let description = item
+        .get("description")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let category = item
+        .get("category")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let declared_type = item.get("type").and_then(Value::as_str).unwrap_or("");
+    let current = item.get("currentValue");
+    let has_options = item.get("options").and_then(Value::as_array).is_some();
+    let kind = if declared_type == "boolean" || current.is_some_and(Value::is_boolean) {
+        current
+            .and_then(Value::as_bool)
+            .map(|current_value| SessionConfigOptionKind::Boolean { current_value })?
+    } else if declared_type == "select" || declared_type.is_empty() || has_options {
+        let mut choices = Vec::new();
+        if let Some(raw_options) = item.get("options").and_then(Value::as_array) {
+            collect_config_choices(raw_options, None, &mut choices);
+        }
+        let current_value = current
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .or_else(|| choices.first().map(|choice| choice.value.clone()))?;
+        SessionConfigOptionKind::Select {
+            current_value,
+            options: choices,
+        }
+    } else {
+        return None;
+    };
+    Some(SessionConfigOption {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        description,
+        category,
+        kind,
+    })
 }
 
-fn collect_config_select_options(items: &[Value], out: &mut Vec<SessionModel>) {
+fn collect_config_choices(
+    items: &[Value],
+    inherited_group: Option<&str>,
+    out: &mut Vec<SessionConfigChoice>,
+) {
     for item in items {
+        let own_group = item
+            .get("groupId")
+            .or_else(|| item.get("group"))
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                item.get("name")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty() && item.get("options").is_some())
+            });
+        let group = own_group.or(inherited_group);
         if let Some(nested) = item.get("options").and_then(Value::as_array) {
-            collect_config_select_options(nested, out);
+            collect_config_choices(nested, group, out);
             continue;
         }
-        let Some(id) = item
+        let Some(value) = item
             .get("value")
             .or_else(|| item.get("modelId"))
             .or_else(|| item.get("id"))
@@ -343,23 +493,25 @@ fn collect_config_select_options(items: &[Value], out: &mut Vec<SessionModel>) {
         else {
             continue;
         };
+        if out.iter().any(|existing| existing.value == value) {
+            continue;
+        }
         let name = item
             .get("name")
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
-            .unwrap_or(id);
+            .unwrap_or(value);
         let description = item
             .get("description")
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
             .map(str::to_owned);
-        if !out.iter().any(|existing| existing.id == id) {
-            out.push(SessionModel {
-                id: id.to_owned(),
-                name: name.to_owned(),
-                description,
-            });
-        }
+        out.push(SessionConfigChoice {
+            value: value.to_owned(),
+            name: name.to_owned(),
+            description,
+            group: group.map(str::to_owned),
+        });
     }
 }
 

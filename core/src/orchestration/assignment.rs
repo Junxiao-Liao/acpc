@@ -43,6 +43,7 @@ pub(super) async fn execute_worker_action(
             .await?;
             match open_child(
                 config.registry,
+                config.store,
                 config.local_cwd,
                 harness,
                 model_id,
@@ -134,6 +135,7 @@ pub(super) async fn execute_middle_action(
             .await?;
             match open_child(
                 config.registry,
+                config.store,
                 config.local_cwd,
                 middle_harness,
                 config.middle_model,
@@ -208,13 +210,14 @@ async fn run_worker_inner(
 
 async fn open_child(
     registry: &crate::registry::Registry,
+    store: &crate::local_events::LocalEventStore,
     local_cwd: &std::path::Path,
     harness: &str,
     model_id: Option<&str>,
     projection_id: String,
     sender: &ProjectionSender,
 ) -> anyhow::Result<ChildSession> {
-    let opening = ChildSession::open(registry, local_cwd, harness, model_id, projection_id);
+    let opening = ChildSession::open(registry, store, local_cwd, harness, model_id, projection_id);
     tokio::pin!(opening);
     let selected = tokio::select! {
         _ = sender.cancellation.cancelled() => None,

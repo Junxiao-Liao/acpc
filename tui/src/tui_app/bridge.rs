@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use acpc_core::LocalEventStore;
-use acpc_protocol::remote_work::BridgeServerMessage;
+use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -143,7 +143,43 @@ pub(super) async fn handle_idle_command(
         } => match active.live.set_model(model_id.clone()).await {
             Ok(()) => {
                 state.controls = active.live.controls().await;
+                let _ = cmd
+                    .reply
+                    .send(BridgeClientMessage::Controls {
+                        controls: state.controls.clone(),
+                    })
+                    .await;
                 reply_bridge(&cmd.reply, request_id, true, json!({"model": model_id})).await;
+            }
+            Err(error) => {
+                reply_bridge(
+                    &cmd.reply,
+                    request_id,
+                    false,
+                    error_payload(&error.to_string()),
+                )
+                .await
+            }
+        },
+        BridgeServerMessage::SetThoughtLevel {
+            request_id,
+            thought_level,
+        } => match active.live.set_thought_level(thought_level.clone()).await {
+            Ok(()) => {
+                state.controls = active.live.controls().await;
+                let _ = cmd
+                    .reply
+                    .send(BridgeClientMessage::Controls {
+                        controls: state.controls.clone(),
+                    })
+                    .await;
+                reply_bridge(
+                    &cmd.reply,
+                    request_id,
+                    true,
+                    json!({"thought_level": thought_level}),
+                )
+                .await;
             }
             Err(error) => {
                 reply_bridge(

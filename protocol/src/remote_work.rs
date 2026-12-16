@@ -89,5 +89,9 @@ pub enum BridgeServerMessage {
         request_id: Uuid,
         model_id: String,
     },
+    SetThoughtLevel {
+        request_id: Uuid,
+        thought_level: String,
+    },
     Close,
 }

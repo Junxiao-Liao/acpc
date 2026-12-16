@@ -346,6 +346,29 @@ impl RemoteWorks {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) async fn update_hosted_controls(
+        &self,
+        owner: &str,
+        id: Uuid,
+        controls: SessionControls,
+    ) -> Result<(), ApiError> {
+        let changes = {
+            let mut works = self.inner.works.lock().await;
+            let Some(entry) = works.get_mut(&id).filter(|entry| entry.owner == owner) else {
+                return Err(ApiError(StatusCode::NOT_FOUND, "remote work not found"));
+            };
+            if !matches!(&entry.backend, WorkBackend::Hosted { .. }) {
+                return Err(ApiError(StatusCode::NOT_FOUND, "remote work not found"));
+            }
+            entry.summary.controls = controls;
+            entry.changes.clone()
+        };
+        changes.send_replace(());
+        self.notify_live(owner);
+        Ok(())
+    }
+
     pub(super) async fn complete_bridged_response(
         &self,
         owner: &str,

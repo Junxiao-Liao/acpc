@@ -43,6 +43,13 @@ impl Session {
         self
     }
 
+    pub(crate) fn with_control_updates(mut self, updates: &[Value]) -> Self {
+        for update in updates {
+            self.controls.apply_session_update(update);
+        }
+        self
+    }
+
     pub fn controls(&self) -> &SessionControls {
         &self.controls
     }
@@ -52,29 +59,13 @@ impl Session {
         ensure!(!model_id.is_empty(), "model id must not be empty");
         let prefer_config = self.controls.model_config_id.is_some()
             || (self.controls.models.is_empty() && self.negotiated.version == Version::V2);
-        let config_params = |config_id: &str| {
-            if self.negotiated.version == Version::V2 {
-                json!({
-                    "sessionId": self.native_id,
-                    "configId": config_id,
-                    "type": "id",
-                    "value": model_id,
-                })
-            } else {
-                json!({
-                    "sessionId": self.native_id,
-                    "configId": config_id,
-                    "value": model_id,
-                })
-            }
-        };
         if prefer_config {
-            let config_id = self.controls.model_config_id.as_deref().unwrap_or("model");
-            match self
-                .peer
-                .call("session/set_config_option", config_params(config_id))
-                .await
-            {
+            let config_id = self
+                .controls
+                .model_config_id
+                .clone()
+                .unwrap_or_else(|| "model".to_owned());
+            match self.call_config_option(&config_id, model_id).await {
                 Ok(response) => {
                     if let Some(echo) = model_echo(&response)
                         && echo != model_id
@@ -112,10 +103,7 @@ impl Session {
                 Ok(())
             }
             Err(error) if is_method_not_found(&error) => {
-                let response = self
-                    .peer
-                    .call("session/set_config_option", config_params("model"))
-                    .await?;
+                let response = self.call_config_option("model", model_id).await?;
                 if let Some(echo) = model_echo(&response)
                     && echo != model_id
                 {
@@ -129,6 +117,92 @@ impl Session {
             }
             Err(error) => Err(error),
         }
+    }
+
+    async fn call_config_option(&mut self, config_id: &str, value: &str) -> anyhow::Result<Value> {
+        let params = if self.negotiated.version == Version::V2 {
+            json!({
+                "sessionId": self.native_id,
+                "configId": config_id,
+                "type": "id",
+                "value": value,
+            })
+        } else {
+            json!({
+                "sessionId": self.native_id,
+                "configId": config_id,
+                "value": value,
+            })
+        };
+        let native_id = self.native_id.clone();
+        let mut control_updates = Vec::new();
+        let response = self
+            .peer
+            .call_with_updates(
+                "session/set_config_option",
+                params,
+                |update_method, update_params| {
+                    if update_method != "session/update"
+                        || update_params.get("sessionId").and_then(Value::as_str)
+                            != Some(native_id.as_str())
+                    {
+                        return Ok(());
+                    }
+                    let Some(update) = update_params
+                        .get("update")
+                        .filter(|value| value.is_object())
+                    else {
+                        return Ok(());
+                    };
+                    if matches!(
+                        update.get("sessionUpdate").and_then(Value::as_str),
+                        Some(
+                            "available_commands_update"
+                                | "current_model_update"
+                                | "config_option_update"
+                        )
+                    ) {
+                        control_updates.push(update.clone());
+                    }
+                    Ok(())
+                },
+            )
+            .await?;
+        for update in &control_updates {
+            self.controls.apply_session_update(update);
+        }
+        Ok(response)
+    }
+
+    pub async fn set_config_option(&mut self, config_id: &str, value: &str) -> anyhow::Result<()> {
+        let config_id = config_id.trim();
+        let value = value.trim();
+        ensure!(
+            !config_id.is_empty() && !value.is_empty(),
+            "config option id and value must not be empty"
+        );
+        let response = self.call_config_option(config_id, value).await?;
+        let returned_options = response.get("configOptions").and_then(Value::as_array);
+        self.controls.apply_session_response(&response);
+        if returned_options.is_none() {
+            self.controls.note_config_value(config_id, value);
+        }
+        Ok(())
+    }
+
+    pub async fn set_thought_level(&mut self, level: &str) -> anyhow::Result<()> {
+        let level = level.trim();
+        ensure!(!level.is_empty(), "thought level must not be empty");
+        let option = self
+            .controls
+            .thought_level_option()
+            .cloned()
+            .ok_or_else(|| anyhow!("harness does not advertise a thought level option"))?;
+        ensure!(
+            option.has_select_value(level),
+            "thought level is not available for the active model"
+        );
+        self.set_config_option(&option.id, level).await
     }
 
     pub async fn prompt(
@@ -426,11 +500,14 @@ fn model_echo(response: &Value) -> Option<String> {
         .and_then(Value::as_array)?
         .iter()
         .filter(|option| {
-            option
+            let category = option.get("category").and_then(Value::as_str).unwrap_or("");
+            let id = option
                 .get("id")
                 .or_else(|| option.get("configId"))
                 .and_then(Value::as_str)
-                .is_some_and(|id| id == "model" || id.ends_with("model"))
+                .unwrap_or("");
+            category.eq_ignore_ascii_case("model")
+                || (category.is_empty() && id.eq_ignore_ascii_case("model"))
         })
         .find_map(|option| {
             option

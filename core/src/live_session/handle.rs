@@ -9,7 +9,9 @@ use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 use crate::live_session::driver::{self, OrchestrationOverride};
-use crate::live_session::switch_request::{ModelRequest, SwitchRequest};
+use crate::live_session::switch_request::{
+    ModelConfigRequest, ModelConfigRequestKind, SwitchRequest,
+};
 use crate::local_events::{LocalEventStore, SessionLease};
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::Session;
@@ -34,7 +36,7 @@ struct Inner {
     shared: Shared,
     driver: Mutex<Option<JoinHandle<()>>>,
     switch_requests: Option<mpsc::Sender<SwitchRequest>>,
-    model_requests: mpsc::Sender<ModelRequest>,
+    model_config_requests: mpsc::Sender<ModelConfigRequest>,
     orchestration_override: Arc<Mutex<OrchestrationOverride>>,
 }
 
@@ -131,7 +133,7 @@ impl LiveSession {
         let driver_override = Arc::clone(&orchestration_override);
         let local = lease.is_some();
         let (switch_requests, switches) = mpsc::channel(1);
-        let (model_requests, models) = mpsc::channel(4);
+        let (model_config_requests, model_configs) = mpsc::channel(4);
         if lease.is_none() {
             store.mark_ephemeral_owner(id);
         }
@@ -147,7 +149,7 @@ impl LiveSession {
                     broker: driver_broker,
                     shared: driver_shared,
                     switches,
-                    models,
+                    model_configs,
                     orchestration_override: driver_override,
                 },
             )
@@ -167,7 +169,7 @@ impl LiveSession {
                 shared,
                 driver: Mutex::new(Some(driver_task)),
                 switch_requests: local.then_some(switch_requests),
-                model_requests,
+                model_config_requests,
                 orchestration_override,
             }),
         }
@@ -256,6 +258,23 @@ impl LiveSession {
     }
 
     pub async fn set_model(&self, model_id: String) -> anyhow::Result<()> {
+        self.send_model_request(ModelConfigRequestKind::SelectModel(model_id), "model")
+            .await
+    }
+
+    pub async fn set_thought_level(&self, level: String) -> anyhow::Result<()> {
+        self.send_model_request(
+            ModelConfigRequestKind::SetThoughtLevel(level),
+            "thought level",
+        )
+        .await
+    }
+
+    async fn send_model_request(
+        &self,
+        kind: ModelConfigRequestKind,
+        action: &str,
+    ) -> anyhow::Result<()> {
         let (reply, outcome) = oneshot::channel();
         {
             let mut admission = self.inner.shared.admission.lock().await;
@@ -264,26 +283,26 @@ impl LiveSession {
                     && !admission.switching
                     && !self.inner.shared.cancellation.is_cancelled()
                     && !self.driver_finished().await,
-                "session cannot change model"
+                "session cannot change {action}"
             );
             anyhow::ensure!(
                 self.inner.queue.is_idle().await,
                 "session has active or queued prompts"
             );
             admission.switching = true;
-            if let Err(error) = self
+            if self
                 .inner
-                .model_requests
-                .try_send(ModelRequest { model_id, reply })
+                .model_config_requests
+                .try_send(ModelConfigRequest { kind, reply })
+                .is_err()
             {
                 admission.switching = false;
-                let _ = error;
-                anyhow::bail!("session cannot change model");
+                anyhow::bail!("session cannot change {action}");
             }
         }
         outcome
             .await
-            .map_err(|_| anyhow::anyhow!("session closed during model update"))?
+            .map_err(|_| anyhow::anyhow!("session closed during {action} update"))?
     }
 
     pub async fn clear_orchestration_override(&self) {

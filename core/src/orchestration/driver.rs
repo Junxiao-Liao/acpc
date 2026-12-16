@@ -24,6 +24,7 @@ const MAX_ROUNDS: usize = 8;
 #[derive(Clone, Copy)]
 pub struct OrchestrationConfig<'a> {
     pub registry: &'a Registry,
+    pub store: &'a LocalEventStore,
     pub local_cwd: &'a Path,
     pub middle: Option<&'a str>,
     pub middle_model: Option<&'a str>,

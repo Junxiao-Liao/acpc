@@ -34,6 +34,12 @@ pub(crate) struct SetModelBody {
     model_id: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SetEffortBody {
+    thought_level: String,
+}
+
 pub(crate) async fn session_controls(
     State(state): State<HostState>,
     id: Result<Path<Uuid>, PathRejection>,
@@ -77,6 +83,25 @@ pub(crate) async fn set_session_model(
         .await
         .map_err(|_| ApiError(StatusCode::CONFLICT, "model update rejected"))?;
     Ok(Json(json!({"model_id": body.model_id})))
+}
+
+pub(crate) async fn set_session_effort(
+    State(state): State<HostState>,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<SetEffortBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    let thought_level = body.thought_level.trim().to_owned();
+    if thought_level.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid thought level"));
+    }
+    let session = live_session(&state, id).await?;
+    session
+        .set_thought_level(thought_level.clone())
+        .await
+        .map_err(|_| ApiError(StatusCode::CONFLICT, "thought level update rejected"))?;
+    Ok(Json(json!({"thought_level": thought_level})))
 }
 
 pub(crate) async fn start_harness_login(

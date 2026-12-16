@@ -138,7 +138,15 @@ impl NativeConnection {
         if capabilities.additional_directories && !additional_dirs.is_empty() {
             params["additionalDirectories"] = json!(additional_dirs);
         }
-        let created = peer.call("session/new", params).await;
+        let mut control_updates = Vec::new();
+        let created = peer
+            .call_with_updates("session/new", params, |update_method, update_params| {
+                if let Some(update) = control_update(update_method, update_params) {
+                    control_updates.push(update);
+                }
+                Ok(())
+            })
+            .await;
         match created {
             Ok(created) => {
                 let native_id = created
@@ -147,9 +155,9 @@ impl NativeConnection {
                     .filter(|session_id| !session_id.is_empty())
                     .map(str::to_owned);
                 match native_id {
-                    Some(native_id) => Ok(
-                        Session::new(peer, negotiated, native_id, forms).with_controls(&created)
-                    ),
+                    Some(native_id) => Ok(Session::new(peer, negotiated, native_id, forms)
+                        .with_control_updates(&control_updates)
+                        .with_controls(&created)),
                     None => {
                         peer.shutdown().await;
                         Err(anyhow!("session/new did not return a nonempty sessionId"))
@@ -214,6 +222,7 @@ impl NativeConnection {
             forms,
         } = self;
         let mut replayed_updates = Vec::new();
+        let mut control_updates = Vec::new();
         let mut replayed_bytes = 0usize;
         let result = peer
             .call_with_updates(method, params, |update_method, update_params| {
@@ -232,6 +241,13 @@ impl NativeConnection {
                     .get("sessionUpdate")
                     .and_then(Value::as_str)
                     .unwrap_or("");
+                if matches!(
+                    kind,
+                    "available_commands_update" | "current_model_update" | "config_option_update"
+                ) {
+                    control_updates.push(update.clone());
+                    return Ok(());
+                }
                 if !matches!(
                     kind,
                     "user_message_chunk"
@@ -264,6 +280,7 @@ impl NativeConnection {
         match result {
             Ok(response) => Ok((
                 Session::new(peer, negotiated, native_id.to_owned(), forms)
+                    .with_control_updates(&control_updates)
                     .with_controls(&response),
                 replayed_updates,
             )),
@@ -289,15 +306,31 @@ impl NativeConnection {
             forms,
         } = self;
         let mut state = None::<String>;
+        let mut control_updates = Vec::new();
         let result = peer
             .call_with_updates(method, params, |update_method, update_params| {
-                if update_method == "session/update"
-                    && update_params.get("sessionId").and_then(Value::as_str) == Some(native_id)
-                    && let Some(update) = update_params
-                        .get("update")
-                        .filter(|value| value.is_object())
-                    && update.get("sessionUpdate").and_then(Value::as_str) == Some("state_update")
+                if update_method != "session/update"
+                    || update_params.get("sessionId").and_then(Value::as_str) != Some(native_id)
                 {
+                    return Ok(());
+                }
+                let Some(update) = update_params
+                    .get("update")
+                    .filter(|value| value.is_object())
+                else {
+                    return Ok(());
+                };
+                let kind = update
+                    .get("sessionUpdate")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if matches!(
+                    kind,
+                    "available_commands_update" | "current_model_update" | "config_option_update"
+                ) {
+                    control_updates.push(update.clone());
+                }
+                if kind == "state_update" {
                     state = update
                         .get("state")
                         .and_then(Value::as_str)
@@ -315,6 +348,7 @@ impl NativeConnection {
                 }
             }
             Ok(response) => Ok(Session::new(peer, negotiated, native_id.to_owned(), forms)
+                .with_control_updates(&control_updates)
                 .with_controls(&response)),
             Err(error) => {
                 peer.shutdown().await;
@@ -322,4 +356,20 @@ impl NativeConnection {
             }
         }
     }
+}
+
+fn control_update(method: &str, params: &Value) -> Option<Value> {
+    if method != "session/update" {
+        return None;
+    }
+    let update = params.get("update").filter(|value| value.is_object())?;
+    let kind = update
+        .get("sessionUpdate")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    matches!(
+        kind,
+        "available_commands_update" | "current_model_update" | "config_option_update"
+    )
+    .then(|| update.clone())
 }

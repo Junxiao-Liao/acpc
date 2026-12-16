@@ -12,7 +12,12 @@ pub(super) struct SwitchRequest {
     pub reply: oneshot::Sender<anyhow::Result<()>>,
 }
 
-pub(super) struct ModelRequest {
-    pub model_id: String,
+pub(super) enum ModelConfigRequestKind {
+    SelectModel(String),
+    SetThoughtLevel(String),
+}
+
+pub(super) struct ModelConfigRequest {
+    pub kind: ModelConfigRequestKind,
     pub reply: oneshot::Sender<anyhow::Result<()>>,
 }

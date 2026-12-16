@@ -54,6 +54,12 @@ struct ModelBody {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EffortBody {
+    thought_level: String,
+}
+
+#[derive(Deserialize)]
 struct ModelQuery {
     q: Option<String>,
 }
@@ -86,6 +92,7 @@ pub(crate) fn router() -> Router<HostedAuth> {
         )
         .route("/api/works/{id}/switch", routing::post(switch_harness))
         .route("/api/works/{id}/model", routing::post(set_model))
+        .route("/api/works/{id}/effort", routing::post(set_effort))
         .route("/api/works/{id}/models", routing::get(search_models))
 }
 
@@ -506,6 +513,33 @@ async fn set_model(
             BridgeServerMessage::SetModel {
                 request_id: Uuid::new_v4(),
                 model_id: body.model_id,
+            },
+        )
+        .await?;
+    Ok(Json(reply))
+}
+
+async fn set_effort(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<EffortBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    let thought_level = body.thought_level.trim().to_owned();
+    if thought_level.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid thought level"));
+    }
+    let reply = auth
+        .remote_works
+        .dispatch(
+            &owner,
+            id,
+            BridgeServerMessage::SetThoughtLevel {
+                request_id: Uuid::new_v4(),
+                thought_level,
             },
         )
         .await?;

@@ -50,7 +50,8 @@ impl RemoteWorks {
                     | BridgeServerMessage::ResolveForm { request_id, .. }
                     | BridgeServerMessage::GetForm { request_id, .. }
                     | BridgeServerMessage::SwitchHarness { request_id, .. }
-                    | BridgeServerMessage::SetModel { request_id, .. } => *request_id,
+                    | BridgeServerMessage::SetModel { request_id, .. }
+                    | BridgeServerMessage::SetThoughtLevel { request_id, .. } => *request_id,
                     _ => return Err(ApiError(StatusCode::BAD_REQUEST, "invalid remote command")),
                 };
                 let (tx, rx) = oneshot::channel();
@@ -125,7 +126,20 @@ impl RemoteWorks {
                         .set_model(model_id.clone())
                         .await
                         .map_err(|_| ApiError(StatusCode::CONFLICT, "model change rejected"))?;
+                    self.update_hosted_controls(owner, id, session.controls().await)
+                        .await?;
                     Ok(json!({"model": model_id}))
+                }
+                BridgeServerMessage::SetThoughtLevel { thought_level, .. } => {
+                    session
+                        .set_thought_level(thought_level.clone())
+                        .await
+                        .map_err(|_| {
+                            ApiError(StatusCode::CONFLICT, "thought level change rejected")
+                        })?;
+                    self.update_hosted_controls(owner, id, session.controls().await)
+                        .await?;
+                    Ok(json!({"thought_level": thought_level}))
                 }
                 BridgeServerMessage::SwitchHarness { .. } => Err(ApiError(
                     StatusCode::NOT_IMPLEMENTED,

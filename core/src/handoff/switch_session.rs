@@ -10,6 +10,7 @@ use crate::handoff::HandoffSource;
 use crate::handoff::compile::{compile_handoff, format_handoff};
 use crate::handoff::summary::summarize;
 use crate::local_events::LocalEventStore;
+use crate::model_effort::restore_remembered_thought_level;
 use crate::native_connection::NativeConnection;
 use crate::peer::Peer;
 use crate::registry::Registry;
@@ -99,9 +100,12 @@ pub(crate) async fn stage_switch(
             .replace_harness_models(to_harness, session.controls().models.clone())
             .await;
     }
-    if let Some(model_id) = target.default_model() {
+    let requested_model = target.default_model().map(str::to_owned);
+    if let Some(model_id) = requested_model.as_deref() {
         let _ = session.set_model(model_id).await;
     }
+    restore_remembered_thought_level(&mut session, store, to_harness, requested_model.as_deref())
+        .await;
     let events = vec![
         Event::HandoffCompiled {
             from_harness: source.harness_id.to_owned(),

@@ -10,8 +10,11 @@ use uuid::Uuid;
 use crate::approvals::DecisionBroker;
 use crate::live_session::handle::Shared;
 use crate::live_session::switch_driver;
-use crate::live_session::switch_request::{ModelRequest, SwitchRequest};
+use crate::live_session::switch_request::{
+    ModelConfigRequest, ModelConfigRequestKind, SwitchRequest,
+};
 use crate::local_events::LocalEventStore;
+use crate::model_effort::persist_remembered_thought_level;
 use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
 use crate::registry::{ActiveOrchestration, Registry, TierMode};
 use crate::session::Session;
@@ -31,7 +34,7 @@ pub(super) struct DriverInput {
     pub broker: DecisionBroker,
     pub shared: Shared,
     pub switches: mpsc::Receiver<SwitchRequest>,
-    pub models: mpsc::Receiver<ModelRequest>,
+    pub model_configs: mpsc::Receiver<ModelConfigRequest>,
     pub orchestration_override: Arc<Mutex<OrchestrationOverride>>,
 }
 
@@ -103,10 +106,22 @@ async fn drive(
                     *last_orch = None;
                 }
             }
-            Some(request) = input.models.recv() => {
-                let result = session.set_model(&request.model_id).await;
+            Some(request) = input.model_configs.recv() => {
+                let result = match &request.kind {
+                    ModelConfigRequestKind::SelectModel(model_id) => session.set_model(model_id).await,
+                    ModelConfigRequestKind::SetThoughtLevel(level) => session.set_thought_level(level).await,
+                };
                 if result.is_ok() {
                     *input.shared.controls.write().await = session.controls().clone();
+                    if let ModelConfigRequestKind::SetThoughtLevel(level) = &request.kind {
+                        persist_remembered_thought_level(
+                            session,
+                            &input.store,
+                            input.logical_session_id,
+                            level,
+                        )
+                        .await;
+                    }
                 }
                 input.shared.admission.lock().await.switching = false;
                 let _ = request.reply.send(result);
@@ -176,6 +191,7 @@ async fn execute_turn(
                 session,
                 OrchestrationConfig {
                     registry: &plan.registry,
+                    store: &input.store,
                     local_cwd: &plan.cwd,
                     middle: plan.active.middle.as_deref(),
                     middle_model: plan.active.middle_model.as_deref(),

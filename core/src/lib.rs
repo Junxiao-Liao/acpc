@@ -6,6 +6,7 @@ pub mod harness_probe;
 pub mod live_session;
 pub mod local_events;
 mod logical_resume;
+pub mod model_effort;
 pub mod orchestration;
 pub mod peer;
 pub mod registry;
@@ -25,6 +26,7 @@ pub use harness_probe::{HarnessProbeResult, probe_harness, probe_harness_auto};
 pub use live_session::LiveSession;
 pub use local_events::{EventSubscription, LocalEventStore, SessionLease};
 pub use logical_resume::resume_logical_session;
+pub use model_effort::restore_remembered_thought_level;
 pub use native_connection::NativeConnection;
 pub use peer::Peer;
 pub use registry::{
