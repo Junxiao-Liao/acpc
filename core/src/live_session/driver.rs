@@ -14,7 +14,7 @@ use crate::live_session::switch_request::{
     ModelConfigRequest, ModelConfigRequestKind, SwitchRequest,
 };
 use crate::local_events::LocalEventStore;
-use crate::model_effort::persist_remembered_thought_level;
+use crate::model_effort::{persist_remembered_thought_level, restore_remembered_thought_level};
 use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
 use crate::registry::{ActiveOrchestration, Registry, TierMode};
 use crate::session::Session;
@@ -121,6 +121,17 @@ async fn drive(
                     ModelConfigRequestKind::SetThoughtLevel(level) => session.set_thought_level(level).await,
                 };
                 if result.is_ok() {
+                    if let ModelConfigRequestKind::SelectModel(model_id) = &request.kind
+                        && let Ok(binding) = input.store.latest_binding(input.logical_session_id).await
+                    {
+                        restore_remembered_thought_level(
+                            session,
+                            &input.store,
+                            &binding.harness_id,
+                            Some(model_id),
+                        )
+                        .await;
+                    }
                     *input.shared.controls.write().await = session.controls().clone();
                     if let ModelConfigRequestKind::SetThoughtLevel(level) = &request.kind {
                         persist_remembered_thought_level(

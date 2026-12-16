@@ -5,25 +5,35 @@ mod bridge;
 mod clipboard;
 mod command_line;
 mod commands;
+mod composer_commands;
 mod connect_actions;
 mod editor;
+mod form_actions;
 mod form_state;
 mod frame_scheduler;
+mod harness_form_state;
 mod history_actions;
 mod history_view;
+mod hit_targets;
 mod input;
 mod input_overlays;
 mod markdown;
+mod model_picker_input;
 mod overlay_state;
 mod pointer;
 mod pointer_clicks;
+mod preference_actions;
 mod render;
+mod render_approval;
 mod render_docks;
+mod render_form_dock;
 mod render_overlays;
 mod render_transcript;
+mod render_workers;
 mod selection;
 mod session_ops;
 mod setup_form_input;
+mod setup_harnesses_render;
 mod setup_input;
 mod setup_models_render;
 mod setup_render;
@@ -33,6 +43,7 @@ mod state;
 mod state_updates;
 mod text_input;
 mod theme;
+mod transcript_folds;
 mod ui_chrome;
 
 use std::io::{self, IsTerminal};
@@ -73,6 +84,7 @@ use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, StartSessionRequest, spawn_start_session,
 };
 use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::theme::{ThemeId, set_active_theme};
 
 pub struct AppLaunch {
     pub store: LocalEventStore,
@@ -137,6 +149,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         Ok(snapshot) => (snapshot, None),
         Err(error) => (Default::default(), Some(error.to_string())),
     };
+    set_active_theme(ThemeId::parse(&snapshot.settings.theme).unwrap_or(ThemeId::Auto));
     let initial_orch = orchestration_override
         .clone()
         .or_else(|| snapshot.settings.active_orchestration());

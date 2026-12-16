@@ -12,12 +12,11 @@ pub async fn restore_remembered_thought_level(
     let Some(option) = session.controls().thought_level_option().cloned() else {
         return;
     };
-    let model_id = session.controls().current_model.clone().or_else(|| {
-        requested_model
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
-    });
+    let model_id = requested_model
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .or_else(|| session.controls().current_model.clone());
     let Some(model_id) = model_id else {
         return;
     };

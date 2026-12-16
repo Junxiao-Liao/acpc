@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -66,6 +66,7 @@ pub struct TranscriptCache {
 #[derive(Default)]
 pub struct RenderMetrics {
     pub hit_map: HitMap,
+    pub screen_area: Rect,
     pub transcript_area: Rect,
     pub composer_area: Rect,
     pub start_line: usize,
@@ -82,6 +83,7 @@ pub struct TuiState {
     pub bridge_active: bool,
     pub controls: SessionControls,
     pub transcript: Vec<TranscriptItem>,
+    pub expanded_transcript_folds: BTreeSet<usize>,
     pub streaming_assistant: String,
     pub streaming_thought: String,
     pub streaming_message_id: Option<String>,
@@ -137,6 +139,7 @@ impl TuiState {
             bridge_active: false,
             controls: SessionControls::default(),
             transcript: Vec::new(),
+            expanded_transcript_folds: BTreeSet::new(),
             streaming_assistant: String::new(),
             streaming_thought: String::new(),
             streaming_message_id: None,
@@ -146,7 +149,7 @@ impl TuiState {
             workers_scroll: 0,
             usage_summary: String::new(),
             show_workers_pane: false,
-            workers_split_pct: 72,
+            workers_split_pct: 70,
             setup_split_pct: 48,
             active_turn: None,
             turn_started_at: None,
@@ -280,6 +283,7 @@ impl TuiState {
         self.harness = harness;
         self.controls = controls;
         self.transcript.clear();
+        self.expanded_transcript_folds.clear();
         self.streaming_assistant.clear();
         self.streaming_thought.clear();
         self.streaming_message_id = None;
@@ -415,6 +419,11 @@ impl TuiState {
                     .retain(|card| card.decision_id != *decision_id);
                 self.approval_selected = 0;
                 self.approval_shown_at = (!self.pending_permissions.is_empty()).then(Instant::now);
+                if self.pending_permissions.is_empty()
+                    && self.notice == "Permission approval required."
+                {
+                    self.notice.clear();
+                }
             }
             Event::ElicitationRequested { card } => {
                 if live {
@@ -430,6 +439,11 @@ impl TuiState {
                 {
                     self.overlay = None;
                 }
+                if self.pending_forms.is_empty()
+                    && self.notice == "Form input required (press Ctrl+F)."
+                {
+                    self.notice.clear();
+                }
             }
         }
     }
@@ -439,6 +453,7 @@ impl TuiState {
             return;
         }
         self.transcript.remove(index);
+        self.expanded_transcript_folds.clear();
         self.message_positions
             .retain(|_, position| *position != index);
         for position in self.message_positions.values_mut() {

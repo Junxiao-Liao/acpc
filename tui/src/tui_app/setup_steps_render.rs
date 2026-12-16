@@ -1,16 +1,17 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
+use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessFormSlot, RunnerConsent, format_cmd_line};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    ACCENT, ERR_COLOR, OK_COLOR, ROW_FOCUS_BG, SPINNER, TEXT_FAINT, TEXT_MUTED, TEXT_STRONG,
-    TOOL_COLOR, USER_COLOR, WARN_COLOR,
+    SPINNER, accent_color, err_color, err_style, ok_color, ok_style, row_focus_bg, surface_bg,
+    text_faint_color, text_muted_color, text_muted_style, text_strong_style, tool_color,
+    user_color, warn_color, warn_style,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, button_span, full_row, panel_block, styled_field_row,
@@ -38,7 +39,26 @@ pub fn render_harness_form_view(
     let field_w = w.saturating_sub(24).max(12);
     let focused_slot = form.focused_slot();
     let mut lines: Vec<Line<'static>> = Vec::new();
-    let mut row_y = inner.y;
+    let action_row = if form.show_advanced { 11usize } else { 7usize };
+    let focus_logical_row = match focused_slot {
+        HarnessFormSlot::CommandLine => 2,
+        HarnessFormSlot::DefaultModel => 3,
+        HarnessFormSlot::ToggleAdvanced => 5,
+        HarnessFormSlot::IdOverride => 6,
+        HarnessFormSlot::Env => 7,
+        HarnessFormSlot::Login => 8,
+        HarnessFormSlot::ConsumerSub => 9,
+        HarnessFormSlot::Probe | HarnessFormSlot::Save | HarnessFormSlot::Cancel => action_row,
+    };
+    let extra_rows =
+        usize::from(form.probe_status.is_some()) * 2 + usize::from(!form.error.is_empty()) * 2;
+    let total_rows = action_row + 1 + extra_rows;
+    let viewport = inner.height as usize;
+    let max_scroll = total_rows.saturating_sub(viewport);
+    let scroll = focus_logical_row
+        .saturating_sub(viewport.saturating_sub(1))
+        .min(max_scroll);
+    let mut row_y = 0usize;
 
     let intro = if form.hint.is_empty() {
         "Enter command (e.g. `lh` or `codex-acp`). Bare commands auto-probe `<cmd> acp` then `<cmd>`."
@@ -47,7 +67,7 @@ pub fn render_harness_form_view(
     };
     lines.push(Line::from(Span::styled(
         format!("  {intro}"),
-        Style::default().fg(TEXT_MUTED),
+        text_muted_style(),
     )));
     lines.push(Line::raw(""));
     row_y += 2;
@@ -55,9 +75,9 @@ pub fn render_harness_form_view(
     let derived = form.derived_id();
     let cmd_focused = focused_slot == HarnessFormSlot::CommandLine;
     let cmd_bg = if cmd_focused {
-        ROW_FOCUS_BG
+        row_focus_bg()
     } else {
-        Color::Reset
+        surface_bg()
     };
     let mut cmd_spans =
         form.command_line
@@ -65,7 +85,7 @@ pub fn render_harness_form_view(
     if !derived.is_empty() {
         cmd_spans.push(Span::styled(
             format!("  → id: {derived}"),
-            Style::default().fg(OK_COLOR).bg(cmd_bg),
+            ok_style().bg(cmd_bg),
         ));
     }
     lines.push(styled_field_row(
@@ -76,17 +96,14 @@ pub fn render_harness_form_view(
         cmd_spans,
         if derived.is_empty() { "required" } else { "" },
     ));
-    hit_map.push_target(
-        Rect::new(inner.x, row_y, inner.width, 1),
-        HitTarget::FormField(0),
-    );
+    push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(0));
     row_y += 1;
 
     let model_focused = focused_slot == HarnessFormSlot::DefaultModel;
     let model_bg = if model_focused {
-        ROW_FOCUS_BG
+        row_focus_bg()
     } else {
-        Color::Reset
+        surface_bg()
     };
     let model_hint = if !form.probed_models.is_empty() {
         format!("Enter to pick ({} discovered)", form.probed_models.len())
@@ -108,10 +125,7 @@ pub fn render_harness_form_view(
         model_spans,
         &model_hint,
     ));
-    hit_map.push_target(
-        Rect::new(inner.x, row_y, inner.width, 1),
-        HitTarget::FormField(1),
-    );
+    push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(1));
     row_y += 1;
 
     lines.push(Line::raw(""));
@@ -124,21 +138,18 @@ pub fn render_harness_form_view(
         w,
         &format!("{adv_arrow} Advanced options (ID override, env, login, consumer-sub)"),
         "Space/Enter toggle",
-        TOOL_COLOR,
-        TEXT_FAINT,
+        tool_color(),
+        text_faint_color(),
     ));
-    hit_map.push_target(
-        Rect::new(inner.x, row_y, inner.width, 1),
-        HitTarget::FormToggleAdvanced,
-    );
+    push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormToggleAdvanced);
     row_y += 1;
 
     if form.show_advanced {
         let id_focused = focused_slot == HarnessFormSlot::IdOverride;
         let id_bg = if id_focused {
-            ROW_FOCUS_BG
+            row_focus_bg()
         } else {
-            Color::Reset
+            surface_bg()
         };
         lines.push(styled_field_row(
             id_focused,
@@ -154,17 +165,14 @@ pub fn render_harness_form_view(
             ),
             "optional alias",
         ));
-        hit_map.push_target(
-            Rect::new(inner.x, row_y, inner.width, 1),
-            HitTarget::FormField(2),
-        );
+        push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(2));
         row_y += 1;
 
         let env_focused = focused_slot == HarnessFormSlot::Env;
         let env_bg = if env_focused {
-            ROW_FOCUS_BG
+            row_focus_bg()
         } else {
-            Color::Reset
+            surface_bg()
         };
         lines.push(styled_field_row(
             env_focused,
@@ -180,17 +188,14 @@ pub fn render_harness_form_view(
             ),
             "",
         ));
-        hit_map.push_target(
-            Rect::new(inner.x, row_y, inner.width, 1),
-            HitTarget::FormField(3),
-        );
+        push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(3));
         row_y += 1;
 
         let login_focused = focused_slot == HarnessFormSlot::Login;
         let login_bg = if login_focused {
-            ROW_FOCUS_BG
+            row_focus_bg()
         } else {
-            Color::Reset
+            surface_bg()
         };
         lines.push(styled_field_row(
             login_focused,
@@ -206,17 +211,14 @@ pub fn render_harness_form_view(
             ),
             "",
         ));
-        hit_map.push_target(
-            Rect::new(inner.x, row_y, inner.width, 1),
-            HitTarget::FormField(4),
-        );
+        push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(4));
         row_y += 1;
 
         let sub_focused = focused_slot == HarnessFormSlot::ConsumerSub;
         let sub_bg = if sub_focused {
-            ROW_FOCUS_BG
+            row_focus_bg()
         } else {
-            Color::Reset
+            surface_bg()
         };
         let sub_text = if form.consumer_subscription {
             "[x] Yes · shows ToS reminder when used as automated worker"
@@ -232,18 +234,15 @@ pub fn render_harness_form_view(
                 sub_text.to_owned(),
                 Style::default()
                     .fg(if form.consumer_subscription {
-                        WARN_COLOR
+                        warn_color()
                     } else {
-                        TEXT_MUTED
+                        text_muted_color()
                     })
                     .bg(sub_bg),
             )],
             "Space toggle",
         ));
-        hit_map.push_target(
-            Rect::new(inner.x, row_y, inner.width, 1),
-            HitTarget::FormField(5),
-        );
+        push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(5));
         row_y += 1;
     }
 
@@ -262,7 +261,7 @@ pub fn render_harness_form_view(
     let probe_span = button_span(
         &probe_label,
         focused_slot == HarnessFormSlot::Probe,
-        TOOL_COLOR,
+        tool_color(),
     );
     let save_label = if matches!(state.pending_op_kind(), Some(PendingOpKind::SavingHarness)) {
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
@@ -270,25 +269,34 @@ pub fn render_harness_form_view(
     } else {
         "Save".to_owned()
     };
-    let save_span = button_span(&save_label, focused_slot == HarnessFormSlot::Save, ACCENT);
+    let save_span = button_span(
+        &save_label,
+        focused_slot == HarnessFormSlot::Save,
+        accent_color(),
+    );
     let cancel_span = button_span(
         "Cancel",
         focused_slot == HarnessFormSlot::Cancel,
-        TEXT_MUTED,
+        text_muted_color(),
     );
     let probe_w = probe_span.content.as_ref().width() as u16;
     let save_w = save_span.content.as_ref().width() as u16;
     let cancel_w = cancel_span.content.as_ref().width() as u16;
     let x0 = inner.x + 2;
-    hit_map.push_target(Rect::new(x0, row_y, probe_w, 1), HitTarget::FormProbeButton);
-    hit_map.push_target(
-        Rect::new(x0 + probe_w + 2, row_y, save_w, 1),
-        HitTarget::FormSaveButton,
-    );
-    hit_map.push_target(
-        Rect::new(x0 + probe_w + save_w + 4, row_y, cancel_w, 1),
-        HitTarget::FormCancelButton,
-    );
+    if let Some(rect) = form_row_rect(inner, row_y, scroll) {
+        hit_map.push_target(
+            Rect::new(x0, rect.y, probe_w, 1),
+            HitTarget::FormProbeButton,
+        );
+        hit_map.push_target(
+            Rect::new(x0 + probe_w + 2, rect.y, save_w, 1),
+            HitTarget::FormSaveButton,
+        );
+        hit_map.push_target(
+            Rect::new(x0 + probe_w + save_w + 4, rect.y, cancel_w, 1),
+            HitTarget::FormCancelButton,
+        );
+    }
     lines.push(Line::from(vec![
         Span::raw("  "),
         probe_span,
@@ -301,19 +309,66 @@ pub fn render_harness_form_view(
     if let Some(probe) = &form.probe_status {
         lines.push(Line::raw(""));
         let (msg, color) = match probe {
-            Ok(summary) => (format!("  ✓ {summary}"), OK_COLOR),
-            Err(err) => (format!("  ✗ {err}"), ERR_COLOR),
+            Ok(summary) => (format!("  ✓ {summary}"), ok_color()),
+            Err(err) => (format!("  × {err}"), err_color()),
         };
         lines.push(Line::from(Span::styled(msg, Style::default().fg(color))));
     }
     if !form.error.is_empty() {
         lines.push(Line::raw(""));
         lines.push(Line::from(Span::styled(
-            format!("  ✗ {}", form.error),
-            Style::default().fg(ERR_COLOR),
+            format!("  × {}", form.error),
+            err_style(),
         )));
     }
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    let visible_lines: Vec<Line<'static>> = lines
+        .into_iter()
+        .skip(scroll)
+        .take(inner.height as usize)
+        .collect();
+    frame.render_widget(Paragraph::new(visible_lines), inner);
+    let cursor_target = match focused_slot {
+        HarnessFormSlot::CommandLine => Some((&form.command_line, 2)),
+        HarnessFormSlot::DefaultModel => Some((&form.default_model, 3)),
+        HarnessFormSlot::IdOverride if form.show_advanced => Some((&form.id_override, 6)),
+        HarnessFormSlot::Env if form.show_advanced => Some((&form.env, 7)),
+        HarnessFormSlot::Login if form.show_advanced => Some((&form.login, 8)),
+        _ => None,
+    };
+    if let Some((input, logical_row)) = cursor_target
+        && let Some(rect) = form_row_rect(inner, logical_row as usize, scroll)
+    {
+        let cursor_x = inner
+            .x
+            .saturating_add(20 + input.cursor_visual_col(field_w) as u16);
+        if cursor_x < inner.x.saturating_add(inner.width) {
+            frame.set_cursor_position((cursor_x, rect.y));
+        }
+    }
+}
+
+fn form_row_rect(inner: Rect, logical_row: usize, scroll: usize) -> Option<Rect> {
+    if logical_row < scroll || logical_row >= scroll + inner.height as usize {
+        return None;
+    }
+    Some(Rect::new(
+        inner.x,
+        inner.y + (logical_row - scroll) as u16,
+        inner.width,
+        1,
+    ))
+}
+
+fn push_form_row_target(
+    hit_map: &mut HitMap,
+    inner: Rect,
+    logical_row: usize,
+    scroll: usize,
+    target: HitTarget,
+) {
+    if let Some(rect) = form_row_rect(inner, logical_row, scroll) {
+        hit_map.push_target(rect, target);
+    }
 }
 
 pub fn render_consent_view(
@@ -336,9 +391,7 @@ pub fn render_consent_view(
                 "  '{}' ({}) was not found as a local binary on PATH.",
                 consent.id, consent.name
             ),
-            Style::default()
-                .fg(TEXT_STRONG)
-                .add_modifier(Modifier::BOLD),
+            text_strong_style().add_modifier(Modifier::BOLD),
         )),
         Line::raw(""),
         Line::from(Span::styled(
@@ -346,24 +399,24 @@ pub fn render_consent_view(
                 "  Adding it configures {} to download and execute package '{}':",
                 consent.runner, consent.package
             ),
-            Style::default().fg(WARN_COLOR),
+            warn_style(),
         )),
         Line::from(vec![
-            Span::styled("  Command: ", Style::default().fg(TEXT_MUTED)),
-            Span::styled(cmd, Style::default().fg(USER_COLOR)),
+            Span::styled("  Command: ", text_muted_style()),
+            Span::styled(cmd, Style::default().fg(user_color())),
         ]),
     ];
     if !consent.runner_available {
         lines.push(Line::raw(""));
         lines.push(Line::from(Span::styled(
             format!("  Warning: '{}' was not found on PATH.", consent.runner),
-            Style::default().fg(ERR_COLOR),
+            err_style(),
         )));
     }
     lines.push(Line::raw(""));
     let btn_y = inner.y + lines.len() as u16;
-    let confirm = button_span("Confirm & Add (y)", true, ACCENT);
-    let cancel = button_span("Cancel (n)", false, TEXT_MUTED);
+    let confirm = button_span("Confirm & Add (y)", true, accent_color());
+    let cancel = button_span("Cancel (n)", false, text_muted_color());
     let cw = confirm.content.as_ref().width() as u16;
     let nw = cancel.content.as_ref().width() as u16;
     hit_map.push_target(
@@ -380,5 +433,5 @@ pub fn render_consent_view(
         Span::raw("  "),
         cancel,
     ]));
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    frame.render_widget(Paragraph::new(lines), inner);
 }

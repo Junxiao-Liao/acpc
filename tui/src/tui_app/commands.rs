@@ -18,6 +18,14 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         description: "Select model",
     },
     SlashCommand {
+        name: "/effort",
+        description: "Change model effort",
+    },
+    SlashCommand {
+        name: "/theme",
+        description: "Switch terminal color theme",
+    },
+    SlashCommand {
         name: "/tiers",
         description: "Configure 1/2/3-tier harnesses",
     },

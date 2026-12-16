@@ -5,12 +5,13 @@ use acpc_protocol::capabilities::ResearchDepth;
 
 use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::commands::match_slash_commands;
-use crate::tui_app::input::{UiAction, dispatch_composer_line, hotkey_to_decision};
-use crate::tui_app::input_overlays::{apply_model_picker_choice, resolve_picker_selection};
+use crate::tui_app::composer_commands::dispatch_composer_line;
+use crate::tui_app::input::{UiAction, hotkey_to_decision};
+use crate::tui_app::model_picker_input::{apply_model_picker_choice, resolve_picker_selection};
 use crate::tui_app::overlay_state::{
     HarnessForm, HarnessPane, Overlay, SetupStep, TierRow, session_matches,
 };
-use crate::tui_app::render::approval_choices;
+use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::setup_form_input::{submit_form, trigger_form_probe};
 use crate::tui_app::setup_input::{
     activate_registry_row, build_fusion_apply, open_model_picker_for_setup_row, open_tier_dropdown,
@@ -24,9 +25,20 @@ pub fn dispatch_click(
     target: HitTarget,
     is_double: bool,
     metrics: &RenderMetrics,
+    col: u16,
+    row: u16,
 ) -> UiAction {
     match target {
-        HitTarget::Composer => UiAction::None,
+        HitTarget::Composer => {
+            let area = metrics.composer_area;
+            state.editor.move_to_visual_position(
+                area.width as usize,
+                area.height as usize,
+                row.saturating_sub(area.y) as usize,
+                col.saturating_sub(area.x) as usize,
+            );
+            UiAction::None
+        }
         HitTarget::ToastDismiss => {
             state.toast = None;
             UiAction::None
@@ -59,6 +71,12 @@ pub fn dispatch_click(
             state.overlay = Some(Overlay::Help { scroll: 0 });
             UiAction::None
         }
+        HitTarget::StatusConnect => UiAction::Connect,
+        HitTarget::StatusForm => UiAction::OpenFormOverlay,
+        HitTarget::NewSession => {
+            state.overlay = None;
+            UiAction::NewSession
+        }
         HitTarget::StatusScrollBottom => {
             if state.session_history.truncated_newer {
                 return UiAction::JumpLatestHistory;
@@ -67,6 +85,13 @@ pub fn dispatch_click(
             UiAction::None
         }
         HitTarget::WelcomeAction(cmd) => dispatch_composer_line(state, cmd),
+        HitTarget::TranscriptFold(key) => {
+            if !state.expanded_transcript_folds.remove(&key) {
+                state.expanded_transcript_folds.insert(key);
+            }
+            state.bump_transcript();
+            UiAction::None
+        }
         HitTarget::CopyCodeBlock(idx) => {
             if let Some(code) = metrics.transcript_cache.code_blocks.get(idx) {
                 let _ = copy_text(code);
@@ -102,7 +127,13 @@ pub fn dispatch_click(
         }
         HitTarget::SetupStep(step_idx) => {
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                setup.form = None;
+                if setup.form.is_some() && setup.step.index() != step_idx {
+                    setup.status =
+                        "Finish, save, or cancel the harness form before switching tabs."
+                            .to_owned();
+                    setup.status_is_error = true;
+                    return UiAction::None;
+                }
                 setup.pending_consent = None;
                 setup.tier_dropdown = None;
                 setup.filtering = false;
@@ -111,12 +142,22 @@ pub fn dispatch_click(
             UiAction::None
         }
         HitTarget::SetupStartSession => {
-            if let Some(Overlay::Setup(setup)) = state.overlay.take() {
+            if let Some(Overlay::Setup(mut setup)) = state.overlay.take() {
                 if setup.configured.is_empty() {
                     state.overlay = Some(Overlay::Setup(setup));
                     return UiAction::None;
                 }
-                return start_session_from_setup(&setup);
+                if setup.form.is_some() || setup.pending_consent.is_some() {
+                    setup.status =
+                        "Finish, save, or cancel the active harness prompt before closing."
+                            .to_owned();
+                    setup.status_is_error = true;
+                    state.overlay = Some(Overlay::Setup(setup));
+                    return UiAction::None;
+                }
+                if setup.first_run {
+                    return start_session_from_setup(&setup);
+                }
             }
             UiAction::None
         }
@@ -124,6 +165,7 @@ pub fn dispatch_click(
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
                 setup.active_pane = HarnessPane::Configured;
                 setup.left_selected = 0;
+                setup.filtering = false;
                 setup.form = Some(Box::new(HarnessForm::empty()));
             }
             UiAction::None
@@ -136,9 +178,17 @@ pub fn dispatch_click(
             UiAction::SyncRegistry
         }
         HitTarget::SetupFilterInput => {
-            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut()
+                && let Some(rect) = metrics
+                    .hit_map
+                    .rect_for_target(&HitTarget::SetupFilterInput)
+            {
                 setup.active_pane = HarnessPane::Registry;
                 setup.filtering = true;
+                setup.filter.move_cursor_to_visual_col(
+                    rect.width.saturating_sub(13) as usize,
+                    col.saturating_sub(rect.x + 13) as usize,
+                );
             }
             UiAction::None
         }
@@ -217,10 +267,51 @@ pub fn dispatch_click(
                 };
                 let max = form.focus_slots().len().saturating_sub(1);
                 form.focused = target_slot.min(max);
+                if let Some(rect) = metrics.hit_map.rect_for_target(&HitTarget::FormField(idx)) {
+                    let width = rect.width.saturating_sub(24).max(12) as usize;
+                    let cursor_col = col.saturating_sub(rect.x + 20) as usize;
+                    match idx {
+                        0 => form
+                            .command_line
+                            .move_cursor_to_visual_col(width, cursor_col),
+                        1 => form
+                            .default_model
+                            .move_cursor_to_visual_col(width, cursor_col),
+                        2 => form
+                            .id_override
+                            .move_cursor_to_visual_col(width, cursor_col),
+                        3 => form.env.move_cursor_to_visual_col(width, cursor_col),
+                        4 => form.login.move_cursor_to_visual_col(width, cursor_col),
+                        _ => {}
+                    }
+                }
             } else if let Some(Overlay::Form(form)) = state.overlay.as_mut()
                 && idx < form.fields.len()
             {
                 form.selected = idx;
+                if let Some(rect) = metrics.hit_map.rect_for_target(&HitTarget::FormField(idx)) {
+                    let width = rect.width.saturating_sub(24).max(8) as usize;
+                    let cursor_col = col.saturating_sub(rect.x + 20) as usize;
+                    if let Some(field) = form.fields.get_mut(idx) {
+                        match &mut field.kind {
+                            crate::tui_app::form_state::FormFieldKind::Text(input)
+                            | crate::tui_app::form_state::FormFieldKind::Number {
+                                text: input,
+                                ..
+                            } => input.move_cursor_to_visual_col(width, cursor_col),
+                            crate::tui_app::form_state::FormFieldKind::Boolean(value) => {
+                                *value = !*value;
+                            }
+                            crate::tui_app::form_state::FormFieldKind::Enum {
+                                options,
+                                selected,
+                            } if !options.is_empty() => {
+                                *selected = (*selected + 1) % options.len();
+                            }
+                            crate::tui_app::form_state::FormFieldKind::Enum { .. } => {}
+                        }
+                    }
+                }
             }
             UiAction::None
         }
@@ -398,7 +489,7 @@ pub fn dispatch_click(
                         .filter(|item| session_matches(item, query.value()))
                         .nth(idx)
                 {
-                    return UiAction::OpenSessionHistory(item.id);
+                    return UiAction::ResumeSession(item.id);
                 }
                 state.overlay = Some(Overlay::Sessions {
                     sessions,
@@ -420,18 +511,61 @@ pub fn dispatch_click(
                     state.overlay = Some(Overlay::ModelPicker(picker));
                     return UiAction::ProbeActiveHarnessForPicker(id);
                 }
+                if kind == "effort" && !picker.effort_options.is_empty() {
+                    picker.effort_selected =
+                        (picker.effort_selected + 1) % picker.effort_options.len();
+                    let value = picker.effort_options[picker.effort_selected].value.clone();
+                    state.overlay = Some(Overlay::ModelPicker(picker));
+                    return UiAction::SetThoughtLevel(value);
+                }
                 if kind == "save_default"
                     && let Some(chosen) = resolve_picker_selection(&picker)
                 {
                     let mut keep = true;
-                    return apply_model_picker_choice(&mut picker, chosen, true, &mut keep);
+                    let action = apply_model_picker_choice(&mut picker, chosen, true, &mut keep);
+                    if !keep && let Some(setup) = picker.return_to_setup.take() {
+                        state.overlay = Some(Overlay::Setup(setup));
+                    }
+                    return action;
                 }
                 state.overlay = Some(Overlay::ModelPicker(picker));
             }
             UiAction::None
         }
+        HitTarget::PickerSearchInput => {
+            if let Some(rect) = metrics
+                .hit_map
+                .rect_for_target(&HitTarget::PickerSearchInput)
+            {
+                match state.overlay.as_mut() {
+                    Some(Overlay::ModelPicker(picker)) => picker.query.move_cursor_to_visual_col(
+                        rect.width.saturating_sub(18) as usize,
+                        col.saturating_sub(rect.x + 9) as usize,
+                    ),
+                    Some(Overlay::Sessions { query, .. }) => query.move_cursor_to_visual_col(
+                        rect.width.saturating_sub(14) as usize,
+                        col.saturating_sub(rect.x + 10) as usize,
+                    ),
+                    _ => {}
+                }
+            }
+            UiAction::None
+        }
+        HitTarget::ResearchTopic => {
+            if let Some(Overlay::Research { topic, focused, .. }) = state.overlay.as_mut()
+                && let Some(rect) = metrics.hit_map.rect_for_target(&HitTarget::ResearchTopic)
+            {
+                *focused = 1;
+                topic.move_cursor_to_visual_col(
+                    rect.width.saturating_sub(20) as usize,
+                    col.saturating_sub(rect.x + 16) as usize,
+                );
+            }
+            UiAction::None
+        }
         HitTarget::ResearchDepth => {
-            if let Some(Overlay::Research { depth, .. }) = state.overlay.as_mut() {
+            if let Some(Overlay::Research { depth, focused, .. }) = state.overlay.as_mut() {
+                *focused = 0;
                 *depth = match depth {
                     ResearchDepth::Quick => ResearchDepth::Standard,
                     ResearchDepth::Standard => ResearchDepth::Deep,
@@ -443,6 +577,20 @@ pub fn dispatch_click(
         HitTarget::BridgeField(idx) => {
             if let Some(Overlay::Bridge(ov)) = state.overlay.as_mut() {
                 ov.focused = idx;
+                if let Some(rect) = metrics
+                    .hit_map
+                    .rect_for_target(&HitTarget::BridgeField(idx))
+                {
+                    let input = if idx == 0 {
+                        &mut ov.origin
+                    } else {
+                        &mut ov.token
+                    };
+                    input.move_cursor_to_visual_col(
+                        rect.width.saturating_sub(20) as usize,
+                        col.saturating_sub(rect.x + 16) as usize,
+                    );
+                }
             }
             UiAction::None
         }
@@ -464,17 +612,5 @@ pub fn dispatch_click(
             }
             UiAction::None
         }
-        HitTarget::ActionHint(hint) => {
-            if hint == "pane"
-                && let Some(Overlay::Setup(setup)) = state.overlay.as_mut()
-            {
-                setup.active_pane = match setup.active_pane {
-                    HarnessPane::Configured => HarnessPane::Registry,
-                    HarnessPane::Registry => HarnessPane::Configured,
-                };
-            }
-            UiAction::None
-        }
-        _ => UiAction::None,
     }
 }

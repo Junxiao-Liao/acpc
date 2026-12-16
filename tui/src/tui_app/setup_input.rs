@@ -20,6 +20,9 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     };
 
     if key.code == KeyCode::Esc {
+        if setup.loading {
+            return UiAction::None;
+        }
         if state.cancel_pending_op() {
             state.overlay = Some(Overlay::Setup(setup));
             return UiAction::None;
@@ -29,6 +32,15 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             return UiAction::None;
         }
         if setup.pending_consent.take().is_some() {
+            state.overlay = Some(Overlay::Setup(setup));
+            return UiAction::None;
+        }
+        if setup.pending_delete.take().is_some() {
+            setup.status.clear();
+            state.overlay = Some(Overlay::Setup(setup));
+            return UiAction::None;
+        }
+        if setup.form.take().is_some() {
             state.overlay = Some(Overlay::Setup(setup));
             return UiAction::None;
         }
@@ -44,26 +56,34 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             state.overlay = Some(Overlay::Setup(setup));
             return UiAction::None;
         }
-        if setup.form.take().is_some() {
-            state.overlay = Some(Overlay::Setup(setup));
-            return UiAction::None;
-        }
         if setup.first_run && setup.configured.is_empty() {
             state.overlay = Some(Overlay::Setup(setup));
             return UiAction::Quit;
         }
-        if setup.first_run && !setup.configured.is_empty() {
-            return start_session_from_setup(&setup);
-        }
         return UiAction::None;
     }
 
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Enter {
-        if !setup.configured.is_empty() {
-            return start_session_from_setup(&setup);
-        }
+    if setup.loading {
         state.overlay = Some(Overlay::Setup(setup));
         return UiAction::None;
+    }
+
+    if let Some(delete_id) = setup.pending_delete.clone() {
+        let action = match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                setup.pending_delete = None;
+                setup.status.clear();
+                UiAction::DeleteHarness(delete_id)
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') => {
+                setup.pending_delete = None;
+                setup.status.clear();
+                UiAction::None
+            }
+            _ => UiAction::None,
+        };
+        state.overlay = Some(Overlay::Setup(setup));
+        return action;
     }
 
     if let Some(consent) = setup.pending_consent.clone() {
@@ -107,7 +127,7 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
 
     if setup.filtering {
         match key.code {
-            KeyCode::Enter => {
+            KeyCode::Enter | KeyCode::Char('/') => {
                 setup.filtering = false;
                 setup.active_pane = HarnessPane::Registry;
                 setup.clamp_selections();
@@ -122,35 +142,34 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
         return UiAction::None;
     }
 
-    if setup.tier_dropdown.is_none() {
-        match key.code {
-            KeyCode::Char('1') => {
-                setup.step = SetupStep::Harnesses;
-                state.overlay = Some(Overlay::Setup(setup));
-                return UiAction::None;
-            }
-            KeyCode::Char('2') => {
-                setup.step = SetupStep::Tiers;
-                state.overlay = Some(Overlay::Setup(setup));
-                return UiAction::None;
-            }
-            KeyCode::Char('3') => {
-                setup.step = SetupStep::Models;
-                state.overlay = Some(Overlay::Setup(setup));
-                return UiAction::None;
-            }
-            KeyCode::Char('[') => {
-                setup.step = SetupStep::from_index((setup.step.index() + 2) % 3);
-                state.overlay = Some(Overlay::Setup(setup));
-                return UiAction::None;
-            }
-            KeyCode::Char(']') => {
-                setup.step = SetupStep::from_index((setup.step.index() + 1) % 3);
-                state.overlay = Some(Overlay::Setup(setup));
-                return UiAction::None;
-            }
-            _ => {}
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('n') {
+        if setup.configured.is_empty() {
+            state.overlay = Some(Overlay::Setup(setup));
+            return UiAction::None;
         }
+        return start_session_from_setup(&setup);
+    }
+
+    match key.code {
+        KeyCode::Char(ch @ '1'..='3') => {
+            setup.tier_dropdown = None;
+            setup.step = SetupStep::from_index((ch as usize) - ('1' as usize));
+            state.overlay = Some(Overlay::Setup(setup));
+            return UiAction::None;
+        }
+        KeyCode::Tab => {
+            setup.tier_dropdown = None;
+            setup.step = SetupStep::from_index((setup.step.index() + 1) % 3);
+            state.overlay = Some(Overlay::Setup(setup));
+            return UiAction::None;
+        }
+        KeyCode::BackTab => {
+            setup.tier_dropdown = None;
+            setup.step = SetupStep::from_index((setup.step.index() + 2) % 3);
+            state.overlay = Some(Overlay::Setup(setup));
+            return UiAction::None;
+        }
+        _ => {}
     }
 
     let mut open_picker: Option<ModelPickerState> = None;
@@ -199,20 +218,18 @@ pub fn activate_registry_row(setup: &mut SetupScreen, index: usize) -> UiAction 
         return UiAction::None;
     };
     match &agent.resolution {
-        RegistryResolution::LocalBinary { command, args } => UiAction::SaveHarness {
-            original_id: None,
-            id: agent.id.clone(),
-            harness: Harness {
+        RegistryResolution::LocalBinary { command, args } => {
+            setup.pending_consent = Some(Box::new(RunnerConsent {
+                id: agent.id.clone(),
+                name: agent.name.clone(),
+                runner: "local binary".to_owned(),
+                package: String::new(),
                 command: command.clone(),
                 args: args.clone(),
-                env: BTreeMap::new(),
-                login: None,
-                consumer_subscription: false,
-                default_model: None,
-            },
-            discovered_models: Vec::new(),
-            auto_detect: false,
-        },
+                runner_available: true,
+            }));
+            UiAction::None
+        }
         RegistryResolution::PackageRunner {
             runner,
             package,
@@ -250,6 +267,8 @@ pub fn open_model_picker_for_setup_row(
             harness_id: id.clone(),
             models,
             current_model: harness.default_model.clone(),
+            effort_options: Vec::new(),
+            effort_selected: 0,
             loading: false,
             query: TextInput::default(),
             selected: 0,
@@ -295,6 +314,8 @@ pub fn open_model_picker_for_setup_row(
         harness_id: (*harness_id).to_owned(),
         models,
         current_model: non_empty(current),
+        effort_options: Vec::new(),
+        effort_selected: 0,
         loading: false,
         query: TextInput::default(),
         selected: 0,
@@ -311,13 +332,6 @@ fn handle_harnesses_step_key(
     open_picker: &mut Option<ModelPickerState>,
 ) -> UiAction {
     match key.code {
-        KeyCode::Tab | KeyCode::BackTab => {
-            setup.active_pane = match setup.active_pane {
-                HarnessPane::Configured => HarnessPane::Registry,
-                HarnessPane::Registry => HarnessPane::Configured,
-            };
-            UiAction::None
-        }
         KeyCode::Left => {
             setup.active_pane = HarnessPane::Configured;
             UiAction::None
@@ -354,20 +368,23 @@ fn handle_harnesses_step_key(
             UiAction::None
         }
         KeyCode::Down | KeyCode::Char('j') => {
-            match setup.active_pane {
-                HarnessPane::Configured => {
-                    let max = (2 + setup.configured.len()).saturating_sub(1);
-                    if setup.left_selected < max {
-                        setup.left_selected += 1;
-                    }
-                }
-                HarnessPane::Registry => {
-                    let max = setup.filtered_registry().len().saturating_sub(1);
-                    if setup.right_selected < max {
-                        setup.right_selected += 1;
-                    }
-                }
-            }
+            move_harness_selection(setup, 1);
+            UiAction::None
+        }
+        KeyCode::PageDown => {
+            move_harness_selection(setup, 8);
+            UiAction::None
+        }
+        KeyCode::PageUp => {
+            move_harness_selection(setup, -8);
+            UiAction::None
+        }
+        KeyCode::Home => {
+            move_harness_selection(setup, isize::MIN / 2);
+            UiAction::None
+        }
+        KeyCode::End => {
+            move_harness_selection(setup, isize::MAX / 2);
             UiAction::None
         }
         KeyCode::Char('e') => {
@@ -406,7 +423,10 @@ fn handle_harnesses_step_key(
                 && setup.left_selected >= 2
                 && let Some((id, _)) = setup.configured.get(setup.left_selected - 2)
             {
-                return UiAction::DeleteHarness(id.clone());
+                setup.pending_delete = Some(id.clone());
+                setup.status =
+                    format!("Delete '{id}'? Press y/Enter to confirm or n/Esc to cancel.");
+                setup.status_is_error = true;
             }
             UiAction::None
         }
@@ -429,6 +449,41 @@ fn handle_harnesses_step_key(
             HarnessPane::Registry => activate_registry_row(setup, setup.right_selected),
         },
         _ => UiAction::None,
+    }
+}
+
+fn move_harness_selection(setup: &mut SetupScreen, delta: isize) {
+    match setup.active_pane {
+        HarnessPane::Configured => {
+            let max = (2 + setup.configured.len()).saturating_sub(1);
+            setup.left_selected = if delta < 0 {
+                setup.left_selected.saturating_sub(delta.unsigned_abs())
+            } else {
+                setup.left_selected.saturating_add(delta as usize).min(max)
+            };
+            if setup.left_selected < setup.left_scroll {
+                setup.left_scroll = setup.left_selected;
+            }
+            let visible = 8;
+            if setup.left_selected >= setup.left_scroll + visible {
+                setup.left_scroll = setup.left_selected + 1 - visible;
+            }
+        }
+        HarnessPane::Registry => {
+            let max = setup.filtered_registry().len().saturating_sub(1);
+            setup.right_selected = if delta < 0 {
+                setup.right_selected.saturating_sub(delta.unsigned_abs())
+            } else {
+                setup.right_selected.saturating_add(delta as usize).min(max)
+            };
+            if setup.right_selected < setup.right_scroll {
+                setup.right_scroll = setup.right_selected;
+            }
+            let visible = 8;
+            if setup.right_selected >= setup.right_scroll + visible {
+                setup.right_scroll = setup.right_selected + 1 - visible;
+            }
+        }
     }
 }
 
@@ -475,20 +530,44 @@ fn handle_tiers_step_key(setup: &mut SetupScreen, key: KeyEvent) -> UiAction {
     let count = rows.len();
     let focused = rows[setup.tier_focused.min(count.saturating_sub(1))];
     match key.code {
-        KeyCode::Up | KeyCode::BackTab | KeyCode::Char('k') => {
+        KeyCode::Up | KeyCode::Char('k') => {
             setup.tier_focused = (setup.tier_focused + count - 1) % count;
             UiAction::None
         }
-        KeyCode::Down | KeyCode::Tab | KeyCode::Char('j') => {
+        KeyCode::Down | KeyCode::Char('j') => {
             setup.tier_focused = (setup.tier_focused + 1) % count;
             UiAction::None
         }
-        KeyCode::Left => {
-            step_tier_row(setup, &names, focused, -1);
+        KeyCode::PageDown => {
+            setup.tier_focused = (setup.tier_focused + 4).min(count.saturating_sub(1));
             UiAction::None
         }
-        KeyCode::Right => {
-            step_tier_row(setup, &names, focused, 1);
+        KeyCode::PageUp => {
+            setup.tier_focused = setup.tier_focused.saturating_sub(4);
+            UiAction::None
+        }
+        KeyCode::Home => {
+            setup.tier_focused = 0;
+            UiAction::None
+        }
+        KeyCode::End => {
+            setup.tier_focused = count.saturating_sub(1);
+            UiAction::None
+        }
+        KeyCode::Left | KeyCode::Right => {
+            if matches!(focused, TierRow::SaveDefaults | TierRow::ApplySession) {
+                let other = if focused == TierRow::SaveDefaults {
+                    TierRow::ApplySession
+                } else {
+                    TierRow::SaveDefaults
+                };
+                if let Some(index) = rows.iter().position(|row| *row == other) {
+                    setup.tier_focused = index;
+                }
+            } else {
+                let delta = if key.code == KeyCode::Left { -1 } else { 1 };
+                step_tier_row(setup, &names, focused, delta);
+            }
             UiAction::None
         }
         KeyCode::Char(' ') | KeyCode::Enter => match focused {

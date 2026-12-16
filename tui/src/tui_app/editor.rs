@@ -2,7 +2,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthChar;
 
-use crate::tui_app::theme::{ACCENT, EMPTY_GUTTER, FOCUS_GUTTER, TEXT, TEXT_FAINT};
+use crate::tui_app::theme::{
+    EMPTY_GUTTER, FOCUS_GUTTER, accent_style, text_color, text_faint_color,
+};
 
 #[derive(Default, Clone)]
 pub struct ComposerEditor {
@@ -216,15 +218,18 @@ impl ComposerEditor {
     ) -> RenderedComposer {
         let body_width = width.saturating_sub(2).max(1);
         let prompt_style = if focused {
-            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
+            accent_style().add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(TEXT_FAINT)
+            Style::default().fg(text_faint_color())
         };
         if self.text.is_empty() {
             return RenderedComposer {
                 lines: vec![Line::from(vec![
                     Span::styled(FOCUS_GUTTER, prompt_style),
-                    Span::styled(placeholder.to_owned(), Style::default().fg(TEXT_FAINT)),
+                    Span::styled(
+                        placeholder.to_owned(),
+                        Style::default().fg(text_faint_color()),
+                    ),
                 ])],
                 cursor_col: 2,
                 cursor_row: 0,
@@ -287,7 +292,7 @@ impl ComposerEditor {
                 let body: String = chunk.iter().collect();
                 Line::from(vec![
                     Span::styled(gutter, prompt_style),
-                    Span::styled(body, Style::default().fg(TEXT)),
+                    Span::styled(body, Style::default().fg(text_color())),
                 ])
             })
             .collect();
@@ -297,6 +302,71 @@ impl ComposerEditor {
             cursor_col: (cursor_vcol as u16).min(width.saturating_sub(1) as u16),
             cursor_row: cursor_vrow.saturating_sub(scroll_top) as u16,
         }
+    }
+
+    pub fn move_to_visual_position(&mut self, width: usize, height: usize, row: usize, col: usize) {
+        let body_width = width.saturating_sub(2).max(1);
+        let (cursor_line, cursor_char_col) = self.cursor_line_col();
+        let mut visual_rows = Vec::new();
+        let mut cursor_vrow = 0usize;
+        for (line_idx, line) in self.text.split('\n').enumerate() {
+            let chunks = wrap_chars(line, body_width);
+            let mut char_start = 0usize;
+            for (chunk_idx, chunk) in chunks.iter().enumerate() {
+                let chunk_len = chunk.len();
+                if line_idx == cursor_line
+                    && cursor_char_col >= char_start
+                    && cursor_char_col <= char_start + chunk_len
+                {
+                    cursor_vrow = visual_rows.len();
+                }
+                visual_rows.push((
+                    line_idx,
+                    char_start,
+                    chunk.clone(),
+                    chunk_idx + 1 == chunks.len(),
+                ));
+                char_start += chunk_len;
+            }
+        }
+        if visual_rows.is_empty() {
+            self.cursor = 0;
+            return;
+        }
+        let visible = height.max(1);
+        let scroll_top = if visual_rows.len() <= visible {
+            0
+        } else if cursor_vrow >= visible {
+            cursor_vrow + 1 - visible
+        } else {
+            0
+        };
+        let target_row = (scroll_top + row).min(visual_rows.len().saturating_sub(1));
+        let (line_idx, char_start, chunk, _) = &visual_rows[target_row];
+        let target_width = col.saturating_sub(2);
+        let mut used = 0usize;
+        let mut char_col = 0usize;
+        for ch in chunk {
+            let ch_w = ch.width().unwrap_or(1).max(1);
+            if used + ch_w / 2 >= target_width {
+                break;
+            }
+            used += ch_w;
+            char_col += 1;
+        }
+        let logical_col = char_start + char_col;
+        let line_start = self
+            .text
+            .split('\n')
+            .take(*line_idx)
+            .map(|line| line.len() + 1)
+            .sum::<usize>();
+        let line_end = self.text[line_start..]
+            .find('\n')
+            .map(|idx| line_start + idx)
+            .unwrap_or(self.text.len());
+        let line_text = &self.text[line_start..line_end];
+        self.cursor = line_start + byte_index_at_char_col(line_text, logical_col);
     }
 
     fn cursor_line_col(&self) -> (usize, usize) {

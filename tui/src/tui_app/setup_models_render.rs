@@ -4,14 +4,19 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::SetupScreen;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    ACCENT, SPINNER, TEXT, TEXT_MUTED, TEXT_STRONG, TOOL_COLOR, USER_COLOR, WARN_COLOR,
+    SPINNER, accent_style, text_color, text_muted_color, tool_color, user_color, warn_style,
 };
-use crate::tui_app::ui_chrome::{HitMap, HitTarget, full_row, panel_block};
+use crate::tui_app::ui_chrome::{
+    HitMap, HitTarget, ScrollZone, full_row, panel_block, render_scrollbar,
+};
+
+type ModelLineIndex = (usize, usize, Option<(u16, u16)>);
 
 pub fn render_models_step(
     frame: &mut Frame<'_>,
@@ -26,11 +31,12 @@ pub fn render_models_step(
     if inner.height < 3 || inner.width < 20 {
         return;
     }
+    hit_map.push_scroll_zone(inner, ScrollZone::SetupModels);
     if setup.configured.is_empty() {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 "  Add at least one harness in Step 1 first.",
-                Style::default().fg(WARN_COLOR),
+                warn_style(),
             ))),
             inner,
         );
@@ -39,14 +45,13 @@ pub fn render_models_step(
 
     let w = inner.width.saturating_sub(1) as usize;
     let mut lines: Vec<Line<'static>> = Vec::new();
-    let mut row_y = inner.y;
+    let mut model_line_indexes: Vec<ModelLineIndex> = Vec::new();
     let mut idx = 0usize;
 
     lines.push(Line::from(Span::styled(
         "  Harness defaults (Enter pick · p probe · Backspace clear)",
-        Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+        accent_style().add_modifier(Modifier::BOLD),
     )));
-    row_y += 1;
 
     for (id, harness) in &setup.configured {
         let selected = idx == setup.model_selected;
@@ -62,27 +67,29 @@ pub fn render_models_step(
         } else {
             format!("{model}  ·  {cached} cached model(s)  [p probe]")
         };
+        let left = format!("Harness: {id}");
         lines.push(full_row(
             selected,
             w,
-            &format!("Harness: {id}"),
+            &left,
             &right,
-            TEXT_STRONG,
+            crate::tui_app::theme::text_color(),
             if harness.default_model.is_some() {
-                USER_COLOR
+                user_color()
             } else {
-                TEXT_MUTED
+                text_muted_color()
             },
         ));
-        hit_map.push_target(
-            Rect::new(inner.x, row_y, inner.width.saturating_sub(12), 1),
-            HitTarget::ModelSetupRow(idx),
-        );
-        hit_map.push_target(
-            Rect::new(inner.x + inner.width.saturating_sub(12), row_y, 11, 1),
-            HitTarget::ModelSetupProbe(idx),
-        );
-        row_y += 1;
+        let line_index = lines.len() - 1;
+        let badge = "[p probe]";
+        let badge_x = if !probing && right.ends_with(badge) {
+            let right_x = 2 + left.width() + 2;
+            let x = right_x + right.width().saturating_sub(badge.width());
+            (x + badge.width() <= w).then_some((x as u16, badge.width() as u16))
+        } else {
+            None
+        };
+        model_line_indexes.push((idx, line_index, badge_x));
         idx += 1;
     }
 
@@ -92,9 +99,10 @@ pub fn render_models_step(
             "  {} tier overrides (inherits harness default when blank)",
             setup.tier_mode.label()
         ),
-        Style::default().fg(TOOL_COLOR).add_modifier(Modifier::BOLD),
+        Style::default()
+            .fg(tool_color())
+            .add_modifier(Modifier::BOLD),
     )));
-    row_y += 2;
 
     let mut tier_slots: Vec<(&str, &str, &str)> =
         vec![("Lead tier", &setup.lead_harness, &setup.lead_model)];
@@ -122,20 +130,65 @@ pub fn render_models_step(
             w,
             &format!("{slot_label} ({harness_id})"),
             &display,
-            TEXT,
+            text_color(),
             if model_val.trim().is_empty() {
-                TEXT_MUTED
+                text_muted_color()
             } else {
-                USER_COLOR
+                user_color()
             },
         ));
-        hit_map.push_target(
-            Rect::new(inner.x, row_y, inner.width.saturating_sub(1), 1),
-            HitTarget::ModelSetupRow(idx),
-        );
-        row_y += 1;
+        model_line_indexes.push((idx, lines.len() - 1, None));
         idx += 1;
     }
 
-    frame.render_widget(Paragraph::new(lines), inner);
+    let view_h = inner.height as usize;
+    let max_scroll = lines.len().saturating_sub(view_h);
+    let mut scroll = setup.model_scroll.min(max_scroll);
+    if let Some((_, selected_line, _)) = model_line_indexes
+        .iter()
+        .find(|(row, _, _)| *row == setup.model_selected)
+    {
+        if *selected_line < scroll {
+            scroll = *selected_line;
+        } else if view_h > 0 && *selected_line >= scroll + view_h {
+            scroll = (*selected_line + 1).saturating_sub(view_h).min(max_scroll);
+        }
+    }
+    for (row, line_index, badge) in &model_line_indexes {
+        if *line_index < scroll || *line_index >= scroll + view_h {
+            continue;
+        }
+        let y = inner.y + (*line_index - scroll) as u16;
+        hit_map.push_target(
+            Rect::new(inner.x, y, inner.width.saturating_sub(1), 1),
+            HitTarget::ModelSetupRow(*row),
+        );
+        if let Some((badge_x, badge_w)) = badge {
+            hit_map.push_target(
+                Rect::new(inner.x + *badge_x, y, *badge_w, 1),
+                HitTarget::ModelSetupProbe(*row),
+            );
+        }
+    }
+
+    let visible: Vec<Line<'static>> = lines.iter().skip(scroll).take(view_h).cloned().collect();
+    frame.render_widget(
+        Paragraph::new(visible),
+        Rect::new(
+            inner.x,
+            inner.y,
+            inner.width.saturating_sub(1),
+            inner.height,
+        ),
+    );
+    if let Some(sb) = render_scrollbar(
+        frame,
+        inner,
+        lines.len(),
+        view_h,
+        scroll,
+        state.active_scrollbar_drag == Some(ScrollZone::SetupModels),
+    ) {
+        hit_map.push_scrollbar(ScrollZone::SetupModels, sb);
+    }
 }

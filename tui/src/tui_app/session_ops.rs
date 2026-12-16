@@ -332,6 +332,26 @@ pub fn build_active_model_picker(
         harness_id: state.harness.clone(),
         models,
         current_model: state.controls.current_model.clone(),
+        effort_options: state
+            .controls
+            .thought_level_option()
+            .and_then(|option| {
+                option
+                    .select_options()
+                    .map(<[acpc_protocol::capabilities::SessionConfigChoice]>::to_vec)
+            })
+            .unwrap_or_default(),
+        effort_selected: state
+            .controls
+            .thought_level_option()
+            .and_then(|option| {
+                let current = option.current_value_str()?;
+                option.select_options()?.iter().position(|choice| {
+                    choice.value.eq_ignore_ascii_case(current)
+                        || choice.name.eq_ignore_ascii_case(current)
+                })
+            })
+            .unwrap_or(0),
         loading: needs_load,
         query: TextInput::new(initial_query),
         selected: 0,

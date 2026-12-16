@@ -2,18 +2,17 @@ use acpc_protocol::capabilities::{HarnessLoginStatus, ResearchDepth};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use unicode_width::UnicodeWidthStr;
 
-use crate::tui_app::form_state::{FormFieldKind, FormState};
 use crate::tui_app::overlay_state::{BridgeOverlay, session_matches};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
-    ACCENT, ERR_COLOR, OK_COLOR, ROW_FOCUS_BG, TEXT, TEXT_FAINT, TEXT_MUTED, TEXT_STRONG,
-    USER_COLOR,
+    accent_color, accent_style, err_style, ok_color, ok_style, row_focus_bg, surface_bg,
+    text_color, text_faint_color, text_muted_color, text_muted_style, text_strong_style,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, button_span, full_row, render_dock_chrome, render_scrollbar,
@@ -29,7 +28,7 @@ pub fn render_switch_dock(
     scroll: usize,
     hit_map: &mut HitMap,
 ) {
-    let desired = (harnesses.len().clamp(3, 10) + 4) as u16;
+    let desired = (harnesses.len().clamp(3, 10) + 2) as u16;
     let inner = render_dock_chrome(
         frame,
         area,
@@ -39,8 +38,8 @@ pub fn render_switch_dock(
         hit_map,
     );
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-    let list_y = inner.y + 1;
-    let view_h = inner.height.saturating_sub(2) as usize;
+    let list_y = inner.y;
+    let view_h = inner.height as usize;
     let content_w = inner.width.saturating_sub(1) as usize;
     let max_scroll = harnesses.len().saturating_sub(view_h);
     let mut start = scroll.min(max_scroll);
@@ -58,8 +57,8 @@ pub fn render_switch_dock(
             content_w,
             id,
             if active { "active" } else { "handoff" },
-            if active { OK_COLOR } else { TEXT },
-            TEXT_MUTED,
+            if active { ok_color() } else { text_color() },
+            text_muted_color(),
         ));
         hit_map.push_target(
             Rect::new(
@@ -73,12 +72,7 @@ pub fn render_switch_dock(
     }
     frame.render_widget(
         Paragraph::new(lines),
-        Rect::new(
-            inner.x,
-            list_y,
-            inner.width.saturating_sub(1),
-            inner.height.saturating_sub(1),
-        ),
+        Rect::new(inner.x, list_y, inner.width.saturating_sub(1), inner.height),
     );
     if let Some(sb) = render_scrollbar(
         frame,
@@ -107,37 +101,50 @@ pub fn render_sessions_dock(
         .iter()
         .filter(|item| session_matches(item, query.value()))
         .collect();
-    let desired = (filtered.len().clamp(3, 12) + 5) as u16;
+    let desired = (sessions.len().clamp(3, 12) + 3) as u16;
     let inner = render_dock_chrome(
         frame,
         area,
         desired,
         "Sessions",
-        "Enter open · Ctrl+Enter resume · Ctrl+N new · Esc close",
+        "Enter resume · Ctrl+O history · Ctrl+N new · Esc close",
         hit_map,
     );
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-    let search = Line::from(vec![
-        Span::styled("  search: ", Style::default().fg(TEXT_MUTED)),
-        Span::styled(query.value(), Style::default().fg(TEXT)),
-        Span::styled("_", Style::default().fg(TEXT_MUTED)),
-    ]);
-    frame.render_widget(
-        Paragraph::new(search),
-        Rect::new(inner.x, inner.y, inner.width.saturating_sub(1), 1),
+    let mut search_spans = vec![Span::styled("  search: ", text_muted_style())];
+    search_spans.extend(query.render_spans(
+        true,
+        "type to filter sessions...",
+        false,
+        inner.width.saturating_sub(14) as usize,
+        row_focus_bg(),
+    ));
+    let search_area = Rect::new(inner.x, inner.y, inner.width.saturating_sub(1), 1);
+    hit_map.push_target(search_area, HitTarget::PickerSearchInput);
+    frame.render_widget(Paragraph::new(Line::from(search_spans)), search_area);
+    let cursor_x = inner.x.saturating_add(
+        10 + query.cursor_visual_col(inner.width.saturating_sub(14) as usize) as u16,
     );
+    if cursor_x < inner.x.saturating_add(inner.width) {
+        frame.set_cursor_position((cursor_x, inner.y));
+    }
     if filtered.is_empty() {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 "  No matching sessions. Ctrl+N starts a new session.",
-                Style::default().fg(TEXT_MUTED),
+                text_muted_style(),
             ))),
-            inner,
+            Rect::new(
+                inner.x,
+                inner.y + 1,
+                inner.width.saturating_sub(1),
+                inner.height.saturating_sub(1),
+            ),
         );
         return;
     }
     let list_y = inner.y + 1;
-    let view_h = inner.height.saturating_sub(2) as usize;
+    let view_h = inner.height.saturating_sub(1) as usize;
     let content_w = inner.width.saturating_sub(1) as usize;
     let max_scroll = filtered.len().saturating_sub(view_h);
     let mut start = scroll.min(max_scroll);
@@ -162,8 +169,8 @@ pub fn render_sessions_dock(
             content_w,
             &title,
             &format!("{harness} · {}", item.cwd),
-            TEXT,
-            TEXT_MUTED,
+            text_color(),
+            text_muted_color(),
         ));
         hit_map.push_target(
             Rect::new(
@@ -186,7 +193,7 @@ pub fn render_sessions_dock(
     );
     if let Some(sb) = render_scrollbar(
         frame,
-        inner,
+        Rect::new(inner.x, list_y, inner.width, inner.height.saturating_sub(1)),
         filtered.len(),
         view_h,
         start,
@@ -207,22 +214,16 @@ pub fn render_first_run_dock(
         area,
         9,
         "Quick Start",
-        "Enter choose · c command · r registry · a advanced",
+        "Enter choose · c/r/a paths · Esc close",
         hit_map,
     );
     let rows = [
         (
             "Harness command",
-            "Enter an explicit command such as `agent --acp`",
+            "— Recommended when you know the binary or runner command",
         ),
-        (
-            "ACP Registry",
-            "Choose a catalog agent; sync remains explicit",
-        ),
-        (
-            "Advanced setup",
-            "Open the full harness, tier, and model setup",
-        ),
+        ("ACP Registry", "— Browse the catalog and install a harness"),
+        ("Advanced setup", "— Full harness, tier, and model setup"),
     ];
     for (index, (title, detail)) in rows.iter().enumerate() {
         let row = full_row(
@@ -230,8 +231,8 @@ pub fn render_first_run_dock(
             inner.width.saturating_sub(1) as usize,
             title,
             detail,
-            TEXT,
-            TEXT_MUTED,
+            text_color(),
+            text_muted_color(),
         );
         frame.render_widget(
             Paragraph::new(row),
@@ -260,6 +261,7 @@ pub fn render_research_dock(
     state: &TuiState,
     depth: ResearchDepth,
     topic: &TextInput,
+    focused: usize,
     hit_map: &mut HitMap,
 ) {
     let inner = render_dock_chrome(
@@ -267,7 +269,7 @@ pub fn render_research_dock(
         area,
         8,
         "Research Run",
-        "Tab depth · Enter run · Esc close",
+        "↑↓ fields · ←→ depth · Enter run · Esc close",
         hit_map,
     );
     let w = inner.width as usize;
@@ -281,27 +283,27 @@ pub fn render_research_dock(
     );
     let lines = vec![
         styled_field_row(
-            false,
+            focused == 0,
             w,
             "Depth",
             14,
             vec![Span::styled(
                 format!("‹ {} ›", depth.as_str()),
-                Style::default().fg(OK_COLOR).add_modifier(Modifier::BOLD),
+                ok_style().add_modifier(Modifier::BOLD),
             )],
-            "Tab / click cycle",
+            "←→ cycle · Enter edit topic",
         ),
         styled_field_row(
-            true,
+            focused == 1,
             w,
             "Topic",
             14,
             topic.render_spans(
-                true,
+                focused == 1,
                 "what should the agent research?",
                 false,
                 w.saturating_sub(20),
-                ROW_FOCUS_BG,
+                row_focus_bg(),
             ),
             "",
         ),
@@ -312,10 +314,16 @@ pub fn render_research_dock(
             } else {
                 "  Active harness does not advertise /research; submitting sends a structured prompt."
             },
-            Style::default().fg(TEXT_MUTED),
+            text_muted_style(),
         )),
     ];
     frame.render_widget(Paragraph::new(lines), inner);
+    let cursor_x = inner
+        .x
+        .saturating_add(16 + topic.cursor_visual_col(w.saturating_sub(20)) as u16);
+    if focused == 1 && cursor_x < inner.x.saturating_add(inner.width) {
+        frame.set_cursor_position((cursor_x, inner.y + 1));
+    }
 }
 
 pub fn render_login_dock(
@@ -339,32 +347,32 @@ pub fn render_login_dock(
         HarnessLoginStatus::AwaitingUser { url, code, message } => {
             if let Some(url) = url {
                 lines.push(Line::from(vec![
-                    Span::styled("  URL:   ", Style::default().fg(ACCENT)),
-                    Span::styled(url.clone(), Style::default().fg(TEXT_STRONG)),
+                    Span::styled("  URL:   ", accent_style()),
+                    Span::styled(url.clone(), text_strong_style()),
                 ]));
             }
             if let Some(code) = code {
                 lines.push(Line::from(vec![
-                    Span::styled("  Code:  ", Style::default().fg(OK_COLOR)),
+                    Span::styled("  Code:  ", ok_style()),
                     Span::styled(code.clone(), Style::default().add_modifier(Modifier::BOLD)),
                 ]));
             }
             lines.push(Line::raw(""));
             lines.push(Line::from(Span::styled(
                 format!("  {message}"),
-                Style::default().fg(TEXT_MUTED),
+                text_muted_style(),
             )));
         }
         HarnessLoginStatus::Succeeded { message } => {
             lines.push(Line::from(Span::styled(
                 format!("  ✓ {message}"),
-                Style::default().fg(OK_COLOR),
+                ok_style(),
             )));
         }
         HarnessLoginStatus::Failed { message } => {
             lines.push(Line::from(Span::styled(
-                format!("  ✗ {message}"),
-                Style::default().fg(ERR_COLOR),
+                format!("  × {message}"),
+                err_style(),
             )));
         }
     }
@@ -388,20 +396,24 @@ pub fn render_bridge_dock(
     let w = inner.width as usize;
     let field_w = w.saturating_sub(20).max(12);
     let mut lines = vec![Line::from(vec![
-        Span::styled("  Status: ", Style::default().fg(TEXT_MUTED)),
+        Span::styled("  Status: ", text_muted_style()),
         Span::styled(
             if ov.connected {
                 "Connected"
             } else {
                 "Disconnected"
             },
-            Style::default().fg(if ov.connected { OK_COLOR } else { TEXT_FAINT }),
+            Style::default().fg(if ov.connected {
+                ok_color()
+            } else {
+                text_faint_color()
+            }),
         ),
     ])];
     let bg0 = if ov.focused == 0 {
-        ROW_FOCUS_BG
+        row_focus_bg()
     } else {
-        Color::Reset
+        surface_bg()
     };
     lines.push(styled_field_row(
         ov.focused == 0,
@@ -423,9 +435,9 @@ pub fn render_bridge_dock(
     );
 
     let bg1 = if ov.focused == 1 {
-        ROW_FOCUS_BG
+        row_focus_bg()
     } else {
-        Color::Reset
+        surface_bg()
     };
     lines.push(styled_field_row(
         ov.focused == 1,
@@ -446,7 +458,7 @@ pub fn render_bridge_dock(
     } else {
         "Connect Bridge"
     };
-    let btn = button_span(label, ov.focused == 2, ACCENT);
+    let btn = button_span(label, ov.focused == 2, accent_color());
     let bw = btn.content.as_ref().width() as u16;
     hit_map.push_target(
         Rect::new(inner.x + 2, inner.y + 4, bw, 1),
@@ -455,88 +467,20 @@ pub fn render_bridge_dock(
     lines.push(Line::from(vec![Span::raw("  "), btn]));
     if !ov.error.is_empty() {
         lines.push(Line::from(Span::styled(
-            format!("  ✗ {}", ov.error),
-            Style::default().fg(ERR_COLOR),
+            format!("  × {}", ov.error),
+            err_style(),
         )));
     }
     frame.render_widget(Paragraph::new(lines), inner);
-}
-
-pub fn render_form_dock(frame: &mut Frame<'_>, area: Rect, form: &FormState, hit_map: &mut HitMap) {
-    let desired = (form.fields.len().clamp(3, 10) + 6) as u16;
-    let inner = render_dock_chrome(
-        frame,
-        area,
-        desired,
-        "ACP v2 Structured Form",
-        "Enter submit · Ctrl+D decline · Esc cancel",
-        hit_map,
-    );
-    let w = inner.width as usize;
-    let mut lines = vec![
-        Line::from(Span::styled(
-            format!("  {}", form.message),
-            Style::default()
-                .fg(TEXT_STRONG)
-                .add_modifier(Modifier::BOLD),
-        )),
-        Line::from(Span::styled(
-            "  Do not enter credentials, tokens, or secrets.",
-            Style::default().fg(TEXT_FAINT),
-        )),
-        Line::raw(""),
-    ];
-    if form.use_raw_json {
-        lines.push(Line::from(Span::styled(
-            format!("  {}▌", form.raw_json),
-            Style::default().fg(USER_COLOR),
-        )));
+    let (input, row) = if ov.focused == 0 {
+        (&ov.origin, 1)
     } else {
-        for (idx, field) in form.fields.iter().enumerate() {
-            let active = idx == form.selected;
-            let bg = if active { ROW_FOCUS_BG } else { Color::Reset };
-            let req = if field.required { "*" } else { "" };
-            let val = match &field.kind {
-                FormFieldKind::Text(v) => {
-                    if v.is_empty() {
-                        "(empty)".to_owned()
-                    } else {
-                        v.clone()
-                    }
-                }
-                FormFieldKind::Number { text, .. } => {
-                    if text.is_empty() {
-                        "(number)".to_owned()
-                    } else {
-                        text.clone()
-                    }
-                }
-                FormFieldKind::Boolean(b) => {
-                    if *b {
-                        "[x] true".to_owned()
-                    } else {
-                        "[ ] false".to_owned()
-                    }
-                }
-                FormFieldKind::Enum { options, selected } => {
-                    let choice = options.get(*selected).map(String::as_str).unwrap_or("");
-                    format!("‹ {choice} ›")
-                }
-            };
-            let row_y = inner.y + 3 + idx as u16;
-            hit_map.push_target(
-                Rect::new(inner.x, row_y, inner.width, 1),
-                HitTarget::FormField(idx),
-            );
-            lines.push(styled_field_row(
-                active,
-                w,
-                &format!("{}{req}", field.label),
-                18,
-                vec![Span::styled(val, Style::default().fg(USER_COLOR).bg(bg))],
-                "",
-            ));
-        }
+        (&ov.token, 2)
+    };
+    let cursor_x = inner
+        .x
+        .saturating_add(16 + input.cursor_visual_col(field_w) as u16);
+    if ov.focused <= 1 && cursor_x < inner.x.saturating_add(inner.width) {
+        frame.set_cursor_position((cursor_x, inner.y + row));
     }
-    frame.render_widget(Paragraph::new(lines), inner);
 }

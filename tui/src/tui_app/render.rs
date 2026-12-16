@@ -1,4 +1,3 @@
-use acpc_protocol::approvals::PermissionCard;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -8,42 +7,40 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::commands::{SlashCommand, match_slash_commands};
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::render_approval::{approval_height_for, render_approval_card};
 use crate::tui_app::render_overlays::render_overlay;
 use crate::tui_app::render_transcript::render_body;
 use crate::tui_app::selection::apply_screen_highlight;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::theme::{
-    ACCENT, BORDER, BORDER_FOCUS, ERR_COLOR, OK_COLOR, ROW_FOCUS_BG, SPINNER, TEXT_FAINT,
-    TEXT_MUTED, TEXT_STRONG, TOOL_COLOR, WARN_COLOR,
+    SPINNER, accent_color, accent_style, border_color, border_focus_color, err_color, ok_color,
+    row_focus_bg, surface_bg, text_faint_color, text_muted_color, text_muted_style,
+    text_strong_color, text_strong_style, tool_color, warn_color,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, apply_hover_highlight};
 
 pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics) {
     metrics.hit_map = HitMap::default();
     let area = frame.area();
+    metrics.screen_area = area;
     if area.width < 12 || area.height < 6 {
         return;
     }
+    frame.render_widget(
+        Block::default().style(Style::default().bg(crate::tui_app::theme::canvas_bg())),
+        area,
+    );
 
     let fullscreen_overlay = matches!(
         state.overlay,
         Some(Overlay::Setup(_) | Overlay::Help { .. })
     );
     if !fullscreen_overlay {
-        let approval_height = if state.pending_permissions.is_empty() {
-            0
-        } else {
-            4
-        };
-        let has_banner = approval_height == 0
-            && (state.toast.is_some()
-                || state
-                    .pending_op
-                    .as_ref()
-                    .is_some_and(|op| !op.kind.uses_scoped_indicator())
-                || !state.pending_forms.is_empty()
-                || !state.notice.is_empty());
-        let notice_height = u16::from(has_banner);
+        let approval_height = state
+            .pending_permissions
+            .first()
+            .map(|card| approval_height_for(area.width, card))
+            .unwrap_or(0);
         let composer_max = (area.height / 3).clamp(1, 6) as usize;
         let composer_rows = state
             .editor
@@ -52,25 +49,27 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         let vertical = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
+                Constraint::Length(1),
+                Constraint::Length(1),
                 Constraint::Min(4),
                 Constraint::Length(approval_height),
-                Constraint::Length(notice_height),
                 Constraint::Length(1),
                 Constraint::Length(composer_rows),
-                Constraint::Length(1),
                 Constraint::Length(1),
             ])
             .split(area);
 
-        let body_area = vertical[0];
-        let approval_area = vertical[1];
-        let notice_area = vertical[2];
-        let top_rule_area = vertical[3];
-        let composer_area = vertical[4];
-        let bottom_rule_area = vertical[5];
-        let status_area = vertical[6];
+        let header_area = vertical[0];
+        let header_rule_area = vertical[1];
+        let body_area = vertical[2];
+        let approval_area = vertical[3];
+        let composer_rule_area = vertical[4];
+        let composer_area = vertical[5];
+        let footer_area = vertical[6];
 
         metrics.composer_area = composer_area;
+        render_header(frame, header_area, state, &mut metrics.hit_map);
+        render_hairline(frame, header_rule_area, border_color());
         render_body(frame, body_area, state, metrics);
 
         if approval_height > 0
@@ -84,26 +83,34 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
                 state.approval_in_grace(),
                 &mut metrics.hit_map,
             );
-        } else if notice_height > 0 {
-            render_notice_line(frame, notice_area, state, &mut metrics.hit_map);
         }
 
-        let rule = "─".repeat(area.width as usize);
         let rule_color = if state.active_turn.is_some() || state.pending_op.is_some() {
-            ACCENT
+            accent_color()
         } else if state.overlay.is_none() {
-            BORDER_FOCUS
+            border_focus_color()
         } else {
-            BORDER
+            border_color()
         };
-        frame.render_widget(
-            Paragraph::new(Span::styled(rule.clone(), Style::default().fg(rule_color))),
-            top_rule_area,
-        );
-        frame.render_widget(
-            Paragraph::new(Span::styled(rule, Style::default().fg(BORDER))),
-            bottom_rule_area,
-        );
+        render_hairline(frame, composer_rule_area, rule_color);
+        if state.scroll_from_bottom > 0 {
+            let jump = format!(" ↓ {} new ", state.scroll_from_bottom);
+            let jump_w = jump.width() as u16;
+            if composer_rule_area.width > jump_w + 2 {
+                let x = composer_rule_area.x + composer_rule_area.width - jump_w - 1;
+                metrics.hit_map.push_target(
+                    Rect::new(x, composer_rule_area.y, jump_w, 1),
+                    HitTarget::StatusScrollBottom,
+                );
+                frame.render_widget(
+                    Paragraph::new(Span::styled(
+                        jump,
+                        accent_style().add_modifier(Modifier::BOLD),
+                    )),
+                    Rect::new(x, composer_rule_area.y, jump_w, 1),
+                );
+            }
+        }
 
         let placeholder = if state.harness.is_empty() {
             "Run /setup to configure a harness"
@@ -127,14 +134,14 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
                 .hit_map
                 .push_target(composer_area, HitTarget::Composer);
         }
-        render_status_bar(frame, status_area, state, &mut metrics.hit_map);
+        render_status_bar(frame, footer_area, state, &mut metrics.hit_map);
 
         if state.overlay.is_none() {
             let matches = match_slash_commands(state.editor.text());
             if !matches.is_empty() {
                 render_slash_popup(
                     frame,
-                    top_rule_area,
+                    composer_rule_area,
                     &matches,
                     state.slash_selected,
                     &mut metrics.hit_map,
@@ -166,74 +173,144 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
     );
 }
 
-fn render_approval_card(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    card: &PermissionCard,
-    selected: usize,
-    in_grace: bool,
-    hit_map: &mut HitMap,
-) {
-    let choices = approval_choices(card);
-    let mut button_spans = vec![Span::raw("  ")];
-    let mut col = area.x + 3;
-    let btn_y = area.y + 2;
-    for (idx, (key, label)) in choices.iter().enumerate() {
-        let style = if idx == selected.min(choices.len().saturating_sub(1)) {
-            Style::default()
-                .fg(Color::Black)
-                .bg(ACCENT)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(TEXT_MUTED)
-        };
-        let text = format!(" [{key}] {label} ");
-        let w = text.width() as u16;
-        hit_map.push_target(Rect::new(col, btn_y, w, 1), HitTarget::ApprovalChoice(idx));
-        button_spans.push(Span::styled(text, style));
-        button_spans.push(Span::raw(" "));
-        col = col.saturating_add(w + 1);
+pub(crate) fn render_hairline(frame: &mut Frame<'_>, area: Rect, color: Color) {
+    if area.height == 0 {
+        return;
     }
-    let title = if in_grace {
-        " Approval… "
-    } else {
-        " Approval "
-    };
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Thick)
-        .border_style(Style::default().fg(WARN_COLOR))
-        .title(Span::styled(
-            title,
-            Style::default().fg(WARN_COLOR).add_modifier(Modifier::BOLD),
-        ));
-    let lines = vec![
-        Line::from(Span::styled(
-            format!("  {}", card.title),
-            Style::default()
-                .fg(TEXT_STRONG)
-                .add_modifier(Modifier::BOLD),
+    frame.render_widget(
+        Paragraph::new(Span::styled(
+            "─".repeat(area.width as usize),
+            Style::default().fg(color),
         )),
-        Line::from(button_spans),
-    ];
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+        area,
+    );
 }
 
-pub fn approval_choices(card: &PermissionCard) -> Vec<(&'static str, &'static str)> {
-    let mut list = Vec::new();
-    if card.can_approve {
-        list.push(("y", "Approve"));
+pub(crate) fn truncate_width(text: &str, width: usize) -> String {
+    if width == 0 {
+        return String::new();
     }
-    if card.can_always_this_session {
-        list.push(("a", "Always"));
+    if text.width() <= width {
+        return text.to_owned();
     }
-    list.push(("n", "Deny"));
-    list.push(("Esc", "Cancel"));
-    list
+    if width == 1 {
+        return "…".to_owned();
+    }
+    let mut out = String::new();
+    let mut used = 0usize;
+    for ch in text.chars() {
+        let ch_w = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+        if used + ch_w + 1 > width {
+            break;
+        }
+        out.push(ch);
+        used += ch_w;
+    }
+    out.push('…');
+    out
 }
 
-fn render_notice_line(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
-    let (text, color, dismissible) = if let Some(op) = state
+fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
+    let model = state.controls.current_model.as_deref().unwrap_or("default");
+    let harness = if state.harness.is_empty() {
+        "no harness".to_owned()
+    } else {
+        state.harness.clone()
+    };
+    let mut right = format!("{harness}/{model}");
+    let harness_w = harness.width() as u16;
+    let model_w = model.width() as u16;
+    let effort = state
+        .controls
+        .thought_level_option()
+        .and_then(|option| option.current_value_str().map(str::to_owned))
+        .filter(|level| !level.is_empty())
+        .map(|level| format!(" · {level}"));
+    let tier = state.orchestration.as_ref().map(|active| {
+        if active.middle.is_some() {
+            " · [3-tier]".to_owned()
+        } else {
+            " · [2-tier]".to_owned()
+        }
+    });
+    if let Some(text) = &effort {
+        right.push_str(text);
+    }
+    if let Some(text) = &tier {
+        right.push_str(text);
+    }
+
+    let width = area.width as usize;
+    let mut right_w = right.width();
+    let min_left = 10usize;
+    let max_right = width.saturating_sub(min_left + 2);
+    if right_w > max_right
+        && let Some(text) = &effort
+    {
+        right = right.replacen(text, "", 1);
+        right_w = right.width();
+    }
+    if right_w > max_right
+        && let Some(text) = &tier
+    {
+        right = right.replacen(text, "", 1);
+        right_w = right.width();
+    }
+    let right_render = truncate_width(&right, max_right);
+    let right_render_w = right_render.width();
+    let left_width = width
+        .saturating_sub(right_render_w + 2)
+        .max(min_left.min(width));
+    let workspace = truncate_width(
+        &state.local_cwd.display().to_string(),
+        left_width.saturating_sub(8),
+    );
+
+    let mut spans = vec![Span::styled(
+        format!(" acpc · {workspace}"),
+        text_strong_style().add_modifier(Modifier::BOLD),
+    )];
+    let left_w = workspace.width() + 8;
+    if width > left_w + right_render_w {
+        spans.push(Span::raw(" ".repeat(width - left_w - right_render_w)));
+    }
+    spans.push(Span::styled(right_render, text_muted_style()));
+
+    if right_w == right.width() && right_w <= max_right {
+        let right_x = area.x + width.saturating_sub(right_w) as u16;
+        hit_map.push_target(
+            Rect::new(right_x, area.y, harness_w, 1),
+            HitTarget::StatusHarnesses,
+        );
+        hit_map.push_target(
+            Rect::new(right_x + harness_w + 1, area.y, model_w, 1),
+            HitTarget::StatusModel,
+        );
+        if let Some(text) = &tier
+            && right.ends_with(text)
+        {
+            let badge = text.trim_start();
+            let badge_w = badge.width() as u16;
+            hit_map.push_target(
+                Rect::new(
+                    area.x + area.width.saturating_sub(badge_w),
+                    area.y,
+                    badge_w,
+                    1,
+                ),
+                HitTarget::StatusFusion,
+            );
+        }
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
+    if area.width == 0 {
+        return;
+    }
+    let width = area.width as usize;
+    let (message, message_color, dismissible) = if let Some(op) = state
         .pending_op
         .as_ref()
         .filter(|op| !op.kind.uses_scoped_indicator())
@@ -241,150 +318,151 @@ fn render_notice_line(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_m
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
         let secs = op.started_at.elapsed().as_secs();
         (
-            format!("  {spin} {} ({secs}s · Esc to cancel)", op.label),
-            ACCENT,
+            format!("{spin} {} ({secs}s · Esc cancel)", op.label),
+            accent_color(),
             false,
         )
     } else if let Some(toast) = &state.toast {
         let color = match toast.kind {
-            ToastKind::Info => TOOL_COLOR,
-            ToastKind::Success => OK_COLOR,
-            ToastKind::Error => ERR_COLOR,
+            ToastKind::Info => tool_color(),
+            ToastKind::Success => ok_color(),
+            ToastKind::Error => err_color(),
         };
-        (format!("  {}", toast.message), color, true)
+        (toast.message.clone(), color, true)
     } else if let Some(form) = state.pending_forms.first() {
         (
-            format!("  Form requested: {}  [Ctrl+F open form]", form.message),
-            WARN_COLOR,
+            format!("form: {} · Ctrl+F open", form.message),
+            warn_color(),
             false,
         )
-    } else {
-        (format!("  {}", state.notice), TEXT_MUTED, false)
-    };
-    if dismissible {
-        hit_map.push_target(area, HitTarget::ToastDismiss);
-    }
-    frame.render_widget(
-        Paragraph::new(Span::styled(text, Style::default().fg(color))),
-        area,
-    );
-}
-
-fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
-    let model = state.controls.current_model.as_deref().unwrap_or("default");
-    let harness_text = if state.harness.is_empty() {
-        "no-harness".to_owned()
-    } else {
-        state.harness.clone()
-    };
-    let model_text = format!("({model})");
-    let tier_text = state.tier_summary();
-
-    let mut left_parts = vec![
-        Span::styled(
-            " acpc",
-            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(" · ", Style::default().fg(TEXT_FAINT)),
-    ];
-    let mut col = area.x + 8;
-
-    let hw = harness_text.width() as u16;
-    hit_map.push_target(Rect::new(col, area.y, hw, 1), HitTarget::StatusHarnesses);
-    left_parts.push(Span::styled(harness_text, Style::default().fg(TEXT_STRONG)));
-    col += hw;
-
-    left_parts.push(Span::raw(" "));
-    col += 1;
-    let mw = model_text.width() as u16;
-    hit_map.push_target(Rect::new(col, area.y, mw, 1), HitTarget::StatusModel);
-    left_parts.push(Span::styled(model_text, Style::default().fg(TEXT_MUTED)));
-    col += mw;
-
-    left_parts.push(Span::styled(" · ", Style::default().fg(TEXT_FAINT)));
-    col += 3;
-    let tw = tier_text.width() as u16;
-    hit_map.push_target(Rect::new(col, area.y, tw, 1), HitTarget::StatusFusion);
-    left_parts.push(Span::styled(tier_text, Style::default().fg(TOOL_COLOR)));
-    col += tw;
-
-    if state.active_turn.is_some() {
-        let spinner = SPINNER[(state.tick as usize) % SPINNER.len()];
+    } else if !state.notice.is_empty() {
+        (state.notice.clone(), text_muted_color(), false)
+    } else if state.active_turn.is_some() {
+        let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
         let elapsed = state
             .turn_started_at
             .map(|start| format!("{}s", start.elapsed().as_secs()))
             .unwrap_or_default();
-        let seg = format!(" · {spinner} {elapsed}");
-        col += seg.width() as u16;
-        left_parts.push(Span::styled(seg, Style::default().fg(ACCENT)));
-    }
-    if state.queued_count > 0 {
-        let seg = format!(" · {} queued", state.queued_count);
-        col += seg.width() as u16;
-        left_parts.push(Span::styled(seg, Style::default().fg(WARN_COLOR)));
-    }
-    if state.bridge_active {
-        let seg = " · bridge";
-        col += seg.width() as u16;
-        left_parts.push(Span::styled(seg, Style::default().fg(OK_COLOR)));
-    }
-    if !state.usage_summary.is_empty() {
-        let seg = format!(" · {}", state.usage_summary);
-        col += seg.width() as u16;
-        left_parts.push(Span::styled(seg, Style::default().fg(TEXT_MUTED)));
+        (format!("{spin} working {elapsed}"), accent_color(), false)
+    } else if !state.session_connected {
+        ("[offline]".to_owned(), warn_color(), false)
+    } else {
+        (String::new(), text_faint_color(), false)
+    };
+
+    let help_text = " /help ";
+    let help_w = help_text.width();
+    let content_width = width.saturating_sub(help_w + 1);
+    let mut spans = Vec::new();
+    let mut x = area.x + 1;
+    let mut used = 1usize;
+    spans.push(Span::raw(" "));
+
+    let offline_message = message == "[offline]";
+    let message_budget = content_width.saturating_sub(1);
+    let message = truncate_width(&message, message_budget);
+    let message_w = message.width();
+    if !message.is_empty() {
+        spans.push(Span::styled(message, Style::default().fg(message_color)));
+        if dismissible {
+            hit_map.push_target(
+                Rect::new(x, area.y, message_w as u16, 1),
+                HitTarget::ToastDismiss,
+            );
+        } else if offline_message {
+            hit_map.push_target(
+                Rect::new(x, area.y, message_w as u16, 1),
+                HitTarget::StatusConnect,
+            );
+        }
+        x = x.saturating_add(message_w as u16);
+        used += message_w;
     }
 
-    let mut right_items: Vec<(String, Color, HitTarget)> = Vec::new();
-    if state.scroll_from_bottom > 0 {
-        right_items.push((
-            format!("↓ {} lines", state.scroll_from_bottom),
-            ACCENT,
-            HitTarget::StatusScrollBottom,
+    let scoped_op_shown = state
+        .pending_op
+        .as_ref()
+        .is_some_and(|op| !op.kind.uses_scoped_indicator());
+    let form_message_shown =
+        !scoped_op_shown && state.toast.is_none() && !state.pending_forms.is_empty();
+    let mut items: Vec<(String, Color, Option<HitTarget>)> = Vec::new();
+    if !state.pending_forms.is_empty() && !form_message_shown {
+        items.push((
+            format!("[form {}]", state.pending_forms.len()),
+            warn_color(),
+            Some(HitTarget::StatusForm),
         ));
     }
-    if !state.session_connected {
-        right_items.push(("[offline]".to_owned(), WARN_COLOR, HitTarget::StatusHelp));
+    if state.queued_count > 0 {
+        items.push((format!("{} queued", state.queued_count), warn_color(), None));
     }
-    right_items.push((
+    if !state.session_connected && !offline_message {
+        items.push((
+            "[offline]".to_owned(),
+            warn_color(),
+            Some(HitTarget::StatusConnect),
+        ));
+    }
+    if !state.workers.is_empty() || state.show_workers_pane {
+        items.push((
+            format!("[Workers {}]", state.workers.len()),
+            if state.show_workers_pane {
+                tool_color()
+            } else {
+                text_faint_color()
+            },
+            Some(HitTarget::StatusWorkers),
+        ));
+    }
+    if state.bridge_active {
+        items.push(("bridge".to_owned(), ok_color(), None));
+    }
+    items.push((
+        if state.copy_mode { "copy:on" } else { "copy" }.to_owned(),
         if state.copy_mode {
-            "[Copy Mode ON]".to_owned()
+            warn_color()
         } else {
-            "[Copy]".to_owned()
+            text_faint_color()
         },
-        if state.copy_mode {
-            WARN_COLOR
-        } else {
-            TEXT_FAINT
-        },
-        HitTarget::StatusCopyMode,
+        Some(HitTarget::StatusCopyMode),
     ));
-    right_items.push((
-        "[Workers]".to_owned(),
-        if state.show_workers_pane {
-            TOOL_COLOR
-        } else {
-            TEXT_FAINT
-        },
-        HitTarget::StatusWorkers,
-    ));
-    right_items.push(("/help ".to_owned(), TEXT_FAINT, HitTarget::StatusHelp));
+    if !state.usage_summary.is_empty() {
+        items.push((state.usage_summary.clone(), text_muted_color(), None));
+    }
 
-    let right_w: usize = right_items.iter().map(|(t, _, _)| t.width() + 1).sum();
-    let width = area.width as usize;
-    let left_w = (col - area.x) as usize;
-    if left_w + right_w + 1 < width {
-        let pad = width - left_w - right_w;
-        left_parts.push(Span::raw(" ".repeat(pad)));
-        let mut rx = area.x + (left_w + pad) as u16;
-        for (text, color, target) in right_items {
-            let w = text.width() as u16;
-            hit_map.push_target(Rect::new(rx, area.y, w, 1), target);
-            left_parts.push(Span::styled(text, Style::default().fg(color)));
-            left_parts.push(Span::raw(" "));
-            rx += w + 1;
+    for (text, color, target) in items {
+        let item_w = text.width();
+        let needed = item_w + 3;
+        if used + needed > content_width {
+            continue;
         }
+        spans.push(Span::styled(" · ", Style::default().fg(text_faint_color())));
+        x = x.saturating_add(3);
+        let item_x = x;
+        spans.push(Span::styled(text, Style::default().fg(color)));
+        if let Some(target) = target {
+            hit_map.push_target(Rect::new(item_x, area.y, item_w as u16, 1), target);
+        }
+        x = x.saturating_add(item_w as u16);
+        used += needed;
     }
-    frame.render_widget(Paragraph::new(Line::from(left_parts)), area);
+
+    let help_x = area.x + area.width.saturating_sub(help_w as u16);
+    let current_end = x.saturating_sub(area.x) as usize;
+    if current_end < width.saturating_sub(help_w) {
+        spans.push(Span::raw(
+            " ".repeat(width.saturating_sub(help_w) - current_end),
+        ));
+    }
+    hit_map.push_target(
+        Rect::new(help_x, area.y, help_w as u16, 1),
+        HitTarget::StatusHelp,
+    );
+    spans.push(Span::styled(
+        help_text,
+        Style::default().fg(text_faint_color()),
+    ));
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 fn render_slash_popup(
@@ -406,27 +484,50 @@ fn render_slash_popup(
     let focused = selected.min(matches.len().saturating_sub(1));
     let start = focused.saturating_sub(visible.saturating_sub(1));
     let mut lines = Vec::with_capacity(visible);
+    let row_width = popup.width.saturating_sub(2) as usize;
     for (offset, cmd) in matches[start..start + visible].iter().enumerate() {
         let abs = start + offset;
         let is_sel = abs == focused;
-        let bg = if is_sel { ROW_FOCUS_BG } else { Color::Reset };
-        let marker = if is_sel { "▶ " } else { "  " };
+        let bg = if is_sel { row_focus_bg() } else { surface_bg() };
+        let focus = if is_sel {
+            crate::tui_app::theme::focus_modifier()
+        } else {
+            Modifier::empty()
+        };
+        let marker = if is_sel { "▸ " } else { "  " };
         let name_col = format!("{:<14}", cmd.name);
-        lines.push(Line::from(vec![
-            Span::styled(marker, Style::default().fg(ACCENT).bg(bg)),
+        let desc_width = row_width.saturating_sub(17);
+        let description = truncate_width(cmd.description, desc_width);
+        let mut spans = vec![
+            Span::styled(
+                marker,
+                accent_style().bg(bg).add_modifier(Modifier::BOLD | focus),
+            ),
             Span::styled(
                 name_col,
                 Style::default()
-                    .fg(if is_sel { ACCENT } else { TEXT_STRONG })
+                    .fg(if is_sel {
+                        accent_color()
+                    } else {
+                        text_strong_color()
+                    })
                     .bg(bg)
                     .add_modifier(if is_sel {
-                        Modifier::BOLD
+                        Modifier::BOLD | focus
                     } else {
-                        Modifier::empty()
+                        Modifier::BOLD
                     }),
             ),
-            Span::styled(cmd.description, Style::default().fg(TEXT_MUTED).bg(bg)),
-        ]));
+            Span::styled(description, text_muted_style().bg(bg).add_modifier(focus)),
+        ];
+        let used: usize = spans.iter().map(|span| span.content.as_ref().width()).sum();
+        if used < row_width {
+            spans.push(Span::styled(
+                " ".repeat(row_width - used),
+                Style::default().bg(bg).add_modifier(focus),
+            ));
+        }
+        lines.push(Line::from(spans));
         hit_map.push_target(
             Rect::new(
                 popup.x + 1,
@@ -440,7 +541,7 @@ fn render_slash_popup(
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(BORDER_FOCUS))
-        .title(Span::styled(" Commands ", Style::default().fg(TEXT_MUTED)));
+        .border_style(Style::default().fg(border_focus_color()))
+        .title(Span::styled(" Commands ", text_muted_style()));
     frame.render_widget(Paragraph::new(lines).block(block), popup);
 }

@@ -1,16 +1,20 @@
-use acpc_protocol::capabilities::{ResearchDepth, filter_models, format_research_command};
+use acpc_protocol::capabilities::{ResearchDepth, format_research_command};
 use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui_app::form_state::{FormFieldKind, FormState};
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{
-    BridgeOverlay, ModelPickerState, ModelPickerTarget, Overlay, SetupStep, session_matches,
-};
-use crate::tui_app::setup_input::{build_fusion_apply, handle_setup_key};
-use crate::tui_app::state::TuiState;
+use crate::tui_app::model_picker_input::handle_model_picker_key;
+use crate::tui_app::overlay_state::{BridgeOverlay, Overlay, SetupStep, session_matches};
+use crate::tui_app::render_overlays::HELP_LINE_COUNT;
+use crate::tui_app::setup_input::handle_setup_key;
+use crate::tui_app::state::{RenderMetrics, TuiState};
 
-pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
+pub fn handle_overlay_key(
+    state: &mut TuiState,
+    key: KeyEvent,
+    metrics: &RenderMetrics,
+) -> UiAction {
     if matches!(state.overlay, Some(Overlay::Setup(_))) {
         return handle_setup_key(state, key);
     }
@@ -19,8 +23,34 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             return UiAction::None;
         }
         if let Some(Overlay::ModelPicker(mut picker)) = state.overlay.take() {
+            if !picker.query.is_empty() {
+                picker.query.clear();
+                picker.selected = 0;
+                picker.scroll = 0;
+                state.overlay = Some(Overlay::ModelPicker(picker));
+                return UiAction::None;
+            }
             if let Some(setup) = picker.return_to_setup.take() {
                 state.overlay = Some(Overlay::Setup(setup));
+            }
+            return UiAction::None;
+        }
+        if let Some(Overlay::Sessions {
+            sessions,
+            selected: _,
+            scroll: _,
+            mut query,
+        }) = state.overlay.take()
+        {
+            if !query.is_empty() {
+                query.clear();
+                state.overlay = Some(Overlay::Sessions {
+                    sessions,
+                    selected: 0,
+                    scroll: 0,
+                    query,
+                });
+                return UiAction::None;
             }
             return UiAction::None;
         }
@@ -37,11 +67,11 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     let mut keep_overlay = true;
     let action = match &mut overlay {
         Overlay::FirstRun { selected } => match key.code {
-            KeyCode::Up | KeyCode::Left => {
+            KeyCode::Up => {
                 *selected = selected.saturating_sub(1);
                 UiAction::None
             }
-            KeyCode::Down | KeyCode::Right | KeyCode::Tab => {
+            KeyCode::Down => {
                 *selected = (*selected + 1).min(2);
                 UiAction::None
             }
@@ -84,6 +114,15 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
                 *scroll = scroll.saturating_add(8);
                 UiAction::None
             }
+            KeyCode::Home => {
+                *scroll = 0;
+                UiAction::None
+            }
+            KeyCode::End => {
+                let view = usize::from(metrics.screen_area.height.saturating_sub(4)).max(1);
+                *scroll = HELP_LINE_COUNT.saturating_sub(view);
+                UiAction::None
+            }
             KeyCode::Enter => {
                 keep_overlay = false;
                 UiAction::None
@@ -122,6 +161,26 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
                 }
                 UiAction::None
             }
+            KeyCode::PageUp => {
+                *selected = selected.saturating_sub(8);
+                *scroll = (*scroll).min(*selected);
+                UiAction::None
+            }
+            KeyCode::PageDown => {
+                *selected = selected
+                    .saturating_add(8)
+                    .min(harnesses.len().saturating_sub(1));
+                UiAction::None
+            }
+            KeyCode::Home => {
+                *selected = 0;
+                *scroll = 0;
+                UiAction::None
+            }
+            KeyCode::End => {
+                *selected = harnesses.len().saturating_sub(1);
+                UiAction::None
+            }
             KeyCode::Enter => {
                 if let Some(target) = harnesses.get(*selected) {
                     keep_overlay = false;
@@ -142,70 +201,116 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
                 .iter()
                 .filter(|item| session_matches(item, query.value()))
                 .count();
-            if key.modifiers.contains(KeyModifiers::CONTROL) {
+            let control_action = if key.modifiers.contains(KeyModifiers::CONTROL) {
                 match key.code {
+                    KeyCode::Char('n') | KeyCode::Char('N') => {
+                        keep_overlay = false;
+                        Some(UiAction::NewSession)
+                    }
+                    KeyCode::Char('o') | KeyCode::Char('O') => {
+                        let item = sessions
+                            .iter()
+                            .filter(|item| session_matches(item, query.value()))
+                            .nth(*selected);
+                        if let Some(item) = item {
+                            keep_overlay = false;
+                            Some(UiAction::OpenSessionHistory(item.id))
+                        } else {
+                            Some(UiAction::None)
+                        }
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some(action) = control_action {
+                action
+            } else {
+                match key.code {
+                    KeyCode::Up => {
+                        *selected = selected.saturating_sub(1);
+                        if *selected < *scroll {
+                            *scroll = *selected;
+                        }
+                        UiAction::None
+                    }
+                    KeyCode::Down => {
+                        if *selected + 1 < visible {
+                            *selected += 1;
+                        }
+                        UiAction::None
+                    }
+                    KeyCode::PageUp => {
+                        *selected = selected.saturating_sub(8);
+                        *scroll = (*scroll).min(*selected);
+                        UiAction::None
+                    }
+                    KeyCode::PageDown => {
+                        *selected = selected.saturating_add(8).min(visible.saturating_sub(1));
+                        UiAction::None
+                    }
+                    KeyCode::Home => {
+                        *selected = 0;
+                        *scroll = 0;
+                        UiAction::None
+                    }
+                    KeyCode::End => {
+                        *selected = visible.saturating_sub(1);
+                        UiAction::None
+                    }
                     KeyCode::Enter => {
                         if let Some(item) = sessions
                             .iter()
                             .filter(|item| session_matches(item, query.value()))
                             .nth(*selected)
                         {
-                            return UiAction::ResumeSession(item.id);
+                            keep_overlay = false;
+                            UiAction::ResumeSession(item.id)
+                        } else {
+                            UiAction::None
                         }
-                        return UiAction::None;
                     }
-                    KeyCode::Char('n') | KeyCode::Char('N') => {
-                        return UiAction::NewSession;
-                    }
-                    _ => {}
-                }
-            }
-            match key.code {
-                KeyCode::Up => {
-                    *selected = selected.saturating_sub(1);
-                    if *selected < *scroll {
-                        *scroll = *selected;
-                    }
-                    UiAction::None
-                }
-                KeyCode::Down => {
-                    if *selected + 1 < visible {
-                        *selected += 1;
-                    }
-                    UiAction::None
-                }
-                KeyCode::Enter => {
-                    if let Some(item) = sessions
-                        .iter()
-                        .filter(|item| session_matches(item, query.value()))
-                        .nth(*selected)
-                    {
-                        keep_overlay = false;
-                        UiAction::OpenSessionHistory(item.id)
-                    } else {
+                    _ => {
+                        if query.handle_key(key) {
+                            *selected = 0;
+                            *scroll = 0;
+                        }
                         UiAction::None
                     }
                 }
-                _ => {
-                    if query.handle_key(key) {
-                        *selected = 0;
-                        *scroll = 0;
-                    }
-                    UiAction::None
-                }
             }
         }
-        Overlay::Research { depth, topic } => match key.code {
-            KeyCode::Tab => {
-                *depth = match depth {
-                    ResearchDepth::Quick => ResearchDepth::Standard,
-                    ResearchDepth::Standard => ResearchDepth::Deep,
-                    ResearchDepth::Deep => ResearchDepth::Quick,
+        Overlay::Research {
+            depth,
+            topic,
+            focused,
+        } => match key.code {
+            KeyCode::Up | KeyCode::BackTab => {
+                *focused = (*focused + 1) % 2;
+                UiAction::None
+            }
+            KeyCode::Down | KeyCode::Tab => {
+                *focused = (*focused + 1) % 2;
+                UiAction::None
+            }
+            KeyCode::Left | KeyCode::Right if *focused == 0 => {
+                let forward = key.code == KeyCode::Right;
+                *depth = match (*depth, forward) {
+                    (ResearchDepth::Quick, true) => ResearchDepth::Standard,
+                    (ResearchDepth::Standard, true) => ResearchDepth::Deep,
+                    (ResearchDepth::Deep, true) => ResearchDepth::Quick,
+                    (ResearchDepth::Quick, false) => ResearchDepth::Deep,
+                    (ResearchDepth::Standard, false) => ResearchDepth::Quick,
+                    (ResearchDepth::Deep, false) => ResearchDepth::Standard,
                 };
                 UiAction::None
             }
             KeyCode::Enter => {
-                if !topic.value().trim().is_empty() {
+                if *focused == 0 {
+                    *focused = 1;
+                    UiAction::None
+                } else if !topic.value().trim().is_empty() {
                     keep_overlay = false;
                     UiAction::SubmitPrompt(format_research_command(*depth, topic.value()))
                 } else {
@@ -213,7 +318,9 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
                 }
             }
             _ => {
-                topic.handle_key(key);
+                if *focused == 1 {
+                    topic.handle_key(key);
+                }
                 UiAction::None
             }
         },
@@ -225,125 +332,6 @@ pub fn handle_overlay_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
         state.overlay = Some(overlay);
     }
     action
-}
-
-pub fn apply_model_picker_choice(
-    picker: &mut ModelPickerState,
-    chosen_id: String,
-    save_as_harness_default: bool,
-    keep_overlay: &mut bool,
-) -> UiAction {
-    *keep_overlay = false;
-    match picker.target {
-        ModelPickerTarget::ActiveSession => {
-            if save_as_harness_default {
-                UiAction::SelectModelAndSaveDefault {
-                    harness_id: picker.harness_id.clone(),
-                    model_id: chosen_id,
-                }
-            } else {
-                UiAction::SelectModel(chosen_id)
-            }
-        }
-        ModelPickerTarget::HarnessDefault { .. } => UiAction::SetHarnessDefaultModel {
-            id: picker.harness_id.clone(),
-            model_id: Some(chosen_id),
-        },
-        ModelPickerTarget::SetupTierLead => {
-            if let Some(setup) = picker.return_to_setup.as_mut() {
-                setup.lead_model = chosen_id;
-                return UiAction::ApplyFusion(build_fusion_apply(setup, true));
-            }
-            UiAction::None
-        }
-        ModelPickerTarget::SetupTierMiddle => {
-            if let Some(setup) = picker.return_to_setup.as_mut() {
-                setup.middle_model = chosen_id;
-                return UiAction::ApplyFusion(build_fusion_apply(setup, true));
-            }
-            UiAction::None
-        }
-        ModelPickerTarget::SetupTierWorker => {
-            if let Some(setup) = picker.return_to_setup.as_mut() {
-                setup.worker_model = chosen_id;
-                return UiAction::ApplyFusion(build_fusion_apply(setup, true));
-            }
-            UiAction::None
-        }
-        ModelPickerTarget::FormDefaultModel => {
-            if let Some(setup) = picker.return_to_setup.as_mut()
-                && let Some(form) = setup.form.as_mut()
-            {
-                form.default_model.set_value(chosen_id);
-            }
-            UiAction::None
-        }
-    }
-}
-
-pub fn handle_model_picker_key(
-    picker: &mut ModelPickerState,
-    key: KeyEvent,
-    keep_overlay: &mut bool,
-) -> UiAction {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('t') {
-        return UiAction::ProbeActiveHarnessForPicker(picker.harness_id.clone());
-    }
-    if key.modifiers.contains(KeyModifiers::CONTROL)
-        && key.code == KeyCode::Char('d')
-        && picker.allow_save_default
-    {
-        if let Some(chosen) = resolve_picker_selection(picker) {
-            return apply_model_picker_choice(picker, chosen, true, keep_overlay);
-        }
-        return UiAction::None;
-    }
-    let result = filter_models(
-        &picker.models,
-        picker.current_model.as_deref(),
-        picker.query.value(),
-    );
-    match key.code {
-        KeyCode::Up => {
-            picker.selected = picker.selected.saturating_sub(1);
-            if picker.selected < picker.scroll {
-                picker.scroll = picker.selected;
-            }
-            UiAction::None
-        }
-        KeyCode::Down => {
-            if picker.selected + 1 < result.matches.len() {
-                picker.selected += 1;
-            }
-            UiAction::None
-        }
-        KeyCode::Enter => {
-            if let Some(chosen) = resolve_picker_selection(picker) {
-                return apply_model_picker_choice(picker, chosen, false, keep_overlay);
-            }
-            UiAction::None
-        }
-        _ => {
-            if picker.query.handle_key(key) {
-                picker.selected = 0;
-                picker.scroll = 0;
-            }
-            UiAction::None
-        }
-    }
-}
-
-pub fn resolve_picker_selection(picker: &ModelPickerState) -> Option<String> {
-    let result = filter_models(
-        &picker.models,
-        picker.current_model.as_deref(),
-        picker.query.value(),
-    );
-    if let Some(chosen) = result.matches.get(picker.selected) {
-        return Some(chosen.id.clone());
-    }
-    let custom = picker.query.value().trim();
-    (!custom.is_empty()).then(|| custom.to_owned())
 }
 
 fn handle_bridge_key(ov: &mut BridgeOverlay, key: KeyEvent, keep_overlay: &mut bool) -> UiAction {
@@ -396,6 +384,12 @@ fn handle_form_key(
     key: KeyEvent,
     keep_overlay: &mut bool,
 ) -> UiAction {
+    if key.code != KeyCode::Enter {
+        if !form.error.is_empty() && state.notice == form.error {
+            state.notice.clear();
+        }
+        form.error.clear();
+    }
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('d') {
         *keep_overlay = false;
         return UiAction::ResolveForm(form.decision_id, FormDecision::Decline);
@@ -404,27 +398,37 @@ fn handle_form_key(
         return match key.code {
             KeyCode::Enter => match form.build_answer() {
                 Ok(content) => {
-                    *keep_overlay = false;
                     UiAction::ResolveForm(form.decision_id, FormDecision::Accept { content })
                 }
                 Err(message) => {
+                    form.error = message.clone();
                     state.notice = message;
                     UiAction::None
                 }
             },
-            KeyCode::Backspace => {
-                form.raw_json.pop();
+            _ => {
+                form.raw_json.handle_key(key);
                 UiAction::None
             }
-            KeyCode::Char(ch) => {
-                form.raw_json.push(ch);
-                UiAction::None
-            }
-            _ => UiAction::None,
         };
     }
 
     let len = form.fields.len();
+    if len == 0 {
+        return match key.code {
+            KeyCode::Enter => match form.build_answer() {
+                Ok(content) => {
+                    UiAction::ResolveForm(form.decision_id, FormDecision::Accept { content })
+                }
+                Err(message) => {
+                    form.error = message.clone();
+                    state.notice = message;
+                    UiAction::None
+                }
+            },
+            _ => UiAction::None,
+        };
+    }
     match key.code {
         KeyCode::Up | KeyCode::BackTab => {
             form.selected = (form.selected + len - 1) % len;
@@ -441,7 +445,10 @@ fn handle_form_key(
                     FormFieldKind::Enum { options, selected } if !options.is_empty() => {
                         *selected = (*selected + options.len() - 1) % options.len();
                     }
-                    _ => {}
+                    FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
+                        text.handle_key(key);
+                    }
+                    FormFieldKind::Enum { .. } => {}
                 }
             }
             UiAction::None
@@ -453,7 +460,10 @@ fn handle_form_key(
                     FormFieldKind::Enum { options, selected } if !options.is_empty() => {
                         *selected = (*selected + 1) % options.len();
                     }
-                    _ => {}
+                    FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
+                        text.handle_key(key);
+                    }
+                    FormFieldKind::Enum { .. } => {}
                 }
             }
             UiAction::None
@@ -462,7 +472,9 @@ fn handle_form_key(
             if let Some(field) = form.fields.get_mut(form.selected) {
                 match &mut field.kind {
                     FormFieldKind::Boolean(b) => *b = !*b,
-                    FormFieldKind::Text(text) => text.push(' '),
+                    FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
+                        text.handle_key(key);
+                    }
                     _ => {}
                 }
             }
@@ -470,19 +482,19 @@ fn handle_form_key(
         }
         KeyCode::Enter => match form.build_answer() {
             Ok(content) => {
-                *keep_overlay = false;
                 UiAction::ResolveForm(form.decision_id, FormDecision::Accept { content })
             }
             Err(message) => {
+                form.error = message.clone();
                 state.notice = message;
                 UiAction::None
             }
         },
-        KeyCode::Backspace => {
+        KeyCode::Backspace | KeyCode::Delete | KeyCode::Home | KeyCode::End => {
             if let Some(field) = form.fields.get_mut(form.selected) {
                 match &mut field.kind {
                     FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
-                        text.pop();
+                        text.handle_key(key);
                     }
                     _ => {}
                 }
@@ -492,11 +504,17 @@ fn handle_form_key(
         KeyCode::Char(ch) => {
             if let Some(field) = form.fields.get_mut(form.selected) {
                 match &mut field.kind {
-                    FormFieldKind::Text(text) => text.push(ch),
+                    FormFieldKind::Text(text) => {
+                        text.handle_key(key);
+                    }
                     FormFieldKind::Number { text, .. }
-                        if ch.is_ascii_digit() || matches!(ch, '.' | '-') =>
+                        if ch.is_ascii_digit()
+                            || matches!(ch, '.' | '-' | '+' | 'e' | 'E')
+                            || key
+                                .modifiers
+                                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
                     {
-                        text.push(ch);
+                        text.handle_key(key);
                     }
                     _ => {}
                 }

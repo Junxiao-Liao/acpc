@@ -3,7 +3,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::tui_app::theme::{ACCENT, TEXT, TEXT_FAINT, USER_COLOR};
+use crate::tui_app::theme::{accent_color, text_color, text_faint_color, user_color};
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct TextInput {
@@ -151,25 +151,25 @@ impl TextInput {
                     Span::styled(
                         " ",
                         Style::default()
-                            .fg(Color::Black)
-                            .bg(ACCENT)
+                            .fg(crate::tui_app::theme::on_accent_color())
+                            .bg(accent_color())
                             .add_modifier(Modifier::BOLD),
                     ),
                     Span::styled(
                         truncate_width(placeholder, max_width.saturating_sub(1)),
-                        Style::default().fg(TEXT_FAINT).bg(bg),
+                        Style::default().fg(text_faint_color()).bg(bg),
                     ),
                 ];
             }
             return vec![Span::styled(
                 truncate_width(placeholder, max_width),
-                Style::default().fg(TEXT_FAINT).bg(bg),
+                Style::default().fg(text_faint_color()).bg(bg),
             )];
         }
         if !focused {
             return vec![Span::styled(
                 truncate_width(&display_text, max_width),
-                Style::default().fg(TEXT).bg(bg),
+                Style::default().fg(text_color()).bg(bg),
             )];
         }
         let cursor_char_idx = self.text[..self.cursor].chars().count();
@@ -189,7 +189,10 @@ impl TextInput {
         };
         let mut spans = Vec::new();
         if !before.is_empty() {
-            spans.push(Span::styled(before, Style::default().fg(USER_COLOR).bg(bg)));
+            spans.push(Span::styled(
+                before,
+                Style::default().fg(user_color()).bg(bg),
+            ));
         }
         let cursor_str = at_cursor
             .map(|ch| ch.to_string())
@@ -197,14 +200,49 @@ impl TextInput {
         spans.push(Span::styled(
             cursor_str,
             Style::default()
-                .fg(Color::Black)
-                .bg(ACCENT)
+                .fg(crate::tui_app::theme::on_accent_color())
+                .bg(accent_color())
                 .add_modifier(Modifier::BOLD),
         ));
         if !after.is_empty() {
-            spans.push(Span::styled(after, Style::default().fg(USER_COLOR).bg(bg)));
+            spans.push(Span::styled(
+                after,
+                Style::default().fg(user_color()).bg(bg),
+            ));
         }
         spans
+    }
+
+    pub fn cursor_visual_col(&self, max_width: usize) -> usize {
+        if self.text.is_empty() {
+            return 0;
+        }
+        let cursor_char_idx = self.text[..self.cursor].chars().count();
+        let chars: Vec<char> = self.text.chars().collect();
+        let budget = max_width.max(4);
+        let (window_start, _) = visible_window(&chars, cursor_char_idx, budget);
+        chars[window_start..cursor_char_idx.min(chars.len())]
+            .iter()
+            .map(|ch| ch.width().unwrap_or(1).max(1))
+            .sum()
+    }
+
+    pub fn move_cursor_to_visual_col(&mut self, max_width: usize, col: usize) {
+        let cursor_char_idx = self.text[..self.cursor].chars().count();
+        let chars: Vec<char> = self.text.chars().collect();
+        let budget = max_width.max(4);
+        let (window_start, _) = visible_window(&chars, cursor_char_idx, budget);
+        let mut used = 0usize;
+        let mut char_idx = window_start;
+        while char_idx < chars.len() {
+            let ch_w = chars[char_idx].width().unwrap_or(1).max(1);
+            if used + ch_w / 2 >= col || used + ch_w > budget {
+                break;
+            }
+            used += ch_w;
+            char_idx += 1;
+        }
+        self.cursor = chars[..char_idx].iter().collect::<String>().len();
     }
 
     fn move_word_left(&mut self) {

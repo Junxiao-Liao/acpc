@@ -2,18 +2,21 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
+use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::markdown::{render_markdown_wrapped, wrap_source_plain};
+use crate::tui_app::render_workers::render_workers;
 use crate::tui_app::selection::{RenderedLine, apply_transcript_highlight};
 use crate::tui_app::state::{RenderMetrics, TranscriptItem, TuiState};
 use crate::tui_app::theme::{
-    ACCENT, ERR_COLOR, OK_COLOR, SPINNER, SURFACE_RAISED, TEXT_FAINT, TEXT_MUTED, TEXT_STRONG,
-    TOOL_COLOR, USER_COLOR, WARN_COLOR,
+    SPINNER, accent_style, err_color, ok_color, surface_bg, text_faint_color, text_muted_style,
+    text_strong_style, tool_color, user_color, warn_color,
 };
+use crate::tui_app::transcript_folds::append_transcript_items;
 use crate::tui_app::ui_chrome::{
-    DividerId, DividerMetrics, HitMap, HitTarget, ScrollZone, render_divider, render_scrollbar,
+    DividerId, DividerMetrics, HitMap, HitTarget, ScrollZone, preserve_inner_spaces,
+    render_divider, render_scrollbar_always,
 };
 
 pub fn render_body(
@@ -22,11 +25,13 @@ pub fn render_body(
     state: &TuiState,
     metrics: &mut RenderMetrics,
 ) {
-    if state.show_workers_pane && area.width >= 82 {
+    if state.show_workers_pane && area.width >= 96 {
         let pct = state.workers_split_pct.clamp(35, 82);
-        let left_w = ((area.width as u32 * pct as u32) / 100).max(36) as u16;
+        let desired_right = (area.width as u32 * (100 - pct) as u32 / 100) as u16;
+        let max_right = (area.width / 2).min(42);
+        let right_w = desired_right.clamp(28.min(max_right), max_right.max(1));
+        let left_w = area.width.saturating_sub(right_w + 1);
         let div_x = area.x + left_w;
-        let right_w = area.width.saturating_sub(left_w + 1);
         let left_area = Rect::new(area.x, area.y, left_w, area.height);
         let div_area = Rect::new(div_x, area.y, 1, area.height);
         let right_area = Rect::new(div_x + 1, area.y, right_w, area.height);
@@ -40,6 +45,26 @@ pub fn render_body(
             container: area,
         });
         render_workers(frame, right_area, state, &mut metrics.hit_map);
+    } else if state.show_workers_pane && area.height >= 10 {
+        let strip_h = (area.height / 4).clamp(3, 5);
+        let transcript_h = area.height.saturating_sub(strip_h);
+        let transcript_area = Rect::new(area.x, area.y, area.width, transcript_h);
+        let rule_area = Rect::new(area.x, area.y + transcript_h, area.width, 1);
+        let workers_area = Rect::new(
+            area.x,
+            area.y + transcript_h + 1,
+            area.width,
+            strip_h.saturating_sub(1),
+        );
+        render_transcript(frame, transcript_area, state, metrics);
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                "─".repeat(area.width as usize),
+                Style::default().fg(text_faint_color()),
+            )),
+            rule_area,
+        );
+        render_workers(frame, workers_area, state, &mut metrics.hit_map);
     } else {
         render_transcript(frame, area, state, metrics);
     }
@@ -58,8 +83,17 @@ fn render_transcript(
         && state.streaming_assistant.is_empty()
         && state.streaming_thought.is_empty()
     {
-        metrics.transcript_area = area;
-        render_welcome(frame, area, state, &mut metrics.hit_map);
+        let content_area = Rect {
+            width: area.width.saturating_sub(1),
+            ..area
+        };
+        metrics.transcript_area = content_area;
+        render_welcome(frame, content_area, state, &mut metrics.hit_map);
+        if let Some(sb) =
+            render_scrollbar_always(frame, area, 1, area.height.max(1) as usize, 0, false)
+        {
+            metrics.hit_map.push_scrollbar(ScrollZone::Transcript, sb);
+        }
         return;
     }
 
@@ -80,12 +114,32 @@ fn render_transcript(
     let end_line = (start_line + viewport_h).min(total_lines);
 
     for (offset, line) in cache.lines[start_line..end_line].iter().enumerate() {
-        if let Some(block_idx) = line.copy_block {
+        if let Some(fold_key) = line.fold_key {
             let row_y = content_area.y + offset as u16;
             metrics.hit_map.push_target(
-                Rect::new(content_area.x, row_y, content_area.width.min(32), 1),
-                HitTarget::CopyCodeBlock(block_idx),
+                Rect::new(content_area.x, row_y, content_area.width, 1),
+                HitTarget::TranscriptFold(fold_key),
             );
+        }
+        if let Some(block_idx) = line.copy_block
+            && let Some(copy_span) = line.line.spans.last()
+        {
+            let row_y = content_area.y + offset as u16;
+            let copy_w = copy_span.content.as_ref().width() as u16;
+            let copy_x = content_area.x
+                + line
+                    .line
+                    .spans
+                    .iter()
+                    .take(line.line.spans.len().saturating_sub(1))
+                    .map(|span| span.content.as_ref().width() as u16)
+                    .sum::<u16>();
+            if copy_x.saturating_add(copy_w) <= content_area.x.saturating_add(content_area.width) {
+                metrics.hit_map.push_target(
+                    Rect::new(copy_x, row_y, copy_w, 1),
+                    HitTarget::CopyCodeBlock(block_idx),
+                );
+            }
         }
     }
 
@@ -106,8 +160,9 @@ fn render_transcript(
         })
         .collect::<Vec<_>>();
     frame.render_widget(Paragraph::new(visible_lines), content_area);
+    preserve_inner_spaces(frame, content_area);
 
-    if let Some(sb) = render_scrollbar(
+    if let Some(sb) = render_scrollbar_always(
         frame,
         area,
         total_lines,
@@ -182,14 +237,13 @@ fn refresh_transcript_cache(
     }
     let mut lines = Vec::new();
     let mut code_blocks = Vec::new();
-    for (block_lines, blocks) in item_lines.iter().zip(item_blocks.iter()) {
-        append_block(
-            &mut lines,
-            &mut code_blocks,
-            block_lines.clone(),
-            blocks.clone(),
-        );
-    }
+    append_transcript_items(
+        &mut lines,
+        &mut code_blocks,
+        state,
+        &item_lines,
+        &item_blocks,
+    );
     append_streaming(state, wrap_width, &mut lines, &mut code_blocks);
     cache.version = state.transcript_version;
     cache.wrap_width = wrap_width;
@@ -203,28 +257,22 @@ fn refresh_transcript_cache(
 fn build_transcript_lines(state: &TuiState, wrap_width: usize) -> (Vec<RenderedLine>, Vec<String>) {
     let mut lines: Vec<RenderedLine> = Vec::new();
     let mut code_blocks: Vec<String> = Vec::new();
+    let mut item_lines = Vec::with_capacity(state.transcript.len());
+    let mut item_blocks = Vec::with_capacity(state.transcript.len());
     for item in &state.transcript {
         let (block_lines, blocks) = wrap_block(item, wrap_width);
-        append_block(&mut lines, &mut code_blocks, block_lines, blocks);
+        item_lines.push(block_lines);
+        item_blocks.push(blocks);
     }
+    append_transcript_items(
+        &mut lines,
+        &mut code_blocks,
+        state,
+        &item_lines,
+        &item_blocks,
+    );
     append_streaming(state, wrap_width, &mut lines, &mut code_blocks);
     (lines, code_blocks)
-}
-
-fn append_block(
-    lines: &mut Vec<RenderedLine>,
-    code_blocks: &mut Vec<String>,
-    block_lines: Vec<RenderedLine>,
-    blocks: Vec<String>,
-) {
-    let offset = code_blocks.len();
-    code_blocks.extend(blocks);
-    lines.extend(block_lines.into_iter().map(|mut line| {
-        if let Some(block_idx) = line.copy_block.as_mut() {
-            *block_idx += offset;
-        }
-        line
-    }));
 }
 
 pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine>, Vec<String>) {
@@ -241,13 +289,12 @@ pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine
                         "  "
                     };
                     let line = Line::from(vec![
-                        Span::styled(
-                            prefix,
-                            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
-                        ),
+                        Span::styled(prefix, accent_style().add_modifier(Modifier::BOLD)),
                         Span::styled(
                             chunk.clone(),
-                            Style::default().fg(USER_COLOR).add_modifier(Modifier::BOLD),
+                            Style::default()
+                                .fg(user_color())
+                                .add_modifier(Modifier::BOLD),
                         ),
                     ]);
                     lines.push(RenderedLine::plain(
@@ -265,7 +312,7 @@ pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine
                 Line::from(Span::styled(
                     "  thinking",
                     Style::default()
-                        .fg(TEXT_FAINT)
+                        .fg(text_faint_color())
                         .add_modifier(Modifier::ITALIC),
                 )),
                 String::new(),
@@ -277,12 +324,10 @@ pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine
                 for (idx, chunk) in chunks.into_iter().enumerate() {
                     lines.push(RenderedLine::plain(
                         Line::from(vec![
-                            Span::styled("  │ ", Style::default().fg(TEXT_FAINT)),
+                            Span::styled("  │ ", Style::default().fg(text_faint_color())),
                             Span::styled(
                                 chunk.clone(),
-                                Style::default()
-                                    .fg(TEXT_MUTED)
-                                    .add_modifier(Modifier::ITALIC),
+                                text_muted_style().add_modifier(Modifier::ITALIC),
                             ),
                         ]),
                         chunk,
@@ -301,33 +346,35 @@ pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine
         }
         TranscriptItem::Tool { title, status, .. } => {
             let (glyph, color) = match status.as_str() {
-                "completed" | "done" | "ok" => ("✓", OK_COLOR),
-                "failed" | "error" => ("✗", ERR_COLOR),
-                "cancelled" => ("○", WARN_COLOR),
-                _ => (SPINNER[0], TOOL_COLOR),
+                "completed" | "done" | "ok" => ("✓", ok_color()),
+                "failed" | "error" => ("×", err_color()),
+                "cancelled" => ("⊘", warn_color()),
+                "waiting" | "pending" | "queued" => {
+                    ("◌", crate::tui_app::theme::text_muted_color())
+                }
+                _ => ("●", tool_color()),
             };
             let src = format!("{title} [{status}]");
             let rendered = RenderedLine::plain(
                 Line::from(vec![
                     Span::styled(format!("  {glyph} "), Style::default().fg(color)),
-                    Span::styled(title.clone(), Style::default().fg(TEXT_MUTED)),
-                    Span::styled(format!("  [{status}]"), Style::default().fg(TEXT_FAINT)),
+                    Span::styled(title.clone(), text_muted_style()),
+                    Span::styled(
+                        format!("  [{status}]"),
+                        Style::default().fg(text_faint_color()),
+                    ),
                 ]),
                 src,
                 4,
                 None,
             );
-            if matches!(glyph, "⠋") {
-                lines.push(rendered.animated());
-            } else {
-                lines.push(rendered);
-            }
+            lines.push(rendered);
         }
         TranscriptItem::System(text) => {
             lines.push(RenderedLine::plain(
                 Line::from(vec![
-                    Span::styled("  · ", Style::default().fg(TEXT_FAINT)),
-                    Span::styled(text.clone(), Style::default().fg(TEXT_MUTED)),
+                    Span::styled("  · ", Style::default().fg(text_faint_color())),
+                    Span::styled(text.clone(), text_muted_style()),
                 ]),
                 text.clone(),
                 4,
@@ -350,7 +397,7 @@ fn append_streaming(
             Line::from(Span::styled(
                 "  thinking…",
                 Style::default()
-                    .fg(TEXT_FAINT)
+                    .fg(text_faint_color())
                     .add_modifier(Modifier::ITALIC),
             )),
             String::new(),
@@ -362,12 +409,10 @@ fn append_streaming(
             for (idx, chunk) in chunks.into_iter().enumerate() {
                 lines.push(RenderedLine::plain(
                     Line::from(vec![
-                        Span::styled("  │ ", Style::default().fg(TEXT_FAINT)),
+                        Span::styled("  │ ", Style::default().fg(text_faint_color())),
                         Span::styled(
                             chunk.clone(),
-                            Style::default()
-                                .fg(TEXT_MUTED)
-                                .add_modifier(Modifier::ITALIC),
+                            text_muted_style().add_modifier(Modifier::ITALIC),
                         ),
                     ]),
                     chunk,
@@ -396,11 +441,8 @@ fn append_streaming(
         lines.push(
             RenderedLine::plain(
                 Line::from(vec![
-                    Span::styled(format!("  {spinner} "), Style::default().fg(ACCENT)),
-                    Span::styled(
-                        format!("Working{elapsed}..."),
-                        Style::default().fg(TEXT_MUTED),
-                    ),
+                    Span::styled(format!("  {spinner} "), accent_style()),
+                    Span::styled(format!("Working{elapsed}..."), text_muted_style()),
                 ]),
                 String::new(),
                 4,
@@ -419,28 +461,22 @@ fn render_welcome(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: 
         format!("{} ({model})", state.harness)
     };
     let cwd = state.local_cwd.display().to_string();
-    let quick_y = area.y + 7;
     let quick_items = ["/setup", "/model", "/tiers", "/resume", "/help"];
     let mut quick_spans = vec![Span::raw("  ")];
-    let mut col = area.x + 2;
+    let mut chip_cols = Vec::new();
+    let mut col = 2usize;
     for (idx, cmd) in quick_items.iter().enumerate() {
         if idx > 0 {
             quick_spans.push(Span::raw("  "));
             col += 2;
         }
         let chip = format!(" {cmd} ");
-        let cw = chip.width() as u16;
-        if col + cw <= area.x + area.width {
-            hit_map.push_target(
-                Rect::new(col, quick_y, cw, 1),
-                HitTarget::WelcomeAction(cmd),
-            );
+        let cw = chip.width();
+        if col + cw <= area.width as usize {
+            chip_cols.push((col, cw, *cmd));
             quick_spans.push(Span::styled(
                 chip,
-                Style::default()
-                    .fg(ACCENT)
-                    .bg(SURFACE_RAISED)
-                    .add_modifier(Modifier::BOLD),
+                accent_style().bg(surface_bg()).add_modifier(Modifier::BOLD),
             ));
             col += cw;
         }
@@ -450,26 +486,23 @@ fn render_welcome(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: 
         Line::raw(""),
         Line::from(vec![
             Span::raw("  "),
-            Span::styled(
-                "acpc",
-                Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
-            ),
+            Span::styled("acpc", accent_style().add_modifier(Modifier::BOLD)),
         ]),
         Line::raw(""),
         Line::from(vec![
-            Span::styled("  Harness   ", Style::default().fg(TEXT_FAINT)),
-            Span::styled(harness_label, Style::default().fg(TEXT_STRONG)),
+            Span::styled("  Harness   ", Style::default().fg(text_faint_color())),
+            Span::styled(harness_label, text_strong_style()),
         ]),
         Line::from(vec![
-            Span::styled("  Tiers     ", Style::default().fg(TEXT_FAINT)),
-            Span::styled(state.tier_summary(), Style::default().fg(TOOL_COLOR)),
+            Span::styled("  Tiers     ", Style::default().fg(text_faint_color())),
+            Span::styled(state.tier_summary(), Style::default().fg(tool_color())),
         ]),
         Line::from(vec![
-            Span::styled("  Workspace ", Style::default().fg(TEXT_FAINT)),
-            Span::styled(cwd, Style::default().fg(TEXT_MUTED)),
+            Span::styled("  Workspace ", Style::default().fg(text_faint_color())),
+            Span::styled(cwd, text_muted_style()),
         ]),
         Line::from(vec![
-            Span::styled("  State     ", Style::default().fg(TEXT_FAINT)),
+            Span::styled("  State     ", Style::default().fg(text_faint_color())),
             Span::styled(
                 if state.session_connected {
                     "connected"
@@ -477,85 +510,28 @@ fn render_welcome(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: 
                     "disconnected — launches on first send"
                 },
                 Style::default().fg(if state.session_connected {
-                    OK_COLOR
+                    ok_color()
                 } else {
-                    WARN_COLOR
+                    warn_color()
                 }),
             ),
         ]),
         Line::raw(""),
         Line::from(quick_spans),
     ];
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
-}
-
-fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
-    hit_map.push_scroll_zone(area, ScrollZone::Workers);
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    if state.workers.is_empty() {
-        lines.push(Line::from(Span::styled(
-            " No active workers yet.",
-            Style::default().fg(TEXT_FAINT),
-        )));
-    } else {
-        for card in state.workers.values() {
-            let color = match card.status.as_str() {
-                "idle" | "completed" => OK_COLOR,
-                "error" | "failed" => ERR_COLOR,
-                _ => TOOL_COLOR,
-            };
-            lines.push(Line::from(vec![
-                Span::styled(
-                    format!(" {}", card.title),
-                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(format!(" [{}]", card.status), Style::default().fg(color)),
-            ]));
-            if !card.summary.is_empty() {
-                lines.push(Line::from(Span::styled(
-                    format!("  {}", card.summary),
-                    Style::default().fg(TEXT_MUTED),
-                )));
-            }
-            lines.push(Line::raw(""));
+    for (row, line) in lines.into_iter().enumerate() {
+        if row >= area.height as usize {
+            break;
         }
-    }
-    let header = Rect::new(area.x, area.y, area.width, 1);
-    let list_area = Rect::new(
-        area.x,
-        area.y + 1,
-        area.width,
-        area.height.saturating_sub(1),
-    );
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            " Workers",
-            Style::default().fg(TEXT_MUTED).add_modifier(Modifier::BOLD),
-        ))),
-        header,
-    );
-    let view_h = list_area.height as usize;
-    let total = lines.len();
-    let max_scroll = total.saturating_sub(view_h);
-    let scroll = state.workers_scroll.min(max_scroll);
-    let visible: Vec<Line<'static>> = lines.into_iter().skip(scroll).take(view_h).collect();
-    frame.render_widget(
-        Paragraph::new(visible).wrap(Wrap { trim: false }),
-        Rect::new(
-            list_area.x,
-            list_area.y,
-            list_area.width.saturating_sub(1),
-            list_area.height,
-        ),
-    );
-    if let Some(sb) = render_scrollbar(
-        frame,
-        list_area,
-        total,
-        view_h,
-        scroll,
-        state.active_scrollbar_drag == Some(ScrollZone::Workers),
-    ) {
-        hit_map.push_scrollbar(ScrollZone::Workers, sb);
+        let row_area = Rect::new(area.x, area.y + row as u16, area.width, 1);
+        if row == 8 {
+            for (chip_col, chip_w, cmd) in &chip_cols {
+                hit_map.push_target(
+                    Rect::new(area.x + *chip_col as u16, row_area.y, *chip_w as u16, 1),
+                    HitTarget::WelcomeAction(cmd),
+                );
+            }
+        }
+        frame.render_widget(Paragraph::new(line), row_area);
     }
 }

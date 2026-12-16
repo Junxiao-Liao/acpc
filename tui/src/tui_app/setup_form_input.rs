@@ -21,17 +21,18 @@ pub fn handle_form_key(setup: &mut SetupScreen, key: KeyEvent) -> UiAction {
     let slot = form.focused_slot();
 
     match key.code {
-        KeyCode::Tab | KeyCode::Down => {
+        KeyCode::Down | KeyCode::Tab => {
             form.focused = (form.focused + 1) % count;
             return UiAction::None;
         }
-        KeyCode::BackTab | KeyCode::Up => {
+        KeyCode::Up | KeyCode::BackTab => {
             form.focused = (form.focused + count - 1) % count;
             return UiAction::None;
         }
         KeyCode::Enter => match slot {
             HarnessFormSlot::ToggleAdvanced => {
                 form.show_advanced = !form.show_advanced;
+                form.focused = form.focused.min(form.focus_slots().len().saturating_sub(1));
                 return UiAction::None;
             }
             HarnessFormSlot::DefaultModel if !form.probed_models.is_empty() => {
@@ -52,14 +53,29 @@ pub fn handle_form_key(setup: &mut SetupScreen, key: KeyEvent) -> UiAction {
                 return UiAction::None;
             }
         },
-        KeyCode::Char(' ') if slot == HarnessFormSlot::ToggleAdvanced => {
+        KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right
+            if slot == HarnessFormSlot::ToggleAdvanced =>
+        {
             form.show_advanced = !form.show_advanced;
+            form.focused = form.focused.min(form.focus_slots().len().saturating_sub(1));
             return UiAction::None;
         }
         KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right
             if slot == HarnessFormSlot::ConsumerSub =>
         {
             form.consumer_subscription = !form.consumer_subscription;
+            return UiAction::None;
+        }
+        KeyCode::Left | KeyCode::Right
+            if matches!(
+                slot,
+                HarnessFormSlot::Probe | HarnessFormSlot::Save | HarnessFormSlot::Cancel
+            ) =>
+        {
+            let first_action = count.saturating_sub(3);
+            let offset = form.focused.saturating_sub(first_action);
+            let delta = if key.code == KeyCode::Left { 2 } else { 1 };
+            form.focused = first_action + (offset + delta) % 3;
             return UiAction::None;
         }
         _ => {}
@@ -102,6 +118,8 @@ pub fn take_form_model_picker(
         harness_id: id,
         models: form.probed_models.clone(),
         current_model: non_empty(form.default_model.value()),
+        effort_options: Vec::new(),
+        effort_selected: 0,
         loading: false,
         query: TextInput::default(),
         selected: 0,
@@ -150,6 +168,24 @@ pub fn submit_form(form: &mut HarnessForm) -> UiAction {
     }
 }
 
+fn move_model_selection(setup: &mut SetupScreen, delta: isize, total: usize) {
+    setup.model_selected = if delta < 0 {
+        setup.model_selected.saturating_sub(delta.unsigned_abs())
+    } else {
+        setup
+            .model_selected
+            .saturating_add(delta as usize)
+            .min(total.saturating_sub(1))
+    };
+    if setup.model_selected < setup.model_scroll {
+        setup.model_scroll = setup.model_selected;
+    }
+    let visible = 8;
+    if setup.model_selected >= setup.model_scroll + visible {
+        setup.model_scroll = setup.model_selected + 1 - visible;
+    }
+}
+
 pub fn handle_models_step_key(
     setup: &mut SetupScreen,
     key: KeyEvent,
@@ -162,12 +198,31 @@ pub fn handle_models_step_key(
     match key.code {
         KeyCode::Up | KeyCode::Char('k') => {
             setup.model_selected = setup.model_selected.saturating_sub(1);
+            if setup.model_selected < setup.model_scroll {
+                setup.model_scroll = setup.model_selected;
+            }
             UiAction::None
         }
         KeyCode::Down | KeyCode::Char('j') => {
-            if setup.model_selected + 1 < total {
-                setup.model_selected += 1;
-            }
+            move_model_selection(setup, 1, total);
+            UiAction::None
+        }
+        KeyCode::PageDown => {
+            move_model_selection(setup, 8, total);
+            UiAction::None
+        }
+        KeyCode::PageUp => {
+            move_model_selection(setup, -8, total);
+            UiAction::None
+        }
+        KeyCode::Home => {
+            setup.model_selected = 0;
+            setup.model_scroll = 0;
+            UiAction::None
+        }
+        KeyCode::End => {
+            setup.model_selected = total.saturating_sub(1);
+            setup.model_scroll = setup.model_selected.saturating_sub(7);
             UiAction::None
         }
         KeyCode::Char('p') | KeyCode::Char('t') => {

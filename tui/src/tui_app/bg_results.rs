@@ -14,8 +14,7 @@ fn close_finished_fusion_setup(state: &mut TuiState) {
     let should_close = matches!(
         state.overlay.as_ref(),
         Some(Overlay::Setup(setup))
-            if !setup.first_run
-                && setup.step == SetupStep::Tiers
+            if setup.step == SetupStep::Tiers
                 && setup.form.is_none()
                 && setup.pending_consent.is_none()
                 && setup.tier_dropdown.is_none()
@@ -50,14 +49,18 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                             setup.status_is_error = false;
                         }
                     }
-                    state.set_toast(format!("Synced {count} agent(s)."), ToastKind::Success);
+                    if !matches!(state.overlay, Some(Overlay::Setup(_))) {
+                        state.set_toast(format!("Synced {count} agent(s)."), ToastKind::Success);
+                    }
                 }
                 Err(error) => {
                     if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
                         setup.status = format!("Registry sync failed: {error}");
                         setup.status_is_error = true;
                     }
-                    state.set_toast(format!("Registry sync failed: {error}"), ToastKind::Error);
+                    if !matches!(state.overlay, Some(Overlay::Setup(_))) {
+                        state.set_toast(format!("Registry sync failed: {error}"), ToastKind::Error);
+                    }
                 }
             }
         }
@@ -115,13 +118,16 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         setup.status = format!("Probe '{label}': {summary}");
                         setup.status_is_error = false;
                     } else if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut()
+                        && harness_id.as_deref() == Some(picker.harness_id.as_str())
                         && !result.models.is_empty()
                     {
                         picker.models = result.models.clone();
                         picker.selected = 0;
                         picker.scroll = 0;
                     }
-                    state.set_toast(format!("Probe '{label}': {summary}"), ToastKind::Success);
+                    if !matches!(state.overlay, Some(Overlay::Setup(_))) {
+                        state.set_toast(format!("Probe '{label}': {summary}"), ToastKind::Success);
+                    }
                 }
                 Err(error) => {
                     if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
@@ -132,7 +138,12 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         setup.status = format!("Probe '{label}' failed: {error}");
                         setup.status_is_error = true;
                     }
-                    state.set_toast(format!("Probe '{label}' failed: {error}"), ToastKind::Error);
+                    if !matches!(state.overlay, Some(Overlay::Setup(_))) {
+                        state.set_toast(
+                            format!("Probe '{label}' failed: {error}"),
+                            ToastKind::Error,
+                        );
+                    }
                 }
             }
         }
@@ -322,7 +333,9 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         setup.status_is_error = true;
                     }
                 }
-                state.set_toast(format!("Save failed: {err}"), ToastKind::Error);
+                if !matches!(state.overlay, Some(Overlay::Setup(_))) {
+                    state.set_toast(format!("Save failed: {err}"), ToastKind::Error);
+                }
                 return;
             }
             state.cached_setup = Some(snapshot.clone());
@@ -347,7 +360,9 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                     setup.status_is_error = false;
                 }
             }
-            state.set_toast(saved_msg, ToastKind::Success);
+            if !matches!(state.overlay, Some(Overlay::Setup(_))) {
+                state.set_toast(saved_msg, ToastKind::Success);
+            }
         }
         BgResult::HarnessDeleted {
             op_id,
@@ -357,7 +372,12 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
         } => {
             state.finish_pending_op(op_id);
             if let Some(err) = error {
-                state.set_toast(format!("Delete failed: {err}"), ToastKind::Error);
+                if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                    setup.status = format!("Delete failed: {err}");
+                    setup.status_is_error = true;
+                } else {
+                    state.set_toast(format!("Delete failed: {err}"), ToastKind::Error);
+                }
                 return;
             }
             state.cached_setup = Some(snapshot.clone());
@@ -376,7 +396,9 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                     setup.status_is_error = false;
                 }
             }
-            state.set_toast(format!("Removed '{id}'."), ToastKind::Info);
+            if !matches!(state.overlay, Some(Overlay::Setup(_))) {
+                state.set_toast(format!("Removed '{id}'."), ToastKind::Info);
+            }
         }
         BgResult::HarnessModelUpdated {
             op_id,
@@ -387,7 +409,12 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
         } => {
             state.finish_pending_op(op_id);
             if let Some(err) = error {
-                state.set_toast(format!("Model update failed: {err}"), ToastKind::Error);
+                if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                    setup.status = format!("Model update failed: {err}");
+                    setup.status_is_error = true;
+                } else {
+                    state.set_toast(format!("Model update failed: {err}"), ToastKind::Error);
+                }
                 return;
             }
             state.cached_setup = Some(snapshot.clone());
@@ -407,7 +434,9 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                     setup.status_is_error = false;
                 }
             }
-            state.set_toast(format!("'{id}' model: {desc}"), ToastKind::Success);
+            if !matches!(state.overlay, Some(Overlay::Setup(_))) {
+                state.set_toast(format!("'{id}' model: {desc}"), ToastKind::Success);
+            }
         }
     }
 }

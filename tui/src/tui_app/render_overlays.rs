@@ -9,15 +9,18 @@ use unicode_width::UnicodeWidthStr;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
 use crate::tui_app::render_docks::{
-    render_bridge_dock, render_first_run_dock, render_form_dock, render_login_dock,
-    render_research_dock, render_sessions_dock, render_switch_dock,
+    render_bridge_dock, render_first_run_dock, render_login_dock, render_research_dock,
+    render_sessions_dock, render_switch_dock,
 };
+use crate::tui_app::render_form_dock::render_form_dock;
 use crate::tui_app::setup_render::render_setup_screen;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{
-    ACCENT, ERR_COLOR, OK_COLOR, ROW_FOCUS_BG, SPINNER, TEXT, TEXT_MUTED, TEXT_STRONG, TOOL_COLOR,
-    WARN_COLOR,
+    SPINNER, accent_color, accent_style, err_color, ok_color, row_focus_bg, text_faint_color,
+    text_muted_color, text_muted_style, text_strong_style, tool_color, warn_style,
 };
+pub const HELP_LINE_COUNT: usize = 31;
+
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, button_span, full_row, render_dock_chrome, render_screen_chrome,
     render_scrollbar,
@@ -50,9 +53,11 @@ pub fn render_overlay(
         } => render_sessions_dock(
             frame, area, state, sessions, *selected, *scroll, query, hit_map,
         ),
-        Overlay::Research { depth, topic } => {
-            render_research_dock(frame, area, state, *depth, topic, hit_map)
-        }
+        Overlay::Research {
+            depth,
+            topic,
+            focused,
+        } => render_research_dock(frame, area, state, *depth, topic, *focused, hit_map),
         Overlay::Login { harness, status } => {
             render_login_dock(frame, area, harness, status, hit_map)
         }
@@ -69,21 +74,21 @@ fn render_help_screen(
     hit_map: &mut HitMap,
 ) {
     let hints = [
-        ("↑↓/Wheel", "scroll", HitTarget::ActionHint("scroll")),
-        ("Esc", "close", HitTarget::CloseOverlay),
+        ("↑↓/Wheel", "scroll", None),
+        ("Esc", "close", Some(HitTarget::CloseOverlay)),
     ];
     let right_spans = if let Some(toast) = &state.toast {
         let color = match toast.kind {
-            ToastKind::Info => TOOL_COLOR,
-            ToastKind::Success => OK_COLOR,
-            ToastKind::Error => ERR_COLOR,
+            ToastKind::Info => tool_color(),
+            ToastKind::Success => ok_color(),
+            ToastKind::Error => err_color(),
         };
         vec![Span::styled(
             format!("{} ", toast.message),
             Style::default().fg(color),
         )]
     } else {
-        vec![Span::styled("Esc close ", Style::default().fg(TEXT_MUTED))]
+        vec![Span::styled("Esc close ", text_muted_style())]
     };
     let body = render_screen_chrome(frame, area, &["acpc", "Help"], right_spans, &hints, hit_map);
     hit_map.push_scroll_zone(body, ScrollZone::OverlayList);
@@ -95,6 +100,9 @@ fn render_help_screen(
         ),
         kv("/tiers  /fusion", "Configure 1/2/3-tier harnesses"),
         kv("/model [query]", "Select model"),
+        kv("/effort [level]", "Change model effort"),
+        kv("/theme [name]", "Switch terminal color theme"),
+        kv("/import [session]", "Import a native harness session"),
         kv("/switch [harness]", "Switch active harness"),
         kv("/resume  /sessions", "Resume a previous session"),
         kv("/new  /clear", "Start a new session"),
@@ -102,6 +110,7 @@ fn render_help_screen(
         kv("/login", "Run harness login"),
         kv("/workers", "Toggle workers pane"),
         kv("/bridge", "Connect or disconnect remote bridge"),
+        kv("/connect", "Connect the current session"),
         kv("/cancel", "Cancel active turn"),
         kv("/quit  /exit", "Exit"),
         Line::raw(""),
@@ -109,10 +118,13 @@ fn render_help_screen(
         kv("Enter / Shift+Enter", "Send / newline"),
         kv("Ctrl+O", "Harnesses"),
         kv("Ctrl+P", "Tiers"),
-        kv("Ctrl+K", "Models"),
+        kv("Ctrl+K", "Models / delete to line end"),
         kv("Ctrl+R", "Sessions"),
-        kv("Ctrl+W", "Toggle workers pane"),
+        kv("Ctrl+W", "Workers / delete word"),
+        kv("Ctrl+F", "Open pending input form"),
+        kv("Ctrl+X", "Cancel active turn"),
         kv("Ctrl+S", "Toggle terminal Copy Mode"),
+        kv("Alt+, / Alt+.", "Step model effort down / up"),
         kv("Esc", "Cancel op / close overlay / cancel turn"),
         kv(
             "Ctrl+C",
@@ -185,9 +197,8 @@ fn render_model_picker_dock(
 
     let mut search_spans = vec![Span::styled(
         " Search: ",
-        Style::default()
-            .fg(ACCENT)
-            .bg(ROW_FOCUS_BG)
+        accent_style()
+            .bg(row_focus_bg())
             .add_modifier(Modifier::BOLD),
     )];
     search_spans.extend(picker.query.render_spans(
@@ -195,7 +206,7 @@ fn render_model_picker_dock(
         "type to filter or enter a custom model ID...",
         false,
         search_area.width.saturating_sub(18) as usize,
-        ROW_FOCUS_BG,
+        row_focus_bg(),
     ));
     let count_badge = format!(" {} total ", result.total_available);
     let used: usize = search_spans
@@ -206,14 +217,58 @@ fn render_model_picker_dock(
     if used + badge_w < search_area.width as usize {
         search_spans.push(Span::styled(
             " ".repeat(search_area.width as usize - used - badge_w),
-            Style::default().bg(ROW_FOCUS_BG),
+            Style::default().bg(row_focus_bg()),
         ));
         search_spans.push(Span::styled(
             count_badge,
-            Style::default().fg(TEXT_MUTED).bg(ROW_FOCUS_BG),
+            text_muted_style().bg(row_focus_bg()),
         ));
     }
     frame.render_widget(Paragraph::new(Line::from(search_spans)), search_area);
+    let cursor_x = search_area.x.saturating_add(
+        9 + picker
+            .query
+            .cursor_visual_col(search_area.width.saturating_sub(18) as usize) as u16,
+    );
+    if cursor_x < search_area.x.saturating_add(search_area.width) {
+        frame.set_cursor_position((cursor_x, search_area.y));
+    }
+
+    let effort_area = chunks[1];
+    if picker.effort_options.is_empty() {
+        let message = if matches!(
+            picker.target,
+            crate::tui_app::overlay_state::ModelPickerTarget::ActiveSession
+        ) {
+            " Effort not supported"
+        } else {
+            ""
+        };
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                message,
+                Style::default().fg(text_faint_color()),
+            ))),
+            effort_area,
+        );
+    } else {
+        hit_map.push_target(effort_area, HitTarget::PickerAction("effort"));
+        let selected = picker
+            .effort_options
+            .get(picker.effort_selected.min(picker.effort_options.len() - 1));
+        let effort_spans = vec![
+            Span::styled(" Effort: ", text_muted_style()),
+            Span::styled("● ", accent_style().add_modifier(Modifier::BOLD)),
+            Span::styled(
+                selected
+                    .map(|choice| choice.name.clone())
+                    .unwrap_or_default(),
+                accent_style().add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("  ←/→ adjust", Style::default().fg(text_faint_color())),
+        ];
+        frame.render_widget(Paragraph::new(Line::from(effort_spans)), effort_area);
+    }
 
     let view_h = list_area.height as usize;
     let content_w = list_area.width.saturating_sub(1) as usize;
@@ -237,11 +292,7 @@ fn render_model_picker_dock(
             )
         };
         frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                msg,
-                Style::default().fg(WARN_COLOR),
-            )))
-            .wrap(Wrap { trim: false }),
+            Paragraph::new(Line::from(Span::styled(msg, warn_style()))).wrap(Wrap { trim: false }),
             list_area,
         );
     } else {
@@ -271,8 +322,12 @@ fn render_model_picker_dock(
                 content_w,
                 &left,
                 &right,
-                if is_current { OK_COLOR } else { TEXT },
-                TEXT_MUTED,
+                if is_current {
+                    ok_color()
+                } else {
+                    text_muted_color()
+                },
+                text_muted_color(),
             ));
             hit_map.push_target(
                 Rect::new(
@@ -309,16 +364,13 @@ fn render_model_picker_dock(
     if let Some(label) = loading_label {
         foot.push(Span::styled(
             format!(" {label} "),
-            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+            accent_style().add_modifier(Modifier::BOLD),
         ));
     } else {
-        foot.push(Span::styled(
-            " Enter select · ↑↓ move ",
-            Style::default().fg(TEXT_MUTED),
-        ));
+        foot.push(Span::styled(" Enter select · ↑↓ move ", text_muted_style()));
     }
     if picker.allow_save_default {
-        let btn = button_span("Ctrl+D Save as Harness Default", false, TOOL_COLOR);
+        let btn = button_span("Ctrl+D Save as Harness Default", false, tool_color());
         let inline_w: usize = foot.iter().map(|span| span.content.as_ref().width()).sum();
         let x = footer_area.x + inline_w as u16 + 1;
         let w = btn.content.as_ref().width() as u16;
@@ -340,7 +392,7 @@ fn render_model_picker_dock(
     } else {
         "Ctrl+T Probe".to_owned()
     };
-    let probe_btn = button_span(&probe_label, false, ACCENT);
+    let probe_btn = button_span(&probe_label, false, accent_color());
     let pw = probe_btn.content.as_ref().width() as u16;
     let px = footer_area.x + footer_area.width.saturating_sub(pw + 1);
     let used: usize = foot.iter().map(|s| s.content.as_ref().width()).sum();
@@ -360,13 +412,13 @@ fn render_model_picker_dock(
 fn section_line(title: &str) -> Line<'static> {
     Line::from(Span::styled(
         format!("  {title}"),
-        Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+        accent_style().add_modifier(Modifier::BOLD),
     ))
 }
 
 fn kv(key: &str, desc: &str) -> Line<'static> {
     Line::from(vec![
-        Span::styled(format!("  {key:<28}"), Style::default().fg(TEXT_STRONG)),
-        Span::styled(desc.to_owned(), Style::default().fg(TEXT_MUTED)),
+        Span::styled(format!("  {key:<28}"), text_strong_style()),
+        Span::styled(desc.to_owned(), text_muted_style()),
     ])
 }

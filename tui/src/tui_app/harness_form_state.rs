@@ -1,0 +1,214 @@
+use std::collections::BTreeMap;
+
+use acpc_core::{Harness, RegistryAgentCandidate, RegistryResolution};
+use acpc_protocol::capabilities::SessionModel;
+
+use crate::tui_app::command_line::{
+    derive_id_from_command, format_cmd_line, non_empty, split_tokens,
+};
+use crate::tui_app::text_input::TextInput;
+
+#[derive(Clone)]
+pub struct HarnessForm {
+    pub original_id: Option<String>,
+    pub command_line: TextInput,
+    pub default_model: TextInput,
+    pub id_override: TextInput,
+    pub id_touched: bool,
+    pub env: TextInput,
+    pub login: TextInput,
+    pub consumer_subscription: bool,
+    pub show_advanced: bool,
+    pub focused: usize,
+    pub error: String,
+    pub probe_status: Option<Result<String, String>>,
+    pub probed_models: Vec<SessionModel>,
+    pub hint: String,
+}
+
+impl HarnessForm {
+    pub fn empty() -> Self {
+        Self {
+            original_id: None,
+            command_line: TextInput::default(),
+            default_model: TextInput::default(),
+            id_override: TextInput::default(),
+            id_touched: false,
+            env: TextInput::default(),
+            login: TextInput::default(),
+            consumer_subscription: false,
+            show_advanced: false,
+            focused: 0,
+            error: String::new(),
+            probe_status: None,
+            probed_models: Vec::new(),
+            hint: String::new(),
+        }
+    }
+
+    pub fn prefill_from_registry(agent: &RegistryAgentCandidate) -> Self {
+        let cmd_line = match &agent.resolution {
+            RegistryResolution::LocalBinary { command, args } => format_cmd_line(command, args),
+            RegistryResolution::PackageRunner { command, args, .. } => {
+                format_cmd_line(command, args)
+            }
+            RegistryResolution::Unavailable {
+                expected_binary,
+                suggested_args,
+            } => format_cmd_line(expected_binary.as_deref().unwrap_or(""), suggested_args),
+        };
+        let hint = agent
+            .website
+            .as_deref()
+            .or(agent.repository.as_deref())
+            .map(|url| format!("Install info: {url}"))
+            .unwrap_or_default();
+        Self {
+            original_id: None,
+            command_line: TextInput::new(cmd_line),
+            default_model: TextInput::default(),
+            id_override: TextInput::new(agent.id.clone()),
+            id_touched: true,
+            env: TextInput::default(),
+            login: TextInput::default(),
+            consumer_subscription: false,
+            show_advanced: false,
+            focused: 0,
+            error: String::new(),
+            probe_status: None,
+            probed_models: Vec::new(),
+            hint,
+        }
+    }
+
+    pub fn from_existing(id: &str, harness: &Harness, cached_models: Vec<SessionModel>) -> Self {
+        let env = harness
+            .env
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let login = harness
+            .login
+            .as_ref()
+            .map(|cfg| format_cmd_line(&cfg.command, &cfg.args))
+            .unwrap_or_default();
+        let has_advanced = !env.is_empty() || !login.is_empty() || harness.consumer_subscription;
+        Self {
+            original_id: Some(id.to_owned()),
+            command_line: TextInput::new(format_cmd_line(&harness.command, &harness.args)),
+            default_model: TextInput::new(harness.default_model.clone().unwrap_or_default()),
+            id_override: TextInput::new(id.to_owned()),
+            id_touched: true,
+            env: TextInput::new(env),
+            login: TextInput::new(login),
+            consumer_subscription: harness.consumer_subscription,
+            show_advanced: has_advanced,
+            focused: 0,
+            error: String::new(),
+            probe_status: None,
+            probed_models: cached_models,
+            hint: String::new(),
+        }
+    }
+
+    pub fn derived_id(&self) -> String {
+        if self.id_touched && !self.id_override.value().trim().is_empty() {
+            return self.id_override.value().trim().to_owned();
+        }
+        derive_id_from_command(self.command_line.value())
+    }
+
+    pub fn focus_slots(&self) -> Vec<HarnessFormSlot> {
+        let mut slots = vec![
+            HarnessFormSlot::CommandLine,
+            HarnessFormSlot::DefaultModel,
+            HarnessFormSlot::ToggleAdvanced,
+        ];
+        if self.show_advanced {
+            slots.push(HarnessFormSlot::IdOverride);
+            slots.push(HarnessFormSlot::Env);
+            slots.push(HarnessFormSlot::Login);
+            slots.push(HarnessFormSlot::ConsumerSub);
+        }
+        slots.push(HarnessFormSlot::Probe);
+        slots.push(HarnessFormSlot::Save);
+        slots.push(HarnessFormSlot::Cancel);
+        slots
+    }
+
+    pub fn focused_slot(&self) -> HarnessFormSlot {
+        let slots = self.focus_slots();
+        slots[self.focused.min(slots.len().saturating_sub(1))]
+    }
+
+    pub fn to_harness(&self) -> Result<(String, Harness), String> {
+        let tokens = split_tokens(self.command_line.value());
+        let Some(command) = tokens.first().cloned() else {
+            return Err("Command is required (e.g. lh or codex-acp).".to_owned());
+        };
+        let args = tokens[1..].to_vec();
+        let id = self.derived_id();
+        if id.is_empty() {
+            return Err("Could not derive Harness ID; set one under Advanced options.".to_owned());
+        }
+        let mut env = BTreeMap::new();
+        for pair in self
+            .env
+            .value()
+            .split([',', ';'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let Some((k, v)) = pair.split_once('=') else {
+                return Err(format!("Invalid env entry '{pair}'; use KEY=VALUE."));
+            };
+            env.insert(k.trim().to_owned(), v.trim().to_owned());
+        }
+        let login_tokens = split_tokens(self.login.value());
+        let login =
+            login_tokens
+                .first()
+                .map(|cmd| acpc_protocol::capabilities::HarnessLoginConfig {
+                    command: cmd.clone(),
+                    args: login_tokens[1..].to_vec(),
+                });
+        let default_model = non_empty(self.default_model.value());
+        Ok((
+            id,
+            Harness {
+                command,
+                args,
+                env,
+                login,
+                consumer_subscription: self.consumer_subscription,
+                default_model,
+            },
+        ))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HarnessFormSlot {
+    CommandLine,
+    DefaultModel,
+    ToggleAdvanced,
+    IdOverride,
+    Env,
+    Login,
+    ConsumerSub,
+    Probe,
+    Save,
+    Cancel,
+}
+
+#[derive(Clone)]
+pub struct RunnerConsent {
+    pub id: String,
+    pub name: String,
+    pub runner: String,
+    pub package: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub runner_available: bool,
+}

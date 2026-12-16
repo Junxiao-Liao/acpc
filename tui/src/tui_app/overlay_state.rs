@@ -1,15 +1,13 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{
-    Harness, LayeringPolicy, LocalSettings, RegistryAgentCandidate, RegistryResolution, TierMode,
+use acpc_core::{Harness, LayeringPolicy, LocalSettings, RegistryAgentCandidate, TierMode};
+use acpc_protocol::capabilities::{
+    HarnessLoginStatus, ResearchDepth, SessionConfigChoice, SessionModel,
 };
-use acpc_protocol::capabilities::{HarnessLoginStatus, ResearchDepth, SessionModel};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 
 use crate::tui_app::background::SetupSnapshot;
-pub use crate::tui_app::command_line::{
-    derive_id_from_command, format_cmd_line, non_empty, split_tokens,
-};
+pub use crate::tui_app::command_line::{format_cmd_line, non_empty};
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::text_input::TextInput;
 
@@ -50,210 +48,7 @@ pub enum HarnessPane {
     Registry,
 }
 
-#[derive(Clone)]
-pub struct HarnessForm {
-    pub original_id: Option<String>,
-    pub command_line: TextInput,
-    pub default_model: TextInput,
-    pub id_override: TextInput,
-    pub id_touched: bool,
-    pub env: TextInput,
-    pub login: TextInput,
-    pub consumer_subscription: bool,
-    pub show_advanced: bool,
-    pub focused: usize,
-    pub error: String,
-    pub probe_status: Option<Result<String, String>>,
-    pub probed_models: Vec<SessionModel>,
-    pub hint: String,
-}
-
-impl HarnessForm {
-    pub fn empty() -> Self {
-        Self {
-            original_id: None,
-            command_line: TextInput::default(),
-            default_model: TextInput::default(),
-            id_override: TextInput::default(),
-            id_touched: false,
-            env: TextInput::default(),
-            login: TextInput::default(),
-            consumer_subscription: false,
-            show_advanced: false,
-            focused: 0,
-            error: String::new(),
-            probe_status: None,
-            probed_models: Vec::new(),
-            hint: String::new(),
-        }
-    }
-
-    pub fn prefill_from_registry(agent: &RegistryAgentCandidate) -> Self {
-        let cmd_line = match &agent.resolution {
-            RegistryResolution::LocalBinary { command, args } => format_cmd_line(command, args),
-            RegistryResolution::PackageRunner { command, args, .. } => {
-                format_cmd_line(command, args)
-            }
-            RegistryResolution::Unavailable {
-                expected_binary,
-                suggested_args,
-            } => format_cmd_line(expected_binary.as_deref().unwrap_or(""), suggested_args),
-        };
-        let hint = agent
-            .website
-            .as_deref()
-            .or(agent.repository.as_deref())
-            .map(|url| format!("Install info: {url}"))
-            .unwrap_or_default();
-        Self {
-            original_id: None,
-            command_line: TextInput::new(cmd_line),
-            default_model: TextInput::default(),
-            id_override: TextInput::new(agent.id.clone()),
-            id_touched: true,
-            env: TextInput::default(),
-            login: TextInput::default(),
-            consumer_subscription: false,
-            show_advanced: false,
-            focused: 0,
-            error: String::new(),
-            probe_status: None,
-            probed_models: Vec::new(),
-            hint,
-        }
-    }
-
-    pub fn from_existing(id: &str, harness: &Harness, cached_models: Vec<SessionModel>) -> Self {
-        let env = harness
-            .env
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let login = harness
-            .login
-            .as_ref()
-            .map(|cfg| format_cmd_line(&cfg.command, &cfg.args))
-            .unwrap_or_default();
-        let has_advanced = !env.is_empty() || !login.is_empty() || harness.consumer_subscription;
-        Self {
-            original_id: Some(id.to_owned()),
-            command_line: TextInput::new(format_cmd_line(&harness.command, &harness.args)),
-            default_model: TextInput::new(harness.default_model.clone().unwrap_or_default()),
-            id_override: TextInput::new(id.to_owned()),
-            id_touched: true,
-            env: TextInput::new(env),
-            login: TextInput::new(login),
-            consumer_subscription: harness.consumer_subscription,
-            show_advanced: has_advanced,
-            focused: 0,
-            error: String::new(),
-            probe_status: None,
-            probed_models: cached_models,
-            hint: String::new(),
-        }
-    }
-
-    pub fn derived_id(&self) -> String {
-        if self.id_touched && !self.id_override.value().trim().is_empty() {
-            return self.id_override.value().trim().to_owned();
-        }
-        derive_id_from_command(self.command_line.value())
-    }
-
-    pub fn focus_slots(&self) -> Vec<HarnessFormSlot> {
-        let mut slots = vec![
-            HarnessFormSlot::CommandLine,
-            HarnessFormSlot::DefaultModel,
-            HarnessFormSlot::ToggleAdvanced,
-        ];
-        if self.show_advanced {
-            slots.push(HarnessFormSlot::IdOverride);
-            slots.push(HarnessFormSlot::Env);
-            slots.push(HarnessFormSlot::Login);
-            slots.push(HarnessFormSlot::ConsumerSub);
-        }
-        slots.push(HarnessFormSlot::Probe);
-        slots.push(HarnessFormSlot::Save);
-        slots.push(HarnessFormSlot::Cancel);
-        slots
-    }
-
-    pub fn focused_slot(&self) -> HarnessFormSlot {
-        let slots = self.focus_slots();
-        slots[self.focused.min(slots.len().saturating_sub(1))]
-    }
-
-    pub fn to_harness(&self) -> Result<(String, Harness), String> {
-        let tokens = split_tokens(self.command_line.value());
-        let Some(command) = tokens.first().cloned() else {
-            return Err("Command is required (e.g. lh or codex-acp).".to_owned());
-        };
-        let args = tokens[1..].to_vec();
-        let id = self.derived_id();
-        if id.is_empty() {
-            return Err("Could not derive Harness ID; set one under Advanced options.".to_owned());
-        }
-        let mut env = BTreeMap::new();
-        for pair in self
-            .env
-            .value()
-            .split([',', ';'])
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            let Some((k, v)) = pair.split_once('=') else {
-                return Err(format!("Invalid env entry '{pair}'; use KEY=VALUE."));
-            };
-            env.insert(k.trim().to_owned(), v.trim().to_owned());
-        }
-        let login_tokens = split_tokens(self.login.value());
-        let login =
-            login_tokens
-                .first()
-                .map(|cmd| acpc_protocol::capabilities::HarnessLoginConfig {
-                    command: cmd.clone(),
-                    args: login_tokens[1..].to_vec(),
-                });
-        let default_model = non_empty(self.default_model.value());
-        Ok((
-            id,
-            Harness {
-                command,
-                args,
-                env,
-                login,
-                consumer_subscription: self.consumer_subscription,
-                default_model,
-            },
-        ))
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HarnessFormSlot {
-    CommandLine,
-    DefaultModel,
-    ToggleAdvanced,
-    IdOverride,
-    Env,
-    Login,
-    ConsumerSub,
-    Probe,
-    Save,
-    Cancel,
-}
-
-#[derive(Clone)]
-pub struct RunnerConsent {
-    pub id: String,
-    pub name: String,
-    pub runner: String,
-    pub package: String,
-    pub command: String,
-    pub args: Vec<String>,
-    pub runner_available: bool,
-}
+pub use crate::tui_app::harness_form_state::{HarnessForm, HarnessFormSlot, RunnerConsent};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ModelPickerTarget {
@@ -271,6 +66,8 @@ pub struct ModelPickerState {
     pub harness_id: String,
     pub models: Vec<SessionModel>,
     pub current_model: Option<String>,
+    pub effort_options: Vec<SessionConfigChoice>,
+    pub effort_selected: usize,
     pub loading: bool,
     pub query: TextInput,
     pub selected: usize,
@@ -316,6 +113,7 @@ pub struct SetupScreen {
     pub filtering: bool,
     pub form: Option<Box<HarnessForm>>,
     pub pending_consent: Option<Box<RunnerConsent>>,
+    pub pending_delete: Option<String>,
     pub tier_mode: TierMode,
     pub layering_policy: LayeringPolicy,
     pub lead_harness: String,
@@ -327,6 +125,7 @@ pub struct SetupScreen {
     pub tier_focused: usize,
     pub tier_dropdown: Option<TierDropdown>,
     pub model_selected: usize,
+    pub model_scroll: usize,
     pub status: String,
     pub status_is_error: bool,
 }
@@ -342,7 +141,7 @@ impl SetupScreen {
         let mut screen = Self {
             first_run,
             step,
-            loading: false,
+            loading: true,
             configured: Vec::new(),
             harness_models: BTreeMap::new(),
             registry_agents: Vec::new(),
@@ -356,6 +155,7 @@ impl SetupScreen {
             filtering: false,
             form: None,
             pending_consent: None,
+            pending_delete: None,
             tier_mode: TierMode::Solo,
             layering_policy: LayeringPolicy::Encouraged,
             lead_harness: String::new(),
@@ -367,6 +167,7 @@ impl SetupScreen {
             tier_focused: 0,
             tier_dropdown: None,
             model_selected: 0,
+            model_scroll: 0,
             status: String::new(),
             status_is_error: false,
         };
@@ -375,6 +176,7 @@ impl SetupScreen {
             screen.status_is_error = true;
         }
         screen.apply_snapshot(snapshot, active_harness, active_model);
+        screen.first_run = screen.configured.is_empty();
         screen
     }
 
@@ -384,40 +186,65 @@ impl SetupScreen {
         active_harness: &str,
         active_model: Option<&str>,
     ) {
+        let adopt_tier_values = self.loading;
         self.loading = false;
         self.configured = snapshot.harnesses;
+        self.first_run = self.configured.is_empty();
         self.harness_models = snapshot.harness_models;
         self.registry_agents = snapshot.catalog.agents;
         self.registry_synced_at_ms = snapshot.catalog.synced_at_ms;
         let names: Vec<String> = self.configured.iter().map(|(id, _)| id.clone()).collect();
         let fallback = names.first().cloned().unwrap_or_default();
         let settings: LocalSettings = snapshot.settings;
-        self.tier_mode = settings.tier_mode;
-        self.layering_policy = settings.layering_policy;
-        self.lead_harness =
-            if !active_harness.is_empty() && names.iter().any(|n| n == active_harness) {
-                active_harness.to_owned()
-            } else {
-                settings
-                    .lead_harness
+        if adopt_tier_values {
+            self.tier_mode = settings.tier_mode;
+            self.layering_policy = settings.layering_policy;
+            self.lead_harness =
+                if !active_harness.is_empty() && names.iter().any(|n| n == active_harness) {
+                    active_harness.to_owned()
+                } else {
+                    settings
+                        .lead_harness
+                        .filter(|id| names.contains(id))
+                        .unwrap_or_else(|| fallback.clone())
+                };
+            self.worker_harness = settings
+                .worker_harness
+                .filter(|id| names.contains(id))
+                .or_else(|| names.iter().find(|id| *id != &self.lead_harness).cloned())
+                .unwrap_or_else(|| self.lead_harness.clone());
+            self.middle_harness = settings
+                .middle_harness
+                .filter(|id| names.contains(id))
+                .unwrap_or_else(|| self.worker_harness.clone());
+            self.lead_model = settings
+                .lead_model
+                .or_else(|| active_model.map(str::to_owned))
+                .unwrap_or_default();
+            self.middle_model = settings.middle_model.unwrap_or_default();
+            self.worker_model = settings.worker_model.unwrap_or_default();
+        } else {
+            if !names.contains(&self.lead_harness) {
+                self.lead_harness = if names.iter().any(|n| n == active_harness) {
+                    active_harness.to_owned()
+                } else {
+                    settings
+                        .lead_harness
+                        .filter(|id| names.contains(id))
+                        .unwrap_or_else(|| fallback.clone())
+                };
+            }
+            if !names.contains(&self.worker_harness) {
+                self.worker_harness = settings
+                    .worker_harness
                     .filter(|id| names.contains(id))
-                    .unwrap_or_else(|| fallback.clone())
-            };
-        self.worker_harness = settings
-            .worker_harness
-            .filter(|id| names.contains(id))
-            .or_else(|| names.iter().find(|id| *id != &self.lead_harness).cloned())
-            .unwrap_or_else(|| self.lead_harness.clone());
-        self.middle_harness = settings
-            .middle_harness
-            .filter(|id| names.contains(id))
-            .unwrap_or_else(|| self.worker_harness.clone());
-        self.lead_model = settings
-            .lead_model
-            .or_else(|| active_model.map(str::to_owned))
-            .unwrap_or_default();
-        self.middle_model = settings.middle_model.unwrap_or_default();
-        self.worker_model = settings.worker_model.unwrap_or_default();
+                    .or_else(|| names.iter().find(|id| *id != &self.lead_harness).cloned())
+                    .unwrap_or_else(|| self.lead_harness.clone());
+            }
+            if !names.contains(&self.middle_harness) {
+                self.middle_harness = self.worker_harness.clone();
+            }
+        }
         self.clamp_selections();
     }
 
@@ -430,6 +257,7 @@ impl SetupScreen {
         self.tier_focused = self.tier_focused.min(tier_rows.len().saturating_sub(1));
         let model_len = self.model_rows_count();
         self.model_selected = self.model_selected.min(model_len.saturating_sub(1));
+        self.model_scroll = self.model_scroll.min(model_len.saturating_sub(1));
         if let Some(mut dd) = self.tier_dropdown {
             if self.configured.is_empty() || !tier_rows.contains(&dd.row) {
                 self.tier_dropdown = None;
@@ -461,8 +289,8 @@ impl SetupScreen {
         }
         if self.tier_mode != TierMode::Solo {
             rows.push(TierRow::WorkerHarness);
-            rows.push(TierRow::LayeringPolicy);
         }
+        rows.push(TierRow::LayeringPolicy);
         rows.push(TierRow::SaveDefaults);
         if !self.first_run {
             rows.push(TierRow::ApplySession);
@@ -576,6 +404,7 @@ pub enum Overlay {
     Research {
         depth: ResearchDepth,
         topic: TextInput,
+        focused: usize,
     },
     Login {
         harness: String,

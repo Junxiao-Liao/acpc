@@ -19,6 +19,7 @@ use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::history_actions;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessPane, Overlay, SetupScreen, SetupStep};
+use crate::tui_app::preference_actions::{apply_set_theme, apply_thought_level};
 use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, SwitchHarnessRequest, build_active_model_picker,
     open_pending_form, orchestration_from_apply, spawn_resume_session, spawn_switch_harness,
@@ -127,11 +128,14 @@ pub async fn apply_idle_action(
             if let Some(live) = active.as_ref() {
                 let _ = live.live.broker().resolve(id, decision).await;
             }
+            if state.pending_permissions.len() <= 1
+                && state.notice == "Permission approval required."
+            {
+                state.notice.clear();
+            }
         }
         UiAction::ResolveForm(id, decision) => {
-            if let Some(live) = active.as_ref() {
-                let _ = live.live.broker().resolve_form(id, decision).await;
-            }
+            crate::tui_app::form_actions::resolve_form(active.as_ref(), state, id, decision).await;
         }
         UiAction::OpenFormOverlay => open_pending_form(active.as_ref(), state).await,
         UiAction::OpenSetup(step) => {
@@ -435,6 +439,15 @@ pub async fn apply_idle_action(
                     }
                 }
             }
+        }
+        UiAction::SetThoughtLevel(level) => {
+            apply_thought_level(active.as_ref(), state, Some(&level), 0).await;
+        }
+        UiAction::CycleThoughtLevel(delta) => {
+            apply_thought_level(active.as_ref(), state, None, delta).await;
+        }
+        UiAction::SetTheme(theme) => {
+            apply_set_theme(store, state, theme).await;
         }
         UiAction::OpenSessionsOverlay => {
             let sessions = state.cached_sessions.clone();

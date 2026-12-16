@@ -1,0 +1,182 @@
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+
+use crate::tui_app::selection::RenderedLine;
+use crate::tui_app::state::{TranscriptItem, TuiState};
+use crate::tui_app::theme::{
+    accent_style, err_color, ok_color, text_muted_color, text_muted_style, tool_color,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FoldKind {
+    Thought,
+    SearchTool,
+}
+
+pub fn append_transcript_items(
+    lines: &mut Vec<RenderedLine>,
+    code_blocks: &mut Vec<String>,
+    state: &TuiState,
+    item_lines: &[Vec<RenderedLine>],
+    item_blocks: &[Vec<String>],
+) {
+    let mut index = 0usize;
+    while index < state.transcript.len() {
+        if let Some(kind) = fold_kind(&state.transcript[index]) {
+            let mut end = index + 1;
+            while end < state.transcript.len() && fold_kind(&state.transcript[end]) == Some(kind) {
+                end += 1;
+            }
+            let count = end - index;
+            if count >= 2 {
+                let expanded = state.expanded_transcript_folds.contains(&index);
+                lines.push(fold_summary_line(
+                    kind,
+                    &state.transcript[index..end],
+                    index,
+                    expanded,
+                ));
+                if expanded {
+                    for item_index in index..end {
+                        append_block(
+                            lines,
+                            code_blocks,
+                            item_lines[item_index].clone(),
+                            item_blocks[item_index].clone(),
+                        );
+                    }
+                }
+                index = end;
+                continue;
+            }
+        }
+        append_block(
+            lines,
+            code_blocks,
+            item_lines[index].clone(),
+            item_blocks[index].clone(),
+        );
+        index += 1;
+    }
+}
+
+fn append_block(
+    lines: &mut Vec<RenderedLine>,
+    code_blocks: &mut Vec<String>,
+    block_lines: Vec<RenderedLine>,
+    blocks: Vec<String>,
+) {
+    let offset = code_blocks.len();
+    code_blocks.extend(blocks);
+    lines.extend(block_lines.into_iter().map(|mut line| {
+        if let Some(block_idx) = line.copy_block.as_mut() {
+            *block_idx += offset;
+        }
+        line
+    }));
+}
+
+fn fold_kind(item: &TranscriptItem) -> Option<FoldKind> {
+    match item {
+        TranscriptItem::Thought(_) => Some(FoldKind::Thought),
+        TranscriptItem::Tool { title, .. } if is_search_tool(title) => Some(FoldKind::SearchTool),
+        _ => None,
+    }
+}
+
+fn is_search_tool(title: &str) -> bool {
+    let lower = title.to_ascii_lowercase();
+    lower
+        .split(|ch: char| !ch.is_ascii_alphabetic())
+        .any(|token| {
+            matches!(
+                token,
+                "read" | "search" | "grep" | "glob" | "find" | "list" | "ls"
+            )
+        })
+}
+
+fn fold_summary_line(
+    kind: FoldKind,
+    items: &[TranscriptItem],
+    key: usize,
+    expanded: bool,
+) -> RenderedLine {
+    let count = items.len();
+    let toggle = if expanded {
+        "[- collapse]"
+    } else {
+        "[+ expand]"
+    };
+    let (glyph, glyph_color, summary) = match kind {
+        FoldKind::Thought => (
+            "◌",
+            text_muted_color(),
+            format!("{count} folded thought blocks"),
+        ),
+        FoldKind::SearchTool => {
+            let mut done = 0usize;
+            let mut failed = 0usize;
+            let mut cancelled = 0usize;
+            let mut running = 0usize;
+            let mut waiting = 0usize;
+            for item in items {
+                if let TranscriptItem::Tool { status, .. } = item {
+                    match status.as_str() {
+                        "completed" | "done" | "ok" => done += 1,
+                        "failed" | "error" => failed += 1,
+                        "cancelled" => cancelled += 1,
+                        "waiting" | "pending" | "queued" => waiting += 1,
+                        _ => running += 1,
+                    }
+                }
+            }
+            let (glyph, color) = if failed > 0 {
+                ("×", err_color())
+            } else if cancelled > 0 {
+                ("⊘", crate::tui_app::theme::warn_color())
+            } else if running > 0 {
+                ("●", tool_color())
+            } else if waiting > 0 {
+                ("◌", text_muted_color())
+            } else {
+                ("✓", ok_color())
+            };
+            let mut parts = vec![format!("{count} read/search tools")];
+            if done > 0 {
+                parts.push(format!("{done} done"));
+            }
+            if running > 0 {
+                parts.push(format!("{running} running"));
+            }
+            if waiting > 0 {
+                parts.push(format!("{waiting} waiting"));
+            }
+            if failed > 0 {
+                parts.push(format!("{failed} failed"));
+            }
+            if cancelled > 0 {
+                parts.push(format!("{cancelled} cancelled"));
+            }
+            (glyph, color, parts.join(" · "))
+        }
+    };
+    RenderedLine::plain(
+        Line::from(vec![
+            Span::styled(format!("  {glyph} "), Style::default().fg(glyph_color)),
+            Span::styled(
+                summary.clone(),
+                text_muted_style().add_modifier(if kind == FoldKind::Thought {
+                    Modifier::ITALIC
+                } else {
+                    Modifier::empty()
+                }),
+            ),
+            Span::styled(format!("  {toggle}"), accent_style()),
+        ]),
+        summary,
+        4,
+        None,
+    )
+    .with_fold_key(key)
+}

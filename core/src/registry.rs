@@ -147,7 +147,7 @@ impl LayeringPolicy {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalSettings {
     pub tier_mode: TierMode,
     pub lead_harness: Option<String>,
@@ -159,8 +159,33 @@ pub struct LocalSettings {
     pub allow_automated_workers: bool,
     #[serde(default)]
     pub layering_policy: LayeringPolicy,
+    #[serde(default = "default_theme")]
+    pub theme: String,
     pub handoff: Option<HandoffPolicy>,
     pub additional_directories: Vec<String>,
+}
+
+impl Default for LocalSettings {
+    fn default() -> Self {
+        Self {
+            tier_mode: TierMode::default(),
+            lead_harness: None,
+            lead_model: None,
+            middle_harness: None,
+            middle_model: None,
+            worker_harness: None,
+            worker_model: None,
+            allow_automated_workers: false,
+            layering_policy: LayeringPolicy::default(),
+            theme: default_theme(),
+            handoff: None,
+            additional_directories: Vec::new(),
+        }
+    }
+}
+
+fn default_theme() -> String {
+    "auto".to_owned()
 }
 
 impl LocalSettings {

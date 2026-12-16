@@ -2,19 +2,21 @@ use std::time::{Duration, Instant};
 
 use acpc_core::{Harness, LayeringPolicy, TierMode};
 use acpc_protocol::approvals::PermissionDecision;
-use acpc_protocol::capabilities::{ResearchDepth, SessionModel, format_research_command};
+use acpc_protocol::capabilities::SessionModel;
 use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use uuid::Uuid;
 
 use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::commands::match_slash_commands;
+use crate::tui_app::composer_commands::dispatch_composer_line;
+use crate::tui_app::form_state::FormFieldKind;
 use crate::tui_app::input_overlays::handle_overlay_key;
-use crate::tui_app::overlay_state::{BridgeOverlay, HarnessFormSlot, Overlay, SetupStep};
-use crate::tui_app::render::approval_choices;
+use crate::tui_app::overlay_state::{HarnessFormSlot, Overlay, SetupStep};
+use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::selection::{extract_markdown, extract_screen_text};
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
-use crate::tui_app::text_input::TextInput;
+use crate::tui_app::theme::ThemeId;
 
 pub struct FusionApply {
     pub tier_mode: TierMode,
@@ -74,6 +76,9 @@ pub enum UiAction {
         harness_id: String,
         model_id: String,
     },
+    SetThoughtLevel(String),
+    CycleThoughtLevel(i8),
+    SetTheme(ThemeId),
     OpenSessionsOverlay,
     ResumeSession(Uuid),
     NewSession,
@@ -119,6 +124,18 @@ pub fn handle_paste(state: &mut TuiState, text: &str) {
                 1 => ov.token.insert_str(text),
                 _ => {}
             },
+            Overlay::Form(form) => {
+                if form.use_raw_json {
+                    form.raw_json.insert_str(text);
+                } else if let Some(field) = form.fields.get_mut(form.selected) {
+                    match &mut field.kind {
+                        FormFieldKind::Text(input) | FormFieldKind::Number { text: input, .. } => {
+                            input.insert_str(text);
+                        }
+                        _ => {}
+                    }
+                }
+            }
             _ => {}
         }
         return;
@@ -179,7 +196,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
     state.last_ctrl_c = None;
 
     if state.overlay.is_some() {
-        return handle_overlay_key(state, key);
+        return handle_overlay_key(state, key, metrics);
     }
 
     if key.code == KeyCode::Esc
@@ -237,7 +254,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                     PermissionDecision::AlwaysThisSession,
                 );
             }
-            KeyCode::Char('n') if !state.approval_in_grace() => {
+            KeyCode::Char('n') if card.can_deny && !state.approval_in_grace() => {
                 return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Deny);
             }
             KeyCode::Esc if !state.approval_in_grace() => {
@@ -294,6 +311,8 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
 
     if key.modifiers.contains(KeyModifiers::ALT) {
         return match key.code {
+            KeyCode::Char('.') => UiAction::CycleThoughtLevel(1),
+            KeyCode::Char(',') => UiAction::CycleThoughtLevel(-1),
             KeyCode::Char('b') | KeyCode::Left => {
                 state.editor.move_word_left();
                 UiAction::None
@@ -321,12 +340,6 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 if state.slash_selected + 1 < slash_matches.len() {
                     state.slash_selected += 1;
                 }
-                return UiAction::None;
-            }
-            KeyCode::Tab => {
-                let idx = state.slash_selected.min(slash_matches.len() - 1);
-                state.editor.set_text(slash_matches[idx].name.to_owned());
-                state.slash_selected = 0;
                 return UiAction::None;
             }
             KeyCode::Esc => {
@@ -360,11 +373,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 .total_lines
                 .saturating_sub(metrics.transcript_area.height as usize);
             let next = state.scroll_from_bottom.saturating_add(8);
-            state.scroll_from_bottom = if max_scroll == 0 && state.scroll_from_bottom > 0 {
-                next
-            } else {
-                next.min(max_scroll)
-            };
+            state.scroll_from_bottom = next.min(max_scroll);
             if state.scroll_from_bottom >= max_scroll && state.session_history.can_load_older() {
                 UiAction::LoadOlderHistory
             } else {
@@ -470,116 +479,6 @@ pub fn hotkey_to_decision(hotkey: &str) -> PermissionDecision {
         "n" => PermissionDecision::Deny,
         _ => PermissionDecision::Cancel,
     }
-}
-
-pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
-    if text == "/quit" || text == "/exit" {
-        return UiAction::Quit;
-    }
-    if text == "/help" {
-        state.overlay = Some(Overlay::Help { scroll: 0 });
-        return UiAction::None;
-    }
-    if text == "/cancel" || text == "/cancel-turn" {
-        return UiAction::CancelTurn;
-    }
-    if text == "/login" {
-        return UiAction::StartLogin;
-    }
-    if text == "/workers" {
-        state.show_workers_pane = !state.show_workers_pane;
-        return UiAction::None;
-    }
-    if text == "/connect" || text == "/live" {
-        return UiAction::Connect;
-    }
-    if let Some(native) = text.strip_prefix("/import ") {
-        let native = native.trim();
-        if !native.is_empty() {
-            return UiAction::ImportNative(native.to_owned());
-        }
-        return UiAction::None;
-    }
-    if text == "/new" || text == "/clear" {
-        return UiAction::NewSession;
-    }
-    if text == "/resume" || text == "/sessions" {
-        return UiAction::OpenSessionsOverlay;
-    }
-    if text == "/harnesses" || text == "/config" || text == "/setup" {
-        return UiAction::OpenSetup(SetupStep::Harnesses);
-    }
-    if text == "/tiers" || text == "/tier" || text == "/fusion" {
-        return UiAction::OpenSetup(SetupStep::Tiers);
-    }
-    if text == "/model" {
-        return UiAction::OpenModelPicker(String::new());
-    }
-    if let Some(query) = text.strip_prefix("/model ") {
-        let query = query.trim();
-        if query.eq_ignore_ascii_case("tiers") || query.eq_ignore_ascii_case("fusion") {
-            return UiAction::OpenSetup(SetupStep::Tiers);
-        }
-        if state.controls.models.iter().any(|model| model.id == query) {
-            return UiAction::SelectModel(query.to_owned());
-        }
-        return UiAction::OpenModelPicker(query.to_owned());
-    }
-    if text == "/bridge" {
-        state.overlay = Some(Overlay::Bridge(BridgeOverlay {
-            origin: TextInput::default(),
-            token: TextInput::default(),
-            focused: 0,
-            connected: state.bridge_active,
-            error: String::new(),
-        }));
-        return UiAction::None;
-    }
-    if text == "/switch" {
-        return UiAction::OpenSwitchOverlay;
-    }
-    if let Some(target) = text.strip_prefix("/switch ") {
-        let target = target.trim();
-        if !target.is_empty() {
-            return UiAction::SwitchHarness(target.to_owned());
-        }
-        return UiAction::OpenSwitchOverlay;
-    }
-    if text == "/research" {
-        state.overlay = Some(Overlay::Research {
-            depth: ResearchDepth::Standard,
-            topic: TextInput::default(),
-        });
-        return UiAction::None;
-    }
-    if let Some(rest) = text.strip_prefix("/research ") {
-        let mut parts = rest.trim().splitn(2, ' ');
-        if let (Some(first), Some(second)) = (parts.next(), parts.next())
-            && let Some(depth) = ResearchDepth::parse(first)
-            && !second.trim().is_empty()
-        {
-            return UiAction::SubmitPrompt(format_research_command(depth, second));
-        }
-        state.overlay = Some(Overlay::Research {
-            depth: ResearchDepth::Standard,
-            topic: TextInput::new(rest.trim()),
-        });
-        return UiAction::None;
-    }
-    if let Some(card) = state.pending_permissions.first() {
-        let decision = match text {
-            "/approve" => Some(PermissionDecision::Approve),
-            "/deny" => Some(PermissionDecision::Deny),
-            "/always-this-session" => Some(PermissionDecision::AlwaysThisSession),
-            "/cancel" => Some(PermissionDecision::Cancel),
-            _ => None,
-        };
-        if let Some(decision) = decision {
-            return UiAction::ResolvePermission(card.decision_id, decision);
-        }
-    }
-    state.scroll_from_bottom = 0;
-    UiAction::SubmitPrompt(text.to_owned())
 }
 
 fn copy_active_selection(state: &mut TuiState, metrics: &RenderMetrics) -> bool {

@@ -231,7 +231,7 @@ fn pointer_up(
             } else {
                 Some((now, pending.clone()))
             };
-            let action = dispatch_click(state, pending, is_double, metrics);
+            let action = dispatch_click(state, pending, is_double, metrics, col, row);
             return (action, true);
         }
         return (UiAction::None, true);
@@ -277,39 +277,53 @@ fn pointer_up(
 }
 
 fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics: &RenderMetrics) {
+    let max_scroll = metrics
+        .hit_map
+        .scrollbar_for_zone(zone)
+        .map(|scrollbar| scrollbar.max_offset)
+        .unwrap_or(0);
+    let apply = |current: usize| {
+        if delta < 0 {
+            current.saturating_sub((-delta) as usize)
+        } else {
+            current.saturating_add(delta as usize).min(max_scroll)
+        }
+    };
     match zone {
         ScrollZone::Transcript => {
-            let max_scroll = metrics
-                .total_lines
-                .saturating_sub(metrics.transcript_area.height as usize);
-            if delta < 0 {
-                state.scroll_from_bottom = state
+            state.scroll_from_bottom = if delta < 0 {
+                state
                     .scroll_from_bottom
                     .saturating_add((-delta) as usize)
-                    .min(max_scroll);
+                    .min(max_scroll)
             } else {
-                state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(delta as usize);
-            }
+                state.scroll_from_bottom.saturating_sub(delta as usize)
+            };
         }
-        ScrollZone::Workers => state.workers_scroll = apply_delta(state.workers_scroll, delta),
+        ScrollZone::Workers => state.workers_scroll = apply(state.workers_scroll),
         ScrollZone::SetupLeft => {
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                setup.left_scroll = apply_delta(setup.left_scroll, delta);
+                setup.left_scroll = apply(setup.left_scroll);
             }
         }
         ScrollZone::SetupRight => {
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                setup.right_scroll = apply_delta(setup.right_scroll, delta);
+                setup.right_scroll = apply(setup.right_scroll);
+            }
+        }
+        ScrollZone::SetupModels => {
+            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                setup.model_scroll = apply(setup.model_scroll);
             }
         }
         ScrollZone::OverlayList => match state.overlay.as_mut() {
             Some(Overlay::Help { scroll })
             | Some(Overlay::SwitchHarness { scroll, .. })
             | Some(Overlay::Sessions { scroll, .. }) => {
-                *scroll = apply_delta(*scroll, delta);
+                *scroll = apply(*scroll);
             }
             Some(Overlay::ModelPicker(picker)) => {
-                picker.scroll = apply_delta(picker.scroll, delta);
+                picker.scroll = apply(picker.scroll);
             }
             _ => {}
         },
@@ -331,6 +345,11 @@ fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_of
                 setup.right_scroll = clamped;
             }
         }
+        ScrollZone::SetupModels => {
+            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                setup.model_scroll = clamped;
+            }
+        }
         ScrollZone::OverlayList => match state.overlay.as_mut() {
             Some(Overlay::Help { scroll })
             | Some(Overlay::SwitchHarness { scroll, .. })
@@ -342,14 +361,6 @@ fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_of
             }
             _ => {}
         },
-    }
-}
-
-fn apply_delta(current: usize, delta: isize) -> usize {
-    if delta < 0 {
-        current.saturating_sub((-delta) as usize)
-    } else {
-        current.saturating_add(delta as usize)
     }
 }
 

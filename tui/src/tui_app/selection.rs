@@ -1,9 +1,9 @@
 use ratatui::buffer::Buffer;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::tui_app::theme::TEXT_STRONG;
+use crate::tui_app::theme::text_strong_style;
 
 #[derive(Clone, Debug)]
 pub struct RenderedLine {
@@ -13,6 +13,7 @@ pub struct RenderedLine {
     pub join_with_previous: Option<&'static str>,
     pub col_to_source_byte: Vec<usize>,
     pub copy_block: Option<usize>,
+    pub fold_key: Option<usize>,
     pub animated: bool,
 }
 
@@ -25,6 +26,7 @@ impl RenderedLine {
             join_with_previous: None,
             col_to_source_byte: Vec::new(),
             copy_block: None,
+            fold_key: None,
             animated: false,
         }
     }
@@ -43,6 +45,7 @@ impl RenderedLine {
             join_with_previous,
             col_to_source_byte,
             copy_block: None,
+            fold_key: None,
             animated: false,
         }
     }
@@ -54,6 +57,11 @@ impl RenderedLine {
 
     pub fn with_copy_block(mut self, block_index: usize) -> Self {
         self.copy_block = Some(block_index);
+        self
+    }
+
+    pub fn with_fold_key(mut self, key: usize) -> Self {
+        self.fold_key = Some(key);
         self
     }
 
@@ -396,9 +404,7 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize) -> Line<'static>
     if from >= to {
         return line.clone();
     }
-    let selected_style = Style::default()
-        .fg(TEXT_STRONG)
-        .add_modifier(Modifier::REVERSED);
+    let selected_style = text_strong_style().add_modifier(Modifier::REVERSED);
     let mut out_spans = Vec::new();
     let mut col = 0usize;
     for span in &line.spans {

@@ -24,6 +24,7 @@ pub struct FormFieldView {
     pub title: Option<String>,
     pub options: Vec<String>,
     pub choices: Vec<FormChoiceView>,
+    pub default: Option<Value>,
 }
 
 #[derive(Clone, Serialize)]
@@ -43,6 +44,7 @@ struct FormField {
     required: bool,
     title: Option<String>,
     choices: Vec<Choice>,
+    default: Option<Value>,
     string_minimum: Option<usize>,
     string_maximum: Option<usize>,
     number_minimum: Option<f64>,
@@ -157,6 +159,7 @@ impl ValidatedForm {
                             label: choice.title.clone(),
                         })
                         .collect(),
+                    default: field.default.clone(),
                 })
                 .collect(),
         }
@@ -353,19 +356,34 @@ fn parse_field(
             }
         }
     }
-    Ok(FormField {
+    let mut field = FormField {
         name: name.to_owned(),
         kind,
         required,
         title,
         choices,
+        default: None,
         string_minimum,
         string_maximum,
         number_minimum,
         number_maximum,
         items_minimum,
         items_maximum,
-    })
+    };
+    field.default = definition
+        .get("default")
+        .filter(|value| !value.is_null())
+        .and_then(|value| safe_default(&field, value));
+    Ok(field)
+}
+
+fn safe_default(field: &FormField, value: &Value) -> Option<Value> {
+    if let Some(text) = value.as_str()
+        && text.chars().any(char::is_control)
+    {
+        return None;
+    }
+    field.valid_value(value).then(|| value.clone())
 }
 
 fn enum_choices(value: &Value) -> Result<Vec<Choice>, ()> {

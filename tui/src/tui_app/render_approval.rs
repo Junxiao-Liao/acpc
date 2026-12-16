@@ -1,0 +1,109 @@
+use acpc_protocol::approvals::PermissionCard;
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
+
+use crate::tui_app::markdown::wrap_source_plain;
+use crate::tui_app::render::{render_hairline, truncate_width};
+use crate::tui_app::theme::{
+    accent_color, border_color, text_muted_style, text_strong_style, warn_color, warn_style,
+};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, preserve_inner_spaces};
+
+pub fn approval_height_for(width: u16, card: &PermissionCard) -> u16 {
+    let rows = wrap_source_plain(&card.title, width.saturating_sub(2).max(8) as usize)
+        .len()
+        .clamp(1, 3) as u16;
+    rows + 4
+}
+
+pub fn render_approval_card(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    card: &PermissionCard,
+    selected: usize,
+    in_grace: bool,
+    hit_map: &mut HitMap,
+) {
+    if area.height < 5 {
+        return;
+    }
+    render_hairline(
+        frame,
+        Rect::new(area.x, area.y, area.width, 1),
+        warn_color(),
+    );
+    render_hairline(
+        frame,
+        Rect::new(area.x, area.y + area.height - 1, area.width, 1),
+        border_color(),
+    );
+    let origin = card.origin.as_deref().unwrap_or("Lead");
+    let header = if in_grace {
+        format!(" Approval needed · {origin} · waiting")
+    } else {
+        format!(" Approval needed · {origin}")
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            truncate_width(&header, area.width.saturating_sub(1) as usize),
+            warn_style().add_modifier(Modifier::BOLD),
+        ))),
+        Rect::new(area.x, area.y + 1, area.width, 1),
+    );
+    let title_rows = wrap_source_plain(&card.title, area.width.saturating_sub(2).max(8) as usize);
+    let visible_rows = title_rows.len().clamp(1, 3);
+    for (idx, row) in title_rows.iter().take(visible_rows).enumerate() {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                format!(" {row}"),
+                text_strong_style(),
+            ))),
+            Rect::new(area.x, area.y + 2 + idx as u16, area.width, 1),
+        );
+    }
+
+    let choices = approval_choices(card);
+    let mut button_spans = vec![Span::raw(" ")];
+    let mut col = area.x + 1;
+    let btn_y = area.y + 2 + visible_rows as u16;
+    for (idx, (key, label)) in choices.iter().enumerate() {
+        let style = if idx == selected.min(choices.len().saturating_sub(1)) {
+            Style::default()
+                .fg(crate::tui_app::theme::on_accent_color())
+                .bg(accent_color())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            text_muted_style()
+        };
+        let text = format!(" [{key}] {label} ");
+        let w = text.width() as u16;
+        hit_map.push_target(Rect::new(col, btn_y, w, 1), HitTarget::ApprovalChoice(idx));
+        button_spans.push(Span::styled(text, style));
+        button_spans.push(Span::raw(" "));
+        col = col.saturating_add(w + 1);
+    }
+    frame.render_widget(
+        Paragraph::new(Line::from(button_spans)),
+        Rect::new(area.x, btn_y, area.width, 1),
+    );
+    preserve_inner_spaces(frame, area);
+}
+
+pub fn approval_choices(card: &PermissionCard) -> Vec<(&'static str, &'static str)> {
+    let mut list = Vec::new();
+    if card.can_approve {
+        list.push(("y", "Allow once"));
+    }
+    if card.can_always_this_session {
+        list.push(("a", "Always"));
+    }
+    if card.can_deny {
+        list.push(("n", "Deny"));
+    }
+    list.push(("Esc", "Cancel"));
+    list
+}

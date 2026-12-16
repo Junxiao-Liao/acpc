@@ -22,6 +22,7 @@ import time
 import uuid
 
 from local_db import seed_harness
+from terminal_screen import TerminalScreen
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -42,6 +43,34 @@ def write_msg(obj):
         raise SystemExit(0)
 
 
+def mock_config_options(current_model, current_effort):
+    return [
+        {
+            "configId": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": current_model,
+            "options": [
+                {"value": "model-alpha", "name": "Alpha Fast"},
+                {"value": "model-beta", "name": "Beta Deep"},
+            ],
+        },
+        {
+            "configId": "effort",
+            "name": "Effort",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": current_effort,
+            "options": [
+                {"value": "low", "name": "Low"},
+                {"value": "medium", "name": "Medium"},
+                {"value": "high", "name": "High"},
+            ],
+        },
+    ]
+
+
 def mock_agent():
     role = os.environ.get("ACPC_PTY_ROLE", "single")
     marker = os.environ.get("ACPC_AGENT_START_MARKER")
@@ -50,6 +79,7 @@ def mock_agent():
             handle.write(f"{os.getpid()}\n")
     session_id = f"sess-{role}"
     current_model = "model-alpha"
+    current_effort = "medium"
     while True:
         line = sys.stdin.readline()
         if not line:
@@ -87,6 +117,7 @@ def mock_agent():
                         "availableCommands": [
                             {"name": "research", "description": "Deep research run"}
                         ],
+                        "configOptions": mock_config_options(current_model, current_effort),
                     },
                 }
             )
@@ -116,12 +147,27 @@ def mock_agent():
                         "availableCommands": [
                             {"name": "research", "description": "Deep research run"}
                         ],
+                        "configOptions": mock_config_options(current_model, current_effort),
                     },
                 }
             )
         elif method == "session/set_model":
             current_model = params.get("modelId", current_model)
             write_msg({"jsonrpc": "2.0", "id": req_id, "result": {}})
+        elif method == "session/set_config_option":
+            config_id = params.get("configId")
+            value = str(params.get("value", ""))
+            if config_id == "model" and value:
+                current_model = value
+            elif config_id == "effort" and value in ("low", "medium", "high"):
+                current_effort = value
+            write_msg(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {"configOptions": mock_config_options(current_model, current_effort)},
+                }
+            )
         elif method == "session/prompt":
             prompt_text = params["prompt"][0]["text"]
             write_msg({"jsonrpc": "2.0", "id": req_id, "result": {}})
@@ -153,6 +199,51 @@ def mock_agent():
                 )
                 response = sys.stdin.readline()
                 reply = "approval done"
+            elif prompt_text == "form test":
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "pty-form",
+                        "method": "elicitation/create",
+                        "params": {
+                            "sessionId": session_id,
+                            "mode": "form",
+                            "message": "Deployment details",
+                            "requestedSchema": {
+                                "type": "object",
+                                "required": ["a_text", "b_number", "c_bool", "d_enum"],
+                                "properties": {
+                                    "a_text": {"type": "string", "title": "Service", "minLength": 3},
+                                    "b_number": {"type": "integer", "title": "Replicas", "minimum": 1, "maximum": 5, "default": 2},
+                                    "c_bool": {"type": "boolean", "title": "Enabled", "default": True},
+                                    "d_enum": {
+                                        "type": "string",
+                                        "title": "Tier",
+                                        "default": "small",
+                                        "oneOf": [
+                                            {"const": "small", "title": "Small"},
+                                            {"const": "large", "title": "Large"},
+                                        ],
+                                    },
+                                },
+                            },
+                        },
+                    }
+                )
+                response_line = sys.stdin.readline()
+                try:
+                    response_msg = json.loads(response_line)
+                    content = (response_msg.get("result") or {}).get("content") or {}
+                except json.JSONDecodeError:
+                    content = {}
+                reply = "form:{}:{}:{}:{}".format(
+                    content.get("a_text", "missing"),
+                    content.get("b_number", "missing"),
+                    str(content.get("c_bool", "missing")).lower(),
+                    content.get("d_enum", "missing"),
+                )
+            elif prompt_text == "markdown test":
+                reply = "# Title\n\n- item with **bold** and `code`\n\n| Name | Count |\n| --- | ---: |\n| alpha | 12 |\n\n```rust\nfn main() {}\n```"
             elif role == "lead" and "ACPC SUBAGENT RESULTS:" not in prompt_text:
                 reply = '```acpc-delegate\n{"actions":[{"action":"spawn","worker":"helper","task":"check pty"}]}\n```'
             elif role == "lead":
@@ -196,7 +287,7 @@ def mock_login():
     print("Authorized", flush=True)
 
 
-def run_pty(cmd, interactions, extra_env=None):
+def run_pty(cmd, interactions, extra_env=None, include_raw=False, with_screen=False):
     master_fd, slave_fd = pty.openpty()
     fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 110, 0, 0))
     env = {**os.environ, "TERM": "xterm-256color"}
@@ -212,6 +303,7 @@ def run_pty(cmd, interactions, extra_env=None):
     )
     os.close(slave_fd)
     collected = bytearray()
+    screen = TerminalScreen(32, 110)
 
     def pump(duration):
         deadline = time.monotonic() + duration
@@ -225,6 +317,7 @@ def run_pty(cmd, interactions, extra_env=None):
                     if b"\x1b[6n" in chunk:
                         os.write(master_fd, b"\x1b[1;1R")
                     collected.extend(chunk)
+                    screen.feed(chunk)
                 except OSError:
                     break
 
@@ -232,13 +325,23 @@ def run_pty(cmd, interactions, extra_env=None):
         return ANSI_RE.sub("", collected.decode("utf-8", errors="ignore"))
 
     try:
-        interactions(master_fd, pump, plain_text)
+        if with_screen:
+            interactions(master_fd, pump, plain_text, screen.text)
+        else:
+            interactions(master_fd, pump, plain_text)
         exit_code = proc.wait(timeout=10)
     finally:
         os.close(master_fd)
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=5)
+    raw = collected.decode("utf-8", errors="ignore")
+    if include_raw and with_screen:
+        return exit_code, plain_text(), raw, screen.text()
+    if include_raw:
+        return exit_code, plain_text(), raw
+    if with_screen:
+        return exit_code, plain_text(), screen.text()
     return exit_code, plain_text()
 
 
@@ -884,7 +987,7 @@ def check_lazy_launch_and_failed_draft(cwd, data_dir, fail_data_dir, temp_base):
         pump(0.8)
         assert not marker.exists(), "harness process started before the first prompt"
         os.write(fd, b"lazy launch draft\r")
-        close_after(fd, pump, text, "echo(model-alpha): lazy launch draft")
+        close_after(fd, pump, text, "echo(model-alpha): lazy launch draft", ctrl_c_count=3)
 
     code, out = run_pty(
         [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
@@ -1016,6 +1119,211 @@ def check_history_commit_failure(cwd, data_dir):
     assert "forced history failure" in out or "Session driver stopped" in out, (
         f"commit failure was not surfaced: {out[-800:]}"
     )
+
+
+def wait_screen(screen, pump, marker, timeout=6.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        pump(0.08)
+        if marker in screen():
+            return
+    raise AssertionError(f"missing {marker!r} on screen:\n{screen()}")
+
+
+def mouse_click(fd, col, row):
+    os.write(fd, f"\x1b[<0;{col};{row}M".encode())
+    os.write(fd, f"\x1b[<0;{col};{row}m".encode())
+
+
+def mouse_drag(fd, start_col, end_col, row):
+    os.write(fd, f"\x1b[<0;{start_col};{row}M".encode())
+    os.write(fd, f"\x1b[<32;{end_col};{row}M".encode())
+    os.write(fd, f"\x1b[<0;{end_col};{row}m".encode())
+
+
+def exit_tui(fd, pump):
+    for _ in range(3):
+        os.write(fd, b"\x03")
+        pump(0.15)
+    pump(0.1)
+
+
+def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"/import")
+        pump(0.1)
+        os.write(fd, b"\r")
+        pump(0.2)
+        os.write(fd, b"\x15")
+        pump(0.2)
+        assert "/import" not in screen(), f"/import autocomplete submitted instead of inserting a prefix:\n{screen()}"
+        os.write(fd, b"hello a4\r")
+        wait_screen(screen, pump, "echo(model-alpha): hello a4")
+        os.write(fd, b"markdown test\r")
+        wait_screen(screen, pump, "fn main() {}")
+        for marker in (
+            "Title",
+            "• item with bold and code",
+            "Name  │ Count",
+            "alpha │    12",
+            "[copy]",
+        ):
+            assert marker in screen(), f"missing markdown rendering {marker!r}:\n{screen()}"
+        mouse_drag(fd, 4, 24, 5)
+        wait_screen(screen, pump, "Copied (1 line(s), 20 chars)")
+
+        os.write(fd, b"/model\r")
+        wait_screen(screen, pump, "Effort: ● Medium")
+        assert "Alpha Fast" in screen() and "Beta Deep" in screen(), (
+            f"model rows missing:\n{screen()}"
+        )
+        os.write(fd, b"\x1b[C")
+        wait_screen(screen, pump, "Effort: ● High")
+        os.write(fd, b"\x1b")
+        pump(0.2)
+
+        os.write(fd, b"/effort low\r")
+        wait_screen(screen, pump, "Effort: low")
+        os.write(fd, b"\x1b.")
+        wait_screen(screen, pump, "Effort: medium")
+        os.write(fd, b"/theme 16-color\r")
+        wait_screen(screen, pump, "Theme: 16-color")
+        os.write(fd, b"/theme high-contrast\r")
+        wait_screen(screen, pump, "Theme: high-contrast")
+        os.write(fd, b"/theme dark\r")
+        wait_screen(screen, pump, "Theme: dark")
+        os.write(fd, b"/theme light\r")
+        wait_screen(screen, pump, "Theme: light")
+
+        os.write(fd, b"/setup\r")
+        wait_screen(screen, pump, "● Configured")
+        pump(0.6)
+        os.write(fd, b"\x1b[C")
+        wait_screen(screen, pump, "● ACP Registry")
+        os.write(fd, b"\x1b[D")
+        wait_screen(screen, pump, "● Configured")
+        os.write(fd, b"\t")
+        wait_screen(screen, pump, "Layering")
+        assert "Encouraged" in screen() and "Coordinator" in screen(), (
+            f"layering policy toggle missing:\n{screen()}"
+        )
+        os.write(fd, b"\t")
+        wait_screen(screen, pump, "Harness defaults")
+        os.write(fd, b"\x1b[Z")
+        wait_screen(screen, pump, "Layering")
+        os.write(fd, b"3")
+        wait_screen(screen, pump, "Harness defaults")
+        os.write(fd, b"1")
+        wait_screen(screen, pump, "+ Add harness")
+        os.write(fd, b"2")
+        wait_screen(screen, pump, "Layering")
+        os.write(fd, b"\x1b[C")
+        wait_screen(screen, pump, "Worker")
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Type a message or /help")
+        os.write(fd, b"/setup\r")
+        wait_screen(screen, pump, "● Configured")
+        pump(0.3)
+        os.write(fd, b"2")
+        wait_screen(screen, pump, "harness(es) · 1-tier")
+        assert "\n  Worker" not in screen(), f"Esc silently saved the unsaved tier change:\n{screen()}"
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Type a message or /help")
+
+        mouse_click(fd, 106, 32)
+        wait_screen(screen, pump, "Ctrl+S")
+        os.write(fd, b"\x1b[B")
+        wait_screen(screen, pump, "Alt+, / Alt+.")
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Type a message or /help")
+        os.write(fd, b"\x13")
+        wait_screen(screen, pump, "copy:on")
+        os.write(fd, b"\x13")
+        wait_screen(screen, pump, "Copy Mode OFF")
+        exit_tui(fd, pump)
+
+    code, out, raw, _final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        include_raw=True,
+        with_screen=True,
+    )
+    assert code == 0, f"A4 TUI exited with {code}: {out[-500:]}"
+    for sequence in (
+        "48;2;20;27;25",
+        "48;2;248;246;239",
+    ):
+        assert sequence in raw, f"missing exact theme color {sequence} in raw terminal output"
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    theme = connection.execute("SELECT theme FROM local_settings LIMIT 1").fetchone()
+    effort = connection.execute(
+        "SELECT thought_level FROM harness_model_effort WHERE harness_id = 'main' AND model_id = 'model-alpha'"
+    ).fetchone()
+    connection.close()
+    assert theme is not None and theme[0] == "light", f"theme was not persisted: {theme}"
+    assert effort is not None and effort[0] == "medium", f"effort was not persisted: {effort}"
+
+    def reopen_interact(fd, pump, _text, screen):
+        pump(0.7)
+        assert "main/default" in screen(), f"persisted harness header missing:\n{screen()}"
+        exit_tui(fd, pump)
+
+    code, out, reopen_raw, _final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        reopen_interact,
+        include_raw=True,
+        with_screen=True,
+    )
+    assert code == 0, f"persisted-theme reopen exited with {code}: {out[-400:]}"
+    assert "48;2;248;246;239" in reopen_raw, "persisted light theme was not active on first repaint"
+
+
+def check_a4_structured_form(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"form test\r")
+        wait_screen(screen, pump, "[form 1]")
+        os.write(fd, b"\x06")
+        wait_screen(screen, pump, "ACP v2 Structured Form")
+        assert "Service*" in screen() and "Replicas*" in screen() and "Enabled*" in screen() and "Tier*" in screen(), (
+            f"typed form fields missing:\n{screen()}"
+        )
+        assert "2" in screen() and "[x] true" in screen() and "‹ Small ›" in screen(), (
+            f"schema defaults were not seeded:\n{screen()}"
+        )
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Field 'Service' is required.")
+        os.write(fd, b"ab")
+        pump(0.1)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "That answer does not match the requested form; the form is still open.")
+        os.write(fd, b"c")
+        pump(0.08)
+        os.write(fd, b"\x1b[B")
+        pump(0.08)
+        os.write(fd, b"\x1b[B")
+        pump(0.08)
+        os.write(fd, b" ")
+        pump(0.08)
+        os.write(fd, b"\x1b[B")
+        pump(0.08)
+        os.write(fd, b"\x1b[C")
+        pump(0.08)
+        assert "[ ] false" in screen() and "‹ Large ›" in screen(), (
+            f"boolean/enum controls did not update:\n{screen()}"
+        )
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "form:abc:2:false:large")
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"structured form TUI exited with {code}: {out[-500:]}"
+    assert "form:abc:2:false:large" in final, f"accepted form answer missing:\n{final}"
 
 
 def check_plain_features(cwd, data_dir):
@@ -1157,7 +1465,7 @@ def main():
         check_self_update(base)
         check_uninstall(base)
 
-        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision"):
+        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision", "data-a4", "data-a4-form"):
             data_dir = base / folder
             seed_harness(
                 acpc_binary(),
@@ -1199,6 +1507,8 @@ def main():
             default=True,
         )
         check_fullscreen_zero_arg_and_fusion(workspace, base / "data-pty")
+        check_a4_keyboard_effort_theme_mouse(workspace, base / "data-a4")
+        check_a4_structured_form(workspace, base / "data-a4-form")
         check_lazy_launch_and_failed_draft(workspace, base / "data-lazy", base / "data-failed", base)
         check_large_history_paging_and_checkpoint(workspace, base / "data-large")
         check_offline_history_hides_stale_approval(workspace, base / "data-stale")

@@ -21,6 +21,13 @@ pub(super) async fn ensure_schema_compatibility(
         "layering_policy",
         "ALTER TABLE fusion_profiles ADD COLUMN layering_policy TEXT NOT NULL DEFAULT 'encouraged'",
     )
+    .await?;
+    ensure_table_column(
+        connection,
+        "local_settings",
+        "theme",
+        "ALTER TABLE local_settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'auto'",
+    )
     .await
 }
 

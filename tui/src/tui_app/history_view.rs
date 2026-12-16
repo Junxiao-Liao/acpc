@@ -103,6 +103,7 @@ pub fn rebuild_history_projection(state: &mut TuiState) {
         projection.apply_historical_event(&event);
     }
     state.transcript = projection.transcript;
+    state.expanded_transcript_folds.clear();
     state.streaming_assistant = projection.streaming_assistant;
     state.streaming_thought = projection.streaming_thought;
     state.streaming_message_id = projection.streaming_message_id;
@@ -123,6 +124,7 @@ pub fn rebuild_history_projection(state: &mut TuiState) {
 pub fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.logical_session_id = None;
     state.transcript.clear();
+    state.expanded_transcript_folds.clear();
     state.streaming_assistant.clear();
     state.streaming_thought.clear();
     state.workers.clear();
