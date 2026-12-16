@@ -21,7 +21,7 @@ impl LocalEventStore {
     }
 
     pub async fn list_harnesses(&self) -> anyhow::Result<BTreeMap<String, Harness>> {
-        let guard = self.read_connection().await?;
+        let guard = self.config_read_connection().await?;
         let connection = guard
             .as_ref()
             .ok_or_else(|| anyhow!("database connection unavailable"))?;
@@ -153,7 +153,7 @@ impl LocalEventStore {
         harness_id: &str,
         model_id: &str,
     ) -> anyhow::Result<Option<String>> {
-        let guard = self.read_connection().await?;
+        let guard = self.config_read_connection().await?;
         let connection = guard
             .as_ref()
             .ok_or_else(|| anyhow!("database connection unavailable"))?;
@@ -207,7 +207,7 @@ impl LocalEventStore {
     }
 
     pub async fn load_settings(&self) -> anyhow::Result<LocalSettings> {
-        let guard = self.read_connection().await?;
+        let guard = self.config_read_connection().await?;
         let connection = guard
             .as_ref()
             .ok_or_else(|| anyhow!("database connection unavailable"))?;

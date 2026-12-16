@@ -18,7 +18,7 @@ impl LocalEventStore {
     }
 
     pub async fn list_registry_cache(&self) -> anyhow::Result<Vec<CachedRegistryAgent>> {
-        let guard = self.read_connection().await?;
+        let guard = self.config_read_connection().await?;
         let connection = guard
             .as_ref()
             .ok_or_else(|| anyhow!("database connection unavailable"))?;

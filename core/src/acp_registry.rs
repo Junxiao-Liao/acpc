@@ -1,8 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,9 @@ pub const OFFICIAL_ACP_REGISTRY_URL: &str =
     "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
 const MAX_REGISTRY_BYTES: usize = 4 * 1024 * 1024;
+const PATH_INDEX_TTL: Duration = Duration::from_secs(30);
+type SharedPathIndexCache = OnceLock<Mutex<Option<(Instant, Arc<PathIndex>)>>>;
+static PATH_INDEX_CACHE: SharedPathIndexCache = OnceLock::new();
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CachedRegistryAgent {
@@ -135,6 +139,7 @@ struct WireBinaryTarget {
 pub async fn sync_official_registry(
     store: &LocalEventStore,
 ) -> anyhow::Result<RegistryCatalogSnapshot> {
+    invalidate_path_index();
     let url = registry_url();
     let client = shared_http_client()?;
     let response = client.get(&url).send().await?;
@@ -189,6 +194,7 @@ pub async fn sync_official_registry(
         });
     }
     let synced_at_ms = store.replace_registry_cache(cached).await?;
+    invalidate_path_index();
     let mut snapshot = cached_registry_catalog(store).await?;
     snapshot.synced_at_ms = Some(synced_at_ms);
     Ok(snapshot)
@@ -199,16 +205,20 @@ pub async fn cached_registry_catalog(
 ) -> anyhow::Result<RegistryCatalogSnapshot> {
     let rows = store.list_registry_cache().await?;
     let synced_at_ms = rows.iter().map(|row| row.synced_at_ms).max();
+    if rows.is_empty() {
+        return Ok(RegistryCatalogSnapshot {
+            synced_at_ms,
+            agents: Vec::new(),
+        });
+    }
     let agents = tokio::task::spawn_blocking(move || {
-        let paths = env::var_os("PATH")
-            .map(|value| env::split_paths(&value).collect::<Vec<_>>())
-            .unwrap_or_default();
-        let has_npx = find_on_path(&paths, "npx").is_some();
-        let has_uvx = find_on_path(&paths, "uvx").is_some();
+        let index = cached_path_index();
+        let has_npx = index.find("npx").is_some();
+        let has_uvx = index.find("uvx").is_some();
 
         let mut agents: Vec<RegistryAgentCandidate> = rows
             .into_iter()
-            .map(|agent| resolve_agent(agent, &paths, has_npx, has_uvx))
+            .map(|agent| resolve_agent(agent, &index, has_npx, has_uvx))
             .collect();
         agents.sort_by(|a, b| {
             a.resolution
@@ -248,13 +258,13 @@ fn registry_url() -> String {
 
 fn resolve_agent(
     agent: CachedRegistryAgent,
-    paths: &[PathBuf],
+    index: &PathIndex,
     has_npx: bool,
     has_uvx: bool,
 ) -> RegistryAgentCandidate {
     let resolution = if let Some(cmd) = agent.binary_cmd.as_deref()
         && let Some(bin_name) = binary_basename(cmd)
-        && let Some(found) = find_on_path(paths, &bin_name)
+        && let Some(found) = index.find(&bin_name)
     {
         RegistryResolution::LocalBinary {
             command: path_to_string(found, &bin_name),
@@ -262,7 +272,7 @@ fn resolve_agent(
         }
     } else if let Some(pkg) = agent.npx_package.as_deref()
         && let Some(bin_name) = npm_package_binary_name(pkg)
-        && let Some(found) = find_on_path(paths, &bin_name)
+        && let Some(found) = index.find(&bin_name)
     {
         RegistryResolution::LocalBinary {
             command: path_to_string(found, &bin_name),
@@ -270,7 +280,7 @@ fn resolve_agent(
         }
     } else if let Some(pkg) = agent.uvx_package.as_deref()
         && let Some(bin_name) = pypi_package_binary_name(pkg)
-        && let Some(found) = find_on_path(paths, &bin_name)
+        && let Some(found) = index.find(&bin_name)
     {
         RegistryResolution::LocalBinary {
             command: path_to_string(found, &bin_name),
@@ -410,23 +420,108 @@ fn path_to_string(path: PathBuf, fallback: &str) -> String {
         .unwrap_or_else(|| fallback.to_owned())
 }
 
-fn find_on_path(paths: &[PathBuf], binary: &str) -> Option<PathBuf> {
-    for directory in paths {
-        let candidate = directory.join(binary);
-        if is_executable(&candidate) {
-            return Some(candidate);
+#[derive(Clone)]
+struct PathIndex {
+    entries: HashMap<OsString, (usize, PathBuf)>,
+}
+
+impl PathIndex {
+    fn scan() -> Self {
+        let mut entries = HashMap::new();
+        let mut seen = HashSet::new();
+        let paths = env::var_os("PATH")
+            .map(|value| env::split_paths(&value).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let mut dir_index = 0usize;
+        for raw_dir in paths {
+            let directory = if raw_dir.as_os_str().is_empty() {
+                PathBuf::from(".")
+            } else {
+                raw_dir
+            };
+            if !seen.insert(directory.clone()) || !directory.is_dir() {
+                continue;
+            }
+            let Ok(read_dir) = std::fs::read_dir(&directory) else {
+                continue;
+            };
+            for entry in read_dir.flatten() {
+                entries
+                    .entry(index_key(&entry.file_name()))
+                    .or_insert_with(|| (dir_index, entry.path()));
+            }
+            dir_index += 1;
         }
+        Self { entries }
+    }
+
+    fn find(&self, binary: &str) -> Option<PathBuf> {
         #[cfg(windows)]
         {
-            for ext in ["exe", "cmd", "bat"] {
-                let with_ext = directory.join(format!("{binary}.{ext}"));
-                if is_executable(&with_ext) {
-                    return Some(with_ext);
-                }
-            }
+            let candidates = [
+                binary.to_owned(),
+                format!("{binary}.exe"),
+                format!("{binary}.cmd"),
+                format!("{binary}.bat"),
+            ];
+            return candidates
+                .iter()
+                .enumerate()
+                .filter_map(|(extension_rank, candidate)| {
+                    self.entries
+                        .get(&index_key(OsStr::new(candidate)))
+                        .filter(|(_, path)| is_executable(path))
+                        .map(|(dir_rank, path)| (*dir_rank, extension_rank, path.clone()))
+                })
+                .min_by_key(|(dir_rank, extension_rank, _)| (*dir_rank, *extension_rank))
+                .map(|(_, _, path)| path);
+        }
+        #[cfg(not(windows))]
+        {
+            let (_, path) = self.entries.get(&index_key(OsStr::new(binary)))?;
+            is_executable(path).then(|| path.clone())
         }
     }
-    None
+}
+
+#[cfg(windows)]
+fn index_key(name: &OsStr) -> OsString {
+    name.to_string_lossy().to_lowercase().into()
+}
+
+#[cfg(not(windows))]
+fn index_key(name: &OsStr) -> OsString {
+    name.to_os_string()
+}
+
+fn cached_path_index() -> Arc<PathIndex> {
+    let cache = PATH_INDEX_CACHE.get_or_init(|| Mutex::new(None));
+    let now = Instant::now();
+    {
+        let guard = cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((created, index)) = guard.as_ref()
+            && now.duration_since(*created) < PATH_INDEX_TTL
+        {
+            return index.clone();
+        }
+    }
+    let scanned = Arc::new(PathIndex::scan());
+    let mut guard = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *guard = Some((now, scanned.clone()));
+    scanned
+}
+
+fn invalidate_path_index() {
+    if let Some(cache) = PATH_INDEX_CACHE.get() {
+        cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+    }
 }
 
 fn is_executable(path: &Path) -> bool {

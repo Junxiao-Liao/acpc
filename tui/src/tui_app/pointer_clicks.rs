@@ -304,9 +304,7 @@ pub fn dispatch_click(
                 setup.tier_dropdown = None;
                 let save_default = kind == "save";
                 let action = UiAction::ApplyFusion(build_fusion_apply(&setup, save_default));
-                if setup.first_run {
-                    state.overlay = Some(Overlay::Setup(setup));
-                }
+                state.overlay = Some(Overlay::Setup(setup));
                 return action;
             }
             UiAction::None

@@ -1,18 +1,36 @@
 use std::path::Path;
 
 use acpc_core::{ActiveOrchestration, LocalEventStore};
+use tokio::sync::mpsc;
 
 use crate::remote_bridge::LiveBridge;
-use crate::tui_app::background::{BgResult, load_setup_snapshot};
+use crate::tui_app::background::{BgResult, FusionOutcome, spawn_reload_setup};
 use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::overlay_state::{Overlay, SetupScreen, SetupStep, format_cmd_line};
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, finalize_active};
 use crate::tui_app::state::{ToastKind, TuiState};
 
+fn close_finished_fusion_setup(state: &mut TuiState) {
+    let should_close = matches!(
+        state.overlay.as_ref(),
+        Some(Overlay::Setup(setup))
+            if !setup.first_run
+                && setup.step == SetupStep::Tiers
+                && setup.form.is_none()
+                && setup.pending_consent.is_none()
+                && setup.tier_dropdown.is_none()
+    );
+    if should_close {
+        state.overlay = None;
+    }
+}
+
 pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
     match result {
         BgResult::RegistrySynced { op_id, outcome } => {
-            state.finish_pending_op(op_id);
+            if !state.finish_pending_op(op_id) {
+                return;
+            }
             match outcome {
                 Ok((catalog, snapshot)) => {
                     let count = catalog.agents.len();
@@ -50,7 +68,9 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             in_form,
             outcome,
         } => {
-            state.finish_pending_op(op_id);
+            if !state.finish_pending_op(op_id) {
+                return;
+            }
             match outcome {
                 Ok((resolved, result)) => {
                     let summary = result.summary();
@@ -121,25 +141,31 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 state.finish_pending_op(id);
             }
             state.cached_setup = Some(snapshot.clone());
-            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                let load_error = snapshot.load_error.clone();
-                setup.apply_snapshot(
-                    snapshot,
-                    &state.harness,
-                    state.controls.current_model.as_deref(),
-                );
-                if let Some(error) = load_error {
-                    setup.status = format!("Setup data load failed: {error}");
-                    setup.status_is_error = true;
+            let active_harness = state.harness.clone();
+            let active_model = state.controls.current_model.clone();
+            match state.overlay.as_mut() {
+                Some(Overlay::Setup(setup)) => {
+                    let load_error = snapshot.load_error.clone();
+                    setup.apply_snapshot(snapshot, &active_harness, active_model.as_deref());
+                    if let Some(error) = load_error {
+                        setup.status = format!("Setup data load failed: {error}");
+                        setup.status_is_error = true;
+                    }
                 }
-            } else if let Some(Overlay::SwitchHarness {
-                harnesses,
-                selected,
-                ..
-            }) = state.overlay.as_mut()
-            {
-                *harnesses = snapshot.harnesses.into_iter().map(|(id, _)| id).collect();
-                *selected = (*selected).min(harnesses.len().saturating_sub(1));
+                Some(Overlay::ModelPicker(picker)) => {
+                    if let Some(setup) = picker.return_to_setup.as_mut() {
+                        setup.apply_snapshot(snapshot, &active_harness, active_model.as_deref());
+                    }
+                }
+                Some(Overlay::SwitchHarness {
+                    harnesses,
+                    selected,
+                    ..
+                }) => {
+                    *harnesses = snapshot.harnesses.into_iter().map(|(id, _)| id).collect();
+                    *selected = (*selected).min(harnesses.len().saturating_sub(1));
+                }
+                _ => {}
             }
         }
         BgResult::SessionsLoaded { sessions } => match sessions {
@@ -180,6 +206,102 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 }
                 Err(error) => {
                     state.set_toast(format!("History load failed: {error}"), ToastKind::Error);
+                }
+            }
+        }
+        BgResult::FusionApplied { op_id, outcome } => {
+            if !state.finish_pending_op(op_id) {
+                return;
+            }
+            let outcome = match outcome {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    close_finished_fusion_setup(state);
+                    state.set_toast(format!("Tier update failed: {error}"), ToastKind::Error);
+                    return;
+                }
+            };
+            let FusionOutcome {
+                apply,
+                orchestration,
+                saved_settings,
+                switched_to,
+                controls,
+                model_error,
+            } = *outcome;
+            if let Some(settings) = saved_settings
+                && let Some(cached) = state.cached_setup.as_mut()
+            {
+                cached.settings = settings;
+            }
+            let orchestration_changed = state.orchestration != orchestration;
+            state.orchestration = orchestration;
+            if state.orchestration.is_some() {
+                state.show_workers_pane = true;
+            }
+            if orchestration_changed {
+                state.workers.clear();
+            }
+            let has_live = controls.is_some();
+            if let Some(controls) = controls {
+                state.controls = controls;
+            }
+            if let Some(target) = switched_to.clone() {
+                state.harness = target;
+                state.workers.clear();
+            } else if !has_live && !apply.lead_harness.is_empty() {
+                state.harness = apply.lead_harness.clone();
+                state.controls.current_model = apply.lead_model.clone();
+            }
+            if let Some(error) = model_error {
+                let message = match switched_to {
+                    Some(target) => format!("Switched to {target}; model update failed: {error}"),
+                    None => format!("Tier model update failed: {error}"),
+                };
+                close_finished_fusion_setup(state);
+                state.set_toast(message, ToastKind::Error);
+                return;
+            }
+            let message = match (switched_to, has_live) {
+                (Some(target), _) => format!("Switched to {target}."),
+                (None, true) => format!("Tiers: {}", state.tier_summary()),
+                (None, false) => format!(
+                    "Tiers: {} · connect on first send or /connect",
+                    state.tier_summary()
+                ),
+            };
+            close_finished_fusion_setup(state);
+            state.set_toast(message, ToastKind::Success);
+        }
+        BgResult::HarnessModelsLoaded {
+            op_id,
+            harness_id,
+            outcome,
+        } => {
+            state.finish_pending_op(op_id);
+            match outcome {
+                Ok(models) => {
+                    if let Some(cached) = state.cached_setup.as_mut() {
+                        cached
+                            .harness_models
+                            .insert(harness_id.clone(), models.clone());
+                    }
+                    if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut()
+                        && picker.harness_id == harness_id
+                    {
+                        picker.models = models;
+                        picker.loading = false;
+                        picker.selected = 0;
+                        picker.scroll = 0;
+                    }
+                }
+                Err(error) => {
+                    if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut()
+                        && picker.harness_id == harness_id
+                    {
+                        picker.loading = false;
+                    }
+                    state.set_toast(format!("Model load failed: {error}"), ToastKind::Error);
                 }
             }
         }
@@ -298,6 +420,7 @@ pub async fn apply_session_bg_result(
     pending_bridge: &mut Option<(String, String)>,
     store: &LocalEventStore,
     local_cwd: &Path,
+    bg_tx: &mpsc::UnboundedSender<BgResult>,
     state: &mut TuiState,
     orchestration_override: Option<ActiveOrchestration>,
 ) {
@@ -374,7 +497,7 @@ pub async fn apply_session_bg_result(
                     }
                     state.set_toast(format!("Launch failed: {error}"), ToastKind::Error);
                     if active.is_none() && state.harness.is_empty() {
-                        let snapshot = load_setup_snapshot(store).await;
+                        let snapshot = state.cached_setup.clone().unwrap_or_default();
                         let mut setup = SetupScreen::from_snapshot(
                             snapshot,
                             true,
@@ -382,9 +505,11 @@ pub async fn apply_session_bg_result(
                             "",
                             None,
                         );
+                        setup.loading = true;
                         setup.status = format!("Launch failed: {error}");
                         setup.status_is_error = true;
                         state.overlay = Some(Overlay::Setup(Box::new(setup)));
+                        spawn_reload_setup(None, store.clone(), bg_tx.clone());
                     }
                 }
             }

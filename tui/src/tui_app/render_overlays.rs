@@ -6,6 +6,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use unicode_width::UnicodeWidthStr;
 
+use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
 use crate::tui_app::render_docks::{
     render_bridge_dock, render_first_run_dock, render_form_dock, render_login_dock,
@@ -14,7 +15,7 @@ use crate::tui_app::render_docks::{
 use crate::tui_app::setup_render::render_setup_screen;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{
-    ACCENT, ERR_COLOR, OK_COLOR, ROW_FOCUS_BG, TEXT, TEXT_MUTED, TEXT_STRONG, TOOL_COLOR,
+    ACCENT, ERR_COLOR, OK_COLOR, ROW_FOCUS_BG, SPINNER, TEXT, TEXT_MUTED, TEXT_STRONG, TOOL_COLOR,
     WARN_COLOR,
 };
 use crate::tui_app::ui_chrome::{
@@ -151,6 +152,15 @@ fn render_model_picker_dock(
         picker.current_model.as_deref(),
         picker.query.value(),
     );
+    let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
+    let loading_label = match state.pending_op_kind() {
+        Some(PendingOpKind::LoadingModels) if picker.loading => {
+            Some(format!("{spin} Loading models..."))
+        }
+        Some(PendingOpKind::ProbingHarness(label)) => Some(format!("{spin} Probing '{label}'...")),
+        _ if picker.loading => Some(format!("{spin} Loading models...")),
+        _ => None,
+    };
     let desired = (result.matches.len().clamp(3, 12) + 6) as u16;
     let inner = render_dock_chrome(frame, area, desired, &picker.title, "Esc close", hit_map);
     if inner.height < 4 || inner.width < 16 {
@@ -208,7 +218,9 @@ fn render_model_picker_dock(
     let view_h = list_area.height as usize;
     let content_w = list_area.width.saturating_sub(1) as usize;
     if result.matches.is_empty() {
-        let msg = if picker.models.is_empty() {
+        let msg = if let Some(label) = loading_label.as_ref() {
+            format!("  {label}")
+        } else if picker.models.is_empty() {
             if picker.query.is_empty() {
                 "  No models cached/advertised yet. Type a model ID and press Enter, or press Ctrl+T to probe."
                     .to_owned()
@@ -293,13 +305,22 @@ fn render_model_picker_dock(
         }
     }
 
-    let mut foot = vec![Span::styled(
-        " Enter select · ↑↓ move ",
-        Style::default().fg(TEXT_MUTED),
-    )];
+    let mut foot = Vec::new();
+    if let Some(label) = loading_label {
+        foot.push(Span::styled(
+            format!(" {label} "),
+            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+        ));
+    } else {
+        foot.push(Span::styled(
+            " Enter select · ↑↓ move ",
+            Style::default().fg(TEXT_MUTED),
+        ));
+    }
     if picker.allow_save_default {
         let btn = button_span("Ctrl+D Save as Harness Default", false, TOOL_COLOR);
-        let x = footer_area.x + 25;
+        let inline_w: usize = foot.iter().map(|span| span.content.as_ref().width()).sum();
+        let x = footer_area.x + inline_w as u16 + 1;
         let w = btn.content.as_ref().width() as u16;
         if x + w <= footer_area.x + footer_area.width {
             hit_map.push_target(
@@ -310,7 +331,16 @@ fn render_model_picker_dock(
             foot.push(btn);
         }
     }
-    let probe_btn = button_span("Ctrl+T Probe", false, ACCENT);
+    let probing = matches!(
+        state.pending_op_kind(),
+        Some(PendingOpKind::ProbingHarness(_))
+    );
+    let probe_label = if probing {
+        format!("{spin} Probing...")
+    } else {
+        "Ctrl+T Probe".to_owned()
+    };
+    let probe_btn = button_span(&probe_label, false, ACCENT);
     let pw = probe_btn.content.as_ref().width() as u16;
     let px = footer_area.x + footer_area.width.saturating_sub(pw + 1);
     let used: usize = foot.iter().map(|s| s.content.as_ref().width()).sum();

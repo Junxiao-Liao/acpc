@@ -288,12 +288,12 @@ pub async fn finalize_active(
     }
 }
 
-pub async fn build_active_model_picker(
-    store: &LocalEventStore,
+pub fn build_active_model_picker(
     state: &TuiState,
     initial_query: String,
-) -> ModelPickerState {
+) -> (ModelPickerState, bool) {
     let mut models = state.controls.models.clone();
+    let mut needs_load = false;
     if models.is_empty() && !state.harness.is_empty() {
         if let Some(cached) = state
             .cached_setup
@@ -302,13 +302,10 @@ pub async fn build_active_model_picker(
         {
             models = cached.clone();
         } else {
-            models = store
-                .list_harness_models(&state.harness)
-                .await
-                .unwrap_or_default();
+            needs_load = true;
         }
     }
-    ModelPickerState {
+    let picker = ModelPickerState {
         title: if state.harness.is_empty() {
             "Model".to_owned()
         } else {
@@ -317,13 +314,15 @@ pub async fn build_active_model_picker(
         harness_id: state.harness.clone(),
         models,
         current_model: state.controls.current_model.clone(),
+        loading: needs_load,
         query: TextInput::new(initial_query),
         selected: 0,
         scroll: 0,
         allow_save_default: !state.harness.is_empty(),
         target: ModelPickerTarget::ActiveSession,
         return_to_setup: None,
-    }
+    };
+    (picker, needs_load)
 }
 
 pub fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestration> {

@@ -5,15 +5,18 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::SetupScreen;
+use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    ACCENT, TEXT, TEXT_MUTED, TEXT_STRONG, TOOL_COLOR, USER_COLOR, WARN_COLOR,
+    ACCENT, SPINNER, TEXT, TEXT_MUTED, TEXT_STRONG, TOOL_COLOR, USER_COLOR, WARN_COLOR,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, full_row, panel_block};
 
 pub fn render_models_step(
     frame: &mut Frame<'_>,
     area: Rect,
+    state: &TuiState,
     setup: &SetupScreen,
     hit_map: &mut HitMap,
 ) {
@@ -49,7 +52,16 @@ pub fn render_models_step(
         let selected = idx == setup.model_selected;
         let model = harness.default_model().unwrap_or("(agent default)");
         let cached = setup.harness_models.get(id).map(Vec::len).unwrap_or(0);
-        let right = format!("{model}  ·  {cached} cached model(s)  [p probe]");
+        let probing = matches!(
+            state.pending_op_kind(),
+            Some(PendingOpKind::ProbingHarness(probing_id)) if probing_id == id
+        );
+        let right = if probing {
+            let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
+            format!("{model}  ·  {spin} probing...")
+        } else {
+            format!("{model}  ·  {cached} cached model(s)  [p probe]")
+        };
         lines.push(full_row(
             selected,
             w,

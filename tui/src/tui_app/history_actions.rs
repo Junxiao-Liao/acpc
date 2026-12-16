@@ -3,7 +3,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::remote_bridge::LiveBridge;
-use crate::tui_app::background::{BgResult, spawn_load_history};
+use crate::tui_app::background::{BgResult, PendingOpKind, spawn_load_history};
 use crate::tui_app::history_view::{
     apply_latest_page, clear_to_disconnected_draft, prepend_older_page,
 };
@@ -31,7 +31,8 @@ pub async fn replace_with_saved_history(
         .unwrap_or_else(|| state.harness.clone());
     state.reset_for_session(id, harness, Default::default());
     state.session_connected = false;
-    let (op_id, _) = state.start_pending_op("Loading saved history...");
+    let (op_id, _) =
+        state.start_pending_op(PendingOpKind::LoadingHistory, "Loading saved history...");
     spawn_load_history(op_id, store.clone(), id, bg_tx.clone());
 }
 

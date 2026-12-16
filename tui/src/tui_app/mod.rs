@@ -28,6 +28,7 @@ mod setup_input;
 mod setup_models_render;
 mod setup_render;
 mod setup_steps_render;
+mod setup_tiers_render;
 mod state;
 mod state_updates;
 mod text_input;
@@ -59,7 +60,9 @@ use uuid::Uuid;
 
 use crate::remote_bridge::LiveBridge;
 use crate::tui_app::actions::apply_idle_action;
-use crate::tui_app::background::{BgResult, load_startup_snapshot, spawn_load_sessions};
+use crate::tui_app::background::{
+    BgResult, PendingOpKind, load_startup_snapshot, spawn_load_sessions,
+};
 use crate::tui_app::bg_results::{apply_bg_result, apply_session_bg_result};
 use crate::tui_app::bridge::{handle_idle_command, recv_bridge};
 use crate::tui_app::frame_scheduler::FrameScheduler;
@@ -202,7 +205,8 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         if let Some(model) = model_override.clone() {
             state.controls.current_model = Some(model);
         }
-        let (op_id, cancel) = state.start_pending_op("Resuming session...");
+        let (op_id, cancel) =
+            state.start_pending_op(PendingOpKind::ResumingSession, "Resuming session...");
         crate::tui_app::session_ops::spawn_resume_session(
             op_id,
             store.clone(),
@@ -214,7 +218,10 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         );
     } else if import_native.is_some() || pending_bridge.is_some() {
         let target_label = state.harness.clone();
-        let (op_id, cancel) = state.start_pending_op(format!("Connecting to '{target_label}'..."));
+        let (op_id, cancel) = state.start_pending_op(
+            PendingOpKind::ConnectingSession,
+            format!("Connecting to '{target_label}'..."),
+        );
         spawn_start_session(
             store.clone(),
             StartSessionRequest {
@@ -341,6 +348,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                     &mut pending_bridge,
                     &store,
                     &local_cwd,
+                    &bg_tx,
                     &mut state,
                     orchestration_override.clone(),
                 )

@@ -37,7 +37,10 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         };
         let has_banner = approval_height == 0
             && (state.toast.is_some()
-                || state.pending_op.is_some()
+                || state
+                    .pending_op
+                    .as_ref()
+                    .is_some_and(|op| !op.kind.uses_scoped_indicator())
                 || !state.pending_forms.is_empty()
                 || !state.notice.is_empty());
         let notice_height = u16::from(has_banner);
@@ -230,7 +233,11 @@ pub fn approval_choices(card: &PermissionCard) -> Vec<(&'static str, &'static st
 }
 
 fn render_notice_line(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
-    let (text, color, dismissible) = if let Some(op) = &state.pending_op {
+    let (text, color, dismissible) = if let Some(op) = state
+        .pending_op
+        .as_ref()
+        .filter(|op| !op.kind.uses_scoped_indicator())
+    {
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
         let secs = op.started_at.elapsed().as_secs();
         (

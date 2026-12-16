@@ -22,6 +22,7 @@ const SCHEMA: &str = include_str!("schema.sql");
 pub struct LocalEventStore {
     pub(super) database: turso::Database,
     pub(super) reader: Arc<Mutex<Option<turso::Connection>>>,
+    pub(super) config_reader: Arc<Mutex<Option<turso::Connection>>>,
     pub(super) writer: Arc<Mutex<()>>,
     pub(super) changes: tokio::sync::watch::Sender<()>,
     pub(super) writer_tx: tokio::sync::mpsc::Sender<writer::Write>,
@@ -84,6 +85,7 @@ impl LocalEventStore {
         Self {
             database,
             reader: Arc::new(Mutex::new(None)),
+            config_reader: Arc::new(Mutex::new(None)),
             writer,
             changes,
             writer_tx,
@@ -118,6 +120,16 @@ impl LocalEventStore {
         &self,
     ) -> anyhow::Result<tokio::sync::MutexGuard<'_, Option<turso::Connection>>> {
         let mut guard = self.reader.lock().await;
+        if guard.is_none() {
+            *guard = Some(self.connection().await?);
+        }
+        Ok(guard)
+    }
+
+    pub(super) async fn config_read_connection(
+        &self,
+    ) -> anyhow::Result<tokio::sync::MutexGuard<'_, Option<turso::Connection>>> {
+        let mut guard = self.config_reader.lock().await;
         if guard.is_none() {
             *guard = Some(self.connection().await?);
         }

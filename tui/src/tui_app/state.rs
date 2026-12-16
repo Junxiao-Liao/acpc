@@ -12,7 +12,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
-use crate::tui_app::background::{PendingOp, SetupSnapshot};
+use crate::tui_app::background::{PendingOp, PendingOpKind, SetupSnapshot};
 use crate::tui_app::editor::ComposerEditor;
 use crate::tui_app::history_view::SessionHistoryView;
 use crate::tui_app::overlay_state::Overlay;
@@ -209,6 +209,7 @@ impl TuiState {
 
     pub fn start_pending_op(
         &mut self,
+        kind: PendingOpKind,
         label: impl Into<String>,
     ) -> (u64, tokio_util::sync::CancellationToken) {
         if let Some(prev) = self.pending_op.take() {
@@ -219,11 +220,22 @@ impl TuiState {
         let cancel = tokio_util::sync::CancellationToken::new();
         self.pending_op = Some(PendingOp {
             id,
+            kind,
             label: label.into(),
             started_at: Instant::now(),
             cancel: cancel.clone(),
         });
         (id, cancel)
+    }
+
+    pub fn pending_op_kind(&self) -> Option<&PendingOpKind> {
+        self.pending_op.as_ref().map(|op| &op.kind)
+    }
+
+    pub fn pending_op_blocks_launch(&self) -> bool {
+        self.pending_op
+            .as_ref()
+            .is_some_and(|op| op.kind.blocks_launch())
     }
 
     pub fn finish_pending_op(&mut self, op_id: u64) -> bool {
@@ -235,6 +247,14 @@ impl TuiState {
     }
 
     pub fn cancel_pending_op(&mut self) -> bool {
+        if self.pending_op.as_ref().is_some_and(|op| {
+            matches!(
+                op.kind,
+                PendingOpKind::LoadingSetup | PendingOpKind::LoadingModels
+            )
+        }) {
+            return false;
+        }
         if let Some(op) = self.pending_op.take() {
             op.cancel.cancel();
             self.set_toast(format!("Cancelled: {}", op.label), ToastKind::Info);

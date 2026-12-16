@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
 };
+use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::session_ops::SwitchHarnessRequest;
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, spawn_switch_harness};
 use crate::tui_app::state::TuiState;
@@ -122,7 +123,10 @@ pub(super) async fn handle_idle_command(
             request_id,
             harness,
         } => {
-            let (op_id, cancel) = state.start_pending_op(format!("Switching to '{harness}'..."));
+            let (op_id, cancel) = state.start_pending_op(
+                PendingOpKind::SwitchingHarness,
+                format!("Switching to '{harness}'..."),
+            );
             spawn_switch_harness(
                 store.clone(),
                 SwitchHarnessRequest {

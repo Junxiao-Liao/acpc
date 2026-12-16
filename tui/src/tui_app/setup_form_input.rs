@@ -102,6 +102,7 @@ pub fn take_form_model_picker(
         harness_id: id,
         models: form.probed_models.clone(),
         current_model: non_empty(form.default_model.value()),
+        loading: false,
         query: TextInput::default(),
         selected: 0,
         scroll: 0,

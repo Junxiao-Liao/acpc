@@ -153,11 +153,10 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
         }
     }
 
-    let mut keep_setup = true;
     let mut open_picker: Option<ModelPickerState> = None;
     let action = match setup.step {
         SetupStep::Harnesses => handle_harnesses_step_key(&mut setup, key, &mut open_picker),
-        SetupStep::Tiers => handle_tiers_step_key(&mut setup, key, &mut keep_setup),
+        SetupStep::Tiers => handle_tiers_step_key(&mut setup, key),
         SetupStep::Models => handle_models_step_key(&mut setup, key, &mut open_picker),
     };
 
@@ -166,9 +165,7 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
         state.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
         return UiAction::None;
     }
-    if keep_setup {
-        state.overlay = Some(Overlay::Setup(setup));
-    }
+    state.overlay = Some(Overlay::Setup(setup));
     action
 }
 
@@ -252,6 +249,7 @@ pub fn open_model_picker_for_setup_row(
             harness_id: id.clone(),
             models,
             current_model: harness.default_model.clone(),
+            loading: false,
             query: TextInput::default(),
             selected: 0,
             scroll: 0,
@@ -296,6 +294,7 @@ pub fn open_model_picker_for_setup_row(
         harness_id: (*harness_id).to_owned(),
         models,
         current_model: non_empty(current),
+        loading: false,
         query: TextInput::default(),
         selected: 0,
         scroll: 0,
@@ -432,11 +431,7 @@ fn handle_harnesses_step_key(
     }
 }
 
-fn handle_tiers_step_key(
-    setup: &mut SetupScreen,
-    key: KeyEvent,
-    keep_setup: &mut bool,
-) -> UiAction {
+fn handle_tiers_step_key(setup: &mut SetupScreen, key: KeyEvent) -> UiAction {
     if setup.configured.is_empty() {
         return UiAction::None;
     }
@@ -505,9 +500,6 @@ fn handle_tiers_step_key(
                 UiAction::None
             }
             TierRow::SaveDefaults | TierRow::ApplySession => {
-                if !setup.first_run {
-                    *keep_setup = false;
-                }
                 UiAction::ApplyFusion(build_fusion_apply(setup, focused == TierRow::SaveDefaults))
             }
         },

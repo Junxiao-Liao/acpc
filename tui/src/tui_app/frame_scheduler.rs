@@ -2,6 +2,7 @@ use std::time::{Duration, Instant as StdInstant};
 
 use tokio::time::{Instant, Interval, MissedTickBehavior, interval_at};
 
+use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
 
 const ANIMATION_INTERVAL: Duration = Duration::from_millis(100);
@@ -53,7 +54,12 @@ impl FrameScheduler {
 }
 
 pub fn needs_animation(state: &TuiState, has_login: bool) -> bool {
-    state.active_turn.is_some() || state.pending_op.is_some() || has_login
+    let overlay_loading = match &state.overlay {
+        Some(Overlay::Setup(setup)) => setup.loading,
+        Some(Overlay::ModelPicker(picker)) => picker.loading,
+        _ => false,
+    };
+    state.active_turn.is_some() || state.pending_op.is_some() || overlay_loading || has_login
 }
 
 fn next_deadline(state: &TuiState) -> Option<Instant> {

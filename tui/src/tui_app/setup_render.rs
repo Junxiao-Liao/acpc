@@ -6,11 +6,11 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use unicode_width::UnicodeWidthStr;
 
+use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{HarnessPane, SetupScreen, SetupStep, format_cmd_line};
 use crate::tui_app::setup_models_render::render_models_step;
-use crate::tui_app::setup_steps_render::{
-    render_consent_view, render_harness_form_view, render_tiers_step,
-};
+use crate::tui_app::setup_steps_render::{render_consent_view, render_harness_form_view};
+use crate::tui_app::setup_tiers_render::render_tiers_step;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{
     ACCENT, ERR_COLOR, OK_COLOR, ROW_FOCUS_BG, SPINNER, SURFACE_RAISED, TEXT, TEXT_FAINT,
@@ -34,11 +34,10 @@ pub fn render_setup_screen(
         setup.step.label(),
     ];
     let mut right_spans = Vec::new();
-    if let Some(op) = &state.pending_op {
+    if setup.loading {
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
-        let secs = op.started_at.elapsed().as_secs();
         right_spans.push(Span::styled(
-            format!("{spin} {} ({secs}s · Esc cancel) ", op.label),
+            format!("{spin} Loading setup... "),
             Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
         ));
     } else if let Some(toast) = &state.toast {
@@ -90,10 +89,10 @@ pub fn render_setup_screen(
                 render_harnesses_step(frame, sections[2], state, setup, hit_map);
             }
             SetupStep::Tiers => {
-                render_tiers_step(frame, sections[2], setup, hit_map);
+                render_tiers_step(frame, sections[2], state, setup, hit_map);
             }
             SetupStep::Models => {
-                render_models_step(frame, sections[2], setup, hit_map);
+                render_models_step(frame, sections[2], state, setup, hit_map);
             }
         }
     }
@@ -304,7 +303,10 @@ fn render_configured_pane(
     ));
 
     let sync_sel = focused && setup.left_selected == 1;
-    let sync_label = if state.pending_op.is_some() {
+    let sync_label = if matches!(
+        state.pending_op_kind(),
+        Some(PendingOpKind::SyncingRegistry)
+    ) {
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
         format!("{spin} Syncing ACP Registry...")
     } else if setup.registry_synced_at_ms.is_some() {
@@ -340,11 +342,19 @@ fn render_configured_pane(
                 id.clone()
             };
             let cmd = format_cmd_line(&harness.command, &harness.args);
-            let right = if cached_count > 0 {
+            let probing = matches!(
+                state.pending_op_kind(),
+                Some(PendingOpKind::ProbingHarness(probing_id)) if probing_id == id
+            );
+            let mut right = if cached_count > 0 {
                 format!("{model_tag} ({cached_count}) · {cmd}")
             } else {
                 format!("{model_tag} · {cmd}")
             };
+            if probing {
+                let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
+                right = format!("{spin} probing · {right}");
+            }
             rows.push((
                 full_row(
                     sel,
@@ -462,7 +472,10 @@ fn render_registry_pane(
 
     let reg_list = setup.filtered_registry();
     if reg_list.is_empty() {
-        let msg = if state.pending_op.is_some() {
+        let msg = if matches!(
+            state.pending_op_kind(),
+            Some(PendingOpKind::SyncingRegistry)
+        ) {
             let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
             format!("  {spin} Syncing ACP Registry...")
         } else if setup.registry_synced_at_ms.is_none() {

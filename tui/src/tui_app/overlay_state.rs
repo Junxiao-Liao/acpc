@@ -269,6 +269,7 @@ pub struct ModelPickerState {
     pub harness_id: String,
     pub models: Vec<SessionModel>,
     pub current_model: Option<String>,
+    pub loading: bool,
     pub query: TextInput,
     pub selected: usize,
     pub scroll: usize,
@@ -298,6 +299,7 @@ pub struct TierDropdown {
 pub struct SetupScreen {
     pub first_run: bool,
     pub step: SetupStep,
+    pub loading: bool,
     pub configured: Vec<(String, Harness)>,
     pub harness_models: BTreeMap<String, Vec<SessionModel>>,
     pub registry_agents: Vec<RegistryAgentCandidate>,
@@ -336,6 +338,7 @@ impl SetupScreen {
         let mut screen = Self {
             first_run,
             step,
+            loading: false,
             configured: Vec::new(),
             harness_models: BTreeMap::new(),
             registry_agents: Vec::new(),
@@ -376,6 +379,7 @@ impl SetupScreen {
         active_harness: &str,
         active_model: Option<&str>,
     ) {
+        self.loading = false;
         self.configured = snapshot.harnesses;
         self.harness_models = snapshot.harness_models;
         self.registry_agents = snapshot.catalog.agents;

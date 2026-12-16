@@ -3,6 +3,7 @@ use std::path::Path;
 use acpc_core::LocalEventStore;
 use tokio::sync::mpsc;
 
+use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::session_ops::{
     SessionBgResult, StartSessionRequest, spawn_resume_session, spawn_start_session,
 };
@@ -20,7 +21,8 @@ pub fn spawn_connect_current(
     if import_native.is_none()
         && let Some(id) = state.logical_session_id
     {
-        let (op_id, cancel) = state.start_pending_op("Connecting session...");
+        let (op_id, cancel) =
+            state.start_pending_op(PendingOpKind::ConnectingSession, "Connecting session...");
         spawn_resume_session(
             op_id,
             store.clone(),
@@ -36,7 +38,10 @@ pub fn spawn_connect_current(
         return false;
     }
     let target = state.harness.clone();
-    let (op_id, cancel) = state.start_pending_op(format!("Connecting to '{target}'..."));
+    let (op_id, cancel) = state.start_pending_op(
+        PendingOpKind::ConnectingSession,
+        format!("Connecting to '{target}'..."),
+    );
     spawn_start_session(
         store.clone(),
         StartSessionRequest {
