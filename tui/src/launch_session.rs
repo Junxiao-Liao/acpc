@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use acpc_core::local_events::LocalEventStore;
-use acpc_core::registry::Registry;
+use acpc_core::orchestration::{OrchestrationTier, open_delegated_connection};
+use acpc_core::registry::{ActiveOrchestration, Registry};
 use acpc_core::{
     NativeConnection, Peer, Session, SessionLease, connect, restore_remembered_thought_level,
     resume_logical_session,
@@ -21,6 +22,7 @@ pub struct LaunchInput<'a> {
     pub import_native: Option<&'a str>,
     pub resume: Option<Uuid>,
     pub forms: bool,
+    pub orchestration: Option<&'a ActiveOrchestration>,
 }
 
 pub struct LaunchedSession {
@@ -29,6 +31,7 @@ pub struct LaunchedSession {
     pub logical_session_id: Uuid,
     pub harness_id: String,
     pub local_cwd: PathBuf,
+    pub orchestration: Option<ActiveOrchestration>,
 }
 
 pub async fn start(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
@@ -54,7 +57,14 @@ async fn resume(
     let harness = input.registry.harness(&binding.harness_id)?;
     let path = input.cwd.unwrap_or_else(|| Path::new(&binding.cwd));
     let local_cwd = canonical_cwd(Some(path))?;
-    let mut session = resume_logical_session(harness, &local_cwd, &binding, input.forms).await?;
+    let mut session = resume_logical_session(
+        harness,
+        &local_cwd,
+        &binding,
+        input.forms,
+        input.orchestration,
+    )
+    .await?;
     if !session.controls().models.is_empty() {
         let _ = input
             .store
@@ -81,6 +91,7 @@ async fn resume(
         logical_session_id,
         harness_id: binding.harness_id,
         local_cwd,
+        orchestration: input.orchestration.cloned(),
     })
 }
 
@@ -97,10 +108,29 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         .try_claim(logical_session_id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("logical session is active in another client"))?;
-    let transport = connect(harness, &local_cwd).await?;
-    let connection = NativeConnection::open_with_forms(Peer::new(transport), input.forms).await?;
+    let (connection, delegation) = match input.orchestration {
+        Some(active) => {
+            let (connection, delegation) = open_delegated_connection(
+                harness,
+                &local_cwd,
+                active,
+                OrchestrationTier::Lead,
+                input.forms,
+                input.import_native.is_some(),
+            )
+            .await?;
+            (connection, Some(delegation))
+        }
+        None => {
+            let transport = connect(harness, &local_cwd).await?;
+            (
+                NativeConnection::open_with_forms(Peer::new(transport), input.forms).await?,
+                None,
+            )
+        }
+    };
     let (mut session, imported_updates) =
-        select_session(connection, &wire_cwd, input.import_native).await?;
+        select_session(connection, &wire_cwd, input.import_native, delegation).await?;
     if !session.controls().models.is_empty() {
         let _ = input
             .store
@@ -145,6 +175,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         logical_session_id,
         harness_id: harness_id.to_owned(),
         local_cwd,
+        orchestration: input.orchestration.cloned(),
     })
 }
 

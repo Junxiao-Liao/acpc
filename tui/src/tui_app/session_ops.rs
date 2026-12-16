@@ -53,6 +53,7 @@ pub struct StartSessionRequest {
     pub harness_id: Option<String>,
     pub model_id: Option<String>,
     pub import_native: Option<String>,
+    pub orchestration: Option<ActiveOrchestration>,
     pub notice: String,
     pub initial_prompt: Option<String>,
 }
@@ -81,6 +82,7 @@ pub fn spawn_start_session(
         harness_id,
         model_id,
         import_native,
+        orchestration,
         notice,
         initial_prompt,
     } = req;
@@ -96,6 +98,7 @@ pub fn spawn_start_session(
                     harness_id.as_deref(),
                     model_id.as_deref(),
                     import_native.as_deref(),
+                    orchestration,
                 )
                 .await,
             )
@@ -110,11 +113,13 @@ pub fn spawn_start_session(
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_resume_session(
     op_id: u64,
     store: LocalEventStore,
     logical_session_id: Uuid,
     model_override: Option<String>,
+    orchestration: Option<ActiveOrchestration>,
     initial_prompt: Option<String>,
     cancel: CancellationToken,
     tx: mpsc::UnboundedSender<SessionBgResult>,
@@ -126,7 +131,13 @@ pub fn spawn_resume_session(
         } else {
             started_outcome(
                 store.clone(),
-                resume_existing_raw(&store, logical_session_id, model_override.as_deref()).await,
+                resume_existing_raw(
+                    &store,
+                    logical_session_id,
+                    model_override.as_deref(),
+                    orchestration,
+                )
+                .await,
             )
             .await
         };
@@ -213,6 +224,7 @@ pub async fn start_new_session_raw(
     harness_id: Option<&str>,
     model_id: Option<&str>,
     import_native: Option<&str>,
+    orchestration_override: Option<ActiveOrchestration>,
 ) -> anyhow::Result<launch_session::LaunchedSession> {
     let registry = store.load_registry().await?;
     let settings = store.load_settings().await?;
@@ -226,6 +238,7 @@ pub async fn start_new_session_raw(
             None
         }
     });
+    let orchestration = orchestration_override;
     launch_session::start(LaunchInput {
         registry: &registry,
         store,
@@ -235,6 +248,7 @@ pub async fn start_new_session_raw(
         import_native,
         resume: None,
         forms: true,
+        orchestration: orchestration.as_ref(),
     })
     .await
 }
@@ -243,8 +257,10 @@ pub async fn resume_existing_raw(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     model_override: Option<&str>,
+    orchestration_override: Option<ActiveOrchestration>,
 ) -> anyhow::Result<launch_session::LaunchedSession> {
     let registry = store.load_registry().await?;
+    let orchestration = orchestration_override;
     launch_session::start(LaunchInput {
         registry: &registry,
         store,
@@ -254,6 +270,7 @@ pub async fn resume_existing_raw(
         import_native: None,
         resume: Some(logical_session_id),
         forms: true,
+        orchestration: orchestration.as_ref(),
     })
     .await
 }
@@ -262,9 +279,9 @@ pub async fn finalize_active(
     started: StartedOutcome,
     store: &LocalEventStore,
     state: &mut TuiState,
-    orchestration_override: Option<ActiveOrchestration>,
 ) -> ActiveSession {
     let StartedOutcome { launched, history } = started;
+    let orchestration = launched.orchestration.clone();
     let logical_session_id = launched.logical_session_id;
     let controls = launched.session.controls().clone();
     state.local_cwd = launched.local_cwd.clone();
@@ -274,14 +291,15 @@ pub async fn finalize_active(
         Err(error) => state.notice = format!("History load failed: {error}"),
     }
     state.session_connected = true;
-    let live = LiveSession::start_local_with_policy(
+    let live = LiveSession::start_local_with_launch_policy(
         launched.session,
         store.clone(),
         logical_session_id,
         launched.session_lease,
         launched.local_cwd.clone(),
-        orchestration_override,
+        orchestration.clone(),
     );
+    live.set_orchestration_override(orchestration).await;
     ActiveSession {
         live,
         logical_session_id,
@@ -326,6 +344,9 @@ pub fn build_active_model_picker(
 }
 
 pub fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestration> {
+    if !apply.allow_automated_workers {
+        return None;
+    }
     match apply.tier_mode {
         TierMode::Solo => None,
         TierMode::TwoTier => apply
@@ -336,16 +357,18 @@ pub fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestrati
                 middle_model: None,
                 worker,
                 worker_model: apply.worker_model.clone(),
+                layering_policy: apply.layering_policy,
             }),
-        TierMode::ThreeTier => apply
-            .worker_harness
-            .clone()
-            .map(|worker| ActiveOrchestration {
-                middle: apply.middle_harness.clone(),
+        TierMode::ThreeTier => match (apply.worker_harness.clone(), apply.middle_harness.clone()) {
+            (Some(worker), Some(middle)) => Some(ActiveOrchestration {
+                middle: Some(middle),
                 middle_model: apply.middle_model.clone(),
                 worker,
                 worker_model: apply.worker_model.clone(),
+                layering_policy: apply.layering_policy,
             }),
+            _ => None,
+        },
     }
 }
 

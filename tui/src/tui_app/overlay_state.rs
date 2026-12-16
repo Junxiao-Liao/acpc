@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{Harness, LocalSettings, RegistryAgentCandidate, RegistryResolution, TierMode};
+use acpc_core::{
+    Harness, LayeringPolicy, LocalSettings, RegistryAgentCandidate, RegistryResolution, TierMode,
+};
 use acpc_protocol::capabilities::{HarnessLoginStatus, ResearchDepth, SessionModel};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 
@@ -284,6 +286,7 @@ pub enum TierRow {
     LeadHarness,
     MiddleHarness,
     WorkerHarness,
+    LayeringPolicy,
     SaveDefaults,
     ApplySession,
 }
@@ -314,6 +317,7 @@ pub struct SetupScreen {
     pub form: Option<Box<HarnessForm>>,
     pub pending_consent: Option<Box<RunnerConsent>>,
     pub tier_mode: TierMode,
+    pub layering_policy: LayeringPolicy,
     pub lead_harness: String,
     pub lead_model: String,
     pub middle_harness: String,
@@ -353,6 +357,7 @@ impl SetupScreen {
             form: None,
             pending_consent: None,
             tier_mode: TierMode::Solo,
+            layering_policy: LayeringPolicy::Encouraged,
             lead_harness: String::new(),
             lead_model: String::new(),
             middle_harness: String::new(),
@@ -388,6 +393,7 @@ impl SetupScreen {
         let fallback = names.first().cloned().unwrap_or_default();
         let settings: LocalSettings = snapshot.settings;
         self.tier_mode = settings.tier_mode;
+        self.layering_policy = settings.layering_policy;
         self.lead_harness =
             if !active_harness.is_empty() && names.iter().any(|n| n == active_harness) {
                 active_harness.to_owned()
@@ -455,6 +461,7 @@ impl SetupScreen {
         }
         if self.tier_mode != TierMode::Solo {
             rows.push(TierRow::WorkerHarness);
+            rows.push(TierRow::LayeringPolicy);
         }
         rows.push(TierRow::SaveDefaults);
         if !self.first_run {

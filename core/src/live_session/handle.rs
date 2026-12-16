@@ -86,12 +86,40 @@ impl LiveSession {
             id,
             Some(lease),
             Some(local_cwd),
-            orchestration_override,
+            match orchestration_override {
+                Some(active) => OrchestrationOverride::Override(Some(active)),
+                None => OrchestrationOverride::Inherit,
+            },
+        )
+    }
+
+    pub fn start_local_with_launch_policy(
+        session: Session,
+        store: LocalEventStore,
+        id: Uuid,
+        lease: SessionLease,
+        local_cwd: PathBuf,
+        orchestration_override: Option<ActiveOrchestration>,
+    ) -> Self {
+        Self::start_driver(
+            session,
+            store,
+            id,
+            Some(lease),
+            Some(local_cwd),
+            OrchestrationOverride::Override(orchestration_override),
         )
     }
 
     pub fn start_ephemeral(session: Session, store: LocalEventStore, id: Uuid) -> Self {
-        Self::start_driver(session, store, id, None, None, None)
+        Self::start_driver(
+            session,
+            store,
+            id,
+            None,
+            None,
+            OrchestrationOverride::Inherit,
+        )
     }
 
     fn start_driver(
@@ -100,16 +128,13 @@ impl LiveSession {
         id: Uuid,
         lease: Option<SessionLease>,
         local_cwd: Option<PathBuf>,
-        orchestration_override: Option<ActiveOrchestration>,
+        orchestration_override: OrchestrationOverride,
     ) -> Self {
         let queue = TurnQueue::new(store.clone(), id);
         let broker = DecisionBroker::new(store.clone(), id);
         let controls = Arc::new(RwLock::new(session.controls().clone()));
         let failure = Arc::new(Mutex::new(None));
-        let orchestration_override = Arc::new(Mutex::new(match orchestration_override {
-            Some(active) => OrchestrationOverride::Override(Some(active)),
-            None => OrchestrationOverride::Inherit,
-        }));
+        let orchestration_override = Arc::new(Mutex::new(orchestration_override));
         let shared = Shared {
             admission: Arc::new(Mutex::new(Admission {
                 closed: false,

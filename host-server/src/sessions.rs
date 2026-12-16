@@ -1,3 +1,4 @@
+use acpc_core::orchestration::{OrchestrationTier, open_delegated_connection};
 use acpc_core::{LiveSession, NativeConnection, Peer, connect, restore_remembered_thought_level};
 use acpc_protocol::events::Event;
 use axum::Json;
@@ -86,21 +87,43 @@ async fn create_session_inner(
         .ok_or_else(|| {
             DetailedError::message(StatusCode::CONFLICT, "session is active elsewhere")
         })?;
-    let transport = connect(harness, &workspace).await.map_err(|error| {
+    let orchestration = settings.active_orchestration();
+    let opened = match orchestration.as_ref() {
+        Some(active) => open_delegated_connection(
+            harness,
+            &workspace,
+            active,
+            OrchestrationTier::Lead,
+            true,
+            false,
+        )
+        .await
+        .map(|(connection, delegation)| (connection, Some(delegation))),
+        None => {
+            let open = async {
+                let transport = connect(harness, &workspace).await?;
+                NativeConnection::open_with_forms(Peer::new(transport), true)
+                    .await
+                    .map(|connection| (connection, None))
+            };
+            open.await
+        }
+    };
+    let (connection, delegation) = opened.map_err(|error| {
         DetailedError::message(
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("session launch failed: {error}"),
         )
     })?;
-    let connection = NativeConnection::open_with_forms(Peer::new(transport), true)
-        .await
-        .map_err(|error| {
-            DetailedError::message(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("session launch failed: {error}"),
-            )
-        })?;
-    let mut session = connection.new_session(&wire_cwd).await.map_err(|error| {
+    let mut session = match delegation {
+        Some(delegation) => {
+            connection
+                .new_session_with_delegation(&wire_cwd, delegation)
+                .await
+        }
+        None => connection.new_session(&wire_cwd).await,
+    }
+    .map_err(|error| {
         DetailedError::message(
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("session launch failed: {error}"),

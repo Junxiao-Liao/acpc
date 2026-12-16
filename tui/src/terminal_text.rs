@@ -1,40 +1,92 @@
-use std::collections::HashSet;
+use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+const MAX_MESSAGES: usize = 64;
+const MAX_MESSAGE_ID_BYTES: usize = 256;
+const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+
 #[derive(Default)]
 pub struct TerminalText {
-    displayed: HashSet<String>,
+    messages: BTreeMap<String, String>,
 }
 
 impl TerminalText {
     pub fn push(&mut self, update: &Value) -> String {
-        let id = update.get("messageId").and_then(Value::as_str);
+        let kind = update.get("sessionUpdate").and_then(Value::as_str);
         let Some(content) = update.get("content") else {
             return String::new();
         };
-        let rendered = match update.get("sessionUpdate").and_then(Value::as_str) {
-            Some("agent_message_chunk") => text(content).map_or_else(String::new, |part| {
-                part.chars().filter(|c| visible(*c)).collect()
-            }),
-            Some("agent_message") if id.is_some_and(|id| !self.displayed.contains(id)) => content
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(text)
-                .flat_map(str::chars)
-                .filter(|c| visible(*c))
-                .collect(),
-            _ => return String::new(),
+        let id = update
+            .get("messageId")
+            .and_then(Value::as_str)
+            .filter(|id| id.len() <= MAX_MESSAGE_ID_BYTES);
+        let Some(id) = id else {
+            return match kind {
+                Some("agent_message_chunk" | "agent_message") => {
+                    visible_text(&content_text(content))
+                }
+                _ => String::new(),
+            };
         };
-        if !rendered.is_empty()
-            && let Some(id) = id
-            && !self.displayed.contains(id)
-        {
-            self.displayed.insert(id.to_owned());
+        match kind {
+            Some("agent_message_chunk") => {
+                let text = content_text(content);
+                if text.is_empty() {
+                    return String::new();
+                }
+                if self.messages.len() < MAX_MESSAGES || self.messages.contains_key(id) {
+                    let message = self.messages.entry(id.to_owned()).or_default();
+                    append_bounded(message, &text);
+                }
+                visible_text(&text)
+            }
+            Some("agent_message") => {
+                if content.is_null() {
+                    let had_message = self.messages.remove(id).is_some();
+                    return if had_message {
+                        "\n[message cleared]\n".to_owned()
+                    } else {
+                        String::new()
+                    };
+                }
+                let replacement = content_text(content);
+                let prior = self.messages.get(id).cloned().unwrap_or_default();
+                if self.messages.len() < MAX_MESSAGES || self.messages.contains_key(id) {
+                    self.messages.insert(id.to_owned(), replacement.clone());
+                }
+                if replacement == prior {
+                    String::new()
+                } else if prior.is_empty() {
+                    visible_text(&replacement)
+                } else if let Some(suffix) = replacement.strip_prefix(&prior) {
+                    visible_text(suffix)
+                } else {
+                    visible_text(&format!("\n[message replaced]\n{replacement}"))
+                }
+            }
+            _ => String::new(),
         }
-        rendered
     }
+}
+
+fn append_bounded(message: &mut String, text: &str) {
+    let remaining = MAX_MESSAGE_BYTES.saturating_sub(message.len());
+    if remaining == 0 {
+        return;
+    }
+    let mut end = remaining.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    message.push_str(&text[..end]);
+}
+
+fn content_text(content: &Value) -> String {
+    if let Some(parts) = content.as_array() {
+        return parts.iter().filter_map(text).collect::<Vec<_>>().join("");
+    }
+    text(content).unwrap_or_default().to_owned()
 }
 
 fn text(block: &Value) -> Option<&str> {
@@ -42,6 +94,10 @@ fn text(block: &Value) -> Option<&str> {
         return None;
     }
     block.get("text").and_then(Value::as_str)
+}
+
+fn visible_text(text: &str) -> String {
+    text.chars().filter(|c| visible(*c)).collect()
 }
 
 fn visible(character: char) -> bool {

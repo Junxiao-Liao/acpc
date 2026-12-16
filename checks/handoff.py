@@ -227,8 +227,8 @@ def assert_positive(secondary, summarizer, expect_summary):
         raise AssertionError(f"fallback additionalDirectories mismatch: {directories}")
     if secondary == "append" and directories is not None:
         raise AssertionError("append target received unadvertised additionalDirectories")
-    if target_news[0]["params"].get("mcpServers") != []:
-        raise AssertionError("target MCP servers were not empty")
+    if "mcpServers" in target_news[0]["params"]:
+        raise AssertionError("plain target unexpectedly included MCP servers")
     if not any(row["sessionId"] == secondary + "-session" and row["text"] == "continue" for row in prompts):
         raise AssertionError(f"continue did not stay on target: {prompts}")
     if events and len({event.get("logical_session_id") for event in events}) != 1:

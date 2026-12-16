@@ -153,8 +153,10 @@ def mock_agent():
                 )
                 response = sys.stdin.readline()
                 reply = "approval done"
-            elif role == "lead" and "ACPC WORKER REPORTS:" not in prompt_text:
-                reply = 'ACPC_DISPATCH {"actions":[{"action":"spawn","worker":"helper","task":"check pty"}]}'
+            elif role == "lead" and "ACPC SUBAGENT RESULTS:" not in prompt_text:
+                reply = '```acpc-delegate\n{"actions":[{"action":"spawn","worker":"helper","task":"check pty"}]}\n```'
+            elif role == "lead":
+                reply = f"lead-final: {prompt_text}"
             elif role == "worker":
                 reply = f"worker-done({current_model}): ok"
             else:

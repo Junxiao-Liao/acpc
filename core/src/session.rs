@@ -14,7 +14,9 @@ use uuid::Uuid;
 use crate::approvals::DecisionBroker;
 use crate::approvals::broker::ApprovalOpening;
 use crate::approvals::elicitation_request::{cancel_reply, invalid_params, parse_form};
+use crate::orchestration::control::{SessionDelegation, SubagentControl};
 use crate::peer::{Peer, reject_agent_request};
+use crate::session_delegation::{delegation_permission_reply, redacted_delegation_params};
 use crate::turn_queue::TurnOutcome;
 
 pub struct Session {
@@ -24,6 +26,7 @@ pub struct Session {
     pub(crate) scope: Uuid,
     forms: bool,
     controls: SessionControls,
+    pub(crate) delegation: Option<SessionDelegation>,
 }
 
 impl Session {
@@ -35,6 +38,7 @@ impl Session {
             scope: Uuid::new_v4(),
             forms,
             controls: SessionControls::default(),
+            delegation: None,
         }
     }
 
@@ -52,6 +56,20 @@ impl Session {
 
     pub fn controls(&self) -> &SessionControls {
         &self.controls
+    }
+
+    pub(crate) fn forms(&self) -> bool {
+        self.forms
+    }
+
+    pub(crate) fn attach_delegation(&mut self, delegation: SessionDelegation) {
+        self.delegation = Some(delegation);
+    }
+
+    pub(crate) fn delegation_control(&self) -> Option<SubagentControl> {
+        self.delegation
+            .as_ref()
+            .map(|delegation| delegation.control())
     }
 
     pub async fn set_model(&mut self, model_id: &str) -> anyhow::Result<()> {
@@ -316,7 +334,11 @@ impl Session {
                                 }
                                 acknowledged = true;
                             } else {
-                                return Err(anyhow!("agent returned error code {}", error.code));
+                                return Err(anyhow!(
+                                    "agent returned error code {}: {}",
+                                    error.code,
+                                    error.message
+                                ));
                             }
                         }
                     },
@@ -328,7 +350,12 @@ impl Session {
                             if version != Version::V2 || !self.forms {
                                 reject_agent_request(&self.peer, id, &method).await?;
                             } else if let (Some(broker), false) = (broker, cancel_requested) {
-                                match broker.open_form(id, &params, &self.native_id).await? {
+                                let redacted_params =
+                                    redacted_delegation_params(self.delegation.as_ref(), &params);
+                                match broker
+                                    .open_form(id, &redacted_params, &self.native_id)
+                                    .await?
+                                {
                                     ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
                                     ApprovalOpening::Pending {
                                         decision_id,
@@ -348,13 +375,27 @@ impl Session {
                             } else {
                                 self.peer.send(invalid_params(id)).await?;
                             }
+                        } else if method == "session/request_permission"
+                            && in_scope
+                            && !cancel_requested
+                            && let Some(reply) = delegation_permission_reply(
+                                self.delegation.as_ref(),
+                                self.negotiated.version,
+                                &id,
+                                &params,
+                            )
+                        {
+                            prompt_evidence = true;
+                            self.peer.send(reply).await?;
                         } else if let (Some(broker), true) = (
                             broker,
                             method == "session/request_permission" && in_scope && !cancel_requested,
                         ) {
                             prompt_evidence = true;
+                            let redacted_params =
+                                redacted_delegation_params(self.delegation.as_ref(), &params);
                             match broker
-                                .open_request(id, &params, self.negotiated.version)
+                                .open_request(id, &redacted_params, self.negotiated.version)
                                 .await?
                             {
                                 ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
@@ -468,6 +509,9 @@ impl Session {
     }
 
     pub async fn shutdown(self) {
+        if let Some(control) = self.delegation_control() {
+            control.shutdown_children().await;
+        }
         self.peer.shutdown().await;
     }
 }

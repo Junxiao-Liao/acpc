@@ -132,7 +132,7 @@ def mock_harness():
                 log_path,
                 "session/new cwd was not absolute",
             )
-            require_fixture(params.get("mcpServers") == [], log_path, "mcpServers was not empty")
+            require_fixture("mcpServers" not in params, log_path, "plain session unexpectedly included MCP servers")
             session_id = "mock-session"
             active_session_id = session_id
             write_message({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": session_id}})
@@ -186,7 +186,7 @@ def mock_harness():
                 log_path,
                 "native attach cwd was not absolute",
             )
-            require_fixture(params.get("mcpServers") == [], log_path, "native attach mcpServers was not empty")
+            require_fixture("mcpServers" not in params, log_path, "plain native attach unexpectedly included MCP servers")
             if version == 1:
                 require_fixture(method == "session/load", log_path, "v1 did not use session/load")
                 require_fixture("replayFrom" not in params, log_path, "v1 attach included replayFrom")

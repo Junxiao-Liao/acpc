@@ -190,13 +190,36 @@ pub fn apply_orchestration_update(state: &mut TuiState, session_id: &str, update
             }
         }
         "usage_update" => {
-            update_usage_summary(state, update);
+            if is_lead_scoped(state, session_id, update) {
+                update_usage_summary(state, update);
+            }
         }
-        "agent_message_chunk" | "agent_message" => {
+        "available_commands_update" | "current_model_update" | "config_option_update" => {
+            if is_lead_scoped(state, session_id, update) {
+                state.controls.apply_session_update(update);
+            }
+        }
+        "agent_message_chunk"
+        | "agent_message"
+        | "agent_thought_chunk"
+        | "agent_thought"
+        | "tool_call"
+        | "tool_call_update"
+            if is_lead_scoped(state, session_id, update) =>
+        {
             apply_agent_update(state, update);
         }
         _ => {}
     }
+}
+
+fn is_lead_scoped(state: &TuiState, session_id: &str, update: &Value) -> bool {
+    if let Some(tier) = update.get("tier").and_then(Value::as_str) {
+        return tier == "lead";
+    }
+    state
+        .logical_session_id
+        .is_some_and(|id| id.to_string() == session_id)
 }
 
 fn append_message_chunk(state: &mut TuiState, message_id: &str, text: &str) {

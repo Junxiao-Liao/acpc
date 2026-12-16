@@ -120,6 +120,33 @@ impl TierMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayeringPolicy {
+    #[default]
+    Encouraged,
+    Coordinator,
+}
+
+impl LayeringPolicy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Encouraged => "encouraged",
+            Self::Coordinator => "coordinator",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "encouraged" | "encourage" => Some(Self::Encouraged),
+            "coordinator" | "compulsory_coordinator" | "compulsory-coordinator" => {
+                Some(Self::Coordinator)
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalSettings {
     pub tier_mode: TierMode,
@@ -130,6 +157,8 @@ pub struct LocalSettings {
     pub worker_harness: Option<String>,
     pub worker_model: Option<String>,
     pub allow_automated_workers: bool,
+    #[serde(default)]
+    pub layering_policy: LayeringPolicy,
     pub handoff: Option<HandoffPolicy>,
     pub additional_directories: Vec<String>,
 }
@@ -143,6 +172,9 @@ impl LocalSettings {
     }
 
     pub fn active_orchestration(&self) -> Option<ActiveOrchestration> {
+        if !self.allow_automated_workers {
+            return None;
+        }
         match self.tier_mode {
             TierMode::Solo => None,
             TierMode::TwoTier => {
@@ -152,6 +184,7 @@ impl LocalSettings {
                     middle_model: None,
                     worker,
                     worker_model: self.worker_model.clone(),
+                    layering_policy: self.layering_policy,
                 })
             }
             TierMode::ThreeTier => {
@@ -162,6 +195,7 @@ impl LocalSettings {
                     middle_model: self.middle_model.clone(),
                     worker,
                     worker_model: self.worker_model.clone(),
+                    layering_policy: self.layering_policy,
                 })
             }
         }
@@ -174,6 +208,7 @@ pub struct ActiveOrchestration {
     pub middle_model: Option<String>,
     pub worker: String,
     pub worker_model: Option<String>,
+    pub layering_policy: LayeringPolicy,
 }
 
 impl ActiveOrchestration {
@@ -196,6 +231,8 @@ pub struct FusionProfile {
     pub middle_model: Option<String>,
     pub worker_harness: Option<String>,
     pub worker_model: Option<String>,
+    #[serde(default)]
+    pub layering_policy: LayeringPolicy,
 }
 
 pub fn validate_harness_id(id: &str) -> anyhow::Result<()> {

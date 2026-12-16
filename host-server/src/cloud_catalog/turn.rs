@@ -461,7 +461,7 @@ async fn run_prompt(
         if matches!(kind, "agent_message_chunk" | "agent_message")
             && let Some(progress) = &progress
         {
-            progress("generating", Some(bound_text(collector.text())));
+            collector.with_text(|text| progress("generating", Some(bound_text(text))));
         }
         Ok(())
     };

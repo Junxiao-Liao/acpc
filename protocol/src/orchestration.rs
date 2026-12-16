@@ -63,9 +63,5 @@ fn validate_batch(batch: &DispatchBatch) -> anyhow::Result<()> {
 }
 
 fn valid_worker(worker: &str) -> bool {
-    !worker.is_empty()
-        && worker.len() <= 32
-        && worker
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    !worker.trim().is_empty() && worker.len() <= 128 && !worker.chars().any(char::is_control)
 }

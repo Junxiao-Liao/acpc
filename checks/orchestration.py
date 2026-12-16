@@ -1,18 +1,21 @@
+import http.client
 import json
 import os
 from pathlib import Path
-import queue
+import re
+import select
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = Path(__file__).resolve()
-SENTINEL = "RAW_TOOL_SENTINEL"
 INSTANCE = uuid.uuid4().hex[:12]
+RECORD_LOCK = threading.Lock()
 
 
 def write(message):
@@ -31,201 +34,565 @@ def read():
 def record(row):
     path = os.environ.get("ACPC_ORCH_LOG", "")
     if path:
-        with open(path, "a", encoding="utf-8") as log:
-            log.write(json.dumps(row, separators=(",", ":")) + "\n")
+        row.setdefault("role", os.environ.get("ACPC_ORCH_ROLE", "unknown"))
+        row.setdefault("instance", INSTANCE)
+        with RECORD_LOCK:
+            with open(path, "a", encoding="utf-8") as log:
+                log.write(json.dumps(row, separators=(",", ":")) + "\n")
 
 
 def diagnostic(message):
-    record({"role": os.environ.get("ACPC_ORCH_ROLE", "unknown"), "kind": "diagnostic", "message": message, "instance": INSTANCE})
+    record({"kind": "diagnostic", "message": message})
 
 
 def notify(session, update):
     write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}})
 
 
-def notify_usage(session, used, size, **fields):
-    notify(session, {"sessionUpdate": "usage_update", "used": used, "size": size, **fields})
+def notify_usage(session, used, size, cost=None):
+    update = {"sessionUpdate": "usage_update", "used": used, "size": size}
+    if cost is not None:
+        update["cost"] = cost
+    notify(session, update)
 
 
-def reported_cost(amount, currency="USD"):
+def cost(amount, currency="USD"):
     return {"amount": amount, "currency": currency}
 
 
-def payload_task(text):
-    try:
-        line = text.strip().splitlines()[-1]
-        return json.loads(line).get("task", "")
-    except (IndexError, json.JSONDecodeError, AttributeError):
-        return ""
-
-
-def answer(request_id, session, text, version, split=False, full=False, raw_tool=False):
+def answer(request_id, session, text, version, split=False):
     if version == 2:
         notify(session, {"sessionUpdate": "state_update", "state": "running"})
         write({"jsonrpc": "2.0", "id": request_id, "result": {}})
-    if raw_tool:
-        notify(session, {"sessionUpdate": "tool_call", "toolCallId": "raw-1", "status": "completed", "rawInput": {"secret": SENTINEL}})
     message_id = "message-" + INSTANCE
-    if full and version == 2:
-        notify(session, {"sessionUpdate": "agent_message", "messageId": message_id, "content": [{"type": "text", "text": text}]})
-    else:
-        if split and len(text) > 8:
-            first, second = len(text) // 3, 2 * len(text) // 3
-            pieces = [text[:first], text[first:second], text[second:]]
-        else:
-            pieces = [text]
-        for piece in pieces:
-            notify(session, {"sessionUpdate": "agent_message_chunk", "messageId": message_id, "content": {"type": "text", "text": piece}})
+    pieces = [text]
+    if split and len(text) > 8:
+        first, second = len(text) // 3, 2 * len(text) // 3
+        pieces = [text[:first], text[first:second], text[second:]]
+    for piece in pieces:
+        notify(session, {"sessionUpdate": "agent_message_chunk", "messageId": message_id, "content": {"type": "text", "text": piece}})
     if version == 2:
         notify(session, {"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"})
     else:
         write({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
 
 
-def dispatch(actions):
-    return "ACPC_DISPATCH " + json.dumps({"actions": actions}, separators=(",", ":"))
+def answer_full(request_id, session, message_id, content, version):
+    if version == 2:
+        notify(session, {"sessionUpdate": "state_update", "state": "running"})
+        write({"jsonrpc": "2.0", "id": request_id, "result": {}})
+    notify(session, {"sessionUpdate": "agent_message", "messageId": message_id, "content": content})
+    if version == 2:
+        notify(session, {"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"})
+    else:
+        write({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
 
 
-def synchronize_workers(task):
-    sync = os.environ.get("ACPC_ORCH_SYNC", "")
-    if not sync or task not in ("alpha-task", "beta-task"):
-        return
-    root = Path(sync)
-    (root / (task + ".ready")).write_text(INSTANCE, encoding="utf-8")
-    deadline = time.monotonic() + 5
-    required = [root / "alpha-task.ready", root / "beta-task.ready"]
-    while time.monotonic() < deadline:
-        if all(path.exists() for path in required):
-            return
-        time.sleep(0.01)
-    diagnostic("worker synchronization deadline passed")
+def extract_task(text):
+    if "User task:\n" in text:
+        return text.rsplit("User task:\n", 1)[1].strip()
+    return text.strip()
 
 
-def hold_workers(task):
-    gate = os.environ.get("ACPC_ORCH_HOLD", "")
-    if not gate or task not in ("alpha-task", "beta-task"):
-        return
-    path = Path(gate)
-    deadline = time.monotonic() + 8
+def system_text(params):
+    prompt = params.get("systemPrompt") or {}
+    content = prompt.get("content")
+    if isinstance(content, list):
+        return "".join(part.get("text", "") for part in content if isinstance(part, dict))
+    if isinstance(content, dict):
+        return content.get("text", "")
+    return ""
+
+
+def mcp_request(config, payload, token_override=None, extra_headers=None):
+    if config.get("type") != "http":
+        raise RuntimeError("fixture only implements HTTP MCP")
+    headers = {item["name"]: item["value"] for item in config.get("headers", [])}
+    if token_override is not None:
+        headers["Authorization"] = token_override
+    url = urllib.parse.urlparse(config["url"])
+    connection = http.client.HTTPConnection(url.hostname, url.port, timeout=12)
+    body = json.dumps(payload, separators=(",", ":"))
+    request_headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **headers, **(extra_headers or {})}
+    connection.request("POST", url.path or "/", body, request_headers)
+    response = connection.getresponse()
+    data = response.read()
+    connection.close()
+    parsed = json.loads(data.decode("utf-8")) if data else None
+    return response.status, parsed
+
+
+def mcp_call(config, method, params=None):
+    request_id = "mcp-" + uuid.uuid4().hex
+    payload = {"jsonrpc": "2.0", "id": request_id, "method": method}
+    if params is not None:
+        payload["params"] = params
+    status, response = mcp_request(config, payload)
+    if status != 200 or not isinstance(response, dict):
+        return {"error": f"HTTP {status}", "raw": response}
+    return response
+
+
+def mcp_initialize(config):
+    return mcp_call(config, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fixture", "version": "0"}})
+
+
+def mcp_tool(config, name, arguments):
+    if config.get("type") == "stdio":
+        return stdio_mcp_tool(config, name, arguments)
+    initialized = mcp_initialize(config)
+    if "error" in initialized:
+        diagnostic(f"MCP initialize failed: {initialized}")
+        return "", True
+    response = mcp_call(config, "tools/call", {"name": name, "arguments": arguments})
+    result = response.get("result") or {}
+    content = result.get("content") or []
+    text = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+    is_error = bool(result.get("isError"))
+    record({"kind": "mcp_tool", "tool": name, "arguments": arguments, "is_error": is_error, "text": text, "response_error": response.get("error")})
+    return text, is_error
+
+
+def stdio_mcp_call(config, method, params=None):
+    env = os.environ.copy()
+    for item in config.get("env", []):
+        env[item["name"]] = item["value"]
+    process = subprocess.Popen(
+        [config["command"]] + [str(arg) for arg in config.get("args", [])],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    try:
+        def exchange(payload):
+            process.stdin.write(json.dumps(payload, separators=(",", ":")) + "\n")
+            process.stdin.flush()
+            ready, _, _ = select.select([process.stdout], [], [], 12)
+            if not ready:
+                raise TimeoutError("stdio MCP response timed out")
+            line = process.stdout.readline()
+            if not line:
+                raise EOFError("stdio MCP server closed")
+            return json.loads(line)
+
+        exchange({"jsonrpc": "2.0", "id": "initialize", "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fixture", "version": "0"}}})
+        request = {"jsonrpc": "2.0", "id": "tool", "method": method}
+        if params is not None:
+            request["params"] = params
+        return exchange(request)
+    finally:
+        try:
+            process.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+        try:
+            process.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=3)
+
+
+def stdio_mcp_tool(config, name, arguments):
+    response = stdio_mcp_call(config, "tools/call", {"name": name, "arguments": arguments})
+    result = response.get("result") or {}
+    content = result.get("content") or []
+    text = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+    is_error = bool(result.get("isError"))
+    record({"kind": "mcp_tool", "tool": name, "arguments": arguments, "is_error": is_error, "text": text, "response_error": response.get("error")})
+    return text, is_error
+
+
+
+def stdio_spawn_cancel(config, sync):
+    env = os.environ.copy()
+    for item in config.get("env", []):
+        env[item["name"]] = item["value"]
+    process = subprocess.Popen(
+        [config["command"]] + [str(arg) for arg in config.get("args", [])],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    responses = {}
+    finished = False
+
+    def send(payload):
+        process.stdin.write(json.dumps(payload, separators=(",", ":")) + "\n")
+        process.stdin.flush()
+
+    def read_one(timeout=12):
+        ready, _, _ = select.select([process.stdout], [], [], timeout)
+        if not ready:
+            raise TimeoutError("stdio MCP response timed out")
+        line = process.stdout.readline()
+        if not line:
+            raise EOFError("stdio MCP server closed")
+        return json.loads(line)
+
+    try:
+        send({"jsonrpc": "2.0", "id": "initialize", "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fixture", "version": "0"}}})
+        read_one()
+        send({"jsonrpc": "2.0", "id": "beta-spawn", "method": "tools/call", "params": {"name": "spawn_subagent", "arguments": {"worker": "beta", "task": "beta-task"}}})
+        ready = wait_for_file(sync / "beta-task.ready")
+        send({"jsonrpc": "2.0", "id": "beta-cancel", "method": "tools/call", "params": {"name": "cancel_subagent", "arguments": {"worker": "beta"}}})
+        deadline = time.monotonic() + 12
+        while len(responses) < 2 and time.monotonic() < deadline:
+            message = read_one(max(0.1, deadline - time.monotonic()))
+            if message.get("id") in ("beta-spawn", "beta-cancel"):
+                responses[message["id"]] = message
+        finished = len(responses) == 2
+    except (BrokenPipeError, EOFError, TimeoutError, OSError, json.JSONDecodeError) as error:
+        ready = ready if "ready" in locals() else False
+        responses["transport_error"] = {"error": str(error)}
+    finally:
+        try:
+            process.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+        try:
+            process.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=3)
+
+    def outcome(request_id):
+        result = (responses.get(request_id) or {}).get("result") or {}
+        content = result.get("content") or []
+        text = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+        return text, bool(result.get("isError"))
+
+    spawn_text, spawn_error = outcome("beta-spawn")
+    cancel_text, cancel_error = outcome("beta-cancel")
+    if "transport_error" in responses:
+        record({"kind": "stdio_concurrent_error", "error": responses["transport_error"]["error"]})
+    return ready, finished, spawn_text, spawn_error, cancel_text, cancel_error
+
+
+def wait_for_file(path, timeout=8):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if path.exists():
-            return
-        time.sleep(0.01)
-    diagnostic("worker hold deadline passed")
+            return True
+        time.sleep(0.02)
+    return False
 
 
-def lead_answer(prompt_count, scenario):
-    if scenario == "tier2":
-        if prompt_count == 1:
-            return dispatch([
-                {"action": "spawn", "worker": "alpha", "task": "alpha-task"},
-                {"action": "spawn", "worker": "beta", "task": "beta-task"},
-            ])
-        if prompt_count == 2:
-            return dispatch([
-                {"action": "send", "worker": "alpha", "task": "alpha-follow-up"},
-                {"action": "cancel", "worker": "beta"},
-            ])
-        return "final plain answer\u0007"
-    if scenario == "tier3":
-        if prompt_count == 1:
-            return dispatch([{"action": "spawn", "worker": "coordinator", "task": "coordinate-task"}])
-        return "tier three final"
-    if scenario == "duplicate":
-        return dispatch([
-            {"action": "spawn", "worker": "alpha", "task": "one"},
-            {"action": "spawn", "worker": "alpha", "task": "two"},
-        ])
-    if scenario == "unknown":
-        return dispatch([{"action": "send", "worker": "missing", "task": "unknown task"}])
-    if scenario == "duplicate-field":
-        return 'ACPC_DISPATCH {"actions":[{"action":"spawn","worker":"alpha","worker":"beta","task":"one"}]}'
-    if scenario == "unknown-field":
-        return 'ACPC_DISPATCH {"actions":[{"action":"spawn","worker":"alpha","task":"one","command":"rm"}]}'
-    return "ordinary final"
+def run_mcp_operations(config, sync):
+    if config.get("type") == "http":
+        status, _ = mcp_request(config, {"jsonrpc": "2.0", "id": "bad-auth", "method": "ping"}, "Bearer wrong")
+        accept_status, _ = mcp_request(config, {"jsonrpc": "2.0", "id": "bad-accept", "method": "ping"}, extra_headers={"Accept": "text/plain"})
+        version_status, _ = mcp_request(config, {"jsonrpc": "2.0", "id": "bad-version", "method": "ping"}, extra_headers={"MCP-Protocol-Version": "1999-01-01"})
+    else:
+        status = 0
+        accept_status = 0
+        version_status = 0
+    record({"kind": "mcp_unauthorized_status", "status": status, "accept_status": accept_status, "version_status": version_status})
+    missing, missing_error = mcp_tool(config, "send_subagent", {"worker": "missing", "task": "unknown task"})
+    alpha, alpha_error = mcp_tool(config, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
+    live_missing = mcp_tool(config, "send_subagent", {"worker": "missing", "task": "missing-task"})
+    record({"kind": "mcp_unknown_send", "text": live_missing[0], "is_error": live_missing[1]})
+    beta_result = {}
+    beta_finished = False
+    if config.get("type") == "stdio":
+        ready, beta_finished, beta_result["text"], beta_result["error"], cancel, cancel_error = stdio_spawn_cancel(config, sync)
+    else:
+        def spawn_beta():
+            beta_result["text"], beta_result["error"] = mcp_tool(config, "spawn_subagent", {"worker": "beta", "task": "beta-task"})
+
+        thread = threading.Thread(target=spawn_beta, daemon=True)
+        thread.start()
+        ready = wait_for_file(sync / "beta-task.ready")
+        cancel, cancel_error = mcp_tool(config, "cancel_subagent", {"worker": "beta"})
+        thread.join(8)
+        beta_finished = not thread.is_alive()
+    follow, follow_error = mcp_tool(config, "send_subagent", {"worker": "alpha", "task": "alpha-follow-up"})
+    record({
+        "kind": "mcp_operations",
+        "missing_error": missing_error,
+        "missing_text": missing,
+        "alpha_error": alpha_error,
+        "alpha_text": alpha,
+        "beta_ready": ready,
+        "beta_finished": beta_finished,
+        "beta_error": beta_result.get("error"),
+        "beta_text": beta_result.get("text"),
+        "cancel_error": cancel_error,
+        "cancel_text": cancel,
+        "follow_error": follow_error,
+        "follow_text": follow,
+    })
+    if not ready or not beta_finished:
+        diagnostic("running worker cancellation did not synchronize")
+
+
+def run_command(arguments, timeout=20):
+    try:
+        completed = subprocess.run(arguments, capture_output=True, text=True, timeout=timeout)
+        return {"returncode": completed.returncode, "stdout": completed.stdout, "stderr": completed.stderr}
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {"returncode": -1, "stdout": "", "stderr": str(error)}
+
+
+def run_startup_cancel(config):
+    spawn_result = {}
+
+    def spawn_alpha():
+        spawn_result["text"], spawn_result["error"] = mcp_tool(config, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
+
+    thread = threading.Thread(target=spawn_alpha, daemon=True)
+    thread.start()
+    time.sleep(0.2)
+    cancel, cancel_error = mcp_tool(config, "cancel_subagent", {"worker": "alpha"})
+    thread.join(8)
+    record({
+        "kind": "startup_cancel_operations",
+        "spawn_text": spawn_result.get("text"),
+        "spawn_error": spawn_result.get("error"),
+        "spawn_finished": not thread.is_alive(),
+        "cancel_text": cancel,
+        "cancel_error": cancel_error,
+    })
+
+
+def run_ipc_operations(token, sync):
+    base = ["acpc-worker"]
+    alpha = run_command(base + ["spawn", token, "alpha", "alpha-task"])
+    beta = subprocess.Popen(base + ["spawn", token, "beta", "beta-task"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    ready = wait_for_file(sync / "beta-task.ready")
+    cancel = run_command(base + ["cancel", token, "beta"], timeout=12)
+    cancel_again = run_command(base + ["cancel", token, "beta"], timeout=12)
+    try:
+        beta_stdout, beta_stderr = beta.communicate(timeout=8)
+    except subprocess.TimeoutExpired:
+        beta.kill()
+        beta_stdout, beta_stderr = beta.communicate(timeout=3)
+    follow = run_command(base + ["send", token, "alpha", "alpha-follow-up"])
+    record({
+        "kind": "ipc_operations",
+        "alpha": alpha,
+        "beta_ready": ready,
+        "beta_returncode": beta.returncode,
+        "beta_stdout": beta_stdout,
+        "beta_stderr": beta_stderr,
+        "cancel": cancel,
+        "cancel_again": cancel_again,
+        "follow": follow,
+    })
+    if alpha["returncode"] != 0 or cancel["returncode"] != 0 or cancel_again["returncode"] != 0 or follow["returncode"] != 0:
+        diagnostic("IPC helper operation failed")
+    if "already cancelled" not in cancel_again["stdout"]:
+        diagnostic("IPC repeated cancellation was not idempotent")
+    if not ready or beta.returncode is None:
+        diagnostic("IPC running worker cancellation did not synchronize")
+
+
+def permission_request(request_id, session, command, version):
+    subject = {
+        "toolCall": {
+            "toolCallId": "delegation-shell",
+            "title": "Run subagent helper",
+            "kind": "execute",
+            "status": "pending",
+            "rawInput": {"command": command},
+        }
+    }
+    if version == 2:
+        subject = {"subject": {"type": "command", "command": command, "cwd": os.getcwd()}}
+    write({
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": session,
+            "title": "Run subagent helper",
+            **subject,
+            "options": [
+                {"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+            ],
+        },
+    })
+
+
+def delegation_block(actions):
+    return "```acpc-delegate\n" + json.dumps({"actions": actions}, separators=(",", ":")) + "\n```"
+
+
+def hold_if_needed(task, sync):
+    if task != "beta-task":
+        return
+    (sync / "beta-task.ready").write_text(INSTANCE, encoding="utf-8")
+    gate = Path(os.environ.get("ACPC_ORCH_GATE", sync / "gate"))
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline and not gate.exists():
+        time.sleep(0.02)
+
+
+def initialize_result(role, version, channel):
+    system = {} if channel != "none" or role in ("lead", "middle") else {}
+    if version == 2:
+        session = {"systemPrompt": system}
+        if channel == "mcp_http":
+            session["mcp"] = {"http": True}
+        elif channel == "mcp_stdio":
+            session["mcp"] = {"stdio": True}
+        return {"protocolVersion": 2, "info": {"name": role, "version": "0"}, "capabilities": {"session": session}}
+    session_capabilities = {"systemPrompt": system}
+    capabilities = {"sessionCapabilities": session_capabilities, "loadSession": True}
+    if channel == "mcp_http":
+        capabilities["mcpCapabilities"] = {"http": True}
+    elif channel == "mcp_stdio":
+        capabilities["mcpCapabilities"] = {"stdio": True}
+    return {"protocolVersion": 1, "agentInfo": {"name": role, "version": "0"}, "agentCapabilities": capabilities}
 
 
 def mock():
+    try:
+        mock_loop()
+    except BaseException as error:
+        diagnostic(f"mock harness exception: {type(error).__name__}: {error}")
+        raise
+
+
+def mock_loop():
     role = os.environ.get("ACPC_ORCH_ROLE", "worker")
-    record({"role": role, "kind": "start", "instance": INSTANCE})
-    scenario = os.environ.get("ACPC_ORCH_SCENARIO", "tier2")
+    channel = os.environ.get("ACPC_ORCH_CHANNEL", "none")
+    scenario = os.environ.get("ACPC_ORCH_SCENARIO", "standard")
     version = int(os.environ.get("ACPC_ORCH_VERSION", "1"))
+    sync = Path(os.environ.get("ACPC_ORCH_SYNC", tempfile.gettempdir()))
+    sync.mkdir(parents=True, exist_ok=True)
     session = role + "-" + INSTANCE
     prompt_count = 0
+    system_prompt = ""
+    mcp_server = None
+    pending = None
+    record({"kind": "start", "delegationTokenPresent": bool(os.environ.get("ACPC_SUBAGENT_TOKEN"))})
+    open_delay = float(os.environ.get("ACPC_ORCH_OPEN_DELAY", "0"))
+    if open_delay > 0:
+        time.sleep(open_delay)
     while True:
         message = read()
         if message is None:
-            record({"role": role, "kind": "close", "instance": INSTANCE})
+            record({"kind": "close"})
             return
         method = message.get("method")
         request_id = message.get("id")
         params = message.get("params") or {}
+        if method is None and pending is not None:
+            outcome = (message.get("result") or {}).get("outcome") or {}
+            selected = outcome.get("optionId")
+            record({"kind": "permission_response", "permission_kind": pending["kind"], "outcome": outcome, "selected": selected})
+            if pending["kind"] == "mutating":
+                if selected != "reject":
+                    diagnostic(f"coordinator mutation was not steered away: {outcome}")
+                token = pending["token"]
+                command = f"acpc-worker spawn {token} alpha alpha-task"
+                pending = {"kind": "delegation", "token": token, "prompt_id": pending["prompt_id"], "session": pending["session"]}
+                permission_request("delegation-permission", pending["session"], command, version)
+                continue
+            if selected != "allow":
+                diagnostic(f"delegation permission was not auto-approved: {outcome}")
+            run_ipc_operations(pending["token"], sync)
+            secret = os.environ.get("ACPC_SUBAGENT_TOKEN", "")
+            final_text = "final plain answer" + (f" credential:{secret}" if secret else "")
+            answer(pending["prompt_id"], pending["session"], final_text, version, split=True)
+            pending = None
+            continue
         if method == "initialize":
-            if version == 2:
-                result = {"protocolVersion": 2, "info": {"name": role, "version": "0"}, "capabilities": {"session": {}}}
-            else:
-                result = {"protocolVersion": 1, "agentInfo": {"name": role, "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}}}
-            write({"jsonrpc": "2.0", "id": request_id, "result": result})
+            write({"jsonrpc": "2.0", "id": request_id, "result": initialize_result(role, version, channel)})
         elif method == "session/new":
-            if params.get("mcpServers") != []:
-                diagnostic("session/new MCP servers were not empty")
-            record({"role": role, "kind": "new", "instance": INSTANCE, "sessionId": session, "params": params})
+            system_prompt = system_text(params)
+            servers = params.get("mcpServers")
+            mcp_server = servers[0] if isinstance(servers, list) and servers else None
+            record({"kind": "new", "sessionId": session, "params": params, "systemText": system_prompt})
             write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": session}})
         elif method == "session/prompt":
             prompt_count += 1
             text = "".join(part.get("text", "") for part in params.get("prompt", []) if isinstance(part, dict))
-            task = payload_task(text)
-            record({"role": role, "kind": "prompt", "instance": INSTANCE, "sessionId": params.get("sessionId"), "promptCount": prompt_count, "task": task, "text": text})
+            task = extract_task(text)
+            record({"kind": "prompt", "sessionId": params.get("sessionId"), "promptCount": prompt_count, "task": task, "text": text})
+            active_session = params.get("sessionId")
             if role == "lead":
-                if scenario == "tier2":
-                    notify_usage(session, 100 + prompt_count, 1000, cost=reported_cost(10))
-                elif scenario == "tier3":
+                notify_usage(session, 100 + prompt_count, 1000, cost(10))
+                if channel == "fallback":
                     if prompt_count == 1:
-                        notify_usage(session, 51, 500, cost=reported_cost(10))
+                        answer(request_id, active_session, delegation_block([{"action": "spawn", "worker": "alpha", "task": "alpha-task"}]), version, split=True)
+                    elif prompt_count == 2:
+                        answer(request_id, active_session, delegation_block([{"action": "cancel", "worker": "alpha"}]), version, split=True)
                     else:
-                        notify_usage(session, 52, 500)
-                answer(request_id, params.get("sessionId"), lead_answer(prompt_count, scenario), version, split=True)
+                        answer(request_id, active_session, "final plain answer", version, split=True)
+                elif channel.startswith("mcp"):
+                    if scenario == "tier3":
+                        report, failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "coordinator", "task": "coordinate-task"})
+                        record({"kind": "lead_middle_report", "text": report, "is_error": failed})
+                    elif scenario == "startup_cancel":
+                        run_startup_cancel(mcp_server)
+                    else:
+                        run_mcp_operations(mcp_server, sync)
+                    final = {"tier3": "tier three final", "startup_cancel": "startup final"}.get(scenario, "final plain answer")
+                    answer(request_id, active_session, final, version, split=True)
+                elif channel == "ipc" and pending is None:
+                    match = re.search(r"\bacpc-worker\s+spawn\s+([0-9a-f]{64})\s+", system_prompt)
+                    if not match:
+                        diagnostic("IPC token or acpc-worker instructions missing")
+                        answer(request_id, active_session, "missing delegation instructions", version)
+                        continue
+                    token = match.group(1)
+                    if scenario == "coordinator":
+                        pending = {"kind": "mutating", "token": token, "prompt_id": request_id, "session": active_session}
+                        permission_request("mutating-permission", active_session, "echo hi > redirected.txt", version)
+                    else:
+                        command = f"acpc-worker spawn {token} alpha alpha-task"
+                        pending = {"kind": "delegation", "token": token, "prompt_id": request_id, "session": active_session}
+                        permission_request("delegation-permission", active_session, command, version)
+                else:
+                    answer(request_id, active_session, "unexpected lead prompt", version)
             elif role == "middle":
-                if scenario == "tier3":
-                    notify_usage(session, 25, 250, cost=reported_cost(2))
-                if scenario == "tier3" and prompt_count == 1:
-                    answer(request_id, params.get("sessionId"), dispatch([{"action": "spawn", "worker": "worker", "task": "worker-task"}]), version, split=True)
-                else:
-                    answer(request_id, params.get("sessionId"), "middle final report", version)
+                notify_usage(session, 25, 250, cost(2))
+                if prompt_count == 1 and channel.startswith("mcp"):
+                    report, failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "worker", "task": "worker-task"})
+                    record({"kind": "middle_worker_report", "text": report, "is_error": failed})
+                answer(request_id, active_session, "middle final report", version)
             else:
-                synchronize_workers(task)
-                hold_workers(task)
-                if scenario == "tier2":
-                    notify_usage(session, 6, 100, cost=reported_cost({"alpha-task": 2, "alpha-follow-up": 3, "beta-task": 4}[task]))
-                elif scenario == "tier3":
-                    notify_usage(session, 5, 50, cost=reported_cost(1))
-                    notify_usage(session, 6, 50)
-                    notify_usage(session, 7, 50, cost=reported_cost(1, "EUR"))
-                    notify_usage(session, 8, 50, cost=None)
-                    notify_usage(session, 9, 50, cost=reported_cost(2))
-                if scenario == "tier2" and task == "beta-task":
-                    text = 'ACPC_DISPATCH {"actions":[{"action":"spawn","worker":"gamma","task":"nested-task"}]}'
+                usage_cost = {"alpha-task": 2, "alpha-follow-up": 3, "beta-task": 4, "worker-task": 1}.get(task, 1)
+                notify_usage(session, 6, 100, cost(usage_cost))
+                hold_if_needed(task, sync)
+                secret = os.environ.get("ACPC_SUBAGENT_TOKEN", "")
+                exposed = f" credential:{secret}" if secret else ""
+                if task == "alpha-task":
+                    answer_full(request_id, active_session, "alpha-object", {"type": "text", "text": task + " answer" + exposed}, version)
+                elif task == "alpha-follow-up":
+                    answer_full(request_id, active_session, "alpha-array", [{"type": "text", "text": task}, {"type": "text", "text": " answer" + exposed}], version)
                 else:
-                    text = task + " answer"
-                answer(request_id, params.get("sessionId"), text, version, full=(version == 2 and scenario == "tier3"), raw_tool=True)
+                    answer(request_id, active_session, task + " answer" + exposed, version, split=True)
+        elif method in ("session/load", "session/resume"):
+            record({"kind": "attach", "method": method, "sessionId": params.get("sessionId"), "params": params})
+            if version == 2:
+                notify(params.get("sessionId"), {"sessionUpdate": "state_update", "state": "idle"})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {}})
 
 
 def executable():
     return ROOT / "target" / "debug" / "acpc"
 
 
-def harness_entry(role, version, scenario, log, sync, hold=""):
+def harness_entry(role, version, channel, scenario, log, sync):
     return {
-        "transport": "stdio",
         "command": sys.executable,
         "args": [str(SCRIPT), "--mock"],
         "env": {
             "ACPC_ORCH_ROLE": role,
             "ACPC_ORCH_VERSION": str(version),
+            "ACPC_ORCH_CHANNEL": channel if role in ("lead", "middle") else "none",
             "ACPC_ORCH_SCENARIO": scenario,
             "ACPC_ORCH_LOG": str(log),
             "ACPC_ORCH_SYNC": str(sync),
-            "ACPC_ORCH_HOLD": str(hold),
+            "ACPC_ORCH_GATE": str(sync / "gate"),
+            "ACPC_ORCH_OPEN_DELAY": "1.5" if scenario == "startup_cancel" and role == "worker" else "0",
         },
     }
 
@@ -233,9 +600,9 @@ def harness_entry(role, version, scenario, log, sync, hold=""):
 from local_db import seed_harness
 
 
-def seed_harnesses(data, log, sync, scenario, versions, hold=""):
+def seed_harnesses(data, log, sync, scenario, versions, channel):
     for role, version in versions.items():
-        entry = harness_entry(role, version, scenario, log, sync, hold)
+        entry = harness_entry(role, version, channel, scenario, log, sync)
         seed_harness(
             executable(),
             data,
@@ -245,6 +612,13 @@ def seed_harnesses(data, log, sync, scenario, versions, hold=""):
             env=entry["env"],
             default=(role == "lead"),
         )
+
+
+def logical_session_id(stderr):
+    for line in stderr.splitlines():
+        if line.startswith("Session: "):
+            return line.removeprefix("Session: ")
+    raise AssertionError(f"logical session ID missing: {stderr}")
 
 
 def replay_events(data, stderr):
@@ -266,14 +640,14 @@ def read_rows(path):
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def run_case(root, scenario, versions, extra_args=None, opt_in=True):
+def run_case(root, scenario, versions, channel, extra_args=None, opt_in=True):
     workspace = root / "workspace"
     workspace.mkdir()
     log = root / "fixture.jsonl"
     sync = root / "sync"
     sync.mkdir()
     data = root / "data"
-    seed_harnesses(data, log, sync, scenario, versions)
+    seed_harnesses(data, log, sync, scenario, versions, channel)
     command = [str(executable()), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data), "--prompt", "root task", "--worker", "worker"]
     if "middle" in versions:
         command += ["--middle", "middle"]
@@ -281,8 +655,9 @@ def run_case(root, scenario, versions, extra_args=None, opt_in=True):
         command += ["--allow-automated-workers"]
     if extra_args:
         command += extra_args
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
-    return completed, read_rows(log), replay_events(data, completed.stderr) if (data / "acpc.db").exists() and completed.returncode == 0 else [], log
+    completed = subprocess.run(command, capture_output=True, text=True, timeout=45)
+    events = replay_events(data, completed.stderr) if (data / "acpc.db").exists() and completed.returncode == 0 else []
+    return completed, read_rows(log), events, log
 
 
 def assert_no_diagnostics(rows):
@@ -291,249 +666,299 @@ def assert_no_diagnostics(rows):
         raise AssertionError(f"fixture diagnostics: {diagnostics}")
 
 
-def state_matches(update, state, stop_reason=None):
-    snapshot = update.get("state")
-    if "stopReason" in update or not isinstance(snapshot, dict) or snapshot.get("state") != state:
-        return False
-    return stop_reason is None or snapshot.get("stopReason") == stop_reason
-
-
 def orchestration_events(events):
     return [event for event in events if event.get("kind") == "orchestration_update"]
 
 
+def event_updates(events):
+    return [(event.get("session_id"), event.get("update", {}), event) for event in orchestration_events(events)]
+
+
 def usage_of(updates, session_id):
-    return [update for scope, update in updates if scope == session_id and update.get("sessionUpdate") == "usage_update"]
+    return [update for scope, update, _ in updates if scope == session_id and update.get("sessionUpdate") == "usage_update"]
 
 
-def tier2_case():
+def subagent_updates(updates, title=None):
+    rows = [update for _, update, _ in updates if update.get("sessionUpdate") == "subagent_update"]
+    if title is not None:
+        rows = [update for update in rows if update.get("title") == title]
+    return rows
+
+
+def idle_cancelled(updates, title):
+    return any(update.get("title") == title and (update.get("state") or {}).get("state") == "idle" and (update.get("state") or {}).get("stopReason") == "cancelled" for update in subagent_updates(updates))
+
+
+def assert_standard_projection(events, expected_stdout):
+    if not events:
+        raise AssertionError("orchestration events missing")
+    updates = event_updates(events)
+    logical = events[0].get("logical_session_id")
+    root_chunks = [update for scope, update, _ in updates if scope == logical and update.get("sessionUpdate") == "agent_message_chunk"]
+    if not root_chunks or expected_stdout not in "".join((update.get("content") or {}).get("text", "") for update in root_chunks):
+        raise AssertionError(f"root scoped final answer missing: {events}")
+    running_titles = {update.get("title") for update in subagent_updates(updates) if (update.get("state") or {}).get("state") == "running"}
+    if not {"alpha", "beta"}.issubset(running_titles):
+        raise AssertionError(f"running subagent projections missing: {events}")
+    for update in subagent_updates(updates):
+        if update.get("parent_session_id") != logical or update.get("tier") != "worker" or not update.get("worker_name") or not update.get("spawn_seq"):
+            raise AssertionError(f"subagent metadata mismatch: {update}")
+    beta_cancelled = [update for update in subagent_updates(updates, "beta") if (update.get("state") or {}).get("state") == "idle" and (update.get("state") or {}).get("stopReason") == "cancelled"]
+    if len(beta_cancelled) != 1:
+        raise AssertionError(f"beta cancellation projection missing or duplicated: {events}")
+    root_usage = usage_of(updates, logical)
+    if not root_usage:
+        raise AssertionError(f"root usage rollup missing: {events}")
+    final = root_usage[-1]
+    if final.get("used") != 101 or final.get("size") != 1000 or (final.get("cost") or {}).get("amount") != 17.0 or final.get("partial_cost") is not False:
+        raise AssertionError(f"root usage rollup mismatch: {root_usage}")
+    alpha = next(update for update in subagent_updates(updates, "alpha") if (update.get("state") or {}).get("state") == "running")
+    beta = next(update for update in subagent_updates(updates, "beta") if (update.get("state") or {}).get("state") == "running")
+    alpha_usage = usage_of(updates, alpha["sessionId"])
+    beta_usage = usage_of(updates, beta["sessionId"])
+    if not alpha_usage or (alpha_usage[-1].get("cost") or {}).get("amount") != 3.0:
+        raise AssertionError(f"alpha usage mismatch: {alpha_usage}")
+    if not beta_usage or (beta_usage[-1].get("cost") or {}).get("amount") != 4.0:
+        raise AssertionError(f"beta usage mismatch: {beta_usage}")
+    messages = [update for _, update, _ in updates if update.get("sessionUpdate") == "session_message"]
+    if not any(update.get("senderSessionId") == alpha["sessionId"] and update.get("recipientSessionId") == logical and "alpha-follow-up answer" in json.dumps(update) for update in messages):
+        raise AssertionError(f"alpha report route missing: {events}")
+
+
+def mcp_case(channel="mcp_http"):
     with tempfile.TemporaryDirectory() as temporary:
-        root = Path(temporary)
-        completed, rows, events, _ = run_case(root, "tier2", {"lead": 1, "worker": 1})
+        completed, rows, events, _ = run_case(Path(temporary), "standard", {"lead": 2, "worker": 1}, channel)
         if completed.returncode != 0:
-            raise AssertionError(f"tier2 orchestration failed: {completed.stderr}")
+            raise AssertionError(f"MCP orchestration failed: {completed.stderr}")
         if completed.stdout != "final plain answer":
-            raise AssertionError(f"final stdout mismatch: {completed.stdout!r}")
-        if "\u0007" in completed.stdout:
-            raise AssertionError(f"control bell reached stdout: {completed.stdout!r}")
-        if "ACPC_DISPATCH" in completed.stdout or SENTINEL in completed.stdout:
-            raise AssertionError(f"directive or raw tool output leaked: {completed.stdout!r}")
+            raise AssertionError(f"MCP stdout mismatch: {completed.stdout!r}")
         assert_no_diagnostics(rows)
-        worker_prompts = [row for row in rows if row.get("role") == "worker" and row.get("kind") == "prompt"]
-        alpha = [row for row in worker_prompts if row.get("task") == "alpha-task"]
-        follow = [row for row in worker_prompts if row.get("task") == "alpha-follow-up"]
-        beta = [row for row in worker_prompts if row.get("task") == "beta-task"]
+        lead_new = next(row for row in rows if row.get("role") == "lead" and row.get("kind") == "new")
+        params = lead_new["params"]
+        if "spawn_subagent" not in lead_new.get("systemText", ""):
+            raise AssertionError("delegation system prompt missing")
+        servers = params.get("mcpServers")
+        if not isinstance(servers, list) or len(servers) != 1 or servers[0].get("type") != ("http" if channel == "mcp_http" else "stdio"):
+            raise AssertionError(f"MCP server config mismatch: {servers}")
+        worker_new = next(row for row in rows if row.get("role") == "worker" and row.get("kind") == "new")
+        if "mcpServers" in worker_new["params"]:
+            raise AssertionError("worker tier received delegation MCP servers")
+        unknown = next((row for row in rows if row.get("kind") == "mcp_unknown_send"), None)
+        if not unknown or not unknown.get("is_error") or "alpha" not in unknown.get("text", ""):
+            raise AssertionError(f"unknown-worker error mismatch: {unknown}")
+        unauthorized = next((row for row in rows if row.get("kind") == "mcp_unauthorized_status"), None)
+        expected_status = 401 if channel == "mcp_http" else 0
+        if not unauthorized or unauthorized.get("status") != expected_status:
+            raise AssertionError(f"MCP bearer rejection missing: {rows}")
+        if channel == "mcp_http" and (unauthorized.get("accept_status") != 406 or unauthorized.get("version_status") != 400):
+            raise AssertionError(f"MCP header rejection mismatch: {unauthorized}")
+        if channel == "mcp_stdio":
+            command = servers[0].get("command", "")
+            if not os.path.isabs(command) or servers[0].get("args") != ["_mcp"]:
+                raise AssertionError(f"stdio MCP command mismatch: {servers[0]}")
+        operations = next((row for row in rows if row.get("kind") == "mcp_operations"), None)
+        if not operations:
+            raise AssertionError("MCP operation summary missing")
+        if not operations["missing_error"] or "no subagents are active" not in operations["missing_text"]:
+            raise AssertionError(f"unknown-worker tool error mismatch: {operations}")
+        if operations["alpha_error"] or operations["follow_error"] or operations["cancel_error"]:
+            raise AssertionError(f"MCP tool operation failed: {operations}")
+        if not operations["beta_ready"] or not operations["beta_finished"]:
+            raise AssertionError(f"running cancellation did not finish: {operations}")
+        prompts = [row for row in rows if row.get("role") == "worker" and row.get("kind") == "prompt"]
+        alpha = [row for row in prompts if row.get("task") == "alpha-task"]
+        follow = [row for row in prompts if row.get("task") == "alpha-follow-up"]
+        beta = [row for row in prompts if row.get("task") == "beta-task"]
         if len(alpha) != 1 or len(follow) != 1 or len(beta) != 1:
-            raise AssertionError(f"worker prompt counts mismatch: {worker_prompts}")
+            raise AssertionError(f"worker prompt counts mismatch: {prompts}")
         if alpha[0]["instance"] != follow[0]["instance"] or alpha[0]["sessionId"] != follow[0]["sessionId"]:
-            raise AssertionError(f"send did not reuse the alpha native session: {worker_prompts}")
+            raise AssertionError("send did not reuse alpha's native session")
         if alpha[0]["instance"] == beta[0]["instance"]:
-            raise AssertionError("independent workers shared one child process")
-        lead_prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
-        if len(lead_prompts) != 3 or not lead_prompts[1]["text"].startswith("ACPC WORKER REPORTS:"):
-            raise AssertionError(f"lead did not receive reports in the same session: {lead_prompts}")
-        report_text = lead_prompts[1]["text"]
-        reports = json.loads(report_text[report_text.index("["):])
-        if [report.get("worker") for report in reports] != ["alpha", "beta"]:
-            raise AssertionError(f"worker report order mismatch: {reports}")
-        if len({row.get("sessionId") for row in lead_prompts}) != 1:
-            raise AssertionError(f"lead native session changed across rounds: {lead_prompts}")
-        if any(SENTINEL in row.get("text", "") for row in lead_prompts):
-            raise AssertionError("raw tool sentinel reached a lead report prompt")
-        if any(row.get("task") == "nested-task" for row in worker_prompts):
-            raise AssertionError("worker directive-like report triggered nested delegation")
-        if SENTINEL in json.dumps(events, separators=(",", ":")):
-            raise AssertionError("raw tool sentinel was serialized in canonical orchestration events")
-        projected = orchestration_events(events)
-        updates = [(event.get("session_id"), event.get("update", {})) for event in projected]
-        malformed_states = [update for _, update in updates if update.get("sessionUpdate") == "subagent_update" and ("stopReason" in update or not isinstance(update.get("state"), dict))]
-        if malformed_states:
-            raise AssertionError(f"subagent state is not a nested StateUpdate object: {malformed_states}")
-        root_scope = lead_prompts[0]["sessionId"]
-        subagents = [update for _, update in updates if update.get("sessionUpdate") == "subagent_update" and state_matches(update, "running")]
-        titles = {update.get("title"): update.get("sessionId") for update in subagents}
-        if set(titles) != {"alpha", "beta"} or len(set(titles.values())) != 2:
-            raise AssertionError(f"child projection ids mismatch: {projected}")
-        alpha_id = titles["alpha"]
-        beta_id = titles["beta"]
-        root_usage = usage_of(updates, root_scope)
-        if root_usage[-1] != {"sessionUpdate": "usage_update", "used": 103, "size": 1000, "cost": reported_cost(17)}:
-            raise AssertionError(f"tier2 root usage rollup mismatch: {root_usage}")
-        alpha_costs = [update.get("cost") for update in usage_of(updates, alpha_id)]
-        if alpha_costs != [reported_cost(2), reported_cost(3)]:
-            raise AssertionError(f"alpha usage cost sequence mismatch: {alpha_costs}")
-        beta_usage = usage_of(updates, beta_id)
-        if beta_usage[-1].get("cost") != reported_cost(4):
-            raise AssertionError(f"beta final usage cost mismatch: {beta_usage}")
-        if not any(update.get("sessionUpdate") == "subagent_update" and update.get("sessionId") == beta_id and state_matches(update, "idle", "cancelled") for _, update in updates):
-            raise AssertionError(f"beta cancellation projection missing: {projected}")
-        messages = [(scope, update) for scope, update in updates if update.get("sessionUpdate") == "session_message"]
-        if not any(scope == root_scope and update.get("senderSessionId") == root_scope and update.get("recipientSessionId") == alpha_id for scope, update in messages):
-            raise AssertionError(f"alpha task route missing: {projected}")
-        if not any(scope == root_scope and update.get("senderSessionId") == alpha_id and update.get("recipientSessionId") == root_scope for scope, update in messages):
-            raise AssertionError(f"alpha report route missing: {projected}")
-        first_reference = {}
-        for index, (scope, update) in enumerate(updates):
-            target = update.get("sessionId") or update.get("recipientSessionId") or update.get("senderSessionId")
-            if target in (alpha_id, beta_id) and target not in first_reference:
-                first_reference[target] = (index, update)
-        for child_id in (alpha_id, beta_id):
-            first = first_reference.get(child_id)
-            if not first or first[1].get("sessionUpdate") != "subagent_update" or not state_matches(first[1], "running"):
-                raise AssertionError(f"child was referenced before its running projection: {projected}")
-        final_updates = [update for scope, update in updates if scope == root_scope and update.get("sessionUpdate") == "agent_message_chunk" and "final plain answer" in json.dumps(update)]
-        if not final_updates:
-            raise AssertionError(f"final scoped root answer missing: {projected}")
-        final_text = final_updates[-1].get("content", {}).get("text")
-        if final_text != "final plain answer\u0007":
-            raise AssertionError(f"canonical final text was incorrectly sanitized: {final_text!r}")
-        if not any(scope == root_scope and update.get("sessionUpdate") == "session_message" and "ACPC_DISPATCH" in json.dumps(update) for scope, update in updates):
-            raise AssertionError(f"directive-like worker report was not preserved as evidence: {projected}")
+            raise AssertionError("independent workers shared a process")
+        assert_standard_projection(events, "final plain answer")
 
 
-def live_projection_case():
+def ipc_case():
     with tempfile.TemporaryDirectory() as temporary:
-        root = Path(temporary)
-        workspace = root / "workspace"
-        workspace.mkdir()
-        log = root / "fixture.jsonl"
-        sync = root / "sync"
-        sync.mkdir()
-        gate = sync / "gate"
-        data = root / "data"
-        seed_harnesses(data, log, sync, "tier2", {"lead": 1, "worker": 1}, gate)
-        command = [str(executable()), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data), "--prompt", "root task", "--worker", "worker", "--allow-automated-workers"]
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
-        lines = []
-        line_queue = queue.Queue()
+        completed, rows, events, _ = run_case(Path(temporary), "standard", {"lead": 1, "worker": 1}, "ipc")
+        if completed.returncode != 0:
+            raise AssertionError(f"IPC orchestration failed: {completed.stderr}")
+        if completed.stdout != "final plain answer credential:[redacted delegation secret]":
+            raise AssertionError(f"IPC stdout mismatch: {completed.stdout!r}")
+        if re.search(r"[0-9a-f]{64}", json.dumps(events) + completed.stdout + completed.stderr):
+            raise AssertionError("raw delegation credential reached canonical output")
+        starts = [row for row in rows if row.get("kind") == "start"]
+        if not any(row.get("role") == "lead" and row.get("delegationTokenPresent") for row in starts):
+            raise AssertionError(f"lead delegation environment missing: {starts}")
+        if any(row.get("role") == "worker" and row.get("delegationTokenPresent") for row in starts):
+            raise AssertionError(f"leaf worker received delegation credentials: {starts}")
+        assert_no_diagnostics(rows)
+        lead_new = next(row for row in rows if row.get("role") == "lead" and row.get("kind") == "new")
+        if "mcpServers" in lead_new["params"]:
+            raise AssertionError("No-MCP lead received mcpServers")
+        if "acpc-worker" not in lead_new.get("systemText", ""):
+            raise AssertionError("IPC delegation instructions missing")
+        permission = next((row for row in rows if row.get("kind") == "permission_response"), None)
+        if not permission or permission.get("selected") != "allow":
+            raise AssertionError(f"delegation permission was not auto-approved: {rows}")
+        operations = next((row for row in rows if row.get("kind") == "ipc_operations"), None)
+        if not operations or operations["alpha"]["returncode"] != 0 or operations["follow"]["returncode"] != 0:
+            raise AssertionError(f"IPC operation summary mismatch: {operations}")
+        if operations["cancel"]["returncode"] != 0 or not operations["beta_ready"]:
+            raise AssertionError(f"IPC cancellation mismatch: {operations}")
+        prompts = [row for row in rows if row.get("role") == "worker" and row.get("kind") == "prompt"]
+        alpha = [row for row in prompts if row.get("task") == "alpha-task"]
+        follow = [row for row in prompts if row.get("task") == "alpha-follow-up"]
+        if len(alpha) != 1 or len(follow) != 1 or alpha[0]["instance"] != follow[0]["instance"]:
+            raise AssertionError(f"IPC worker reuse mismatch: {prompts}")
+        assert_standard_projection(events, "final plain answer")
 
-        def pump_stderr():
-            for line in process.stderr:
-                lines.append(line)
-                line_queue.put(line)
 
-        pump = threading.Thread(target=pump_stderr, daemon=True)
-        pump.start()
-        released = False
-        try:
-            deadline = time.monotonic() + 8
-            seen = set()
-            while time.monotonic() < deadline and len(seen) < 2:
-                try:
-                    line = line_queue.get(timeout=0.05)
-                except queue.Empty:
-                    if process.poll() is not None:
-                        raise AssertionError("orchestration exited before live subagent projections")
-                    continue
-                stripped = line.strip()
-                if stripped == "Subagent alpha: running":
-                    seen.add("alpha")
-                elif stripped == "Subagent beta: running":
-                    seen.add("beta")
-            if len(seen) != 2:
-                raise AssertionError(f"live subagent projections missing before worker release: {''.join(lines)}")
-            before_release = "".join(lines)
-            if "Subagent alpha: idle" in before_release or "Subagent beta: idle" in before_release:
-                raise AssertionError(f"worker completed before the hold gate: {before_release}")
-            gate.write_text("release", encoding="utf-8")
-            released = True
-            returncode = process.wait(timeout=15)
-            stdout = process.stdout.read()
-            pump.join(2)
-            stderr = "".join(lines)
-        finally:
-            if not released:
-                gate.write_text("release", encoding="utf-8")
-            if process.poll() is None:
-                process.kill()
-                process.wait(timeout=5)
-            pump.join(2)
-        if returncode != 0:
-            raise AssertionError(f"live projection orchestration failed: {stderr}")
-        if stdout != "final plain answer":
-            raise AssertionError(f"live projection stdout mismatch: {stdout!r}")
-        assert_no_diagnostics(read_rows(log))
+def fallback_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        completed, rows, events, _ = run_case(Path(temporary), "standard", {"lead": 1, "worker": 1}, "fallback")
+        if completed.returncode != 0:
+            raise AssertionError(f"fallback orchestration failed: {completed.stderr}")
+        if completed.stdout != "final plain answer":
+            raise AssertionError(f"fallback stdout mismatch: {completed.stdout!r}")
+        assert_no_diagnostics(rows)
+        prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
+        if len(prompts) != 3 or "ACPC SUBAGENT RESULTS" not in prompts[1]["text"]:
+            raise AssertionError(f"fallback result rounds mismatch: {prompts}")
+        if "```acpc-delegate" in completed.stdout:
+            raise AssertionError("fallback directive leaked to stdout")
+        updates = event_updates(events)
+        if not idle_cancelled(updates, "alpha"):
+            raise AssertionError(f"fallback alpha cancellation missing: {events}")
 
 
 def tier3_case():
     with tempfile.TemporaryDirectory() as temporary:
-        root = Path(temporary)
-        completed, rows, events, _ = run_case(root, "tier3", {"lead": 2, "middle": 1, "worker": 2})
+        completed, rows, events, _ = run_case(Path(temporary), "tier3", {"lead": 2, "middle": 2, "worker": 1}, "mcp_http")
         if completed.returncode != 0:
             raise AssertionError(f"tier3 orchestration failed: {completed.stderr}")
         if completed.stdout != "tier three final":
             raise AssertionError(f"tier3 stdout mismatch: {completed.stdout!r}")
         assert_no_diagnostics(rows)
-        projected = orchestration_events(events)
-        updates = [(event.get("session_id"), event.get("update", {})) for event in projected]
-        malformed_states = [update for _, update in updates if update.get("sessionUpdate") == "subagent_update" and ("stopReason" in update or not isinstance(update.get("state"), dict))]
-        if malformed_states:
-            raise AssertionError(f"nested subagent state is not a StateUpdate object: {malformed_states}")
-        running = [update for _, update in updates if update.get("sessionUpdate") == "subagent_update" and state_matches(update, "running")]
-        coordinator = next((update for update in running if update.get("title") == "coordinator"), None)
-        worker = next((update for update in running if update.get("title") == "worker"), None)
-        if not coordinator or not worker or coordinator.get("sessionId") == worker.get("sessionId"):
-            raise AssertionError(f"tier3 child projections mismatch: {projected}")
-        middle_id = coordinator["sessionId"]
-        if not any(scope == middle_id and update.get("sessionUpdate") == "subagent_update" and update.get("sessionId") == worker.get("sessionId") and state_matches(update, "running") for scope, update in updates):
-            raise AssertionError(f"worker projection was not scoped to middle: {projected}")
-        lead_prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
-        root_scope = lead_prompts[0]["sessionId"]
-        root_usage = usage_of(updates, root_scope)
-        if root_usage[-1] != {"sessionUpdate": "usage_update", "used": 52, "size": 500, "cost": reported_cost(14)}:
-            raise AssertionError(f"tier3 root usage rollup mismatch: {root_usage}")
-        middle_usage = usage_of(updates, middle_id)
-        if middle_usage[-1] != {"sessionUpdate": "usage_update", "used": 25, "size": 250, "cost": reported_cost(4)}:
-            raise AssertionError(f"tier3 middle usage rollup mismatch: {middle_usage}")
-        worker_usage = usage_of(updates, worker["sessionId"])
-        worker_sequence = [(update.get("used"), update.get("cost")) for update in worker_usage]
-        expected_worker_sequence = [(5, reported_cost(1)), (6, reported_cost(1)), (7, reported_cost(1, "EUR")), (8, None), (9, reported_cost(2))]
-        if worker_sequence != expected_worker_sequence or any(update.get("size") != 50 for update in worker_usage):
-            raise AssertionError(f"tier3 worker usage sequence mismatch: {worker_usage}")
-        root_costs = [update.get("cost") for update in root_usage]
-        expected_root_costs = [
-            reported_cost(10), None, reported_cost(12), None,
-            reported_cost(13), None, reported_cost(14), reported_cost(14),
+        updates = event_updates(events)
+        logical = events[0].get("logical_session_id")
+        middle = next((update for update in subagent_updates(updates, "coordinator") if (update.get("state") or {}).get("state") == "running"), None)
+        worker = next((update for update in subagent_updates(updates, "worker") if (update.get("state") or {}).get("state") == "running"), None)
+        if not middle or not worker:
+            raise AssertionError(f"tier3 projections missing: {events}")
+        if middle.get("parent_session_id") != logical or middle.get("tier") != "middle":
+            raise AssertionError(f"middle metadata mismatch: {middle}")
+        if worker.get("parent_session_id") != middle["sessionId"] or worker.get("tier") != "worker":
+            raise AssertionError(f"nested worker metadata mismatch: {worker}")
+        middle_scoped = [scope for scope, update, _ in updates if update.get("sessionUpdate") == "subagent_update" and update.get("sessionId") == worker["sessionId"]]
+        if middle["sessionId"] not in middle_scoped:
+            raise AssertionError(f"worker projection was not scoped to middle: {events}")
+        root_usage = usage_of(updates, logical)
+        if not root_usage or (root_usage[-1].get("cost") or {}).get("amount") != 13.0:
+            raise AssertionError(f"tier3 root rollup mismatch: {root_usage}")
+
+
+def startup_cancel_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        completed, rows, events, _ = run_case(Path(temporary), "startup_cancel", {"lead": 2, "worker": 1}, "mcp_http")
+        if completed.returncode != 0 or completed.stdout != "startup final":
+            raise AssertionError(f"startup cancellation case failed: {completed.stderr} {completed.stdout!r}")
+        assert_no_diagnostics(rows)
+        operation = next((row for row in rows if row.get("kind") == "startup_cancel_operations"), None)
+        if not operation or not operation.get("spawn_finished") or operation.get("cancel_error"):
+            raise AssertionError(f"startup cancellation did not synchronize: {operation}")
+        if not operation.get("spawn_error") or "cancel" not in (operation.get("spawn_text") or ""):
+            raise AssertionError(f"startup spawn cancellation mismatch: {operation}")
+        if any(row.get("role") == "worker" and row.get("kind") == "prompt" for row in rows):
+            raise AssertionError("cancelled starting worker still received a prompt")
+        alpha_updates = subagent_updates(event_updates(events), "alpha")
+        states = [(update.get("state") or {}).get("state") for update in alpha_updates]
+        cancelled = [update for update in alpha_updates if (update.get("state") or {}).get("stopReason") == "cancelled"]
+        if not states or states[0] != "running" or len(cancelled) != 1:
+            raise AssertionError(f"startup cancellation projection mismatch: {states}")
+
+
+def resume_case(lead_version=1):
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        first, rows, _, log = run_case(root, "standard", {"lead": lead_version, "worker": 1}, "ipc")
+        if first.returncode != 0:
+            raise AssertionError(f"initial orchestrated session failed: {first.stderr}")
+        session_id = logical_session_id(first.stderr)
+        data = log.parent / "data"
+        workspace = log.parent / "workspace"
+        command = [
+            str(executable()), "--cwd", str(workspace), "--data-dir", str(data),
+            "--resume", session_id, "--prompt", "follow-up root task", "--worker", "worker", "--allow-automated-workers",
         ]
-        if root_costs != expected_root_costs:
-            raise AssertionError(f"tier3 root cost sequence mismatch: {root_costs}")
-        messages = [(scope, update) for scope, update in updates if update.get("sessionUpdate") == "session_message"]
-        if not any(scope == middle_id and update.get("recipientSessionId") == worker.get("sessionId") for scope, update in messages):
-            raise AssertionError(f"middle-to-worker scoped message missing: {projected}")
+        resumed = subprocess.run(command, capture_output=True, text=True, timeout=45)
+        rows = read_rows(log)
+        if resumed.returncode != 0:
+            raise AssertionError(f"orchestrated resume failed: {resumed.stderr}")
+        attaches = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "attach"]
+        expected_method = "session/load" if lead_version == 1 else "session/resume"
+        if len(attaches) != 1 or attaches[0].get("method") != expected_method:
+            raise AssertionError(f"lead native resume mismatch: {attaches}")
+        if "systemPrompt" not in attaches[0]["params"]:
+            raise AssertionError(f"resume did not reattach delegation system prompt: {attaches}")
+        if "mcpServers" in attaches[0]["params"]:
+            raise AssertionError("No-MCP resume included mcpServers")
+        lead_prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
+        resume_prompts = [row for row in lead_prompts if "follow-up root task" in row.get("text", "")]
+        if len(resume_prompts) == 0 or "earlier delegated workers" not in resume_prompts[0]["text"]:
+            raise AssertionError(f"resume worker-reset notice missing: {lead_prompts}")
+        if len(resume_prompts) != 1:
+            first_text = resume_prompts[0]["text"]
+            if any("earlier delegated workers" in row["text"] for row in resume_prompts[1:]):
+                raise AssertionError(f"resume worker-reset notice repeated: {first_text}")
+
+
+def coordinator_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        completed, rows, events, _ = run_case(
+            Path(temporary),
+            "coordinator",
+            {"lead": 2, "worker": 1},
+            "ipc",
+            extra_args=["--layering-policy", "coordinator"],
+        )
+        if completed.returncode != 0:
+            raise AssertionError(f"coordinator orchestration failed: {completed.stderr}")
+        assert_no_diagnostics(rows)
+        responses = [row for row in rows if row.get("kind") == "permission_response"]
+        mutating = next((row for row in responses if row.get("permission_kind") == "mutating"), None)
+        delegation = next((row for row in responses if row.get("permission_kind") == "delegation"), None)
+        if not mutating or mutating.get("selected") != "reject":
+            raise AssertionError(f"coordinator mutating permission mismatch: {responses}")
+        if not delegation or delegation.get("selected") != "allow":
+            raise AssertionError(f"coordinator delegation permission mismatch: {responses}")
+        if any(event.get("kind") == "permission_requested" for event in events):
+            raise AssertionError("policy-handled permissions reached user-facing canonical history")
 
 
 def negative_opt_in_case():
     with tempfile.TemporaryDirectory() as temporary:
-        root = Path(temporary)
-        completed, rows, _, log = run_case(root, "tier2", {"lead": 1, "worker": 1}, opt_in=False)
+        completed, rows, _, log = run_case(Path(temporary), "standard", {"lead": 1, "worker": 1}, "ipc", opt_in=False)
         if completed.returncode == 0 or "allow-automated-workers" not in completed.stderr:
             raise AssertionError(f"missing opt-in did not fail closed: {completed.stderr}")
         if rows or log.exists():
             raise AssertionError("a harness process launched before automated-worker opt-in")
 
 
-def invalid_batch_case(scenario):
-    with tempfile.TemporaryDirectory() as temporary:
-        root = Path(temporary)
-        completed, rows, _, _ = run_case(root, scenario, {"lead": 1, "worker": 1})
-        if completed.returncode == 0 or "invalid orchestration directives" not in completed.stderr:
-            raise AssertionError(f"{scenario} batch did not fail closed: {completed.stderr}")
-        if any(row.get("role") == "worker" for row in rows):
-            raise AssertionError(f"{scenario} batch launched a child: {rows}")
-
-
 def main():
     if "--mock" in sys.argv:
         mock()
         return
-    tier2_case()
-    live_projection_case()
+    mcp_case()
+    mcp_case("mcp_stdio")
+    ipc_case()
+    fallback_case()
     tier3_case()
+    startup_cancel_case()
+    resume_case(1)
+    resume_case(2)
+    coordinator_case()
     negative_opt_in_case()
-    invalid_batch_case("duplicate")
-    invalid_batch_case("unknown")
-    invalid_batch_case("duplicate-field")
-    invalid_batch_case("unknown-field")
 
 
 if __name__ == "__main__":

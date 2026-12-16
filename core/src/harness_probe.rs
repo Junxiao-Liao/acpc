@@ -173,7 +173,7 @@ async fn probe_session_models(
         return (Vec::new(), None, None);
     };
     let mut controls = SessionControls::default();
-    let params = json!({"cwd": wire_cwd, "mcpServers": []});
+    let params = json!({"cwd": wire_cwd});
     let session_reply = timeout(
         SESSION_PROBE_TIMEOUT,
         peer.call_with_updates("session/new", params, |method, params| {

@@ -76,3 +76,23 @@ pub enum Event {
         outcome: FormOutcome,
     },
 }
+
+pub fn merge_subagent_event(previous: SessionEvent, mut latest: SessionEvent) -> SessionEvent {
+    let previous_update = match &previous.event {
+        Event::AgentUpdate { update } | Event::OrchestrationUpdate { update, .. } => update,
+        _ => return latest,
+    };
+    let latest_update = match &mut latest.event {
+        Event::AgentUpdate { update } | Event::OrchestrationUpdate { update, .. } => update,
+        _ => return latest,
+    };
+    if let (Some(base), Some(patch)) = (previous_update.as_object(), latest_update.as_object_mut())
+    {
+        let mut merged = base.clone();
+        for (key, value) in patch.iter() {
+            merged.insert(key.clone(), value.clone());
+        }
+        *latest_update = Value::Object(merged);
+    }
+    latest
+}

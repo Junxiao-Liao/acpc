@@ -140,7 +140,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     let initial_orch = orchestration_override
         .clone()
         .or_else(|| snapshot.settings.active_orchestration());
-    if let Some(orch) = initial_orch {
+    if let Some(orch) = initial_orch.clone() {
         state.show_workers_pane = true;
         state.orchestration = Some(orch);
     }
@@ -212,6 +212,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             store.clone(),
             id,
             model_override.clone(),
+            initial_orch.clone(),
             None,
             cancel,
             sess_tx.clone(),
@@ -231,6 +232,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                     .or_else(|| (!state.harness.is_empty()).then_some(state.harness.clone())),
                 model_id: model_override.or_else(|| state.controls.current_model.clone()),
                 import_native,
+                orchestration: initial_orch.clone(),
                 notice: format!("Connected to '{target_label}'."),
                 initial_prompt: None,
             },
@@ -350,7 +352,6 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                     &local_cwd,
                     &bg_tx,
                     &mut state,
-                    orchestration_override.clone(),
                 )
                 .await;
                 dirty = true;

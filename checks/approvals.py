@@ -52,7 +52,7 @@ def permission_request(stage, version):
         params = {
             "sessionId": "approval-session",
             "title": "Update notes",
-            "subject": {"type": "tool_call", "toolCall": call},
+            "subject": {"type": "command", "command": "update-notes " + ("one" if stage < 3 else "two"), "cwd": os.getcwd()},
             "options": options,
         }
     else:
@@ -90,8 +90,8 @@ def mock():
                 result = {"protocolVersion": 1, "agentInfo": {"name": "approvals", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}}}
             write({"jsonrpc": "2.0", "id": request_id, "result": result})
         elif method == "session/new":
-            if (message.get("params") or {}).get("mcpServers") != []:
-                diagnostic("session/new MCP servers were not empty")
+            if "mcpServers" in (message.get("params") or {}):
+                diagnostic("plain session unexpectedly included MCP servers")
             write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": "approval-session"}})
         elif method == "session/prompt":
             prompt_request = request_id

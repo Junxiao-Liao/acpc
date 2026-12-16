@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
 
-use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::events::{Event, SessionEvent, merge_subagent_event};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -188,30 +188,35 @@ impl BridgeHistory {
                     .to_owned();
                 let scope = scope.cloned();
                 let key = (scope.clone(), worker.clone());
+                let previous = self
+                    .prefix
+                    .iter()
+                    .find(|(_, event)| worker_key(event).is_some_and(|candidate| candidate == key))
+                    .map(|(_, event)| event.clone());
                 self.prefix.retain(|_, event| {
                     !worker_key(event).is_some_and(|candidate| candidate == key)
                 });
-                if worker_idle(update) {
-                    self.prefix.retain(|_, event| {
-                        !usage_scope(event)
-                            .is_some_and(|candidate| candidate == Some(worker.clone()))
-                    });
-                } else {
-                    self.prefix.insert(evicted.seq, evicted);
-                }
+                let evicted = previous.map_or_else(
+                    || evicted.clone(),
+                    |previous| merge_subagent_event(previous, evicted.clone()),
+                );
+                self.prefix.insert(evicted.seq, evicted);
+            }
+            Some(
+                kind @ ("available_commands_update"
+                | "current_model_update"
+                | "config_option_update"),
+            ) => {
+                let scope = scope.cloned();
+                self.prefix.retain(|_, event| {
+                    control_key(event).is_none_or(|candidate| candidate != (scope.clone(), kind))
+                });
+                self.prefix.insert(evicted.seq, evicted);
             }
             _ => {}
         }
         Ok(())
     }
-}
-
-fn worker_idle(update: &Value) -> bool {
-    update
-        .get("state")
-        .and_then(|state| state.get("state"))
-        .and_then(Value::as_str)
-        == Some("idle")
 }
 
 fn event_turn_id(event: &SessionEvent) -> Option<Uuid> {
@@ -253,6 +258,20 @@ fn worker_key(event: &SessionEvent) -> Option<(Option<String>, String)> {
         .unwrap_or(scope.as_deref().unwrap_or("worker"))
         .to_owned();
     Some((scope, worker))
+}
+
+fn control_key(event: &SessionEvent) -> Option<(Option<String>, &'static str)> {
+    let (scope, update) = match &event.event {
+        Event::AgentUpdate { update } => (None, update),
+        Event::OrchestrationUpdate { session_id, update } => (Some(session_id.clone()), update),
+        _ => return None,
+    };
+    match update.get("sessionUpdate").and_then(Value::as_str) {
+        Some("available_commands_update") => Some((scope, "available_commands_update")),
+        Some("current_model_update") => Some((scope, "current_model_update")),
+        Some("config_option_update") => Some((scope, "config_option_update")),
+        _ => None,
+    }
 }
 
 fn is_usage(update: &Value) -> bool {

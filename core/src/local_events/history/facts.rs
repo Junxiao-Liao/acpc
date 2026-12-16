@@ -29,7 +29,7 @@ impl HandoffFacts {
                 match agent_text(update) {
                     Some((text, true)) => {
                         self.flush_agent();
-                        push_bounded_vec(&mut self.recent_agent_messages, clean(text));
+                        push_bounded_vec(&mut self.recent_agent_messages, clean(&text));
                     }
                     Some((text, false)) => {
                         let remaining = 800usize.saturating_sub(self.current_agent.len());
@@ -39,6 +39,45 @@ impl HandoffFacts {
                 }
                 if tool_failed(update) {
                     push_bounded_vec(&mut self.open_errors, "A tool call failed".to_owned());
+                }
+            }
+            Event::OrchestrationUpdate { update, .. } => {
+                let tier = update.get("tier").and_then(Value::as_str);
+                if tier.is_none() || tier == Some("lead") {
+                    match agent_text(update) {
+                        Some((text, true)) => {
+                            self.flush_agent();
+                            push_bounded_vec(&mut self.recent_agent_messages, clean(&text));
+                        }
+                        Some((text, false)) => {
+                            let remaining = 800usize.saturating_sub(self.current_agent.len());
+                            self.current_agent.extend(text.chars().take(remaining));
+                        }
+                        None => {}
+                    }
+                }
+                if update.get("sessionUpdate").and_then(Value::as_str) == Some("session_message")
+                    && update.get("recipientSessionId").and_then(Value::as_str)
+                        == update.get("parent_session_id").and_then(Value::as_str)
+                    && let Some(text) = message_text(update)
+                {
+                    self.flush_agent();
+                    let worker = update
+                        .get("worker_name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("worker");
+                    push_bounded_vec(
+                        &mut self.recent_agent_messages,
+                        clean(&format!("Worker {worker}: {}", first_line(&text))),
+                    );
+                }
+                if tool_failed(update) {
+                    let origin = update
+                        .get("worker_name")
+                        .and_then(Value::as_str)
+                        .map(|worker| format!("Worker {worker} tool call failed"))
+                        .unwrap_or_else(|| "A tool call failed".to_owned());
+                    push_bounded_vec(&mut self.open_errors, origin);
                 }
             }
             Event::PromptFinished { .. } | Event::PromptCancelled { .. } => self.flush_agent(),
@@ -86,15 +125,22 @@ pub(crate) fn clean(text: &str) -> String {
         .collect()
 }
 
-pub(crate) fn agent_text(update: &Value) -> Option<(&str, bool)> {
+pub(crate) fn agent_text(update: &Value) -> Option<(String, bool)> {
     let kind = update.get("sessionUpdate")?.as_str()?;
     if kind != "agent_message_chunk" && kind != "agent_message" {
         return None;
     }
-    Some((
-        update.get("content")?.get("text")?.as_str()?,
-        kind == "agent_message",
-    ))
+    let content = update.get("content")?;
+    let text = if let Some(parts) = content.as_array() {
+        parts
+            .iter()
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("")
+    } else {
+        content.get("text").and_then(Value::as_str)?.to_owned()
+    };
+    Some((text, kind == "agent_message"))
 }
 
 pub(crate) fn tool_failed(update: &Value) -> bool {
@@ -102,4 +148,24 @@ pub(crate) fn tool_failed(update: &Value) -> bool {
         update.get("sessionUpdate").and_then(Value::as_str),
         Some("tool_call" | "tool_call_update")
     ) && update.get("status").and_then(Value::as_str) == Some("failed")
+}
+
+fn message_text(update: &Value) -> Option<String> {
+    let content = update.get("content")?;
+    if let Some(parts) = content.as_array() {
+        let text = parts
+            .iter()
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("");
+        return (!text.is_empty()).then_some(text);
+    }
+    content
+        .get("text")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+fn first_line(text: &str) -> &str {
+    text.lines().next().unwrap_or(text)
 }

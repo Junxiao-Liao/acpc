@@ -5,17 +5,18 @@ use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 
+use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::orchestration::usage_update::UsagePatch;
 
 #[derive(Clone)]
-pub(super) struct ProjectionSender {
+pub(crate) struct ProjectionSender {
     pub tx: tokio::sync::mpsc::Sender<ProjectionMessage>,
     pub broker: Option<DecisionBroker>,
     pub cancellation: CancellationToken,
 }
 
-pub(super) enum ProjectionMessage {
+pub(crate) enum ProjectionMessage {
     Update(OrchestrationUpdate),
     Usage {
         session_id: String,
@@ -40,7 +41,12 @@ pub(super) async fn publish_active(
     if sink.cancellation.is_cancelled() {
         return Err(anyhow::anyhow!("orchestration turn cancelled"));
     }
-    publish(sink, update).await
+    match sink.tx.try_send(ProjectionMessage::Update(update)) {
+        Ok(()) | Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => Ok(()),
+        Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+            Err(anyhow::anyhow!("orchestration projection closed"))
+        }
+    }
 }
 
 pub(super) async fn publish_usage(
@@ -72,28 +78,63 @@ pub(super) fn expand_message(
                     .get("sessionId")
                     .and_then(Value::as_str)
                     .map_or_else(Vec::new, |child_id| {
-                        usage.register_child(&update.session_id, child_id)
+                        let worker = update
+                            .update
+                            .get("worker_name")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                            .or_else(|| {
+                                update
+                                    .update
+                                    .get("title")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_owned)
+                            });
+                        let tier = update
+                            .update
+                            .get("tier")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned);
+                        let spawn_seq = update
+                            .update
+                            .get("spawn_seq")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0);
+                        usage.register_child(&update.session_id, child_id, worker, tier, spawn_seq)
                     })
             } else {
                 Vec::new()
             };
+            let terminal_child = update
+                .update
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .filter(|_| {
+                    update.update.get("sessionUpdate").and_then(Value::as_str)
+                        == Some("subagent_update")
+                        && update
+                            .update
+                            .get("state")
+                            .and_then(|state| state.get("state"))
+                            .and_then(Value::as_str)
+                            == Some("idle")
+                        && update
+                            .update
+                            .get("state")
+                            .and_then(|state| state.get("stopReason"))
+                            .and_then(Value::as_str)
+                            .is_some()
+                })
+                .map(str::to_owned);
             let mut result = Vec::with_capacity(1 + changes.len());
             result.push(update);
             result.append(&mut changes);
+            if let Some(child_id) = terminal_child {
+                usage.close_child(&child_id);
+            }
             result
         }
     }
-}
-
-pub(super) async fn deliver(
-    message: ProjectionMessage,
-    usage: &mut UsageRollup,
-    output: &mut impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
-) -> anyhow::Result<()> {
-    for change in expand_message(message, usage) {
-        output(change).await?;
-    }
-    Ok(())
 }
 
 pub struct OrchestrationUpdate {
@@ -101,11 +142,60 @@ pub struct OrchestrationUpdate {
     pub update: Value,
 }
 
+#[derive(Clone)]
+pub(crate) struct ProjectionMeta {
+    pub parent_session_id: String,
+    pub tier: OrchestrationTier,
+    pub worker_name: Option<String>,
+    pub spawn_seq: u64,
+}
+
+impl ProjectionMeta {
+    pub fn root(session_id: &str) -> Self {
+        Self {
+            parent_session_id: session_id.to_owned(),
+            tier: OrchestrationTier::Lead,
+            worker_name: None,
+            spawn_seq: 0,
+        }
+    }
+
+    pub fn child(
+        parent_session_id: &str,
+        tier: OrchestrationTier,
+        worker_name: &str,
+        spawn_seq: u64,
+    ) -> Self {
+        Self {
+            parent_session_id: parent_session_id.to_owned(),
+            tier,
+            worker_name: Some(worker_name.to_owned()),
+            spawn_seq,
+        }
+    }
+}
+
 pub fn scoped(session_id: &str, update: Value) -> OrchestrationUpdate {
     OrchestrationUpdate {
         session_id: session_id.to_owned(),
         update,
     }
+}
+
+pub(crate) fn scoped_with_meta(
+    session_id: &str,
+    meta: &ProjectionMeta,
+    mut update: Value,
+) -> OrchestrationUpdate {
+    update["parent_session_id"] = json!(meta.parent_session_id);
+    update["tier"] = json!(meta.tier.as_str());
+    if let Some(worker) = &meta.worker_name {
+        update["worker_name"] = json!(worker);
+    }
+    if meta.spawn_seq != 0 {
+        update["spawn_seq"] = json!(meta.spawn_seq);
+    }
+    scoped(session_id, update)
 }
 
 pub fn subagent(
@@ -139,13 +229,5 @@ pub fn session_message(sender: &str, recipient: &str, text: &str) -> Value {
         "senderSessionId":sender,
         "recipientSessionId":recipient,
         "content":[{"type":"text","text":text}],
-    })
-}
-
-pub fn agent_text(text: &str) -> Value {
-    json!({
-        "sessionUpdate":"agent_message_chunk",
-        "messageId":Uuid::new_v4().to_string(),
-        "content":{"type":"text","text":text},
     })
 }

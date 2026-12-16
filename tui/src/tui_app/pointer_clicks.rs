@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{Harness, TierMode};
+use acpc_core::{Harness, LayeringPolicy, TierMode};
 use acpc_protocol::capabilities::ResearchDepth;
 
 use crate::tui_app::clipboard::copy_text;
@@ -280,6 +280,13 @@ pub fn dispatch_click(
                             } else {
                                 open_tier_dropdown(setup, row);
                             }
+                        }
+                        TierRow::LayeringPolicy => {
+                            setup.layering_policy = match setup.layering_policy {
+                                LayeringPolicy::Encouraged => LayeringPolicy::Coordinator,
+                                LayeringPolicy::Coordinator => LayeringPolicy::Encouraged,
+                            };
+                            setup.tier_dropdown = None;
                         }
                         _ => {
                             setup.tier_dropdown = None;

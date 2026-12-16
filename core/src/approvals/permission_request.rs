@@ -29,12 +29,21 @@ pub(super) fn parse_request(
                 .filter(|subject| subject.get("type").and_then(Value::as_str) == Some("tool_call"))
                 .and_then(|subject| subject.get("toolCall"))
                 .and_then(Value::as_object);
-            let raw_title = params.get("title").and_then(Value::as_str).or_else(|| {
-                params
-                    .get("toolCall")
-                    .and_then(|tool_call| tool_call.get("title"))
-                    .and_then(Value::as_str)
-            });
+            let raw_title = params
+                .get("title")
+                .and_then(Value::as_str)
+                .or_else(|| {
+                    params
+                        .get("toolCall")
+                        .and_then(|tool_call| tool_call.get("title"))
+                        .and_then(Value::as_str)
+                })
+                .or_else(|| {
+                    subject
+                        .and_then(|subject| subject.get("toolCall"))
+                        .and_then(|tool_call| tool_call.get("title"))
+                        .and_then(Value::as_str)
+                });
             let tool_call = tool_call.or_else(|| params.get("toolCall").and_then(Value::as_object));
             (tool_call, raw_title)
         }
@@ -70,7 +79,13 @@ pub(super) fn parse_request(
             _ => {}
         }
     }
-    let exact_action = exact_action(tool_call);
+    let mut exact_action = exact_action(tool_call);
+    if exact_action.is_none() && version == Version::V2 {
+        exact_action = params
+            .get("subject")
+            .filter(|subject| subject.get("type").and_then(Value::as_str) == Some("command"))
+            .and_then(exact_command_action);
+    }
     Some(PermissionRequest {
         rpc_id,
         card: PermissionCard {
@@ -103,6 +118,17 @@ fn exact_action(tool_call: Option<&serde_json::Map<String, Value>>) -> Option<[u
     locations.sort_all_objects();
     let mut key = json!({"kind":kind,"title":title,"rawInput":raw_input,"locations":locations});
     key.sort_all_objects();
+    let bytes = serde_json::to_vec(&key).ok()?;
+    (bytes.len() <= 16 * 1024).then(|| Sha256::digest(&bytes).into())
+}
+
+fn exact_command_action(subject: &Value) -> Option<[u8; 32]> {
+    let command = subject.get("command")?.as_str()?;
+    let cwd = subject.get("cwd")?.as_str()?;
+    if command.is_empty() || cwd.is_empty() {
+        return None;
+    }
+    let key = json!({"type":"command","command":command,"cwd":cwd});
     let bytes = serde_json::to_vec(&key).ok()?;
     (bytes.len() <= 16 * 1024).then(|| Sha256::digest(&bytes).into())
 }

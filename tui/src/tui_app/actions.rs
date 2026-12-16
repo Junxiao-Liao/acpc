@@ -321,6 +321,7 @@ pub async fn apply_idle_action(
                 next_settings.middle_model = apply.middle_model.clone();
                 next_settings.worker_harness = apply.worker_harness.clone();
                 next_settings.worker_model = apply.worker_model.clone();
+                next_settings.layering_policy = apply.layering_policy;
                 next_settings.allow_automated_workers = apply.allow_automated_workers;
                 next_settings
             });
@@ -462,6 +463,7 @@ pub async fn apply_idle_action(
                 store.clone(),
                 id,
                 None,
+                state.orchestration.clone(),
                 None,
                 cancel,
                 sess_tx.clone(),

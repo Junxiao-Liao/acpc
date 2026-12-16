@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use acpc_core::{ActiveOrchestration, LocalEventStore};
+use acpc_core::LocalEventStore;
 use tokio::sync::mpsc;
 
 use crate::remote_bridge::LiveBridge;
@@ -422,7 +422,6 @@ pub async fn apply_session_bg_result(
     local_cwd: &Path,
     bg_tx: &mpsc::UnboundedSender<BgResult>,
     state: &mut TuiState,
-    orchestration_override: Option<ActiveOrchestration>,
 ) {
     match result {
         SessionBgResult::Started {
@@ -460,8 +459,7 @@ pub async fn apply_session_bg_result(
                     if let Some(old) = active.take() {
                         old.shutdown().await;
                     }
-                    let started =
-                        finalize_active(*launched, store, state, orchestration_override).await;
+                    let started = finalize_active(*launched, store, state).await;
                     if let Some(text) = initial_prompt
                         && let Err(error) = started.live.submit(text.clone()).await
                     {

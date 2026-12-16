@@ -49,13 +49,21 @@ pub async fn queued_prompt(
     broker: &DecisionBroker,
     mut display_update: impl FnMut(Value),
 ) -> anyhow::Result<()> {
+    let prompt_cancellation = turn.cancellation.child_token();
+    let write_cancellation = prompt_cancellation.clone();
     let result = session
         .prompt_controlled(
             &turn.text,
             Some(broker),
-            turn.cancellation.clone(),
+            prompt_cancellation,
             async |update| -> anyhow::Result<()> {
-                record_update(store, logical_session_id, update, &mut display_update).await
+                match record_update(store, logical_session_id, update, &mut display_update).await {
+                    Ok(()) => Ok(()),
+                    Err(error) => {
+                        write_cancellation.cancel();
+                        Err(error)
+                    }
+                }
             },
         )
         .await;

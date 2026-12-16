@@ -11,6 +11,7 @@ pub mod orchestration;
 pub mod peer;
 pub mod registry;
 pub mod session;
+mod session_delegation;
 pub mod skills;
 pub mod transport;
 pub mod turn_queue;
@@ -30,8 +31,8 @@ pub use model_effort::restore_remembered_thought_level;
 pub use native_connection::NativeConnection;
 pub use peer::Peer;
 pub use registry::{
-    ActiveOrchestration, FusionProfile, HandoffPolicy, Harness, LocalSettings, Registry, TierMode,
-    default_data_dir, validate_harness_id, validate_profile_name,
+    ActiveOrchestration, FusionProfile, HandoffPolicy, Harness, LayeringPolicy, LocalSettings,
+    Registry, TierMode, default_data_dir, validate_harness_id, validate_profile_name,
 };
 pub use session::Session;
 pub use stdio::connect_process;

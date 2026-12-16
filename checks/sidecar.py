@@ -37,11 +37,13 @@ def record(row):
 
 
 def payload_task(text):
+    if "User task:\n" in text:
+        return text.rsplit("User task:\n", 1)[1].strip()
     try:
         line = text.strip().splitlines()[-1]
         return json.loads(line).get("task", "")
     except (IndexError, json.JSONDecodeError, AttributeError):
-        return ""
+        return text.strip()
 
 
 def notify(session, update):
@@ -49,7 +51,7 @@ def notify(session, update):
 
 
 def dispatch(actions):
-    return "ACPC_DISPATCH " + json.dumps({"actions": actions}, separators=(",", ":"))
+    return "```acpc-delegate\n" + json.dumps({"actions": actions}, separators=(",", ":")) + "\n```"
 
 
 def answer_prompt(request_id, session, text):

@@ -1,33 +1,49 @@
-use std::collections::BTreeMap;
-use std::path::Path;
-
-use crate::local_events::LocalEventStore;
 use crate::model_effort::restore_remembered_thought_level;
-use crate::registry::Registry;
-use crate::{NativeConnection, Peer, Session, connect};
+use crate::orchestration::control::{RuntimeOrchestration, SubagentControl};
+use crate::orchestration::delegated::open_delegated_connection;
+use crate::orchestration::policy::{DelegationChannel, OrchestrationTier};
+use crate::session::Session;
 
 pub struct ChildSession {
     pub projection_id: String,
     pub native: Option<Session>,
-    pub children: BTreeMap<String, ChildSession>,
+    pub control: SubagentControl,
+    pub tier: OrchestrationTier,
+    pub worker_name: String,
+    pub spawn_seq: u64,
+    pub parent_scope: String,
     pub wire_cwd: String,
+    pub fallback_enabled: bool,
+    instructions: String,
+    bootstrapped: bool,
 }
 
 impl ChildSession {
+    #[allow(clippy::too_many_arguments)]
     pub async fn open(
-        registry: &Registry,
-        store: &LocalEventStore,
-        local_cwd: &Path,
+        config: &RuntimeOrchestration,
         harness_id: &str,
         model_id: Option<&str>,
         projection_id: String,
+        tier: OrchestrationTier,
+        worker_name: String,
+        spawn_seq: u64,
+        parent_scope: String,
     ) -> anyhow::Result<Self> {
-        let harness = registry.harness(harness_id)?;
-        let wire_cwd = harness.wire_cwd(local_cwd)?.to_owned();
-        let transport = connect(harness, local_cwd).await?;
-        let mut native = NativeConnection::open(Peer::new(transport))
-            .await?
-            .new_session(&wire_cwd)
+        let harness = config.registry.harness(harness_id)?.clone();
+        let wire_cwd = harness.wire_cwd(&config.local_cwd)?.to_owned();
+        let (connection, delegation) = open_delegated_connection(
+            &harness,
+            &config.local_cwd,
+            &config.active,
+            tier,
+            config.forms,
+            false,
+        )
+        .await?;
+        let control = delegation.control();
+        let mut native = connection
+            .new_session_with_delegation(&wire_cwd, delegation)
             .await?;
         let requested_model = harness.effective_model(model_id).map(str::to_owned);
         if let Some(model_id) = requested_model.as_deref()
@@ -38,30 +54,53 @@ impl ChildSession {
         }
         restore_remembered_thought_level(
             &mut native,
-            store,
+            &config.store,
             harness_id,
             requested_model.as_deref(),
         )
         .await;
+        let fallback_enabled = tier != OrchestrationTier::Worker
+            && native
+                .delegation
+                .as_ref()
+                .is_none_or(|delegation| delegation.channel != DelegationChannel::Mcp);
+        let instructions = native
+            .delegation
+            .as_ref()
+            .filter(|delegation| delegation.bootstrap_pending)
+            .map(|delegation| delegation.instructions.clone())
+            .unwrap_or_default();
+        let bootstrapped = native
+            .delegation
+            .as_ref()
+            .is_some_and(|delegation| !delegation.bootstrap_pending);
         Ok(Self {
             projection_id,
             native: Some(native),
-            children: BTreeMap::new(),
+            control,
+            tier,
+            worker_name,
+            spawn_seq,
+            parent_scope,
             wire_cwd,
+            fallback_enabled,
+            instructions,
+            bootstrapped,
         })
     }
 
+    pub fn prompt_for_task(&mut self, task: &str) -> String {
+        if self.bootstrapped || self.instructions.is_empty() {
+            return task.to_owned();
+        }
+        self.bootstrapped = true;
+        format!("{}\nUser task:\n{}", self.instructions, task)
+    }
+
     pub async fn shutdown(mut self) {
-        let mut pending: Vec<ChildSession> =
-            std::mem::take(&mut self.children).into_values().collect();
         if let Some(native) = self.native.take() {
             native.shutdown().await;
         }
-        while let Some(mut child) = pending.pop() {
-            pending.extend(std::mem::take(&mut child.children).into_values());
-            if let Some(native) = child.native.take() {
-                native.shutdown().await;
-            }
-        }
+        self.control.shutdown_children().await;
     }
 }

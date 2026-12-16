@@ -284,6 +284,7 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
                     settings.worker_harness.as_deref().unwrap_or("-"),
                     settings.worker_model.as_deref().unwrap_or("default")
                 );
+                println!("layering: {}", settings.layering_policy.as_str());
                 println!(
                     "workers: {}",
                     if settings.allow_automated_workers {
@@ -304,6 +305,7 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
             worker,
             worker_model,
             allow_automated_workers,
+            layering_policy,
         } => {
             let registry = store.load_registry().await?;
             let mut settings = store.load_settings().await?;
@@ -335,6 +337,12 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
             }
             if let Some(allow) = allow_automated_workers {
                 settings.allow_automated_workers = allow;
+            }
+            if let Some(value) = layering_policy {
+                settings.layering_policy =
+                    acpc_core::LayeringPolicy::parse(&value).ok_or_else(|| {
+                        anyhow!("invalid layering policy '{value}'; use encouraged or coordinator")
+                    })?;
             }
             store.save_settings(&settings).await?;
             println!("Saved Fusion settings ({}).", settings.tier_mode.label());

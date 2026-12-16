@@ -5,8 +5,8 @@ use anyhow::{anyhow, ensure};
 
 use super::database::{LocalEventStore, now_ms};
 use crate::registry::{
-    FusionProfile, HandoffPolicy, Harness, LocalSettings, Registry, TierMode, validate_harness_id,
-    validate_profile_name,
+    FusionProfile, HandoffPolicy, Harness, LayeringPolicy, LocalSettings, Registry, TierMode,
+    validate_harness_id, validate_profile_name,
 };
 
 impl LocalEventStore {
@@ -214,7 +214,7 @@ impl LocalEventStore {
         let mut rows = connection
             .query(
                 "SELECT tier_mode, lead_harness_id, lead_model_id, middle_harness_id, middle_model_id,
-                        worker_harness_id, worker_model_id, allow_automated_workers,
+                        worker_harness_id, worker_model_id, allow_automated_workers, layering_policy,
                         handoff_summarize_harness_id, handoff_minimum_events
                  FROM local_settings WHERE id = 1",
                 (),
@@ -231,8 +231,11 @@ impl LocalEventStore {
             let worker_harness = optional_text(&row, 5)?;
             let worker_model = optional_text(&row, 6)?;
             let allow_flag: i64 = row.get(7)?;
-            let handoff_harness = optional_text(&row, 8)?;
-            let handoff_min: i64 = row.get(9)?;
+            let policy_text: String = row.get(8)?;
+            let layering_policy = LayeringPolicy::parse(&policy_text)
+                .ok_or_else(|| anyhow!("stored layering policy is invalid"))?;
+            let handoff_harness = optional_text(&row, 9)?;
+            let handoff_min: i64 = row.get(10)?;
             let handoff = handoff_harness.map(|summarize_with| HandoffPolicy {
                 summarize_with,
                 minimum_events: u64::try_from(handoff_min).unwrap_or(0),
@@ -246,6 +249,7 @@ impl LocalEventStore {
                 worker_harness,
                 worker_model,
                 allow_automated_workers: allow_flag != 0,
+                layering_policy,
                 handoff,
                 additional_directories: Vec::new(),
             }
@@ -282,7 +286,8 @@ impl LocalEventStore {
         let mut rows = connection
             .query(
                 "SELECT profile_name, tier_mode, lead_harness_id, lead_model_id,
-                        middle_harness_id, middle_model_id, worker_harness_id, worker_model_id
+                        middle_harness_id, middle_model_id, worker_harness_id, worker_model_id,
+                        layering_policy
                  FROM fusion_profiles ORDER BY profile_name ASC",
                 (),
             )
@@ -302,6 +307,8 @@ impl LocalEventStore {
                 middle_model: optional_text(&row, 5)?,
                 worker_harness: optional_text(&row, 6)?,
                 worker_model: optional_text(&row, 7)?,
+                layering_policy: LayeringPolicy::parse(&row.get::<String>(8)?)
+                    .ok_or_else(|| anyhow!("stored profile layering policy is invalid"))?,
             });
         }
         Ok(profiles)
@@ -315,8 +322,9 @@ impl LocalEventStore {
             .execute(
                 "INSERT INTO fusion_profiles (
                     profile_name, tier_mode, lead_harness_id, lead_model_id,
-                    middle_harness_id, middle_model_id, worker_harness_id, worker_model_id
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                    middle_harness_id, middle_model_id, worker_harness_id, worker_model_id,
+                    layering_policy
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT(profile_name) DO UPDATE SET
                     tier_mode = excluded.tier_mode,
                     lead_harness_id = excluded.lead_harness_id,
@@ -324,7 +332,8 @@ impl LocalEventStore {
                     middle_harness_id = excluded.middle_harness_id,
                     middle_model_id = excluded.middle_model_id,
                     worker_harness_id = excluded.worker_harness_id,
-                    worker_model_id = excluded.worker_model_id",
+                    worker_model_id = excluded.worker_model_id,
+                    layering_policy = excluded.layering_policy",
                 turso::params![
                     profile.name.trim().to_owned(),
                     profile.tier_mode.as_str().to_owned(),
@@ -333,7 +342,8 @@ impl LocalEventStore {
                     nullable_text(profile.middle_harness.as_deref()),
                     nullable_text(profile.middle_model.as_deref()),
                     nullable_text(profile.worker_harness.as_deref()),
-                    nullable_text(profile.worker_model.as_deref())
+                    nullable_text(profile.worker_model.as_deref()),
+                    profile.layering_policy.as_str().to_owned()
                 ],
             )
             .await?;
@@ -518,8 +528,8 @@ fn save_settings_tx(
                     id, tier_mode, lead_harness_id, lead_model_id,
                     middle_harness_id, middle_model_id,
                     worker_harness_id, worker_model_id,
-                    allow_automated_workers, handoff_summarize_harness_id, handoff_minimum_events
-                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                    allow_automated_workers, layering_policy, handoff_summarize_harness_id, handoff_minimum_events
+                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
                  ON CONFLICT(id) DO UPDATE SET
                     tier_mode = excluded.tier_mode,
                     lead_harness_id = excluded.lead_harness_id,
@@ -529,6 +539,7 @@ fn save_settings_tx(
                     worker_harness_id = excluded.worker_harness_id,
                     worker_model_id = excluded.worker_model_id,
                     allow_automated_workers = excluded.allow_automated_workers,
+                    layering_policy = excluded.layering_policy,
                     handoff_summarize_harness_id = excluded.handoff_summarize_harness_id,
                     handoff_minimum_events = excluded.handoff_minimum_events",
                 turso::params![
@@ -540,6 +551,7 @@ fn save_settings_tx(
                     nullable_text(settings.worker_harness.as_deref()),
                     nullable_text(settings.worker_model.as_deref()),
                     i64::from(settings.allow_automated_workers),
+                    settings.layering_policy.as_str().to_owned(),
                     nullable_text(handoff_harness),
                     handoff_min
                 ],

@@ -11,11 +11,13 @@ mod self_update;
 mod session_output;
 mod terminal;
 mod terminal_approvals;
+mod terminal_bridge_commands;
 mod terminal_form;
 mod terminal_input;
 mod terminal_session;
 mod terminal_text;
 mod tui_app;
+mod worker_cli;
 
 use std::path::PathBuf;
 
@@ -32,6 +34,17 @@ use uuid::Uuid;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let raw_args = std::env::args().skip(1).collect::<Vec<_>>();
+    if raw_args.first().is_some_and(|arg| arg == "_mcp") {
+        return worker_cli::run_mcp().await;
+    }
+    if raw_args.first().is_some_and(|arg| arg == "_worker") {
+        let action = raw_args.get(1).map(String::as_str).unwrap_or("");
+        let token = raw_args.get(2).map(String::as_str).unwrap_or("");
+        let worker = raw_args.get(3).map(String::as_str).unwrap_or("");
+        let task = raw_args.get(4..).unwrap_or(&[]);
+        return worker_cli::run_worker(action, token, worker, task).await;
+    }
     let args = Arguments::parse();
     let bridge_token = args
         .bridge_token
@@ -95,6 +108,7 @@ async fn main() -> anyhow::Result<()> {
         args.middle,
         args.middle_model,
         args.allow_automated_workers,
+        args.layering_policy.as_deref(),
     )?;
 
     if prompt.is_none() && tui_app::should_use_fullscreen(args.plain) {
@@ -116,23 +130,23 @@ async fn main() -> anyhow::Result<()> {
     let registry = store.load_registry().await?;
     let settings = store.load_settings().await?;
     let orchestration = match cli_orchestration {
-        Some(active) => {
-            registry.harness(&active.worker)?;
-            if let Some(middle_id) = active.middle.as_deref() {
-                registry.harness(middle_id)?;
-            }
-            eprintln!(
-                "Automated downstream agents may be restricted by their provider terms. Use only authorized credentials."
-            );
-            if let Some(warning) =
-                consumer_subscription_warning(&registry, active.middle.as_deref(), &active.worker)
-            {
-                eprintln!("{warning}");
-            }
-            Some(active)
-        }
+        Some(active) => Some(active),
         None => settings.active_orchestration(),
     };
+    if let Some(active) = orchestration.as_ref() {
+        registry.harness(&active.worker)?;
+        if let Some(middle_id) = active.middle.as_deref() {
+            registry.harness(middle_id)?;
+        }
+        eprintln!(
+            "Automated downstream agents may be restricted by their provider terms. Use only authorized credentials."
+        );
+        if let Some(warning) =
+            consumer_subscription_warning(&registry, active.middle.as_deref(), &active.worker)
+        {
+            eprintln!("{warning}");
+        }
+    }
 
     let harness_id = if resume_id.is_some() {
         None
@@ -165,6 +179,7 @@ async fn main() -> anyhow::Result<()> {
         import_native: args.import_native.as_deref(),
         resume: resume_id,
         forms: prompt.is_none(),
+        orchestration: orchestration.as_ref(),
     })
     .await?;
     let _session_lease = launched.session_lease;
@@ -196,6 +211,7 @@ fn build_cli_orchestration(
     middle: Option<String>,
     middle_model: Option<String>,
     allow_automated_workers: bool,
+    layering_policy: Option<&str>,
 ) -> anyhow::Result<Option<ActiveOrchestration>> {
     let Some(worker) = worker else {
         return Ok(None);
@@ -208,6 +224,14 @@ fn build_cli_orchestration(
         middle_model,
         worker,
         worker_model,
+        layering_policy: layering_policy
+            .map(|value| {
+                acpc_core::LayeringPolicy::parse(value).ok_or_else(|| {
+                    anyhow!("invalid layering policy '{value}'; use encouraged or coordinator")
+                })
+            })
+            .transpose()?
+            .unwrap_or(acpc_core::LayeringPolicy::Encouraged),
     }))
 }
 

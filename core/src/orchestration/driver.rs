@@ -1,35 +1,31 @@
-use std::collections::BTreeMap;
 use std::path::Path;
 
-use acpc_protocol::orchestration::{LeadOutput, parse_directives};
-use anyhow::{anyhow, ensure};
 use tokio_util::sync::CancellationToken;
 
 use crate::approvals::DecisionBroker;
 use crate::local_events::LocalEventStore;
-use crate::orchestration::answer::collect_answer;
-use crate::orchestration::batch::{execute_middle_batch, execute_worker_batch};
-use crate::orchestration::child::ChildSession;
-use crate::orchestration::messages::{LEAD_ROLE, MIDDLE_ROLE, reports_payload, task_payload};
-use crate::orchestration::projection::{
-    OrchestrationUpdate, ProjectionSender, agent_text, deliver, expand_message, publish_active,
-    scoped,
+use crate::orchestration::control::{RuntimeOrchestration, SubagentControl};
+use crate::orchestration::policy::{
+    DelegationChannel, OrchestrationTier, first_prompt, role_prompt,
 };
+use crate::orchestration::projection::{
+    OrchestrationUpdate, ProjectionMessage, ProjectionSender, expand_message,
+};
+use crate::orchestration::root_turn::{PreparedRoot, run_root};
 use crate::orchestration::usage_rollup::UsageRollup;
-use crate::registry::Registry;
+use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::Session;
 
-const MAX_ROUNDS: usize = 8;
+pub const MAX_TURN_EVENTS: usize = 1024;
+const MAX_ESSENTIAL_OVERFLOW_EVENTS: usize = 128;
+const PROJECTION_CHANNEL_CAPACITY: usize = 1024;
 
 #[derive(Clone, Copy)]
 pub struct OrchestrationConfig<'a> {
     pub registry: &'a Registry,
     pub store: &'a LocalEventStore,
     pub local_cwd: &'a Path,
-    pub middle: Option<&'a str>,
-    pub middle_model: Option<&'a str>,
-    pub worker: &'a str,
-    pub worker_model: Option<&'a str>,
+    pub active: &'a ActiveOrchestration,
 }
 
 pub fn consumer_subscription_warning(
@@ -63,42 +59,183 @@ pub fn consumer_subscription_warning(
 
 #[derive(Default)]
 pub struct OrchestrationSession {
-    children: BTreeMap<String, ChildSession>,
+    control: Option<SubagentControl>,
+    usage: Option<UsageRollup>,
+    root_bootstrapped: bool,
+}
+
+struct ProjectionBudget {
+    count: usize,
+    essential_overflow: usize,
+}
+
+impl ProjectionBudget {
+    fn admit(&mut self, update: &OrchestrationUpdate) -> bool {
+        if self.count < MAX_TURN_EVENTS {
+            self.count += 1;
+            return true;
+        }
+        if essential_update(&update.update)
+            && self.essential_overflow < MAX_ESSENTIAL_OVERFLOW_EVENTS
+        {
+            self.essential_overflow += 1;
+            return true;
+        }
+        false
+    }
+}
+
+fn essential_update(update: &serde_json::Value) -> bool {
+    matches!(
+        update
+            .get("sessionUpdate")
+            .and_then(serde_json::Value::as_str),
+        Some("session_message" | "subagent_update")
+    )
+}
+
+fn capped_updates(
+    event: ProjectionMessage,
+    usage: &mut UsageRollup,
+    budget: &mut ProjectionBudget,
+) -> Vec<OrchestrationUpdate> {
+    expand_message(event, usage)
+        .into_iter()
+        .filter(|update| budget.admit(update))
+        .collect()
+}
+
+fn capped_events(
+    event: ProjectionMessage,
+    usage: &mut UsageRollup,
+    budget: &mut ProjectionBudget,
+) -> Vec<acpc_protocol::events::Event> {
+    capped_updates(event, usage, budget)
+        .into_iter()
+        .map(|update| acpc_protocol::events::Event::OrchestrationUpdate {
+            session_id: update.session_id,
+            update: update.update,
+        })
+        .collect()
+}
+
+fn usage_for<'a>(usage: &'a mut Option<UsageRollup>, root_id: &str) -> &'a mut UsageRollup {
+    if usage
+        .as_ref()
+        .is_none_or(|rollup| !rollup.has_root(root_id))
+    {
+        *usage = Some(UsageRollup::new(root_id.to_owned()));
+    }
+    match usage.as_mut() {
+        Some(rollup) => rollup,
+        None => unreachable!("usage rollup initialized"),
+    }
+}
+
+async fn output_updates(
+    updates: Vec<OrchestrationUpdate>,
+    output: &mut impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    for update in updates {
+        output(update).await?;
+    }
+    Ok(())
+}
+
+pub async fn orchestrate_turn(
+    lead: &mut Session,
+    config: OrchestrationConfig<'_>,
+    text: &str,
+    root_scope: &str,
+    output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let mut session = OrchestrationSession::default();
+    let result = session
+        .run_turn(
+            lead,
+            config,
+            text,
+            root_scope,
+            None,
+            CancellationToken::new(),
+            output,
+        )
+        .await;
+    session.shutdown().await;
+    result
 }
 
 impl OrchestrationSession {
+    #[allow(clippy::too_many_arguments)]
     pub async fn run_turn(
         &mut self,
         lead: &mut Session,
         config: OrchestrationConfig<'_>,
         text: &str,
+        root_scope: &str,
+        broker: Option<DecisionBroker>,
+        cancellation: CancellationToken,
         mut output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
-        config.registry.harness(config.worker)?;
-        if let Some(middle) = config.middle {
-            config.registry.harness(middle)?;
-        }
-        let (tx, mut receiver) = tokio::sync::mpsc::channel(32);
+        validate_config(config)?;
+        let (tx, mut receiver) = tokio::sync::mpsc::channel(PROJECTION_CHANNEL_CAPACITY);
+        let turn_cancellation = cancellation.child_token();
         let sender = ProjectionSender {
             tx,
-            broker: None,
-            cancellation: CancellationToken::new(),
+            broker,
+            cancellation: turn_cancellation.clone(),
         };
-        let mut usage = UsageRollup::new(lead.native_id.clone());
-        let cycle = run_root_cycle(lead, config, text, &mut self.children, sender);
+        let prepared = self.prepare_root(lead, config, text).await?;
+        let bootstrap_attempt = prepared.bootstrap_attempt;
+        let usage = usage_for(&mut self.usage, root_scope);
+        let mut budget = ProjectionBudget {
+            count: 0,
+            essential_overflow: 0,
+        };
+        let mut output_error = None::<anyhow::Error>;
+        let cycle = run_root(lead, prepared, root_scope, sender);
         tokio::pin!(cycle);
         loop {
             tokio::select! {
                 biased;
                 event = receiver.recv() => match event {
                     Some(event) => {
-                        deliver(event, &mut usage, &mut output).await?;
+                        let updates = capped_updates(event, usage, &mut budget);
+                        if output_error.is_none()
+                            && let Err(error) = output_updates(updates, &mut output).await
+                        {
+                            turn_cancellation.cancel();
+                            output_error = Some(error);
+                        }
                     }
-                    None => return cycle.await,
+                    None => {
+                        let result = cycle.await;
+                        let result = match output_error {
+                            Some(error) => Err(error),
+                            None => result,
+                        };
+                        if result.is_err() && bootstrap_attempt {
+                            self.root_bootstrapped = false;
+                        }
+                        return result;
+                    }
                 },
                 result = &mut cycle => {
                     while let Ok(event) = receiver.try_recv() {
-                        deliver(event, &mut usage, &mut output).await?;
+                        let updates = capped_updates(event, usage, &mut budget);
+                        if output_error.is_none()
+                            && let Err(error) = output_updates(updates, &mut output).await
+                        {
+                            turn_cancellation.cancel();
+                            output_error = Some(error);
+                        }
+                    }
+                    let result = match output_error {
+                        Some(error) => Err(error),
+                        None => result,
+                    };
+                    if result.is_err() && bootstrap_attempt {
+                        self.root_bootstrapped = false;
                     }
                     return result;
                 }
@@ -117,45 +254,65 @@ impl OrchestrationSession {
         broker: DecisionBroker,
         cancellation: CancellationToken,
     ) -> anyhow::Result<()> {
-        config.registry.harness(config.worker)?;
-        if let Some(middle) = config.middle {
-            config.registry.harness(middle)?;
-        }
-        let (tx, mut receiver) = tokio::sync::mpsc::channel(32);
+        validate_config(config)?;
+        let (tx, mut receiver) = tokio::sync::mpsc::channel(PROJECTION_CHANNEL_CAPACITY);
+        let turn_cancellation = cancellation.child_token();
         let sender = ProjectionSender {
             tx,
             broker: Some(broker),
-            cancellation,
+            cancellation: turn_cancellation.clone(),
         };
-        let mut usage = UsageRollup::new(lead.native_id.clone());
-        let cycle = run_root_cycle(lead, config, text, &mut self.children, sender);
+        let prepared = self.prepare_root(lead, config, text).await?;
+        let bootstrap_attempt = prepared.bootstrap_attempt;
+        let root_scope = logical_session_id.to_string();
+        let usage = usage_for(&mut self.usage, &root_scope);
+        let mut budget = ProjectionBudget {
+            count: 0,
+            essential_overflow: 0,
+        };
+        let mut write_failure = None::<anyhow::Error>;
+        let cycle = run_root(lead, prepared, &root_scope, sender);
         tokio::pin!(cycle);
         loop {
             tokio::select! {
                 biased;
                 event = receiver.recv() => match event {
                     Some(event) => {
-                        let events = expand_message(event, &mut usage)
-                            .into_iter()
-                            .map(|update| acpc_protocol::events::Event::OrchestrationUpdate {
-                                session_id: update.session_id,
-                                update: update.update,
-                            })
-                            .collect();
-                        store.append_batch(logical_session_id, events).await?;
+                        let events = capped_events(event, usage, &mut budget);
+                        if write_failure.is_none() && !events.is_empty()
+                            && let Err(error) = store.append_batch(logical_session_id, events).await
+                        {
+                            turn_cancellation.cancel();
+                            write_failure = Some(error);
+                        }
                     }
-                    None => return cycle.await,
+                    None => {
+                        let result = cycle.await;
+                        let result = match write_failure {
+                            Some(error) => Err(error),
+                            None => result,
+                        };
+                        if result.is_err() && bootstrap_attempt {
+                            self.root_bootstrapped = false;
+                        }
+                        return result;
+                    }
                 },
                 result = &mut cycle => {
                     while let Ok(event) = receiver.try_recv() {
-                        let events = expand_message(event, &mut usage)
-                            .into_iter()
-                            .map(|update| acpc_protocol::events::Event::OrchestrationUpdate {
-                                session_id: update.session_id,
-                                update: update.update,
-                            })
-                            .collect();
-                        store.append_batch(logical_session_id, events).await?;
+                        let events = capped_events(event, usage, &mut budget);
+                        if write_failure.is_none() && !events.is_empty()
+                            && let Err(error) = store.append_batch(logical_session_id, events).await
+                        {
+                            write_failure = Some(error);
+                        }
+                    }
+                    let result = match write_failure {
+                        Some(error) => Err(error),
+                        None => result,
+                    };
+                    if result.is_err() && bootstrap_attempt {
+                        self.root_bootstrapped = false;
                     }
                     return result;
                 }
@@ -163,107 +320,119 @@ impl OrchestrationSession {
         }
     }
 
-    pub async fn shutdown(self) {
-        for child in self.children.into_values() {
-            child.shutdown().await;
-        }
-    }
-}
-
-pub async fn orchestrate_turn(
-    lead: &mut Session,
-    config: OrchestrationConfig<'_>,
-    text: &str,
-    output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
-) -> anyhow::Result<()> {
-    let mut session = OrchestrationSession::default();
-    let result = session.run_turn(lead, config, text, output).await;
-    session.shutdown().await;
-    result
-}
-
-async fn run_root_cycle(
-    lead: &mut Session,
-    config: OrchestrationConfig<'_>,
-    text: &str,
-    children: &mut BTreeMap<String, ChildSession>,
-    sender: ProjectionSender,
-) -> anyhow::Result<()> {
-    let root_scope = lead.native_id.clone();
-    let mut prompt = task_payload(LEAD_ROLE, text)?;
-    let mut rounds = 0;
-    loop {
-        ensure!(
-            !sender.cancellation.is_cancelled(),
-            "orchestration turn cancelled"
-        );
-        let answer = collect_answer(lead, &prompt, &root_scope, &sender).await?;
-        ensure!(
-            !sender.cancellation.is_cancelled(),
-            "orchestration turn cancelled"
-        );
-        match parse_directives(&answer)? {
-            LeadOutput::Final => {
-                publish_active(&sender, scoped(&root_scope, agent_text(&answer))).await?;
-                return Ok(());
-            }
-            LeadOutput::Dispatch(batch) => {
-                rounds += 1;
-                ensure!(rounds <= MAX_ROUNDS, "orchestration dispatch round limit");
-                let reports = if config.middle.is_some() {
-                    execute_middle_batch(children, batch, config, &root_scope, &sender).await?
-                } else {
-                    execute_worker_batch(children, batch, config, &root_scope, &sender).await?
-                };
-                ensure!(
-                    !sender.cancellation.is_cancelled(),
-                    "orchestration turn cancelled"
-                );
-                prompt = reports_payload(&reports)?;
-            }
-        }
-    }
-}
-
-pub(super) async fn run_middle_inner(
-    child: &mut ChildSession,
-    config: OrchestrationConfig<'_>,
-    task: &str,
-    sender: &ProjectionSender,
-) -> anyhow::Result<String> {
-    let scope = child.projection_id.clone();
-    let mut prompt = task_payload(MIDDLE_ROLE, task)?;
-    let mut rounds = 0;
-    loop {
-        ensure!(
-            !sender.cancellation.is_cancelled(),
-            "orchestration turn cancelled"
-        );
-        let answer = {
-            let native = child
-                .native
-                .as_mut()
-                .ok_or_else(|| anyhow!("orchestrated child is closed"))?;
-            collect_answer(native, &prompt, &scope, sender).await?
+    async fn prepare_root(
+        &mut self,
+        lead: &Session,
+        config: OrchestrationConfig<'_>,
+        text: &str,
+    ) -> anyhow::Result<PreparedRoot> {
+        let control = self.control_for(lead).await?;
+        self.control = Some(control.clone());
+        let runtime = RuntimeOrchestration {
+            registry: config.registry.clone(),
+            store: config.store.clone(),
+            local_cwd: config.local_cwd.to_path_buf(),
+            active: config.active.clone(),
+            forms: lead.forms(),
         };
-        ensure!(
-            !sender.cancellation.is_cancelled(),
-            "orchestration turn cancelled"
-        );
-        match parse_directives(&answer)? {
-            LeadOutput::Final => return Ok(answer),
-            LeadOutput::Dispatch(batch) => {
-                rounds += 1;
-                ensure!(rounds <= MAX_ROUNDS, "orchestration dispatch round limit");
-                let reports =
-                    execute_worker_batch(&mut child.children, batch, config, &scope, sender)
-                        .await?;
-                ensure!(
-                    !sender.cancellation.is_cancelled(),
-                    "orchestration turn cancelled"
-                );
-                prompt = reports_payload(&reports)?;
+        let notice = control.take_resume_notice().await;
+        let (prompt, bootstrap_attempt) =
+            self.root_prompt(lead, &control, config.active, text, notice);
+        let fallback_enabled = lead
+            .delegation
+            .as_ref()
+            .is_none_or(|delegation| delegation.channel != DelegationChannel::Mcp);
+        Ok(PreparedRoot {
+            control,
+            runtime,
+            prompt,
+            fallback_enabled,
+            bootstrap_attempt,
+        })
+    }
+
+    async fn control_for(&mut self, lead: &Session) -> anyhow::Result<SubagentControl> {
+        if let Some(control) = lead.delegation_control() {
+            if self
+                .control
+                .as_ref()
+                .is_some_and(|existing| !existing.same_control(&control))
+                && let Some(old) = self.control.take()
+            {
+                old.shutdown_children().await;
             }
+            return Ok(control);
+        }
+        if self.control.is_none() {
+            self.control = Some(SubagentControl::new(true));
+        }
+        match &self.control {
+            Some(control) => Ok(control.clone()),
+            None => unreachable!("fallback control initialized"),
         }
     }
+
+    fn root_prompt(
+        &mut self,
+        lead: &Session,
+        control: &SubagentControl,
+        active: &ActiveOrchestration,
+        text: &str,
+        notice: bool,
+    ) -> (String, bool) {
+        if self.root_bootstrapped {
+            return (
+                if notice {
+                    format!(
+                        "{}\nUser task:\n{}",
+                        crate::orchestration::policy::bootstrap_notice(),
+                        text
+                    )
+                } else {
+                    text.to_owned()
+                },
+                false,
+            );
+        }
+        self.root_bootstrapped = true;
+        let instructions = match lead.delegation.as_ref() {
+            Some(delegation) if delegation.bootstrap_pending => delegation.instructions.clone(),
+            Some(_) => String::new(),
+            None => role_prompt(
+                OrchestrationTier::Lead,
+                active,
+                DelegationChannel::Fallback,
+                &control.command_hint(),
+                control.token(),
+            ),
+        };
+        let prompt = if instructions.is_empty() {
+            if notice {
+                format!(
+                    "{}\nUser task:\n{}",
+                    crate::orchestration::policy::bootstrap_notice(),
+                    text
+                )
+            } else {
+                text.to_owned()
+            }
+        } else {
+            first_prompt(&instructions, notice, text)
+        };
+        (prompt, true)
+    }
+
+    pub async fn shutdown(self) {
+        if let Some(control) = self.control {
+            control.shutdown_children().await;
+        }
+    }
+}
+
+fn validate_config(config: OrchestrationConfig<'_>) -> anyhow::Result<()> {
+    config.registry.harness(&config.active.worker)?;
+    if let Some(middle) = config.active.middle.as_deref() {
+        config.registry.harness(middle)?;
+    }
+    Ok(())
 }

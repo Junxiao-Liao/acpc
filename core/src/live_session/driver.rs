@@ -90,6 +90,14 @@ async fn drive(
             _ = input.shared.cancellation.cancelled() => break,
             _ = input.shared.notify.notified() => {}
             Some(request) = input.switches.recv() => {
+                let orchestration = match orchestration_plan(input).await {
+                    Ok(plan) => plan.map(|plan| plan.active),
+                    Err(error) => {
+                        input.shared.admission.lock().await.switching = false;
+                        let _ = request.reply.send(Err(error));
+                        continue;
+                    }
+                };
                 if switch_driver::switch(
                     session,
                     &input.store,
@@ -97,6 +105,7 @@ async fn drive(
                     &input.shared,
                     &input.broker,
                     request,
+                    orchestration,
                 )
                 .await
                 {
@@ -193,10 +202,7 @@ async fn execute_turn(
                     registry: &plan.registry,
                     store: &input.store,
                     local_cwd: &plan.cwd,
-                    middle: plan.active.middle.as_deref(),
-                    middle_model: plan.active.middle_model.as_deref(),
-                    worker: &plan.active.worker,
-                    worker_model: plan.active.worker_model.as_deref(),
+                    active: &plan.active,
                 },
                 &turn.text,
                 &input.store,
@@ -205,29 +211,13 @@ async fn execute_turn(
                 turn.cancellation.clone(),
             );
             tokio::pin!(run);
-            let mut writer_failure = input.store.writer_failure_watch(input.logical_session_id);
-            let existing_failure = { writer_failure.borrow().clone() };
-            if let Some(message) = existing_failure {
-                turn.cancellation.cancel();
-                let _ = run.await;
-                return Err(anyhow!(message));
-            }
             enum Wait {
                 Completed(anyhow::Result<()>),
                 Shutdown,
-                WriterFailed(String),
             }
             let selected = tokio::select! {
                 biased;
                 _ = input.shared.cancellation.cancelled() => Wait::Shutdown,
-                changed = writer_failure.changed() => {
-                    let message = if changed.is_ok() {
-                        writer_failure.borrow().clone().unwrap_or_else(|| "session history write failed".to_owned())
-                    } else {
-                        "session history writer closed".to_owned()
-                    };
-                    Wait::WriterFailed(message)
-                }
                 result = &mut run => Wait::Completed(result),
             };
             match selected {
@@ -235,11 +225,6 @@ async fn execute_turn(
                 Wait::Shutdown => {
                     turn.cancellation.cancel();
                     run.await.map(|()| TurnOutcome::Finished)
-                }
-                Wait::WriterFailed(message) => {
-                    turn.cancellation.cancel();
-                    let _ = run.await;
-                    Err(anyhow!(message))
                 }
             }
         }
@@ -251,10 +236,11 @@ async fn execute_turn(
             let update_store = input.store.clone();
             let update_session_id = input.logical_session_id;
             let controls_lock = Arc::clone(&input.shared.controls);
+            let prompt_cancellation = turn.cancellation.child_token();
             let prompt = session.prompt_controlled(
                 &turn.text,
                 Some(&input.broker),
-                turn.cancellation.clone(),
+                prompt_cancellation.clone(),
                 async move |update| {
                     let kind = update
                         .get("sessionUpdate")
@@ -292,7 +278,7 @@ async fn execute_turn(
             let mut writer_failure = input.store.writer_failure_watch(input.logical_session_id);
             let existing_failure = { writer_failure.borrow().clone() };
             if let Some(message) = existing_failure {
-                turn.cancellation.cancel();
+                prompt_cancellation.cancel();
                 let _ = prompt.await;
                 return Err(anyhow!(message));
             }
@@ -321,7 +307,7 @@ async fn execute_turn(
                     prompt.await
                 }
                 Wait::WriterFailed(message) => {
-                    turn.cancellation.cancel();
+                    prompt_cancellation.cancel();
                     let _ = prompt.await;
                     Err(anyhow!(message))
                 }

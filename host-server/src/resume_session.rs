@@ -56,15 +56,22 @@ async fn resume_session_inner(
     let registry = state.store.load_registry().await.map_err(|_| {
         DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable")
     })?;
+    let settings = state.store.load_settings().await.map_err(|_| {
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "settings unavailable")
+    })?;
+    let orchestration = settings.active_orchestration();
     let harness = registry
         .harness(&binding.harness_id)
         .map_err(|_| DetailedError::message(StatusCode::CONFLICT, "session is not resumable"))?;
     let local_cwd = stored_workspace_path(&state.workspace_root, &binding.cwd)
         .await
         .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, "invalid workspace"))?;
-    let mut session = resume_logical_session(harness, &local_cwd, &binding, true)
-        .await
-        .map_err(|_| DetailedError::message(StatusCode::CONFLICT, "session is not resumable"))?;
+    let mut session =
+        resume_logical_session(harness, &local_cwd, &binding, true, orchestration.as_ref())
+            .await
+            .map_err(|_| {
+                DetailedError::message(StatusCode::CONFLICT, "session is not resumable")
+            })?;
     if !session.controls().models.is_empty() {
         let _ = state
             .store

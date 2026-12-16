@@ -12,8 +12,9 @@ use crate::handoff::summary::summarize;
 use crate::local_events::LocalEventStore;
 use crate::model_effort::restore_remembered_thought_level;
 use crate::native_connection::NativeConnection;
+use crate::orchestration::{OrchestrationTier, open_delegated_connection};
 use crate::peer::Peer;
-use crate::registry::Registry;
+use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::Session;
 use crate::transport::connect;
 
@@ -24,7 +25,12 @@ pub async fn prepare_switch(
     local_cwd: &Path,
     source: HandoffSource<'_>,
     to_harness: &str,
+    orchestration_override: Option<ActiveOrchestration>,
 ) -> anyhow::Result<Session> {
+    let orchestration = match orchestration_override {
+        Some(active) => Some(active),
+        None => store.load_settings().await?.active_orchestration(),
+    };
     let (session, events) = stage_switch(
         store,
         logical_session_id,
@@ -32,6 +38,7 @@ pub async fn prepare_switch(
         local_cwd,
         source,
         to_harness,
+        orchestration,
     )
     .await?;
     record_switch(store, logical_session_id, session, events).await
@@ -44,6 +51,7 @@ pub(crate) async fn stage_switch(
     local_cwd: &Path,
     source: HandoffSource<'_>,
     to_harness: &str,
+    orchestration: Option<ActiveOrchestration>,
 ) -> anyhow::Result<(Session, Vec<Event>)> {
     let target = registry.harness(to_harness)?;
     let compile_cwd = source.is_local.then_some(local_cwd);
@@ -62,8 +70,27 @@ pub(crate) async fn stage_switch(
     }
     let handoff = format_handoff(&artifact, summary.as_deref())?;
     let wire_cwd = target.wire_cwd(local_cwd)?.to_owned();
-    let transport = connect(target, local_cwd).await?;
-    let connection = NativeConnection::open_with_forms(Peer::new(transport), true).await?;
+    let (connection, delegation) = match orchestration.as_ref() {
+        Some(active) => {
+            let (connection, delegation) = open_delegated_connection(
+                target,
+                local_cwd,
+                active,
+                OrchestrationTier::Lead,
+                true,
+                true,
+            )
+            .await?;
+            (connection, Some(delegation))
+        }
+        None => {
+            let transport = connect(target, local_cwd).await?;
+            (
+                NativeConnection::open_with_forms(Peer::new(transport), true).await?,
+                None,
+            )
+        }
+    };
     let capabilities = connection.capabilities();
     let additional_directories = if capabilities.additional_directories {
         match target_directories(registry, local_cwd).await {
@@ -77,21 +104,59 @@ pub(crate) async fn stage_switch(
         Vec::new()
     };
     let mut session = if capabilities.system_prompt {
-        connection
-            .new_session_with_context(&wire_cwd, Some(&handoff), &additional_directories)
-            .await?
+        match delegation {
+            Some(delegation) => {
+                connection
+                    .new_session_with_context_and_delegation(
+                        &wire_cwd,
+                        Some(&handoff),
+                        &additional_directories,
+                        delegation,
+                    )
+                    .await?
+            }
+            None => {
+                connection
+                    .new_session_with_context(&wire_cwd, Some(&handoff), &additional_directories)
+                    .await?
+            }
+        }
     } else {
-        let mut session = connection
-            .new_session_with_context(&wire_cwd, None, &additional_directories)
-            .await?;
+        let mut session = match delegation {
+            Some(delegation) => {
+                connection
+                    .new_session_with_context_and_delegation(
+                        &wire_cwd,
+                        None,
+                        &additional_directories,
+                        delegation,
+                    )
+                    .await?
+            }
+            None => {
+                connection
+                    .new_session_with_context(&wire_cwd, None, &additional_directories)
+                    .await?
+            }
+        };
+        let handoff_prompt = session
+            .delegation
+            .as_ref()
+            .filter(|delegation| delegation.bootstrap_pending)
+            .map(|delegation| format!("{}\nUser task:\n{}", delegation.instructions, handoff))
+            .unwrap_or_else(|| handoff.clone());
         let result = {
-            let prompt: Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> =
-                Box::pin(session.prompt(&handoff, async |_| -> anyhow::Result<()> { Ok(()) }));
+            let prompt: Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> = Box::pin(
+                session.prompt(&handoff_prompt, async |_| -> anyhow::Result<()> { Ok(()) }),
+            );
             prompt.await
         };
         if let Err(error) = result {
             session.shutdown().await;
             return Err(error);
+        }
+        if let Some(delegation) = session.delegation.as_mut() {
+            delegation.bootstrap_pending = false;
         }
         session
     };

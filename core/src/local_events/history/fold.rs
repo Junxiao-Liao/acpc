@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::events::{Event, SessionEvent, merge_subagent_event};
 use anyhow::ensure;
 use serde_json::Value;
 use uuid::Uuid;
@@ -131,17 +131,21 @@ impl SparseState {
                     .unwrap_or(scope.map_or("worker", String::as_str))
                     .to_owned();
                 let key = (scope.cloned(), worker.clone());
+                let previous = self
+                    .events
+                    .iter()
+                    .find(|(_, existing)| {
+                        worker_key(existing).is_some_and(|candidate| candidate == key)
+                    })
+                    .map(|(_, existing)| existing.clone());
                 self.events.retain(|_, existing| {
                     worker_key(existing).is_none_or(|candidate| candidate != key)
                 });
-                if worker_idle(update) {
-                    self.events.retain(|_, existing| {
-                        usage_scope(existing)
-                            .is_none_or(|candidate| candidate != Some(worker.clone()))
-                    });
-                } else {
-                    self.events.insert(event.seq, event);
-                }
+                let event = previous.map_or_else(
+                    || event.clone(),
+                    |previous| merge_subagent_event(previous, event.clone()),
+                );
+                self.events.insert(event.seq, event);
             }
             Some(
                 kind @ ("available_commands_update"
@@ -158,14 +162,6 @@ impl SparseState {
         }
         Ok(())
     }
-}
-
-fn worker_idle(update: &Value) -> bool {
-    update
-        .get("state")
-        .and_then(|state| state.get("state"))
-        .and_then(Value::as_str)
-        == Some("idle")
 }
 
 fn event_turn_id(event: &SessionEvent) -> Option<Uuid> {

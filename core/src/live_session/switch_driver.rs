@@ -9,6 +9,7 @@ use crate::handoff::{HandoffSource, record_switch, stage_switch};
 use crate::live_session::handle::Shared;
 use crate::live_session::switch_request::SwitchRequest;
 use crate::local_events::LocalEventStore;
+use crate::registry::ActiveOrchestration;
 use crate::session::Session;
 
 pub(super) async fn switch(
@@ -18,8 +19,9 @@ pub(super) async fn switch(
     shared: &Shared,
     broker: &DecisionBroker,
     request: SwitchRequest,
+    orchestration: Option<ActiveOrchestration>,
 ) -> bool {
-    let result = replace_session(session, store, id, shared, &request).await;
+    let result = replace_session(session, store, id, shared, &request, orchestration).await;
     let succeeded = result.is_ok();
     if succeeded {
         broker.clear_grants().await;
@@ -35,6 +37,7 @@ async fn replace_session(
     id: Uuid,
     shared: &Shared,
     request: &SwitchRequest,
+    orchestration: Option<ActiveOrchestration>,
 ) -> anyhow::Result<()> {
     let binding = store.latest_binding(id).await?;
     ensure!(
@@ -52,6 +55,7 @@ async fn replace_session(
             is_local: true,
         },
         &request.target,
+        orchestration,
     );
     let (replacement, events) = tokio::select! {
         biased;

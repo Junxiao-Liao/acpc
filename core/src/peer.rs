@@ -61,8 +61,13 @@ impl Peer {
             loop {
                 match self.receive().await? {
                     RpcMessage::Response { id, outcome } if id == expected_id => {
-                        return outcome
-                            .map_err(|error| anyhow!("agent returned error code {}", error.code));
+                        return outcome.map_err(|error| {
+                            anyhow!(
+                                "agent returned error code {}: {}",
+                                error.code,
+                                error.message
+                            )
+                        });
                     }
                     RpcMessage::Response { .. } => {}
                     RpcMessage::Notification { method, params } => update(&method, &params)?,

@@ -195,6 +195,23 @@ pub fn render_tiers_step(
                     }
                 }
             }
+            TierRow::LayeringPolicy => {
+                lines.push(styled_field_row(
+                    focused,
+                    w,
+                    "Layering",
+                    16,
+                    vec![Span::styled(
+                        format!("‹ {} ›", setup.layering_policy.as_str()),
+                        Style::default().fg(TEXT_STRONG).bg(bg),
+                    )],
+                    if focused { "←→ switch" } else { "" },
+                ));
+                hit_map.push_target(
+                    Rect::new(inner.x, row_y, inner.width, 1),
+                    HitTarget::FusionRow(idx),
+                );
+            }
             TierRow::SaveDefaults => {
                 lines.push(Line::raw(""));
                 row_y += 1;

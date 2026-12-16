@@ -5,6 +5,8 @@ use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::events::Event;
 use serde_json::Value;
+use std::future::Future;
+
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
@@ -34,22 +36,32 @@ pub async fn run_queued_turn(
     input_locked: bool,
     display: impl FnMut(Value),
 ) -> anyhow::Result<Option<String>> {
+    let prompt = session_output::queued_prompt(
+        session,
+        input.store,
+        input.logical_session_id,
+        turn,
+        input.queue,
+        input.broker,
+        display,
+    );
+    drive_queued_turn(prompt, turn, lines, input, input_locked).await
+}
+
+pub async fn drive_queued_turn(
+    prompt: impl Future<Output = anyhow::Result<()>>,
+    turn: &QueuedTurn,
+    lines: &mut TerminalInput,
+    input: TurnInput<'_>,
+    input_locked: bool,
+) -> anyhow::Result<Option<String>> {
     let TurnInput {
-        store,
-        logical_session_id,
+        store: _,
+        logical_session_id: _,
         queue,
         broker,
     } = input;
     let mut events = broker.subscribe();
-    let prompt = session_output::queued_prompt(
-        session,
-        store,
-        logical_session_id,
-        turn,
-        queue,
-        broker,
-        display,
-    );
     tokio::pin!(prompt);
     let result: anyhow::Result<Option<String>> = async {
         let mut current: Option<BrokerCard> = None;
@@ -59,6 +71,11 @@ pub async fn run_queued_turn(
         loop {
             tokio::select! {
                 result = &mut prompt => break result.map(|()| deferred),
+                _ = tokio::signal::ctrl_c() => {
+                    if queue.cancel_active(turn.id).await? {
+                        eprintln!("Turn cancellation requested");
+                    }
+                }
                 event = events.recv() => {
                     match event {
                         Ok(event) => match event.event {

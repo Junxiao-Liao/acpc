@@ -25,6 +25,7 @@ pub struct DecisionBroker {
     store: LocalEventStore,
     logical_session_id: Uuid,
     scope: Uuid,
+    origin: Option<String>,
     state: Arc<Mutex<DecisionState>>,
     notifications: broadcast::Sender<SessionEvent>,
 }
@@ -91,6 +92,7 @@ impl DecisionBroker {
             store,
             logical_session_id: session_id,
             scope: session_id,
+            origin: None,
             state: Arc::new(Mutex::new(DecisionState {
                 pending: BTreeMap::new(),
                 forms: BTreeMap::new(),
@@ -108,6 +110,14 @@ impl DecisionBroker {
         Self {
             scope,
             ..self.clone()
+        }
+    }
+
+    pub(crate) fn scoped_with_origin(&self, scope: Uuid, origin: impl Into<String>) -> Self {
+        let scoped = self.scoped(scope);
+        Self {
+            origin: Some(origin.into()),
+            ..scoped
         }
     }
 
@@ -309,7 +319,9 @@ impl DecisionBroker {
         let Some(mut request) = parse_request(rpc_id.clone(), params, version) else {
             return Ok(ApprovalOpening::Reply(reply(rpc_id, None)));
         };
-        if self.scope != self.logical_session_id {
+        if let Some(origin) = &self.origin {
+            request.card.origin = Some(origin.clone());
+        } else if self.scope != self.logical_session_id {
             request.card.origin = Some(self.scope.to_string());
         }
         if pending_count(&state) + state.opening_rpc.len() >= PENDING_LIMIT {

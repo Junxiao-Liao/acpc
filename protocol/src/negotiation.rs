@@ -17,6 +17,14 @@ pub struct Capabilities {
     pub system_prompt: bool,
     pub additional_directories: bool,
     pub subagents: bool,
+    pub mcp_http: bool,
+    pub mcp_stdio: bool,
+}
+
+impl Capabilities {
+    pub fn supports_mcp(self) -> bool {
+        self.mcp_http || self.mcp_stdio
+    }
 }
 
 pub struct Negotiated {
@@ -51,11 +59,13 @@ pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {
         if legacy_info.is_some() || legacy_capabilities.is_some() {
             return Err("ambiguous initialize response version");
         }
-        let session = object
-            .get("capabilities")
-            .and_then(Value::as_object)
-            .and_then(|capabilities| capabilities.get("session"));
+        let capabilities = object.get("capabilities").and_then(Value::as_object);
+        let session = capabilities.and_then(|capabilities| capabilities.get("session"));
         let session = session.filter(|value| value.is_object());
+        let mcp = capabilities
+            .and_then(|capabilities| capabilities.get("mcpCapabilities"))
+            .or_else(|| session.and_then(|session| session.get("mcpCapabilities")))
+            .or_else(|| session.and_then(|session| session.get("mcp")));
         return Ok(Negotiated {
             version: Version::V2,
             capabilities: Capabilities {
@@ -66,6 +76,8 @@ pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {
                 system_prompt: optional_capability(session, "systemPrompt"),
                 additional_directories: optional_capability(session, "additionalDirectories"),
                 subagents: optional_capability(session, "subagents"),
+                mcp_http: optional_capability(mcp, "http"),
+                mcp_stdio: optional_capability(mcp, "stdio"),
             },
         });
     }
@@ -77,6 +89,7 @@ pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {
         let agent_capabilities = object
             .get("agentCapabilities")
             .filter(|value| value.is_object());
+        let mcp = agent_capabilities.and_then(|capabilities| capabilities.get("mcpCapabilities"));
         let session_capabilities = agent_capabilities
             .and_then(|capabilities| capabilities.get("sessionCapabilities"))
             .filter(|value| value.is_object());
@@ -95,6 +108,8 @@ pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {
                     "additionalDirectories",
                 ),
                 subagents: optional_capability(session_capabilities, "subagents"),
+                mcp_http: optional_capability(mcp, "http"),
+                mcp_stdio: optional_capability(mcp, "stdio"),
             },
         });
     }

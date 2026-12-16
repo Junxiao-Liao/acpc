@@ -5,6 +5,8 @@ use serde_json::json;
 use crate::orchestration::projection::{OrchestrationUpdate, scoped};
 use crate::orchestration::usage_update::{ContextUsage, Cost, CostPatch, UsagePatch};
 
+const MAX_USAGE_SESSIONS: usize = 256;
+
 pub(super) struct UsageRollup {
     sessions: BTreeMap<String, Usage>,
 }
@@ -15,7 +17,12 @@ struct Usage {
     children: Vec<String>,
     context: Option<ContextUsage>,
     native_cost: Option<Cost>,
-    last_projected: Option<(ContextUsage, Option<Cost>)>,
+    inherited_costs: BTreeMap<String, f64>,
+    inherited_missing_cost: bool,
+    last_projected: Option<(ContextUsage, Option<Cost>, bool)>,
+    worker_name: Option<String>,
+    tier: Option<String>,
+    spawn_seq: u64,
 }
 
 impl UsageRollup {
@@ -25,9 +32,30 @@ impl UsageRollup {
         }
     }
 
-    pub fn register_child(&mut self, parent_id: &str, child_id: &str) -> Vec<OrchestrationUpdate> {
+    pub fn has_root(&self, root_id: &str) -> bool {
+        self.sessions.contains_key(root_id)
+            && self
+                .sessions
+                .get(root_id)
+                .is_some_and(|session| session.parent.is_none())
+    }
+
+    pub fn register_child(
+        &mut self,
+        parent_id: &str,
+        child_id: &str,
+        worker_name: Option<String>,
+        tier: Option<String>,
+        spawn_seq: u64,
+    ) -> Vec<OrchestrationUpdate> {
         if self.sessions.contains_key(child_id) {
             return Vec::new();
+        }
+        if self.sessions.len() >= MAX_USAGE_SESSIONS {
+            if let Some(parent) = self.sessions.get_mut(parent_id) {
+                parent.inherited_missing_cost = true;
+            }
+            return self.project_ancestors(parent_id);
         }
         let Some(parent) = self.sessions.get_mut(parent_id) else {
             return Vec::new();
@@ -37,6 +65,9 @@ impl UsageRollup {
             child_id.to_owned(),
             Usage {
                 parent: Some(parent_id.to_owned()),
+                worker_name,
+                tier,
+                spawn_seq,
                 ..Usage::default()
             },
         );
@@ -54,46 +85,148 @@ impl UsageRollup {
         self.project_ancestors(session_id)
     }
 
+    pub fn close_child(&mut self, child_id: &str) {
+        let Some(parent_id) = self
+            .sessions
+            .get(child_id)
+            .and_then(|session| session.parent.clone())
+        else {
+            return;
+        };
+        let mut totals = BTreeMap::new();
+        let mut missing = false;
+        self.accumulate_costs(child_id, &mut totals, &mut missing);
+        let descendants = self.descendants(child_id);
+        if let Some(parent) = self.sessions.get_mut(&parent_id) {
+            parent.children.retain(|child| child != child_id);
+            for (currency, amount) in totals {
+                *parent.inherited_costs.entry(currency).or_insert(0.0) += amount;
+            }
+            parent.inherited_missing_cost |= missing;
+        }
+        self.sessions.remove(child_id);
+        for descendant in descendants {
+            self.sessions.remove(&descendant);
+        }
+    }
+
+    fn descendants(&self, session_id: &str) -> Vec<String> {
+        let mut descendants = Vec::new();
+        let mut pending = self
+            .sessions
+            .get(session_id)
+            .map(|session| session.children.clone())
+            .unwrap_or_default();
+        while let Some(child) = pending.pop() {
+            if let Some(session) = self.sessions.get(&child) {
+                pending.extend(session.children.iter().cloned());
+            }
+            descendants.push(child);
+        }
+        descendants
+    }
+
+    fn usage_enrichment(&self, session_id: &str) -> (String, String, Option<String>, u64) {
+        let session = &self.sessions[session_id];
+        (
+            session
+                .parent
+                .clone()
+                .unwrap_or_else(|| session_id.to_owned()),
+            session.tier.clone().unwrap_or_else(|| "lead".to_owned()),
+            session.worker_name.clone(),
+            session.spawn_seq,
+        )
+    }
+
     fn project_ancestors(&mut self, session_id: &str) -> Vec<OrchestrationUpdate> {
         let mut projected = Vec::new();
         let mut id = Some(session_id.to_owned());
         while let Some(current) = id {
-            let snapshot = self.sessions[&current]
-                .context
-                .map(|context| (context, self.tree_cost(&current)));
-            let session = self.sessions.get_mut(&current).expect("registered session");
+            let snapshot = self.sessions[&current].context.map(|context| {
+                let (cost, partial_cost) = self.tree_cost(&current);
+                (context, cost, partial_cost)
+            });
+            let enrichment = self.usage_enrichment(&current);
+            let Some(session) = self.sessions.get_mut(&current) else {
+                break;
+            };
             id = session.parent.clone();
-            if let Some((context, cost)) = snapshot
-                && session.last_projected.as_ref() != Some(&(context, cost.clone()))
+            if let Some((context, cost, partial_cost)) = snapshot
+                && session.last_projected.as_ref() != Some(&(context, cost.clone(), partial_cost))
             {
-                projected.push(scoped(
-                    &current,
-                    json!({
-                        "sessionUpdate": "usage_update",
-                        "used": context.used,
-                        "size": context.size,
-                        "cost": cost,
-                    }),
-                ));
-                session.last_projected = Some((context, cost));
+                let (parent, tier, worker_name, spawn_seq) = enrichment;
+                let mut update = json!({
+                    "sessionUpdate": "usage_update",
+                    "used": context.used,
+                    "size": context.size,
+                    "cost": cost,
+                    "partial_cost": partial_cost,
+                    "parent_session_id": parent,
+                    "tier": tier,
+                });
+                if let Some(worker_name) = worker_name {
+                    update["worker_name"] = json!(worker_name);
+                }
+                if spawn_seq != 0 {
+                    update["spawn_seq"] = json!(spawn_seq);
+                }
+                projected.push(scoped(&current, update));
+                session.last_projected = Some((context, cost, partial_cost));
             }
         }
         projected
     }
 
-    fn tree_cost(&self, session_id: &str) -> Option<Cost> {
-        let session = &self.sessions[session_id];
-        let mut total = session.native_cost.clone()?;
-        for child_id in &session.children {
-            let child = self.tree_cost(child_id)?;
-            if total.currency != child.currency {
-                return None;
-            }
-            total.amount += child.amount;
-            if !total.amount.is_finite() {
-                return None;
-            }
+    fn tree_cost(&self, session_id: &str) -> (Option<Cost>, bool) {
+        let mut totals = BTreeMap::<String, f64>::new();
+        let mut missing = false;
+        self.accumulate_costs(session_id, &mut totals, &mut missing);
+        if totals.is_empty() {
+            return (None, missing);
         }
-        Some(total)
+        let native_currency = self.sessions[session_id]
+            .native_cost
+            .as_ref()
+            .map(|cost| cost.currency.clone());
+        let Some(currency) = native_currency
+            .filter(|currency| totals.contains_key(currency))
+            .or_else(|| totals.keys().next().cloned())
+        else {
+            return (None, true);
+        };
+        let mut amount = totals.get(&currency).copied().unwrap_or(0.0);
+        let mixed_currency = totals
+            .iter()
+            .any(|(candidate, value)| candidate != &currency && *value != 0.0);
+        if !amount.is_finite() {
+            return (None, true);
+        }
+        amount = amount.max(0.0);
+        (Some(Cost { amount, currency }), missing || mixed_currency)
+    }
+
+    fn accumulate_costs(
+        &self,
+        session_id: &str,
+        totals: &mut BTreeMap<String, f64>,
+        missing: &mut bool,
+    ) {
+        let Some(session) = self.sessions.get(session_id) else {
+            *missing = true;
+            return;
+        };
+        for (currency, amount) in &session.inherited_costs {
+            *totals.entry(currency.clone()).or_insert(0.0) += amount;
+        }
+        *missing |= session.inherited_missing_cost;
+        if let Some(cost) = &session.native_cost {
+            *totals.entry(cost.currency.clone()).or_insert(0.0) += cost.amount;
+        } else {
+            *missing = true;
+        }
+        for child in &session.children {
+            self.accumulate_costs(child, totals, missing);
+        }
     }
 }

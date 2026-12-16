@@ -187,6 +187,7 @@ pub fn build_fusion_apply(setup: &SetupScreen, save_default: bool) -> FusionAppl
         worker_model: (setup.tier_mode != TierMode::Solo)
             .then(|| non_empty(&setup.worker_model))
             .flatten(),
+        layering_policy: setup.layering_policy,
         allow_automated_workers: setup.tier_mode != TierMode::Solo,
         save_default,
     }
@@ -497,6 +498,10 @@ fn handle_tiers_step_key(setup: &mut SetupScreen, key: KeyEvent) -> UiAction {
             }
             TierRow::LeadHarness | TierRow::MiddleHarness | TierRow::WorkerHarness => {
                 open_tier_dropdown(setup, focused);
+                UiAction::None
+            }
+            TierRow::LayeringPolicy => {
+                step_tier_row(setup, &names, focused, 1);
                 UiAction::None
             }
             TierRow::SaveDefaults | TierRow::ApplySession => {

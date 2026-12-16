@@ -6,6 +6,8 @@ use acpc_protocol::events::Event;
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::terminal_text::TerminalText;
+
 pub async fn prompt(
     session: &mut Session,
     store: &LocalEventStore,
@@ -22,14 +24,23 @@ pub async fn prompt(
             },
         )
         .await?;
-    let root_scope = session.native_id.clone();
+    let root_scope = logical_session_id.to_string();
+    let mut terminal_text = TerminalText::default();
     let result = orchestrate_turn(
         session,
         config,
         text,
+        &root_scope,
         async |update| -> anyhow::Result<()> {
-            let rendered = if update.session_id == root_scope {
-                final_text(&update.update)
+            let lead_scoped = update
+                .update
+                .get("tier")
+                .and_then(Value::as_str)
+                .map(|tier| tier == "lead")
+                .unwrap_or(update.session_id == root_scope);
+            let rendered = if lead_scoped {
+                let text = terminal_text.push(&update.update);
+                (!text.is_empty()).then_some(text)
             } else {
                 None
             };
@@ -65,24 +76,10 @@ pub async fn prompt(
     };
     if result.is_ok() {
         recorded?;
+    } else {
+        let _ = recorded;
     }
     result
-}
-
-fn final_text(update: &Value) -> Option<String> {
-    if update.get("sessionUpdate").and_then(Value::as_str) != Some("agent_message_chunk") {
-        return None;
-    }
-    let content = update.get("content")?;
-    if content.get("type").and_then(Value::as_str) != Some("text") {
-        return None;
-    }
-    let text = content.get("text").and_then(Value::as_str)?;
-    Some(
-        text.chars()
-            .filter(|character| !character.is_control() || *character == '\t' || *character == '\n')
-            .collect(),
-    )
 }
 
 fn subagent_card(update: &Value) -> Option<String> {

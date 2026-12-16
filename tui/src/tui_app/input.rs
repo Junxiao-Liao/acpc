@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use acpc_core::{Harness, TierMode};
+use acpc_core::{Harness, LayeringPolicy, TierMode};
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::{ResearchDepth, SessionModel, format_research_command};
 use acpc_protocol::elicitation::FormDecision;
@@ -24,6 +24,7 @@ pub struct FusionApply {
     pub middle_model: Option<String>,
     pub worker_harness: Option<String>,
     pub worker_model: Option<String>,
+    pub layering_policy: LayeringPolicy,
     pub allow_automated_workers: bool,
     pub save_default: bool,
 }

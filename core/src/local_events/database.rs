@@ -99,7 +99,7 @@ impl LocalEventStore {
     async fn initialize(&self) -> anyhow::Result<()> {
         let connection = self.connection().await?;
         connection.execute_batch(SCHEMA).await?;
-        ensure_harnesses_default_model_column(&connection).await?;
+        super::migrations::ensure_schema_compatibility(&connection).await?;
         connection
             .execute(
                 "INSERT OR IGNORE INTO local_settings (id, tier_mode) VALUES (1, 'solo')",
@@ -459,27 +459,6 @@ impl LocalEventStore {
         }
         Ok(events)
     }
-}
-
-async fn ensure_harnesses_default_model_column(
-    connection: &turso::Connection,
-) -> anyhow::Result<()> {
-    let mut rows = connection.query("PRAGMA table_info(harnesses)", ()).await?;
-    let mut has_column = false;
-    while let Some(row) = rows.next().await? {
-        let name: String = row.get(1)?;
-        if name == "default_model" {
-            has_column = true;
-            break;
-        }
-    }
-    drop(rows);
-    if !has_column {
-        connection
-            .execute("ALTER TABLE harnesses ADD COLUMN default_model TEXT", ())
-            .await?;
-    }
-    Ok(())
 }
 
 pub(super) fn now_ms() -> anyhow::Result<i64> {
