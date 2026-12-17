@@ -1,8 +1,11 @@
 use acpc_protocol::capabilities::ResearchDepth;
+use acpc_protocol::elicitation::FormDecision;
 
 use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::composer_commands::dispatch_composer_line;
+use crate::tui_app::form_input::activate_question_row;
+use crate::tui_app::form_state::{FormLayout, QuestionFocus};
 use crate::tui_app::input::{UiAction, hotkey_to_decision};
 use crate::tui_app::model_picker_input::{apply_model_picker_choice, resolve_picker_selection};
 use crate::tui_app::overlay_state::{Overlay, SetupStep, session_matches};
@@ -52,12 +55,16 @@ pub fn dispatch_click(
                 }
                 return UiAction::None;
             }
+            if matches!(state.overlay, Some(Overlay::Form(_))) {
+                state.form_minimized = true;
+            }
             state.overlay = None;
             UiAction::None
         }
         HitTarget::StatusFusion => UiAction::OpenSetup(SetupStep::Tiers),
         HitTarget::StatusHarnesses => UiAction::OpenSetup(SetupStep::Harnesses),
         HitTarget::StatusModel => UiAction::OpenModelPicker(String::new()),
+        HitTarget::StatusMode => UiAction::OpenModePicker,
         HitTarget::StatusWorkers => {
             state.toggle_workers_pane();
             UiAction::None
@@ -148,6 +155,26 @@ pub fn dispatch_click(
                     }
                 }
                 state.overlay = Some(Overlay::ModelPicker(picker));
+                UiAction::None
+            }
+            Some(Overlay::ModePicker {
+                modes,
+                native,
+                selected,
+                scroll,
+            }) => {
+                if (selected == idx || is_double)
+                    && let Some(choice) = modes.get(idx)
+                {
+                    return UiAction::SetMode(choice.value.clone());
+                }
+                let next_selected = idx.min(modes.len().saturating_sub(1));
+                state.overlay = Some(Overlay::ModePicker {
+                    modes,
+                    native,
+                    selected: next_selected,
+                    scroll,
+                });
                 UiAction::None
             }
             Some(Overlay::SwitchHarness {
@@ -286,6 +313,60 @@ pub fn dispatch_click(
                         col.saturating_sub(rect.x + 16) as usize,
                     );
                 }
+            }
+            UiAction::None
+        }
+        HitTarget::FormTab(idx) => {
+            if let Some(Overlay::Form(form)) = state.overlay.as_mut()
+                && let FormLayout::Questions(qform) = &mut form.layout
+            {
+                qform.go_to_tab(idx);
+            }
+            UiAction::None
+        }
+        HitTarget::FormOption(idx) => {
+            if let Some(Overlay::Form(mut form)) = state.overlay.take() {
+                let in_grace = form.in_grace();
+                let action = activate_question_row(&mut form, state, idx, in_grace);
+                state.overlay = Some(Overlay::Form(form));
+                return action;
+            }
+            UiAction::None
+        }
+        HitTarget::FormNote => {
+            if let Some(Overlay::Form(form)) = state.overlay.as_mut()
+                && let FormLayout::Questions(qform) = &mut form.layout
+            {
+                qform.focus = QuestionFocus::Note;
+            }
+            UiAction::None
+        }
+        HitTarget::FormSubmit => {
+            if let Some(Overlay::Form(mut form)) = state.overlay.take() {
+                let action = match form.build_answer() {
+                    Ok(content) => {
+                        UiAction::ResolveForm(form.decision_id, FormDecision::Accept { content })
+                    }
+                    Err(message) => {
+                        form.error = message.clone();
+                        state.notice = message;
+                        UiAction::None
+                    }
+                };
+                state.overlay = Some(Overlay::Form(form));
+                return action;
+            }
+            UiAction::None
+        }
+        HitTarget::FormDecline => {
+            if let Some(Overlay::Form(form)) = state.overlay.take() {
+                return UiAction::ResolveForm(form.decision_id, FormDecision::Decline);
+            }
+            UiAction::None
+        }
+        HitTarget::FormCancel => {
+            if let Some(Overlay::Form(form)) = state.overlay.take() {
+                return UiAction::ResolveForm(form.decision_id, FormDecision::Cancel);
             }
             UiAction::None
         }

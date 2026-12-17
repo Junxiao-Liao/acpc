@@ -28,6 +28,13 @@ pub(super) async fn ensure_schema_compatibility(
         "theme",
         "ALTER TABLE local_settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'auto'",
     )
+    .await?;
+    ensure_table_column(
+        connection,
+        "local_settings",
+        "approval_mode",
+        "ALTER TABLE local_settings ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'manual'",
+    )
     .await
 }
 

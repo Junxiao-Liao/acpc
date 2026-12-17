@@ -24,6 +24,7 @@ pub fn render_approval_card(
     frame: &mut Frame<'_>,
     area: Rect,
     card: &PermissionCard,
+    actor_label: Option<&str>,
     selected: usize,
     in_grace: bool,
     hit_map: &mut HitMap,
@@ -37,10 +38,14 @@ pub fn render_approval_card(
         warn_color(),
     );
     let origin = card.origin.as_deref().unwrap_or("Lead");
+    let origin_with_actor = match actor_label.filter(|a| !a.is_empty()) {
+        Some(actor) => format!("{origin} · {actor}"),
+        None => origin.to_owned(),
+    };
     let header = if in_grace {
-        format!(" Approval needed · {origin} · waiting")
+        format!(" Approval needed · {origin_with_actor} · waiting")
     } else {
-        format!(" Approval needed · {origin}")
+        format!(" Approval needed · {origin_with_actor}")
     };
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(

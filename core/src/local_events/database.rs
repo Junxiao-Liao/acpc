@@ -306,6 +306,7 @@ impl LocalEventStore {
             harness_id,
             native_session_id,
             cwd,
+            ..
         } = event
         else {
             bail!("stored harness binding is invalid");

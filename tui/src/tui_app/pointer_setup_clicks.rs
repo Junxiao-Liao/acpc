@@ -229,6 +229,15 @@ pub fn dispatch_setup_click(
                             } if !options.is_empty() => {
                                 *selected = (*selected + 1) % options.len();
                             }
+                            crate::tui_app::form_state::FormFieldKind::MultiSelect {
+                                checked,
+                                cursor,
+                                ..
+                            } => {
+                                if let Some(slot) = checked.get_mut(*cursor) {
+                                    *slot = !*slot;
+                                }
+                            }
                             crate::tui_app::form_state::FormFieldKind::Enum { .. } => {}
                         }
                     }

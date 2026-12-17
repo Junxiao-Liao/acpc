@@ -75,10 +75,23 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         if approval_height > 0
             && let Some(card) = state.pending_permissions.first()
         {
+            let approval_actor = card
+                .origin
+                .as_deref()
+                .and_then(|origin| {
+                    state
+                        .workers
+                        .values()
+                        .find(|w| origin.contains(&w.name) || origin.contains(&w.session_id))
+                })
+                .map(|w| crate::tui_app::worker_display::worker_actor_label(w, state))
+                .filter(|label| !label.is_empty())
+                .or_else(|| crate::tui_app::worker_display::active_actor_label(state));
             render_approval_card(
                 frame,
                 approval_area,
                 card,
+                approval_actor.as_deref(),
                 state.approval_selected,
                 state.approval_in_grace(),
                 &mut metrics.hit_map,
@@ -386,6 +399,18 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
     let form_message_shown =
         !scoped_op_shown && state.toast.is_none() && !state.pending_forms.is_empty();
     let mut items: Vec<(String, Color, Option<HitTarget>)> = Vec::new();
+    let (mode_label, mode_policy) = crate::tui_app::preference_actions::effective_mode_badge(state);
+    let mode_color = match mode_policy {
+        acpc_protocol::approval_mode::ApprovalPolicy::Bypass => err_color(),
+        acpc_protocol::approval_mode::ApprovalPolicy::Auto => tool_color(),
+        acpc_protocol::approval_mode::ApprovalPolicy::AllowEdits => warn_color(),
+        acpc_protocol::approval_mode::ApprovalPolicy::Manual => text_faint_color(),
+    };
+    items.push((
+        format!("mode:{mode_label}"),
+        mode_color,
+        Some(HitTarget::StatusMode),
+    ));
     if !state.pending_forms.is_empty() && !form_message_shown {
         items.push((
             format!("[form {}]", state.pending_forms.len()),

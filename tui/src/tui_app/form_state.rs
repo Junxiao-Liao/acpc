@@ -1,9 +1,17 @@
+use std::time::{Duration, Instant};
+
 use acpc_core::approvals::{FormChoiceView, FormView};
 use acpc_protocol::elicitation::ElicitationCard;
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::tui_app::form_build::{
+    build_compact_answer, build_compact_kind, build_question_answer, build_question_form,
+    should_use_question_layout,
+};
 use crate::tui_app::text_input::TextInput;
+
+const FORM_GRACE_MS: u64 = 250;
 
 #[derive(Clone)]
 pub enum FormFieldKind {
@@ -17,6 +25,11 @@ pub enum FormFieldKind {
         options: Vec<FormChoiceView>,
         selected: usize,
     },
+    MultiSelect {
+        options: Vec<FormChoiceView>,
+        checked: Vec<bool>,
+        cursor: usize,
+    },
 }
 
 #[derive(Clone)]
@@ -27,18 +40,243 @@ pub struct FormField {
     pub kind: FormFieldKind,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum QuestionFocus {
+    Options,
+    Other,
+    Note,
+}
+
+#[derive(Clone)]
+pub enum QuestionKind {
+    SingleChoice {
+        options: Vec<FormChoiceView>,
+        chosen: Option<usize>,
+    },
+    MultiChoice {
+        options: Vec<FormChoiceView>,
+        checked: Vec<bool>,
+    },
+    Text(TextInput),
+    Number {
+        text: TextInput,
+        integer: bool,
+    },
+    Boolean(bool),
+}
+
+#[derive(Clone)]
+pub struct QuestionItem {
+    pub key: String,
+    pub label: String,
+    pub description: Option<String>,
+    pub required: bool,
+    pub kind: QuestionKind,
+    pub cursor: usize,
+    pub other_key: Option<String>,
+    pub other_input: TextInput,
+    pub note_key: Option<String>,
+    pub note_input: TextInput,
+}
+
+impl QuestionItem {
+    pub fn option_count(&self) -> usize {
+        match &self.kind {
+            QuestionKind::SingleChoice { options, .. }
+            | QuestionKind::MultiChoice { options, .. } => options.len(),
+            _ => 0,
+        }
+    }
+
+    pub fn other_row_index(&self) -> Option<usize> {
+        (self.option_count() > 0 && self.other_key.is_some()).then_some(self.option_count())
+    }
+
+    pub fn done_row_index(&self) -> Option<usize> {
+        matches!(self.kind, QuestionKind::MultiChoice { .. })
+            .then_some(self.option_count() + usize::from(self.other_key.is_some()))
+    }
+
+    pub fn row_count(&self) -> usize {
+        let base = self.option_count();
+        if base == 0 {
+            0
+        } else {
+            base + usize::from(self.other_key.is_some())
+                + usize::from(matches!(self.kind, QuestionKind::MultiChoice { .. }))
+        }
+    }
+
+    pub fn trimmed_other(&self) -> Option<String> {
+        let trimmed = self.other_input.value().trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    }
+
+    pub fn trimmed_note(&self) -> Option<String> {
+        let trimmed = self.note_input.value().trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    }
+
+    pub fn is_answered(&self) -> bool {
+        match &self.kind {
+            QuestionKind::SingleChoice { options, chosen } => match *chosen {
+                Some(idx) if idx < options.len() => true,
+                Some(idx) if self.other_row_index() == Some(idx) => self.trimmed_other().is_some(),
+                _ => self.trimmed_other().is_some(),
+            },
+            QuestionKind::MultiChoice { checked, .. } => {
+                checked.iter().any(|&v| v) || self.trimmed_other().is_some()
+            }
+            QuestionKind::Text(input) | QuestionKind::Number { text: input, .. } => {
+                !input.value().trim().is_empty()
+            }
+            QuestionKind::Boolean(_) => true,
+        }
+    }
+
+    pub fn summary_text(&self) -> String {
+        let mut base = match &self.kind {
+            QuestionKind::SingleChoice { options, chosen } => match *chosen {
+                Some(idx) if idx < options.len() => options[idx].label.clone(),
+                _ => self
+                    .trimmed_other()
+                    .unwrap_or_else(|| "(unanswered)".to_owned()),
+            },
+            QuestionKind::MultiChoice { options, checked } => {
+                let mut picked: Vec<String> = options
+                    .iter()
+                    .zip(checked)
+                    .filter(|&(_, &on)| on)
+                    .map(|(opt, _)| opt.label.clone())
+                    .collect();
+                if let Some(other) = self.trimmed_other() {
+                    picked.push(other);
+                }
+                if picked.is_empty() {
+                    "(unanswered)".to_owned()
+                } else {
+                    picked.join(", ")
+                }
+            }
+            QuestionKind::Text(input) | QuestionKind::Number { text: input, .. } => {
+                let trimmed = input.value().trim();
+                if trimmed.is_empty() {
+                    "(unanswered)".to_owned()
+                } else {
+                    trimmed.to_owned()
+                }
+            }
+            QuestionKind::Boolean(value) => if *value { "true" } else { "false" }.to_owned(),
+        };
+        if let Some(note) = self.trimmed_note() {
+            base.push_str(&format!(" · Note: {note}"));
+        }
+        base
+    }
+}
+
+#[derive(Clone)]
+pub struct QuestionForm {
+    pub items: Vec<QuestionItem>,
+    pub current: usize,
+    pub focus: QuestionFocus,
+    pub review_selected: usize,
+    pub scroll: usize,
+}
+
+impl QuestionForm {
+    pub fn hide_submit_tab(&self) -> bool {
+        self.items.len() == 1
+            && matches!(self.items[0].kind, QuestionKind::SingleChoice { .. })
+            && self.items[0].note_key.is_none()
+    }
+
+    pub fn tab_count(&self) -> usize {
+        if self.hide_submit_tab() {
+            1
+        } else {
+            self.items.len() + 1
+        }
+    }
+
+    pub fn is_in_review(&self) -> bool {
+        !self.hide_submit_tab() && self.current >= self.items.len()
+    }
+
+    pub fn current_item(&self) -> Option<&QuestionItem> {
+        (!self.is_in_review())
+            .then(|| self.items.get(self.current))
+            .flatten()
+    }
+
+    pub fn current_item_mut(&mut self) -> Option<&mut QuestionItem> {
+        if self.is_in_review() {
+            None
+        } else {
+            self.items.get_mut(self.current)
+        }
+    }
+
+    pub fn is_editing_text(&self) -> bool {
+        if self.is_in_review() {
+            return false;
+        }
+        if matches!(self.focus, QuestionFocus::Other | QuestionFocus::Note) {
+            return true;
+        }
+        self.current_item().is_some_and(|item| {
+            matches!(
+                item.kind,
+                QuestionKind::Text(_) | QuestionKind::Number { .. }
+            )
+        })
+    }
+
+    pub fn go_to_tab(&mut self, idx: usize) {
+        let max_tab = self.tab_count().saturating_sub(1);
+        self.current = idx.min(max_tab);
+        self.scroll = 0;
+        self.focus = QuestionFocus::Options;
+    }
+
+    pub fn advance_tab(&mut self) {
+        let next = (self.current + 1).min(self.tab_count().saturating_sub(1));
+        self.go_to_tab(next);
+    }
+
+    pub fn prev_tab(&mut self) {
+        self.go_to_tab(self.current.saturating_sub(1));
+    }
+
+    pub fn next_tab(&mut self) {
+        self.advance_tab();
+    }
+}
+
+#[derive(Clone)]
+pub enum FormLayout {
+    Questions(QuestionForm),
+    CompactFields,
+    RawJson,
+}
+
 #[derive(Clone)]
 pub struct FormState {
     pub decision_id: Uuid,
     pub message: String,
+    pub layout: FormLayout,
     pub fields: Vec<FormField>,
     pub selected: usize,
     pub raw_json: TextInput,
-    pub use_raw_json: bool,
     pub error: String,
+    pub opened_at: Instant,
 }
 
 impl FormState {
+    pub fn in_grace(&self) -> bool {
+        self.opened_at.elapsed() < Duration::from_millis(FORM_GRACE_MS)
+    }
+
     pub fn from_view(view: &FormView) -> Self {
         let mut needs_raw_json = false;
         let mut default_content = Map::new();
@@ -50,64 +288,7 @@ impl FormState {
                 if let Some(default) = &field.default {
                     default_content.insert(field.name.clone(), default.clone());
                 }
-                let kind = if field.kind == "string" && !field.choices.is_empty() {
-                    let selected = field
-                        .default
-                        .as_ref()
-                        .and_then(Value::as_str)
-                        .and_then(|value| {
-                            field
-                                .choices
-                                .iter()
-                                .position(|choice| choice.value == value)
-                        })
-                        .unwrap_or(0);
-                    FormFieldKind::Enum {
-                        options: field.choices.clone(),
-                        selected,
-                    }
-                } else {
-                    match field.kind {
-                        "boolean" => FormFieldKind::Boolean(
-                            field
-                                .default
-                                .as_ref()
-                                .and_then(Value::as_bool)
-                                .unwrap_or(false),
-                        ),
-                        "integer" => FormFieldKind::Number {
-                            text: TextInput::new(
-                                field
-                                    .default
-                                    .as_ref()
-                                    .map(Value::to_string)
-                                    .unwrap_or_default(),
-                            ),
-                            integer: true,
-                        },
-                        "number" => FormFieldKind::Number {
-                            text: TextInput::new(
-                                field
-                                    .default
-                                    .as_ref()
-                                    .map(Value::to_string)
-                                    .unwrap_or_default(),
-                            ),
-                            integer: false,
-                        },
-                        "string" => FormFieldKind::Text(TextInput::new(
-                            field
-                                .default
-                                .as_ref()
-                                .and_then(Value::as_str)
-                                .unwrap_or_default(),
-                        )),
-                        _ => {
-                            needs_raw_json = true;
-                            FormFieldKind::Text(TextInput::default())
-                        }
-                    }
-                };
+                let kind = build_compact_kind(field, &mut needs_raw_json);
                 FormField {
                     key: field.name.clone(),
                     label,
@@ -116,21 +297,28 @@ impl FormState {
                 }
             })
             .collect();
-        let use_raw_json = fields.is_empty() || needs_raw_json;
         let initial_raw = if default_content.is_empty() {
             "{}".to_owned()
         } else {
             serde_json::to_string(&Value::Object(default_content))
                 .unwrap_or_else(|_| "{}".to_owned())
         };
+        let layout = if fields.is_empty() || needs_raw_json {
+            FormLayout::RawJson
+        } else if should_use_question_layout(&view.fields) {
+            FormLayout::Questions(build_question_form(&view.fields))
+        } else {
+            FormLayout::CompactFields
+        };
         Self {
             decision_id: view.card.decision_id,
             message: view.card.message.clone(),
+            layout,
             fields,
             selected: 0,
             raw_json: TextInput::new(initial_raw),
-            use_raw_json,
             error: String::new(),
+            opened_at: Instant::now(),
         }
     }
 
@@ -138,61 +326,23 @@ impl FormState {
         Self {
             decision_id: card.decision_id,
             message: card.message.clone(),
+            layout: FormLayout::RawJson,
             fields: Vec::new(),
             selected: 0,
             raw_json: TextInput::new("{}"),
-            use_raw_json: true,
             error: String::new(),
+            opened_at: Instant::now(),
         }
     }
 
     pub fn build_answer(&self) -> Result<Map<String, Value>, String> {
-        if self.use_raw_json {
-            return serde_json::from_str::<Map<String, Value>>(self.raw_json.value())
-                .map_err(|_| "Form answer must be a valid JSON object.".to_owned());
-        }
-        let mut content = Map::new();
-        for field in &self.fields {
-            match &field.kind {
-                FormFieldKind::Text(value) => {
-                    let value = value.value();
-                    if value.is_empty() && !field.required {
-                        continue;
-                    }
-                    if value.is_empty() && field.required {
-                        return Err(format!("Field '{}' is required.", field.label));
-                    }
-                    content.insert(field.key.clone(), Value::String(value.to_owned()));
-                }
-                FormFieldKind::Number { text, integer } => {
-                    let trimmed = text.value().trim();
-                    if trimmed.is_empty() && !field.required {
-                        continue;
-                    }
-                    if *integer {
-                        let parsed = trimmed
-                            .parse::<i64>()
-                            .map_err(|_| format!("Field '{}' must be an integer.", field.label))?;
-                        content.insert(field.key.clone(), Value::Number(Number::from(parsed)));
-                    } else {
-                        let parsed = trimmed
-                            .parse::<f64>()
-                            .ok()
-                            .and_then(Number::from_f64)
-                            .ok_or_else(|| format!("Field '{}' must be a number.", field.label))?;
-                        content.insert(field.key.clone(), Value::Number(parsed));
-                    }
-                }
-                FormFieldKind::Boolean(value) => {
-                    content.insert(field.key.clone(), Value::Bool(*value));
-                }
-                FormFieldKind::Enum { options, selected } => {
-                    if let Some(choice) = options.get(*selected) {
-                        content.insert(field.key.clone(), Value::String(choice.value.clone()));
-                    }
-                }
+        match &self.layout {
+            FormLayout::RawJson => {
+                serde_json::from_str::<Map<String, Value>>(self.raw_json.value())
+                    .map_err(|_| "Form answer must be a valid JSON object.".to_owned())
             }
+            FormLayout::CompactFields => build_compact_answer(&self.fields),
+            FormLayout::Questions(qform) => build_question_answer(qform),
         }
-        Ok(content)
     }
 }

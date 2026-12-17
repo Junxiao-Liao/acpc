@@ -5,19 +5,33 @@ use crate::approvals::elicitation_form::ValidatedForm;
 pub(crate) fn parse_form(params: &Value, native_id: &str) -> Result<ValidatedForm, ()> {
     let object = params.as_object().ok_or(())?;
     if object.contains_key("requestId")
+        || object.contains_key("url")
         || object.keys().any(|key| {
             !matches!(
                 key.as_str(),
-                "sessionId" | "toolCallId" | "mode" | "message" | "requestedSchema" | "_meta"
+                "sessionId"
+                    | "toolCallId"
+                    | "elicitationId"
+                    | "mode"
+                    | "message"
+                    | "requestedSchema"
+                    | "_meta"
             )
         })
     {
         return Err(());
     }
-    if object.get("mode").and_then(Value::as_str) != Some("form")
+    let mode_ok = match object.get("mode") {
+        None | Some(Value::Null) => true,
+        Some(value) => value.as_str() == Some("form"),
+    };
+    if !mode_ok
         || object.get("sessionId").and_then(Value::as_str) != Some(native_id)
         || object
             .get("toolCallId")
+            .is_some_and(|value| !value.is_null() && !value.is_string())
+        || object
+            .get("elicitationId")
             .is_some_and(|value| !value.is_null() && !value.is_string())
     {
         return Err(());

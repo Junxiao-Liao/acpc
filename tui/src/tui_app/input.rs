@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::composer_commands::dispatch_composer_line;
-use crate::tui_app::form_state::FormFieldKind;
+use crate::tui_app::form_input::handle_form_paste;
 use crate::tui_app::input_overlays::handle_overlay_key;
 use crate::tui_app::overlay_state::{HarnessFormSlot, Overlay, SetupStep};
 use crate::tui_app::render_approval::approval_choices;
@@ -78,6 +78,9 @@ pub enum UiAction {
     },
     SetThoughtLevel(String),
     CycleThoughtLevel(i8),
+    OpenModePicker,
+    SetMode(String),
+    CycleMode,
     SetTheme(ThemeId),
     OpenSessionsOverlay,
     ResumeSession(Uuid),
@@ -124,18 +127,7 @@ pub fn handle_paste(state: &mut TuiState, text: &str) {
                 1 => ov.token.insert_str(text),
                 _ => {}
             },
-            Overlay::Form(form) => {
-                if form.use_raw_json {
-                    form.raw_json.insert_str(text);
-                } else if let Some(field) = form.fields.get_mut(form.selected) {
-                    match &mut field.kind {
-                        FormFieldKind::Text(input) | FormFieldKind::Number { text: input, .. } => {
-                            input.insert_str(text);
-                        }
-                        _ => {}
-                    }
-                }
-            }
+            Overlay::Form(form) => handle_form_paste(form, text),
             _ => {}
         }
         return;
@@ -296,12 +288,38 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 }
                 UiAction::None
             }
-            KeyCode::Char('a') => {
+            KeyCode::Left => {
+                state.editor.move_word_left();
+                UiAction::None
+            }
+            KeyCode::Right => {
+                state.editor.move_word_right();
+                UiAction::None
+            }
+            KeyCode::Up => {
+                state.editor.move_up();
+                UiAction::None
+            }
+            KeyCode::Down => {
+                state.editor.move_down();
+                UiAction::None
+            }
+            KeyCode::Home | KeyCode::Char('a') => {
                 state.editor.move_line_start();
                 UiAction::None
             }
-            KeyCode::Char('e') => {
+            KeyCode::End | KeyCode::Char('e') => {
                 state.editor.move_line_end();
+                UiAction::None
+            }
+            KeyCode::Backspace => {
+                state.editor.delete_word_back();
+                state.slash_selected = 0;
+                UiAction::None
+            }
+            KeyCode::Delete => {
+                state.editor.delete_word_forward();
+                state.slash_selected = 0;
                 UiAction::None
             }
             KeyCode::Char('u') => {
@@ -331,6 +349,16 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
             KeyCode::Char('f') | KeyCode::Right => {
                 state.editor.move_word_right();
+                UiAction::None
+            }
+            KeyCode::Backspace => {
+                state.editor.delete_word_back();
+                state.slash_selected = 0;
+                UiAction::None
+            }
+            KeyCode::Delete | KeyCode::Char('d') => {
+                state.editor.delete_word_forward();
+                state.slash_selected = 0;
                 UiAction::None
             }
             KeyCode::Enter => {
@@ -414,6 +442,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
     }
 
     match key.code {
+        KeyCode::BackTab => UiAction::CycleMode,
         KeyCode::Esc => {
             if state.cancel_pending_op() {
                 UiAction::None

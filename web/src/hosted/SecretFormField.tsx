@@ -12,11 +12,15 @@ export function SecretFormField({ field }: { field: FormField }) {
         <option value="false">No</option>
       </>
     ) : (
-      field.choices.map((choice, index) => (
-        <option key={index} value={String(index)}>
-          {choice.label || choice.value || '(empty)'}
-        </option>
-      ))
+      field.choices.map((choice, index) => {
+        const text = choice.label || choice.value || '(empty)'
+        const detail = typeof choice.description === 'string' && choice.description.trim() !== '' ? ` — ${choice.description.trim()}` : ''
+        return (
+          <option key={index} value={String(index)}>
+            {text}{detail}
+          </option>
+        )
+      })
     )
   return (
     <div className="secret-form-field">
@@ -24,6 +28,9 @@ export function SecretFormField({ field }: { field: FormField }) {
         {label}
         {field.required ? ' (required)' : ''}
       </label>
+      {typeof field.description === 'string' && field.description.trim() !== '' && (
+        <p className="field-description">{field.description}</p>
+      )}
       {field.kind === 'boolean' || field.kind === 'array' || field.choices.length !== 0 ? (
         <select
           id={id}

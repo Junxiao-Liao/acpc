@@ -215,7 +215,7 @@ impl LocalEventStore {
             .query(
                 "SELECT tier_mode, lead_harness_id, lead_model_id, middle_harness_id, middle_model_id,
                         worker_harness_id, worker_model_id, allow_automated_workers, layering_policy,
-                        theme, handoff_summarize_harness_id, handoff_minimum_events
+                        theme, approval_mode, handoff_summarize_harness_id, handoff_minimum_events
                  FROM local_settings WHERE id = 1",
                 (),
             )
@@ -235,8 +235,9 @@ impl LocalEventStore {
             let layering_policy = LayeringPolicy::parse(&policy_text)
                 .ok_or_else(|| anyhow!("stored layering policy is invalid"))?;
             let theme = optional_text(&row, 9)?.unwrap_or_else(|| "auto".to_owned());
-            let handoff_harness = optional_text(&row, 10)?;
-            let handoff_min: i64 = row.get(11)?;
+            let approval_mode = optional_text(&row, 10)?.unwrap_or_else(|| "manual".to_owned());
+            let handoff_harness = optional_text(&row, 11)?;
+            let handoff_min: i64 = row.get(12)?;
             let handoff = handoff_harness.map(|summarize_with| HandoffPolicy {
                 summarize_with,
                 minimum_events: u64::try_from(handoff_min).unwrap_or(0),
@@ -252,6 +253,7 @@ impl LocalEventStore {
                 allow_automated_workers: allow_flag != 0,
                 layering_policy,
                 theme,
+                approval_mode,
                 handoff,
                 additional_directories: Vec::new(),
             }
@@ -530,8 +532,9 @@ fn save_settings_tx(
                     id, tier_mode, lead_harness_id, lead_model_id,
                     middle_harness_id, middle_model_id,
                     worker_harness_id, worker_model_id,
-                    allow_automated_workers, layering_policy, theme, handoff_summarize_harness_id, handoff_minimum_events
-                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                    allow_automated_workers, layering_policy, theme, approval_mode,
+                    handoff_summarize_harness_id, handoff_minimum_events
+                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                  ON CONFLICT(id) DO UPDATE SET
                     tier_mode = excluded.tier_mode,
                     lead_harness_id = excluded.lead_harness_id,
@@ -543,6 +546,7 @@ fn save_settings_tx(
                     allow_automated_workers = excluded.allow_automated_workers,
                     layering_policy = excluded.layering_policy,
                     theme = excluded.theme,
+                    approval_mode = excluded.approval_mode,
                     handoff_summarize_harness_id = excluded.handoff_summarize_harness_id,
                     handoff_minimum_events = excluded.handoff_minimum_events",
                 turso::params![
@@ -556,6 +560,7 @@ fn save_settings_tx(
                     i64::from(settings.allow_automated_workers),
                     settings.layering_policy.as_str().to_owned(),
                     settings.theme.trim().to_owned(),
+                    settings.approval_mode.trim().to_owned(),
                     nullable_text(handoff_harness),
                     handoff_min
                 ],

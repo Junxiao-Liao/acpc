@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS local_settings (
     allow_automated_workers INTEGER NOT NULL DEFAULT 0,
     layering_policy TEXT NOT NULL DEFAULT 'encouraged',
     theme TEXT NOT NULL DEFAULT 'auto',
+    approval_mode TEXT NOT NULL DEFAULT 'manual',
     handoff_summarize_harness_id TEXT,
     handoff_minimum_events INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (lead_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,

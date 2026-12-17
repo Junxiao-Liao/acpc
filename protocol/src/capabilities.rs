@@ -160,6 +160,9 @@ impl SessionControls {
         if let Some(options) = value.get("configOptions").and_then(Value::as_array) {
             self.apply_config_options(options);
         }
+        if let Some(modes) = value.get("modes") {
+            self.apply_modes_value(modes);
+        }
         if let Some(commands) = value.get("availableCommands").and_then(Value::as_array) {
             self.set_commands(parse_commands(commands));
         }
@@ -184,6 +187,17 @@ impl SessionControls {
                     .filter(|value| !value.is_empty())
                 {
                     self.current_model = Some(model_id.to_owned());
+                }
+            }
+            "current_mode_update" => {
+                if let Some(mode_id) = update
+                    .get("currentModeId")
+                    .or_else(|| update.get("modeId"))
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty())
+                    && let Some(option_id) = self.mode_option().map(|option| option.id.clone())
+                {
+                    self.note_config_value(&option_id, mode_id);
                 }
             }
             "config_option_update" => {
@@ -230,6 +244,18 @@ impl SessionControls {
             .find(|option| option.category.as_deref() == Some("mode"))
     }
 
+    pub fn effective_mode_choices(&self) -> (Vec<SessionConfigChoice>, bool) {
+        if let Some(choices) = self
+            .mode_option()
+            .and_then(SessionConfigOption::select_options)
+            .filter(|choices| !choices.is_empty())
+        {
+            (choices.to_vec(), true)
+        } else {
+            (crate::approval_mode::client_mode_choices(), false)
+        }
+    }
+
     pub fn note_config_value(&mut self, config_id: &str, value: &str) {
         if let Some(option) = self
             .config_options
@@ -264,6 +290,22 @@ impl SessionControls {
                     description: choice.description.clone(),
                 })
                 .collect();
+        }
+    }
+
+    fn apply_modes_value(&mut self, modes: &Value) {
+        if let Some(id) = self.mode_option().map(|option| option.id.clone()) {
+            if let Some(current) = modes
+                .get("currentModeId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+            {
+                self.note_config_value(&id, current);
+            }
+            return;
+        }
+        if let Some(option) = crate::approval_mode::parse_v1_modes_option(modes) {
+            self.config_options.push(option);
         }
     }
 

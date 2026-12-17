@@ -40,6 +40,12 @@ pub(crate) struct SetEffortBody {
     thought_level: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SetModeBody {
+    mode_id: String,
+}
+
 pub(crate) async fn session_controls(
     State(state): State<HostState>,
     id: Result<Path<Uuid>, PathRejection>,
@@ -102,6 +108,30 @@ pub(crate) async fn set_session_effort(
         .await
         .map_err(|_| ApiError(StatusCode::CONFLICT, "thought level update rejected"))?;
     Ok(Json(json!({"thought_level": thought_level})))
+}
+
+pub(crate) async fn set_session_mode(
+    State(state): State<HostState>,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<SetModeBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    let mode_id = body.mode_id.trim().to_owned();
+    if mode_id.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid mode id"));
+    }
+    let session = live_session(&state, id).await?;
+    session
+        .set_mode(mode_id.clone())
+        .await
+        .map_err(|_| ApiError(StatusCode::CONFLICT, "mode update rejected"))?;
+    let active_mode = session.active_mode().await.unwrap_or(mode_id);
+    if let Ok(mut settings) = state.store.load_settings().await {
+        settings.approval_mode = active_mode.clone();
+        let _ = state.store.save_settings(&settings).await;
+    }
+    Ok(Json(json!({"mode_id": active_mode})))
 }
 
 pub(crate) async fn start_harness_login(

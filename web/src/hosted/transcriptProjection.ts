@@ -1,8 +1,8 @@
-import { activityKey, identifier, record, rootOrchestrationUpdate, updateActivity } from './activityProjection'
+import { activityKey, formatActor, identifier, modelFromUpdate, record, rootOrchestrationUpdate, updateActivity } from './activityProjection'
 import type { Activity } from './activityProjection'
 import type { SessionEvent } from './types'
 
-export type Bubble = { id: number; kind: 'message'; role: 'You' | 'Agent'; text: string }
+export type Bubble = { id: number; kind: 'message'; role: 'You' | 'Agent'; text: string; actor?: string }
 export type TranscriptItem = Bubble | Activity
 
 function textBlock(value: unknown): string | null {
@@ -15,6 +15,8 @@ export function projectTranscript(events: SessionEvent[]): TranscriptItem[] {
   const messages = new Map<string, Bubble>()
   const activities = new Map<string, number>()
   let anonymous: Bubble | undefined
+  let currentHarness: string | undefined
+  let currentModel: string | undefined
   for (const event of events) {
     if (
       event.kind === 'prompt_submitted' ||
@@ -25,6 +27,8 @@ export function projectTranscript(events: SessionEvent[]): TranscriptItem[] {
     ) {
       anonymous = undefined
       if (event.kind === 'harness_bound') {
+        currentHarness = identifier(event.harness_id) ?? undefined
+        currentModel = identifier(event.model_id) ?? undefined
         messages.clear()
         activities.clear()
       }
@@ -36,17 +40,22 @@ export function projectTranscript(events: SessionEvent[]): TranscriptItem[] {
     if (event.kind !== 'agent_update' && event.kind !== 'orchestration_update') continue
     const update = record(event.update)
     if (update === null) continue
+    if (event.kind === 'agent_update' || rootOrchestrationUpdate(event)) {
+      const model = modelFromUpdate(update)
+      if (model !== undefined) currentModel = model
+    }
     if (event.kind === 'orchestration_update' && event.session_id !== event.logical_session_id && update.sessionUpdate !== 'subagent_update') continue
+    const actor = formatActor(currentHarness, currentModel)
     const key = activityKey(update, event.kind === 'orchestration_update' ? event.session_id : null)
     if (key !== null) {
       const index = activities.get(key)
       if (index === undefined) {
         anonymous = undefined
         activities.set(key, rows.length)
-        rows.push(updateActivity(event.seq, update))
+        rows.push(updateActivity(event.seq, update, undefined, actor))
       } else {
         const previous = rows[index]
-        if (previous.kind !== 'message') rows[index] = updateActivity(event.seq, update, previous)
+        if (previous.kind !== 'message') rows[index] = updateActivity(event.seq, update, previous, actor)
       }
       continue
     }
@@ -65,7 +74,7 @@ export function projectTranscript(events: SessionEvent[]): TranscriptItem[] {
     if (fragment === null) continue
     let bubble = id === null ? anonymous : messages.get(id)
     if (bubble === undefined) {
-      bubble = { id: event.seq, kind: 'message', role: 'Agent', text: '' }
+      bubble = { id: event.seq, kind: 'message', role: 'Agent', text: '', ...(actor !== undefined ? { actor } : {}) }
       rows.push(bubble)
       if (id === null) anonymous = bubble
       else messages.set(id, bubble)

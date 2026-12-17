@@ -18,17 +18,24 @@ use crate::tui_app::history_view::SessionHistoryView;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::selection::{DragSelection, RenderedLine, ScreenSelection};
 use crate::tui_app::ui_chrome::{DividerId, HitMap, HitTarget, ScrollZone};
-use crate::tui_app::worker_tree::{WorkerKey, WorkerNode, worker_tree_keys};
+use crate::tui_app::worker_tree::{WorkerKey, WorkerNode};
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum TranscriptItem {
     User(String),
-    Assistant(String),
-    Thought(String),
+    Assistant {
+        text: String,
+        actor: Option<String>,
+    },
+    Thought {
+        text: String,
+        actor: Option<String>,
+    },
     Tool {
         call_id: String,
         title: String,
         status: String,
+        actor: Option<String>,
     },
     WorkerAnchor(String),
     System(String),
@@ -75,6 +82,7 @@ pub struct TuiState {
     pub logical_session_id: Option<Uuid>,
     pub local_cwd: PathBuf,
     pub harness: String,
+    pub approval_mode: String,
     pub orchestration: Option<ActiveOrchestration>,
     pub bridge_active: bool,
     pub controls: SessionControls,
@@ -82,6 +90,7 @@ pub struct TuiState {
     pub expanded_transcript_folds: BTreeSet<usize>,
     pub streaming_assistant: String,
     pub streaming_thought: String,
+    pub streaming_actor: Option<String>,
     pub streaming_message_id: Option<String>,
     pub message_positions: BTreeMap<String, usize>,
     pub binding_start_index: usize,
@@ -103,6 +112,7 @@ pub struct TuiState {
     pub approval_selected: usize,
     pub approval_shown_at: Option<Instant>,
     pub pending_forms: Vec<ElicitationCard>,
+    pub form_minimized: bool,
     pub overlay: Option<Overlay>,
     pub editor: ComposerEditor,
     pub slash_selected: usize,
@@ -135,6 +145,7 @@ impl TuiState {
             logical_session_id: None,
             local_cwd,
             harness: String::new(),
+            approval_mode: "manual".to_owned(),
             orchestration: None,
             bridge_active: false,
             controls: SessionControls::default(),
@@ -142,6 +153,7 @@ impl TuiState {
             expanded_transcript_folds: BTreeSet::new(),
             streaming_assistant: String::new(),
             streaming_thought: String::new(),
+            streaming_actor: None,
             streaming_message_id: None,
             message_positions: BTreeMap::new(),
             binding_start_index: 0,
@@ -163,6 +175,7 @@ impl TuiState {
             approval_selected: 0,
             approval_shown_at: None,
             pending_forms: Vec::new(),
+            form_minimized: false,
             overlay: None,
             editor: ComposerEditor::default(),
             slash_selected: 0,
@@ -290,6 +303,7 @@ impl TuiState {
         self.expanded_transcript_folds.clear();
         self.streaming_assistant.clear();
         self.streaming_thought.clear();
+        self.streaming_actor = None;
         self.streaming_message_id = None;
         self.message_positions.clear();
         self.binding_start_index = 0;
@@ -302,6 +316,7 @@ impl TuiState {
         self.approval_selected = 0;
         self.approval_shown_at = None;
         self.pending_forms.clear();
+        self.form_minimized = false;
         self.scroll_from_bottom = 0;
         self.drag_selection = None;
         self.screen_selection = None;
@@ -352,8 +367,15 @@ impl TuiState {
         self.last_seq = record.seq;
         match &record.event {
             Event::SessionCreated => {}
-            Event::HarnessBound { harness_id, .. } => {
+            Event::HarnessBound {
+                harness_id,
+                model_id,
+                ..
+            } => {
                 self.harness = harness_id.clone();
+                if let Some(model) = model_id {
+                    self.controls.current_model = Some(model.clone());
+                }
                 self.flush_streaming();
                 self.streaming_message_id = None;
                 self.message_positions.clear();
@@ -445,12 +467,16 @@ impl TuiState {
             Event::ElicitationRequested { card } => {
                 if live {
                     self.pending_forms.push(card.clone());
+                    self.form_minimized = false;
                     self.notice = "Form input required (press Ctrl+F).".to_owned();
                 }
             }
             Event::ElicitationResolved { decision_id, .. } => {
                 self.pending_forms
                     .retain(|card| card.decision_id != *decision_id);
+                if self.pending_forms.is_empty() {
+                    self.form_minimized = false;
+                }
                 if let Some(Overlay::Form(form)) = &self.overlay
                     && form.decision_id == *decision_id
                 {
@@ -484,123 +510,32 @@ impl TuiState {
         self.bump_transcript();
     }
 
-    pub fn toggle_workers_pane(&mut self) {
-        self.show_workers_pane = !self.show_workers_pane;
-        self.workers_auto = false;
-        if !self.show_workers_pane {
-            self.workers_focused = false;
-        }
-    }
-
-    pub fn toggle_workers_focus(&mut self) {
-        if !self.show_workers_pane {
-            self.show_workers_pane = true;
-            self.workers_focused = true;
-        } else {
-            self.workers_focused = !self.workers_focused;
-        }
-        if self.workers_focused {
-            let _ = self.selected_worker_key();
-        }
-    }
-
-    pub fn worker_key_for_session(&self, session_id: &str) -> Option<WorkerKey> {
-        self.workers
-            .values()
-            .find(|worker| worker.session_id == session_id)
-            .map(WorkerNode::key)
-    }
-
-    pub fn worker_tree_keys(&self) -> Vec<WorkerKey> {
-        let root = self
-            .logical_session_id
-            .map(|id| id.to_string())
-            .unwrap_or_default();
-        worker_tree_keys(&self.workers, &root)
-    }
-
-    pub fn move_worker_selection(&mut self, delta: isize) {
-        let keys = self.worker_tree_keys();
-        if keys.is_empty() {
-            self.worker_selected = None;
-            return;
-        }
-        let current = self
-            .worker_selected
-            .as_ref()
-            .and_then(|selected| keys.iter().position(|key| key == selected));
-        let next = match current {
-            Some(index) => index
-                .saturating_add_signed(delta)
-                .min(keys.len().saturating_sub(1)),
-            None if delta < 0 => keys.len().saturating_sub(1),
-            None => 0,
-        };
-        self.worker_selected = keys.get(next).cloned();
-    }
-
-    pub fn selected_worker_key(&mut self) -> Option<WorkerKey> {
-        let keys = self.worker_tree_keys();
-        if keys.is_empty() {
-            self.worker_selected = None;
-            return None;
-        }
-        if self
-            .worker_selected
-            .as_ref()
-            .is_none_or(|selected| !keys.contains(selected))
-        {
-            self.worker_selected = keys.first().cloned();
-        }
-        self.worker_selected.clone()
-    }
-
-    pub fn workers_all_terminal(&self) -> bool {
-        !self.workers.is_empty() && self.workers.values().all(|worker| worker.status.terminal())
-    }
-
-    pub fn note_worker_terminal_state(&mut self) {
-        if self.workers_all_terminal() {
-            if self.workers_idle_since.is_none() {
-                self.workers_idle_since = Some(Instant::now());
-            }
-        } else {
-            self.workers_idle_since = None;
-        }
-    }
-
-    pub fn prune_workers_retention(&mut self) -> bool {
-        if self.workers_auto
-            && !self.workers_focused
-            && self.show_workers_pane
-            && self
-                .workers_idle_since
-                .is_some_and(|since| since.elapsed() >= Duration::from_secs(8))
-        {
-            self.show_workers_pane = false;
-            self.workers_auto = false;
-            return true;
-        }
-        false
-    }
-
     pub fn flush_streaming(&mut self) {
         let mut changed = false;
+        let actor = self
+            .streaming_actor
+            .clone()
+            .or_else(|| crate::tui_app::worker_display::active_actor_label(self));
         if !self.streaming_thought.is_empty() {
             let text = std::mem::take(&mut self.streaming_thought);
-            self.transcript.push(TranscriptItem::Thought(text));
+            self.transcript.push(TranscriptItem::Thought {
+                text,
+                actor: actor.clone(),
+            });
             changed = true;
         }
         if !self.streaming_assistant.is_empty() {
             let text = std::mem::take(&mut self.streaming_assistant);
             let index = self.transcript.len();
-            self.transcript.push(TranscriptItem::Assistant(text));
+            self.transcript
+                .push(TranscriptItem::Assistant { text, actor });
             if let Some(id) = self.streaming_message_id.take() {
                 self.message_positions.insert(id, index);
             }
             changed = true;
         }
         if changed {
+            self.streaming_actor = None;
             self.bump_transcript();
         }
     }

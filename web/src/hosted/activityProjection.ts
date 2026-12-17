@@ -6,6 +6,39 @@ export type Activity = {
   status: string
   tone: 'neutral' | 'active' | 'failed' | 'cancelled'
   workerId?: string
+  actor?: string
+}
+
+export function formatActor(harness?: string | null, model?: string | null): string | undefined {
+  const cleanHarness = typeof harness === 'string' && harness.trim() !== '' ? harness.trim() : undefined
+  const cleanModel = typeof model === 'string' && model.trim() !== '' ? model.trim() : undefined
+  if (cleanHarness !== undefined && cleanModel !== undefined) return `${cleanHarness}/${cleanModel}`
+  return cleanHarness ?? cleanModel
+}
+
+export function modelFromUpdate(update: Record<string, unknown>): string | undefined {
+  if (update.sessionUpdate === 'current_model_update') {
+    if (typeof update.currentModelId === 'string' && update.currentModelId !== '') return update.currentModelId
+    if (typeof update.modelId === 'string' && update.modelId !== '') return update.modelId
+    if (typeof update.current_model_id === 'string' && update.current_model_id !== '') return update.current_model_id
+    const models = record(update.models)
+    if (typeof models?.currentModelId === 'string' && models.currentModelId !== '') return models.currentModelId
+  }
+  if (update.sessionUpdate === 'config_options_update' || update.sessionUpdate === 'config_option_update') {
+    const raw = Array.isArray(update.configOptions)
+      ? update.configOptions
+      : Array.isArray(update.config_options)
+        ? update.config_options
+        : [update.configOption ?? update.config_option]
+    for (const item of raw) {
+      const option = record(item)
+      if (option?.category !== 'model') continue
+      const kind = record(option.kind)
+      const value = option.currentValue ?? option.current_value ?? kind?.current_value ?? kind?.currentValue
+      if (typeof value === 'string' && value !== '') return value
+    }
+  }
+  return undefined
 }
 
 export function record(input: unknown): Record<string, unknown> | null {
@@ -75,7 +108,7 @@ function workerStatus(update: Record<string, unknown>): [string, Activity['tone'
   }
 }
 
-export function updateActivity(id: number, update: Record<string, unknown>, previous?: Activity): Activity {
+export function updateActivity(id: number, update: Record<string, unknown>, previous?: Activity, actor?: string): Activity {
   const worker = update.sessionUpdate === 'subagent_update'
   const state = worker ? update.state : update.status
   const [status, tone] =
@@ -84,6 +117,7 @@ export function updateActivity(id: number, update: Record<string, unknown>, prev
       : worker
         ? workerStatus(update)
         : toolStatus(state === undefined ? null : state)
+  const resolvedActor = worker ? undefined : (previous?.actor ?? actor)
   return {
     id: previous?.id ?? id,
     kind: worker ? 'worker' : 'tool',
@@ -92,5 +126,6 @@ export function updateActivity(id: number, update: Record<string, unknown>, prev
     status,
     tone,
     ...(worker && identifier(update.sessionId ?? update.subagentId) !== null ? { workerId: identifier(update.sessionId ?? update.subagentId) ?? undefined } : {}),
+    ...(resolvedActor !== undefined ? { actor: resolvedActor } : {}),
   }
 }

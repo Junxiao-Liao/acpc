@@ -25,7 +25,7 @@ import { replyError } from './api'
 import { useLocalEvents } from './useLocalEvents'
 import { LocalFormPrompt } from './LocalFormPrompt'
 import { useLocalSessionControls } from './useLocalSessionControls'
-import { liveControlValues, thoughtLevelControl } from '../hosted/modelEffort'
+import { liveControlValues, modeControl, thoughtLevelControl } from '../hosted/modelEffort'
 
 const scrollPositions = new Map<string, number>()
 const focusWanted = new Map<string, boolean>()
@@ -341,26 +341,46 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
 
   const {
     controls,
+    selectedMode,
     busy: controlsBusy,
     refreshControls,
     searchModels,
     selectModel,
     selectEffort,
+    selectMode,
   } = useLocalSessionControls(id, active, setNotice)
   const thoughtControl = thoughtLevelControl(controls)
+  const activeModeControl = modeControl(controls)
   const liveControls = useMemo(() => liveControlValues(liveEvents, id), [liveEvents, id])
   const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
+  const controlModeOptions = liveControls.modeOptions ?? activeModeControl.options
+  const currentMode = liveControls.mode ?? activeModeControl.current ?? selectedMode ?? controlModeOptions[0]?.value ?? 'manual'
 
   const modelControl = active ? (
-    <ModelSearchControl
-      currentModel={liveControls.model ?? controls?.current_model}
-      currentEffort={liveControls.effort ?? (controlEffortOptions.length === 0 && liveControls.effortOptions !== undefined ? undefined : thoughtControl.current)}
-      effortOptions={controlEffortOptions}
-      disabled={actionBusy || busy || controlsBusy}
-      search={searchModels}
-      onSelect={selectModel}
-      onEffortSelect={selectEffort}
-    />
+    <div className="inline-control">
+      <select
+        className="quiet-button mode-select"
+        aria-label="Execution mode"
+        value={controlModeOptions.some((option) => option.value === currentMode) ? currentMode : (controlModeOptions[0]?.value ?? '')}
+        disabled={actionBusy || busy || controlsBusy}
+        onChange={(event) => void selectMode(event.currentTarget.value)}
+      >
+        {controlModeOptions.map((option) => (
+          <option key={option.value} value={option.value}>
+            Mode: {option.name}
+          </option>
+        ))}
+      </select>
+      <ModelSearchControl
+        currentModel={liveControls.model ?? controls?.current_model}
+        currentEffort={liveControls.effort ?? (controlEffortOptions.length === 0 && liveControls.effortOptions !== undefined ? undefined : thoughtControl.current)}
+        effortOptions={controlEffortOptions}
+        disabled={actionBusy || busy || controlsBusy}
+        search={searchModels}
+        onSelect={selectModel}
+        onEffortSelect={selectEffort}
+      />
+    </div>
   ) : undefined
 
   const attention = (

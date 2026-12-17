@@ -26,6 +26,7 @@ pub struct OrchestrationConfig<'a> {
     pub store: &'a LocalEventStore,
     pub local_cwd: &'a Path,
     pub active: &'a ActiveOrchestration,
+    pub approval_mode: Option<&'a str>,
 }
 
 pub fn consumer_subscription_warning(
@@ -333,7 +334,7 @@ impl OrchestrationSession {
             store: config.store.clone(),
             local_cwd: config.local_cwd.to_path_buf(),
             active: config.active.clone(),
-            forms: lead.forms(),
+            approval_mode: config.approval_mode.map(str::to_owned),
         };
         let notice = control.take_resume_notice().await;
         let (prompt, bootstrap_attempt) =
@@ -420,6 +421,12 @@ impl OrchestrationSession {
             first_prompt(&instructions, notice, text)
         };
         (prompt, true)
+    }
+
+    pub async fn set_mode(&self, mode_id: &str) {
+        if let Some(control) = self.control.as_ref() {
+            control.set_children_mode(mode_id).await;
+        }
     }
 
     pub async fn shutdown(self) {

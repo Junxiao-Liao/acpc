@@ -1,3 +1,4 @@
+pub mod approval_mode;
 pub mod approvals;
 pub mod capabilities;
 pub mod elicitation;

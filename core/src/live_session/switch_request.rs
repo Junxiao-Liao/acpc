@@ -15,6 +15,7 @@ pub(super) struct SwitchRequest {
 pub(super) enum ModelConfigRequestKind {
     SelectModel(String),
     SetThoughtLevel(String),
+    SetMode(String),
 }
 
 pub(super) struct ModelConfigRequest {

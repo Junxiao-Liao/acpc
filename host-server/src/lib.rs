@@ -178,6 +178,10 @@ pub fn router(state: HostState) -> Router {
             axum::routing::post(login_routes::set_session_effort),
         )
         .route(
+            "/api/sessions/{id}/mode",
+            axum::routing::post(login_routes::set_session_mode),
+        )
+        .route(
             "/api/sessions/{id}/prompts",
             axum::routing::post(routes::submit_prompt),
         )

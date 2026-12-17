@@ -64,6 +64,16 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
         }
         return UiAction::OpenModelPicker(query.to_owned());
     }
+    if text == "/mode" {
+        return UiAction::OpenModePicker;
+    }
+    if let Some(mode) = text.strip_prefix("/mode ") {
+        let mode = mode.trim();
+        if !mode.is_empty() {
+            return UiAction::SetMode(mode.to_owned());
+        }
+        return UiAction::OpenModePicker;
+    }
     if text == "/effort" {
         return UiAction::CycleThoughtLevel(1);
     }

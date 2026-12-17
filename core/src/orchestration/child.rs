@@ -40,7 +40,7 @@ impl ChildSession {
             &config.local_cwd,
             &config.active,
             tier,
-            config.forms,
+            false,
             false,
         )
         .await?;
@@ -62,6 +62,9 @@ impl ChildSession {
             requested_model.as_deref(),
         )
         .await;
+        if let Some(mode_id) = config.approval_mode.as_deref() {
+            let _ = native.set_mode(mode_id).await;
+        }
         let fallback_enabled = tier != OrchestrationTier::Worker
             && native
                 .delegation

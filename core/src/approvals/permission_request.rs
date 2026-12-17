@@ -10,6 +10,7 @@ pub(super) struct PermissionRequest {
     pub allow_once: Option<String>,
     pub reject_once: Option<String>,
     pub exact_action: Option<[u8; 32]>,
+    pub workspace_edit: bool,
 }
 
 pub(super) fn parse_request(
@@ -86,6 +87,7 @@ pub(super) fn parse_request(
             .filter(|subject| subject.get("type").and_then(Value::as_str) == Some("command"))
             .and_then(exact_command_action);
     }
+    let workspace_edit = is_workspace_edit(tool_call);
     Some(PermissionRequest {
         rpc_id,
         card: PermissionCard {
@@ -99,7 +101,21 @@ pub(super) fn parse_request(
         allow_once,
         reject_once,
         exact_action,
+        workspace_edit,
     })
+}
+
+fn is_workspace_edit(tool_call: Option<&serde_json::Map<String, Value>>) -> bool {
+    let Some(kind) = tool_call
+        .and_then(|call| call.get("kind"))
+        .and_then(Value::as_str)
+    else {
+        return false;
+    };
+    matches!(
+        kind.to_ascii_lowercase().as_str(),
+        "edit" | "write" | "create" | "patch" | "apply_patch"
+    )
 }
 
 fn exact_action(tool_call: Option<&serde_json::Map<String, Value>>) -> Option<[u8; 32]> {

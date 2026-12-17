@@ -35,10 +35,12 @@ pub struct Negotiated {
 pub fn initialize(forms: bool) -> Value {
     let info = json!({"name":"acpc","version":env!("CARGO_PKG_VERSION")});
     let mut capabilities = json!({});
+    let mut client_capabilities = json!({});
     if forms {
         capabilities["elicitation"] = json!({"form":{}});
+        client_capabilities["elicitation"] = json!({"form":{}});
     }
-    json!({"protocolVersion":2,"info": info,"capabilities":capabilities,"clientInfo":info,"clientCapabilities":{}})
+    json!({"protocolVersion":2,"info": info,"capabilities":capabilities,"clientInfo":info,"clientCapabilities":client_capabilities})
 }
 
 pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {

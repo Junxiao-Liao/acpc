@@ -129,7 +129,7 @@ fn append_block(
 
 fn fold_kind(item: &TranscriptItem) -> Option<FoldKind> {
     match item {
-        TranscriptItem::Thought(_) => Some(FoldKind::Thought),
+        TranscriptItem::Thought { .. } => Some(FoldKind::Thought),
         TranscriptItem::Tool { title, .. } if is_search_tool(title) => Some(FoldKind::SearchTool),
         _ => None,
     }
@@ -212,22 +212,37 @@ fn fold_summary_line(
             (glyph, color, parts.join(" · "))
         }
     };
-    RenderedLine::plain(
-        Line::from(vec![
-            Span::styled(format!("  {glyph} "), Style::default().fg(glyph_color)),
-            Span::styled(
-                summary.clone(),
-                text_muted_style().add_modifier(if kind == FoldKind::Thought {
-                    Modifier::ITALIC
-                } else {
-                    Modifier::empty()
-                }),
-            ),
-            Span::styled(format!("  {toggle}"), accent_style()),
-        ]),
-        summary,
-        4,
-        None,
-    )
-    .with_fold_key(key)
+    let mut actors: Vec<&str> = Vec::new();
+    for item in items {
+        let actor = match item {
+            TranscriptItem::Thought { actor, .. } | TranscriptItem::Tool { actor, .. } => {
+                actor.as_deref()
+            }
+            _ => None,
+        };
+        if let Some(actor) = actor.filter(|a| !a.is_empty())
+            && !actors.contains(&actor)
+        {
+            actors.push(actor);
+        }
+    }
+    let mut spans = vec![
+        Span::styled(format!("  {glyph} "), Style::default().fg(glyph_color)),
+        Span::styled(
+            summary.clone(),
+            text_muted_style().add_modifier(if kind == FoldKind::Thought {
+                Modifier::ITALIC
+            } else {
+                Modifier::empty()
+            }),
+        ),
+    ];
+    if !actors.is_empty() {
+        spans.push(Span::styled(
+            format!(" · {}", actors.join(", ")),
+            Style::default().fg(crate::tui_app::theme::text_faint_color()),
+        ));
+    }
+    spans.push(Span::styled(format!("  {toggle}"), accent_style()));
+    RenderedLine::plain(Line::from(spans), summary, 4, None).with_fold_key(key)
 }

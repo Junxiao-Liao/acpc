@@ -12,7 +12,7 @@ use crate::tui_app::theme::{
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, render_scrollbar};
 use crate::tui_app::worker_display::{
-    compact_label, tier_label, worker_needs_approval, worker_status_color,
+    compact_label, tier_label, worker_actor_label, worker_needs_approval, worker_status_color,
 };
 use crate::tui_app::worker_tree::{WorkerNode, WorkerStatus};
 
@@ -117,7 +117,8 @@ pub fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_m
 
 fn display_rows(state: &TuiState, compact: bool) -> Vec<DisplayRow> {
     let mut rows = Vec::new();
-    let lead_right = state.harness.clone();
+    let lead_right = crate::tui_app::worker_display::active_actor_label(state)
+        .unwrap_or_else(|| state.harness.clone());
     rows.push(DisplayRow {
         session_id: None,
         depth: 0,
@@ -165,6 +166,7 @@ fn display_rows(state: &TuiState, compact: bool) -> Vec<DisplayRow> {
             });
             continue;
         }
+        let actor = worker_actor_label(node, state);
         let name = format!("{} · {}", tier_label(&node.tier), node.name);
         rows.push(DisplayRow {
             session_id: Some(node.session_id.clone()),
@@ -175,6 +177,17 @@ fn display_rows(state: &TuiState, compact: bool) -> Vec<DisplayRow> {
             status: Some(node.status),
             selected,
         });
+        if !actor.is_empty() {
+            rows.push(DisplayRow {
+                session_id: Some(node.session_id.clone()),
+                depth,
+                primary: false,
+                left: actor,
+                right: String::new(),
+                status: None,
+                selected,
+            });
+        }
         rows.push(DisplayRow {
             session_id: Some(node.session_id.clone()),
             depth,

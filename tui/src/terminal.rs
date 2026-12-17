@@ -30,6 +30,11 @@ pub async fn run_plain_or_oneshot(
     if let Some(prompt) = prompt {
         if let Some(active) = context.orchestration.as_ref() {
             let registry = store.load_registry().await?;
+            let saved_mode = store
+                .load_settings()
+                .await
+                .ok()
+                .map(|settings| settings.approval_mode);
             return orchestration_output::prompt(
                 session,
                 store,
@@ -40,6 +45,7 @@ pub async fn run_plain_or_oneshot(
                     store,
                     local_cwd: &context.local_cwd,
                     active,
+                    approval_mode: saved_mode.as_deref(),
                 },
             )
             .await;
@@ -59,6 +65,21 @@ pub async fn run_plain_or_oneshot(
     let mut bridge = open_plain_bridge(session, store, logical_session_id, context).await;
     let mut lines = TerminalInput::new()?;
     let mut broker = DecisionBroker::new(store.clone(), logical_session_id);
+    let mut active_mode = session
+        .controls()
+        .mode_option()
+        .and_then(|option| option.current_value_str().map(str::to_owned));
+    if active_mode.is_none()
+        && let Ok(settings) = store.load_settings().await
+        && !settings.approval_mode.trim().is_empty()
+    {
+        active_mode = Some(settings.approval_mode);
+    }
+    if let Some(mode) = active_mode.as_deref() {
+        broker
+            .set_policy(acpc_protocol::approval_mode::classify_mode_id(mode))
+            .await;
+    }
     let queue = TurnQueue::new(store.clone(), logical_session_id);
     let mut orch_session = OrchestrationSession::default();
     let mut deferred = None::<String>;
@@ -80,6 +101,7 @@ pub async fn run_plain_or_oneshot(
                                 store,
                                 local_cwd: &context.local_cwd,
                                 active,
+                                approval_mode: active_mode.as_deref(),
                             },
                             &turn.text,
                             &root_scope,
@@ -256,6 +278,18 @@ pub async fn run_plain_or_oneshot(
                     .await;
                     continue;
                 }
+                if line == "/mode" || line.starts_with("/mode ") {
+                    handle_mode_command(
+                        session,
+                        store,
+                        &broker,
+                        &orch_session,
+                        &mut active_mode,
+                        line.strip_prefix("/mode").unwrap_or("").trim(),
+                    )
+                    .await;
+                    continue;
+                }
                 if line == "/effort" || line.starts_with("/effort ") {
                     handle_effort_command(
                         session,
@@ -286,7 +320,7 @@ pub async fn run_plain_or_oneshot(
                 }
                 if line.starts_with('/') {
                     eprintln!(
-                        "Use plain text for a prompt, /cancel-turn, /switch <harness>, /model [query], /effort [level], /research [depth] <topic>, /login, or /quit."
+                        "Use plain text for a prompt, /cancel-turn, /switch <harness>, /model [query], /mode [id], /effort [level], /research [depth] <topic>, /login, or /quit."
                     );
                     continue;
                 }
@@ -368,6 +402,68 @@ async fn handle_model_command(
         for model in search.matches {
             eprintln!("  {}  {}", model.id, model.name);
         }
+    }
+}
+
+async fn handle_mode_command(
+    session: &mut Session,
+    store: &LocalEventStore,
+    broker: &DecisionBroker,
+    orch_session: &OrchestrationSession,
+    active_mode: &mut Option<String>,
+    arg: &str,
+) {
+    let (choices, native) = session.controls().effective_mode_choices();
+    let current = session
+        .controls()
+        .mode_option()
+        .and_then(|option| option.current_value_str().map(str::to_owned))
+        .or_else(|| active_mode.clone())
+        .unwrap_or_else(|| "manual".to_owned());
+    if arg.is_empty() {
+        let kind = if native { "native ACP" } else { "client" };
+        eprintln!("Available modes ({kind}):");
+        for choice in choices {
+            let marker = if choice.value.eq_ignore_ascii_case(&current) {
+                "*"
+            } else {
+                " "
+            };
+            let desc = choice.description.as_deref().unwrap_or("");
+            eprintln!(" {marker} {}  {}  {}", choice.value, choice.name, desc);
+        }
+        return;
+    }
+    let Some(resolved) =
+        acpc_protocol::approval_mode::match_requested_mode(arg, &choices).map(str::to_owned)
+    else {
+        let valid = choices
+            .iter()
+            .map(|choice| choice.value.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        eprintln!("Unknown mode '{arg}'. Use one of: {valid}");
+        return;
+    };
+    let result = if native {
+        session.set_mode(&resolved).await
+    } else {
+        Ok(resolved.clone())
+    };
+    match result {
+        Ok(applied) => {
+            *active_mode = Some(applied.clone());
+            broker
+                .set_policy(acpc_protocol::approval_mode::classify_mode_id(&applied))
+                .await;
+            orch_session.set_mode(&applied).await;
+            if let Ok(mut settings) = store.load_settings().await {
+                settings.approval_mode = applied.clone();
+                let _ = store.save_settings(&settings).await;
+            }
+            eprintln!("Mode: {applied}");
+        }
+        Err(error) => eprintln!("Mode update failed: {error}"),
     }
 }
 

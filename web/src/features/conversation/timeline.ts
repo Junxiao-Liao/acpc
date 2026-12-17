@@ -1,10 +1,10 @@
-import { activityKey, identifier, record, rootOrchestrationUpdate, updateActivity } from '../../hosted/activityProjection'
+import { activityKey, formatActor, identifier, modelFromUpdate, record, rootOrchestrationUpdate, updateActivity } from '../../hosted/activityProjection'
 import type { Activity } from '../../hosted/activityProjection'
 import type { HistoryPage, SessionEvent } from './types'
 
 export type TimelineRow =
   | { key: string; firstSeq: number; revision: number; kind: 'prompt'; text: string }
-  | { key: string; firstSeq: number; revision: number; kind: 'message'; text: string }
+  | { key: string; firstSeq: number; revision: number; kind: 'message'; text: string; actor?: string }
   | { key: string; firstSeq: number; revision: number; kind: 'activity'; activity: Activity }
 
 export type TimelineSnapshot = {
@@ -53,6 +53,8 @@ class Timeline {
   private rowIndexes = new Map<string, number>()
   private anonymousKey: string | null = null
   private bindingEpoch = 0
+  private currentHarness: string | undefined
+  private currentModel: string | undefined
   private cursorValue = 0
   private floorValue = 1
   private liveFloorValue = 1
@@ -184,7 +186,25 @@ class Timeline {
     this.rows.forEach((item, itemIndex) => this.rowIndexes.set(item.key, itemIndex))
   }
 
+  private applyActorEvent(event: SessionEvent) {
+    if (event.kind === 'harness_bound') {
+      this.currentHarness = identifier(event.harness_id) ?? undefined
+      this.currentModel = identifier(event.model_id) ?? undefined
+      return
+    }
+    if (event.kind !== 'agent_update' && !rootOrchestrationUpdate(event)) return
+    const update = record(event.update)
+    if (update === null) return
+    const model = modelFromUpdate(update)
+    if (model !== undefined) this.currentModel = model
+  }
+
+  private currentActor(): string | undefined {
+    return formatActor(this.currentHarness, this.currentModel)
+  }
+
   private applyRow(event: SessionEvent) {
+    this.applyActorEvent(event)
     if (event.kind === 'harness_bound') {
       this.bindingEpoch += 1
       this.anonymousKey = null
@@ -214,7 +234,12 @@ class Timeline {
     if (scoped !== null) {
       const key = `activity:${this.bindingEpoch}:${scoped}`
       const index = this.rowIndexes.get(key)
-      const activity = updateActivity(event.seq, update, index === undefined ? undefined : (this.rows[index] as Extract<TimelineRow, { kind: 'activity' }>).activity)
+      const activity = updateActivity(
+        event.seq,
+        update,
+        index === undefined ? undefined : (this.rows[index] as Extract<TimelineRow, { kind: 'activity' }>).activity,
+        this.currentActor(),
+      )
       if (index === undefined) {
         this.rowIndexes.set(key, this.rows.length)
         this.appendRow({ key, firstSeq: event.seq, revision: this.revision, kind: 'activity', activity })
@@ -246,7 +271,8 @@ class Timeline {
       if (full && fragment === null) return
       this.anonymousKey = messageId === null ? key : null
       this.rowIndexes.set(key, this.rows.length)
-      this.appendRow({ key, firstSeq: event.seq, revision: this.revision, kind: 'message', text: fragment ?? '' })
+      const actor = this.currentActor()
+      this.appendRow({ key, firstSeq: event.seq, revision: this.revision, kind: 'message', text: fragment ?? '', ...(actor !== undefined ? { actor } : {}) })
       return
     }
     if (full && fragment === null) {
@@ -265,6 +291,9 @@ class Timeline {
     this.rowIndexes.clear()
     this.anonymousKey = null
     this.bindingEpoch = 0
+    this.currentHarness = undefined
+    this.currentModel = undefined
+    for (const event of this.controlEventsValue) this.applyActorEvent(event)
     for (const event of events) this.applyRow(event)
     this.invalidate()
   }

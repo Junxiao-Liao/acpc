@@ -339,10 +339,14 @@ pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine
             }
             lines.push(RenderedLine::empty());
         }
-        TranscriptItem::Thought(text) => {
+        TranscriptItem::Thought { text, actor } => {
+            let label = match actor.as_deref() {
+                Some(actor) if !actor.is_empty() => format!("  thinking · {actor}"),
+                _ => "  thinking".to_owned(),
+            };
             lines.push(RenderedLine::plain(
                 Line::from(Span::styled(
-                    "  thinking",
+                    label,
                     Style::default()
                         .fg(text_faint_color())
                         .add_modifier(Modifier::ITALIC),
@@ -370,13 +374,29 @@ pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine
             }
             lines.push(RenderedLine::empty());
         }
-        TranscriptItem::Assistant(text) => {
+        TranscriptItem::Assistant { text, actor } => {
+            if let Some(actor) = actor.as_deref().filter(|a| !a.is_empty()) {
+                lines.push(RenderedLine::plain(
+                    Line::from(Span::styled(
+                        format!("  {actor}"),
+                        Style::default().fg(text_faint_color()),
+                    )),
+                    String::new(),
+                    2,
+                    None,
+                ));
+            }
             let mut md = render_markdown_wrapped(text, wrap_width);
             code_blocks.append(&mut md.code_blocks);
             lines.extend(md.lines);
             lines.push(RenderedLine::empty());
         }
-        TranscriptItem::Tool { title, status, .. } => {
+        TranscriptItem::Tool {
+            title,
+            status,
+            actor,
+            ..
+        } => {
             let (glyph, color) = match status.as_str() {
                 "completed" | "done" | "ok" => ("✓", ok_color()),
                 "failed" | "error" => ("×", err_color()),
@@ -387,19 +407,21 @@ pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine
                 _ => ("●", tool_color()),
             };
             let src = format!("{title} [{status}]");
-            let rendered = RenderedLine::plain(
-                Line::from(vec![
-                    Span::styled(format!("  {glyph} "), Style::default().fg(color)),
-                    Span::styled(title.clone(), text_muted_style()),
-                    Span::styled(
-                        format!("  [{status}]"),
-                        Style::default().fg(text_faint_color()),
-                    ),
-                ]),
-                src,
-                4,
-                None,
-            );
+            let mut spans = vec![
+                Span::styled(format!("  {glyph} "), Style::default().fg(color)),
+                Span::styled(title.clone(), text_muted_style()),
+                Span::styled(
+                    format!("  [{status}]"),
+                    Style::default().fg(text_faint_color()),
+                ),
+            ];
+            if let Some(actor) = actor.as_deref().filter(|a| !a.is_empty()) {
+                spans.push(Span::styled(
+                    format!(" · {actor}"),
+                    Style::default().fg(text_faint_color()),
+                ));
+            }
+            let rendered = RenderedLine::plain(Line::from(spans), src, 4, None);
             lines.push(rendered);
         }
         TranscriptItem::WorkerAnchor(_) => {}
@@ -425,10 +447,18 @@ fn append_streaming(
     lines: &mut Vec<RenderedLine>,
     code_blocks: &mut Vec<String>,
 ) {
+    let stream_actor = state
+        .streaming_actor
+        .clone()
+        .or_else(|| crate::tui_app::worker_display::active_actor_label(state));
     if !state.streaming_thought.is_empty() {
+        let label = match stream_actor.as_deref() {
+            Some(actor) if !actor.is_empty() => format!("  thinking… · {actor}"),
+            _ => "  thinking…".to_owned(),
+        };
         lines.push(RenderedLine::plain(
             Line::from(Span::styled(
-                "  thinking…",
+                label,
                 Style::default()
                     .fg(text_faint_color())
                     .add_modifier(Modifier::ITALIC),
@@ -456,6 +486,17 @@ fn append_streaming(
         }
     }
     if !state.streaming_assistant.is_empty() {
+        if let Some(actor) = stream_actor.as_deref().filter(|a| !a.is_empty()) {
+            lines.push(RenderedLine::plain(
+                Line::from(Span::styled(
+                    format!("  {actor}"),
+                    Style::default().fg(text_faint_color()),
+                )),
+                String::new(),
+                2,
+                None,
+            ));
+        }
         let offset = code_blocks.len();
         let mut md = render_markdown_wrapped(&state.streaming_assistant, wrap_width);
         for rendered in &mut md.lines {
@@ -471,18 +512,17 @@ fn append_streaming(
             .turn_started_at
             .map(|start| format!(" ({}s)", start.elapsed().as_secs()))
             .unwrap_or_default();
-        lines.push(
-            RenderedLine::plain(
-                Line::from(vec![
-                    Span::styled(format!("  {spinner} "), accent_style()),
-                    Span::styled(format!("Working{elapsed}..."), text_muted_style()),
-                ]),
-                String::new(),
-                4,
-                None,
-            )
-            .animated(),
-        );
+        let mut spans = vec![
+            Span::styled(format!("  {spinner} "), accent_style()),
+            Span::styled(format!("Working{elapsed}..."), text_muted_style()),
+        ];
+        if let Some(actor) = stream_actor.as_deref().filter(|a| !a.is_empty()) {
+            spans.push(Span::styled(
+                format!(" · {actor}"),
+                Style::default().fg(text_faint_color()),
+            ));
+        }
+        lines.push(RenderedLine::plain(Line::from(spans), String::new(), 4, None).animated());
     }
 }
 

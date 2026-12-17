@@ -2,8 +2,8 @@ import { record } from './activityProjection'
 import type { SessionEvent } from './types'
 
 export type FieldKind = 'string' | 'integer' | 'number' | 'boolean' | 'array'
-export type FormChoice = { value: string; label: string }
-export type FormField = { name: string; kind: FieldKind; required: boolean; title: string | null; choices: FormChoice[] }
+export type FormChoice = { value: string; label: string; description?: string | null }
+export type FormField = { name: string; kind: FieldKind; required: boolean; title: string | null; description?: string | null; choices: FormChoice[] }
 export type FormRequest = { id: string; message: string }
 export type FormView = { card: { decision_id: string; message: string }; fields: FormField[] }
 export type Value = string | string[] | number | boolean

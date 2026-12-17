@@ -90,6 +90,9 @@ async fn resume_session_inner(
     )
     .await;
     let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
+    if !settings.approval_mode.trim().is_empty() {
+        let _ = live.set_mode(settings.approval_mode.clone()).await;
+    }
     let inserted = {
         let mut sessions = state.sessions.lock().await;
         if sessions.contains_key(&id) || sessions.len() >= SESSION_LIMIT {

@@ -155,6 +155,7 @@ async fn create_session_inner(
         harness_id,
         native_session_id: session.native_id.clone(),
         cwd: Some(wire_cwd.clone()),
+        model_id: session.controls().current_model.clone().or(requested_model),
     };
     let recorded = async {
         state.store.create(logical_session_id, &wire_cwd).await?;
@@ -176,6 +177,9 @@ async fn create_session_inner(
         lease,
         workspace,
     );
+    if !settings.approval_mode.trim().is_empty() {
+        let _ = live.set_mode(settings.approval_mode.clone()).await;
+    }
     let inserted = {
         let mut sessions = state.sessions.lock().await;
         if sessions.len() >= SESSION_LIMIT {

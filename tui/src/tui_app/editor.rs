@@ -142,6 +142,27 @@ impl ComposerEditor {
         }
     }
 
+    pub fn delete_word_forward(&mut self) {
+        let after = &self.text[self.cursor..];
+        let mut offset = 0usize;
+        for ch in after.chars() {
+            if !ch.is_whitespace() {
+                break;
+            }
+            offset += ch.len_utf8();
+        }
+        for ch in after[offset..].chars() {
+            if ch.is_whitespace() {
+                break;
+            }
+            offset += ch.len_utf8();
+        }
+        if offset > 0 {
+            let end = (self.cursor + offset).min(self.text.len());
+            self.text.drain(self.cursor..end);
+        }
+    }
+
     pub fn delete_to_line_start(&mut self) {
         let start = self.text[..self.cursor]
             .rfind('\n')

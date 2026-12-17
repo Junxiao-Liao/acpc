@@ -261,6 +261,67 @@ def mock_agent():
                     str(content.get("c_bool", "missing")).lower(),
                     content.get("d_enum", "missing"),
                 )
+            elif prompt_text == "question test":
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "pty-question",
+                        "method": "elicitation/create",
+                        "params": {
+                            "sessionId": session_id,
+                            "mode": "form",
+                            "message": "Architecture decisions",
+                            "requestedSchema": {
+                                "type": "object",
+                                "required": ["question_1", "question_2"],
+                                "properties": {
+                                    "question_1": {
+                                        "type": "string",
+                                        "title": "Which storage engine?",
+                                        "oneOf": [
+                                            {"const": "sqlite", "title": "SQLite", "description": "Embedded file database"},
+                                            {"const": "postgres", "title": "PostgreSQL", "description": "Client-server SQL"},
+                                        ],
+                                    },
+                                    "question_1_other": {
+                                        "type": "string",
+                                        "title": "Other storage",
+                                    },
+                                    "question_1_note": {
+                                        "type": "string",
+                                        "title": "Note for storage",
+                                    },
+                                    "question_2": {
+                                        "type": "array",
+                                        "title": "Target platforms?",
+                                        "items": {
+                                            "anyOf": [
+                                                {"const": "linux", "title": "Linux"},
+                                                {"const": "macos", "title": "macOS"},
+                                                {"const": "windows", "title": "Windows"},
+                                            ]
+                                        },
+                                    },
+                                    "question_2_note": {
+                                        "type": "string",
+                                        "title": "Note for platforms",
+                                    },
+                                },
+                            },
+                        },
+                    }
+                )
+                response_line = sys.stdin.readline()
+                try:
+                    response_msg = json.loads(response_line)
+                    content = (response_msg.get("result") or {}).get("content") or {}
+                except json.JSONDecodeError:
+                    content = {}
+                reply = "q:{}:{}:{}".format(
+                    content.get("question_1", "missing"),
+                    content.get("question_1_note", "none"),
+                    ",".join(content.get("question_2", [])) if isinstance(content.get("question_2"), list) else "missing",
+                )
             elif prompt_text == "markdown test":
                 reply = "# Title\n\n- item with **bold** and `code`\n\n| Name | Count |\n| --- | ---: |\n| alpha | 12 |\n\n```rust\nfn main() {}\n```"
             elif role == "lead" and "ACPC SUBAGENT RESULTS:" not in prompt_text:
@@ -1294,7 +1355,10 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
             "[copy]",
         ):
             assert marker in screen(), f"missing markdown rendering {marker!r}:\n{screen()}"
-        mouse_drag(fd, 4, 24, 5)
+        echo_row = next(
+            idx + 1 for idx, line in enumerate(screen().splitlines()) if "echo(model-alpha): hello a4" in line
+        )
+        mouse_drag(fd, 4, 24, echo_row)
         wait_screen(screen, pump, "Copied (1 line(s), 20 chars)")
 
         os.write(fd, b"/model\r")
@@ -1362,7 +1426,7 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         wait_screen(screen, pump, "Type a message or /help")
 
         mouse_click(fd, 106, 32)
-        os.write(fd, b"\x1b[B\x1b[B\x1b[B")
+        os.write(fd, b"\x1b[B" * 6)
         wait_screen(screen, pump, "Ctrl+S")
         wait_screen(screen, pump, "Alt+, / Alt+.")
         os.write(fd, b"\x1b")
@@ -1423,6 +1487,8 @@ def check_a4_structured_form(cwd, data_dir):
     def interact(fd, pump, _text, screen):
         pump(0.8)
         os.write(fd, b"form test\r")
+        wait_screen(screen, pump, "ACP v2 Structured Form")
+        os.write(fd, b"\x06")
         wait_screen(screen, pump, "[form 1]")
         os.write(fd, b"\x06")
         wait_screen(screen, pump, "ACP v2 Structured Form")
@@ -1464,6 +1530,55 @@ def check_a4_structured_form(cwd, data_dir):
     )
     assert code == 0, f"structured form TUI exited with {code}: {out[-500:]}"
     assert "form:abc:2:false:large" in final, f"accepted form answer missing:\n{final}"
+
+
+def check_interactive_ux_upgrades(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"alpha beta")
+        pump(0.08)
+        os.write(fd, b"\x1b[1;5D")
+        pump(0.08)
+        os.write(fd, b"mid \r")
+        wait_screen(screen, pump, "echo(model-alpha): alpha mid beta")
+        assert "main/model-alpha" in screen(), f"harness/model attribution missing:\n{screen()}"
+
+        os.write(fd, b"\x1b[Z")
+        wait_screen(screen, pump, "mode:Allow Edits")
+        os.write(fd, b"\x1b[Z")
+        wait_screen(screen, pump, "mode:Bypass")
+        os.write(fd, b"approval keep\r")
+        wait_screen(screen, pump, "approval done")
+
+        os.write(fd, b"question test\r")
+        wait_screen(screen, pump, "Which storage engine?")
+        assert "SQLite" in screen() and "Embedded file database" in screen(), (
+            f"question options or descriptions missing:\n{screen()}"
+        )
+        pump(0.3)
+        os.write(fd, b"n")
+        pump(0.08)
+        os.write(fd, b"fast path\r")
+        pump(0.1)
+        os.write(fd, b"2")
+        wait_screen(screen, pump, "Target platforms?")
+        os.write(fd, b"1")
+        pump(0.08)
+        os.write(fd, b"2")
+        pump(0.08)
+        os.write(fd, b"\t")
+        wait_screen(screen, pump, "Review answers")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "q:postgres:fast path:linux,macos")
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"interactive UX upgrades TUI exited with {code}: {out[-500:]}"
+    assert "q:postgres:fast path:linux,macos" in final, f"question submission missing:\n{final}"
 
 
 def check_plain_features(cwd, data_dir):
@@ -1919,7 +2034,7 @@ def main():
         check_self_update(base)
         check_uninstall(base)
 
-        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision", "data-a4", "data-a4-form", "data-a5", "data-a5-3", "data-a5-fail", "data-a5-batch", "data-a5-approval"):
+        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision", "data-a4", "data-a4-form", "data-ux", "data-a5", "data-a5-3", "data-a5-fail", "data-a5-batch", "data-a5-approval"):
             data_dir = base / folder
             seed_harness(
                 acpc_binary(),
@@ -1981,6 +2096,7 @@ def main():
         check_fullscreen_zero_arg_and_fusion(workspace, base / "data-pty")
         check_a4_keyboard_effort_theme_mouse(workspace, base / "data-a4")
         check_a4_structured_form(workspace, base / "data-a4-form")
+        check_interactive_ux_upgrades(workspace, base / "data-ux")
         check_lazy_launch_and_failed_draft(workspace, base / "data-lazy", base / "data-failed", base)
         check_large_history_paging_and_checkpoint(workspace, base / "data-large")
         check_offline_history_hides_stale_approval(workspace, base / "data-stale")

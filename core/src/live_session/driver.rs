@@ -119,18 +119,44 @@ async fn drive(
                 let result = match &request.kind {
                     ModelConfigRequestKind::SelectModel(model_id) => session.set_model(model_id).await,
                     ModelConfigRequestKind::SetThoughtLevel(level) => session.set_thought_level(level).await,
+                    ModelConfigRequestKind::SetMode(mode_id) => {
+                        let applied = session.set_mode(mode_id).await;
+                        if let Ok(resolved) = &applied {
+                            *input.shared.desired_mode.lock().await = Some(resolved.clone());
+                            input
+                                .broker
+                                .set_policy(acpc_protocol::approval_mode::classify_mode_id(resolved))
+                                .await;
+                            if let Some(orch) = orch_session.as_ref() {
+                                orch.set_mode(resolved).await;
+                            }
+                        }
+                        applied.map(|_| ())
+                    }
                 };
                 if result.is_ok() {
-                    if let ModelConfigRequestKind::SelectModel(model_id) = &request.kind
-                        && let Ok(binding) = input.store.latest_binding(input.logical_session_id).await
-                    {
-                        restore_remembered_thought_level(
-                            session,
-                            &input.store,
-                            &binding.harness_id,
-                            Some(model_id),
-                        )
-                        .await;
+                    if let ModelConfigRequestKind::SelectModel(model_id) = &request.kind {
+                        let _ = input
+                            .store
+                            .append(
+                                input.logical_session_id,
+                                Event::AgentUpdate {
+                                    update: serde_json::json!({
+                                        "sessionUpdate": "current_model_update",
+                                        "currentModelId": model_id,
+                                    }),
+                                },
+                            )
+                            .await;
+                        if let Ok(binding) = input.store.latest_binding(input.logical_session_id).await {
+                            restore_remembered_thought_level(
+                                session,
+                                &input.store,
+                                &binding.harness_id,
+                                Some(model_id),
+                            )
+                            .await;
+                        }
                     }
                     *input.shared.controls.write().await = session.controls().clone();
                     if let ModelConfigRequestKind::SetThoughtLevel(level) = &request.kind {
@@ -207,6 +233,7 @@ async fn execute_turn(
             let Some(orchestration) = orch_session.as_mut() else {
                 return Err(anyhow!("orchestration session unavailable"));
             };
+            let active_mode = input.shared.desired_mode.lock().await.clone();
             let run = orchestration.run_turn_to_store(
                 session,
                 OrchestrationConfig {
@@ -214,6 +241,7 @@ async fn execute_turn(
                     store: &input.store,
                     local_cwd: &plan.cwd,
                     active: &plan.active,
+                    approval_mode: active_mode.as_deref(),
                 },
                 &turn.text,
                 &input.store,
@@ -263,6 +291,7 @@ async fn execute_turn(
                         kind,
                         "available_commands_update"
                             | "current_model_update"
+                            | "current_mode_update"
                             | "config_option_update"
                     );
                     if is_text_chunk {
@@ -333,6 +362,15 @@ async fn execute_turn(
         Err(error) => (TurnOutcome::Failed, Some(error)),
     };
     input.queue.finish(turn.id, outcome).await?;
+    if let Some(desired) = input.shared.desired_mode.lock().await.clone()
+        && session
+            .controls()
+            .mode_option()
+            .and_then(|option| option.current_value_str())
+            != Some(desired.as_str())
+    {
+        let _ = session.set_mode(&desired).await;
+    }
     *input.shared.controls.write().await = session.controls().clone();
     if outcome != TurnOutcome::Finished {
         if let Some(orchestration) = mem::take(orch_session) {

@@ -85,6 +85,11 @@ async fn resume(
         requested_model.as_deref(),
     )
     .await;
+    if let Ok(settings) = input.store.load_settings().await
+        && !settings.approval_mode.trim().is_empty()
+    {
+        let _ = session.set_mode(&settings.approval_mode).await;
+    }
     Ok(LaunchedSession {
         session_lease,
         session,
@@ -151,6 +156,12 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         requested_model.as_deref(),
     )
     .await;
+    if let Ok(settings) = input.store.load_settings().await
+        && !settings.approval_mode.trim().is_empty()
+    {
+        let _ = session.set_mode(&settings.approval_mode).await;
+    }
+    let active_model = session.controls().current_model.clone().or(requested_model);
     if let Err(error) = input.store.create(logical_session_id, &wire_cwd).await {
         session.shutdown().await;
         return Err(error);
@@ -159,6 +170,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         harness_id: harness_id.to_owned(),
         native_session_id: session.native_id.clone(),
         cwd: Some(wire_cwd),
+        model_id: active_model,
     }];
     events.extend(
         imported_updates

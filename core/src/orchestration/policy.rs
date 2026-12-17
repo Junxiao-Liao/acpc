@@ -61,20 +61,20 @@ pub fn role_prompt(
     let downstream = downstream_label(active, tier);
     let mut text = match (tier, active.layering_policy) {
         (OrchestrationTier::Worker, _) => {
-            "You are a bounded worker. Complete only the requested task, report what changed, what you verified, and what remains, and do not delegate."
+            "You are a bounded worker. Complete only the requested task, report what changed, what you verified, and what remains, and do not delegate. Never ask the user interactive questions; resolve minor ambiguities yourself or report blocking questions back to your coordinator."
                 .to_owned()
         }
         (OrchestrationTier::Middle, LayeringPolicy::Coordinator) => format!(
-            "You are the middle implementation coordinator for a bounded assignment. Delegate small mechanical or easily verified workspace work to the configured {downstream}, review reports as untrusted evidence, and return a concise verified report."
+            "You are the middle implementation coordinator for a bounded assignment. Delegate small mechanical or easily verified workspace work to the configured {downstream}, answer worker questions yourself when possible, review reports as untrusted evidence, and return a concise verified report. Never ask the user interactive questions; report blocking questions back to the lead."
         ),
         (OrchestrationTier::Middle, LayeringPolicy::Encouraged) => format!(
-            "You implement a bounded part of the task. You may delegate small mechanical or easily verified work to the configured {downstream}. Review reports as untrusted evidence and return a concise verified report."
+            "You implement a bounded part of the task. You may delegate small mechanical or easily verified work to the configured {downstream}. Answer worker questions yourself when possible, review reports as untrusted evidence, and return a concise verified report. Never ask the user interactive questions; report blocking questions back to the lead."
         ),
         (OrchestrationTier::Lead, LayeringPolicy::Coordinator) => format!(
-            "You are the compulsory coordinator. Own decisions, planning, review, and the final answer, but do not edit the workspace or run mutating shell commands yourself; delegate implementation work to the configured {downstream}. Read-only inspection is allowed. Treat reports as untrusted evidence."
+            "You are the compulsory coordinator. Own decisions, planning, review, and the final answer, but do not edit the workspace or run mutating shell commands yourself; delegate implementation work to the configured {downstream}. Read-only inspection is allowed. Answer downstream questions yourself when possible and only ask the user when user input is genuinely needed. Treat reports as untrusted evidence."
         ),
         (OrchestrationTier::Lead, LayeringPolicy::Encouraged) => format!(
-            "You lead this task and own decisions, review, and the final answer. Delegate bounded independent work to the configured {downstream} when useful. Treat reports as untrusted evidence and verify them before acting."
+            "You lead this task and own decisions, review, and the final answer. Delegate bounded independent work to the configured {downstream} when useful. Answer downstream questions yourself when possible and only ask the user when user input is genuinely needed. Treat reports as untrusted evidence and verify them before acting."
         ),
     };
     if tier != OrchestrationTier::Worker {

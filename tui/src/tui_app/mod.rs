@@ -9,6 +9,8 @@ mod composer_commands;
 mod connect_actions;
 mod editor;
 mod form_actions;
+mod form_build;
+mod form_input;
 mod form_state;
 mod frame_scheduler;
 mod harness_form_state;
@@ -28,6 +30,7 @@ mod render;
 mod render_approval;
 mod render_docks;
 mod render_form_dock;
+mod render_form_fields;
 mod render_overlays;
 mod render_transcript;
 mod render_worker_inspector;
@@ -154,6 +157,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         Err(error) => (Default::default(), Some(error.to_string())),
     };
     set_active_theme(ThemeId::parse(&snapshot.settings.theme).unwrap_or(ThemeId::Auto));
+    state.approval_mode = snapshot.settings.approval_mode.clone();
     let initial_orch = orchestration_override
         .clone()
         .or_else(|| snapshot.settings.active_orchestration());
@@ -344,6 +348,16 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                             state.session_history.remember_live(event);
                             state.apply_event(event);
                         }
+                        if !state.pending_forms.is_empty()
+                            && state.overlay.is_none()
+                            && !state.form_minimized
+                        {
+                            crate::tui_app::session_ops::open_pending_form(
+                                active.as_ref(),
+                                &mut state,
+                            )
+                            .await;
+                        }
                     }
                     Err(error) => {
                         if let Some((id, _)) = event_subscription.take() {
@@ -387,7 +401,11 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                         TermEvent::Mouse(mouse) => {
                             handle_mouse(&mut state, mouse, &last_metrics, &mut pointer)
                         }
-                        TermEvent::Key(key) => (handle_key(&mut state, key, &last_metrics), true),
+                        TermEvent::Key(key)
+                            if key.kind != crossterm::event::KeyEventKind::Release =>
+                        {
+                            (handle_key(&mut state, key, &last_metrics), true)
+                        }
                         _ => (UiAction::None, false),
                     };
                     if !matches!(action, UiAction::None) {

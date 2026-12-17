@@ -22,6 +22,8 @@ pub enum Event {
         native_session_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_id: Option<String>,
     },
     HandoffCompiled {
         from_harness: String,

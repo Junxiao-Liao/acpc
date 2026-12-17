@@ -7,6 +7,8 @@ use crate::tui_app::worker_tree::{
     WorkerNode, WorkerStatus, WorkerTextKind, bounded_text, first_nonempty_line, worker_key,
 };
 
+use crate::tui_app::worker_display::active_actor_label;
+
 pub fn apply_agent_update(state: &mut TuiState, update: &Value) {
     let kind = update
         .get("sessionUpdate")
@@ -15,6 +17,9 @@ pub fn apply_agent_update(state: &mut TuiState, update: &Value) {
     match kind {
         "agent_thought_chunk" | "agent_thought" => {
             if let Some(text) = update.get("content").and_then(message_text) {
+                if state.streaming_actor.is_none() {
+                    state.streaming_actor = active_actor_label(state);
+                }
                 if kind == "agent_thought_chunk" {
                     state.streaming_thought.push_str(&text);
                 } else {
@@ -26,7 +31,14 @@ pub fn apply_agent_update(state: &mut TuiState, update: &Value) {
         "agent_message_chunk" | "agent_message" => {
             if !state.streaming_thought.is_empty() {
                 let thought = std::mem::take(&mut state.streaming_thought);
-                state.transcript.push(TranscriptItem::Thought(thought));
+                let actor = state
+                    .streaming_actor
+                    .clone()
+                    .or_else(|| active_actor_label(state));
+                state.transcript.push(TranscriptItem::Thought {
+                    text: thought,
+                    actor,
+                });
                 state.bump_transcript();
             }
             let message_id = update
@@ -93,6 +105,7 @@ pub fn apply_agent_update(state: &mut TuiState, update: &Value) {
                 call_id,
                 title,
                 status,
+                actor: active_actor_label(state),
             });
             state.bump_transcript();
         }
@@ -123,7 +136,10 @@ pub fn apply_orchestration_update(
                 apply_worker_usage(state, session_id, update);
             }
         }
-        "available_commands_update" | "current_model_update" | "config_option_update" => {
+        "available_commands_update"
+        | "current_model_update"
+        | "current_mode_update"
+        | "config_option_update" => {
             if is_lead_scoped(state, session_id) {
                 state.controls.apply_session_update(update);
             } else {
@@ -491,13 +507,15 @@ fn append_message_chunk(state: &mut TuiState, message_id: &str, text: &str) {
     }
     if !message_id.is_empty()
         && let Some(index) = state.message_positions.get(message_id).copied()
-        && let Some(TranscriptItem::Assistant(existing)) = state.transcript.get_mut(index)
+        && let Some(TranscriptItem::Assistant { text: existing, .. }) =
+            state.transcript.get_mut(index)
     {
         existing.push_str(text);
         state.bump_transcript();
         return;
     }
     state.streaming_message_id = Some(message_id.to_owned());
+    state.streaming_actor = active_actor_label(state);
     state.streaming_assistant.push_str(text);
     state.bump_transcript();
 }
@@ -507,6 +525,7 @@ fn apply_full_message(state: &mut TuiState, message_id: &str, content: Option<&V
         if state.streaming_message_id.as_deref() == Some(message_id) {
             state.streaming_message_id = None;
             state.streaming_assistant.clear();
+            state.streaming_actor = None;
         }
         if !message_id.is_empty()
             && let Some(index) = state.message_positions.get(message_id).copied()
@@ -526,9 +545,10 @@ fn apply_full_message(state: &mut TuiState, message_id: &str, content: Option<&V
     }
     if !message_id.is_empty()
         && let Some(index) = state.message_positions.get(message_id).copied()
-        && let Some(item) = state.transcript.get_mut(index)
+        && let Some(TranscriptItem::Assistant { text: existing, .. }) =
+            state.transcript.get_mut(index)
     {
-        *item = TranscriptItem::Assistant(text);
+        *existing = text;
         state.bump_transcript();
         return;
     }
@@ -536,7 +556,10 @@ fn apply_full_message(state: &mut TuiState, message_id: &str, content: Option<&V
         state.flush_streaming();
     }
     let index = state.transcript.len();
-    state.transcript.push(TranscriptItem::Assistant(text));
+    state.transcript.push(TranscriptItem::Assistant {
+        text,
+        actor: active_actor_label(state),
+    });
     if !message_id.is_empty() {
         state.message_positions.insert(message_id.to_owned(), index);
     }

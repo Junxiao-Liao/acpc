@@ -19,7 +19,9 @@ use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::history_actions;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessPane, Overlay, SetupScreen, SetupStep};
-use crate::tui_app::preference_actions::{apply_set_theme, apply_thought_level};
+use crate::tui_app::preference_actions::{
+    apply_mode, apply_set_theme, apply_thought_level, open_mode_picker,
+};
 use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, SwitchHarnessRequest, build_active_model_picker,
     open_pending_form, orchestration_from_apply, spawn_resume_session, spawn_switch_harness,
@@ -445,6 +447,13 @@ pub async fn apply_idle_action(
         }
         UiAction::CycleThoughtLevel(delta) => {
             apply_thought_level(active.as_ref(), state, None, delta).await;
+        }
+        UiAction::OpenModePicker => open_mode_picker(state),
+        UiAction::SetMode(mode_id) => {
+            apply_mode(active.as_ref(), store, state, Some(&mode_id)).await;
+        }
+        UiAction::CycleMode => {
+            apply_mode(active.as_ref(), store, state, None).await;
         }
         UiAction::SetTheme(theme) => {
             apply_set_theme(store, state, theme).await;

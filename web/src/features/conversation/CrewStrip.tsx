@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from 'react'
 
+import { formatActor } from '../../hosted/activityProjection'
 import type { WorkerTreeRow } from './workers'
 import { latestWorkerActivity, workerActive, workerAttention, workerElapsedLabel, workerUsageLabel } from './workers'
 
@@ -51,6 +52,7 @@ export const CrewStrip = memo(function CrewStrip({
           const worker = row.worker
           const activity = latestWorkerActivity(worker)
           const usage = workerUsageLabel(worker)
+          const actor = formatActor(worker.harness, worker.model)
           return (
             <li key={row.id}>
               <button
@@ -68,6 +70,7 @@ export const CrewStrip = memo(function CrewStrip({
                 </span>
                 <span className="worker-tier-badge">{tierLabel(worker.tier)}</span>
                 <span className="crew-worker-name">{worker.title}</span>
+                {actor !== undefined && <span className="activity-actor">{actor}</span>}
                 <span className="crew-worker-status">{statusLabel(worker.status)}</span>
                 {activity !== '' && <span className="crew-worker-activity">{activity}</span>}
                 <span className="worker-elapsed">{workerElapsedLabel(worker, now)}</span>

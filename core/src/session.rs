@@ -58,10 +58,6 @@ impl Session {
         &self.controls
     }
 
-    pub(crate) fn forms(&self) -> bool {
-        self.forms
-    }
-
     pub(crate) fn attach_delegation(&mut self, delegation: SessionDelegation) {
         self.delegation = Some(delegation);
     }
@@ -177,6 +173,7 @@ impl Session {
                         Some(
                             "available_commands_update"
                                 | "current_model_update"
+                                | "current_mode_update"
                                 | "config_option_update"
                         )
                     ) {
@@ -221,6 +218,38 @@ impl Session {
             "thought level is not available for the active model"
         );
         self.set_config_option(&option.id, level).await
+    }
+
+    pub async fn set_mode(&mut self, mode_id: &str) -> anyhow::Result<String> {
+        let mode_id = mode_id.trim();
+        ensure!(!mode_id.is_empty(), "mode id must not be empty");
+        let Some(option) = self.controls.mode_option().cloned() else {
+            return Ok(mode_id.to_owned());
+        };
+        let resolved = option
+            .select_options()
+            .and_then(|choices| {
+                acpc_protocol::approval_mode::match_requested_mode(mode_id, choices)
+            })
+            .unwrap_or(mode_id)
+            .to_owned();
+        if option.current_value_str() == Some(resolved.as_str()) {
+            return Ok(resolved);
+        }
+        match self.set_config_option(&option.id, &resolved).await {
+            Ok(()) => Ok(resolved),
+            Err(error) if is_method_not_found(&error) => {
+                self.peer
+                    .call(
+                        "session/set_mode",
+                        json!({"sessionId": self.native_id, "modeId": resolved}),
+                    )
+                    .await?;
+                self.controls.note_config_value(&option.id, &resolved);
+                Ok(resolved)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub async fn prompt(
@@ -347,7 +376,7 @@ impl Session {
                         let in_scope = params.get("sessionId").and_then(Value::as_str)
                             == Some(self.native_id.as_str());
                         if method == "elicitation/create" {
-                            if version != Version::V2 || !self.forms {
+                            if !self.forms {
                                 reject_agent_request(&self.peer, id, &method).await?;
                             } else if let (Some(broker), false) = (broker, cancel_requested) {
                                 let redacted_params =

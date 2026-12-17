@@ -339,7 +339,10 @@ impl NativeConnection {
                     .unwrap_or("");
                 if matches!(
                     kind,
-                    "available_commands_update" | "current_model_update" | "config_option_update"
+                    "available_commands_update"
+                        | "current_model_update"
+                        | "current_mode_update"
+                        | "config_option_update"
                 ) {
                     control_updates.push(update.clone());
                     return Ok(());
@@ -458,7 +461,10 @@ impl NativeConnection {
                     .unwrap_or("");
                 if matches!(
                     kind,
-                    "available_commands_update" | "current_model_update" | "config_option_update"
+                    "available_commands_update"
+                        | "current_model_update"
+                        | "current_mode_update"
+                        | "config_option_update"
                 ) {
                     control_updates.push(update.clone());
                 }
@@ -516,7 +522,10 @@ fn control_update(method: &str, params: &Value) -> Option<Value> {
         .unwrap_or("");
     matches!(
         kind,
-        "available_commands_update" | "current_model_update" | "config_option_update"
+        "available_commands_update"
+            | "current_model_update"
+            | "current_mode_update"
+            | "config_option_update"
     )
     .then(|| update.clone())
 }

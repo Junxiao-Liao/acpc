@@ -391,6 +391,12 @@ pub enum Overlay {
     },
     Setup(Box<SetupScreen>),
     ModelPicker(Box<ModelPickerState>),
+    ModePicker {
+        modes: Vec<SessionConfigChoice>,
+        native: bool,
+        selected: usize,
+        scroll: usize,
+    },
     SwitchHarness {
         harnesses: Vec<String>,
         selected: usize,

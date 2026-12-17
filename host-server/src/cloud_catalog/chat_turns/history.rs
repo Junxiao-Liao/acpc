@@ -92,6 +92,7 @@ pub(crate) async fn history_page(
                 harness_id: row.get(1).map_err(|_| unavailable())?,
                 native_session_id: row.get(2).map_err(|_| unavailable())?,
                 cwd: None,
+                model_id: None,
             },
         });
     }

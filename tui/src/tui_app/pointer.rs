@@ -318,6 +318,7 @@ fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics:
         }
         ScrollZone::OverlayList => match state.overlay.as_mut() {
             Some(Overlay::Help { scroll })
+            | Some(Overlay::ModePicker { scroll, .. })
             | Some(Overlay::SwitchHarness { scroll, .. })
             | Some(Overlay::Sessions { scroll, .. })
             | Some(Overlay::WorkerInspector { scroll, .. }) => {
@@ -353,6 +354,7 @@ fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_of
         }
         ScrollZone::OverlayList => match state.overlay.as_mut() {
             Some(Overlay::Help { scroll })
+            | Some(Overlay::ModePicker { scroll, .. })
             | Some(Overlay::SwitchHarness { scroll, .. })
             | Some(Overlay::Sessions { scroll, .. })
             | Some(Overlay::WorkerInspector { scroll, .. }) => {

@@ -26,7 +26,7 @@ pub(crate) struct RuntimeOrchestration {
     pub store: LocalEventStore,
     pub local_cwd: PathBuf,
     pub active: ActiveOrchestration,
-    pub forms: bool,
+    pub approval_mode: Option<String>,
 }
 
 #[derive(Clone)]
@@ -258,6 +258,23 @@ impl SubagentControl {
             return state.children.is_empty();
         }
         false
+    }
+
+    pub(crate) fn set_children_mode<'a>(
+        &'a self,
+        mode_id: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+        Box::pin(async move {
+            let mut state = self.owner.shared.state.lock().await;
+            for slot in state.children.values_mut() {
+                if let ChildSlot::Idle(child) = slot {
+                    if let Some(native) = child.native.as_mut() {
+                        let _ = native.set_mode(mode_id).await;
+                    }
+                    child.control.set_children_mode(mode_id).await;
+                }
+            }
+        })
     }
 
     pub(crate) fn shutdown_children(

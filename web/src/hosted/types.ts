@@ -78,6 +78,8 @@ export type SessionEvent = {
   card?: unknown
   decision_id?: unknown
   turn_id?: unknown
+  harness_id?: unknown
+  model_id?: unknown
 }
 
 export type AttemptPreview = {

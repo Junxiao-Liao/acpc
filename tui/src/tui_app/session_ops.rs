@@ -284,6 +284,12 @@ pub async fn finalize_active(
     let orchestration = launched.orchestration.clone();
     let logical_session_id = launched.logical_session_id;
     let controls = launched.session.controls().clone();
+    if let Some(mode) = controls
+        .mode_option()
+        .and_then(|option| option.current_value_str())
+    {
+        state.approval_mode = mode.to_owned();
+    }
     state.local_cwd = launched.local_cwd.clone();
     state.reset_for_session(logical_session_id, launched.harness_id, controls);
     match history {
@@ -300,6 +306,13 @@ pub async fn finalize_active(
         orchestration.clone(),
     );
     live.set_orchestration_override(orchestration).await;
+    if !state.approval_mode.trim().is_empty() {
+        live.broker()
+            .set_policy(acpc_protocol::approval_mode::classify_mode_id(
+                &state.approval_mode,
+            ))
+            .await;
+    }
     ActiveSession {
         live,
         logical_session_id,
@@ -400,6 +413,7 @@ pub async fn open_pending_form_from_broker(broker: Option<&DecisionBroker>, stat
     let Some(first) = state.pending_forms.first() else {
         return;
     };
+    state.form_minimized = false;
     if let Some(broker) = broker {
         let cards = broker.cards().await;
         if let Some(BrokerCard::Form(view)) = cards

@@ -2,7 +2,7 @@ use acpc_protocol::capabilities::{ResearchDepth, format_research_command};
 use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::tui_app::form_state::{FormFieldKind, FormState};
+use crate::tui_app::form_input::{handle_form_esc, handle_form_key};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::model_picker_input::handle_model_picker_key;
 use crate::tui_app::overlay_state::{BridgeOverlay, Overlay, SetupStep, session_matches};
@@ -55,7 +55,11 @@ pub fn handle_overlay_key(
             }
             return UiAction::None;
         }
-        if let Some(Overlay::Form(form)) = state.overlay.take() {
+        if let Some(Overlay::Form(mut form)) = state.overlay.take() {
+            if let Some(action) = handle_form_esc(&mut form) {
+                state.overlay = Some(Overlay::Form(form));
+                return action;
+            }
             return UiAction::ResolveForm(form.decision_id, FormDecision::Cancel);
         }
         state.overlay = None;
@@ -144,6 +148,55 @@ pub fn handle_overlay_key(
             }
             result
         }
+        Overlay::ModePicker {
+            modes,
+            selected,
+            scroll,
+            ..
+        } => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                *selected = selected.saturating_sub(1);
+                if *selected < *scroll {
+                    *scroll = *selected;
+                }
+                UiAction::None
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if *selected + 1 < modes.len() {
+                    *selected += 1;
+                }
+                UiAction::None
+            }
+            KeyCode::PageUp => {
+                *selected = selected.saturating_sub(8);
+                *scroll = (*scroll).min(*selected);
+                UiAction::None
+            }
+            KeyCode::PageDown => {
+                *selected = selected
+                    .saturating_add(8)
+                    .min(modes.len().saturating_sub(1));
+                UiAction::None
+            }
+            KeyCode::Home => {
+                *selected = 0;
+                *scroll = 0;
+                UiAction::None
+            }
+            KeyCode::End => {
+                *selected = modes.len().saturating_sub(1);
+                UiAction::None
+            }
+            KeyCode::Enter => {
+                if let Some(choice) = modes.get(*selected) {
+                    keep_overlay = false;
+                    UiAction::SetMode(choice.value.clone())
+                } else {
+                    UiAction::None
+                }
+            }
+            _ => UiAction::None,
+        },
         Overlay::SwitchHarness {
             harnesses,
             selected,
@@ -405,152 +458,5 @@ fn handle_bridge_key(ov: &mut BridgeOverlay, key: KeyEvent, keep_overlay: &mut b
             }
             UiAction::None
         }
-    }
-}
-
-fn handle_form_key(
-    form: &mut FormState,
-    state: &mut TuiState,
-    key: KeyEvent,
-    keep_overlay: &mut bool,
-) -> UiAction {
-    if key.code != KeyCode::Enter {
-        if !form.error.is_empty() && state.notice == form.error {
-            state.notice.clear();
-        }
-        form.error.clear();
-    }
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('d') {
-        *keep_overlay = false;
-        return UiAction::ResolveForm(form.decision_id, FormDecision::Decline);
-    }
-    if form.use_raw_json {
-        return match key.code {
-            KeyCode::Enter => match form.build_answer() {
-                Ok(content) => {
-                    UiAction::ResolveForm(form.decision_id, FormDecision::Accept { content })
-                }
-                Err(message) => {
-                    form.error = message.clone();
-                    state.notice = message;
-                    UiAction::None
-                }
-            },
-            _ => {
-                form.raw_json.handle_key(key);
-                UiAction::None
-            }
-        };
-    }
-
-    let len = form.fields.len();
-    if len == 0 {
-        return match key.code {
-            KeyCode::Enter => match form.build_answer() {
-                Ok(content) => {
-                    UiAction::ResolveForm(form.decision_id, FormDecision::Accept { content })
-                }
-                Err(message) => {
-                    form.error = message.clone();
-                    state.notice = message;
-                    UiAction::None
-                }
-            },
-            _ => UiAction::None,
-        };
-    }
-    match key.code {
-        KeyCode::Up | KeyCode::BackTab => {
-            form.selected = (form.selected + len - 1) % len;
-            UiAction::None
-        }
-        KeyCode::Down | KeyCode::Tab => {
-            form.selected = (form.selected + 1) % len;
-            UiAction::None
-        }
-        KeyCode::Left => {
-            if let Some(field) = form.fields.get_mut(form.selected) {
-                match &mut field.kind {
-                    FormFieldKind::Boolean(b) => *b = !*b,
-                    FormFieldKind::Enum { options, selected } if !options.is_empty() => {
-                        *selected = (*selected + options.len() - 1) % options.len();
-                    }
-                    FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
-                        text.handle_key(key);
-                    }
-                    FormFieldKind::Enum { .. } => {}
-                }
-            }
-            UiAction::None
-        }
-        KeyCode::Right => {
-            if let Some(field) = form.fields.get_mut(form.selected) {
-                match &mut field.kind {
-                    FormFieldKind::Boolean(b) => *b = !*b,
-                    FormFieldKind::Enum { options, selected } if !options.is_empty() => {
-                        *selected = (*selected + 1) % options.len();
-                    }
-                    FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
-                        text.handle_key(key);
-                    }
-                    FormFieldKind::Enum { .. } => {}
-                }
-            }
-            UiAction::None
-        }
-        KeyCode::Char(' ') => {
-            if let Some(field) = form.fields.get_mut(form.selected) {
-                match &mut field.kind {
-                    FormFieldKind::Boolean(b) => *b = !*b,
-                    FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
-                        text.handle_key(key);
-                    }
-                    _ => {}
-                }
-            }
-            UiAction::None
-        }
-        KeyCode::Enter => match form.build_answer() {
-            Ok(content) => {
-                UiAction::ResolveForm(form.decision_id, FormDecision::Accept { content })
-            }
-            Err(message) => {
-                form.error = message.clone();
-                state.notice = message;
-                UiAction::None
-            }
-        },
-        KeyCode::Backspace | KeyCode::Delete | KeyCode::Home | KeyCode::End => {
-            if let Some(field) = form.fields.get_mut(form.selected) {
-                match &mut field.kind {
-                    FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
-                        text.handle_key(key);
-                    }
-                    _ => {}
-                }
-            }
-            UiAction::None
-        }
-        KeyCode::Char(ch) => {
-            if let Some(field) = form.fields.get_mut(form.selected) {
-                match &mut field.kind {
-                    FormFieldKind::Text(text) => {
-                        text.handle_key(key);
-                    }
-                    FormFieldKind::Number { text, .. }
-                        if ch.is_ascii_digit()
-                            || matches!(ch, '.' | '-' | '+' | 'e' | 'E')
-                            || key
-                                .modifiers
-                                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-                    {
-                        text.handle_key(key);
-                    }
-                    _ => {}
-                }
-            }
-            UiAction::None
-        }
-        _ => UiAction::None,
     }
 }

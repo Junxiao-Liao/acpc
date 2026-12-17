@@ -161,6 +161,8 @@ pub struct LocalSettings {
     pub layering_policy: LayeringPolicy,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_approval_mode")]
+    pub approval_mode: String,
     pub handoff: Option<HandoffPolicy>,
     pub additional_directories: Vec<String>,
 }
@@ -178,6 +180,7 @@ impl Default for LocalSettings {
             allow_automated_workers: false,
             layering_policy: LayeringPolicy::default(),
             theme: default_theme(),
+            approval_mode: default_approval_mode(),
             handoff: None,
             additional_directories: Vec::new(),
         }
@@ -186,6 +189,10 @@ impl Default for LocalSettings {
 
 fn default_theme() -> String {
     "auto".to_owned()
+}
+
+fn default_approval_mode() -> String {
+    "manual".to_owned()
 }
 
 impl LocalSettings {

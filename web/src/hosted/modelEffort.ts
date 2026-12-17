@@ -6,6 +6,30 @@ export type ThoughtLevelControl = {
   options: SessionConfigChoice[]
 }
 
+export const CLIENT_MODE_OPTIONS: SessionConfigChoice[] = [
+  { value: 'manual', name: 'Ask', description: 'Prompt before tools that request permission' },
+  { value: 'allow_edits', name: 'Auto-edits', description: 'Auto-approve workspace edits; ask for commands' },
+  { value: 'bypass', name: 'Bypass / Yolo', description: 'Auto-approve all permission requests' },
+]
+
+export function modeControl(controls: SessionControls | undefined): ThoughtLevelControl {
+  const option = (controls?.config_options ?? []).find((item) => item.category === 'mode' && item.kind.type === 'select')
+  if (option !== undefined && option.kind.type === 'select' && option.kind.options.length > 0) {
+    return { current: option.kind.current_value, options: option.kind.options }
+  }
+  return { current: undefined, options: CLIENT_MODE_OPTIONS }
+}
+
+export function controlsWithMode(controls: SessionControls, modeId: string): SessionControls {
+  return {
+    ...controls,
+    config_options: (controls.config_options ?? []).map((option) => {
+      if (option.category !== 'mode' || option.kind.type !== 'select') return option
+      return { ...option, kind: { ...option.kind, current_value: modeId } }
+    }),
+  }
+}
+
 export function thoughtLevelControl(controls: SessionControls | undefined): ThoughtLevelControl {
   const option = (controls?.config_options ?? []).find((item) => item.category === 'thought_level' && item.kind.type === 'select')
   if (option === undefined || option.kind.type !== 'select') return { options: [] }
@@ -58,9 +82,9 @@ function collectConfigChoices(items: readonly unknown[], inheritedGroup?: string
   return out
 }
 
-function thoughtOption(value: unknown): { current?: string; options?: SessionConfigChoice[] } | undefined {
+function categoryOption(value: unknown, category: string): { current?: string; options?: SessionConfigChoice[] } | undefined {
   const option = record(value)
-  if (option?.category !== 'thought_level') return undefined
+  if (option?.category !== category) return undefined
   const kind = record(option.kind)
   const current = typeof option.currentValue === 'string'
     ? option.currentValue
@@ -85,12 +109,21 @@ function configOptions(update: Record<string, unknown>): unknown[] | undefined {
   return undefined
 }
 
-export function liveControlValues(events: readonly SessionEvent[], logicalId?: string): { model?: string; effort?: string; effortOptions?: SessionConfigChoice[] } {
+export function liveControlValues(events: readonly SessionEvent[], logicalId?: string): {
+  model?: string
+  effort?: string
+  effortOptions?: SessionConfigChoice[]
+  mode?: string
+  modeOptions?: SessionConfigChoice[]
+} {
   let model: string | undefined
   let effort: string | undefined
   let effortOptions: SessionConfigChoice[] | undefined
   let effortSeen = false
-  for (let index = events.length - 1; index >= 0 && (model === undefined || !effortSeen); index -= 1) {
+  let mode: string | undefined
+  let modeOptions: SessionConfigChoice[] | undefined
+  let modeSeen = false
+  for (let index = events.length - 1; index >= 0 && (model === undefined || !effortSeen || !modeSeen); index -= 1) {
     const event = events[index]
     if ((event.kind !== 'agent_update' && event.kind !== 'orchestration_update') || !scopedRoot(event, logicalId)) continue
     const update = record(event.update)
@@ -104,20 +137,45 @@ export function liveControlValues(events: readonly SessionEvent[], logicalId?: s
         if (typeof models?.currentModelId === 'string') model ??= models.currentModelId
       }
     }
+    if (update.sessionUpdate === 'current_mode_update') {
+      const nextMode = typeof update.currentModeId === 'string'
+        ? update.currentModeId
+        : typeof update.modeId === 'string'
+          ? update.modeId
+          : typeof update.current_mode_id === 'string'
+            ? update.current_mode_id
+            : undefined
+      if (nextMode !== undefined) {
+        mode ??= nextMode
+        modeSeen = true
+      }
+    }
     if (update.sessionUpdate !== 'config_options_update' && update.sessionUpdate !== 'config_option_update') continue
     const fullOptions = configOptions(update)
     const options = fullOptions ?? [update.configOption ?? update.config_option]
-    let found = false
+    let foundEffort = false
+    let foundMode = false
     for (const value of options) {
-      const thought = thoughtOption(value)
-      if (thought === undefined) continue
-      found = true
-      effort ??= thought.current
-      effortOptions ??= thought.options
-      break
+      if (!effortSeen) {
+        const thought = categoryOption(value, 'thought_level')
+        if (thought !== undefined) {
+          foundEffort = true
+          effort ??= thought.current
+          effortOptions ??= thought.options
+        }
+      }
+      if (!modeSeen) {
+        const modeItem = categoryOption(value, 'mode')
+        if (modeItem !== undefined) {
+          foundMode = true
+          mode ??= modeItem.current
+          if (modeItem.options !== undefined && modeItem.options.length > 0) modeOptions ??= modeItem.options
+        }
+      }
     }
-    if (!found && fullOptions !== undefined) effortOptions ??= []
-    if (found || fullOptions !== undefined) effortSeen = true
+    if (!foundEffort && fullOptions !== undefined) effortOptions ??= []
+    if (foundEffort || fullOptions !== undefined) effortSeen = true
+    if (foundMode) modeSeen = true
   }
-  return { model, effort, effortOptions }
+  return { model, effort, effortOptions, mode, modeOptions }
 }

@@ -129,7 +129,12 @@ pub fn handle_model_picker_key(
             picker.scroll = picker.selected.saturating_sub(7);
             UiAction::None
         }
-        KeyCode::Left | KeyCode::Right if !picker.effort_options.is_empty() => {
+        KeyCode::Left | KeyCode::Right
+            if !picker.effort_options.is_empty()
+                && !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
             picker.effort_selected = if key.code == KeyCode::Left {
                 picker.effort_selected.saturating_sub(1)
             } else {

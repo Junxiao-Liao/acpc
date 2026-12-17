@@ -171,6 +171,12 @@ pub(crate) async fn stage_switch(
     }
     restore_remembered_thought_level(&mut session, store, to_harness, requested_model.as_deref())
         .await;
+    if let Ok(settings) = store.load_settings().await
+        && !settings.approval_mode.trim().is_empty()
+    {
+        let _ = session.set_mode(&settings.approval_mode).await;
+    }
+    let active_model = session.controls().current_model.clone().or(requested_model);
     let events = vec![
         Event::HandoffCompiled {
             from_harness: source.harness_id.to_owned(),
@@ -181,6 +187,7 @@ pub(crate) async fn stage_switch(
             harness_id: to_harness.to_owned(),
             native_session_id: session.native_id.clone(),
             cwd: Some(wire_cwd),
+            model_id: active_model,
         },
     ];
     Ok((session, events))

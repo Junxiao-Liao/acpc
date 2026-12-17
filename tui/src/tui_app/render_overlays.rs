@@ -9,8 +9,8 @@ use unicode_width::UnicodeWidthStr;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
 use crate::tui_app::render_docks::{
-    render_bridge_dock, render_first_run_dock, render_login_dock, render_research_dock,
-    render_sessions_dock, render_switch_dock,
+    render_bridge_dock, render_first_run_dock, render_login_dock, render_mode_picker_dock,
+    render_research_dock, render_sessions_dock, render_switch_dock,
 };
 use crate::tui_app::render_form_dock::render_form_dock;
 use crate::tui_app::render_worker_inspector::render_worker_inspector;
@@ -20,7 +20,7 @@ use crate::tui_app::theme::{
     SPINNER, accent_color, accent_style, err_color, ok_color, row_focus_bg, text_faint_color,
     text_muted_color, text_muted_style, text_strong_style, tool_color, warn_style,
 };
-pub const HELP_LINE_COUNT: usize = 32;
+pub const HELP_LINE_COUNT: usize = 34;
 
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, button_span, full_row, render_dock_chrome, render_screen_chrome,
@@ -41,6 +41,14 @@ pub fn render_overlay(
         Overlay::ModelPicker(picker) => {
             render_model_picker_dock(frame, area, state, picker, hit_map)
         }
+        Overlay::ModePicker {
+            modes,
+            native,
+            selected,
+            scroll,
+        } => render_mode_picker_dock(
+            frame, area, state, modes, *native, *selected, *scroll, hit_map,
+        ),
         Overlay::SwitchHarness {
             harnesses,
             selected,
@@ -104,6 +112,7 @@ fn render_help_screen(
         ),
         kv("/tiers  /fusion", "Configure 1/2/3-tier harnesses"),
         kv("/model [query]", "Select model"),
+        kv("/mode [id]", "Change approval/execution mode"),
         kv("/effort [level]", "Change model effort"),
         kv("/theme [name]", "Switch terminal color theme"),
         kv("/import [session]", "Import a native harness session"),
@@ -120,6 +129,7 @@ fn render_help_screen(
         Line::raw(""),
         section_line("Keys"),
         kv("Enter / Shift+Enter", "Send / newline"),
+        kv("Shift+Tab", "Cycle approval/execution mode"),
         kv("Ctrl+O", "Harnesses"),
         kv("Ctrl+P", "Tiers"),
         kv("Ctrl+K", "Models / delete to line end"),

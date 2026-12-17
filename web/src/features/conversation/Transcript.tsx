@@ -14,11 +14,11 @@ import { Markdown } from './Markdown'
 
 const ActivityRow = memo(TranscriptActivity)
 
-const AgentRow = memo(function AgentRow({ id, text, onPreview }: { id: number; text: string; onPreview?: (artifact: Artifact) => void }) {
+const AgentRow = memo(function AgentRow({ id, text, actor, onPreview }: { id: number; text: string; actor?: string; onPreview?: (artifact: Artifact) => void }) {
   const artifacts = useMemo(() => extractArtifacts(id, text), [id, text])
   return (
     <li className="desk-row desk-row-agent">
-      <div className="row-meta">Agent</div>
+      <div className="row-meta">{actor ?? 'Agent'}</div>
       <Markdown source={text} />
       {artifacts.length > 0 && onPreview !== undefined && (
         <div className="artifact-actions">
@@ -56,7 +56,7 @@ export function Transcript({ events, rows, workers = [], onOpenWorker, onPreview
   const workerById = useMemo(() => new Map(workers.map((worker) => [worker.id, worker])), [workers])
   const rowItems = useMemo(() => rows?.flatMap<TranscriptItem>((row) => {
     if (row.kind === 'prompt') return [{ id: row.firstSeq, kind: 'message' as const, role: 'You' as const, text: row.text }]
-    if (row.kind === 'message') return row.text === '' ? [] : [{ id: row.firstSeq, kind: 'message' as const, role: 'Agent' as const, text: row.text }]
+    if (row.kind === 'message') return row.text === '' ? [] : [{ id: row.firstSeq, kind: 'message' as const, role: 'Agent' as const, text: row.text, ...(row.actor !== undefined ? { actor: row.actor } : {}) }]
     return [row.activity]
   }), [rows])
   const fallbackItems = useMemo(() => rows === undefined ? projectTranscript(events) : [], [events, rows])
@@ -91,7 +91,7 @@ export function Transcript({ events, rows, workers = [], onOpenWorker, onPreview
     if (item.kind !== 'message') {
       return <ActivityRow key={item.id} activity={item} worker={item.workerId === undefined ? undefined : workerById.get(item.workerId)} onOpenWorker={onOpenWorker} />
     }
-    if (item.role === 'Agent') return <AgentRow key={item.id} id={item.id} text={item.text} onPreview={onPreview} />
+    if (item.role === 'Agent') return <AgentRow key={item.id} id={item.id} text={item.text} actor={item.actor} onPreview={onPreview} />
     return (
       <li key={item.id} className="desk-row desk-row-user">
         <div className="row-meta">You</div>

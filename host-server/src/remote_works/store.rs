@@ -216,6 +216,7 @@ impl RemoteWorks {
             harness_id: "hosted".to_owned(),
             native_session_id: session.native_id.clone(),
             cwd: Some("/workspace".to_owned()),
+            model_id: controls.current_model.clone(),
         };
         let recorded = async {
             store.create(id, "/workspace").await?;

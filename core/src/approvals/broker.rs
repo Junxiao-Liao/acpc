@@ -1,24 +1,25 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use acpc_protocol::approval_mode::ApprovalPolicy;
 use acpc_protocol::approvals::{DecisionAcknowledgment, PermissionCard, PermissionDecision};
 use acpc_protocol::elicitation::{ElicitationCard, FormDecision, FormOutcome};
 use acpc_protocol::events::{Event, SessionEvent};
-use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{Mutex, broadcast, oneshot};
 use uuid::Uuid;
 
-use crate::approvals::elicitation_form::{FormView, ValidatedForm};
+pub(crate) use crate::approvals::broker_state::{ApprovalOpening, BrokerCard};
+use crate::approvals::broker_state::{
+    DecisionState, GRANT_LIMIT, PENDING_LIMIT, PendingDecision, PendingForm, duplicate_rpc,
+    next_sequence, pending_count, policy_allows, push_resolved,
+};
+use crate::approvals::elicitation_form::FormView;
 use crate::approvals::elicitation_request::{
     cancel_reply, decision_reply, invalid_params, parse_form,
 };
 use crate::approvals::permission_request::{parse_request, reply};
 use crate::local_events::LocalEventStore;
-
-const PENDING_LIMIT: usize = 16;
-const GRANT_LIMIT: usize = 128;
-const RESOLVED_LIMIT: usize = 512;
 
 #[derive(Clone)]
 pub struct DecisionBroker {
@@ -28,61 +29,6 @@ pub struct DecisionBroker {
     origin: Option<String>,
     state: Arc<Mutex<DecisionState>>,
     notifications: broadcast::Sender<SessionEvent>,
-}
-
-struct DecisionState {
-    pending: BTreeMap<Uuid, PendingDecision>,
-    forms: BTreeMap<Uuid, PendingForm>,
-    resolved: VecDeque<Uuid>,
-    resolving: HashSet<Uuid>,
-    opening_rpc: HashSet<(Uuid, String)>,
-    grants: HashSet<(Uuid, [u8; 32])>,
-    next_sequence: u64,
-}
-
-struct PendingDecision {
-    scope: Uuid,
-    rpc_id: Value,
-    card: PermissionCard,
-    allow_once: Option<String>,
-    reject_once: Option<String>,
-    exact_action: Option<[u8; 32]>,
-    response: oneshot::Sender<Value>,
-    sequence: u64,
-}
-
-struct PendingForm {
-    scope: Uuid,
-    rpc_id: Value,
-    card: ElicitationCard,
-    schema: ValidatedForm,
-    response: oneshot::Sender<Value>,
-    sequence: u64,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(tag = "type", content = "card", rename_all = "snake_case")]
-pub enum BrokerCard {
-    Permission(PermissionCard),
-    Form(FormView),
-}
-
-impl BrokerCard {
-    pub fn decision_id(&self) -> Uuid {
-        match self {
-            Self::Permission(card) => card.decision_id,
-            Self::Form(view) => view.card.decision_id,
-        }
-    }
-}
-
-pub(crate) enum ApprovalOpening {
-    Reply(Value),
-    Pending {
-        decision_id: Uuid,
-        response: oneshot::Receiver<Value>,
-    },
-    Ignored,
 }
 
 impl DecisionBroker {
@@ -100,6 +46,7 @@ impl DecisionBroker {
                 resolving: HashSet::new(),
                 opening_rpc: HashSet::new(),
                 grants: HashSet::new(),
+                policy: ApprovalPolicy::Manual,
                 next_sequence: 0,
             })),
             notifications,
@@ -123,6 +70,26 @@ impl DecisionBroker {
 
     pub fn subscribe(&self) -> broadcast::Receiver<SessionEvent> {
         self.notifications.subscribe()
+    }
+
+    pub async fn policy(&self) -> ApprovalPolicy {
+        self.state.lock().await.policy
+    }
+
+    pub async fn set_policy(&self, policy: ApprovalPolicy) {
+        let auto_ids: Vec<Uuid> = {
+            let mut state = self.state.lock().await;
+            state.policy = policy;
+            state
+                .pending
+                .iter()
+                .filter(|(_, p)| p.allow_once.is_some() && policy_allows(policy, p.workspace_edit))
+                .map(|(id, _)| *id)
+                .collect()
+        };
+        for id in auto_ids {
+            let _ = self.resolve(id, PermissionDecision::Approve).await;
+        }
     }
 
     pub async fn pending(&self) -> Vec<PermissionCard> {
@@ -328,12 +295,13 @@ impl DecisionBroker {
             return Ok(ApprovalOpening::Reply(reply(rpc_id, None)));
         }
         state.opening_rpc.insert((self.scope, rpc_key.clone()));
-        if request.allow_once.is_some()
-            && request
-                .exact_action
-                .as_ref()
-                .is_some_and(|action| state.grants.contains(&(self.scope, *action)))
-        {
+        let auto_grant = request.allow_once.is_some()
+            && (policy_allows(state.policy, request.workspace_edit)
+                || request
+                    .exact_action
+                    .as_ref()
+                    .is_some_and(|action| state.grants.contains(&(self.scope, *action))));
+        if auto_grant {
             drop(state);
             let events = self
                 .store
@@ -407,6 +375,7 @@ impl DecisionBroker {
                 allow_once: request.allow_once,
                 reject_once: request.reject_once,
                 exact_action: request.exact_action,
+                workspace_edit: request.workspace_edit,
                 response: sender,
                 sequence,
             },
@@ -509,17 +478,18 @@ impl DecisionBroker {
     async fn cancel_pending_matching(&self, scope: Option<Uuid>) -> anyhow::Result<()> {
         let (permissions, forms) = {
             let state = self.state.lock().await;
+            let matches = |s: Uuid| scope.is_none_or(|target| s == target);
             (
                 state
                     .pending
                     .iter()
-                    .filter(|(_, pending)| scope.is_none_or(|scope| pending.scope == scope))
+                    .filter(|(_, p)| matches(p.scope))
                     .map(|(id, _)| *id)
                     .collect::<Vec<_>>(),
                 state
                     .forms
                     .iter()
-                    .filter(|(_, pending)| scope.is_none_or(|scope| pending.scope == scope))
+                    .filter(|(_, p)| matches(p.scope))
                     .map(|(id, _)| *id)
                     .collect::<Vec<_>>(),
             )
@@ -541,12 +511,12 @@ impl DecisionBroker {
         }
         let mut state = self.state.lock().await;
         let resolving = state.resolving.clone();
-        state.pending.retain(|id, pending| {
-            resolving.contains(id) || scope.is_some_and(|scope| pending.scope != scope)
-        });
-        state.forms.retain(|id, pending| {
-            resolving.contains(id) || scope.is_some_and(|scope| pending.scope != scope)
-        });
+        state
+            .pending
+            .retain(|id, p| resolving.contains(id) || scope.is_some_and(|s| p.scope != s));
+        state
+            .forms
+            .retain(|id, p| resolving.contains(id) || scope.is_some_and(|s| p.scope != s));
         result
     }
 
@@ -556,15 +526,13 @@ impl DecisionBroker {
             state
                 .pending
                 .iter()
-                .find(|(_, pending)| pending.scope == self.scope && pending.rpc_id == *rpc_id)
+                .find(|(_, p)| p.scope == self.scope && p.rpc_id == *rpc_id)
                 .map(|(id, _)| *id)
                 .or_else(|| {
                     state
                         .forms
                         .iter()
-                        .find(|(_, pending)| {
-                            pending.scope == self.scope && pending.rpc_id == *rpc_id
-                        })
+                        .find(|(_, p)| p.scope == self.scope && p.rpc_id == *rpc_id)
                         .map(|(id, _)| *id)
                 })
         };
@@ -573,32 +541,4 @@ impl DecisionBroker {
         }
         Ok(())
     }
-}
-
-fn duplicate_rpc(state: &DecisionState, rpc_id: &Value, scope: Uuid) -> bool {
-    state
-        .pending
-        .values()
-        .any(|pending| pending.scope == scope && pending.rpc_id == *rpc_id)
-        || state
-            .forms
-            .values()
-            .any(|pending| pending.scope == scope && pending.rpc_id == *rpc_id)
-}
-
-fn pending_count(state: &DecisionState) -> usize {
-    state.pending.len() + state.forms.len()
-}
-
-fn push_resolved(state: &mut DecisionState, id: Uuid) {
-    state.resolved.push_back(id);
-    while state.resolved.len() > RESOLVED_LIMIT {
-        state.resolved.pop_front();
-    }
-}
-
-fn next_sequence(state: &mut DecisionState) -> u64 {
-    let sequence = state.next_sequence;
-    state.next_sequence = state.next_sequence.wrapping_add(1);
-    sequence
 }

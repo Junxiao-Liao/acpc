@@ -4,9 +4,9 @@ use acpc_protocol::elicitation::ElicitationCard;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-const MAX_PROPERTIES: usize = 16;
+const MAX_PROPERTIES: usize = 64;
 const MAX_OPTIONS: usize = 32;
-const MAX_RESPONSE_BYTES: usize = 16 * 1024;
+const MAX_RESPONSE_BYTES: usize = 32 * 1024;
 const MAX_STRING_BYTES: usize = 4096;
 const MAX_SAFE_BINARY64_INTEGER: f64 = 9_007_199_254_740_991.0;
 
@@ -22,6 +22,8 @@ pub struct FormFieldView {
     pub kind: &'static str,
     pub required: bool,
     pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     pub options: Vec<String>,
     pub choices: Vec<FormChoiceView>,
     pub default: Option<Value>,
@@ -31,6 +33,8 @@ pub struct FormFieldView {
 pub struct FormChoiceView {
     pub value: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 pub(crate) struct ValidatedForm {
@@ -43,6 +47,7 @@ struct FormField {
     kind: FieldKind,
     required: bool,
     title: Option<String>,
+    description: Option<String>,
     choices: Vec<Choice>,
     default: Option<Value>,
     string_minimum: Option<usize>,
@@ -65,6 +70,7 @@ enum FieldKind {
 struct Choice {
     value: String,
     title: String,
+    description: Option<String>,
 }
 
 impl ValidatedForm {
@@ -73,11 +79,11 @@ impl ValidatedForm {
         if raw_message.trim().is_empty() {
             return Err(());
         }
-        let message = sanitize_bounded(raw_message, 300);
+        let message = sanitize_bounded(raw_message, 1000);
         if message.trim().is_empty() {
             return Err(());
         }
-        if serde_json::to_vec(schema).map_err(|_| ())?.len() > 32 * 1024 {
+        if serde_json::to_vec(schema).map_err(|_| ())?.len() > 64 * 1024 {
             return Err(());
         }
         let object = schema.as_object().ok_or(())?;
@@ -136,6 +142,7 @@ impl ValidatedForm {
                     kind: field.kind.name(),
                     required: field.required,
                     title: field.title.clone(),
+                    description: field.description.clone(),
                     options: field
                         .choices
                         .iter()
@@ -146,7 +153,7 @@ impl ValidatedForm {
                                 format!(
                                     "{} ({})",
                                     choice.title,
-                                    sanitize_bounded(&choice.value, 80)
+                                    sanitize_bounded(&choice.value, 160)
                                 )
                             }
                         })
@@ -157,6 +164,7 @@ impl ValidatedForm {
                         .map(|choice| FormChoiceView {
                             value: choice.value.clone(),
                             label: choice.title.clone(),
+                            description: choice.description.clone(),
                         })
                         .collect(),
                     default: field.default.clone(),
@@ -288,7 +296,8 @@ fn parse_field(
         Some("array") => FieldKind::Array,
         _ => return Err(()),
     };
-    let title = optional_text(definition.get("title"), 120);
+    let title = optional_text(definition.get("title"), 400);
+    let description = optional_text(definition.get("description"), 400);
     let mut choices = Vec::new();
     let mut string_minimum = None;
     let mut string_maximum = None;
@@ -361,6 +370,7 @@ fn parse_field(
         kind,
         required,
         title,
+        description,
         choices,
         default: None,
         string_minimum,
@@ -400,7 +410,8 @@ fn enum_choices(value: &Value) -> Result<Vec<Choice>, ()> {
         }
         choices.push(Choice {
             value: value.to_owned(),
-            title: sanitize_bounded(value, 80),
+            title: sanitize_bounded(value, 300),
+            description: None,
         });
     }
     Ok(choices)
@@ -416,13 +427,19 @@ fn titled_choices(value: &Value) -> Result<Vec<Choice>, ()> {
     for value in values {
         let object = value.as_object().ok_or(())?;
         let value = object.get("const").and_then(Value::as_str).ok_or(())?;
-        let title = object.get("title").and_then(Value::as_str).ok_or(())?;
+        let title = object
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|text| !text.trim().is_empty())
+            .unwrap_or(value);
         if title.trim().is_empty() || !unique.insert(value.to_owned()) {
             return Err(());
         }
+        let description = optional_text(object.get("description"), 400);
         choices.push(Choice {
             value: value.to_owned(),
-            title: sanitize_bounded(title, 80),
+            title: sanitize_bounded(title, 300),
+            description,
         });
     }
     Ok(choices)

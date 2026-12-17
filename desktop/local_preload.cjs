@@ -99,6 +99,7 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   searchModels: (id, query) => ipcRenderer.invoke('local-acpc-request', 'searchModels', [id, query]),
   setModel: (id, modelId) => ipcRenderer.invoke('local-acpc-request', 'setModel', [id, modelId]),
   setEffort: (id, thoughtLevel) => ipcRenderer.invoke('local-acpc-request', 'setEffort', [id, thoughtLevel]),
+  setMode: (id, modeId) => ipcRenderer.invoke('local-acpc-request', 'setMode', [id, modeId]),
   startLogin: (harness) => ipcRenderer.invoke('local-acpc-request', 'startLogin', [harness]),
   pollLogin: (harness, attemptId) => ipcRenderer.invoke('local-acpc-request', 'pollLogin', [harness, attemptId]),
   notify: (title, body) => ipcRenderer.invoke('local-acpc-notify', title, body),

@@ -48,11 +48,19 @@ impl TextInput {
     pub fn handle_key(&mut self, key: KeyEvent) -> bool {
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             return match key.code {
-                KeyCode::Char('a') => {
+                KeyCode::Left => {
+                    self.move_word_left();
+                    true
+                }
+                KeyCode::Right => {
+                    self.move_word_right();
+                    true
+                }
+                KeyCode::Home | KeyCode::Char('a') => {
                     self.cursor = 0;
                     true
                 }
-                KeyCode::Char('e') => {
+                KeyCode::End | KeyCode::Char('e') => {
                     self.cursor = self.text.len();
                     true
                 }
@@ -67,8 +75,12 @@ impl TextInput {
                     self.text.truncate(self.cursor);
                     true
                 }
-                KeyCode::Char('w') => {
+                KeyCode::Backspace | KeyCode::Char('w') => {
                     self.delete_word_back();
+                    true
+                }
+                KeyCode::Delete => {
+                    self.delete_word_forward();
                     true
                 }
                 _ => false,
@@ -82,6 +94,14 @@ impl TextInput {
                 }
                 KeyCode::Right | KeyCode::Char('f') => {
                     self.move_word_right();
+                    true
+                }
+                KeyCode::Backspace => {
+                    self.delete_word_back();
+                    true
+                }
+                KeyCode::Delete | KeyCode::Char('d') => {
+                    self.delete_word_forward();
                     true
                 }
                 _ => false,
@@ -282,6 +302,27 @@ impl TextInput {
         if start < self.cursor {
             self.text.drain(start..self.cursor);
             self.cursor = start;
+        }
+    }
+
+    fn delete_word_forward(&mut self) {
+        let after = &self.text[self.cursor..];
+        let mut offset = 0usize;
+        for ch in after.chars() {
+            if !ch.is_whitespace() {
+                break;
+            }
+            offset += ch.len_utf8();
+        }
+        for ch in after[offset..].chars() {
+            if ch.is_whitespace() {
+                break;
+            }
+            offset += ch.len_utf8();
+        }
+        if offset > 0 {
+            let end = (self.cursor + offset).min(self.text.len());
+            self.text.drain(self.cursor..end);
         }
     }
 }

@@ -88,6 +88,7 @@ export type LocalSettings = {
   worker_model: string | null
   allow_automated_workers: boolean
   layering_policy?: LayeringPolicy
+  approval_mode?: string
   theme?: string
   handoff: HandoffPolicy | null
   additional_directories: string[]
@@ -148,6 +149,7 @@ export type LocalApi = {
   searchModels: (id: string, query: string) => Promise<Reply<ModelSearchResult>>
   setModel: (id: string, modelId: string) => Promise<Reply<{ model_id: string }>>
   setEffort: (id: string, thoughtLevel: string) => Promise<Reply<{ thought_level: string }>>
+  setMode?: (id: string, modeId: string) => Promise<Reply<{ mode_id: string }>>
   startLogin: (harness: string) => Promise<Reply<LoginPoll>>
   pollLogin: (harness: string, attemptId: string) => Promise<Reply<LoginPoll>>
   notify: (title: string, body: string) => Promise<boolean>
