@@ -464,7 +464,7 @@ impl PathIndex {
                 format!("{binary}.cmd"),
                 format!("{binary}.bat"),
             ];
-            return candidates
+            candidates
                 .iter()
                 .enumerate()
                 .filter_map(|(extension_rank, candidate)| {
@@ -474,7 +474,7 @@ impl PathIndex {
                         .map(|(dir_rank, path)| (*dir_rank, extension_rank, path.clone()))
                 })
                 .min_by_key(|(dir_rank, extension_rank, _)| (*dir_rank, *extension_rank))
-                .map(|(_, _, path)| path);
+                .map(|(_, _, path)| path)
         }
         #[cfg(not(windows))]
         {

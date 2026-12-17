@@ -50,10 +50,10 @@ pub(crate) fn prepare_shim() -> anyhow::Result<Option<PreparedShim>> {
         let path = directory.join("acpc-worker.cmd");
         let script = format!("@echo off\r\n\"{}\" _worker %*\r\n", executable.display());
         std::fs::write(&path, script)?;
-        return Ok(Some(PreparedShim {
+        Ok(Some(PreparedShim {
             command: "acpc-worker".to_owned(),
             directory,
-        }));
+        }))
     }
     #[cfg(not(windows))]
     {
