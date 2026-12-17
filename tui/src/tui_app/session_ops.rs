@@ -2,9 +2,10 @@ use std::path::{Path, PathBuf};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, TierMode};
+use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
 use acpc_protocol::remote_work::BridgeClientMessage;
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -19,6 +20,7 @@ use crate::tui_app::text_input::TextInput;
 pub struct ActiveSession {
     pub live: LiveSession,
     pub logical_session_id: Uuid,
+    pub decision_events: Option<broadcast::Receiver<SessionEvent>>,
 }
 
 impl ActiveSession {
@@ -313,9 +315,11 @@ pub async fn finalize_active(
             ))
             .await;
     }
+    let decision_events = live.broker().subscribe();
     ActiveSession {
         live,
         logical_session_id,
+        decision_events: Some(decision_events),
     }
 }
 
@@ -421,8 +425,8 @@ pub async fn open_pending_form_from_broker(broker: Option<&DecisionBroker>, stat
             .find(|card| card.decision_id() == first.decision_id)
         {
             state.overlay = Some(Overlay::Form(FormState::from_view(&view)));
-            return;
         }
+        return;
     }
     state.overlay = Some(Overlay::Form(FormState::from_card(first)));
 }

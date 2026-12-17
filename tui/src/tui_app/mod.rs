@@ -60,7 +60,7 @@ use std::time::Duration;
 
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::{ActiveOrchestration, EventSubscription, LocalEventStore};
-use acpc_protocol::events::SessionEvent;
+use acpc_protocol::events::{Event, SessionEvent};
 use crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
     Event as TermEvent,
@@ -72,7 +72,8 @@ use crossterm::terminal::{
 use futures_util::StreamExt;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use tokio::sync::mpsc;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -275,6 +276,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     let mut quitting = false;
     let mut dirty = true;
     let mut event_subscription: Option<(Uuid, EventSubscription)> = None;
+    let mut decision_subscription: Option<(Uuid, broadcast::Receiver<SessionEvent>)> = None;
     let mut subscription_failed_for: Option<Uuid> = None;
     let mut scheduler = FrameScheduler::new();
     let mut pointer = PointerState::default();
@@ -287,6 +289,15 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         let active_id = active.as_ref().map(|live| live.logical_session_id);
         if event_subscription.as_ref().map(|(id, _)| *id) != active_id {
             event_subscription = None;
+        }
+        if decision_subscription.as_ref().map(|(id, _)| *id) != active_id {
+            decision_subscription = None;
+        }
+        if decision_subscription.is_none()
+            && let Some(live) = active.as_mut()
+            && let Some(receiver) = live.decision_events.take()
+        {
+            decision_subscription = Some((live.logical_session_id, receiver));
         }
         if let Some(id) = active_id
             && event_subscription.is_none()
@@ -348,16 +359,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                             state.session_history.remember_live(event);
                             state.apply_event(event);
                         }
-                        if !state.pending_forms.is_empty()
-                            && state.overlay.is_none()
-                            && !state.form_minimized
-                        {
-                            crate::tui_app::session_ops::open_pending_form(
-                                active.as_ref(),
-                                &mut state,
-                            )
-                            .await;
-                        }
+                        auto_open_pending_form(active.as_ref(), &mut state).await;
                     }
                     Err(error) => {
                         if let Some((id, _)) = event_subscription.take() {
@@ -365,6 +367,20 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                         }
                         state.notice = format!("History subscription failed: {error}");
                     }
+                }
+                dirty = true;
+            }
+            decision_event = next_decision_event(&mut decision_subscription) => {
+                let refresh_form = match decision_event {
+                    Ok(event) => matches!(event.event, Event::ElicitationRequested { .. }),
+                    Err(RecvError::Lagged(_)) => true,
+                    Err(RecvError::Closed) => {
+                        decision_subscription = None;
+                        false
+                    }
+                };
+                if refresh_form {
+                    auto_open_pending_form(active.as_ref(), &mut state).await;
                 }
                 dirty = true;
             }
@@ -553,6 +569,21 @@ async fn next_history_batch(
 ) -> anyhow::Result<Arc<[SessionEvent]>> {
     match subscription {
         Some((_, subscription)) => subscription.next_batch().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn auto_open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
+    if !state.pending_forms.is_empty() && state.overlay.is_none() && !state.form_minimized {
+        crate::tui_app::session_ops::open_pending_form(active, state).await;
+    }
+}
+
+async fn next_decision_event(
+    subscription: &mut Option<(Uuid, broadcast::Receiver<SessionEvent>)>,
+) -> Result<SessionEvent, RecvError> {
+    match subscription {
+        Some((_, subscription)) => subscription.recv().await,
         None => std::future::pending().await,
     }
 }
