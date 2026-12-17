@@ -1,20 +1,34 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import type { ModelSearchResult } from './types'
+import type { ModelSearchResult, SessionConfigChoice } from './types'
 
 type Props = {
   currentModel?: string
+  currentEffort?: string
+  effortOptions?: SessionConfigChoice[]
   disabled?: boolean
   search: (query: string) => Promise<ModelSearchResult>
-  onSelect: (modelId: string) => Promise<void>
+  onSelect: (modelId: string) => Promise<boolean>
+  onEffortSelect?: (thoughtLevel: string) => Promise<void>
 }
 
-export function ModelSearchControl({ currentModel, disabled, search, onSelect }: Props) {
+export function ModelSearchControl({
+  currentModel,
+  currentEffort,
+  effortOptions = [],
+  disabled,
+  search,
+  onSelect,
+  onEffortSelect,
+}: Props) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [result, setResult] = useState<ModelSearchResult | null>(null)
+  const [highlighted, setHighlighted] = useState(0)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!open) return
@@ -41,61 +55,166 @@ export function ModelSearchControl({ currentModel, disabled, search, onSelect }:
     }
   }, [open, query, search])
 
+  useEffect(() => {
+    setHighlighted(0)
+  }, [open, query, result?.matches.length])
+
+  useEffect(() => {
+    if (!open) return
+    const pointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && rootRef.current?.contains(event.target) !== true) setOpen(false)
+    }
+    document.addEventListener('pointerdown', pointerDown)
+    return () => document.removeEventListener('pointerdown', pointerDown)
+  }, [open])
+
+  const matches = result?.matches ?? []
+  const selectedIndex = Math.min(highlighted, Math.max(0, matches.length - 1))
+  useEffect(() => {
+    if (!open) return
+    rootRef.current?.querySelector('[data-highlighted="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [open, selectedIndex])
+  const currentEffortIndex = effortOptions.findIndex((option) => option.value === currentEffort)
+
   const choose = async (modelId: string) => {
+    if (busy) return
     setBusy(true)
     try {
-      await onSelect(modelId)
-      setOpen(false)
-      setQuery('')
+      if (await onSelect(modelId)) {
+        setOpen(false)
+        setQuery('')
+        triggerRef.current?.focus()
+      }
     } finally {
       setBusy(false)
     }
   }
 
+  const chooseEffort = async (thoughtLevel: string) => {
+    if (busy || onEffortSelect === undefined || thoughtLevel === currentEffort) return
+    setBusy(true)
+    try {
+      await onEffortSelect(thoughtLevel)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const cycleEffort = (direction: number) => {
+    if (effortOptions.length === 0) return
+    const next = currentEffortIndex === -1
+      ? direction === 1 ? 0 : effortOptions.length - 1
+      : (currentEffortIndex + direction + effortOptions.length) % effortOptions.length
+    void chooseEffort(effortOptions[next].value)
+  }
+
+  const trigger = `Model: ${currentModel ?? 'default'}${currentEffort !== undefined ? ` · ${currentEffort}` : ''}`
+
   return (
-    <div className="inline-control" data-menu-keep>
+    <div ref={rootRef} className="inline-control" data-menu-keep>
       <button
         type="button"
-        className="quiet-button"
+        className="quiet-button model-trigger"
+        ref={triggerRef}
         disabled={disabled}
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        Model: {currentModel ?? 'default'}
+        {trigger}
       </button>
       {open && (
         <div
-          className="popover-panel"
+          className="popover-panel model-effort-popover"
           role="dialog"
-          aria-label="Choose model"
+          aria-label="Choose model and effort"
           onKeyDown={(event) => {
-            if (event.key === 'Escape') setOpen(false)
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              setOpen(false)
+              triggerRef.current?.focus()
+              return
+            }
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              if (matches.length === 0) return
+              event.preventDefault()
+              const direction = event.key === 'ArrowDown' ? 1 : -1
+              setHighlighted((current) => (current + direction + matches.length) % matches.length)
+              return
+            }
+            if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !(event.target instanceof HTMLInputElement)) {
+              event.preventDefault()
+              cycleEffort(event.key === 'ArrowRight' ? 1 : -1)
+              return
+            }
+            if (event.key === 'Enter' && event.target instanceof HTMLInputElement && matches[selectedIndex] !== undefined) {
+              event.preventDefault()
+              void choose(matches[selectedIndex].id)
+            }
           }}
         >
           <label htmlFor="model-search-input">Search models</label>
           <input
             id="model-search-input"
             type="search"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="true"
+            aria-controls="model-search-results"
+            aria-activedescendant={matches[selectedIndex] === undefined ? undefined : `model-search-option-${selectedIndex}`}
             value={query}
             placeholder="Filter available models by name or ID..."
             onChange={(event) => setQuery(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowRight' && event.currentTarget.selectionStart === event.currentTarget.value.length) {
+                event.preventDefault()
+                cycleEffort(1)
+              }
+              if (event.key === 'ArrowLeft' && event.currentTarget.selectionStart === 0) {
+                event.preventDefault()
+                cycleEffort(-1)
+              }
+            }}
             autoFocus
           />
-          {loading && <p className="popover-hint">Loading models...</p>}
+          {effortOptions.length > 0 && (
+            <div className="effort-control" role="group" aria-label="Thought effort">
+              <span className="effort-label">Effort</span>
+              {effortOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={option.value === currentEffort ? undefined : 'quiet-button'}
+                  aria-pressed={option.value === currentEffort}
+                  disabled={busy}
+                  title={option.description}
+                  onClick={() => void chooseEffort(option.value)}
+                >
+                  {option.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {loading && <p className="popover-hint loading-state">Loading models...</p>}
           {!loading && result?.guidance && <p className="popover-hint">{result.guidance}</p>}
           {!loading && query.trim() !== '' && result !== null && result.matches.length === 0 && (
             <p className="popover-hint">No matching models.</p>
           )}
-          {result !== null && result.matches.length > 0 && (
-            <ul className="popover-list">
-              {result.matches.map((model) => {
+          {matches.length > 0 && (
+            <ul className="popover-list" id="model-search-results" role="listbox" aria-label="Matching models">
+              {matches.map((model, index) => {
                 const isCurrent = currentModel === model.id
                 return (
-                  <li key={model.id}>
+                  <li key={model.id} id={`model-search-option-${index}`} role="option" aria-selected={isCurrent}>
                     <button
                       type="button"
                       className="nav-chat"
+                      data-selected={index === selectedIndex || undefined}
+                      data-highlighted={index === selectedIndex || undefined}
                       aria-current={isCurrent ? 'true' : undefined}
                       disabled={busy}
+                      onMouseEnter={() => setHighlighted(index)}
                       onClick={() => void choose(model.id)}
                     >
                       {isCurrent && '● '}

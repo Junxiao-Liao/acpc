@@ -69,7 +69,7 @@ export function LocalFormPrompt({ sessionId, pending }: { sessionId: string; pen
   return (
     <article className="permission-prompt secret-form">
       {fields === null ? (
-        notice === '' ? <p role="status">Loading form.</p> : null
+        notice === '' ? <p className="loading-state" role="status">Loading form.</p> : null
       ) : (
         <form autoComplete="off" onSubmit={submit}>
           <fieldset className="secret-form-fields" disabled={busy}>

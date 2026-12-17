@@ -4,7 +4,8 @@ export type Activity = {
   title: string | null
   name: string | null
   status: string
-  tone: 'neutral' | 'active' | 'failed'
+  tone: 'neutral' | 'active' | 'failed' | 'cancelled'
+  workerId?: string
 }
 
 export function record(input: unknown): Record<string, unknown> | null {
@@ -22,11 +23,15 @@ function label(value: unknown, previous: string | null): string | null {
   return typeof value === 'string' ? value.trim().slice(0, 160) || null : previous
 }
 
+export function rootOrchestrationUpdate(event: { kind: string; logical_session_id: string; session_id?: unknown }): boolean {
+  return event.kind === 'orchestration_update' && event.session_id === event.logical_session_id
+}
+
 export function activityKey(update: Record<string, unknown>, scope: unknown): string | null {
   const kind = update.sessionUpdate
   const worker = kind === 'subagent_update'
   if (!worker && kind !== 'tool_call' && kind !== 'tool_call_update') return null
-  const id = identifier(worker ? update.sessionId : update.toolCallId)
+  const id = identifier(worker ? update.sessionId ?? update.subagentId : update.toolCallId)
   return id === null ? null : JSON.stringify([worker, identifier(scope), id])
 }
 
@@ -50,24 +55,23 @@ function toolStatus(value: unknown): [string, Activity['tone']] {
   }
 }
 
-function workerStatus(value: unknown): [string, Activity['tone']] {
-  const state = record(value)
-  if (state?.state === 'running') return ['Running', 'active']
-  if (state?.state !== 'idle') return ['Status unavailable', 'neutral']
-  switch (state.stopReason) {
-    case 'end_turn':
-      return ['Completed', 'neutral']
+function workerStatus(update: Record<string, unknown>): [string, Activity['tone']] {
+  const state = record(update.state)
+  const stateName = typeof state?.state === 'string' ? state.state : typeof update.status === 'string' ? update.status : undefined
+  const stopReason = typeof state?.stopReason === 'string' ? state.stopReason : typeof update.stopReason === 'string' ? update.stopReason : undefined
+  if (stateName === 'running') return ['Running', 'active']
+  if (stateName === 'waiting' || stateName === 'pending' || stateName === 'queued') return ['Waiting', 'active']
+  switch (stopReason) {
     case 'cancelled':
-      return ['Cancelled', 'neutral']
-    case 'error':
-      return ['Failed', 'failed']
-    case 'refusal':
-      return ['Refused', 'failed']
-    case 'max_tokens':
-    case 'max_turn_requests':
-      return ['Limit reached', 'neutral']
+      return ['Cancelled', 'cancelled']
+    case 'end_turn':
+    case 'completed':
+    case 'done':
+      return ['Done', 'neutral']
+    case undefined:
+      return stateName === 'idle' ? ['Done', 'neutral'] : ['Status unavailable', 'neutral']
     default:
-      return ['Idle', 'neutral']
+      return ['Failed', 'failed']
   }
 }
 
@@ -78,7 +82,7 @@ export function updateActivity(id: number, update: Record<string, unknown>, prev
     state === undefined && previous !== undefined
       ? [previous.status, previous.tone]
       : worker
-        ? workerStatus(state)
+        ? workerStatus(update)
         : toolStatus(state === undefined ? null : state)
   return {
     id: previous?.id ?? id,
@@ -87,5 +91,6 @@ export function updateActivity(id: number, update: Record<string, unknown>, prev
     name: worker ? null : label(update.name, previous?.name ?? null),
     status,
     tone,
+    ...(worker && identifier(update.sessionId ?? update.subagentId) !== null ? { workerId: identifier(update.sessionId ?? update.subagentId) ?? undefined } : {}),
   }
 }

@@ -1,4 +1,4 @@
-import { activityKey, identifier, record, updateActivity } from '../../hosted/activityProjection'
+import { activityKey, identifier, record, rootOrchestrationUpdate, updateActivity } from '../../hosted/activityProjection'
 import type { Activity } from '../../hosted/activityProjection'
 import type { HistoryPage, SessionEvent } from './types'
 
@@ -15,6 +15,8 @@ export type TimelineSnapshot = {
   controlSeqs: readonly number[]
   controlEvents: readonly SessionEvent[]
   events: SessionEvent[]
+  displayEvents: SessionEvent[]
+  allEvents: SessionEvent[]
   rows: readonly TimelineRow[]
   olderPages: number
   atLatest: boolean
@@ -47,7 +49,7 @@ class Timeline {
   private latestEvents: SessionEvent[] = []
   private olderPages: SessionEvent[][] = []
   private rows: TimelineRow[] = []
-  private rowsFrozen = false
+  private rowsFrozen = true
   private rowIndexes = new Map<string, number>()
   private anonymousKey: string | null = null
   private bindingEpoch = 0
@@ -118,6 +120,7 @@ class Timeline {
 
   snapshot(): TimelineSnapshot {
     if (this.cached !== null) return this.cached
+    const displayEvents = this.displayEvents()
     this.cached = {
       id: this.id,
       cursor: this.cursorValue,
@@ -126,6 +129,8 @@ class Timeline {
       controlSeqs: this.controlSeqsValue,
       controlEvents: this.controlEventsValue,
       events: [...this.latestEvents],
+      displayEvents,
+      allEvents: this.olderPages.length >= 4 ? this.allEvents() : displayEvents,
       rows: this.rows,
       olderPages: this.olderPages.length,
       atLatest: this.olderPages.length < 4,
@@ -144,6 +149,10 @@ class Timeline {
     const older = this.olderPages.flat()
     if (this.olderPages.length >= 4) return older
     return [...older, ...this.latestEvents]
+  }
+
+  private allEvents(): SessionEvent[] {
+    return [...this.olderPages.flat(), ...this.latestEvents]
   }
 
   private invalidate() {
@@ -200,6 +209,7 @@ class Timeline {
     if (event.kind !== 'agent_update' && event.kind !== 'orchestration_update') return
     const update = record(event.update)
     if (update === null) return
+    if (event.kind === 'orchestration_update' && event.session_id !== event.logical_session_id && update.sessionUpdate !== 'subagent_update') return
     const scoped = activityKey(update, event.kind === 'orchestration_update' ? event.session_id : null)
     if (scoped !== null) {
       const key = `activity:${this.bindingEpoch}:${scoped}`
@@ -215,7 +225,7 @@ class Timeline {
       this.anonymousKey = null
       return
     }
-    if (event.kind !== 'agent_update') return
+    if (event.kind !== 'agent_update' && !rootOrchestrationUpdate(event)) return
     const full = update.sessionUpdate === 'agent_message'
     if (!full && update.sessionUpdate !== 'agent_message_chunk') return
     const messageId = identifier(update.messageId)
@@ -225,7 +235,7 @@ class Timeline {
         ? null
         : Array.isArray(update.content)
           ? update.content.map(textBlock).join('')
-          : null
+          : textBlock(update.content)
       : textBlock(update.content)
     if (fragment === null && update.content !== null) return
     const key = messageId === null
@@ -266,4 +276,31 @@ export function createTimeline(id: string): Timeline {
 
 export function liveControlEvents(snapshot: TimelineSnapshot): SessionEvent[] {
   return [...snapshot.controlEvents, ...snapshot.events]
+}
+
+export function projectionEvents(snapshot: TimelineSnapshot): SessionEvent[] {
+  const merged: SessionEvent[] = []
+  let controlIndex = 0
+  let eventIndex = 0
+  const controls = snapshot.controlEvents
+  const events = snapshot.allEvents
+  while (controlIndex < controls.length || eventIndex < events.length) {
+    const control = controls[controlIndex]
+    const event = events[eventIndex]
+    if (control === undefined) {
+      merged.push(event)
+      eventIndex += 1
+    } else if (event === undefined || control.seq < event.seq) {
+      merged.push(control)
+      controlIndex += 1
+    } else if (control.seq === event.seq) {
+      merged.push(control)
+      controlIndex += 1
+      eventIndex += 1
+    } else {
+      merged.push(event)
+      eventIndex += 1
+    }
+  }
+  return merged
 }

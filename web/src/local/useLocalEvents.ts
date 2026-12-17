@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 
-import { createTimeline, liveControlEvents } from '../features/conversation/timeline'
+import { createTimeline, liveControlEvents, projectionEvents } from '../features/conversation/timeline'
 import type { TimelineRow } from '../features/conversation/timeline'
 import type { SessionEvent } from './api'
 
 type LocalEventsState = {
   events: SessionEvent[]
   liveEvents: SessionEvent[]
+  workerEvents: readonly SessionEvent[]
   rows: readonly TimelineRow[]
   ready: boolean
   failed: boolean
@@ -218,10 +219,12 @@ export function useLocalEvents(id: string): LocalEventsState {
   }, [timeline])
 
   const liveEvents = useMemo(() => liveControlEvents(snapshot), [snapshot])
+  const workerEvents = useMemo(() => projectionEvents(snapshot), [snapshot])
 
   return {
     events: snapshot.events,
     liveEvents,
+    workerEvents,
     rows: snapshot.rows,
     ready: status.ready,
     failed: status.failed,

@@ -1,4 +1,4 @@
-import { activityKey, identifier, record, updateActivity } from './activityProjection'
+import { activityKey, identifier, record, rootOrchestrationUpdate, updateActivity } from './activityProjection'
 import type { Activity } from './activityProjection'
 import type { SessionEvent } from './types'
 
@@ -36,6 +36,7 @@ export function projectTranscript(events: SessionEvent[]): TranscriptItem[] {
     if (event.kind !== 'agent_update' && event.kind !== 'orchestration_update') continue
     const update = record(event.update)
     if (update === null) continue
+    if (event.kind === 'orchestration_update' && event.session_id !== event.logical_session_id && update.sessionUpdate !== 'subagent_update') continue
     const key = activityKey(update, event.kind === 'orchestration_update' ? event.session_id : null)
     if (key !== null) {
       const index = activities.get(key)
@@ -49,7 +50,7 @@ export function projectTranscript(events: SessionEvent[]): TranscriptItem[] {
       }
       continue
     }
-    if (event.kind !== 'agent_update') continue
+    if (event.kind !== 'agent_update' && !rootOrchestrationUpdate(event)) continue
     const full = update.sessionUpdate === 'agent_message'
     if (!full && update.sessionUpdate !== 'agent_message_chunk') continue
     const id = identifier(update.messageId)
@@ -59,7 +60,7 @@ export function projectTranscript(events: SessionEvent[]): TranscriptItem[] {
         ? ''
         : Array.isArray(update.content)
           ? update.content.map(textBlock).join('')
-          : null
+          : textBlock(update.content)
       : textBlock(update.content)
     if (fragment === null) continue
     let bubble = id === null ? anonymous : messages.get(id)

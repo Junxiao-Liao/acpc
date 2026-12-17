@@ -1,56 +1,111 @@
 import { useMemo } from 'react'
 
+import { record } from './activityProjection'
 import type { SessionEvent } from './types'
 
+type UsageCost = { amount: number; currency: string }
+type ScopeUsage = {
+  scope: string
+  root: boolean
+  context?: { used: number; size?: number }
+  cost?: UsageCost
+  partialCost: boolean
+  tier: string
+  workerName?: string
+  spawnSeq: number
+}
 type UsageSummary = {
   contextText: string | null
   costText: string | null
+  breakdown: ScopeUsage[]
 }
 
-function projectUsage(events: SessionEvent[]): UsageSummary {
-  const perSessionContext = new Map<string, { used: number; size?: number }>()
-  const perSessionCost = new Map<string, { amount: number; currency: string }>()
+function costLabel(cost: UsageCost, partial: boolean): string {
+  return `${partial ? '~' : ''}${cost.amount.toFixed(4)} ${cost.currency}`
+}
+
+function tierRank(tier: string): number {
+  if (tier === 'lead') return 0
+  if (tier === 'middle') return 1
+  if (tier === 'worker') return 2
+  return 3
+}
+
+function projectUsage(events: SessionEvent[], logicalId?: string): UsageSummary {
+  const scopes = new Map<string, ScopeUsage>()
   for (const event of events) {
     if (event.kind !== 'agent_update' && event.kind !== 'orchestration_update') continue
-    if (typeof event.update !== 'object' || event.update === null) continue
-    const update = event.update as Record<string, unknown>
-    if (update.sessionUpdate !== 'usage_update') continue
-    const scope = typeof event.session_id === 'string' && event.session_id !== '' ? event.session_id : 'root'
+    const update = record(event.update)
+    if (update?.sessionUpdate !== 'usage_update') continue
+    const rootScope = logicalId ?? event.logical_session_id
+    const scope = typeof event.session_id === 'string' && event.session_id !== '' ? event.session_id : rootScope
+    const current = scopes.get(scope) ?? {
+      scope,
+      root: scope === rootScope,
+      partialCost: false,
+      tier: scope === rootScope ? 'lead' : 'worker',
+      spawnSeq: 0,
+    }
     if (typeof update.used === 'number') {
-      perSessionContext.set(scope, {
+      current.context = {
         used: update.used,
         size: typeof update.size === 'number' ? update.size : undefined,
-      })
-    }
-    if (typeof update.cost === 'object' && update.cost !== null) {
-      const cost = update.cost as Record<string, unknown>
-      if (typeof cost.amount === 'number' && typeof cost.currency === 'string') {
-        perSessionCost.set(scope, { amount: cost.amount, currency: cost.currency })
       }
     }
+    if (Object.prototype.hasOwnProperty.call(update, 'cost')) {
+      if (update.cost === null) {
+        current.cost = undefined
+      } else {
+        const cost = record(update.cost)
+        if (typeof cost?.amount === 'number' && typeof cost.currency === 'string') {
+          current.cost = { amount: cost.amount, currency: cost.currency }
+        }
+      }
+    }
+    current.partialCost = update.partial_cost === true
+    if (typeof update.tier === 'string' && update.tier !== '') current.tier = update.tier
+    if (typeof update.worker_name === 'string' && update.worker_name !== '') current.workerName = update.worker_name
+    if (typeof update.spawn_seq === 'number') current.spawnSeq = update.spawn_seq
+    scopes.set(scope, current)
   }
-  const rootContext = perSessionContext.get('root') ?? Array.from(perSessionContext.values())[0]
+  const root = [...scopes.values()].find((scope) => scope.root)
   const contextText =
-    rootContext !== undefined
-      ? rootContext.size !== undefined
-        ? `ctx ${rootContext.used}/${rootContext.size}`
-        : `ctx ${rootContext.used}`
+    root?.context !== undefined
+      ? root.context.size !== undefined
+        ? `ctx ${root.context.used}/${root.context.size}`
+        : `ctx ${root.context.used}`
       : null
-  let costText: string | null = null
-  const costs = Array.from(perSessionCost.values())
-  if (costs.length > 0 && costs.every((entry) => entry.currency === costs[0].currency)) {
-    const total = costs.reduce((sum, entry) => sum + entry.amount, 0)
-    costText = `${total.toFixed(4)} ${costs[0].currency}`
-  }
-  return { contextText, costText }
+  const costText = root?.cost !== undefined ? costLabel(root.cost, root.partialCost) : null
+  const breakdown = [...scopes.values()]
+    .filter((scope) => scope.cost !== undefined)
+    .sort((a, b) => tierRank(a.tier) - tierRank(b.tier) || a.spawnSeq - b.spawnSeq || a.scope.localeCompare(b.scope))
+  return { contextText, costText, breakdown }
 }
 
-export function UsageBadge({ events }: { events: SessionEvent[] }) {
-  const summary = useMemo(() => projectUsage(events), [events])
+function scopeLabel(scope: ScopeUsage): string {
+  const tier = scope.tier === 'lead' ? 'Lead' : scope.tier === 'middle' ? 'Middle' : scope.tier === 'worker' ? 'Worker' : scope.tier
+  return scope.workerName !== undefined && scope.tier !== 'lead' ? `${tier} · ${scope.workerName}` : tier
+}
+
+export function UsageBadge({ events, logicalId }: { events: SessionEvent[]; logicalId?: string }) {
+  const summary = useMemo(() => projectUsage(events, logicalId), [events, logicalId])
   if (summary.contextText === null && summary.costText === null) return null
   return (
-    <span className="usage-chip" aria-label="Session usage">
-      {[summary.contextText, summary.costText].filter((item): item is string => item !== null).join(' · ')}
-    </span>
+    <div className="usage-chip" role="group" aria-label="Session usage">
+      <span className="usage-summary">{[summary.contextText, summary.costText].filter((item): item is string => item !== null).join(' · ')}</span>
+      {summary.breakdown.length > 1 && (
+        <details className="usage-details">
+          <summary>Usage by tier</summary>
+          <span className="usage-breakdown-list">
+            {summary.breakdown.map((scope) => (
+              <span key={scope.scope} className="usage-breakdown-row">
+                <span>{scopeLabel(scope)}</span>
+                <span>{scope.cost !== undefined ? costLabel(scope.cost, scope.partialCost) : ''}</span>
+              </span>
+            ))}
+          </span>
+        </details>
+      )}
+    </div>
   )
 }

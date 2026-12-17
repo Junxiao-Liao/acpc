@@ -15,7 +15,7 @@ test('projects activity cards and corrected messages in a secret chat transcript
     event(6, { kind: 'agent_update', update: { sessionUpdate: 'subagent_update', sessionId: 'branch', state: { state: 'idle', stopReason: 'cancelled' } } }),
     event(7, { kind: 'agent_update', update: { sessionUpdate: 'agent_message', messageId: 'A', content: [{ type: 'text', text: 'Corrected' }, { type: 'resource', text: 'non-text-sentinel-value' }] } }),
     event(8, { kind: 'agent_update', update: { sessionUpdate: 'agent_message_chunk', messageId: 'A', content: { type: 'text', text: ' reply' } } }),
-    event(9, { kind: 'agent_update', update: { sessionUpdate: 'agent_message', messageId: 'B', content: [{ type: 'text', text: 'Separate reply' }] } }),
+    event(9, { kind: 'agent_update', update: { sessionUpdate: 'agent_message', messageId: 'B', content: { type: 'text', text: 'Separate reply' } } }),
     event(10, { kind: 'prompt_finished' }),
     event(11, { kind: 'agent_update', update: { sessionUpdate: 'agent_message', messageId: 'A', content: [{ type: 'text', text: 'Corrected reply (final)' }] } }),
   ]

@@ -3,7 +3,7 @@ import { useRef } from 'react'
 import { useSheetDismiss } from '../useSheetDismiss'
 import { UsageBadge } from '../../hosted/UsageBadge'
 import type { SessionEvent } from './types'
-import type { WorkerRow } from './workers'
+import type { WorkerNode } from './workers'
 
 export function DetailsInspector({
   events,
@@ -11,7 +11,7 @@ export function DetailsInspector({
   onClose,
 }: {
   events: SessionEvent[]
-  workers: WorkerRow[]
+  workers: WorkerNode[]
   onClose: () => void
 }) {
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -32,6 +32,7 @@ export function DetailsInspector({
           {workers.map((worker) => (
             <li key={worker.id} className="muted-block">
               <strong>{worker.title}</strong> [{worker.status}] {worker.summary}
+              {worker.effort !== undefined && <span className="muted-inline"> · {worker.effort}</span>}
             </li>
           ))}
         </ul>

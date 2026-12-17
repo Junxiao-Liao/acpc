@@ -15,9 +15,21 @@ export type ProjectFile = {
 export type Chat = Metadata & { project_id: string | null }
 export type SessionModel = { id: string; name: string; description?: string }
 export type SessionCommand = { name: string; description?: string; input_hint?: string }
+export type SessionConfigChoice = { value: string; name: string; description?: string; group?: string }
+export type SessionConfigOption = {
+  id: string
+  name: string
+  description?: string
+  category?: string
+  kind:
+    | { type: 'select'; current_value: string; options: SessionConfigChoice[] }
+    | { type: 'boolean'; current_value: boolean }
+}
 export type SessionControls = {
   models: SessionModel[]
   current_model?: string
+  model_config_id?: string
+  config_options: SessionConfigOption[]
   commands: SessionCommand[]
   supports_research: boolean
 }

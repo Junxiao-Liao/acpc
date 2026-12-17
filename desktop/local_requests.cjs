@@ -127,6 +127,11 @@ function localRequest(action, args) {
       if (typeof args[1] !== 'string' || args[1].trim().length < 1 || args[1].length > 160) return null
       return ['POST', `/api/sessions/${args[0]}/model`, { model_id: args[1].trim() }]
     }
+    case 'setEffort': {
+      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      if (typeof args[1] !== 'string' || args[1].trim().length < 1 || args[1].length > 120) return null
+      return ['POST', `/api/sessions/${args[0]}/effort`, { thought_level: args[1].trim() }]
+    }
     case 'startLogin': {
       if (args.length !== 1 || typeof args[0] !== 'string' || !HARNESS.test(args[0])) return null
       return ['POST', `/api/harnesses/${encodeURIComponent(args[0])}/login`]

@@ -13,13 +13,14 @@ import type { PermissionDecision } from './permissions'
 import { useHosted } from './store'
 import { useConversationActions } from './useConversationActions'
 import { urgentEvent, validBridgeSnapshot, validHistoryPage, validSessionEvent } from './conversationValidation'
-import { createTimeline } from '../features/conversation/timeline'
+import { createTimeline, projectionEvents } from '../features/conversation/timeline'
 import type { TimelineRow } from '../features/conversation/timeline'
 import type { AttemptPreview, BridgeSnapshot, Conversation, ModelSearchResult, ResearchDepth, ResearchEvidence, SessionEvent } from './types'
 
 export type ConversationView = {
   events: SessionEvent[]
   liveEvents: SessionEvent[]
+  workerEvents: readonly SessionEvent[]
   rows: readonly TimelineRow[]
   ready: boolean
   notice: string | null
@@ -42,6 +43,7 @@ export type ConversationView = {
   runResearch: (topic: string, depth: ResearchDepth) => Promise<boolean>
   searchModels: (query: string) => Promise<ModelSearchResult>
   selectModel: (modelId: string) => Promise<boolean>
+  selectEffort: (thoughtLevel: string) => Promise<boolean>
   switchCloudTarget: (harness: string, model: string) => Promise<boolean>
 }
 
@@ -49,6 +51,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
   const setIdentity = useHosted((state) => state.setIdentity)
   const [events, setEvents] = useState<SessionEvent[]>([])
   const [controlEvents, setControlEvents] = useState<readonly SessionEvent[]>([])
+  const [workerEvents, setWorkerEvents] = useState<readonly SessionEvent[]>([])
   const [rows, setRows] = useState<readonly TimelineRow[]>([])
   const [ready, setReady] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -97,6 +100,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     previewReconcileRef.current.clear()
     setEvents([])
     setControlEvents([])
+    setWorkerEvents([])
     setRows([])
     setReady(false)
     setNotice(null)
@@ -124,6 +128,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
         setEvents([...eventsRef.current])
         setRows(snapshot.rows)
         setControlEvents(snapshot.controlEvents)
+        setWorkerEvents(projectionEvents(snapshot))
         setAtLatest(snapshot.atLatest)
       }
     }
@@ -524,6 +529,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     runResearch,
     searchModels,
     selectModel,
+    selectEffort,
     switchCloudTarget,
   } = useConversationActions({
     kind,
@@ -554,6 +560,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
   return {
     events,
     liveEvents,
+    workerEvents,
     rows,
     ready,
     notice,
@@ -576,6 +583,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     runResearch,
     searchModels,
     selectModel,
+    selectEffort,
     switchCloudTarget,
   }
 }

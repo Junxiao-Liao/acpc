@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import type { Chat, Conversation, Project, RemoteWorkSummary } from './types'
+import { ThemeToggle } from '../features/appearance/ThemeToggle'
 
 type SidebarProps = {
   projects: Project[]
@@ -193,6 +194,7 @@ export function Sidebar({
         )}
         {actions !== undefined && <div className="sidebar-actions">{actions}</div>}
         <div className="sidebar-account">
+          <ThemeToggle />
           <button type="button" className="quiet-button" onClick={onSignOut} disabled={signingOut}>
             Sign out
           </button>

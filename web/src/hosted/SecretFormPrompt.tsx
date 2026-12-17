@@ -113,7 +113,7 @@ export function SecretFormPrompt({ chatId, pending, kind = 'secret' }: { chatId:
       ) : awaitingConfirmation ? (
         <p role="status">Waiting for confirmation.</p>
       ) : fields === null ? (
-        notice === null ? <p role="status">Loading form.</p> : null
+        notice === null ? <p className="loading-state" role="status">Loading form.</p> : null
       ) : (
         <form autoComplete="off" onSubmit={submit}>
           <fieldset className="secret-form-fields" disabled={busy}>

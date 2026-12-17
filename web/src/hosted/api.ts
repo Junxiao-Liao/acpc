@@ -322,6 +322,10 @@ export function setWorkModel(id: string, modelId: string, signal?: AbortSignal):
   return request(`/api/works/${encodeURIComponent(id)}/model`, { method: 'POST', body: { model_id: modelId }, signal })
 }
 
+export function setWorkEffort(id: string, thoughtLevel: string, signal?: AbortSignal): Promise<unknown> {
+  return request(`/api/works/${encodeURIComponent(id)}/effort`, { method: 'POST', body: { thought_level: thoughtLevel }, signal })
+}
+
 export function fetchVapidKey(signal?: AbortSignal): Promise<{ public_key: string }> {
   return request<{ public_key: string }>('/api/push/vapid-key', { signal })
 }

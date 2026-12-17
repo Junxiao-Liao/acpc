@@ -7,12 +7,69 @@
   --pine: #115446;
   --pine-deep: #0b3d33;
   --clay: #a55336;
+  --error: #a83028;
   --clay-soft: #e7c9b9;
   --rule: rgba(29, 48, 43, 0.16);
+  --pine-rule: rgba(17, 84, 70, 0.28);
+  --pine-wash: rgba(17, 84, 70, 0.12);
+  --ink-rule: rgba(29, 48, 43, 0.3);
+  --clay-rule: rgba(165, 83, 54, 0.34);
   --panel: #fffdf7;
+  --panel-raised: #fffaf0;
+  --artifact-paper: #fffdf7;
   --shadow: 0 18px 50px rgba(29, 48, 43, 0.16);
+  --shadow-soft: 0 2px 12px rgba(29, 48, 43, 0.06);
   --serif: Georgia, Charter, 'Bitstream Charter', 'Times New Roman', serif;
   --sans: 'Avenir Next', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
   --mono: ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
   color-scheme: light;
+}
+
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --paper: #141b19;
+    --paper-deep: #1b2421;
+    --wheat: #24332e;
+    --ink: #eeebe2;
+    --ink-muted: #9eb0a8;
+    --pine: #5cbda0;
+    --pine-deep: #3d9a7f;
+    --clay: #e09270;
+    --error: #eb736b;
+    --clay-soft: #3d2720;
+    --rule: rgba(238, 235, 226, 0.14);
+    --pine-rule: rgba(92, 189, 160, 0.34);
+    --pine-wash: rgba(92, 189, 160, 0.15);
+    --ink-rule: rgba(238, 235, 226, 0.3);
+    --clay-rule: rgba(224, 146, 112, 0.4);
+    --panel: #19221f;
+    --panel-raised: #22302b;
+    --shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+    --shadow-soft: 0 2px 12px rgba(0, 0, 0, 0.28);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --paper: #141b19;
+  --paper-deep: #1b2421;
+  --wheat: #24332e;
+  --ink: #eeebe2;
+  --ink-muted: #9eb0a8;
+  --pine: #5cbda0;
+  --pine-deep: #3d9a7f;
+  --clay: #e09270;
+  --error: #eb736b;
+  --clay-soft: #3d2720;
+  --rule: rgba(238, 235, 226, 0.14);
+  --pine-rule: rgba(92, 189, 160, 0.34);
+  --pine-wash: rgba(92, 189, 160, 0.15);
+  --ink-rule: rgba(238, 235, 226, 0.3);
+  --clay-rule: rgba(224, 146, 112, 0.4);
+  --panel: #19221f;
+  --panel-raised: #22302b;
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-soft: 0 2px 12px rgba(0, 0, 0, 0.28);
+  color-scheme: dark;
 }

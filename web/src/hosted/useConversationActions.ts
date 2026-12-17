@@ -12,6 +12,7 @@ import {
   resolveWorkPermission,
   listCloudResearch,
   searchWorkModels,
+  setWorkEffort,
   setWorkModel,
   submitCloud,
   submitCloudResearch,
@@ -381,6 +382,21 @@ export function useConversationActions({
     [id, kind],
   )
 
+  const selectEffort = useCallback(
+    async (thoughtLevel: string): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || signal.aborted || kind !== 'work') return false
+      try {
+        await setWorkEffort(id, thoughtLevel, signal)
+        setNotice(`Effort switched to ${thoughtLevel}.`)
+        return true
+      } catch {
+        if (!signal.aborted) setNotice('Could not change effort right now.')
+        return false
+      }
+    },
+    [id, kind],
+  )
 
   return {
     send,
@@ -391,6 +407,7 @@ export function useConversationActions({
     runResearch,
     searchModels,
     selectModel,
+    selectEffort,
     switchCloudTarget,
   }
 }

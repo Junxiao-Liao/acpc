@@ -25,6 +25,15 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
     }
   }
 
+  const publishControls = async () => {
+    try {
+      const reply = await sidecar.request('GET', `/api/sessions/${sessionId}/controls`)
+      if (reply.status >= 200 && reply.status < 300 && reply.data && typeof reply.data === 'object') {
+        sendJson({ type: 'controls', controls: reply.data })
+      }
+    } catch {}
+  }
+
   const stopStream = () => {
     if (streamStop !== null) {
       const stop = streamStop
@@ -112,8 +121,13 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
           reply = await sidecar.request('POST', `/api/sessions/${sessionId}/switch`, { harness: message.harness })
         } else if (message.type === 'set_model') {
           reply = await sidecar.request('POST', `/api/sessions/${sessionId}/model`, { model_id: message.model_id })
+        } else if (message.type === 'set_thought_level') {
+          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/effort`, { thought_level: message.thought_level })
         } else {
           return
+        }
+        if ((message.type === 'set_model' || message.type === 'set_thought_level' || message.type === 'switch_harness') && reply.status >= 200 && reply.status < 300) {
+          await publishControls()
         }
         sendJson({
           type: 'response',

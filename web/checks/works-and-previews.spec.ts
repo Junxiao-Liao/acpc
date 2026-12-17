@@ -29,6 +29,22 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
         { id: 'model-beta', name: 'Beta Reasoning' },
       ],
       current_model: 'model-alpha',
+      config_options: [
+        {
+          id: 'thought-level',
+          name: 'Effort',
+          category: 'thought_level',
+          kind: {
+            type: 'select',
+            current_value: 'medium',
+            options: [
+              { value: 'low', name: 'Low' },
+              { value: 'medium', name: 'Medium' },
+              { value: 'high', name: 'High' },
+            ],
+          },
+        },
+      ],
       commands: [],
       supports_research: false,
     },
@@ -36,6 +52,7 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   const decisionId = '44444444-4444-4444-8444-444444444444'
   const files: Array<{ id: string; project_id: string; name: string; content: string; created_at_ms: number }> = []
   let chosenModel = ''
+  let chosenEffort = ''
   let approvedDecision = ''
 
   const richMessage = [
@@ -90,6 +107,33 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
       kind: 'agent_update',
       update: { sessionUpdate: 'usage_update', used: 1200, size: 64000, cost: { amount: 0.0125, currency: 'USD' } },
     },
+    {
+      logical_session_id: work.id,
+      seq: 4,
+      kind: 'orchestration_update',
+      session_id: work.id,
+      update: {
+        sessionUpdate: 'config_option_update',
+        configOptions: [
+          {
+            configId: 'thought-level',
+            category: 'thought_level',
+            type: 'select',
+            currentValue: 'low',
+            options: [
+              {
+                name: 'Fast levels',
+                options: [
+                  { value: 'low', name: 'Low' },
+                  { value: 'medium', name: 'Medium' },
+                ],
+              },
+              { value: 'high', name: 'High' },
+            ],
+          },
+        ],
+      },
+    },
   ]
 
   await page.route('**/api/**', async (route) => {
@@ -129,11 +173,15 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
       chosenModel = (route.request().postDataJSON() as { model_id: string }).model_id
       return route.fulfill({ json: { model: chosenModel } })
     }
+    if (url.pathname === `/api/works/${work.id}/effort` && method === 'POST') {
+      chosenEffort = (route.request().postDataJSON() as { thought_level: string }).thought_level
+      return route.fulfill({ json: { thought_level: chosenEffort } })
+    }
     if (url.pathname === `/api/works/${work.id}/permissions/${decisionId}` && method === 'POST') {
       approvedDecision = (route.request().postDataJSON() as { decision: string }).decision
       workEvents.push({
         logical_session_id: work.id,
-        seq: 4,
+        seq: 5,
         kind: 'permission_resolved',
         decision_id: decisionId,
       } as never)
@@ -184,11 +232,20 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await page.locator('.desk-more summary').click()
   await expect(page.getByRole('button', { name: 'Switch harness' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Research' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Model: model-alpha' }).click()
+  await page.getByRole('button', { name: 'Model: model-alpha · low' }).click()
   await expect(page.getByRole('button', { name: /Alpha Fast/ })).toBeVisible()
-  await page.getByLabel('Search models').fill('beta')
-  await page.getByRole('button', { name: /Beta Reasoning/ }).click()
+  await page.getByLabel('Search models').press('ArrowRight')
+  await expect.poll(() => chosenEffort).toBe('medium')
+  await expect(page.getByRole('button', { name: 'Model: model-alpha · medium' })).toBeVisible()
+  await page.getByLabel('Search models').fill('model')
+  await page.getByLabel('Search models').press('ArrowDown')
+  await page.getByLabel('Search models').press('Enter')
   expect(chosenModel).toBe('model-beta')
+  await page.getByRole('button', { name: 'Model: model-beta · medium' }).click()
+  await expect(page.getByRole('dialog', { name: 'Choose model and effort' })).toBeVisible()
+  await page.getByLabel('Search models').press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Choose model and effort' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Model: model-beta · medium' })).toBeFocused()
 
   await page.getByRole('button', { name: 'Approve once', exact: true }).click()
   expect(approvedDecision).toBe('approve')

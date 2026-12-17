@@ -8,6 +8,8 @@ import type {
 } from './api'
 import { errorMessage, requireData, requireSuccess } from './api'
 import { MoreMenu } from '../features/conversation/ReadingPane'
+import { ThemeToggle } from '../features/appearance/ThemeToggle'
+import { rememberTheme, storedTheme, themeChoice } from '../features/appearance/theme'
 import { FusionPanel } from './FusionPanel'
 import { HarnessesPanel } from './HarnessesPanel'
 import { LocalConversation } from './LocalConversation'
@@ -19,6 +21,7 @@ export function LocalWorkspace() {
   const api = window.acpcLocal
   const [harnesses, setHarnesses] = useState<Harness[] | null>(null)
   const [settings, setSettings] = useState<LocalSettings | null>(null)
+  const [savingTheme, setSavingTheme] = useState(false)
   const [sessions, setSessions] = useState<Summary[] | null>(null)
   const [harness, setHarness] = useState('')
   const [panel, setPanel] = useState<ActivePanel>('none')
@@ -173,6 +176,17 @@ export function LocalWorkspace() {
     }
   }, [api, activeIds, refreshAttention, selectedId])
 
+  const chooseTheme = useCallback((choice: 'auto' | 'light' | 'dark') => {
+    rememberTheme(choice)
+    if (api === undefined || settings === null || savingTheme) return
+    const next = { ...settings, theme: choice }
+    setSettings(next)
+    setSavingTheme(true)
+    void api.saveSettings(next).then((reply) => {
+      if (reply.status < 200 || reply.status >= 300) setNotice(reply.error ?? 'Could not save the theme preference.')
+    }).catch(() => setNotice('Could not save the theme preference.')).finally(() => setSavingTheme(false))
+  }, [api, settings, savingTheme])
+
   const mutate = async (label: string, action: () => Promise<void>) => {
     if (busy) return
     setBusyLabel(label)
@@ -306,6 +320,7 @@ export function LocalWorkspace() {
           {busyLabel && <span className="muted-inline">{busyLabel}</span>}
         </div>
         <div className="topbar-actions">
+          <ThemeToggle controlledChoice={settings === null ? storedTheme() : themeChoice(settings.theme)} onControlledChoice={chooseTheme} disabled={settings === null || savingTheme} />
           <button
             type="button"
             className="quiet-button"

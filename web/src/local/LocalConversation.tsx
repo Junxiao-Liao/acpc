@@ -16,13 +16,16 @@ import { ReadingPane } from '../features/conversation/ReadingPane'
 import { DetailsInspector } from '../features/conversation/DetailsInspector'
 import { DecisionDock } from '../features/decisions/DecisionDock'
 import { projectSecretTurns } from '../hosted/turnProjection'
-import { projectWorkers } from '../features/conversation/workers'
-import type { ModelSearchResult } from '../hosted/types'
+import { useProjectedWorkers, useWorkerTreeRows } from '../features/conversation/useProjectedWorkers'
+import { CrewStrip } from '../features/conversation/CrewStrip'
+import { WorkerInspectorSheet } from '../features/conversation/WorkerInspectorSheet'
 import { UsageBadge } from '../hosted/UsageBadge'
 import type { Harness } from './api'
 import { replyError } from './api'
 import { useLocalEvents } from './useLocalEvents'
 import { LocalFormPrompt } from './LocalFormPrompt'
+import { useLocalSessionControls } from './useLocalSessionControls'
+import { liveControlValues, thoughtLevelControl } from '../hosted/modelEffort'
 
 const scrollPositions = new Map<string, number>()
 const focusWanted = new Map<string, boolean>()
@@ -40,17 +43,17 @@ type Props = {
 }
 
 export function LocalConversation({ id, title, active, busy, harnesses, onResume, onRelease, focusDecisionId = null, onDecisionFocusConsumed }: Props) {
-  const { events, liveEvents, rows, ready, failed, canLoadOlder, loadingOlder, atLatest, loadOlder, returnToLatest } = useLocalEvents(id)
+  const { events, liveEvents, workerEvents, rows, ready, failed, canLoadOlder, loadingOlder, atLatest, loadOlder, returnToLatest } = useLocalEvents(id)
   const draftId = draftKey('local', 'session', id)
   const [draft, setDraft] = useDraft(draftId)
   const [preview, setPreview] = useState<Artifact | null>(null)
   const [notice, setNotice] = useState('')
   const [sending, setSending] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
-  const [currentModel, setCurrentModel] = useState<string | undefined>(undefined)
   const [switchTarget, setSwitchTarget] = useState('')
   const [showBridge, setShowBridge] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
+  const [workerInspectorId, setWorkerInspectorId] = useState<string | null>(null)
   const [showJump, setShowJump] = useState(false)
   const [bridgeHost, setBridgeHost] = useState('')
   const [bridgeToken, setBridgeToken] = useState('')
@@ -65,7 +68,9 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
   const projectedForms = useMemo(() => active ? pendingForms(liveEvents) : [], [active, liveEvents])
   const [liveDecisionIds, setLiveDecisionIds] = useState<ReadonlySet<string> | null>(null)
   const turns = useMemo(() => projectSecretTurns(liveEvents), [liveEvents])
-  const workers = useMemo(() => projectWorkers(liveEvents), [liveEvents])
+  const workers = useProjectedWorkers(workerEvents)
+  const workerRows = useWorkerTreeRows(workers, id)
+  const inspectedWorker = workerInspectorId === null ? undefined : workers.find((worker) => worker.id === workerInspectorId)
 
   const decisionKey = [...projectedApprovals.map((card) => `p:${card.id}`), ...projectedForms.map((form) => `f:${form.id}`)]
     .sort()
@@ -121,6 +126,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
   useEffect(() => {
     restoredRef.current = false
     prependHeightRef.current = null
+    setWorkerInspectorId(null)
   }, [draftId])
 
   useLayoutEffect(() => {
@@ -174,24 +180,10 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
     setPreview(artifact)
   }, [])
 
-  const refreshControls = useCallback(async () => {
-    const api = window.acpcLocal
-    if (api === undefined || !active) {
-      setCurrentModel(undefined)
-      return
-    }
-    try {
-      const reply = await api.controls(id)
-      if (reply.status === 200 && reply.data !== null) {
-        setCurrentModel(reply.data.current_model)
-      }
-    } catch {
-      }
-  }, [active, id])
-
-  useEffect(() => {
-    void refreshControls()
-  }, [refreshControls])
+  const openWorker = useCallback((workerId: string) => {
+    setShowDetails(false)
+    setWorkerInspectorId(workerId)
+  }, [])
 
   useEffect(() => {
     const api = window.acpcLocal
@@ -309,43 +301,6 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
     }
   }
 
-  const searchModels = useCallback(
-    async (query: string): Promise<ModelSearchResult> => {
-      const api = window.acpcLocal
-      if (api === undefined || !active) {
-        return { guidance: 'Resume the session to search models.', matches: [], total_available: 0 }
-      }
-      const reply = await api.searchModels(id, query)
-      if (reply.status === 200 && reply.data !== null) return reply.data
-      return {
-        guidance: replyError(reply, 'Model catalog unavailable.'),
-        matches: [],
-        total_available: 0,
-      }
-    },
-    [active, id],
-  )
-
-  const selectModel = useCallback(
-    async (modelId: string) => {
-      const api = window.acpcLocal
-      if (api === undefined || !active || actionBusy) return
-      setActionBusy(true)
-      try {
-        const reply = await api.setModel(id, modelId)
-        if (reply.status === 200) {
-          setCurrentModel(modelId)
-          setNotice(`Model changed to ${modelId}.`)
-        } else {
-          setNotice(replyError(reply, 'Could not change model.'))
-        }
-      } finally {
-        setActionBusy(false)
-      }
-    },
-    [active, actionBusy, id],
-  )
-
   const connectBridge = async (event: FormEvent) => {
     event.preventDefault()
     const api = window.acpcLocal
@@ -384,10 +339,34 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
     }
   }
 
+  const {
+    controls,
+    busy: controlsBusy,
+    refreshControls,
+    searchModels,
+    selectModel,
+    selectEffort,
+  } = useLocalSessionControls(id, active, setNotice)
+  const thoughtControl = thoughtLevelControl(controls)
+  const liveControls = useMemo(() => liveControlValues(liveEvents, id), [liveEvents, id])
+  const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
+
+  const modelControl = active ? (
+    <ModelSearchControl
+      currentModel={liveControls.model ?? controls?.current_model}
+      currentEffort={liveControls.effort ?? (controlEffortOptions.length === 0 && liveControls.effortOptions !== undefined ? undefined : thoughtControl.current)}
+      effortOptions={controlEffortOptions}
+      disabled={actionBusy || busy || controlsBusy}
+      search={searchModels}
+      onSelect={selectModel}
+      onEffortSelect={selectEffort}
+    />
+  ) : undefined
+
   const attention = (
     <>
       {bridged && <span className="work-chip">Bridge live</span>}
-      <UsageBadge events={liveEvents} />
+      <UsageBadge events={liveEvents} logicalId={id} />
     </>
   )
   const actions = (
@@ -416,14 +395,6 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
             Switch
           </button>
         </>
-      )}
-      {active && (
-        <ModelSearchControl
-          currentModel={currentModel}
-          disabled={actionBusy || busy}
-          search={searchModels}
-          onSelect={selectModel}
-        />
       )}
       <button type="button" className="quiet-button" onClick={() => setShowDetails((value) => !value)}>
         Details
@@ -500,7 +471,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
           ...approvals.map((card) => ({
             id: card.id,
             title: card.title,
-            origin: 'Local on this device',
+            origin: card.origin ?? 'Local on this device',
             scope: title ?? id.slice(0, 8),
             details: 'Permission request',
             body: <PermissionPrompt key={card.id} card={card} decide={decidePermission} />,
@@ -520,9 +491,11 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
           {notice}
         </p>
       )}
+      <CrewStrip rows={workerRows} onOpenWorker={openWorker} />
       <Composer
         draft={draft}
         setDraft={setDraft}
+        control={modelControl}
         sending={sending}
         disabled={busy}
         placeholder={active ? 'Message…' : 'Type to resume and send…'}
@@ -535,6 +508,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
   )
 
   return (
+    <>
     <ReadingPane
       title={title ?? id.slice(0, 8)}
       label="Local on this device"
@@ -561,7 +535,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
           </button>
         </p>
       )}
-      <Transcript events={events} rows={rows} onPreview={openArtifact} />
+      <Transcript events={events} rows={rows} workers={workers} onOpenWorker={openWorker} onPreview={openArtifact} />
       {(showJump || !atLatest) && (
         <button
           type="button"
@@ -577,5 +551,15 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
         </button>
       )}
     </ReadingPane>
+    {inspectedWorker !== undefined && (
+      <WorkerInspectorSheet
+        worker={inspectedWorker}
+        workers={workers}
+        rootId={id}
+        onOpenWorker={setWorkerInspectorId}
+        onClose={() => setWorkerInspectorId(null)}
+      />
+    )}
+    </>
   )
 }

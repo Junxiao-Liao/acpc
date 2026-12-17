@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent, KeyboardEvent } from 'react'
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 
 type ComposerProps = {
   draft: string
@@ -9,6 +9,7 @@ type ComposerProps = {
   sending: boolean
   placeholder?: string
   label?: string
+  control?: ReactNode
 }
 
 function coarsePointer(): boolean {
@@ -23,6 +24,7 @@ export function Composer({
   sending,
   placeholder = 'Write a message',
   label = 'Message',
+  control,
 }: ComposerProps) {
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const [composing, setComposing] = useState(false)
@@ -49,6 +51,7 @@ export function Composer({
   return (
     <form className="composer" onSubmit={submit}>
       <label className="composer-label" htmlFor="composer-message">{label}</label>
+      {control !== undefined && <div className="composer-control">{control}</div>}
       <div className="composer-row">
         <textarea
           ref={areaRef}

@@ -1,4 +1,5 @@
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 
 import { extractArtifacts } from '../../hosted/artifacts'
 import type { Artifact } from '../../hosted/artifacts'
@@ -8,7 +9,10 @@ import type { TranscriptItem } from '../../hosted/transcriptProjection'
 import type { Activity } from '../../hosted/activityProjection'
 import type { SessionEvent } from './types'
 import type { TimelineRow } from './timeline'
+import type { WorkerNode } from './workers'
 import { Markdown } from './Markdown'
+
+const ActivityRow = memo(TranscriptActivity)
 
 const AgentRow = memo(function AgentRow({ id, text, onPreview }: { id: number; text: string; onPreview?: (artifact: Artifact) => void }) {
   const artifacts = useMemo(() => extractArtifacts(id, text), [id, text])
@@ -29,18 +33,53 @@ const AgentRow = memo(function AgentRow({ id, text, onPreview }: { id: number; t
   )
 })
 
-function collapsedTool(activity: TranscriptItem): boolean {
-  return activity.kind === 'tool' && activity.status === 'Completed' && activity.tone === 'neutral'
+
+function HiddenWorkerAnchors({ hidden, renderItem }: { hidden: Activity[]; renderItem: (item: TranscriptItem) => ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details className="worker-anchor-more" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{hidden.length} more worker{hidden.length === 1 ? '' : 's'}</summary>
+      {open && <ol className="worker-anchor-list">{hidden.map(renderItem)}</ol>}
+    </details>
+  )
 }
 
-export function Transcript({ events, rows, onPreview }: { events: SessionEvent[]; rows?: readonly TimelineRow[]; onPreview?: (artifact: Artifact) => void }) {
-  const items: TranscriptItem[] = useMemo(() => rows === undefined
-    ? projectTranscript(events)
-    : rows.flatMap<TranscriptItem>((row) => {
-        if (row.kind === 'prompt') return [{ id: row.firstSeq, kind: 'message' as const, role: 'You' as const, text: row.text }]
-        if (row.kind === 'message') return row.text === '' ? [] : [{ id: row.firstSeq, kind: 'message' as const, role: 'Agent' as const, text: row.text }]
-        return [row.activity]
-      }), [events, rows])
+function quietTool(activity: TranscriptItem): boolean {
+  return activity.kind === 'tool' && /read|search|lookup|think|thought/i.test(`${activity.name ?? ''} ${activity.title ?? ''}`)
+}
+
+function collapsedTool(activity: TranscriptItem): boolean {
+  return activity.kind === 'tool' && quietTool(activity) && activity.status === 'Completed' && activity.tone === 'neutral'
+}
+
+export function Transcript({ events, rows, workers = [], onOpenWorker, onPreview }: { events: SessionEvent[]; rows?: readonly TimelineRow[]; workers?: readonly WorkerNode[]; onOpenWorker?: (workerId: string) => void; onPreview?: (artifact: Artifact) => void }) {
+  const workerById = useMemo(() => new Map(workers.map((worker) => [worker.id, worker])), [workers])
+  const rowItems = useMemo(() => rows?.flatMap<TranscriptItem>((row) => {
+    if (row.kind === 'prompt') return [{ id: row.firstSeq, kind: 'message' as const, role: 'You' as const, text: row.text }]
+    if (row.kind === 'message') return row.text === '' ? [] : [{ id: row.firstSeq, kind: 'message' as const, role: 'Agent' as const, text: row.text }]
+    return [row.activity]
+  }), [rows])
+  const fallbackItems = useMemo(() => rows === undefined ? projectTranscript(events) : [], [events, rows])
+  const items: TranscriptItem[] = rowItems ?? fallbackItems
+  const chunks = useMemo(() => {
+    const grouped: Array<{ key: string; item?: TranscriptItem; tools?: Activity[]; workers?: Activity[] }> = []
+    for (const item of items) {
+      if (item.kind !== 'message' && item.kind === 'worker') {
+        const previous = grouped[grouped.length - 1]
+        if (previous?.workers !== undefined) previous.workers.push(item)
+        else grouped.push({ key: `workers-${item.id}`, workers: [item] })
+        continue
+      }
+      if (!collapsedTool(item) || item.kind === 'message') {
+        grouped.push({ key: `item-${item.id}`, item })
+        continue
+      }
+      const previous = grouped[grouped.length - 1]
+      if (previous?.tools !== undefined) previous.tools.push(item)
+      else grouped.push({ key: `tools-${item.id}`, tools: [item] })
+    }
+    return grouped
+  }, [items])
   if (items.length === 0) {
     return (
       <ol className="transcript" aria-label="Transcript">
@@ -48,18 +87,10 @@ export function Transcript({ events, rows, onPreview }: { events: SessionEvent[]
       </ol>
     )
   }
-  const chunks: Array<{ key: string; item?: TranscriptItem; tools?: Activity[] }> = []
-  for (const item of items) {
-    if (!collapsedTool(item) || item.kind === 'message') {
-      chunks.push({ key: `item-${item.id}`, item })
-      continue
-    }
-    const previous = chunks[chunks.length - 1]
-    if (previous?.tools !== undefined) previous.tools.push(item)
-    else chunks.push({ key: `tools-${item.id}`, tools: [item] })
-  }
   const renderItem = (item: TranscriptItem) => {
-    if (item.kind !== 'message') return <TranscriptActivity key={item.id} activity={item} />
+    if (item.kind !== 'message') {
+      return <ActivityRow key={item.id} activity={item} worker={item.workerId === undefined ? undefined : workerById.get(item.workerId)} onOpenWorker={onOpenWorker} />
+    }
     if (item.role === 'Agent') return <AgentRow key={item.id} id={item.id} text={item.text} onPreview={onPreview} />
     return (
       <li key={item.id} className="desk-row desk-row-user">
@@ -72,13 +103,32 @@ export function Transcript({ events, rows, onPreview }: { events: SessionEvent[]
     <ol className="transcript" aria-label="Transcript">
       {chunks.map((chunk) => {
         if (chunk.item !== undefined) return renderItem(chunk.item)
+        if (chunk.workers !== undefined) {
+          const rank = (activity: Activity) => {
+            const worker = activity.workerId === undefined ? undefined : workerById.get(activity.workerId)
+            const needsApproval = worker !== undefined && worker.approvalIds.length > 0
+            return needsApproval || activity.tone === 'failed' || activity.tone === 'cancelled' ? 0 : activity.tone === 'active' ? 1 : 2
+          }
+          const ordered = [...chunk.workers].sort((a, b) => rank(a) - rank(b) || a.id - b.id)
+          const visible = ordered.slice(0, 4)
+          const hidden = ordered.slice(4)
+          return (
+            <li key={chunk.key} className="worker-anchor-batch">
+              <ol className="worker-anchor-list">
+                {visible.map(renderItem)}
+              </ol>
+              {hidden.length > 0 && <HiddenWorkerAnchors hidden={hidden} renderItem={renderItem} />}
+            </li>
+          )
+        }
         const tools = chunk.tools ?? []
+        const researchOnly = tools.every((tool) => quietTool(tool))
         return (
           <li key={chunk.key} className="collapsed-tools">
             <details>
-              <summary>{tools.length} completed tool{tools.length === 1 ? '' : 's'}</summary>
+              <summary>{tools.length} completed {researchOnly ? 'read/search/thought step' : 'tool'}{tools.length === 1 ? '' : 's'}</summary>
               <ol className="collapsed-tool-list">
-                {tools.map((tool) => <TranscriptActivity key={tool.id} activity={tool} />)}
+                {tools.map((tool) => <ActivityRow key={tool.id} activity={tool} />)}
               </ol>
             </details>
           </li>

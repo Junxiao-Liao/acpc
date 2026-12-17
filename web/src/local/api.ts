@@ -76,6 +76,7 @@ export type HarnessProbeReply =
     }
   | { ok: false; error: string }
 export type TierMode = 'solo' | 'two_tier' | 'three_tier'
+export type LayeringPolicy = 'encouraged' | 'coordinator'
 export type HandoffPolicy = { summarize_with: string; minimum_events: number }
 export type LocalSettings = {
   tier_mode: TierMode
@@ -86,6 +87,8 @@ export type LocalSettings = {
   worker_harness: string | null
   worker_model: string | null
   allow_automated_workers: boolean
+  layering_policy?: LayeringPolicy
+  theme?: string
   handoff: HandoffPolicy | null
   additional_directories: string[]
 }
@@ -98,6 +101,7 @@ export type FusionProfile = {
   middle_model: string | null
   worker_harness: string | null
   worker_model: string | null
+  layering_policy?: LayeringPolicy
 }
 export type SkillSummary = { name: string; description: string }
 export type PromptAccepted = { turn_id: string }
@@ -143,6 +147,7 @@ export type LocalApi = {
   controls: (id: string) => Promise<Reply<SessionControls>>
   searchModels: (id: string, query: string) => Promise<Reply<ModelSearchResult>>
   setModel: (id: string, modelId: string) => Promise<Reply<{ model_id: string }>>
+  setEffort: (id: string, thoughtLevel: string) => Promise<Reply<{ thought_level: string }>>
   startLogin: (harness: string) => Promise<Reply<LoginPoll>>
   pollLogin: (harness: string, attemptId: string) => Promise<Reply<LoginPoll>>
   notify: (title: string, body: string) => Promise<boolean>

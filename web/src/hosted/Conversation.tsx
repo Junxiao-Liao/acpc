@@ -7,6 +7,7 @@ import { CloudTargetControl } from './CloudTargetControl'
 import type { Artifact } from './artifacts'
 import { pendingForms } from './formProjection'
 import { ModelSearchControl } from './ModelSearchControl'
+import { liveControlValues, thoughtLevelControl } from './modelEffort'
 import { PermissionPrompt } from './PermissionPrompt'
 import { pendingPermissions } from './permissions'
 import { ResearchPanel } from './ResearchPanel'
@@ -19,7 +20,9 @@ import { Transcript } from '../features/conversation/Transcript'
 import { ReadingPane } from '../features/conversation/ReadingPane'
 import { DetailsInspector } from '../features/conversation/DetailsInspector'
 import { Markdown } from '../features/conversation/Markdown'
-import { projectWorkers } from '../features/conversation/workers'
+import { useProjectedWorkers, useWorkerTreeRows } from '../features/conversation/useProjectedWorkers'
+import { CrewStrip } from '../features/conversation/CrewStrip'
+import { WorkerInspectorSheet } from '../features/conversation/WorkerInspectorSheet'
 import { projectSecretTurns } from './turnProjection'
 import type { Conversation as Selection } from './types'
 import { UsageBadge } from './UsageBadge'
@@ -51,6 +54,7 @@ export function Conversation({
   const [showResearch, setShowResearch] = useState(false)
   const [showSwitch, setShowSwitch] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
+  const [workerInspectorId, setWorkerInspectorId] = useState<string | null>(null)
   const [targetHarness, setTargetHarness] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
@@ -96,6 +100,7 @@ export function Conversation({
     setShowResearch(false)
     setShowSwitch(false)
     setShowDetails(false)
+    setWorkerInspectorId(null)
     setTargetHarness('')
     restoredRef.current = false
     return () => {
@@ -147,17 +152,35 @@ export function Conversation({
     setPreview(artifact)
   }, [])
 
+  const openWorker = useCallback((workerId: string) => {
+    setShowDetails(false)
+    setWorkerInspectorId(workerId)
+  }, [])
+
   const interactive = (selection.kind === 'secret' || selection.kind === 'work') && !view.closed
   const approvals = useMemo(() => interactive ? pendingPermissions(view.liveEvents) : [], [interactive, view.liveEvents])
   const decisionFormsEnabled = (selection.kind === 'secret' || selection.kind === 'work') && !view.closed
   const forms = useMemo(() => decisionFormsEnabled ? pendingForms(view.liveEvents) : [], [decisionFormsEnabled, view.liveEvents])
   const turns = useMemo(() => projectSecretTurns(view.liveEvents), [view.liveEvents])
   const activeTurn = turns.active !== null
-  const workers = useMemo(() => projectWorkers(view.liveEvents), [view.liveEvents])
+  const thoughtControl = thoughtLevelControl(selection.controls)
+  const liveControls = useMemo(() => liveControlValues(view.liveEvents, selection.id), [view.liveEvents, selection.id])
+  const [optimisticEffort, setOptimisticEffort] = useState<string | undefined>(undefined)
+  const [optimisticModel, setOptimisticModel] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    setOptimisticEffort(undefined)
+  }, [selection.id, liveControls.effort, thoughtControl.current])
+  useEffect(() => {
+    setOptimisticModel(undefined)
+  }, [selection.id, liveControls.model, selection.controls?.current_model])
+  const workers = useProjectedWorkers(view.workerEvents)
+  const workerRows = useWorkerTreeRows(workers, selection.id)
+  const inspectedWorker = workerInspectorId === null ? undefined : workers.find((worker) => worker.id === workerInspectorId)
   const canSwitch = selection.kind === 'work' && selection.origin === 'local'
   const canResearch =
     selection.kind === 'cloud' || (selection.kind === 'work' && selection.controls?.supports_research === true)
-  const canSelectModel = selection.kind === 'work' && (selection.controls?.models.length ?? 0) > 0
+  const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
+  const canControlSession = selection.kind === 'work' && ((selection.controls?.models.length ?? 0) > 0 || controlEffortOptions.length > 0)
 
   const submitSwitch = async (event: FormEvent) => {
     event.preventDefault()
@@ -186,9 +209,27 @@ export function Conversation({
         </span>
       )}
       {attentionCount > 0 && <span className="nav-badge">Needs attention {attentionCount}</span>}
-      <UsageBadge events={view.liveEvents} />
+      <UsageBadge events={view.liveEvents} logicalId={selection.id} />
     </>
   )
+  const modelControl = canControlSession && !view.closed ? (
+    <ModelSearchControl
+      currentModel={optimisticModel ?? liveControls.model ?? selection.controls?.current_model}
+      currentEffort={optimisticEffort ?? liveControls.effort ?? (controlEffortOptions.length === 0 && liveControls.effortOptions !== undefined ? undefined : thoughtControl.current)}
+      effortOptions={controlEffortOptions}
+      disabled={!view.ready}
+      search={view.searchModels}
+      onSelect={async (modelId) => {
+        const selected = await view.selectModel(modelId)
+        if (selected) setOptimisticModel(modelId)
+        return selected
+      }}
+      onEffortSelect={async (thoughtLevel) => {
+        if (await view.selectEffort(thoughtLevel)) setOptimisticEffort(thoughtLevel)
+      }}
+    />
+  ) : undefined
+
   const actions = (
     <>
       {(canResearch || canSwitch) && !view.closed && (
@@ -209,15 +250,6 @@ export function Conversation({
         <button type="button" className="quiet-button" onClick={() => { setShowResearch(false); setShowDetails((value) => !value) }}>
           Details
         </button>
-      )}
-      {canSelectModel && !view.closed && (
-        <ModelSearchControl
-          currentModel={selection.controls?.current_model}
-          search={view.searchModels}
-          onSelect={async (modelId) => {
-            await view.selectModel(modelId)
-          }}
-        />
       )}
       {selection.kind === 'cloud' && !view.closed && (
         <CloudTargetControl
@@ -281,7 +313,7 @@ export function Conversation({
           ...approvals.map((card) => ({
             id: card.id,
             title: card.title,
-            origin: selection.kind === 'work' ? (selection.origin === 'local' ? 'Local work' : 'Hosted work') : 'Secret chat',
+            origin: card.origin ?? (selection.kind === 'work' ? (selection.origin === 'local' ? 'Local work' : 'Hosted work') : 'Secret chat'),
             scope: selection.title,
             details: 'Permission request',
             body: <PermissionPrompt key={card.id} card={card} decide={view.decidePermission} />,
@@ -295,9 +327,11 @@ export function Conversation({
       )}
       {view.earlierHistoryUnavailable && <p className="conversation-notice">Earlier history unavailable.</p>}
       {view.notice !== null && <p role="status" className="conversation-notice">{view.notice}</p>}
+      <CrewStrip rows={workerRows} onOpenWorker={openWorker} />
       <Composer
         draft={draft}
         setDraft={setDraft}
+        control={modelControl}
         sending={view.sending}
         disabled={view.closed || !view.ready}
         placeholder="Message…"
@@ -316,6 +350,7 @@ export function Conversation({
   )
 
   return (
+    <>
     <ReadingPane
       title={selection.title}
       label={label}
@@ -354,7 +389,7 @@ export function Conversation({
           </button>
         </div>
       )}
-      <Transcript events={view.events} rows={view.rows} onPreview={openArtifact} />
+      <Transcript events={view.events} rows={view.rows} workers={workers} onOpenWorker={openWorker} onPreview={openArtifact} />
       {view.preview !== null && view.preview.status !== 'idle' && view.preview.status !== 'saved' && (
         <section className="provisional-preview" aria-label="Unsaved reply preview">
           <div className="row-meta">
@@ -378,5 +413,15 @@ export function Conversation({
         </button>
       )}
     </ReadingPane>
+    {inspectedWorker !== undefined && (
+      <WorkerInspectorSheet
+        worker={inspectedWorker}
+        workers={workers}
+        rootId={selection.id}
+        onOpenWorker={setWorkerInspectorId}
+        onClose={() => setWorkerInspectorId(null)}
+      />
+    )}
+    </>
   )
 }
