@@ -127,8 +127,7 @@ pub fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.expanded_transcript_folds.clear();
     state.streaming_assistant.clear();
     state.streaming_thought.clear();
-    state.workers.clear();
-    state.workers_scroll = 0;
+    state.clear_worker_tree();
     state.usage_summary.clear();
     state.active_turn = None;
     state.turn_started_at = None;
