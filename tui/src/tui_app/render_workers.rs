@@ -3,50 +3,31 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    accent_style, err_color, ok_color, text_faint_color, text_muted_color, text_muted_style,
-    tool_color, warn_color,
+    EMPTY_GUTTER, FOCUS_GUTTER, accent_color, accent_style, row_focus_bg, surface_bg,
+    text_faint_color, text_muted_color, text_muted_style,
 };
-use crate::tui_app::ui_chrome::{HitMap, ScrollZone, render_scrollbar};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, render_scrollbar};
+use crate::tui_app::worker_display::{
+    compact_label, tier_label, worker_needs_approval, worker_status_color,
+};
+use crate::tui_app::worker_tree::{WorkerNode, WorkerStatus};
+
+struct DisplayRow {
+    session_id: Option<String>,
+    depth: usize,
+    primary: bool,
+    left: String,
+    right: String,
+    status: Option<WorkerStatus>,
+    selected: bool,
+}
 
 pub fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
     hit_map.push_scroll_zone(area, ScrollZone::Workers);
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    if state.workers.is_empty() {
-        lines.push(Line::from(Span::styled(
-            " No active workers yet.",
-            Style::default().fg(text_faint_color()),
-        )));
-    } else {
-        for card in state.workers.values() {
-            let (glyph, color) = match card.status.as_str() {
-                "idle" | "completed" | "done" | "ok" => ("✓", ok_color()),
-                "error" | "failed" => ("×", err_color()),
-                "cancelled" => ("⊘", warn_color()),
-                "waiting" | "pending" | "queued" => ("◌", text_muted_color()),
-                _ => ("●", tool_color()),
-            };
-            lines.push(Line::from(vec![
-                Span::styled(
-                    format!(" {glyph} "),
-                    Style::default().fg(color).add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    card.title.clone(),
-                    accent_style().add_modifier(Modifier::BOLD),
-                ),
-            ]));
-            if !card.summary.is_empty() {
-                lines.push(Line::from(Span::styled(
-                    format!("  {}", card.summary),
-                    text_muted_style(),
-                )));
-            }
-            lines.push(Line::raw(""));
-        }
-    }
     let header = Rect::new(area.x, area.y, area.width, 1);
     let list_area = Rect::new(
         area.x,
@@ -54,20 +35,67 @@ pub fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_m
         area.width,
         area.height.saturating_sub(1),
     );
+    let title = if state.workers_focused {
+        " ▸ Workers · focused"
+    } else {
+        " Workers"
+    };
     frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            " ▸ Workers",
-            text_muted_style().add_modifier(Modifier::BOLD),
-        ))),
+        Paragraph::new(Line::from(vec![
+            Span::styled(title, text_muted_style().add_modifier(Modifier::BOLD)),
+            Span::styled(
+                if state.workers_focused {
+                    "  Esc unfocus"
+                } else {
+                    ""
+                },
+                Style::default().fg(text_faint_color()),
+            ),
+        ])),
         header,
     );
+    if state.workers.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                " No active workers yet.",
+                Style::default().fg(text_faint_color()),
+            ))),
+            list_area,
+        );
+        return;
+    }
+
+    let rows = display_rows(state, list_area.height <= 4);
     let view_h = list_area.height as usize;
-    let total = lines.len();
+    let total = rows.len();
     let max_scroll = total.saturating_sub(view_h);
-    let scroll = state.workers_scroll.min(max_scroll);
-    let visible: Vec<Line<'static>> = lines.into_iter().skip(scroll).take(view_h).collect();
+    let mut scroll = state.workers_scroll.min(max_scroll);
+    if state.workers_focused
+        && let Some(selected) = rows.iter().position(|row| row.primary && row.selected)
+    {
+        if selected < scroll {
+            scroll = selected;
+        } else if selected >= scroll.saturating_add(view_h) {
+            scroll = selected.saturating_add(1).saturating_sub(view_h.max(1));
+        }
+    }
+    let visible: Vec<(usize, &DisplayRow)> =
+        rows.iter().enumerate().skip(scroll).take(view_h).collect();
+    let mut lines = Vec::new();
+    for (offset, (_, row)) in visible.iter().enumerate() {
+        if let Some(session_id) = &row.session_id {
+            hit_map.push_target(
+                Rect::new(list_area.x, list_area.y + offset as u16, list_area.width, 1),
+                HitTarget::WorkerInspector(session_id.clone()),
+            );
+        }
+        lines.push(render_display_row(
+            row,
+            area.width.saturating_sub(1) as usize,
+        ));
+    }
     frame.render_widget(
-        Paragraph::new(visible),
+        Paragraph::new(lines),
         Rect::new(
             list_area.x,
             list_area.y,
@@ -85,4 +113,196 @@ pub fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_m
     ) {
         hit_map.push_scrollbar(ScrollZone::Workers, sb);
     }
+}
+
+fn display_rows(state: &TuiState, compact: bool) -> Vec<DisplayRow> {
+    let mut rows = Vec::new();
+    let lead_right = state.harness.clone();
+    rows.push(DisplayRow {
+        session_id: None,
+        depth: 0,
+        primary: false,
+        left: "Lead".to_owned(),
+        right: compact_label(&lead_right, 30),
+        status: None,
+        selected: false,
+    });
+    for key in state.worker_tree_keys() {
+        let Some(node) = state.workers.get(&key) else {
+            continue;
+        };
+        let depth = worker_depth(state, node);
+        let elapsed = node.elapsed_label();
+        let activity = if worker_needs_approval(state, node) {
+            "approval required".to_owned()
+        } else if node.latest_activity_label().is_empty() {
+            "waiting for work".to_owned()
+        } else {
+            node.latest_activity_label()
+        };
+        let usage = node.usage.compact_label();
+        let selected = state
+            .worker_selected
+            .as_ref()
+            .is_some_and(|selected| *selected == key);
+        let right = elapsed.clone();
+        if compact {
+            let mut compact_right = node.status.label().to_owned();
+            if !elapsed.is_empty() {
+                compact_right.push_str(&format!(" {elapsed}"));
+            }
+            if !usage.is_empty() {
+                compact_right.push_str(&format!(" · {usage}"));
+            }
+            rows.push(DisplayRow {
+                session_id: Some(node.session_id.clone()),
+                depth,
+                primary: true,
+                left: format!("{} · {} · {}", tier_label(&node.tier), node.name, activity),
+                right: compact_right,
+                status: Some(node.status),
+                selected,
+            });
+            continue;
+        }
+        let name = format!("{} · {}", tier_label(&node.tier), node.name);
+        rows.push(DisplayRow {
+            session_id: Some(node.session_id.clone()),
+            depth,
+            primary: true,
+            left: name,
+            right,
+            status: Some(node.status),
+            selected,
+        });
+        rows.push(DisplayRow {
+            session_id: Some(node.session_id.clone()),
+            depth,
+            primary: false,
+            left: activity,
+            right: String::new(),
+            status: Some(node.status),
+            selected,
+        });
+        if !usage.is_empty() {
+            rows.push(DisplayRow {
+                session_id: Some(node.session_id.clone()),
+                depth,
+                primary: false,
+                left: usage,
+                right: String::new(),
+                status: Some(node.status),
+                selected,
+            });
+        }
+    }
+    rows
+}
+
+fn worker_depth(state: &TuiState, node: &WorkerNode) -> usize {
+    let mut depth = 1usize;
+    let mut parent = node.parent_session_id.as_str();
+    for _ in 0..8 {
+        let Some(parent_node) = state
+            .workers
+            .values()
+            .find(|worker| worker.session_id == parent)
+        else {
+            break;
+        };
+        depth += 1;
+        parent = parent_node.parent_session_id.as_str();
+    }
+    depth.min(4)
+}
+
+fn render_display_row(row: &DisplayRow, width: usize) -> Line<'static> {
+    let selected = row.selected;
+    let bg = if selected {
+        row_focus_bg()
+    } else {
+        surface_bg()
+    };
+    let gutter = if selected { FOCUS_GUTTER } else { EMPTY_GUTTER };
+    let focus_modifier = if selected {
+        crate::tui_app::theme::focus_modifier()
+    } else {
+        Modifier::empty()
+    };
+    let indent_width = row.depth * 2 + usize::from(row.depth > 0) * 2;
+    let mut indent = " ".repeat(row.depth * 2);
+    if row.depth > 0 {
+        if row.primary {
+            indent.push_str("↳ ");
+        } else {
+            indent.push_str("  ");
+        }
+    }
+    let mut right = if row.right.is_empty() {
+        String::new()
+    } else {
+        format!("  {}", row.right)
+    };
+    let prefix_width = if row.session_id.is_some() { 2 } else { 0 };
+    if width < 2 + indent_width + prefix_width + right.width() + 5 {
+        right.clear();
+    }
+    let available = width
+        .saturating_sub(2 + indent_width + prefix_width + right.width() + 1)
+        .max(4);
+    let mut left = compact_label(&row.left, available);
+    if row.primary {
+        if let Some(status) = row.status {
+            left = format!("{} {}", status.glyph(), left);
+        }
+    } else if row.session_id.is_some() {
+        left = format!("  {left}");
+    }
+    let color = row
+        .status
+        .map(worker_status_color)
+        .unwrap_or(text_muted_color());
+    let mut spans = vec![
+        Span::styled(
+            gutter,
+            accent_style()
+                .bg(bg)
+                .add_modifier(Modifier::BOLD | focus_modifier),
+        ),
+        Span::styled(
+            indent,
+            Style::default()
+                .fg(text_faint_color())
+                .bg(bg)
+                .add_modifier(focus_modifier),
+        ),
+        Span::styled(
+            left,
+            Style::default()
+                .fg(if selected { accent_color() } else { color })
+                .bg(bg)
+                .add_modifier(if row.primary | selected {
+                    Modifier::BOLD | focus_modifier
+                } else {
+                    focus_modifier
+                }),
+        ),
+    ];
+    let used: usize = spans.iter().map(|span| span.content.as_ref().width()).sum();
+    if used + right.width() < width {
+        spans.push(Span::styled(
+            " ".repeat(width - used - right.width()),
+            Style::default().bg(bg).add_modifier(focus_modifier),
+        ));
+    }
+    if !right.is_empty() {
+        spans.push(Span::styled(
+            right,
+            Style::default()
+                .fg(text_muted_color())
+                .bg(bg)
+                .add_modifier(focus_modifier),
+        ));
+    }
+    Line::from(spans)
 }

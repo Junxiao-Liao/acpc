@@ -73,12 +73,18 @@ fn next_deadline(state: &TuiState) -> Option<Instant> {
         .approval_shown_at
         .map(|shown| shown + Duration::from_millis(APPROVAL_GRACE_MS))
         .filter(|at| *at > now);
-    let earliest = match (toast_until, grace_until) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
-    }?;
+    let workers_until = if state.workers_auto && !state.workers_focused && state.show_workers_pane {
+        state
+            .workers_idle_since
+            .map(|since| since + Duration::from_secs(8))
+            .filter(|at| *at > now)
+    } else {
+        None
+    };
+    let earliest = [toast_until, grace_until, workers_until]
+        .into_iter()
+        .flatten()
+        .min()?;
     let remaining = earliest.saturating_duration_since(now);
     Some(Instant::now() + remaining)
 }

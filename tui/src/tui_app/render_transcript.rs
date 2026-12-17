@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -36,7 +38,7 @@ pub fn render_body(
         let div_area = Rect::new(div_x, area.y, 1, area.height);
         let right_area = Rect::new(div_x + 1, area.y, right_w, area.height);
 
-        render_transcript(frame, left_area, state, metrics);
+        render_transcript(frame, left_area, state, metrics, true);
         let active_div = state.active_divider_drag == Some(DividerId::MainWorkers);
         render_divider(frame, div_area, active_div);
         metrics.hit_map.push_divider(DividerMetrics {
@@ -45,8 +47,8 @@ pub fn render_body(
             container: area,
         });
         render_workers(frame, right_area, state, &mut metrics.hit_map);
-    } else if state.show_workers_pane && area.height >= 10 {
-        let strip_h = (area.height / 4).clamp(3, 5);
+    } else if state.show_workers_pane {
+        let strip_h = (area.height / 4).clamp(3, 5).min(area.height.max(1));
         let transcript_h = area.height.saturating_sub(strip_h);
         let transcript_area = Rect::new(area.x, area.y, area.width, transcript_h);
         let rule_area = Rect::new(area.x, area.y + transcript_h, area.width, 1);
@@ -56,7 +58,7 @@ pub fn render_body(
             area.width,
             strip_h.saturating_sub(1),
         );
-        render_transcript(frame, transcript_area, state, metrics);
+        render_transcript(frame, transcript_area, state, metrics, false);
         frame.render_widget(
             Paragraph::new(Span::styled(
                 "─".repeat(area.width as usize),
@@ -66,7 +68,7 @@ pub fn render_body(
         );
         render_workers(frame, workers_area, state, &mut metrics.hit_map);
     } else {
-        render_transcript(frame, area, state, metrics);
+        render_transcript(frame, area, state, metrics, false);
     }
 }
 
@@ -75,6 +77,7 @@ fn render_transcript(
     area: Rect,
     state: &TuiState,
     metrics: &mut RenderMetrics,
+    suppress_scrollbar: bool,
 ) {
     metrics
         .hit_map
@@ -89,8 +92,9 @@ fn render_transcript(
         };
         metrics.transcript_area = content_area;
         render_welcome(frame, content_area, state, &mut metrics.hit_map);
-        if let Some(sb) =
-            render_scrollbar_always(frame, area, 1, area.height.max(1) as usize, 0, false)
+        if !suppress_scrollbar
+            && let Some(sb) =
+                render_scrollbar_always(frame, area, 1, area.height.max(1) as usize, 0, false)
         {
             metrics.hit_map.push_scrollbar(ScrollZone::Transcript, sb);
         }
@@ -103,9 +107,26 @@ fn render_transcript(
     };
     metrics.transcript_area = content_area;
     let wrap_width = content_area.width.max(12) as usize;
+    let live_worker_tick = if state.workers.values().any(|worker| {
+        matches!(
+            worker.status,
+            crate::tui_app::worker_tree::WorkerStatus::Running
+        )
+    }) {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or(0)
+    } else {
+        0
+    };
     let cache = &mut metrics.transcript_cache;
-    if cache.version != state.transcript_version || cache.wrap_width != wrap_width {
+    if cache.version != state.transcript_version
+        || cache.wrap_width != wrap_width
+        || cache.live_worker_tick != live_worker_tick
+    {
         refresh_transcript_cache(state, wrap_width, cache);
+        cache.live_worker_tick = live_worker_tick;
     }
     let total_lines = cache.lines.len();
     let viewport_h = content_area.height as usize;
@@ -119,6 +140,13 @@ fn render_transcript(
             metrics.hit_map.push_target(
                 Rect::new(content_area.x, row_y, content_area.width, 1),
                 HitTarget::TranscriptFold(fold_key),
+            );
+        }
+        if let Some(session_id) = &line.worker_session {
+            let row_y = content_area.y + offset as u16;
+            metrics.hit_map.push_target(
+                Rect::new(content_area.x, row_y, content_area.width, 1),
+                HitTarget::WorkerInspector(session_id.clone()),
             );
         }
         if let Some(block_idx) = line.copy_block
@@ -162,14 +190,16 @@ fn render_transcript(
     frame.render_widget(Paragraph::new(visible_lines), content_area);
     preserve_inner_spaces(frame, content_area);
 
-    if let Some(sb) = render_scrollbar_always(
-        frame,
-        area,
-        total_lines,
-        viewport_h,
-        start_line,
-        state.active_scrollbar_drag == Some(ScrollZone::Transcript),
-    ) {
+    if !suppress_scrollbar
+        && let Some(sb) = render_scrollbar_always(
+            frame,
+            area,
+            total_lines,
+            viewport_h,
+            start_line,
+            state.active_scrollbar_drag == Some(ScrollZone::Transcript),
+        )
+    {
         metrics.hit_map.push_scrollbar(ScrollZone::Transcript, sb);
     }
 
@@ -243,6 +273,7 @@ fn refresh_transcript_cache(
         state,
         &item_lines,
         &item_blocks,
+        wrap_width,
     );
     append_streaming(state, wrap_width, &mut lines, &mut code_blocks);
     cache.version = state.transcript_version;
@@ -270,6 +301,7 @@ fn build_transcript_lines(state: &TuiState, wrap_width: usize) -> (Vec<RenderedL
         state,
         &item_lines,
         &item_blocks,
+        wrap_width,
     );
     append_streaming(state, wrap_width, &mut lines, &mut code_blocks);
     (lines, code_blocks)
@@ -370,6 +402,7 @@ pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine
             );
             lines.push(rendered);
         }
+        TranscriptItem::WorkerAnchor(_) => {}
         TranscriptItem::System(text) => {
             lines.push(RenderedLine::plain(
                 Line::from(vec![

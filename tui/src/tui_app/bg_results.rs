@@ -247,11 +247,8 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             }
             let orchestration_changed = state.orchestration != orchestration;
             state.orchestration = orchestration;
-            if state.orchestration.is_some() {
-                state.show_workers_pane = true;
-            }
             if orchestration_changed {
-                state.workers.clear();
+                state.clear_worker_tree();
             }
             let has_live = controls.is_some();
             if let Some(controls) = controls {
@@ -259,7 +256,7 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             }
             if let Some(target) = switched_to.clone() {
                 state.harness = target;
-                state.workers.clear();
+                state.clear_worker_tree();
             } else if !has_live && !apply.lead_harness.is_empty() {
                 state.harness = apply.lead_harness.clone();
                 state.controls.current_model = apply.lead_model.clone();

@@ -9,7 +9,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::tui_app::markdown::wrap_source_plain;
 use crate::tui_app::render::{render_hairline, truncate_width};
 use crate::tui_app::theme::{
-    accent_color, border_color, text_muted_style, text_strong_style, warn_color, warn_style,
+    accent_color, text_muted_style, text_strong_style, warn_color, warn_style,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, preserve_inner_spaces};
 
@@ -17,7 +17,7 @@ pub fn approval_height_for(width: u16, card: &PermissionCard) -> u16 {
     let rows = wrap_source_plain(&card.title, width.saturating_sub(2).max(8) as usize)
         .len()
         .clamp(1, 3) as u16;
-    rows + 4
+    rows + 3
 }
 
 pub fn render_approval_card(
@@ -28,18 +28,13 @@ pub fn render_approval_card(
     in_grace: bool,
     hit_map: &mut HitMap,
 ) {
-    if area.height < 5 {
+    if area.height < 4 {
         return;
     }
     render_hairline(
         frame,
         Rect::new(area.x, area.y, area.width, 1),
         warn_color(),
-    );
-    render_hairline(
-        frame,
-        Rect::new(area.x, area.y + area.height - 1, area.width, 1),
-        border_color(),
     );
     let origin = card.origin.as_deref().unwrap_or("Lead");
     let header = if in_grace {

@@ -22,6 +22,7 @@ mod model_picker_input;
 mod overlay_state;
 mod pointer;
 mod pointer_clicks;
+mod pointer_setup_clicks;
 mod preference_actions;
 mod render;
 mod render_approval;
@@ -29,6 +30,7 @@ mod render_docks;
 mod render_form_dock;
 mod render_overlays;
 mod render_transcript;
+mod render_worker_inspector;
 mod render_workers;
 mod selection;
 mod session_ops;
@@ -45,6 +47,8 @@ mod text_input;
 mod theme;
 mod transcript_folds;
 mod ui_chrome;
+mod worker_display;
+mod worker_tree;
 
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
@@ -154,7 +158,6 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         .clone()
         .or_else(|| snapshot.settings.active_orchestration());
     if let Some(orch) = initial_orch.clone() {
-        state.show_workers_pane = true;
         state.orchestration = Some(orch);
     }
     state.harness = harness_override
@@ -316,6 +319,9 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             }
         }
         if state.prune_expired_toast() {
+            dirty = true;
+        }
+        if state.prune_workers_retention() {
             dirty = true;
         }
         if dirty {

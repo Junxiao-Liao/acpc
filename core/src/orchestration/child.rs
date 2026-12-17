@@ -14,6 +14,9 @@ pub struct ChildSession {
     pub parent_scope: String,
     pub wire_cwd: String,
     pub fallback_enabled: bool,
+    pub harness_id: String,
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
     instructions: String,
     bootstrapped: bool,
 }
@@ -74,6 +77,12 @@ impl ChildSession {
             .delegation
             .as_ref()
             .is_some_and(|delegation| !delegation.bootstrap_pending);
+        let model_id = native.controls().current_model.clone().or(requested_model);
+        let effort = native
+            .controls()
+            .thought_level_option()
+            .and_then(|option| option.current_value_str())
+            .map(str::to_owned);
         Ok(Self {
             projection_id,
             native: Some(native),
@@ -84,6 +93,9 @@ impl ChildSession {
             parent_scope,
             wire_cwd,
             fallback_enabled,
+            harness_id: harness_id.to_owned(),
+            model_id,
+            effort,
             instructions,
             bootstrapped,
         })

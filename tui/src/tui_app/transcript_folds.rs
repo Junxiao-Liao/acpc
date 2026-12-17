@@ -6,6 +6,7 @@ use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::theme::{
     accent_style, err_color, ok_color, text_muted_color, text_muted_style, tool_color,
 };
+use crate::tui_app::worker_display::{worker_anchor_lines, worker_attention_rank};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FoldKind {
@@ -19,6 +20,7 @@ pub fn append_transcript_items(
     state: &TuiState,
     item_lines: &[Vec<RenderedLine>],
     item_blocks: &[Vec<String>],
+    wrap_width: usize,
 ) {
     let mut index = 0usize;
     while index < state.transcript.len() {
@@ -50,6 +52,17 @@ pub fn append_transcript_items(
                 continue;
             }
         }
+        if matches!(state.transcript[index], TranscriptItem::WorkerAnchor(_)) {
+            let mut end = index + 1;
+            while end < state.transcript.len()
+                && matches!(state.transcript[end], TranscriptItem::WorkerAnchor(_))
+            {
+                end += 1;
+            }
+            append_worker_anchor_group(lines, state, index, end, wrap_width);
+            index = end;
+            continue;
+        }
         append_block(
             lines,
             code_blocks,
@@ -57,6 +70,44 @@ pub fn append_transcript_items(
             item_blocks[index].clone(),
         );
         index += 1;
+    }
+}
+
+fn append_worker_anchor_group(
+    lines: &mut Vec<RenderedLine>,
+    state: &TuiState,
+    start: usize,
+    end: usize,
+    wrap_width: usize,
+) {
+    let mut entries: Vec<(usize, String)> = state.transcript[start..end]
+        .iter()
+        .enumerate()
+        .filter_map(|(offset, item)| match item {
+            TranscriptItem::WorkerAnchor(session_id) => Some((start + offset, session_id.clone())),
+            _ => None,
+        })
+        .collect();
+    entries.sort_by_key(|(_, session_id)| {
+        state
+            .workers
+            .values()
+            .find(|worker| worker.session_id == *session_id)
+            .map(|worker| worker_attention_rank(state, worker))
+            .unwrap_or(9)
+    });
+    let shown = entries.len().min(4);
+    for (_, session_id) in entries.iter().take(shown) {
+        lines.extend(worker_anchor_lines(state, session_id, wrap_width));
+    }
+    if entries.len() > shown {
+        let more = format!("… {} more workers", entries.len() - shown);
+        lines.push(RenderedLine::plain(
+            Line::from(Span::styled(format!("    {more}"), text_muted_style())),
+            more,
+            4,
+            None,
+        ));
     }
 }
 

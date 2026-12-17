@@ -17,6 +17,7 @@ pub enum HitTarget {
     WelcomeAction(&'static str),
     CopyCodeBlock(usize),
     TranscriptFold(usize),
+    WorkerInspector(String),
     ToastDismiss,
     SetupStep(usize),
     SetupStartSession,

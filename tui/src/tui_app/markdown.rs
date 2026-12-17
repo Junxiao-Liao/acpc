@@ -369,6 +369,7 @@ fn push_wrapped_styled(
                 col_to_source_byte,
                 copy_block: None,
                 fold_key: None,
+                worker_session: None,
                 animated: false,
             });
         } else {

@@ -13,13 +13,14 @@ use crate::tui_app::render_docks::{
     render_sessions_dock, render_switch_dock,
 };
 use crate::tui_app::render_form_dock::render_form_dock;
+use crate::tui_app::render_worker_inspector::render_worker_inspector;
 use crate::tui_app::setup_render::render_setup_screen;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{
     SPINNER, accent_color, accent_style, err_color, ok_color, row_focus_bg, text_faint_color,
     text_muted_color, text_muted_style, text_strong_style, tool_color, warn_style,
 };
-pub const HELP_LINE_COUNT: usize = 31;
+pub const HELP_LINE_COUNT: usize = 32;
 
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, button_span, full_row, render_dock_chrome, render_screen_chrome,
@@ -63,6 +64,9 @@ pub fn render_overlay(
         }
         Overlay::Bridge(ov) => render_bridge_dock(frame, area, ov, hit_map),
         Overlay::Form(form) => render_form_dock(frame, area, form, hit_map),
+        Overlay::WorkerInspector { worker, scroll } => {
+            render_worker_inspector(frame, area, state, worker, *scroll, hit_map)
+        }
     }
 }
 
@@ -120,7 +124,8 @@ fn render_help_screen(
         kv("Ctrl+P", "Tiers"),
         kv("Ctrl+K", "Models / delete to line end"),
         kv("Ctrl+R", "Sessions"),
-        kv("Ctrl+W", "Workers / delete word"),
+        kv("Ctrl+W / Alt+W", "Focus workers / delete word"),
+        kv("Worker rows", "↑↓ select · Enter inspect"),
         kv("Ctrl+F", "Open pending input form"),
         kv("Ctrl+X", "Cancel active turn"),
         kv("Ctrl+S", "Toggle terminal Copy Mode"),

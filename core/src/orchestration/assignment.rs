@@ -29,7 +29,8 @@ pub(super) async fn spawn_and_run(
         .and_then(|harness| harness.wire_cwd(&active.config.local_cwd))
         .unwrap_or("")
         .to_owned();
-    let meta = ProjectionMeta::child(&active.scope, tier, &worker, spawn_seq);
+    let meta = ProjectionMeta::child(&active.scope, tier, &worker, spawn_seq)
+        .with_execution(harness, model, None);
     publish(
         &active.sender,
         scoped_with_meta(

@@ -1,0 +1,408 @@
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::time::Instant;
+
+pub type WorkerKey = (String, u64, String);
+
+pub const MAX_WORKER_MESSAGES: usize = 64;
+pub const MAX_WORKER_ACTIVITY: usize = 96;
+pub const MAX_WORKER_TEXT_CHARS: usize = 4096;
+
+pub fn worker_key(parent_session_id: &str, spawn_seq: u64, session_id: &str) -> WorkerKey {
+    (
+        parent_session_id.to_owned(),
+        spawn_seq,
+        session_id.to_owned(),
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkerStatus {
+    Running,
+    Waiting,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl WorkerStatus {
+    pub fn from_state(state: &str, stop_reason: Option<&str>) -> Self {
+        if state == "running" {
+            return Self::Running;
+        }
+        if matches!(state, "waiting" | "pending" | "queued") {
+            return Self::Waiting;
+        }
+        match stop_reason {
+            Some("cancelled") => Self::Cancelled,
+            Some("end_turn") | Some("completed") | Some("done") => Self::Done,
+            Some(_) => Self::Failed,
+            None if state == "idle" => Self::Done,
+            None => Self::Waiting,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Waiting => "waiting",
+            Self::Done => "done",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Self::Running => "●",
+            Self::Waiting => "◌",
+            Self::Done => "✓",
+            Self::Failed => "×",
+            Self::Cancelled => "⊘",
+        }
+    }
+
+    pub fn terminal(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Cancelled)
+    }
+
+    pub fn attention_rank(self) -> usize {
+        match self {
+            Self::Failed => 0,
+            Self::Cancelled => 1,
+            Self::Running => 2,
+            Self::Waiting => 3,
+            Self::Done => 4,
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct WorkerUsage {
+    pub used: Option<u64>,
+    pub size: Option<u64>,
+    pub cost_amount: Option<f64>,
+    pub cost_currency: String,
+    pub partial_cost: bool,
+}
+
+impl WorkerUsage {
+    pub fn label(&self) -> String {
+        let mut parts = Vec::new();
+        if let (Some(used), Some(size)) = (self.used, self.size) {
+            parts.push(format!("ctx {used}/{size}"));
+        } else if let Some(used) = self.used {
+            parts.push(format!("ctx {used}"));
+        }
+        if let Some(amount) = self.cost_amount {
+            let currency = if self.cost_currency.is_empty() {
+                "USD"
+            } else {
+                self.cost_currency.as_str()
+            };
+            let partial = if self.partial_cost { "~" } else { "" };
+            parts.push(format!("{partial}{amount:.4} {currency}"));
+        }
+        parts.join(" · ")
+    }
+
+    pub fn compact_label(&self) -> String {
+        let mut parts = Vec::new();
+        if let (Some(used), Some(size)) = (self.used, self.size) {
+            parts.push(format!("{used}/{size}"));
+        } else if let Some(used) = self.used {
+            parts.push(format!("ctx {used}"));
+        }
+        if let Some(amount) = self.cost_amount {
+            let currency = if self.cost_currency.is_empty() {
+                "USD"
+            } else {
+                self.cost_currency.as_str()
+            };
+            let partial = if self.partial_cost { "~" } else { "" };
+            parts.push(format!("{partial}{amount:.3} {currency}"));
+        }
+        parts.join(" · ")
+    }
+}
+
+#[derive(Clone)]
+pub struct WorkerMessage {
+    pub dispatched: bool,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WorkerTextKind {
+    Thought,
+    Output,
+    Plan,
+}
+
+#[derive(Clone)]
+pub enum WorkerActivity {
+    Tool {
+        call_id: String,
+        title: String,
+        status: String,
+    },
+    Text {
+        kind: WorkerTextKind,
+        message_id: String,
+        text: String,
+    },
+}
+
+#[derive(Clone)]
+pub struct WorkerNode {
+    pub session_id: String,
+    pub parent_session_id: String,
+    pub spawn_seq: u64,
+    pub tier: String,
+    pub name: String,
+    pub title: String,
+    pub cwd: String,
+    pub harness_id: Option<String>,
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
+    pub status: WorkerStatus,
+    pub stop_reason: Option<String>,
+    pub task: String,
+    pub report: String,
+    pub summary: String,
+    pub messages: VecDeque<WorkerMessage>,
+    pub activity: VecDeque<WorkerActivity>,
+    pub current_tool: String,
+    pub tool_count: usize,
+    pub usage: WorkerUsage,
+    pub started_at: Option<Instant>,
+    pub finished_at: Option<Instant>,
+}
+
+impl WorkerNode {
+    pub fn new(parent_session_id: &str, spawn_seq: u64, session_id: &str) -> Self {
+        Self {
+            session_id: session_id.to_owned(),
+            parent_session_id: parent_session_id.to_owned(),
+            spawn_seq,
+            tier: "worker".to_owned(),
+            name: session_id.to_owned(),
+            title: session_id.to_owned(),
+            cwd: String::new(),
+            harness_id: None,
+            model_id: None,
+            effort: None,
+            status: WorkerStatus::Waiting,
+            stop_reason: None,
+            task: String::new(),
+            report: String::new(),
+            summary: String::new(),
+            messages: VecDeque::new(),
+            activity: VecDeque::new(),
+            current_tool: String::new(),
+            tool_count: 0,
+            usage: WorkerUsage::default(),
+            started_at: None,
+            finished_at: None,
+        }
+    }
+
+    pub fn key(&self) -> WorkerKey {
+        worker_key(&self.parent_session_id, self.spawn_seq, &self.session_id)
+    }
+
+    pub fn push_message(&mut self, dispatched: bool, text: &str) {
+        let text = bounded_text(text);
+        if text.is_empty() {
+            return;
+        }
+        self.messages.push_back(WorkerMessage { dispatched, text });
+        while self.messages.len() > MAX_WORKER_MESSAGES {
+            self.messages.pop_front();
+        }
+    }
+
+    pub fn push_text_activity(
+        &mut self,
+        kind: WorkerTextKind,
+        message_id: &str,
+        text: &str,
+        replace: bool,
+    ) {
+        if text.is_empty() && !replace {
+            return;
+        }
+        let index = self
+            .activity
+            .iter()
+            .rposition(|item| matches!(item, WorkerActivity::Text { kind: item_kind, message_id: id, .. } if *item_kind == kind && (message_id.is_empty() || id == message_id)));
+        if let Some(index) = index {
+            if let Some(WorkerActivity::Text { text: existing, .. }) = self.activity.get_mut(index)
+            {
+                if replace {
+                    *existing = bounded_text(text);
+                } else {
+                    let mut combined = std::mem::take(existing);
+                    combined.push_str(text);
+                    *existing = bounded_text(&combined);
+                }
+            }
+        } else if !text.is_empty() {
+            self.push_activity(WorkerActivity::Text {
+                kind,
+                message_id: message_id.to_owned(),
+                text: bounded_text(text),
+            });
+        }
+    }
+
+    pub fn remove_text_activity(&mut self, kind: WorkerTextKind, message_id: &str) {
+        self.activity.retain(|item| {
+            !matches!(item, WorkerActivity::Text { kind: item_kind, message_id: id, .. } if *item_kind == kind && id == message_id)
+        });
+    }
+
+    pub fn upsert_tool(&mut self, call_id: &str, title: &str, status: &str) {
+        let index = self
+            .activity
+            .iter()
+            .rposition(|item| matches!(item, WorkerActivity::Tool { call_id: id, .. } if !call_id.is_empty() && id == call_id));
+        if let Some(index) = index {
+            if let Some(WorkerActivity::Tool {
+                title: existing_title,
+                status: existing_status,
+                ..
+            }) = self.activity.get_mut(index)
+            {
+                if !title.is_empty() && title != "tool" {
+                    *existing_title = title.to_owned();
+                }
+                *existing_status = status.to_owned();
+            }
+        } else {
+            self.tool_count = self.tool_count.saturating_add(1);
+            self.push_activity(WorkerActivity::Tool {
+                call_id: call_id.to_owned(),
+                title: title.to_owned(),
+                status: status.to_owned(),
+            });
+        }
+        if matches!(status, "running" | "in_progress" | "pending") {
+            self.current_tool = title.to_owned();
+        } else if self.current_tool == title {
+            self.current_tool.clear();
+        }
+    }
+
+    pub fn remove_tool(&mut self, call_id: &str) {
+        self.activity.retain(|item| {
+            !matches!(item, WorkerActivity::Tool { call_id: id, .. } if !call_id.is_empty() && id == call_id)
+        });
+    }
+
+    pub fn push_activity(&mut self, item: WorkerActivity) {
+        self.activity.push_back(item);
+        while self.activity.len() > MAX_WORKER_ACTIVITY {
+            self.activity.pop_front();
+        }
+    }
+
+    pub fn latest_activity_label(&self) -> String {
+        if !self.current_tool.is_empty() {
+            return self.current_tool.clone();
+        }
+        for item in self.activity.iter().rev() {
+            match item {
+                WorkerActivity::Tool { title, status, .. }
+                    if matches!(status.as_str(), "running" | "in_progress" | "pending") =>
+                {
+                    return title.clone();
+                }
+                WorkerActivity::Text { text, .. } => {
+                    let label = first_nonempty_line(text);
+                    if !label.is_empty() {
+                        return label;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !self.summary.is_empty() {
+            return first_nonempty_line(&self.summary);
+        }
+        first_nonempty_line(&self.task)
+    }
+
+    pub fn elapsed_label(&self) -> String {
+        let Some(started) = self.started_at else {
+            return String::new();
+        };
+        let end = self.finished_at.unwrap_or_else(Instant::now);
+        format!("{}s", end.saturating_duration_since(started).as_secs())
+    }
+}
+
+pub fn worker_tree_keys(
+    workers: &BTreeMap<WorkerKey, WorkerNode>,
+    root_session_id: &str,
+) -> Vec<WorkerKey> {
+    let mut children: BTreeMap<String, Vec<WorkerKey>> = BTreeMap::new();
+    for key in workers.keys() {
+        children.entry(key.0.clone()).or_default().push(key.clone());
+    }
+    for keys in children.values_mut() {
+        keys.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.2.cmp(&b.2)));
+    }
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    visit_worker_children(root_session_id, &children, &mut seen, &mut out);
+    for key in workers.keys() {
+        if !seen.contains(key) {
+            visit_worker_key(key, &children, &mut seen, &mut out);
+        }
+    }
+    out
+}
+
+fn visit_worker_children(
+    parent: &str,
+    children: &BTreeMap<String, Vec<WorkerKey>>,
+    seen: &mut BTreeSet<WorkerKey>,
+    out: &mut Vec<WorkerKey>,
+) {
+    let Some(keys) = children.get(parent) else {
+        return;
+    };
+    for key in keys {
+        visit_worker_key(key, children, seen, out);
+    }
+}
+
+fn visit_worker_key(
+    key: &WorkerKey,
+    children: &BTreeMap<String, Vec<WorkerKey>>,
+    seen: &mut BTreeSet<WorkerKey>,
+    out: &mut Vec<WorkerKey>,
+) {
+    if !seen.insert(key.clone()) {
+        return;
+    }
+    out.push(key.clone());
+    visit_worker_children(&key.2, children, seen, out);
+}
+
+pub fn first_nonempty_line(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
+        .chars()
+        .take(160)
+        .collect()
+}
+
+pub fn bounded_text(text: &str) -> String {
+    text.chars()
+        .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
+        .take(MAX_WORKER_TEXT_CHARS)
+        .collect()
+}

@@ -84,6 +84,11 @@ pub(super) fn child_meta(child: &ChildSession) -> ProjectionMeta {
         &child.worker_name,
         child.spawn_seq,
     )
+    .with_execution(
+        &child.harness_id,
+        child.model_id.as_deref(),
+        child.effort.as_deref(),
+    )
 }
 
 pub(super) fn stop_reason(sender: &ProjectionSender) -> &'static str {

@@ -22,7 +22,7 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
         return UiAction::StartLogin;
     }
     if text == "/workers" {
-        state.show_workers_pane = !state.show_workers_pane;
+        state.toggle_workers_pane();
         return UiAction::None;
     }
     if text == "/connect" || text == "/live" {

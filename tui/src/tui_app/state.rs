@@ -18,6 +18,7 @@ use crate::tui_app::history_view::SessionHistoryView;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::selection::{DragSelection, RenderedLine, ScreenSelection};
 use crate::tui_app::ui_chrome::{DividerId, HitMap, HitTarget, ScrollZone};
+use crate::tui_app::worker_tree::{WorkerKey, WorkerNode, worker_tree_keys};
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum TranscriptItem {
@@ -29,14 +30,8 @@ pub enum TranscriptItem {
         title: String,
         status: String,
     },
+    WorkerAnchor(String),
     System(String),
-}
-
-#[derive(Clone)]
-pub struct WorkerCard {
-    pub title: String,
-    pub status: String,
-    pub summary: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,6 +56,7 @@ pub struct TranscriptCache {
     pub items: Vec<TranscriptItem>,
     pub item_lines: Vec<Vec<RenderedLine>>,
     pub item_blocks: Vec<Vec<String>>,
+    pub live_worker_tick: u64,
 }
 
 #[derive(Default)]
@@ -89,7 +85,11 @@ pub struct TuiState {
     pub streaming_message_id: Option<String>,
     pub message_positions: BTreeMap<String, usize>,
     pub binding_start_index: usize,
-    pub workers: BTreeMap<String, WorkerCard>,
+    pub workers: BTreeMap<WorkerKey, WorkerNode>,
+    pub worker_selected: Option<WorkerKey>,
+    pub workers_focused: bool,
+    pub workers_auto: bool,
+    pub workers_idle_since: Option<Instant>,
     pub workers_scroll: usize,
     pub usage_summary: String,
     pub show_workers_pane: bool,
@@ -146,6 +146,10 @@ impl TuiState {
             message_positions: BTreeMap::new(),
             binding_start_index: 0,
             workers: BTreeMap::new(),
+            worker_selected: None,
+            workers_focused: false,
+            workers_auto: false,
+            workers_idle_since: None,
             workers_scroll: 0,
             usage_summary: String::new(),
             show_workers_pane: false,
@@ -289,8 +293,7 @@ impl TuiState {
         self.streaming_message_id = None;
         self.message_positions.clear();
         self.binding_start_index = 0;
-        self.workers.clear();
-        self.workers_scroll = 0;
+        self.clear_worker_tree();
         self.usage_summary.clear();
         self.active_turn = None;
         self.turn_started_at = None;
@@ -306,6 +309,16 @@ impl TuiState {
         self.session_connected = false;
         self.session_history.clear();
         self.bump_transcript();
+    }
+
+    pub fn clear_worker_tree(&mut self) {
+        self.workers.clear();
+        self.worker_selected = None;
+        self.workers_focused = false;
+        self.workers_auto = false;
+        self.workers_idle_since = None;
+        self.workers_scroll = 0;
+        self.show_workers_pane = false;
     }
 
     pub fn tier_summary(&self) -> String {
@@ -378,7 +391,9 @@ impl TuiState {
                 crate::tui_app::state_updates::apply_agent_update(self, update);
             }
             Event::OrchestrationUpdate { session_id, update } => {
-                crate::tui_app::state_updates::apply_orchestration_update(self, session_id, update);
+                crate::tui_app::state_updates::apply_orchestration_update(
+                    self, session_id, update, live,
+                );
             }
             Event::PromptCancelRequested { .. } => {
                 self.set_toast("Cancelling turn...", ToastKind::Info);
@@ -412,6 +427,7 @@ impl TuiState {
                         self.approval_shown_at = Some(Instant::now());
                     }
                     self.notice = "Permission approval required.".to_owned();
+                    self.bump_transcript();
                 }
             }
             Event::PermissionResolved { decision_id, .. } => {
@@ -424,6 +440,7 @@ impl TuiState {
                 {
                     self.notice.clear();
                 }
+                self.bump_transcript();
             }
             Event::ElicitationRequested { card } => {
                 if live {
@@ -465,6 +482,106 @@ impl TuiState {
             self.binding_start_index = self.binding_start_index.saturating_sub(1);
         }
         self.bump_transcript();
+    }
+
+    pub fn toggle_workers_pane(&mut self) {
+        self.show_workers_pane = !self.show_workers_pane;
+        self.workers_auto = false;
+        if !self.show_workers_pane {
+            self.workers_focused = false;
+        }
+    }
+
+    pub fn toggle_workers_focus(&mut self) {
+        if !self.show_workers_pane {
+            self.show_workers_pane = true;
+            self.workers_focused = true;
+        } else {
+            self.workers_focused = !self.workers_focused;
+        }
+        if self.workers_focused {
+            let _ = self.selected_worker_key();
+        }
+    }
+
+    pub fn worker_key_for_session(&self, session_id: &str) -> Option<WorkerKey> {
+        self.workers
+            .values()
+            .find(|worker| worker.session_id == session_id)
+            .map(WorkerNode::key)
+    }
+
+    pub fn worker_tree_keys(&self) -> Vec<WorkerKey> {
+        let root = self
+            .logical_session_id
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+        worker_tree_keys(&self.workers, &root)
+    }
+
+    pub fn move_worker_selection(&mut self, delta: isize) {
+        let keys = self.worker_tree_keys();
+        if keys.is_empty() {
+            self.worker_selected = None;
+            return;
+        }
+        let current = self
+            .worker_selected
+            .as_ref()
+            .and_then(|selected| keys.iter().position(|key| key == selected));
+        let next = match current {
+            Some(index) => index
+                .saturating_add_signed(delta)
+                .min(keys.len().saturating_sub(1)),
+            None if delta < 0 => keys.len().saturating_sub(1),
+            None => 0,
+        };
+        self.worker_selected = keys.get(next).cloned();
+    }
+
+    pub fn selected_worker_key(&mut self) -> Option<WorkerKey> {
+        let keys = self.worker_tree_keys();
+        if keys.is_empty() {
+            self.worker_selected = None;
+            return None;
+        }
+        if self
+            .worker_selected
+            .as_ref()
+            .is_none_or(|selected| !keys.contains(selected))
+        {
+            self.worker_selected = keys.first().cloned();
+        }
+        self.worker_selected.clone()
+    }
+
+    pub fn workers_all_terminal(&self) -> bool {
+        !self.workers.is_empty() && self.workers.values().all(|worker| worker.status.terminal())
+    }
+
+    pub fn note_worker_terminal_state(&mut self) {
+        if self.workers_all_terminal() {
+            if self.workers_idle_since.is_none() {
+                self.workers_idle_since = Some(Instant::now());
+            }
+        } else {
+            self.workers_idle_since = None;
+        }
+    }
+
+    pub fn prune_workers_retention(&mut self) -> bool {
+        if self.workers_auto
+            && !self.workers_focused
+            && self.show_workers_pane
+            && self
+                .workers_idle_since
+                .is_some_and(|since| since.elapsed() >= Duration::from_secs(8))
+        {
+            self.show_workers_pane = false;
+            self.workers_auto = false;
+            return true;
+        }
+        false
     }
 
     pub fn flush_streaming(&mut self) {

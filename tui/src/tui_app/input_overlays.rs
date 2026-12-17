@@ -7,6 +7,7 @@ use crate::tui_app::input::UiAction;
 use crate::tui_app::model_picker_input::handle_model_picker_key;
 use crate::tui_app::overlay_state::{BridgeOverlay, Overlay, SetupStep, session_matches};
 use crate::tui_app::render_overlays::HELP_LINE_COUNT;
+use crate::tui_app::render_worker_inspector::worker_inspector_line_count;
 use crate::tui_app::setup_input::handle_setup_key;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 
@@ -323,6 +324,35 @@ pub fn handle_overlay_key(
                 }
                 UiAction::None
             }
+        },
+        Overlay::WorkerInspector { worker, scroll } => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                *scroll = scroll.saturating_sub(1);
+                UiAction::None
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                *scroll = scroll.saturating_add(1);
+                UiAction::None
+            }
+            KeyCode::PageUp => {
+                *scroll = scroll.saturating_sub(8);
+                UiAction::None
+            }
+            KeyCode::PageDown => {
+                *scroll = scroll.saturating_add(8);
+                UiAction::None
+            }
+            KeyCode::Home => {
+                *scroll = 0;
+                UiAction::None
+            }
+            KeyCode::End => {
+                let width = usize::from(metrics.screen_area.width).max(24);
+                let view = usize::from(metrics.screen_area.height.saturating_sub(4)).max(1);
+                *scroll = worker_inspector_line_count(state, worker, width).saturating_sub(view);
+                UiAction::None
+            }
+            _ => UiAction::None,
         },
         Overlay::Bridge(ov) => handle_bridge_key(ov, key, &mut keep_overlay),
         Overlay::Form(form) => handle_form_key(form, state, key, &mut keep_overlay),

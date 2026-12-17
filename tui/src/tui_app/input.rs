@@ -224,8 +224,14 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
     }
 
     if !state.pending_permissions.is_empty() && state.editor.is_empty() {
+        if state.approval_in_grace() {
+            return UiAction::None;
+        }
         let card = state.pending_permissions[0].clone();
         let choices = approval_choices(&card);
+        let plain_key = !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         match key.code {
             KeyCode::Left => {
                 state.approval_selected = state.approval_selected.saturating_sub(1);
@@ -245,16 +251,18 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                     );
                 }
             }
-            KeyCode::Char('y') if card.can_approve && !state.approval_in_grace() => {
+            KeyCode::Char('y') if plain_key && card.can_approve && !state.approval_in_grace() => {
                 return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Approve);
             }
-            KeyCode::Char('a') if card.can_always_this_session && !state.approval_in_grace() => {
+            KeyCode::Char('a')
+                if plain_key && card.can_always_this_session && !state.approval_in_grace() =>
+            {
                 return UiAction::ResolvePermission(
                     card.decision_id,
                     PermissionDecision::AlwaysThisSession,
                 );
             }
-            KeyCode::Char('n') if card.can_deny && !state.approval_in_grace() => {
+            KeyCode::Char('n') if plain_key && card.can_deny && !state.approval_in_grace() => {
                 return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Deny);
             }
             KeyCode::Esc if !state.approval_in_grace() => {
@@ -281,7 +289,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             KeyCode::Char('x') => UiAction::CancelTurn,
             KeyCode::Char('w') => {
                 if state.editor.is_empty() {
-                    state.show_workers_pane = !state.show_workers_pane;
+                    state.toggle_workers_focus();
                 } else {
                     state.editor.delete_word_back();
                     state.slash_selected = 0;
@@ -313,6 +321,10 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         return match key.code {
             KeyCode::Char('.') => UiAction::CycleThoughtLevel(1),
             KeyCode::Char(',') => UiAction::CycleThoughtLevel(-1),
+            KeyCode::Char('w') => {
+                state.toggle_workers_focus();
+                UiAction::None
+            }
             KeyCode::Char('b') | KeyCode::Left => {
                 state.editor.move_word_left();
                 UiAction::None
@@ -327,6 +339,49 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
             _ => UiAction::None,
         };
+    }
+
+    if state.workers_focused {
+        match key.code {
+            KeyCode::Up => {
+                state.move_worker_selection(-1);
+                return UiAction::None;
+            }
+            KeyCode::Down => {
+                state.move_worker_selection(1);
+                return UiAction::None;
+            }
+            KeyCode::PageUp => {
+                state.move_worker_selection(-5);
+                return UiAction::None;
+            }
+            KeyCode::PageDown => {
+                state.move_worker_selection(5);
+                return UiAction::None;
+            }
+            KeyCode::Home => {
+                state.move_worker_selection(isize::MIN / 2);
+                return UiAction::None;
+            }
+            KeyCode::End => {
+                state.move_worker_selection(isize::MAX / 2);
+                return UiAction::None;
+            }
+            KeyCode::Enter => {
+                if let Some(worker) = state.selected_worker_key() {
+                    state.overlay = Some(Overlay::WorkerInspector { worker, scroll: 0 });
+                }
+                return UiAction::None;
+            }
+            KeyCode::Esc => {
+                state.workers_focused = false;
+                return UiAction::None;
+            }
+            KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete => {
+                state.workers_focused = false;
+            }
+            _ => {}
+        }
     }
 
     let slash_matches = match_slash_commands(state.editor.text());

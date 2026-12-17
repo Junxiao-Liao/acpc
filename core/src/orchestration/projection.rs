@@ -148,6 +148,9 @@ pub(crate) struct ProjectionMeta {
     pub tier: OrchestrationTier,
     pub worker_name: Option<String>,
     pub spawn_seq: u64,
+    pub harness_id: Option<String>,
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl ProjectionMeta {
@@ -157,6 +160,9 @@ impl ProjectionMeta {
             tier: OrchestrationTier::Lead,
             worker_name: None,
             spawn_seq: 0,
+            harness_id: None,
+            model_id: None,
+            effort: None,
         }
     }
 
@@ -171,7 +177,22 @@ impl ProjectionMeta {
             tier,
             worker_name: Some(worker_name.to_owned()),
             spawn_seq,
+            harness_id: None,
+            model_id: None,
+            effort: None,
         }
+    }
+
+    pub fn with_execution(
+        mut self,
+        harness_id: &str,
+        model_id: Option<&str>,
+        effort: Option<&str>,
+    ) -> Self {
+        self.harness_id = Some(harness_id.to_owned());
+        self.model_id = model_id.map(str::to_owned);
+        self.effort = effort.map(str::to_owned);
+        self
     }
 }
 
@@ -194,6 +215,15 @@ pub(crate) fn scoped_with_meta(
     }
     if meta.spawn_seq != 0 {
         update["spawn_seq"] = json!(meta.spawn_seq);
+    }
+    if let Some(harness_id) = &meta.harness_id {
+        update["harness_id"] = json!(harness_id);
+    }
+    if let Some(model_id) = &meta.model_id {
+        update["model_id"] = json!(model_id);
+    }
+    if let Some(effort) = &meta.effort {
+        update["effort"] = json!(effort);
     }
     scoped(session_id, update)
 }

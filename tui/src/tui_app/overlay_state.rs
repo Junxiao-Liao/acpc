@@ -10,6 +10,7 @@ use crate::tui_app::background::SetupSnapshot;
 pub use crate::tui_app::command_line::{format_cmd_line, non_empty};
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::text_input::TextInput;
+use crate::tui_app::worker_tree::WorkerKey;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SetupStep {
@@ -412,4 +413,8 @@ pub enum Overlay {
     },
     Bridge(BridgeOverlay),
     Form(FormState),
+    WorkerInspector {
+        worker: WorkerKey,
+        scroll: usize,
+    },
 }

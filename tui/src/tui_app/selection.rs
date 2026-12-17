@@ -14,6 +14,7 @@ pub struct RenderedLine {
     pub col_to_source_byte: Vec<usize>,
     pub copy_block: Option<usize>,
     pub fold_key: Option<usize>,
+    pub worker_session: Option<String>,
     pub animated: bool,
 }
 
@@ -27,6 +28,7 @@ impl RenderedLine {
             col_to_source_byte: Vec::new(),
             copy_block: None,
             fold_key: None,
+            worker_session: None,
             animated: false,
         }
     }
@@ -46,6 +48,7 @@ impl RenderedLine {
             col_to_source_byte,
             copy_block: None,
             fold_key: None,
+            worker_session: None,
             animated: false,
         }
     }
@@ -62,6 +65,11 @@ impl RenderedLine {
 
     pub fn with_fold_key(mut self, key: usize) -> Self {
         self.fold_key = Some(key);
+        self
+    }
+
+    pub fn with_worker_session(mut self, session_id: &str) -> Self {
+        self.worker_session = Some(session_id.to_owned());
         self
     }
 

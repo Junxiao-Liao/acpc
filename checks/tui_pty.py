@@ -71,6 +71,24 @@ def mock_config_options(current_model, current_effort):
     ]
 
 
+def mock_usage(session_id, used, size, amount):
+    write_msg(
+        {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+                "sessionId": session_id,
+                "update": {
+                    "sessionUpdate": "usage_update",
+                    "used": used,
+                    "size": size,
+                    "cost": {"amount": amount, "currency": "USD"},
+                },
+            },
+        }
+    )
+
+
 def mock_agent():
     role = os.environ.get("ACPC_PTY_ROLE", "single")
     marker = os.environ.get("ACPC_AGENT_START_MARKER")
@@ -80,6 +98,7 @@ def mock_agent():
     session_id = f"sess-{role}"
     current_model = "model-alpha"
     current_effort = "medium"
+    lead_result_rounds = 0
     while True:
         line = sys.stdin.readline()
         if not line:
@@ -245,11 +264,114 @@ def mock_agent():
             elif prompt_text == "markdown test":
                 reply = "# Title\n\n- item with **bold** and `code`\n\n| Name | Count |\n| --- | ---: |\n| alpha | 12 |\n\n```rust\nfn main() {}\n```"
             elif role == "lead" and "ACPC SUBAGENT RESULTS:" not in prompt_text:
-                reply = '```acpc-delegate\n{"actions":[{"action":"spawn","worker":"helper","task":"check pty"}]}\n```'
+                mock_usage(session_id, 256, 2000, 0.01)
+                if os.environ.get("ACPC_LEAD_BATCH"):
+                    actions = [
+                        {"action": "spawn", "worker": f"w{index}", "task": f"batch task {index}"}
+                        for index in range(1, 5)
+                    ]
+                    payload = {"actions": actions}
+                else:
+                    task = os.environ.get("ACPC_LEAD_TASK", "check pty")
+                    payload = {"actions": [{"action": "spawn", "worker": "helper", "task": task}]}
+                reply = f"```acpc-delegate\n{json.dumps(payload)}\n```"
             elif role == "lead":
-                reply = f"lead-final: {prompt_text}"
+                mock_usage(session_id, 256, 2000, 0.01)
+                lead_result_rounds += 1
+                if os.environ.get("ACPC_LEAD_BATCH") and lead_result_rounds == 1:
+                    payload = {
+                        "actions": [
+                            {"action": "spawn", "worker": "w5", "task": "fail worker"}
+                        ]
+                    }
+                    reply = f"```acpc-delegate\n{json.dumps(payload)}\n```"
+                else:
+                    reply = f"lead-final: {prompt_text}"
+            elif role == "middle" and "ACPC SUBAGENT RESULTS:" not in prompt_text:
+                reply = '```acpc-delegate\n{"actions":[{"action":"spawn","worker":"helper","task":"nested check"}]}\n```'
+            elif role == "middle":
+                reply = "middle-done: ok"
             elif role == "worker":
-                reply = f"worker-done({current_model}): ok"
+                if "approval worker" in prompt_text:
+                    write_msg(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": "worker-permission",
+                            "method": "session/request_permission",
+                            "params": {
+                                "sessionId": session_id,
+                                "toolCall": {"toolCallId": "worker-approval-tool", "title": "worker mutating tool", "kind": "execute", "rawInput": {}},
+                                "options": [
+                                    {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                                    {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+                                ],
+                            },
+                        }
+                    )
+                    sys.stdin.readline()
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": session_id,
+                            "update": {
+                                "sessionUpdate": "agent_thought_chunk",
+                                "messageId": "worker-thought",
+                                "content": {"type": "text", "text": "worker inspects the task"},
+                            },
+                        },
+                    }
+                )
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": session_id,
+                            "update": {
+                                "sessionUpdate": "tool_call",
+                                "toolCallId": "worker-tool-1",
+                                "title": "worker tool",
+                                "status": "running",
+                            },
+                        },
+                    }
+                )
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": session_id,
+                            "update": {
+                                "sessionUpdate": "usage_update",
+                                "used": 128,
+                                "size": 1000,
+                                "cost": {"amount": 0.002, "currency": "USD"},
+                            },
+                        },
+                    }
+                )
+                delay = float(os.environ.get("ACPC_WORKER_DELAY", "0") or 0)
+                if delay > 0:
+                    time.sleep(delay)
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": session_id,
+                            "update": {
+                                "sessionUpdate": "tool_call_update",
+                                "toolCallId": "worker-tool-1",
+                                "title": "worker tool",
+                                "status": "completed",
+                            },
+                        },
+                    }
+                )
+                reply = "" if "fail worker" in prompt_text else f"worker-done({current_model}): ok"
             else:
                 reply = f"echo({current_model}): {prompt_text[:80]}"
             write_msg(
@@ -287,9 +409,9 @@ def mock_login():
     print("Authorized", flush=True)
 
 
-def run_pty(cmd, interactions, extra_env=None, include_raw=False, with_screen=False):
+def run_pty(cmd, interactions, extra_env=None, include_raw=False, with_screen=False, cols=110, rows=32):
     master_fd, slave_fd = pty.openpty()
-    fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 110, 0, 0))
+    fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
     env = {**os.environ, "TERM": "xterm-256color"}
     if extra_env:
         env.update(extra_env)
@@ -303,7 +425,7 @@ def run_pty(cmd, interactions, extra_env=None, include_raw=False, with_screen=Fa
     )
     os.close(slave_fd)
     collected = bytearray()
-    screen = TerminalScreen(32, 110)
+    screen = TerminalScreen(rows, cols)
 
     def pump(duration):
         deadline = time.monotonic() + duration
@@ -1232,8 +1354,8 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         wait_screen(screen, pump, "Type a message or /help")
 
         mouse_click(fd, 106, 32)
+        os.write(fd, b"\x1b[B\x1b[B\x1b[B")
         wait_screen(screen, pump, "Ctrl+S")
-        os.write(fd, b"\x1b[B")
         wait_screen(screen, pump, "Alt+, / Alt+.")
         os.write(fd, b"\x1b")
         wait_screen(screen, pump, "Type a message or /help")
@@ -1380,6 +1502,320 @@ def check_interactive_orchestration_with_worker_model(cwd, data_dir):
     assert "worker-done(model-beta)" in proc.stdout, f"missing per-tier model worker output: {proc.stdout}"
 
 
+def check_a5_worker_tree_ui(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"a5 tree\r")
+        wait_screen(screen, pump, "worker tool")
+        assert "running" in screen(), f"worker running status missing:\n{screen()}"
+        wait_screen(screen, pump, "lead-final:", timeout=8.0)
+        lines = screen().splitlines()
+        left = [line[:74] for line in lines]
+        right = [line[75:] for line in lines]
+        assert any(
+            "✓" in line and "Worker · helper" in line and "check pty" in line and "1 tool" in line
+            for line in left
+        ), f"inline worker anchor missing:\n{screen()}"
+        assert any("↳" in line and "worker-done" in line for line in left), (
+            f"inline worker activity detail missing:\n{screen()}"
+        )
+        assert not any(line.startswith("  worker-done") for line in left), (
+            f"worker answer polluted the lead transcript:\n{screen()}"
+        )
+        assert any("Worker · helper" in part and "0s" in part for part in right), (
+            f"right workers HUD row missing:\n{screen()}"
+        )
+        assert any("128/1000" in part for part in right), (
+            f"worker scoped usage missing from HUD:\n{screen()}"
+        )
+        assert "ctx 256/2000" in screen(), f"lead context usage missing from footer:\n{screen()}"
+        assert "0.0120 USD" in screen(), f"rolled-up tree cost missing from footer:\n{screen()}"
+
+        deadline = time.monotonic() + 10.5
+        while time.monotonic() < deadline:
+            pump(0.2)
+            if "\n Workers" not in "\n" + screen():
+                break
+        assert "\n Workers" not in "\n" + screen(), f"idle workers HUD did not auto-hide:\n{screen()}"
+
+        os.write(fd, b"/workers\r")
+        wait_screen(screen, pump, "Workers")
+        os.write(fd, b"\x17")
+        wait_screen(screen, pump, "Workers · focused")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Live activity")
+        for marker in (
+            "Worker · helper",
+            "worker/model-beta/medium",
+            "ctx 128/1000",
+            "Task",
+            "Timeline",
+            "Dispatched",
+            "Reported",
+            "worker inspects the task",
+            "worker tool",
+            "[completed]",
+            "worker-done",
+        ):
+            assert marker in screen(), f"worker inspector missing {marker!r}:\n{screen()}"
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Type a message or /help")
+
+        target = None
+        for row, line in enumerate(screen().splitlines()):
+            col = line.find("↳")
+            if col >= 0 and "worker-done" in line:
+                target = (col + 1, row + 1)
+                break
+        assert target is not None, f"clickable inline worker anchor missing:\n{screen()}"
+        mouse_click(fd, *target)
+        wait_screen(screen, pump, "Live activity")
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Type a message or /help")
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
+        [
+            str(acpc_binary()),
+            "--cwd",
+            str(cwd),
+            "--data-dir",
+            str(data_dir),
+            "--harness",
+            "lead",
+            "--worker",
+            "worker",
+            "--worker-model",
+            "model-beta",
+            "--allow-automated-workers",
+        ],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"A5 worker tree TUI exited with {code}: {out[-500:]}"
+
+    def replay_interact(fd, pump, _text, screen):
+        wait_screen(screen, pump, "Worker · helper", timeout=6.0)
+        os.write(fd, b"\x17")
+        wait_screen(screen, pump, "Workers · focused")
+        assert "Worker · hel" in screen(), f"replayed worker row missing:\n{screen()}"
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "worker/model-beta/medium")
+        assert "check pty" in screen(), f"replayed dispatched task missing:\n{screen()}"
+        assert "worker-done(model-beta): ok" in screen(), (
+            f"replayed worker report missing:\n{screen()}"
+        )
+        os.write(fd, b"\x1b")
+        pump(0.2)
+        exit_tui(fd, pump)
+
+    replay_cmd = [
+        str(acpc_binary()),
+        "--cwd",
+        str(cwd),
+        "--data-dir",
+        str(data_dir),
+        "--worker",
+        "worker",
+        "--worker-model",
+        "model-beta",
+        "--allow-automated-workers",
+        "--continue",
+    ]
+    code, out, _final = run_pty(replay_cmd, replay_interact, with_screen=True)
+    assert code == 0, f"A5 replayed worker tree TUI exited with {code}: {out[-500:]}"
+
+
+
+def check_a5_failure_status(workspace, data_dir):
+    def interact(fd, pump, plain, screen):
+        pump(0.8)
+        os.write(fd, b"a5 failure")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "failed")
+        wait_screen(screen, pump, "Type a message or /help")
+        lines = screen().splitlines()
+        failure_rows = [line for line in lines if "Worker · hel" in line and "×" in line]
+        assert failure_rows, f"failed worker did not use the failure glyph:\n{screen()}"
+        assert not any("✓ Worker · hel" in line for line in lines), (
+            f"failed worker rendered as done:\n{screen()}"
+        )
+        os.write(fd, b"\x17")
+        wait_screen(screen, pump, "Workers · focused")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "orchestration answer was empty")
+        assert "failed" in screen(), f"failure inspector missing failed status:\n{screen()}"
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Type a message or /help")
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
+        [
+            str(acpc_binary()),
+            "--cwd",
+            str(workspace),
+            "--data-dir",
+            str(data_dir),
+            "--harness",
+            "lead",
+            "--worker",
+            "worker",
+            "--worker-model",
+            "model-beta",
+            "--allow-automated-workers",
+        ],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"A5 failure TUI exited with {code}: {out[-500:]}"
+
+
+
+
+def check_a5_worker_approval_origin(workspace, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"a5 approval\r")
+        wait_screen(screen, pump, "Approval needed · Worker · helper", timeout=8.0)
+        assert "worker mutating tool" in screen(), f"worker approval title missing:\n{screen()}"
+        assert "approval required" in screen(), f"worker approval attention missing from anchors/HUD:\n{screen()}"
+        pump(0.35)
+        os.write(fd, b"y")
+        wait_screen(screen, pump, "lead-final:", timeout=8.0)
+        wait_screen(screen, pump, "Type a message or /help")
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
+        [
+            str(acpc_binary()),
+            "--cwd",
+            str(workspace),
+            "--data-dir",
+            str(data_dir),
+            "--harness",
+            "lead",
+            "--worker",
+            "worker",
+            "--allow-automated-workers",
+        ],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"A5 approval TUI exited with {code}: {out[-500:]}"
+
+
+def check_a5_anchor_cap_and_failure_priority(workspace, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"a5 batch\r")
+        wait_screen(screen, pump, "lead-final:", timeout=10.0)
+        wait_screen(screen, pump, "Type a message or /help")
+        left = [line[:76] for line in screen().splitlines()]
+        anchor_rows = [
+            line
+            for line in left
+            if " Worker · w" in line and any(glyph in line for glyph in ("✓", "×", "◌", "●", "⊘"))
+        ]
+        assert len(anchor_rows) <= 4, f"inline anchors exceed the four-worker cap:\n{screen()}"
+        assert "… 1 more workers" in screen(), f"inline anchor overflow summary missing:\n{screen()}"
+        failure_index = next(
+            (index for index, line in enumerate(left) if "× Worker · w5" in line),
+            None,
+        )
+        done_index = next(
+            (index for index, line in enumerate(left) if "✓ Worker · w1" in line),
+            None,
+        )
+        assert failure_index is not None, f"failed worker anchor missing:\n{screen()}"
+        assert done_index is None or failure_index < done_index, (
+            f"failed worker was not prioritized in inline anchors:\n{screen()}"
+        )
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
+        [
+            str(acpc_binary()),
+            "--cwd",
+            str(workspace),
+            "--data-dir",
+            str(data_dir),
+            "--harness",
+            "lead",
+            "--worker",
+            "worker",
+            "--allow-automated-workers",
+        ],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"A5 anchor cap TUI exited with {code}: {out[-500:]}"
+
+
+def check_a5_three_tier_and_narrow_strip(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"a5 nested\r")
+        wait_screen(screen, pump, "lead-final:", timeout=9.0)
+        lines = screen().splitlines()
+        hud_start = next(
+            (index for index, line in enumerate(lines) if line.strip() == "Workers"),
+            0,
+        )
+        hud_lines = list(enumerate(lines[hud_start + 1 :], start=hud_start + 1))
+        middle_rows = [(index, line) for index, line in hud_lines if "Middle · helper" in line]
+        worker_rows = [(index, line) for index, line in hud_lines if "Worker · helper" in line]
+        assert middle_rows and worker_rows, f"3-tier worker rows missing:\n{screen()}"
+        middle_row, middle_line = middle_rows[0]
+        worker_row, worker_line = worker_rows[0]
+        assert worker_row > middle_row, f"worker row is not tree-ordered below middle:\n{screen()}"
+        assert worker_line.find("Worker · helper") > middle_line.find("Middle · helper"), (
+            f"nested worker row is not indented below middle:\n{screen()}"
+        )
+        assert any("128/1000" in line for line in lines), (
+            f"narrow workers strip missing scoped usage:\n{screen()}"
+        )
+
+        os.write(fd, b"\x17")
+        wait_screen(screen, pump, "Workers · focused")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "middle/model-alpha/medium")
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Type a message or /help")
+        os.write(fd, b"\x1b[B")
+        pump(0.15)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "worker/model-beta/medium")
+        assert "nested check" in screen(), f"nested worker task missing in inspector:\n{screen()}"
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Type a message or /help")
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
+        [
+            str(acpc_binary()),
+            "--cwd",
+            str(cwd),
+            "--data-dir",
+            str(data_dir),
+            "--harness",
+            "lead",
+            "--middle",
+            "middle",
+            "--middle-model",
+            "model-alpha",
+            "--worker",
+            "worker",
+            "--worker-model",
+            "model-beta",
+            "--allow-automated-workers",
+        ],
+        interact,
+        with_screen=True,
+        cols=80,
+    )
+    assert code == 0, f"A5 narrow 3-tier TUI exited with {code}: {out[-500:]}"
+
+
 def check_bare_command_autodetect(cwd, data_dir, bin_dir):
     subcmd_bin = bin_dir / "mock-subcmd"
     subcmd_bin.write_text(
@@ -1465,7 +1901,7 @@ def main():
         check_self_update(base)
         check_uninstall(base)
 
-        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision", "data-a4", "data-a4-form"):
+        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision", "data-a4", "data-a4-form", "data-a5", "data-a5-3", "data-a5-fail", "data-a5-batch", "data-a5-approval"):
             data_dir = base / folder
             seed_harness(
                 acpc_binary(),
@@ -1487,7 +1923,12 @@ def main():
                 "lead",
                 sys.executable,
                 args=[str(SCRIPT), "--mock-agent"],
-                env={"ACPC_PTY_ROLE": "lead"},
+                env={
+                    "ACPC_PTY_ROLE": "lead",
+                    **({"ACPC_LEAD_TASK": "fail worker"} if folder == "data-a5-fail" else {}),
+                    **({"ACPC_LEAD_TASK": "approval worker"} if folder == "data-a5-approval" else {}),
+                    **({"ACPC_LEAD_BATCH": "1"} if folder == "data-a5-batch" else {}),
+                },
             )
             seed_harness(
                 acpc_binary(),
@@ -1495,8 +1936,21 @@ def main():
                 "worker",
                 sys.executable,
                 args=[str(SCRIPT), "--mock-agent"],
-                env={"ACPC_PTY_ROLE": "worker"},
+                env={
+                    "ACPC_PTY_ROLE": "worker",
+                    **({"ACPC_WORKER_DELAY": "0.8"} if folder in ("data-a5", "data-a5-3") else {}),
+                },
                 consumer_subscription=True,
+            )
+
+        for folder in ("data-a5", "data-a5-3"):
+            seed_harness(
+                acpc_binary(),
+                base / folder,
+                "middle",
+                sys.executable,
+                args=[str(SCRIPT), "--mock-agent"],
+                env={"ACPC_PTY_ROLE": "middle"},
             )
 
         seed_harness(
@@ -1515,6 +1969,11 @@ def main():
         check_history_replacement_deletion_and_live_decision(workspace, base / "data-decision")
         check_history_commit_failure(workspace, base / "data-poison")
         check_history_page_boundaries(workspace, base / "data-pty")
+        check_a5_worker_tree_ui(workspace, base / "data-a5")
+        check_a5_three_tier_and_narrow_strip(workspace, base / "data-a5-3")
+        check_a5_failure_status(workspace, base / "data-a5-fail")
+        check_a5_anchor_cap_and_failure_priority(workspace, base / "data-a5-batch")
+        check_a5_worker_approval_origin(workspace, base / "data-a5-approval")
         check_plain_features(workspace, base / "data-plain")
         check_interactive_orchestration_with_worker_model(workspace, base / "data-orch")
         print("tui_pty checks passed")
