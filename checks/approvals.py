@@ -90,8 +90,9 @@ def mock():
                 result = {"protocolVersion": 1, "agentInfo": {"name": "approvals", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}}}
             write({"jsonrpc": "2.0", "id": request_id, "result": result})
         elif method == "session/new":
-            if "mcpServers" in (message.get("params") or {}):
-                diagnostic("plain session unexpectedly included MCP servers")
+            servers = (message.get("params") or {}).get("mcpServers")
+            if (version == 1 and servers != []) or (version == 2 and servers is not None):
+                diagnostic(f"plain session MCP server boundary mismatch: {servers!r}")
             write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": "approval-session"}})
         elif method == "session/prompt":
             prompt_request = request_id

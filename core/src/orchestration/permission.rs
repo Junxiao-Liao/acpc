@@ -1,6 +1,8 @@
 use acpc_protocol::negotiation::Version;
 use serde_json::{Value, json};
 
+use crate::orchestration::tool_call::{SubagentToolCall, subagent_tool_call};
+
 #[derive(Clone, Default)]
 pub struct LeadPermissionPolicy {
     pub coordinator: bool,
@@ -20,14 +22,20 @@ pub fn permission_policy_action(
     policy: &LeadPermissionPolicy,
 ) -> PermissionPolicyAction {
     let subject = permission_subject(params, version);
-    if let Some(token) = policy.delegation_token.as_deref()
-        && let Some(actual) = subject.command_text()
-        && policy
-            .delegation_commands
-            .iter()
-            .any(|command| is_delegation_command(&actual, command, token))
-    {
-        return PermissionPolicyAction::Allow;
+    if let Some(token) = policy.delegation_token.as_deref() {
+        if let Some(actual) = subject.command_text()
+            && policy
+                .delegation_commands
+                .iter()
+                .any(|command| is_delegation_command(&actual, command, token))
+        {
+            return PermissionPolicyAction::Allow;
+        }
+        if let PermissionSubject::ToolCall(tool_call) = subject
+            && is_delegation_mcp_tool_call(tool_call)
+        {
+            return PermissionPolicyAction::Allow;
+        }
     }
     if policy.coordinator && subject.workspace_mutating() {
         return PermissionPolicyAction::Deny;
@@ -98,6 +106,60 @@ fn permission_subject<'a>(params: &'a Value, version: Version) -> PermissionSubj
             .map(PermissionSubject::ToolCall)
             .unwrap_or(PermissionSubject::Other),
     }
+}
+
+fn is_delegation_mcp_tool_call(tool_call: &Value) -> bool {
+    let Some(input) = tool_call.get("rawInput") else {
+        return false;
+    };
+    if input.get("server_name").and_then(Value::as_str) != Some("acpc-subagents") {
+        return false;
+    }
+    let Some(request) = input.get("request") else {
+        return false;
+    };
+    if request.get("mode").and_then(Value::as_str) != Some("form") {
+        return false;
+    }
+    let Some(meta) = request.get("_meta") else {
+        return false;
+    };
+    if meta.get("codex_approval_kind").and_then(Value::as_str) != Some("mcp_tool_call") {
+        return false;
+    }
+    let Some(arguments) = meta.get("tool_params") else {
+        return false;
+    };
+    let message = request.get("message").and_then(Value::as_str).unwrap_or("");
+    let tools = [
+        (
+            "spawn_subagent",
+            "Spawn a downstream subagent, run a bounded task, and return its report.",
+        ),
+        (
+            "send_subagent",
+            "Send a follow-up task to an existing live downstream subagent.",
+        ),
+        ("cancel_subagent", "Cancel and close a downstream subagent."),
+    ];
+    for (name, description) in tools {
+        let titled = meta
+            .get("tool_title")
+            .or_else(|| meta.get("tool_name"))
+            .and_then(Value::as_str)
+            == Some(name);
+        if !titled && !message.contains(&format!("tool \"{name}\"")) {
+            continue;
+        }
+        if meta.get("tool_description").and_then(Value::as_str) != Some(description) {
+            continue;
+        }
+        let params = json!({"name":name,"arguments":arguments});
+        if matches!(subagent_tool_call(&params), SubagentToolCall::Valid(_)) {
+            return true;
+        }
+    }
+    false
 }
 
 fn is_delegation_command(actual: &str, command: &str, token: &str) -> bool {

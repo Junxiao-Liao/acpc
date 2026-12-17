@@ -177,7 +177,7 @@ impl NativeConnection {
             forms,
         } = self;
         let mut params = json!({"cwd":wire_cwd});
-        if !bootstrap.1.is_empty() {
+        if negotiated.version == Version::V1 || !bootstrap.1.is_empty() {
             params["mcpServers"] = json!(bootstrap.1);
         }
         if let Some(system_prompt) = system_prompt {
@@ -256,7 +256,7 @@ impl NativeConnection {
         };
         params["cwd"] = json!(wire_cwd);
         params["sessionId"] = json!(native_id);
-        if !mcp_servers.is_empty() {
+        if version == Version::V1 || !mcp_servers.is_empty() {
             params["mcpServers"] = json!(mcp_servers);
         }
         if let Some(system_prompt) = system_prompt {

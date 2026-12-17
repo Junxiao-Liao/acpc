@@ -372,6 +372,8 @@ def mock_agent():
                     }
                 )
                 reply = "" if "fail worker" in prompt_text else f"worker-done({current_model}): ok"
+            elif prompt_text == "effort probe":
+                reply = f"effort({current_effort})"
             else:
                 reply = f"echo({current_model}): {prompt_text[:80]}"
             write_msg(
@@ -1309,6 +1311,12 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         wait_screen(screen, pump, "Effort: low")
         os.write(fd, b"\x1b.")
         wait_screen(screen, pump, "Effort: medium")
+        os.write(fd, b"\x1b.")
+        wait_screen(screen, pump, "Effort: high")
+        os.write(fd, b"\x1b,")
+        wait_screen(screen, pump, "Effort: medium")
+        os.write(fd, b"\x1b,")
+        wait_screen(screen, pump, "Effort: low")
         os.write(fd, b"/theme 16-color\r")
         wait_screen(screen, pump, "Theme: 16-color")
         os.write(fd, b"/theme high-contrast\r")
@@ -1340,7 +1348,7 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         wait_screen(screen, pump, "+ Add harness")
         os.write(fd, b"2")
         wait_screen(screen, pump, "Layering")
-        os.write(fd, b"\x1b[C")
+        os.write(fd, b"\r")
         wait_screen(screen, pump, "Worker")
         os.write(fd, b"\x1b")
         wait_screen(screen, pump, "Type a message or /help")
@@ -1384,11 +1392,21 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
     ).fetchone()
     connection.close()
     assert theme is not None and theme[0] == "light", f"theme was not persisted: {theme}"
-    assert effort is not None and effort[0] == "medium", f"effort was not persisted: {effort}"
+    assert effort is not None and effort[0] == "low", f"effort was not persisted: {effort}"
+    loading_at = raw.find("Loading setup")
+    configured_at = raw.find("● Configured")
+    assert loading_at >= 0 and configured_at > loading_at, (
+        "setup did not render its loading state before the loaded catalog"
+    )
 
     def reopen_interact(fd, pump, _text, screen):
         pump(0.7)
         assert "main/default" in screen(), f"persisted harness header missing:\n{screen()}"
+        os.write(fd, b"effort probe\r")
+        wait_screen(screen, pump, "effort(low)")
+        assert "main/model-alpha · low" in screen(), (
+            f"restored effort missing from reopened session header:\n{screen()}"
+        )
         exit_tui(fd, pump)
 
     code, out, reopen_raw, _final = run_pty(

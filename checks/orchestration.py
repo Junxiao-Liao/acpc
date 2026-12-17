@@ -390,11 +390,11 @@ def run_ipc_operations(token, sync):
         diagnostic("IPC running worker cancellation did not synchronize")
 
 
-def permission_request(request_id, session, command, version):
+def permission_request(request_id, session, command, version, title="Run subagent helper"):
     subject = {
         "toolCall": {
             "toolCallId": "delegation-shell",
-            "title": "Run subagent helper",
+            "title": title,
             "kind": "execute",
             "status": "pending",
             "rawInput": {"command": command},
@@ -408,7 +408,7 @@ def permission_request(request_id, session, command, version):
         "method": "session/request_permission",
         "params": {
             "sessionId": session,
-            "title": "Run subagent helper",
+            "title": title,
             **subject,
             "options": [
                 {"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
@@ -487,8 +487,9 @@ def mock_loop():
             selected = outcome.get("optionId")
             record({"kind": "permission_response", "permission_kind": pending["kind"], "outcome": outcome, "selected": selected})
             if pending["kind"] == "mutating":
-                if selected != "reject":
-                    diagnostic(f"coordinator mutation was not steered away: {outcome}")
+                expected = "reject" if scenario == "coordinator" else None
+                if selected != expected:
+                    diagnostic(f"mutating permission steering mismatch: {outcome}")
                 token = pending["token"]
                 command = f"acpc-worker spawn {token} alpha alpha-task"
                 pending = {"kind": "delegation", "token": token, "prompt_id": pending["prompt_id"], "session": pending["session"]}
@@ -521,7 +522,7 @@ def mock_loop():
                 if channel == "fallback":
                     if prompt_count == 1:
                         answer(request_id, active_session, delegation_block([{"action": "spawn", "worker": "alpha", "task": "alpha-task"}]), version, split=True)
-                    elif prompt_count == 2:
+                    elif prompt_count == 2 and scenario != "worker_approval":
                         answer(request_id, active_session, delegation_block([{"action": "cancel", "worker": "alpha"}]), version, split=True)
                     else:
                         answer(request_id, active_session, "final plain answer", version, split=True)
@@ -542,7 +543,7 @@ def mock_loop():
                         answer(request_id, active_session, "missing delegation instructions", version)
                         continue
                     token = match.group(1)
-                    if scenario == "coordinator":
+                    if scenario.startswith("coordinator"):
                         pending = {"kind": "mutating", "token": token, "prompt_id": request_id, "session": active_session}
                         permission_request("mutating-permission", active_session, "echo hi > redirected.txt", version)
                     else:
@@ -558,6 +559,17 @@ def mock_loop():
                     record({"kind": "middle_worker_report", "text": report, "is_error": failed})
                 answer(request_id, active_session, "middle final report", version)
             else:
+                if scenario == "worker_approval" and task == "alpha-task":
+                    permission_request(
+                        "worker-permission",
+                        active_session,
+                        "echo approved worker write > worker.txt",
+                        version,
+                        title="Worker write",
+                    )
+                    response = read() or {}
+                    outcome = (response.get("result") or {}).get("outcome") or {}
+                    record({"kind": "worker_permission_response", "outcome": outcome, "selected": outcome.get("optionId")})
                 usage_cost = {"alpha-task": 2, "alpha-follow-up": 3, "beta-task": 4, "worker-task": 1}.get(task, 1)
                 notify_usage(session, 6, 100, cost(usage_cost))
                 hold_if_needed(task, sync)
@@ -720,6 +732,20 @@ def assert_standard_projection(events, expected_stdout):
         raise AssertionError(f"alpha usage mismatch: {alpha_usage}")
     if not beta_usage or (beta_usage[-1].get("cost") or {}).get("amount") != 4.0:
         raise AssertionError(f"beta usage mismatch: {beta_usage}")
+    alpha_progress = [
+        update for scope, update, _ in updates
+        if scope == alpha["sessionId"] and update.get("sessionUpdate") in ("agent_message", "agent_message_chunk")
+    ]
+    if not alpha_progress or "alpha-task answer" not in json.dumps(alpha_progress):
+        raise AssertionError(f"alpha live scoped progress missing: {events}")
+    if any(update.get("parent_session_id") != logical or update.get("tier") != "worker" or update.get("worker_name") != "alpha" for update in alpha_progress):
+        raise AssertionError(f"alpha progress metadata mismatch: {alpha_progress}")
+    root_agent_text = json.dumps([
+        update for scope, update, _ in updates
+        if scope == logical and update.get("sessionUpdate") in ("agent_message", "agent_message_chunk")
+    ])
+    if "alpha-task answer" in root_agent_text or "alpha-follow-up answer" in root_agent_text:
+        raise AssertionError(f"worker progress leaked into the root stream: {events}")
     messages = [update for _, update, _ in updates if update.get("sessionUpdate") == "session_message"]
     if not any(update.get("senderSessionId") == alpha["sessionId"] and update.get("recipientSessionId") == logical and "alpha-follow-up answer" in json.dumps(update) for update in messages):
         raise AssertionError(f"alpha report route missing: {events}")
@@ -741,8 +767,8 @@ def mcp_case(channel="mcp_http"):
         if not isinstance(servers, list) or len(servers) != 1 or servers[0].get("type") != ("http" if channel == "mcp_http" else "stdio"):
             raise AssertionError(f"MCP server config mismatch: {servers}")
         worker_new = next(row for row in rows if row.get("role") == "worker" and row.get("kind") == "new")
-        if "mcpServers" in worker_new["params"]:
-            raise AssertionError("worker tier received delegation MCP servers")
+        if worker_new["params"].get("mcpServers") != []:
+            raise AssertionError("v1 worker tier omitted the required empty mcpServers list")
         unknown = next((row for row in rows if row.get("kind") == "mcp_unknown_send"), None)
         if not unknown or not unknown.get("is_error") or "alpha" not in unknown.get("text", ""):
             raise AssertionError(f"unknown-worker error mismatch: {unknown}")
@@ -794,8 +820,8 @@ def ipc_case():
             raise AssertionError(f"leaf worker received delegation credentials: {starts}")
         assert_no_diagnostics(rows)
         lead_new = next(row for row in rows if row.get("role") == "lead" and row.get("kind") == "new")
-        if "mcpServers" in lead_new["params"]:
-            raise AssertionError("No-MCP lead received mcpServers")
+        if lead_new["params"].get("mcpServers") != []:
+            raise AssertionError("v1 No-MCP lead omitted the required empty mcpServers list")
         if "acpc-worker" not in lead_new.get("systemText", ""):
             raise AssertionError("IPC delegation instructions missing")
         permission = next((row for row in rows if row.get("kind") == "permission_response"), None)
@@ -901,8 +927,11 @@ def resume_case(lead_version=1):
             raise AssertionError(f"lead native resume mismatch: {attaches}")
         if "systemPrompt" not in attaches[0]["params"]:
             raise AssertionError(f"resume did not reattach delegation system prompt: {attaches}")
-        if "mcpServers" in attaches[0]["params"]:
-            raise AssertionError("No-MCP resume included mcpServers")
+        resume_servers = attaches[0]["params"].get("mcpServers")
+        if lead_version == 1 and resume_servers != []:
+            raise AssertionError(f"v1 No-MCP resume omitted the required empty mcpServers list: {attaches}")
+        if lead_version == 2 and "mcpServers" in attaches[0]["params"]:
+            raise AssertionError("v2 No-MCP resume included mcpServers")
         lead_prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
         resume_prompts = [row for row in lead_prompts if "follow-up root task" in row.get("text", "")]
         if len(resume_prompts) == 0 or "earlier delegated workers" not in resume_prompts[0]["text"]:
@@ -945,6 +974,100 @@ def negative_opt_in_case():
             raise AssertionError("a harness process launched before automated-worker opt-in")
 
 
+def encouraged_permission_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        completed, rows, events, _ = run_case(Path(temporary), "coordinator_encouraged", {"lead": 2, "worker": 1}, "ipc")
+        if completed.returncode != 0:
+            raise AssertionError(f"encouraged orchestration failed: {completed.stderr}")
+        assert_no_diagnostics(rows)
+        responses = [row for row in rows if row.get("kind") == "permission_response"]
+        mutating = next((row for row in responses if row.get("permission_kind") == "mutating"), None)
+        delegation = next((row for row in responses if row.get("permission_kind") == "delegation"), None)
+        if not mutating or mutating.get("selected") is not None or (mutating.get("outcome") or {}).get("outcome") != "cancelled":
+            raise AssertionError(f"encouraged mutating permission was policy-steered: {responses}")
+        if not delegation or delegation.get("selected") != "allow":
+            raise AssertionError(f"encouraged delegation permission mismatch: {responses}")
+        if any(event.get("kind") == "permission_requested" for event in events):
+            raise AssertionError("one-shot permissions unexpectedly reached canonical history without a decision broker")
+
+
+def send_line(process, line):
+    process.stdin.write((line + "\n").encode("utf-8"))
+    process.stdin.flush()
+
+
+def read_stderr_until(fd, captured, needle):
+    deadline = time.monotonic() + 12
+    while needle not in bytes(captured):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AssertionError(f"timed out waiting for {needle!r}; stderr={bytes(captured)!r}")
+        ready, _, _ = select.select([fd], [], [], remaining)
+        if not ready:
+            continue
+        chunk = os.read(fd, 4096)
+        if not chunk:
+            raise AssertionError(f"stderr closed before {needle!r}: {bytes(captured)!r}")
+        captured.extend(chunk)
+
+
+def read_stderr_to_eof(fd, captured):
+    while True:
+        chunk = os.read(fd, 4096)
+        if not chunk:
+            return bytes(captured).decode("utf-8")
+        captured.extend(chunk)
+
+
+def approval_origin_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        workspace = root / "workspace"
+        workspace.mkdir()
+        log = root / "fixture.jsonl"
+        sync = root / "sync"
+        sync.mkdir()
+        data = root / "data"
+        seed_harnesses(data, log, sync, "worker_approval", {"lead": 1, "worker": 1}, "fallback")
+        command = [
+            str(executable()), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data),
+            "--worker", "worker", "--allow-automated-workers",
+        ]
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        captured_stderr = bytearray()
+        try:
+            send_line(process, "root task")
+            read_stderr_until(process.stderr.fileno(), captured_stderr, b"Approval: Worker write")
+            send_line(process, "/approve")
+            send_line(process, "/quit")
+            process.stdin.close()
+            process.wait(timeout=30)
+        except BaseException:
+            process.kill()
+            process.wait(timeout=5)
+            raise
+        stderr = read_stderr_to_eof(process.stderr.fileno(), captured_stderr)
+        stdout = process.stdout.read().decode("utf-8")
+        if process.returncode != 0:
+            raise AssertionError(f"worker approval orchestration failed: {stderr}")
+        if stdout != "final plain answer":
+            raise AssertionError(f"worker approval stdout mismatch: {stdout!r}; stderr={stderr}")
+        rows = read_rows(log)
+        assert_no_diagnostics(rows)
+        worker_response = next((row for row in rows if row.get("kind") == "worker_permission_response"), None)
+        if not worker_response or worker_response.get("selected") != "allow":
+            raise AssertionError(f"worker approval was not approved: {rows}")
+
+        events = replay_events(data, stderr)
+        permission_events = [event for event in events if event.get("kind") in ("permission_requested", "permission_resolved")]
+        cards = [event.get("card") for event in permission_events if event.get("kind") == "permission_requested"]
+        if len(cards) != 1 or cards[0].get("origin") != "Worker · alpha" or cards[0].get("title") != "Worker write":
+            raise AssertionError(f"worker approval origin mismatch: {permission_events}")
+        decisions = [event.get("decision") for event in permission_events if event.get("kind") == "permission_resolved"]
+        if decisions != ["approve"]:
+            raise AssertionError(f"worker approval decision mismatch: {permission_events}")
+
+
 def main():
     if "--mock" in sys.argv:
         mock()
@@ -958,6 +1081,8 @@ def main():
     resume_case(1)
     resume_case(2)
     coordinator_case()
+    encouraged_permission_case()
+    approval_origin_case()
     negative_opt_in_case()
 
 

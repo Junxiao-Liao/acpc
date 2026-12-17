@@ -90,11 +90,20 @@ def mock():
             elif role == "summarizer_error":
                 write({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": "summary failure"}})
             elif role == "source":
-                if text == "hello":
-                    notify(session, {"sessionUpdate": "tool_call", "status": "failed", "rawInput": {"secret": SECRET}})
-                answer_v1(request_id, session, "source answer")
+                if os.environ.get("ACPC_ORCHESTRATED") == "1":
+                    if "ACPC SUBAGENT RESULTS:" in text:
+                        answer_v1(request_id, session, "source answer")
+                    else:
+                        block = {"actions": [{"action": "spawn", "worker": "alpha", "task": "alpha-task"}]}
+                        answer_v1(request_id, session, "```acpc-delegate\n" + json.dumps(block, separators=(",", ":")) + "\n```")
+                else:
+                    if text == "hello":
+                        notify(session, {"sessionUpdate": "tool_call", "status": "failed", "rawInput": {"secret": SECRET}})
+                    answer_v1(request_id, session, "source answer")
             elif role == "append":
                 answer_v2(request_id, session, "target answer")
+            elif role == "worker":
+                answer_v1(request_id, session, "orchestrated worker report")
             else:
                 answer_v1(request_id, session, "target answer")
 
@@ -106,16 +115,28 @@ def executable():
 from local_db import seed_harness
 
 
-def seed_handoff_db(data, log, secondary, summarizer=None):
+def seed_handoff_db(data, log, secondary, summarizer=None, orchestrated=False):
     for key, role in (("source", "source"), ("secondary", secondary)):
+        env = {"ACPC_ROLE": role, "ACPC_HANDOFF_LOG": str(log)}
+        if orchestrated and key == "source":
+            env["ACPC_ORCHESTRATED"] = "1"
         seed_harness(
             executable(),
             data,
             key,
             sys.executable,
             args=[str(SCRIPT), "--mock"],
-            env={"ACPC_ROLE": role, "ACPC_HANDOFF_LOG": str(log)},
+            env=env,
             default=(key == "source"),
+        )
+    if orchestrated:
+        seed_harness(
+            executable(),
+            data,
+            "worker",
+            sys.executable,
+            args=[str(SCRIPT), "--mock"],
+            env={"ACPC_ROLE": "worker", "ACPC_HANDOFF_LOG": str(log)},
         )
     for role in ("summarizer", "summarizer_error"):
         seed_harness(
@@ -153,16 +174,20 @@ def seed_handoff_db(data, log, secondary, summarizer=None):
         )
 
 
-def run_case(secondary, summarizer=None):
+def run_case(secondary, summarizer=None, orchestrated=False):
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         workspace = root / "workspace"
         (workspace / "shared").mkdir(parents=True)
         log = root / "fixture.jsonl"
         data = root / "data"
-        seed_handoff_db(data, log, secondary, summarizer)
+        seed_handoff_db(data, log, secondary, summarizer, orchestrated)
         command = [str(executable()), "--harness", "source", "--cwd", str(workspace), "--data-dir", str(data)]
-        completed = subprocess.run(command, input="hello\n/switch secondary\ncontinue\n/quit\n", capture_output=True, text=True, timeout=30)
+        input_text = "hello\n/switch secondary\ncontinue\n/quit\n"
+        if orchestrated:
+            command.extend(["--worker", "worker", "--allow-automated-workers"])
+            input_text = "hello\n/switch secondary\n/quit\n"
+        completed = subprocess.run(command, input=input_text, capture_output=True, text=True, timeout=30)
         records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
         session_id = None
         for line in completed.stderr.splitlines():
@@ -227,8 +252,9 @@ def assert_positive(secondary, summarizer, expect_summary):
         raise AssertionError(f"fallback additionalDirectories mismatch: {directories}")
     if secondary == "append" and directories is not None:
         raise AssertionError("append target received unadvertised additionalDirectories")
-    if "mcpServers" in target_news[0]["params"]:
-        raise AssertionError("plain target unexpectedly included MCP servers")
+    expected_servers = [] if secondary == "fallback" else None
+    if target_news[0]["params"].get("mcpServers") != expected_servers:
+        raise AssertionError(f"plain target MCP server boundary mismatch: {target_news[0]['params']!r}")
     if not any(row["sessionId"] == secondary + "-session" and row["text"] == "continue" for row in prompts):
         raise AssertionError(f"continue did not stay on target: {prompts}")
     if events and len({event.get("logical_session_id") for event in events}) != 1:
@@ -245,6 +271,39 @@ def assert_positive(secondary, summarizer, expect_summary):
         raise AssertionError(f"continue prompt missing from canonical replay: {events}")
     if any(event.get("kind") == "prompt_submitted" and str(event.get("text", "")).startswith("ACPC HANDOFF:") for event in events):
         raise AssertionError("bootstrap prompt leaked into canonical prompts")
+
+
+def assert_orchestrated_positive():
+    completed, records, events, _ = run_case("append", None, True)
+    if completed.returncode != 0:
+        raise AssertionError(f"orchestrated switch failed: {completed.stderr}")
+    worker_prompts = [row for row in records if row["role"] == "worker" and row["kind"] == "prompt"]
+    if len(worker_prompts) != 1 or not worker_prompts[0]["text"].endswith("\nUser task:\nalpha-task"):
+        raise AssertionError(f"worker delegation mismatch: {records}")
+    source_prompts = [row for row in records if row["role"] == "source" and row["kind"] == "prompt"]
+    if len(source_prompts) != 2 or "ACPC SUBAGENT RESULTS:" not in source_prompts[1]["text"] or "orchestrated worker report" not in source_prompts[1]["text"]:
+        raise AssertionError(f"fallback result prompt mismatch: {source_prompts}")
+    target_news = [row for row in records if row["role"] == "append" and row["kind"] == "new"]
+    if len(target_news) != 1:
+        raise AssertionError(f"orchestrated target new count mismatch: {records}")
+    system = target_news[0]["params"].get("systemPrompt")
+    if not system or system.get("mode") != "append":
+        raise AssertionError(f"orchestrated handoff systemPrompt missing: {target_news[0]}")
+    artifact = system["content"][0]["text"]
+    if "acpc-worker spawn" not in artifact or "\nACPC HANDOFF:" not in artifact:
+        raise AssertionError(f"orchestrated handoff was not combined with delegation instructions: {artifact}")
+    handoff_text = artifact[artifact.index("ACPC HANDOFF:"):]
+    payload = json.loads(handoff_text.split("\n", 1)[1])
+    messages = (payload.get("evidence") or {}).get("recent_agent_messages") or []
+    if "source answer" not in messages or not any(message.startswith("Worker alpha: orchestrated worker report") for message in messages):
+        raise AssertionError(f"orchestrated handoff evidence mismatch: {messages}")
+    serialized = json.dumps(events)
+    if "acpc-delegate" in serialized:
+        raise AssertionError(f"raw delegation directive leaked into canonical history: {events}")
+    report_index = next((index for index, event in enumerate(events) if event.get("kind") == "orchestration_update" and event.get("update", {}).get("sessionUpdate") == "session_message"), None)
+    handoff_index = next((index for index, event in enumerate(events) if event.get("kind") == "handoff_compiled"), None)
+    if report_index is None or handoff_index is None or handoff_index < report_index:
+        raise AssertionError(f"orchestrated handoff ordering mismatch: {events}")
 
 
 def assert_negative():
@@ -267,6 +326,7 @@ def main():
         return
     assert_positive("append", "summarizer", True)
     assert_positive("fallback", "summarizer_error", False)
+    assert_orchestrated_positive()
     assert_negative()
 
 

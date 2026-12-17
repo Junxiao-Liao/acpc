@@ -1,20 +1,85 @@
 import json
 from pathlib import Path
+import re
+import shlex
 import subprocess
 import sys
 
 from released_codex import Provider, prepare, with_provider
-from released_codex_orchestration import ROOT_TASK, turns, verify
+from released_codex_orchestration import LEAF_TASK, ROOT_TASK, turns, verify
 from released_lh_setup import configure_model
 from stdio import session_id_from_stderr
 
 
+def payload_strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from payload_strings(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from payload_strings(item)
+
+
+def sse_body(chunks):
+    return ("".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n").encode()
+
+
+def text_reply(text):
+    return [
+        {"choices": [{"delta": {"content": text}, "finish_reason": None}]},
+        {"choices": [{"delta": {}, "finish_reason": "stop"}],
+         "usage": {"prompt_tokens": 10, "completion_tokens": 4}},
+    ]
+
+
+def complete_reply(text):
+    return json.dumps({
+        "choices": [{
+            "message": {"role": "assistant", "content": text},
+            "finish_reason": "stop",
+        }],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 4},
+    }).encode()
+
+
+def ipc_spawn_reply(payload_text, call_id):
+    match = re.search(r"\bacpc-worker\s+spawn\s+([0-9a-f]{64})\s+", payload_text)
+    if not match:
+        return None
+    command = f"acpc-worker spawn {match.group(1)} leaf {shlex.quote(LEAF_TASK)}"
+    arguments = json.dumps({"command": command}, separators=(",", ":"))
+    return [{
+        "choices": [{
+            "delta": {
+                "tool_calls": [{
+                    "index": 0,
+                    "id": call_id,
+                    "type": "function",
+                    "function": {"name": "bash", "arguments": arguments},
+                }],
+            },
+            "finish_reason": "tool_calls",
+        }],
+        "usage": {"prompt_tokens": 11, "completion_tokens": 5},
+    }]
+
+
 class LhProvider(Provider):
+    def write_body(self, body, content_type):
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def write_chunks(self, chunks):
+        self.write_body(sse_body(chunks), "text/event-stream")
+
     def do_POST(self):
-        index = self.server.requests
-        self.server.requests += 1
-        if self.path != "/chat/completions" or index >= len(self.server.turns):
-            self.server.errors.append(f"unexpected lh POST {self.path} (request {index + 1})")
+        if self.path != "/chat/completions":
+            self.server.errors.append(f"unexpected lh POST {self.path}")
             self.send_error(400)
             return
         try:
@@ -23,12 +88,18 @@ class LhProvider(Provider):
             self.server.errors.append("lh provider received invalid JSON")
             self.send_error(400)
             return
-        needles, text = self.server.turns[index]
-        users = [item for item in payload.get("messages", []) if item.get("role") == "user"]
-        last = users[-1].get("content", "") if users else ""
-        if isinstance(last, list):
-            last = "".join(block.get("text", "") for block in last if isinstance(block, dict))
-        if not isinstance(last, str) or not all(needle in last for needle in needles):
+        payload_text = "\n".join(payload_strings(payload))
+        if "You are a command approval reviewer for a coding agent." in payload_text:
+            self.write_body(complete_reply("REVIEW\nneeds user decision"), "application/json")
+            return
+        index = self.server.requests
+        if index >= len(self.server.turns):
+            self.server.errors.append(f"unexpected lh POST {self.path} (request {index + 1})")
+            self.send_error(400)
+            return
+        self.server.requests += 1
+        needles, reply = self.server.turns[index]
+        if not all(needle in payload_text for needle in needles):
             self.server.errors.append(f"lh turn {index + 1} did not receive {needles!r}")
             self.send_error(400)
             return
@@ -36,17 +107,15 @@ class LhProvider(Provider):
             self.server.errors.append("lh provider reply gate timed out")
             self.send_error(503)
             return
-        chunks = [
-            {"choices": [{"delta": {"content": text}, "finish_reason": None}]},
-            {"choices": [{"delta": {}, "finish_reason": "stop"}],
-             "usage": {"prompt_tokens": 10, "completion_tokens": 4}},
-        ]
-        body = ("".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n").encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        if isinstance(reply, dict) and reply.get("ipc_spawn"):
+            chunks = ipc_spawn_reply(payload_text, f"call_fixture_{index}")
+            if chunks is None:
+                self.server.errors.append(f"lh turn {index + 1} did not expose an acpc-worker token")
+                self.send_error(400)
+                return
+        else:
+            chunks = text_reply(reply)
+        self.write_chunks(chunks)
 
 
 def install_provider(lh, root, workspace, env, port):
@@ -100,7 +169,7 @@ def run_mixed(codex, root, server, lh, lh_port, tier):
 
 def check(codex, lh):
     for tier in (2, 3):
-        all_turns = turns(tier)
+        all_turns = turns(tier, middle_ipc=(tier == 3))
         lh_indexes = {1} if tier == 2 else {1, 3}
         lh_turns = [turn for index, turn in enumerate(all_turns) if index in lh_indexes]
         codex_turns = [turn for index, turn in enumerate(all_turns) if index not in lh_indexes]

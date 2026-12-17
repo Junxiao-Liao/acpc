@@ -80,11 +80,13 @@ jobs:
           vendor=$(mktemp -d "$RUNNER_TEMP/lh-release.XXXXXXXX")
           archive=lh-slim-x86_64-unknown-linux-gnu.tar.gz
           curl --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' \
-            "https://github.com/Junxiao-Liao/lh/releases/download/0.1.0/$archive" --output "$vendor/$archive"
-          printf '%s  %s\n' d553ba3a8fdcbbb716cc35701f9e245287587a106b413d4ec539d6ba0650d110 "$vendor/$archive" | sha256sum --check
+            "https://github.com/Junxiao-Liao/lh/releases/download/0.2.0/$archive" --output "$vendor/$archive"
+          printf '%s  %s\n' 87db85f7841d413119820808f4231069b39bab9a48d67820a3777954cc8075a1 "$vendor/$archive" | sha256sum --check
           tar -xzf "$vendor/$archive" -C "$vendor" lh
-          sudo --non-interactive unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
-            "$(command -v python)" checks/released_lh.py "$vendor/lh"
+          sudo --non-interactive unshare --net -- bash -eu -c '
+            ip link set lo up
+            exec setpriv --reuid "$1" --regid "$2" --clear-groups -- "$3" checks/released_lh.py "$4"
+          ' _ "$(id -u)" "$(id -g)" "$(command -v python)" "$vendor/lh"
           printf 'RELEASED_LH=%s\n' "$vendor/lh" >> "$GITHUB_ENV"
       - name: Build acpc release for resource sampling
         if: matrix.os == 'ubuntu-latest' && inputs.resource_sample

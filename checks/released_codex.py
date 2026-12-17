@@ -35,6 +35,44 @@ def response_stream(index, text):
     return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events).encode()
 
 
+def function_call_stream(index, worker, task):
+    response_id = f"resp_fixture_{index}"
+    arguments = json.dumps({"worker": worker, "task": task}, separators=(",", ":"))
+    events = [
+        {"type": "response.created", "response": {"id": response_id}},
+        {"type": "response.output_item.done", "item": {
+            "type": "function_call",
+            "call_id": f"call_fixture_{index}",
+            "namespace": "mcp__acpc_subagents",
+            "name": "spawn_subagent",
+            "arguments": arguments,
+        }},
+        {"type": "response.completed", "response": {"id": response_id, "usage": {
+            "input_tokens": 0, "input_tokens_details": None, "output_tokens": 0,
+            "output_tokens_details": None, "total_tokens": 0,
+        }}},
+    ]
+    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events).encode()
+
+
+def reply_stream(index, reply):
+    if isinstance(reply, dict) and "mcp_spawn" in reply:
+        spawn = reply["mcp_spawn"]
+        return function_call_stream(index, spawn["worker"], spawn["task"])
+    return response_stream(index, reply)
+
+
+def payload_strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from payload_strings(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from payload_strings(item)
+
+
 class Provider(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -57,10 +95,8 @@ class Provider(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         needles, reply = self.server.turns[index]
-        users = [item for item in payload.get("input", []) if item.get("role") == "user"]
-        if not users or not any(block.get("type") == "input_text" and
-                                all(needle in block.get("text", "") for needle in needles)
-                                for block in users[-1].get("content", [])):
+        haystack = "\n".join(payload_strings(payload))
+        if not all(needle in haystack for needle in needles):
             self.server.errors.append(f"provider turn {index + 1} did not receive {needles!r}")
             self.send_error(400)
             return
@@ -68,7 +104,7 @@ class Provider(BaseHTTPRequestHandler):
             self.server.errors.append("provider reply gate timed out")
             self.send_error(503)
             return
-        body = response_stream(index, reply)
+        body = reply_stream(index, reply)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Content-Length", str(len(body)))

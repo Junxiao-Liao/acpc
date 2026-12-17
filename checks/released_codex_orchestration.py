@@ -1,31 +1,33 @@
-import json
-
 ROOT_TASK = "released root task"
 MIDDLE_TASK = "released delegated task"
 LEAF_TASK = "released nested task"
 LEAF_REPORT = "released leaf report"
 MIDDLE_REPORT = "released middle report"
-REPORTS = "ACPC WORKER REPORTS:"
+WORKER_ROLE = "You are a bounded worker"
+MIDDLE_ROLE = "You implement a bounded part"
 
 
-def dispatch(worker, task):
-    action = {"action": "spawn", "worker": worker, "task": task}
-    return "ACPC_DISPATCH " + json.dumps({"actions": [action]}, separators=(",", ":"))
+def mcp_spawn(worker, task):
+    return {"mcp_spawn": {"worker": worker, "task": task}}
 
 
-def turns(tier):
-    steps = [(('You lead this task', ROOT_TASK), dispatch("coordinator", MIDDLE_TASK))]
+def ipc_spawn():
+    return {"ipc_spawn": True}
+
+
+def turns(tier, middle_ipc=False):
+    steps = [(('You lead this task', ROOT_TASK), mcp_spawn("coordinator", MIDDLE_TASK))]
     if tier == 3:
+        middle_reply = ipc_spawn() if middle_ipc else mcp_spawn("leaf", LEAF_TASK)
         steps.extend([
-            (("You implement a bounded part", MIDDLE_TASK), dispatch("leaf", LEAF_TASK)),
-            (("Complete only the bounded task", LEAF_TASK), LEAF_REPORT),
-            ((REPORTS, '"worker":"leaf"', '"status":"completed"', LEAF_REPORT), MIDDLE_REPORT),
+            ((MIDDLE_ROLE, MIDDLE_TASK), middle_reply),
+            ((WORKER_ROLE, LEAF_TASK), LEAF_REPORT),
+            ((LEAF_REPORT,), MIDDLE_REPORT),
         ])
     else:
-        steps.append((("Complete only the bounded task", MIDDLE_TASK), LEAF_REPORT))
+        steps.append(((WORKER_ROLE, MIDDLE_TASK), LEAF_REPORT))
     report = MIDDLE_REPORT if tier == 3 else LEAF_REPORT
-    steps.append(((REPORTS, '"worker":"coordinator"', '"status":"completed"', report),
-                  f"released tier {tier} final"))
+    steps.append(((report,), f"released tier {tier} final"))
     return steps
 
 
@@ -33,7 +35,8 @@ def verify(tier, stdout, events):
     assert stdout == f"released tier {tier} final", stdout
     bindings = [event for event in events if event["kind"] == "harness_bound"]
     assert len(bindings) == 1 and bindings[0]["harness_id"] == "lead", bindings
-    root = bindings[0]["native_session_id"]
+    root = events[0]["logical_session_id"]
+    assert bindings[0]["native_session_id"] != root, bindings
     assert sum(event["kind"] == "prompt_finished" for event in events) == 1, events
     projections = [(event["session_id"], event["update"]) for event in events
                    if event["kind"] == "orchestration_update"]

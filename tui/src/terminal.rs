@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::harness_login::HarnessLoginAttempt;
+use acpc_core::model_effort::{persist_remembered_thought_level, restore_remembered_thought_level};
 use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
 use acpc_core::turn_queue::{TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
@@ -246,8 +247,23 @@ pub async fn run_plain_or_oneshot(
                     continue;
                 }
                 if line == "/model" || line.starts_with("/model ") {
-                    handle_model_command(session, line.strip_prefix("/model").unwrap_or("").trim())
-                        .await;
+                    handle_model_command(
+                        session,
+                        store,
+                        context,
+                        line.strip_prefix("/model").unwrap_or("").trim(),
+                    )
+                    .await;
+                    continue;
+                }
+                if line == "/effort" || line.starts_with("/effort ") {
+                    handle_effort_command(
+                        session,
+                        store,
+                        logical_session_id,
+                        line.strip_prefix("/effort").unwrap_or("").trim(),
+                    )
+                    .await;
                     continue;
                 }
                 if let Some(rest) = line.strip_prefix("/research ") {
@@ -270,7 +286,7 @@ pub async fn run_plain_or_oneshot(
                 }
                 if line.starts_with('/') {
                     eprintln!(
-                        "Use plain text for a prompt, /cancel-turn, /switch <harness>, /model [query], /research [depth] <topic>, /login, or /quit."
+                        "Use plain text for a prompt, /cancel-turn, /switch <harness>, /model [query], /effort [level], /research [depth] <topic>, /login, or /quit."
                     );
                     continue;
                 }
@@ -296,7 +312,12 @@ async fn reset_orchestration_after_switch(
     }
 }
 
-async fn handle_model_command(session: &mut Session, arg: &str) {
+async fn handle_model_command(
+    session: &mut Session,
+    store: &LocalEventStore,
+    context: &TerminalSessionContext,
+    arg: &str,
+) {
     if arg.is_empty() {
         let search = session.controls().search_models("");
         if search.matches.is_empty() {
@@ -326,7 +347,16 @@ async fn handle_model_command(session: &mut Session, arg: &str) {
         .any(|model| model.id == arg)
     {
         match session.set_model(arg).await {
-            Ok(()) => eprintln!("Model: {arg}"),
+            Ok(()) => {
+                restore_remembered_thought_level(
+                    session,
+                    store,
+                    context.current_harness.as_str(),
+                    Some(arg),
+                )
+                .await;
+                eprintln!("Model: {arg}");
+            }
             Err(error) => eprintln!("Model update failed: {error}"),
         }
         return;
@@ -338,6 +368,63 @@ async fn handle_model_command(session: &mut Session, arg: &str) {
         for model in search.matches {
             eprintln!("  {}  {}", model.id, model.name);
         }
+    }
+}
+
+async fn handle_effort_command(
+    session: &mut Session,
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    arg: &str,
+) {
+    let Some(option) = session.controls().thought_level_option().cloned() else {
+        eprintln!("This harness does not advertise effort levels.");
+        return;
+    };
+    let Some(choices) = option.select_options() else {
+        eprintln!("This harness does not advertise selectable effort levels.");
+        return;
+    };
+    if choices.is_empty() {
+        eprintln!("No effort levels are advertised.");
+        return;
+    }
+    let selected = if arg.is_empty() {
+        let current = option.current_value_str().unwrap_or("");
+        let index = choices
+            .iter()
+            .position(|choice| {
+                choice.value.eq_ignore_ascii_case(current)
+                    || choice.name.eq_ignore_ascii_case(current)
+            })
+            .unwrap_or(0);
+        choices[(index + 1).min(choices.len() - 1)].value.clone()
+    } else {
+        match choices
+            .iter()
+            .find(|choice| {
+                choice.value.eq_ignore_ascii_case(arg) || choice.name.eq_ignore_ascii_case(arg)
+            })
+            .map(|choice| choice.value.clone())
+        {
+            Some(value) => value,
+            None => {
+                let valid = choices
+                    .iter()
+                    .map(|choice| choice.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                eprintln!("Unknown effort '{arg}'. Use one of: {valid}");
+                return;
+            }
+        }
+    };
+    match session.set_thought_level(&selected).await {
+        Ok(()) => {
+            persist_remembered_thought_level(session, store, logical_session_id, &selected).await;
+            eprintln!("Effort: {selected}");
+        }
+        Err(error) => eprintln!("Effort change failed: {error}"),
     }
 }
 
