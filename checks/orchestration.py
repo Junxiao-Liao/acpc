@@ -321,6 +321,7 @@ def run_mcp_operations(config, sync):
     cancel_again, cancel_again_error = mcp_tool(config, "cancel_subagent", {"handle": beta_handle})
     alpha_result, alpha_await_error = mcp_tool(config, "await_subagent", {"handle": alpha_handle})
     beta_result, beta_await_error = mcp_tool(config, "await_subagent", {"handle": beta_handle})
+    after, after_error = mcp_tool(config, "list_subagents", {})
     beta_finished = bool(beta_handle and beta_result)
     stdio_ready = True
     stdio_finished = True
@@ -349,6 +350,8 @@ def run_mcp_operations(config, sync):
         "cancel_again_text": cancel_again,
         "list_error": list_error,
         "list_text": listing,
+        "after_error": after_error,
+        "after_text": after,
         "stale_error": stale_error,
         "stale_text": stale,
         "stdio_ready": stdio_ready,
@@ -395,6 +398,7 @@ def run_ipc_operations(token, sync):
     cancel_again = run_command(base + ["cancel", token, beta_handle], timeout=12)
     alpha_result = run_command(base + ["await", token, alpha_handle], timeout=12)
     beta_result = run_command(base + ["await", token, beta_handle], timeout=12)
+    after = run_command(base + ["list", token])
     stale = run_command(base + ["send", token, "alpha", "alpha-follow-up"])
     record({
         "kind": "ipc_operations",
@@ -408,6 +412,7 @@ def run_ipc_operations(token, sync):
         "cancel": cancel,
         "cancel_again": cancel_again,
         "listing": listing,
+        "after": after,
         "stale": stale,
     })
     if alpha["returncode"] != 0 or cancel["returncode"] != 0 or cancel_again["returncode"] != 0:
@@ -909,8 +914,12 @@ def mcp_case(channel="mcp_http"):
         if cancel_again.get("already_requested") is not True:
             raise AssertionError(f"repeated cancellation was not idempotent: {operations}")
         listed = typed_operation(operations["list_text"]).get("workers") or []
-        if {row.get("handle") for row in listed} != {operations["alpha_handle"], operations["beta_handle"]}:
-            raise AssertionError(f"live-only list mismatch: {operations}")
+        live_handles = {row.get("handle") for row in listed}
+        if operations["beta_handle"] not in live_handles or not live_handles <= {operations["alpha_handle"], operations["beta_handle"]}:
+            raise AssertionError(f"live list mismatch: {operations}")
+        after_listed = typed_operation(operations["after_text"]).get("workers") or []
+        if operations["after_error"] or after_listed:
+            raise AssertionError(f"terminal workers were not evicted from the live list: {operations}")
         if channel == "mcp_stdio" and (not operations["stdio_finished"] or operations["stdio_spawn_error"] or operations["stdio_cancel_error"]):
             raise AssertionError(f"stdio cancellation mismatch: {operations}")
         if not operations["beta_ready"] or not operations["beta_finished"]:
@@ -961,8 +970,12 @@ def ipc_case():
         if operations["stale"]["returncode"] == 0 or "retired" not in operations["stale"]["stderr"]:
             raise AssertionError(f"IPC stale send was not retired explicitly: {operations}")
         listed = typed_operation(operations["listing"]["stdout"].strip()).get("workers") or []
-        if {row.get("handle") for row in listed} != {operations["alpha_handle"], operations["beta_handle"]}:
-            raise AssertionError(f"IPC live-only list mismatch: {operations}")
+        live_handles = {row.get("handle") for row in listed}
+        if operations["beta_handle"] not in live_handles or not live_handles <= {operations["alpha_handle"], operations["beta_handle"]}:
+            raise AssertionError(f"IPC live list mismatch: {operations}")
+        after_listed = typed_operation(operations["after"]["stdout"].strip()).get("workers") or []
+        if after_listed:
+            raise AssertionError(f"IPC terminal workers were not evicted from the live list: {operations}")
         prompts = [row for row in rows if row.get("role") == "worker" and row.get("kind") == "prompt"]
         alpha = [row for row in prompts if row.get("task") == "alpha-task"]
         follow = [row for row in prompts if row.get("task") == "alpha-follow-up"]
