@@ -12,17 +12,10 @@ use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 use crate::transport::{CHANNEL_CAPACITY, MAX_FRAME_BYTES, WireTransport};
 
-const PASSED_ENVIRONMENT: &[&str] = &[
-    "PATH",
-    "HOME",
-    "USERPROFILE",
-    "SystemRoot",
-    "TEMP",
-    "TMP",
-    "TMPDIR",
-    "PATHEXT",
-    "APPDATA",
-    "LOCALAPPDATA",
+const SCRUBBED_ENVIRONMENT: &[&str] = &[
+    "ACPC_BRIDGE_TOKEN",
+    "ACPC_SUBAGENT_SOCK",
+    "ACPC_SUBAGENT_TOKEN",
 ];
 
 pub(crate) fn connect_stdio(
@@ -32,11 +25,9 @@ pub(crate) fn connect_stdio(
     cwd: &Path,
 ) -> anyhow::Result<WireTransport> {
     let mut process = Command::new(command);
-    process.args(args).current_dir(cwd).env_clear();
-    for &name in PASSED_ENVIRONMENT {
-        if let Some(value) = std::env::var_os(name) {
-            process.env(name, value);
-        }
+    process.args(args).current_dir(cwd);
+    for &name in SCRUBBED_ENVIRONMENT {
+        process.env_remove(name);
     }
     for (name, value) in env {
         process.env(name, value);

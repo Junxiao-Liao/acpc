@@ -8,17 +8,18 @@ use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::markdown::{render_markdown_wrapped, wrap_source_plain};
+use crate::tui_app::render_welcome::render_welcome;
 use crate::tui_app::render_workers::render_workers;
 use crate::tui_app::selection::{RenderedLine, apply_transcript_highlight};
 use crate::tui_app::state::{RenderMetrics, TranscriptItem, TuiState};
 use crate::tui_app::theme::{
-    SPINNER, accent_style, err_color, ok_color, surface_bg, text_faint_color, text_muted_style,
-    text_strong_style, tool_color, user_color, warn_color,
+    SPINNER, accent_style, err_color, ok_color, text_faint_color, text_muted_style, tool_color,
+    user_color, warn_color,
 };
 use crate::tui_app::transcript_folds::append_transcript_items;
 use crate::tui_app::ui_chrome::{
-    DividerId, DividerMetrics, HitMap, HitTarget, ScrollZone, preserve_inner_spaces,
-    render_divider, render_scrollbar_always,
+    DividerId, DividerMetrics, HitTarget, ScrollZone, preserve_inner_spaces, render_divider,
+    render_scrollbar_always,
 };
 
 pub fn render_body(
@@ -47,8 +48,8 @@ pub fn render_body(
             container: area,
         });
         render_workers(frame, right_area, state, &mut metrics.hit_map);
-    } else if state.show_workers_pane {
-        let strip_h = (area.height / 4).clamp(3, 5).min(area.height.max(1));
+    } else if state.show_workers_pane && area.height >= 2 {
+        let strip_h = (area.height / 4).clamp(2, 5).min(area.height);
         let transcript_h = area.height.saturating_sub(strip_h);
         let transcript_area = Rect::new(area.x, area.y, area.width, transcript_h);
         let rule_area = Rect::new(area.x, area.y + transcript_h, area.width, 1);
@@ -59,13 +60,15 @@ pub fn render_body(
             strip_h.saturating_sub(1),
         );
         render_transcript(frame, transcript_area, state, metrics, false);
-        frame.render_widget(
-            Paragraph::new(Span::styled(
-                "─".repeat(area.width as usize),
-                Style::default().fg(text_faint_color()),
-            )),
-            rule_area,
-        );
+        if rule_area.y < area.bottom() {
+            frame.render_widget(
+                Paragraph::new(Span::styled(
+                    "─".repeat(area.width as usize),
+                    Style::default().fg(text_faint_color()),
+                )),
+                rule_area,
+            );
+        }
         render_workers(frame, workers_area, state, &mut metrics.hit_map);
     } else {
         render_transcript(frame, area, state, metrics, false);
@@ -107,21 +110,29 @@ fn render_transcript(
     };
     metrics.transcript_area = content_area;
     let wrap_width = content_area.width.max(12) as usize;
-    let live_worker_tick = if state.workers.values().any(|worker| {
-        matches!(
-            worker.status,
-            crate::tui_app::worker_tree::WorkerStatus::Running
-        )
-    }) {
+    let live_worker_tick = if state.active_turn.is_some()
+        || state
+            .workers
+            .values()
+            .any(|w| matches!(w.status, crate::tui_app::worker_tree::WorkerStatus::Running))
+    {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_secs())
+            .map(|d| d.as_secs())
             .unwrap_or(0)
     } else {
         0
     };
+    let current_theme = crate::tui_app::theme::active_theme();
     let cache = &mut metrics.transcript_cache;
-    if cache.version != state.transcript_version
+    if cache.theme_id != Some(current_theme) {
+        cache.items.clear();
+        cache.item_lines.clear();
+        cache.item_blocks.clear();
+        cache.theme_id = Some(current_theme);
+        refresh_transcript_cache(state, wrap_width, cache);
+        cache.live_worker_tick = live_worker_tick;
+    } else if cache.version != state.transcript_version
         || cache.wrap_width != wrap_width
         || cache.live_worker_tick != live_worker_tick
     {
@@ -406,35 +417,45 @@ pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine
                 }
                 _ => ("●", tool_color()),
             };
-            let src = format!("{title} [{status}]");
-            let mut spans = vec![
+            let clean_title = crate::tui_app::text_sanitize::sanitize_single_line(title);
+            let suffix = match actor.as_deref().filter(|a| !a.is_empty()) {
+                Some(actor) => format!("  [{status}] · {actor}"),
+                None => format!("  [{status}]"),
+            };
+            let shown_title = crate::tui_app::render::truncate_width(
+                &clean_title,
+                wrap_width.saturating_sub(4 + suffix.width()).max(8),
+            );
+            let spans = vec![
                 Span::styled(format!("  {glyph} "), Style::default().fg(color)),
-                Span::styled(title.clone(), text_muted_style()),
-                Span::styled(
-                    format!("  [{status}]"),
-                    Style::default().fg(text_faint_color()),
-                ),
+                Span::styled(shown_title, text_muted_style()),
+                Span::styled(suffix, Style::default().fg(text_faint_color())),
             ];
-            if let Some(actor) = actor.as_deref().filter(|a| !a.is_empty()) {
-                spans.push(Span::styled(
-                    format!(" · {actor}"),
-                    Style::default().fg(text_faint_color()),
-                ));
-            }
-            let rendered = RenderedLine::plain(Line::from(spans), src, 4, None);
-            lines.push(rendered);
-        }
-        TranscriptItem::WorkerAnchor(_) => {}
-        TranscriptItem::System(text) => {
             lines.push(RenderedLine::plain(
-                Line::from(vec![
-                    Span::styled("  · ", Style::default().fg(text_faint_color())),
-                    Span::styled(text.clone(), text_muted_style()),
-                ]),
-                text.clone(),
+                Line::from(spans),
+                format!("{clean_title} [{status}]"),
                 4,
                 None,
             ));
+        }
+        TranscriptItem::WorkerAnchor(_) => {}
+        TranscriptItem::System(text) => {
+            let clean = crate::tui_app::text_sanitize::sanitize_terminal_text(text);
+            let body_w = wrap_width.saturating_sub(4).max(8);
+            for (li, raw_line) in clean.lines().enumerate() {
+                for (ri, wrapped) in wrap_source_plain(raw_line, body_w).into_iter().enumerate() {
+                    let prefix = if li == 0 && ri == 0 { "  · " } else { "    " };
+                    lines.push(RenderedLine::plain(
+                        Line::from(vec![
+                            Span::styled(prefix, Style::default().fg(text_faint_color())),
+                            Span::styled(wrapped.clone(), text_muted_style()),
+                        ]),
+                        wrapped,
+                        4,
+                        None,
+                    ));
+                }
+            }
             lines.push(RenderedLine::empty());
         }
     }
@@ -523,88 +544,5 @@ fn append_streaming(
             ));
         }
         lines.push(RenderedLine::plain(Line::from(spans), String::new(), 4, None).animated());
-    }
-}
-
-fn render_welcome(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
-    let model = state.controls.current_model.as_deref().unwrap_or("default");
-    let harness_label = if state.harness.is_empty() {
-        "none".to_owned()
-    } else {
-        format!("{} ({model})", state.harness)
-    };
-    let cwd = state.local_cwd.display().to_string();
-    let quick_items = ["/setup", "/model", "/tiers", "/resume", "/help"];
-    let mut quick_spans = vec![Span::raw("  ")];
-    let mut chip_cols = Vec::new();
-    let mut col = 2usize;
-    for (idx, cmd) in quick_items.iter().enumerate() {
-        if idx > 0 {
-            quick_spans.push(Span::raw("  "));
-            col += 2;
-        }
-        let chip = format!(" {cmd} ");
-        let cw = chip.width();
-        if col + cw <= area.width as usize {
-            chip_cols.push((col, cw, *cmd));
-            quick_spans.push(Span::styled(
-                chip,
-                accent_style().bg(surface_bg()).add_modifier(Modifier::BOLD),
-            ));
-            col += cw;
-        }
-    }
-
-    let lines = vec![
-        Line::raw(""),
-        Line::from(vec![
-            Span::raw("  "),
-            Span::styled("acpc", accent_style().add_modifier(Modifier::BOLD)),
-        ]),
-        Line::raw(""),
-        Line::from(vec![
-            Span::styled("  Harness   ", Style::default().fg(text_faint_color())),
-            Span::styled(harness_label, text_strong_style()),
-        ]),
-        Line::from(vec![
-            Span::styled("  Tiers     ", Style::default().fg(text_faint_color())),
-            Span::styled(state.tier_summary(), Style::default().fg(tool_color())),
-        ]),
-        Line::from(vec![
-            Span::styled("  Workspace ", Style::default().fg(text_faint_color())),
-            Span::styled(cwd, text_muted_style()),
-        ]),
-        Line::from(vec![
-            Span::styled("  State     ", Style::default().fg(text_faint_color())),
-            Span::styled(
-                if state.session_connected {
-                    "connected"
-                } else {
-                    "disconnected — launches on first send"
-                },
-                Style::default().fg(if state.session_connected {
-                    ok_color()
-                } else {
-                    warn_color()
-                }),
-            ),
-        ]),
-        Line::raw(""),
-        Line::from(quick_spans),
-    ];
-    for (row, line) in lines.into_iter().enumerate() {
-        if row >= area.height as usize {
-            break;
-        }
-        let row_area = Rect::new(area.x, area.y + row as u16, area.width, 1);
-        if row == 8 {
-            for (chip_col, chip_w, cmd) in &chip_cols {
-                hit_map.push_target(
-                    Rect::new(area.x + *chip_col as u16, row_area.y, *chip_w as u16, 1),
-                    HitTarget::WelcomeAction(cmd),
-                );
-            }
-        }
-        frame.render_widget(Paragraph::new(line), row_area);
     }
 }

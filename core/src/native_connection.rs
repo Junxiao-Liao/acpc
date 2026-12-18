@@ -206,8 +206,8 @@ impl NativeConnection {
                 match native_id {
                     Some(native_id) => {
                         let mut session = Session::new(peer, negotiated, native_id, forms)
-                            .with_control_updates(&control_updates)
-                            .with_controls(&created);
+                            .with_controls(&created)
+                            .with_control_updates(&control_updates);
                         if let Some(delegation) = delegation {
                             session.attach_delegation(delegation);
                         }
@@ -379,8 +379,8 @@ impl NativeConnection {
         match result {
             Ok(response) => {
                 let mut session = Session::new(peer, negotiated, native_id.to_owned(), forms)
-                    .with_control_updates(&control_updates)
-                    .with_controls(&response);
+                    .with_controls(&response)
+                    .with_control_updates(&control_updates);
                 if let Some(delegation) = delegation {
                     session.attach_delegation(delegation);
                 }
@@ -487,8 +487,8 @@ impl NativeConnection {
             }
             Ok(response) => {
                 let mut session = Session::new(peer, negotiated, native_id.to_owned(), forms)
-                    .with_control_updates(&control_updates)
-                    .with_controls(&response);
+                    .with_controls(&response)
+                    .with_control_updates(&control_updates);
                 if let Some(delegation) = delegation {
                     session.attach_delegation(delegation);
                 }

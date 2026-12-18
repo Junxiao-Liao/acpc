@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::approvals::elicitation_form::{FormView, ValidatedForm};
 
-pub(crate) const PENDING_LIMIT: usize = 16;
+pub(crate) const PENDING_LIMIT: usize = 64;
 pub(crate) const GRANT_LIMIT: usize = 128;
 pub(crate) const RESOLVED_LIMIT: usize = 512;
 
@@ -64,15 +64,13 @@ impl BrokerCard {
 
 pub(crate) enum ApprovalOpening {
     Reply(Value),
-    Pending {
-        decision_id: Uuid,
-        response: oneshot::Receiver<Value>,
-    },
+    Pending { response: oneshot::Receiver<Value> },
     Ignored,
 }
 
 pub(crate) fn policy_allows(policy: ApprovalPolicy, workspace_edit: bool) -> bool {
-    policy == ApprovalPolicy::Bypass || (policy == ApprovalPolicy::AllowEdits && workspace_edit)
+    policy == ApprovalPolicy::Bypass
+        || (matches!(policy, ApprovalPolicy::AllowEdits | ApprovalPolicy::Auto) && workspace_edit)
 }
 
 pub(crate) fn duplicate_rpc(state: &DecisionState, rpc_id: &Value, scope: Uuid) -> bool {

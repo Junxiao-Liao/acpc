@@ -130,6 +130,15 @@ impl TurnQueue {
     }
 
     pub async fn finish(&self, id: Uuid, outcome: TurnOutcome) -> anyhow::Result<()> {
+        self.finish_with_reason(id, outcome, None).await
+    }
+
+    pub async fn finish_with_reason(
+        &self,
+        id: Uuid,
+        outcome: TurnOutcome,
+        reason: Option<String>,
+    ) -> anyhow::Result<()> {
         let _mutation = self.mutation.lock().await;
         let (active, outcome) = {
             let mut state = self.state.lock().await;
@@ -154,7 +163,10 @@ impl TurnQueue {
         let event = match outcome {
             TurnOutcome::Finished => Event::PromptFinished { turn_id: Some(id) },
             TurnOutcome::Cancelled => Event::PromptCancelled { turn_id: id },
-            TurnOutcome::Failed => Event::PromptFailed { turn_id: Some(id) },
+            TurnOutcome::Failed => Event::PromptFailed {
+                turn_id: Some(id),
+                reason,
+            },
         };
         let committed = match self.store.append(self.session_id, event).await {
             Ok(committed) => committed,

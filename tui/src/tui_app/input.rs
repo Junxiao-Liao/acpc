@@ -443,6 +443,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
 
     match key.code {
         KeyCode::BackTab => UiAction::CycleMode,
+        KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => UiAction::CycleMode,
         KeyCode::Esc => {
             if state.cancel_pending_op() {
                 UiAction::None
@@ -465,7 +466,10 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
         }
         KeyCode::PageDown => {
-            state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(8);
+            let max_scroll = metrics
+                .total_lines
+                .saturating_sub(metrics.transcript_area.height as usize);
+            state.scroll_from_bottom = state.scroll_from_bottom.min(max_scroll).saturating_sub(8);
             UiAction::None
         }
         KeyCode::Home => {

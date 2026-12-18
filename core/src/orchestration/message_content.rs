@@ -19,10 +19,19 @@ pub(super) fn chunk_text(update: &Value) -> Option<String> {
 }
 
 pub(super) fn content_text(content: &Value) -> Option<&str> {
-    if content.get("type").and_then(Value::as_str) != Some("text") {
-        return None;
+    if let Some(text) = content.as_str() {
+        return Some(text);
     }
-    content.get("text").and_then(Value::as_str)
+    let kind = content.get("type").and_then(Value::as_str);
+    if kind.is_none() || kind == Some("text") {
+        if let Some(text) = content.get("text").and_then(Value::as_str) {
+            return Some(text);
+        }
+        if let Some(nested) = content.get("content") {
+            return content_text(nested);
+        }
+    }
+    None
 }
 
 pub(super) fn full_text(content: &Value) -> String {

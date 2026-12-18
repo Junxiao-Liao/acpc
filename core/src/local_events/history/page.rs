@@ -202,7 +202,7 @@ impl LocalEventStore {
             .map_err(|_| anyhow!("stored turn completion is invalid"))?;
         let completion_turn = match completion_event {
             Event::PromptCancelled { turn_id } => Some(turn_id),
-            Event::PromptFinished { turn_id } | Event::PromptFailed { turn_id } => turn_id,
+            Event::PromptFinished { turn_id } | Event::PromptFailed { turn_id, .. } => turn_id,
             _ => None,
         };
         let mut rows = connection

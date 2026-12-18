@@ -11,6 +11,7 @@ pub mod orchestration;
 pub mod peer;
 pub mod registry;
 pub mod session;
+mod session_controls;
 mod session_delegation;
 pub mod skills;
 pub mod transport;

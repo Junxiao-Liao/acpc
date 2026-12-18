@@ -329,6 +329,9 @@ pub async fn apply_idle_action(
                 next_settings.worker_model = apply.worker_model.clone();
                 next_settings.layering_policy = apply.layering_policy;
                 next_settings.allow_automated_workers = apply.allow_automated_workers;
+                if !state.approval_mode.trim().is_empty() {
+                    next_settings.approval_mode = state.approval_mode.clone();
+                }
                 next_settings
             });
             let orchestration = orchestration_from_apply(&apply);

@@ -265,14 +265,20 @@ impl SubagentControl {
         mode_id: &'a str,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
         Box::pin(async move {
-            let mut state = self.owner.shared.state.lock().await;
-            for slot in state.children.values_mut() {
-                if let ChildSlot::Idle(child) = slot {
-                    if let Some(native) = child.native.as_mut() {
-                        let _ = native.set_mode(mode_id).await;
+            let mut nested_controls = Vec::new();
+            {
+                let mut state = self.owner.shared.state.lock().await;
+                for slot in state.children.values_mut() {
+                    if let ChildSlot::Idle(child) = slot {
+                        if let Some(native) = child.native.as_mut() {
+                            let _ = native.set_mode(mode_id).await;
+                        }
+                        nested_controls.push(child.control.clone());
                     }
-                    child.control.set_children_mode(mode_id).await;
                 }
+            }
+            for child_control in nested_controls {
+                child_control.set_children_mode(mode_id).await;
             }
         })
     }

@@ -16,9 +16,9 @@ use crate::orchestration::usage_rollup::UsageRollup;
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::Session;
 
-pub const MAX_TURN_EVENTS: usize = 1024;
-const MAX_ESSENTIAL_OVERFLOW_EVENTS: usize = 128;
-const PROJECTION_CHANNEL_CAPACITY: usize = 1024;
+pub const MAX_TURN_EVENTS: usize = 32768;
+const MAX_ESSENTIAL_OVERFLOW_EVENTS: usize = 512;
+const PROJECTION_CHANNEL_CAPACITY: usize = 4096;
 
 #[derive(Clone, Copy)]
 pub struct OrchestrationConfig<'a> {
@@ -118,6 +118,33 @@ fn capped_events(
             update: update.update,
         })
         .collect()
+}
+
+fn is_text_orchestration_event(event: &acpc_protocol::events::Event) -> bool {
+    let acpc_protocol::events::Event::OrchestrationUpdate { update, .. } = event else {
+        return false;
+    };
+    matches!(
+        update
+            .get("sessionUpdate")
+            .and_then(serde_json::Value::as_str),
+        Some("agent_message_chunk" | "agent_thought_chunk")
+    )
+}
+
+async fn write_orchestration_events(
+    store: &LocalEventStore,
+    logical_session_id: uuid::Uuid,
+    events: Vec<acpc_protocol::events::Event>,
+) -> anyhow::Result<()> {
+    if events.len() == 1 && is_text_orchestration_event(&events[0]) {
+        if let Some(event) = events.into_iter().next() {
+            store.enqueue_text(logical_session_id, event).await?;
+        }
+        return Ok(());
+    }
+    store.append_batch(logical_session_id, events).await?;
+    Ok(())
 }
 
 fn usage_for<'a>(usage: &'a mut Option<UsageRollup>, root_id: &str) -> &'a mut UsageRollup {
@@ -281,7 +308,7 @@ impl OrchestrationSession {
                     Some(event) => {
                         let events = capped_events(event, usage, &mut budget);
                         if write_failure.is_none() && !events.is_empty()
-                            && let Err(error) = store.append_batch(logical_session_id, events).await
+                            && let Err(error) = write_orchestration_events(store, logical_session_id, events).await
                         {
                             turn_cancellation.cancel();
                             write_failure = Some(error);
@@ -303,7 +330,7 @@ impl OrchestrationSession {
                     while let Ok(event) = receiver.try_recv() {
                         let events = capped_events(event, usage, &mut budget);
                         if write_failure.is_none() && !events.is_empty()
-                            && let Err(error) = store.append_batch(logical_session_id, events).await
+                            && let Err(error) = write_orchestration_events(store, logical_session_id, events).await
                         {
                             write_failure = Some(error);
                         }

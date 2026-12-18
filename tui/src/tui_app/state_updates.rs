@@ -109,8 +109,11 @@ pub fn apply_agent_update(state: &mut TuiState, update: &Value) {
             });
             state.bump_transcript();
         }
-        "usage_update" => {
-            update_usage_summary(state, update);
+        "usage_update" => state.update_usage_summary(update),
+        "session_notice" => {
+            if let Some(msg) = update.get("message").and_then(Value::as_str) {
+                state.push_system(msg);
+            }
         }
         _ => {}
     }
@@ -131,7 +134,7 @@ pub fn apply_orchestration_update(
         "session_message" => apply_worker_session_message(state, session_id, update),
         "usage_update" => {
             if is_lead_scoped(state, session_id) {
-                update_usage_summary(state, update);
+                state.update_usage_summary(update);
             } else {
                 apply_worker_usage(state, session_id, update);
             }
@@ -142,6 +145,14 @@ pub fn apply_orchestration_update(
         | "config_option_update" => {
             if is_lead_scoped(state, session_id) {
                 state.controls.apply_session_update(update);
+                if state.active_turn.is_none()
+                    && let Some(mode) = state
+                        .controls
+                        .mode_option()
+                        .and_then(|o| o.current_value_str())
+                {
+                    state.approval_mode = mode.to_owned();
+                }
             } else {
                 apply_worker_controls(state, session_id, update);
             }
@@ -152,7 +163,8 @@ pub fn apply_orchestration_update(
         | "agent_thought"
         | "tool_call"
         | "tool_call_update"
-        | "plan_update" => {
+        | "plan_update"
+        | "session_notice" => {
             if is_lead_scoped(state, session_id) {
                 apply_agent_update(state, update);
             } else {
@@ -584,34 +596,4 @@ fn message_text(content: &Value) -> Option<String> {
         }
     }
     Some(text)
-}
-
-fn update_usage_summary(state: &mut TuiState, update: &Value) {
-    let used = update.get("used").and_then(Value::as_u64);
-    let size = update.get("size").and_then(Value::as_u64);
-    let partial_cost = update
-        .get("partial_cost")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let cost = update.get("cost").and_then(|value| {
-        let amount = value.get("amount").and_then(Value::as_f64)?;
-        let currency = value
-            .get("currency")
-            .and_then(Value::as_str)
-            .unwrap_or("USD");
-        let partial = if partial_cost { "~" } else { "" };
-        Some(format!("{partial}{amount:.4} {currency}"))
-    });
-    let mut parts = Vec::new();
-    if let (Some(used), Some(size)) = (used, size) {
-        parts.push(format!("ctx {used}/{size}"));
-    } else if let Some(used) = used {
-        parts.push(format!("ctx {used}"));
-    }
-    if let Some(cost) = cost {
-        parts.push(cost);
-    }
-    if !parts.is_empty() {
-        state.usage_summary = parts.join(" · ");
-    }
 }

@@ -76,12 +76,15 @@ pub fn render_setup_screen(
         ])
         .split(body);
 
-    render_step_strip(
-        frame,
-        Rect::new(sections[0].x, sections[0].y, sections[0].width, 2),
-        setup,
-        hit_map,
-    );
+    let strip_h = sections[0].height.saturating_add(sections[1].height);
+    if strip_h > 0 {
+        render_step_strip(
+            frame,
+            Rect::new(sections[0].x, sections[0].y, sections[0].width, strip_h),
+            setup,
+            hit_map,
+        );
+    }
 
     if let Some(consent) = &setup.pending_consent {
         render_consent_view(frame, sections[2], consent, hit_map);

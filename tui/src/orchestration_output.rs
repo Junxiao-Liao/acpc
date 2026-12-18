@@ -65,14 +65,23 @@ pub async fn prompt(
         },
     )
     .await;
-    let recorded = if result.is_ok() {
-        store
-            .append(logical_session_id, Event::PromptFinished { turn_id: None })
-            .await
-    } else {
-        store
-            .append(logical_session_id, Event::PromptFailed { turn_id: None })
-            .await
+    let recorded = match &result {
+        Ok(()) => {
+            store
+                .append(logical_session_id, Event::PromptFinished { turn_id: None })
+                .await
+        }
+        Err(error) => {
+            store
+                .append(
+                    logical_session_id,
+                    Event::PromptFailed {
+                        turn_id: None,
+                        reason: Some(error.to_string()),
+                    },
+                )
+                .await
+        }
     };
     if result.is_ok() {
         recorded?;

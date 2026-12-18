@@ -14,6 +14,7 @@ pub struct RenderedMarkdown {
 }
 
 pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown {
+    let clean = crate::tui_app::text_sanitize::sanitize_terminal_text(text);
     let width = max_width.max(12);
     let mut lines = Vec::new();
     let mut code_blocks = Vec::new();
@@ -21,7 +22,7 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
     let mut current_code = String::new();
     let mut table_rows: Vec<String> = Vec::new();
 
-    for raw in text.lines() {
+    for raw in clean.lines() {
         let trimmed = raw.trim_start();
         if !in_code_block && trimmed.starts_with('|') && trimmed.ends_with('|') {
             table_rows.push(trimmed.to_owned());
@@ -164,7 +165,7 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
             .strip_prefix("- ")
             .or_else(|| trimmed.strip_prefix("* "))
         {
-            let indent_len = raw.len() - trimmed.len();
+            let indent_len = raw[..raw.len() - trimmed.len()].width();
             let indent = " ".repeat(indent_len.min(8));
             let first_prefix = format!("  {indent}• ");
             let cont_prefix = format!("  {indent}  ");
@@ -243,7 +244,7 @@ fn render_table_rows(rows: &[String], max_width: usize) -> Vec<RenderedLine> {
     }
     let available = max_width
         .saturating_sub(4 + 3 * cols.saturating_sub(1))
-        .max(cols * 4);
+        .max(cols);
     while widths.iter().sum::<usize>() > available {
         let Some((idx, widest)) = widths
             .iter()
@@ -253,7 +254,7 @@ fn render_table_rows(rows: &[String], max_width: usize) -> Vec<RenderedLine> {
         else {
             break;
         };
-        if widest <= 4 {
+        if widest <= 1 {
             break;
         }
         widths[idx] = widest - 1;
@@ -345,11 +346,12 @@ fn push_wrapped_styled(
     base: Style,
     parse_md_inline: bool,
 ) {
-    let prefix_w = first_prefix.chars().count();
+    let prefix_w = first_prefix.width();
     let body_w = max_width.saturating_sub(prefix_w).max(8);
     let chunks = wrap_source_words(source, body_w);
     for (idx, chunk) in chunks.into_iter().enumerate() {
         let prefix = if idx == 0 { first_prefix } else { cont_prefix };
+        let prefix_cols = prefix.width();
         let prefix_style = if prefix.contains('•') {
             accent_style()
         } else {
@@ -359,12 +361,12 @@ fn push_wrapped_styled(
         if parse_md_inline {
             let (inline_spans, source_map) = parse_inline_mapped(&chunk, base);
             spans.extend(inline_spans);
-            let mut col_to_source_byte = vec![0; prefix.chars().count()];
+            let mut col_to_source_byte = vec![0; prefix_cols];
             col_to_source_byte.extend(source_map);
             out.push(RenderedLine {
                 line: Line::from(spans),
                 source: chunk.clone(),
-                gutter_cols: prefix.chars().count(),
+                gutter_cols: prefix_cols,
                 join_with_previous: (idx > 0).then_some(" "),
                 col_to_source_byte,
                 copy_block: None,
@@ -377,7 +379,7 @@ fn push_wrapped_styled(
             out.push(RenderedLine::plain(
                 Line::from(spans),
                 chunk,
-                prefix.chars().count(),
+                prefix_cols,
                 (idx > 0).then_some(" "),
             ));
         }
@@ -419,12 +421,17 @@ fn wrap_source_words(text: &str, max_width: usize) -> Vec<String> {
             used = 0;
         }
         if w > max_width && current.is_empty() {
+            let had_trailing_space = word.ends_with(' ');
             let broken = wrap_source_plain(word.trim_end(), max_width);
             let last_idx = broken.len().saturating_sub(1);
             for (idx, part) in broken.into_iter().enumerate() {
                 if idx == last_idx {
-                    used = part.chars().map(|ch| ch.width().unwrap_or(1).max(1)).sum();
+                    used = part.width();
                     current = part;
+                    if had_trailing_space && used < max_width {
+                        current.push(' ');
+                        used += 1;
+                    }
                 } else {
                     rows.push(part);
                 }

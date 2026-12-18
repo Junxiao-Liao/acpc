@@ -136,7 +136,7 @@ impl BridgeHistory {
                 self.prefix
                     .retain(|_, event| event_turn_id(event) != Some(turn_id));
             }
-            Event::PromptFinished { turn_id } | Event::PromptFailed { turn_id } => {
+            Event::PromptFinished { turn_id } | Event::PromptFailed { turn_id, .. } => {
                 let resolved = *turn_id;
                 self.prefix.retain(|_, event| match resolved {
                     Some(turn_id) => event_turn_id(event) != Some(turn_id),
@@ -227,7 +227,7 @@ fn event_turn_id(event: &SessionEvent) -> Option<Uuid> {
         | Event::QueuedPromptDiscarded { turn_id } => Some(*turn_id),
         Event::PromptSubmitted { turn_id, .. }
         | Event::PromptFinished { turn_id }
-        | Event::PromptFailed { turn_id } => *turn_id,
+        | Event::PromptFailed { turn_id, .. } => *turn_id,
         _ => None,
     }
 }

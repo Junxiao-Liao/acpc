@@ -58,6 +58,7 @@ pub struct Toast {
 pub struct TranscriptCache {
     pub version: u64,
     pub wrap_width: usize,
+    pub theme_id: Option<crate::tui_app::theme::ThemeId>,
     pub lines: Vec<RenderedLine>,
     pub code_blocks: Vec<String>,
     pub items: Vec<TranscriptItem>,
@@ -410,6 +411,14 @@ impl TuiState {
             }
             Event::AgentUpdate { update } => {
                 self.controls.apply_session_update(update);
+                if self.active_turn.is_none()
+                    && let Some(mode_id) = self
+                        .controls
+                        .mode_option()
+                        .and_then(|option| option.current_value_str().map(str::to_owned))
+                {
+                    self.approval_mode = mode_id;
+                }
                 crate::tui_app::state_updates::apply_agent_update(self, update);
             }
             Event::OrchestrationUpdate { session_id, update } => {
@@ -431,11 +440,14 @@ impl TuiState {
                 self.active_turn = None;
                 self.turn_started_at = None;
             }
-            Event::PromptFailed { .. } => {
+            Event::PromptFailed { reason, .. } => {
                 self.flush_streaming();
                 self.active_turn = None;
                 self.turn_started_at = None;
-                self.push_system("Turn failed.");
+                match reason.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    Some(msg) => self.push_system(format!("Turn failed: {msg}")),
+                    None => self.push_system("Turn failed."),
+                }
             }
             Event::QueuedPromptDiscarded { .. } => {
                 self.queued_count = self.queued_count.saturating_sub(1);
@@ -537,6 +549,40 @@ impl TuiState {
         if changed {
             self.streaming_actor = None;
             self.bump_transcript();
+        }
+    }
+
+    pub fn update_usage_summary(&mut self, update: &serde_json::Value) {
+        let used = update.get("used").and_then(serde_json::Value::as_u64);
+        let size = update.get("size").and_then(serde_json::Value::as_u64);
+        let partial = if update
+            .get("partial_cost")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            "~"
+        } else {
+            ""
+        };
+        let cost = update.get("cost").and_then(|value| {
+            let amount = value.get("amount").and_then(serde_json::Value::as_f64)?;
+            let currency = value
+                .get("currency")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("USD");
+            Some(format!("{partial}{amount:.4} {currency}"))
+        });
+        let mut parts = Vec::new();
+        match (used, size) {
+            (Some(used), Some(size)) => parts.push(format!("ctx {used}/{size}")),
+            (Some(used), None) => parts.push(format!("ctx {used}")),
+            _ => {}
+        }
+        if let Some(cost) = cost {
+            parts.push(cost);
+        }
+        if !parts.is_empty() {
+            self.usage_summary = parts.join(" · ");
         }
     }
 }

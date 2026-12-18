@@ -218,6 +218,7 @@ pub fn render_dock_chrome(
         height,
     );
     frame.render_widget(Clear, dock);
+    hit_map.mask_rect(dock);
     frame.render_widget(
         Block::default().style(Style::default().bg(surface_bg())),
         dock,
@@ -244,9 +245,10 @@ pub fn render_dock_chrome(
             title_spans.push(Span::styled(format!(" {right_hint} "), text_muted_style()));
             let hint_x = dock.x + dock.width.saturating_sub(hint_w as u16) + 1;
             if let Some(pos) = right_hint.find("Ctrl+N new") {
+                let col_offset = right_hint[..pos].width() as u16;
                 hit_map.push_target(
                     Rect::new(
-                        hint_x + pos as u16,
+                        hint_x.saturating_add(col_offset),
                         dock.y + 1,
                         "Ctrl+N new".width() as u16,
                         1,
@@ -255,13 +257,19 @@ pub fn render_dock_chrome(
                 );
             }
             if let Some(pos) = right_hint.find("Esc") {
+                let col_offset = right_hint[..pos].width() as u16;
                 let label = right_hint[pos..]
                     .split('·')
                     .next()
                     .unwrap_or("Esc")
                     .trim_end();
                 hit_map.push_target(
-                    Rect::new(hint_x + pos as u16, dock.y + 1, label.width() as u16, 1),
+                    Rect::new(
+                        hint_x.saturating_add(col_offset),
+                        dock.y + 1,
+                        label.width() as u16,
+                        1,
+                    ),
                     HitTarget::CloseOverlay,
                 );
             }
@@ -491,7 +499,10 @@ pub fn styled_field_row(
                 .bg(bg)
                 .add_modifier(Modifier::BOLD | focus_modifier),
         ),
-        Span::styled(format!("{label:<label_width$}"), label_style),
+        Span::styled(
+            crate::tui_app::text_sanitize::pad_display_width(label, label_width),
+            label_style,
+        ),
     ];
     spans.extend(value_spans.into_iter().map(|mut span| {
         if span.style.bg.is_none() {
@@ -546,13 +557,27 @@ pub(crate) fn preserve_inner_spaces(frame: &mut Frame<'_>, area: Rect) {
         let Some(last) = last else {
             continue;
         };
+        let mut skip_cols = 0usize;
         for col in first..=last {
-            if let Some(cell) = buffer.cell_mut((col, row))
-                && cell.symbol() == " "
-                && cell.fg == ratatui::style::Color::Reset
-                && !cell.modifier.contains(Modifier::REVERSED)
-            {
-                cell.set_fg(accent_color());
+            if skip_cols > 0 {
+                skip_cols -= 1;
+                continue;
+            }
+            if let Some(cell) = buffer.cell_mut((col, row)) {
+                let sym = cell.symbol();
+                let w = sym.width();
+                if w > 1 {
+                    skip_cols = w - 1;
+                    continue;
+                }
+                if sym == " "
+                    && cell.fg == ratatui::style::Color::Reset
+                    && !cell.modifier.intersects(
+                        Modifier::REVERSED | Modifier::UNDERLINED | Modifier::CROSSED_OUT,
+                    )
+                {
+                    cell.set_fg(accent_color());
+                }
             }
         }
     }

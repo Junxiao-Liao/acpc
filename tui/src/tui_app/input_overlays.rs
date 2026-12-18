@@ -187,6 +187,14 @@ pub fn handle_overlay_key(
                 *selected = modes.len().saturating_sub(1);
                 UiAction::None
             }
+            KeyCode::BackTab => {
+                keep_overlay = false;
+                UiAction::CycleMode
+            }
+            KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                keep_overlay = false;
+                UiAction::CycleMode
+            }
             KeyCode::Enter => {
                 if let Some(choice) = modes.get(*selected) {
                     keep_overlay = false;

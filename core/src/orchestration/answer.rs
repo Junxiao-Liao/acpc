@@ -19,6 +19,7 @@ use crate::turn_queue::TurnOutcome;
 const ANSWER_LIMIT_BYTES: usize = 64 * 1024;
 const TRUNCATION_MARKER: &str = "\n[answer truncated]";
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn collect_answer(
     session: &mut Session,
     prompt: &str,
@@ -27,6 +28,7 @@ pub(super) async fn collect_answer(
     meta: &ProjectionMeta,
     secrets: Vec<String>,
     fallback_enabled: bool,
+    require_non_empty: bool,
 ) -> anyhow::Result<String> {
     let collector = std::sync::Arc::new(std::sync::Mutex::new(AnswerCollector::default()));
     let filter_fallback = fallback_enabled && meta.tier != OrchestrationTier::Worker;
@@ -113,7 +115,9 @@ pub(super) async fn collect_answer(
         .lock()
         .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?;
     let answer = redact_text(&std::mem::take(&mut *guard).into_text(), &secrets);
-    ensure!(!answer.trim().is_empty(), "orchestration answer was empty");
+    if require_non_empty {
+        ensure!(!answer.trim().is_empty(), "orchestration answer was empty");
+    }
     Ok(answer)
 }
 

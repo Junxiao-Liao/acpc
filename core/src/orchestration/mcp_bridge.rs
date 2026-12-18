@@ -193,6 +193,7 @@ async fn handle_http(
     let path = request_parts.next().unwrap_or_default();
     let mut content_length = 0usize;
     let mut content_length_count = 0usize;
+    let mut chunked_encoding = false;
     let mut content_type_count = 0usize;
     let mut authorization_count = 0usize;
     let mut origin_count = 0usize;
@@ -228,6 +229,11 @@ async fn handle_http(
                 Err(_) => invalid_headers = true,
             }
         }
+        if let Some(value) = lowercase.strip_prefix("transfer-encoding:").map(str::trim)
+            && value.split(',').any(|token| token.trim() == "chunked")
+        {
+            chunked_encoding = true;
+        }
         if let Some(value) = lowercase.strip_prefix("content-type:").map(str::trim) {
             content_type_count += 1;
             json_content = value
@@ -262,7 +268,16 @@ async fn handle_http(
             }
         }
     }
-    if content_length_count != 1
+    let bad_framing = if method == "POST" {
+        if chunked_encoding {
+            content_length_count > 0
+        } else {
+            content_length_count != 1
+        }
+    } else {
+        content_length_count > 1
+    };
+    if bad_framing
         || content_type_count > 1
         || authorization_count > 1
         || origin_count > 1
@@ -274,8 +289,25 @@ async fn handle_http(
         write_http(&mut write, 413, "Payload Too Large", b"{}").await?;
         return Ok(());
     }
-    let mut body = vec![0; content_length];
-    reader.read_exact(&mut body).await?;
+    let body = if method == "POST" && chunked_encoding && !invalid_headers {
+        match read_chunked_body(&mut reader).await {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => {
+                write_http(&mut write, 413, "Payload Too Large", b"{}").await?;
+                return Ok(());
+            }
+            Err(_) => {
+                write_http(&mut write, 400, "Bad Request", b"{}").await?;
+                return Ok(());
+            }
+        }
+    } else if content_length > 0 {
+        let mut body = vec![0; content_length];
+        reader.read_exact(&mut body).await?;
+        body
+    } else {
+        Vec::new()
+    };
     if invalid_headers {
         write_http(&mut write, 400, "Bad Request", b"{}").await?;
         return Ok(());
@@ -348,6 +380,36 @@ async fn handle_http(
         }
     }
     Ok(())
+}
+
+async fn read_chunked_body<R: tokio::io::AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
+) -> anyhow::Result<Option<Vec<u8>>> {
+    let mut out = Vec::new();
+    loop {
+        let line = read_bounded_line(reader).await?;
+        if line.is_empty() {
+            anyhow::bail!("unexpected eof in chunked body");
+        }
+        let header = String::from_utf8_lossy(&line);
+        let size_hex = header.split(';').next().unwrap_or("").trim();
+        let chunk_len = usize::from_str_radix(size_hex, 16)
+            .map_err(|_| anyhow::anyhow!("invalid chunk size"))?;
+        if chunk_len == 0 {
+            let _ = read_bounded_line(reader).await?;
+            return Ok(Some(out));
+        }
+        if out.len().saturating_add(chunk_len) > MAX_BODY_BYTES {
+            return Ok(None);
+        }
+        let mut chunk = vec![0u8; chunk_len];
+        reader.read_exact(&mut chunk).await?;
+        out.extend_from_slice(&chunk);
+        let crlf = read_bounded_line(reader).await?;
+        if crlf != b"\r\n" && crlf != b"\n" {
+            anyhow::bail!("invalid chunk terminator");
+        }
+    }
 }
 
 async fn read_bounded_line(reader: &mut (impl AsyncBufReadExt + Unpin)) -> anyhow::Result<Vec<u8>> {

@@ -100,15 +100,22 @@ fn json_result(rpc_id: &Value, option: Option<String>) -> Value {
 }
 
 fn permission_option(params: &Value, kind: &str) -> Option<String> {
-    params
-        .get("options")?
-        .as_array()?
-        .iter()
-        .filter(|option| option.get("kind").and_then(Value::as_str) == Some(kind))
-        .find_map(|option| {
-            option
-                .get("optionId")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
+    let options = params.get("options")?.as_array()?;
+    let find_kind = |target: &str| {
+        options
+            .iter()
+            .filter(|option| option.get("kind").and_then(Value::as_str) == Some(target))
+            .find_map(|option| {
+                option
+                    .get("optionId")
+                    .or_else(|| option.get("id"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+    };
+    find_kind(kind).or_else(|| match kind {
+        "allow_once" => find_kind("allow_always"),
+        "reject_once" => find_kind("reject_always"),
+        _ => None,
+    })
 }

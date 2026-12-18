@@ -20,12 +20,12 @@ use crate::session_delegation::{delegation_permission_reply, redacted_delegation
 use crate::turn_queue::TurnOutcome;
 
 pub struct Session {
-    peer: Peer,
+    pub(crate) peer: Peer,
     pub negotiated: Negotiated,
     pub native_id: String,
     pub(crate) scope: Uuid,
     forms: bool,
-    controls: SessionControls,
+    pub(crate) controls: SessionControls,
     pub(crate) delegation: Option<SessionDelegation>,
 }
 
@@ -62,194 +62,35 @@ impl Session {
         self.delegation = Some(delegation);
     }
 
+    pub(crate) fn detach_delegation(&mut self) {
+        self.delegation = None;
+    }
+
+    pub(crate) async fn receive_idle_update(&mut self) -> anyhow::Result<Option<Value>> {
+        match self.peer.receive().await? {
+            RpcMessage::Notification { method, params }
+                if method == "session/update"
+                    && params.get("sessionId").and_then(Value::as_str)
+                        == Some(self.native_id.as_str()) =>
+            {
+                let Some(update) = params.get("update").filter(|value| value.is_object()) else {
+                    return Ok(None);
+                };
+                self.controls.apply_session_update(update);
+                Ok(Some(update.clone()))
+            }
+            RpcMessage::Request { id, method, .. } => {
+                reject_agent_request(&self.peer, id, &method).await?;
+                Ok(None)
+            }
+            _ => Ok(None),
+        }
+    }
+
     pub(crate) fn delegation_control(&self) -> Option<SubagentControl> {
         self.delegation
             .as_ref()
             .map(|delegation| delegation.control())
-    }
-
-    pub async fn set_model(&mut self, model_id: &str) -> anyhow::Result<()> {
-        let model_id = model_id.trim();
-        ensure!(!model_id.is_empty(), "model id must not be empty");
-        let prefer_config = self.controls.model_config_id.is_some()
-            || (self.controls.models.is_empty() && self.negotiated.version == Version::V2);
-        if prefer_config {
-            let config_id = self
-                .controls
-                .model_config_id
-                .clone()
-                .unwrap_or_else(|| "model".to_owned());
-            match self.call_config_option(&config_id, model_id).await {
-                Ok(response) => {
-                    if let Some(echo) = model_echo(&response)
-                        && echo != model_id
-                    {
-                        return Err(anyhow!(
-                            "harness reported current model {echo} instead of {model_id}"
-                        ));
-                    }
-                    self.controls.apply_session_response(&response);
-                    self.controls.current_model = Some(model_id.to_owned());
-                    return Ok(());
-                }
-                Err(error) if is_method_not_found(&error) => {}
-                Err(error) => return Err(error),
-            }
-            self.peer
-                .call(
-                    "session/set_model",
-                    json!({"sessionId": self.native_id, "modelId": model_id}),
-                )
-                .await?;
-            self.controls.current_model = Some(model_id.to_owned());
-            return Ok(());
-        }
-        match self
-            .peer
-            .call(
-                "session/set_model",
-                json!({"sessionId": self.native_id, "modelId": model_id}),
-            )
-            .await
-        {
-            Ok(_) => {
-                self.controls.current_model = Some(model_id.to_owned());
-                Ok(())
-            }
-            Err(error) if is_method_not_found(&error) => {
-                let response = self.call_config_option("model", model_id).await?;
-                if let Some(echo) = model_echo(&response)
-                    && echo != model_id
-                {
-                    return Err(anyhow!(
-                        "harness reported current model {echo} instead of {model_id}"
-                    ));
-                }
-                self.controls.apply_session_response(&response);
-                self.controls.current_model = Some(model_id.to_owned());
-                Ok(())
-            }
-            Err(error) => Err(error),
-        }
-    }
-
-    async fn call_config_option(&mut self, config_id: &str, value: &str) -> anyhow::Result<Value> {
-        let params = if self.negotiated.version == Version::V2 {
-            json!({
-                "sessionId": self.native_id,
-                "configId": config_id,
-                "type": "id",
-                "value": value,
-            })
-        } else {
-            json!({
-                "sessionId": self.native_id,
-                "configId": config_id,
-                "value": value,
-            })
-        };
-        let native_id = self.native_id.clone();
-        let mut control_updates = Vec::new();
-        let response = self
-            .peer
-            .call_with_updates(
-                "session/set_config_option",
-                params,
-                |update_method, update_params| {
-                    if update_method != "session/update"
-                        || update_params.get("sessionId").and_then(Value::as_str)
-                            != Some(native_id.as_str())
-                    {
-                        return Ok(());
-                    }
-                    let Some(update) = update_params
-                        .get("update")
-                        .filter(|value| value.is_object())
-                    else {
-                        return Ok(());
-                    };
-                    if matches!(
-                        update.get("sessionUpdate").and_then(Value::as_str),
-                        Some(
-                            "available_commands_update"
-                                | "current_model_update"
-                                | "current_mode_update"
-                                | "config_option_update"
-                        )
-                    ) {
-                        control_updates.push(update.clone());
-                    }
-                    Ok(())
-                },
-            )
-            .await?;
-        for update in &control_updates {
-            self.controls.apply_session_update(update);
-        }
-        Ok(response)
-    }
-
-    pub async fn set_config_option(&mut self, config_id: &str, value: &str) -> anyhow::Result<()> {
-        let config_id = config_id.trim();
-        let value = value.trim();
-        ensure!(
-            !config_id.is_empty() && !value.is_empty(),
-            "config option id and value must not be empty"
-        );
-        let response = self.call_config_option(config_id, value).await?;
-        let returned_options = response.get("configOptions").and_then(Value::as_array);
-        self.controls.apply_session_response(&response);
-        if returned_options.is_none() {
-            self.controls.note_config_value(config_id, value);
-        }
-        Ok(())
-    }
-
-    pub async fn set_thought_level(&mut self, level: &str) -> anyhow::Result<()> {
-        let level = level.trim();
-        ensure!(!level.is_empty(), "thought level must not be empty");
-        let option = self
-            .controls
-            .thought_level_option()
-            .cloned()
-            .ok_or_else(|| anyhow!("harness does not advertise a thought level option"))?;
-        ensure!(
-            option.has_select_value(level),
-            "thought level is not available for the active model"
-        );
-        self.set_config_option(&option.id, level).await
-    }
-
-    pub async fn set_mode(&mut self, mode_id: &str) -> anyhow::Result<String> {
-        let mode_id = mode_id.trim();
-        ensure!(!mode_id.is_empty(), "mode id must not be empty");
-        let Some(option) = self.controls.mode_option().cloned() else {
-            return Ok(mode_id.to_owned());
-        };
-        let resolved = option
-            .select_options()
-            .and_then(|choices| {
-                acpc_protocol::approval_mode::match_requested_mode(mode_id, choices)
-            })
-            .unwrap_or(mode_id)
-            .to_owned();
-        if option.current_value_str() == Some(resolved.as_str()) {
-            return Ok(resolved);
-        }
-        match self.set_config_option(&option.id, &resolved).await {
-            Ok(()) => Ok(resolved),
-            Err(error) if is_method_not_found(&error) => {
-                self.peer
-                    .call(
-                        "session/set_mode",
-                        json!({"sessionId": self.native_id, "modeId": resolved}),
-                    )
-                    .await?;
-                self.controls.note_config_value(&option.id, &resolved);
-                Ok(resolved)
-            }
-            Err(error) => Err(error),
-        }
     }
 
     pub async fn prompt(
@@ -286,7 +127,7 @@ impl Session {
         ensure!(!text.is_empty(), "prompt must not be empty");
         let version = self.negotiated.version;
         let mut pending_replies = FuturesUnordered::new();
-        let result = timeout(Duration::from_secs(600), async {
+        let primary = async {
             let request_id = self
                 .peer
                 .start_request(
@@ -347,12 +188,12 @@ impl Session {
                     RpcMessage::Response { id, outcome } if id == expected_id => match outcome {
                         Ok(result) => {
                             if version == Version::V1 {
-                                if result.get("stopReason").and_then(Value::as_str)
-                                    == Some("cancelled")
-                                {
-                                    return Ok(TurnOutcome::Cancelled);
-                                }
-                                return Ok(TurnOutcome::Finished);
+                                return match result.get("stopReason").and_then(Value::as_str) {
+                                    Some("cancelled") => Ok(TurnOutcome::Cancelled),
+                                    Some("error") => Err(anyhow!("agent stopped with error")),
+                                    Some("refusal") => Err(anyhow!("agent refused prompt")),
+                                    _ => Ok(TurnOutcome::Finished),
+                                };
                             }
                             acknowledged = true;
                         }
@@ -386,16 +227,9 @@ impl Session {
                                     .await?
                                 {
                                     ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
-                                    ApprovalOpening::Pending {
-                                        decision_id,
-                                        response,
-                                    } => {
+                                    ApprovalOpening::Pending { response } => {
                                         prompt_evidence = true;
-                                        pending_replies.push(wait_for_decision(
-                                            broker,
-                                            decision_id,
-                                            response,
-                                        ));
+                                        pending_replies.push(wait_for_decision(response));
                                     }
                                     ApprovalOpening::Ignored => {}
                                 }
@@ -428,19 +262,19 @@ impl Session {
                                 .await?
                             {
                                 ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
-                                ApprovalOpening::Pending {
-                                    decision_id,
-                                    response,
-                                } => {
-                                    pending_replies.push(wait_for_decision(
-                                        broker,
-                                        decision_id,
-                                        response,
-                                    ));
+                                ApprovalOpening::Pending { response } => {
+                                    pending_replies.push(wait_for_decision(response));
                                 }
                                 ApprovalOpening::Ignored => {}
                             }
                         } else {
+                            if method != "session/request_permission" {
+                                let _ = on_update(json!({
+                                    "sessionUpdate": "session_notice",
+                                    "message": format!("Unsupported client RPC '{method}' rejected (acpc relies on harness-native tools)"),
+                                }))
+                                .await;
+                            }
                             reject_agent_request(&self.peer, id, &method).await?;
                         }
                     }
@@ -479,13 +313,16 @@ impl Session {
                                 Some("running" | "requires_action") => {
                                     prompt_evidence = true;
                                 }
+                                Some("idle")
+                                    if update.get("stopReason").and_then(Value::as_str)
+                                        == Some("error") =>
+                                {
+                                    return Err(anyhow!("agent reported prompt error"));
+                                }
                                 Some("idle") if prompt_evidence => {
                                     match update.get("stopReason").and_then(Value::as_str) {
                                         Some("cancelled") => {
                                             completion = Some(TurnOutcome::Cancelled);
-                                        }
-                                        Some("error") => {
-                                            return Err(anyhow!("agent reported prompt error"));
                                         }
                                         Some(_) | None => {
                                             completion = Some(TurnOutcome::Finished);
@@ -500,12 +337,8 @@ impl Session {
                     }
                 }
             }
-        })
+        }
         .await;
-        let primary = match result {
-            Ok(result) => result,
-            Err(_) => Err(anyhow!("prompt timed out")),
-        };
         let cancellation = match broker {
             Some(broker) => broker.cancel_pending().await,
             None => Ok(()),
@@ -545,54 +378,8 @@ impl Session {
     }
 }
 
-async fn wait_for_decision(
-    broker: &DecisionBroker,
-    decision_id: Uuid,
-    mut response: oneshot::Receiver<Value>,
-) -> anyhow::Result<Option<Value>> {
-    match timeout(Duration::from_secs(60), &mut response).await {
-        Ok(value) => Ok(value.ok()),
-        Err(_) => {
-            broker.cancel_decision(decision_id).await?;
-            Ok(response.await.ok())
-        }
-    }
-}
-
-fn model_echo(response: &Value) -> Option<String> {
-    if let Some(current) = response
-        .get("models")
-        .and_then(|models| models.get("currentModelId"))
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-    {
-        return Some(current.to_owned());
-    }
-    response
-        .get("configOptions")
-        .and_then(Value::as_array)?
-        .iter()
-        .filter(|option| {
-            let category = option.get("category").and_then(Value::as_str).unwrap_or("");
-            let id = option
-                .get("id")
-                .or_else(|| option.get("configId"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            category.eq_ignore_ascii_case("model")
-                || (category.is_empty() && id.eq_ignore_ascii_case("model"))
-        })
-        .find_map(|option| {
-            option
-                .get("currentValue")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-                .map(str::to_owned)
-        })
-}
-
-fn is_method_not_found(error: &anyhow::Error) -> bool {
-    error.to_string().contains("-32601")
+async fn wait_for_decision(response: oneshot::Receiver<Value>) -> anyhow::Result<Option<Value>> {
+    Ok(response.await.ok())
 }
 
 fn is_prompt_evidence(kind: &str) -> bool {

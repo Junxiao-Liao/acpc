@@ -33,7 +33,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
 
     let fullscreen_overlay = matches!(
         state.overlay,
-        Some(Overlay::Setup(_) | Overlay::Help { .. })
+        Some(Overlay::Setup(_) | Overlay::Help { .. } | Overlay::WorkerInspector { .. })
     );
     if !fullscreen_overlay {
         let approval_height = state
@@ -82,7 +82,17 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
                     state
                         .workers
                         .values()
-                        .find(|w| origin.contains(&w.name) || origin.contains(&w.session_id))
+                        .find(|w| {
+                            origin == w.name
+                                || origin == w.session_id
+                                || origin.ends_with(&format!(" · {}", w.name))
+                        })
+                        .or_else(|| {
+                            state
+                                .workers
+                                .values()
+                                .find(|w| origin.contains(&w.session_id))
+                        })
                 })
                 .map(|w| crate::tui_app::worker_display::worker_actor_label(w, state))
                 .filter(|label| !label.is_empty())
@@ -106,8 +116,12 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
             border_color()
         };
         render_hairline(frame, composer_rule_area, rule_color);
-        if state.scroll_from_bottom > 0 {
-            let jump = format!(" ↓ {} new ", state.scroll_from_bottom);
+        let max_scroll = metrics
+            .total_lines
+            .saturating_sub(metrics.transcript_area.height as usize);
+        let visible_scroll = state.scroll_from_bottom.min(max_scroll);
+        if visible_scroll > 0 {
+            let jump = format!(" ↓ {visible_scroll} new ");
             let jump_w = jump.width() as u16;
             if composer_rule_area.width > jump_w + 2 {
                 let x = composer_rule_area.x + composer_rule_area.width - jump_w - 1;
@@ -135,18 +149,23 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
             "Type a message or /help"
         };
         let composer_focused = state.overlay.is_none();
-        let rendered = state.editor.render(
-            composer_area.width as usize,
-            composer_area.height as usize,
-            composer_focused,
-            placeholder,
-        );
-        frame.render_widget(Paragraph::new(rendered.lines), composer_area);
-        if composer_focused {
-            metrics
-                .hit_map
-                .push_target(composer_area, HitTarget::Composer);
-        }
+        let rendered = if composer_area.height > 0 && composer_area.width > 0 {
+            let rendered = state.editor.render(
+                composer_area.width as usize,
+                composer_area.height as usize,
+                composer_focused,
+                placeholder,
+            );
+            frame.render_widget(Paragraph::new(rendered.lines.clone()), composer_area);
+            if composer_focused {
+                metrics
+                    .hit_map
+                    .push_target(composer_area, HitTarget::Composer);
+            }
+            Some(rendered)
+        } else {
+            None
+        };
         render_status_bar(frame, footer_area, state, &mut metrics.hit_map);
 
         if state.overlay.is_none() {
@@ -160,11 +179,18 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
                     &mut metrics.hit_map,
                 );
             }
-            if state.pending_permissions.is_empty() || !state.editor.is_empty() {
-                frame.set_cursor_position((
-                    composer_area.x.saturating_add(rendered.cursor_col),
-                    composer_area.y.saturating_add(rendered.cursor_row),
-                ));
+            if let Some(rendered) = rendered
+                && (state.pending_permissions.is_empty() || !state.editor.is_empty())
+            {
+                let cx = composer_area
+                    .x
+                    .saturating_add(rendered.cursor_col)
+                    .min(composer_area.right().saturating_sub(1));
+                let cy = composer_area
+                    .y
+                    .saturating_add(rendered.cursor_row)
+                    .min(composer_area.bottom().saturating_sub(1));
+                frame.set_cursor_position((cx, cy));
             }
         }
     }
@@ -173,11 +199,13 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         render_overlay(frame, area, state, overlay, &mut metrics.hit_map);
     }
 
-    if state.screen_selection.is_some() {
+    if !state.copy_mode {
         metrics.frame_buffer = Some(frame.buffer_mut().clone());
-        apply_screen_highlight(frame.buffer_mut(), state.screen_selection.as_ref());
     } else {
         metrics.frame_buffer = None;
+    }
+    if state.screen_selection.is_some() {
+        apply_screen_highlight(frame.buffer_mut(), state.screen_selection.as_ref());
     }
     apply_hover_highlight(
         frame.buffer_mut(),
@@ -502,9 +530,13 @@ fn render_slash_popup(
     if anchor.y < height {
         return;
     }
-    let width = anchor.width.clamp(24, 72);
+    let max_width = anchor
+        .width
+        .min(frame.area().width.saturating_sub(anchor.x));
+    let width = max_width.min(72).max(max_width.min(24));
     let popup = Rect::new(anchor.x, anchor.y - height, width, height);
     frame.render_widget(Clear, popup);
+    hit_map.mask_rect(popup);
 
     let focused = selected.min(matches.len().saturating_sub(1));
     let start = focused.saturating_sub(visible.saturating_sub(1));
@@ -566,7 +598,11 @@ fn render_slash_popup(
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border_focus_color()))
-        .title(Span::styled(" Commands ", text_muted_style()));
+        .style(Style::default().bg(surface_bg()))
+        .border_style(Style::default().fg(border_focus_color()).bg(surface_bg()))
+        .title(Span::styled(
+            " Commands ",
+            text_muted_style().bg(surface_bg()),
+        ));
     frame.render_widget(Paragraph::new(lines).block(block), popup);
 }

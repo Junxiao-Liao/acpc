@@ -8,13 +8,15 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::markdown::wrap_source_plain;
 use crate::tui_app::render::{render_hairline, truncate_width};
+use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
     accent_color, text_muted_style, text_strong_style, warn_color, warn_style,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, preserve_inner_spaces};
 
 pub fn approval_height_for(width: u16, card: &PermissionCard) -> u16 {
-    let rows = wrap_source_plain(&card.title, width.saturating_sub(2).max(8) as usize)
+    let clean = sanitize_single_line(&card.title);
+    let rows = wrap_source_plain(&clean, width.saturating_sub(2).max(8) as usize)
         .len()
         .clamp(1, 3) as u16;
     rows + 3
@@ -29,7 +31,7 @@ pub fn render_approval_card(
     in_grace: bool,
     hit_map: &mut HitMap,
 ) {
-    if area.height < 4 {
+    if area.height < 4 || area.width < 4 {
         return;
     }
     render_hairline(
@@ -54,8 +56,10 @@ pub fn render_approval_card(
         ))),
         Rect::new(area.x, area.y + 1, area.width, 1),
     );
-    let title_rows = wrap_source_plain(&card.title, area.width.saturating_sub(2).max(8) as usize);
-    let visible_rows = title_rows.len().clamp(1, 3);
+    let max_title_rows = area.height.saturating_sub(3).clamp(1, 3) as usize;
+    let clean_title = sanitize_single_line(&card.title);
+    let title_rows = wrap_source_plain(&clean_title, area.width.saturating_sub(2).max(8) as usize);
+    let visible_rows = title_rows.len().clamp(1, max_title_rows);
     for (idx, row) in title_rows.iter().take(visible_rows).enumerate() {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
@@ -69,7 +73,7 @@ pub fn render_approval_card(
     let choices = approval_choices(card);
     let mut button_spans = vec![Span::raw(" ")];
     let mut col = area.x + 1;
-    let btn_y = area.y + 2 + visible_rows as u16;
+    let btn_y = (area.y + 2 + visible_rows as u16).min(area.bottom().saturating_sub(1));
     for (idx, (key, label)) in choices.iter().enumerate() {
         let style = if idx == selected.min(choices.len().saturating_sub(1)) {
             Style::default()

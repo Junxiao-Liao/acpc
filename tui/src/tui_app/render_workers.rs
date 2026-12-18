@@ -27,6 +27,9 @@ struct DisplayRow {
 }
 
 pub fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
     hit_map.push_scroll_zone(area, ScrollZone::Workers);
     let header = Rect::new(area.x, area.y, area.width, 1);
     let list_area = Rect::new(

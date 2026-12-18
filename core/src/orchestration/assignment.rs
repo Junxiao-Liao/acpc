@@ -162,6 +162,7 @@ pub(super) async fn run_child_prompt(
                 &meta,
                 secrets.clone(),
                 child.fallback_enabled,
+                true,
             )
             .await?;
             if child.tier == OrchestrationTier::Worker || !child.fallback_enabled {

@@ -20,9 +20,12 @@ pub(super) fn parse_request(
 ) -> Option<PermissionRequest> {
     let (tool_call, raw_title) = match version {
         Version::V1 => {
-            let tool_call = params.get("toolCall").and_then(Value::as_object)?;
-            let raw_title = tool_call.get("title").and_then(Value::as_str);
-            (Some(tool_call), raw_title)
+            let tool_call = params.get("toolCall").and_then(Value::as_object);
+            let raw_title = tool_call
+                .and_then(|call| call.get("title"))
+                .and_then(Value::as_str)
+                .or_else(|| params.get("title").and_then(Value::as_str));
+            (tool_call, raw_title)
         }
         Version::V2 => {
             let subject = params.get("subject");
@@ -66,20 +69,29 @@ pub(super) fn parse_request(
     }
     let mut ids = Vec::new();
     let mut allow_once = None;
+    let mut allow_fallback = None;
     let mut reject_once = None;
+    let mut reject_fallback = None;
     for option in options {
         let option = option.as_object()?;
-        let id = option.get("optionId")?.as_str()?;
+        let id = option
+            .get("optionId")
+            .or_else(|| option.get("id"))
+            .and_then(Value::as_str)?;
         if id.is_empty() || id.len() > 256 || ids.contains(&id) {
             return None;
         }
         ids.push(id);
-        match option.get("kind")?.as_str()? {
+        match option.get("kind").and_then(Value::as_str).unwrap_or("") {
             "allow_once" if allow_once.is_none() => allow_once = Some(id.to_owned()),
+            "allow_always" if allow_fallback.is_none() => allow_fallback = Some(id.to_owned()),
             "reject_once" if reject_once.is_none() => reject_once = Some(id.to_owned()),
+            "reject_always" if reject_fallback.is_none() => reject_fallback = Some(id.to_owned()),
             _ => {}
         }
     }
+    let allow_once = allow_once.or(allow_fallback);
+    let reject_once = reject_once.or(reject_fallback);
     let mut exact_action = exact_action(tool_call);
     if exact_action.is_none() && version == Version::V2 {
         exact_action = params

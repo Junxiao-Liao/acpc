@@ -109,6 +109,64 @@ fn permission_subject<'a>(params: &'a Value, version: Version) -> PermissionSubj
 }
 
 fn is_delegation_mcp_tool_call(tool_call: &Value) -> bool {
+    if is_codex_delegation_mcp_tool_call(tool_call) {
+        return true;
+    }
+    let known_tools = ["spawn_subagent", "send_subagent", "cancel_subagent"];
+    let raw_input = tool_call.get("rawInput");
+    let server_is_subagents = raw_input
+        .and_then(|input| {
+            input
+                .get("server_name")
+                .or_else(|| input.get("serverName"))
+                .or_else(|| input.get("server"))
+        })
+        .and_then(Value::as_str)
+        == Some("acpc-subagents");
+    let raw_tool_name = raw_input
+        .and_then(|input| {
+            input
+                .get("tool_name")
+                .or_else(|| input.get("toolName"))
+                .or_else(|| input.get("name"))
+        })
+        .and_then(Value::as_str)
+        .or_else(|| tool_call.get("name").and_then(Value::as_str))
+        .or_else(|| tool_call.get("title").and_then(Value::as_str))
+        .unwrap_or("");
+    let matched_tool = known_tools.iter().copied().find(|tool| {
+        raw_tool_name == *tool
+            || raw_tool_name == format!("mcp__acpc-subagents__{tool}")
+            || raw_tool_name == format!("acpc-subagents/{tool}")
+            || raw_tool_name == format!("acpc-subagents:{tool}")
+            || (server_is_subagents && raw_tool_name.contains(tool))
+    });
+    let Some(tool_name) = matched_tool else {
+        return false;
+    };
+    let explicit_server_match = server_is_subagents
+        || raw_tool_name.contains("acpc-subagents")
+        || tool_call
+            .get("title")
+            .and_then(Value::as_str)
+            .is_some_and(|title| title.contains("acpc-subagents"));
+    let arguments = raw_input.and_then(|input| {
+        input
+            .get("arguments")
+            .or_else(|| input.get("tool_params"))
+            .or_else(|| input.get("params"))
+            .or_else(|| {
+                (input.get("worker").is_some() || input.get("task").is_some()).then_some(input)
+            })
+    });
+    if let Some(arguments) = arguments {
+        let params = json!({"name": tool_name, "arguments": arguments});
+        return matches!(subagent_tool_call(&params), SubagentToolCall::Valid(_));
+    }
+    explicit_server_match
+}
+
+fn is_codex_delegation_mcp_tool_call(tool_call: &Value) -> bool {
     let Some(input) = tool_call.get("rawInput") else {
         return false;
     };
@@ -339,7 +397,7 @@ fn workspace_mutating(tool_call: &Value) -> bool {
 
 fn shell_mutating(command: &str) -> bool {
     let lower = command.to_ascii_lowercase();
-    lower.contains('>')
+    has_file_redirection(command)
         || lower.contains(" rm ")
         || lower.starts_with("rm ")
         || lower.contains(" mv ")
@@ -365,4 +423,66 @@ fn shell_mutating(command: &str) -> bool {
         || lower.contains("pnpm install")
         || lower.contains("yarn install")
         || lower.contains("cargo add")
+}
+
+fn has_file_redirection(command: &str) -> bool {
+    let bytes = command.as_bytes();
+    let mut index = 0usize;
+    let mut in_single = false;
+    let mut in_double = false;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'\\' && !in_single {
+            index += 2;
+            continue;
+        }
+        if byte == b'\'' && !in_double {
+            in_single = !in_single;
+            index += 1;
+            continue;
+        }
+        if byte == b'"' && !in_single {
+            in_double = !in_double;
+            index += 1;
+            continue;
+        }
+        if !in_single && !in_double && byte == b'>' {
+            let prev = index.checked_sub(1).map(|i| bytes[i]);
+            let next = bytes.get(index + 1).copied();
+            if matches!(prev, Some(b'-' | b'=')) || next == Some(b'=') {
+                index += 1;
+                continue;
+            }
+            if next == Some(b'&') {
+                let mut target = index + 2;
+                while target < bytes.len() && bytes[target].is_ascii_whitespace() {
+                    target += 1;
+                }
+                if target < bytes.len() && (bytes[target].is_ascii_digit() || bytes[target] == b'-')
+                {
+                    index = target + 1;
+                    continue;
+                }
+            }
+            let mut target = index + 1;
+            if matches!(next, Some(b'>' | b'|')) {
+                target += 1;
+            }
+            while target < bytes.len() && bytes[target].is_ascii_whitespace() {
+                target += 1;
+            }
+            let rest = &command[target..];
+            let token = rest
+                .split(|ch: char| ch.is_ascii_whitespace() || matches!(ch, ';' | '&' | '|' | ')'))
+                .next()
+                .unwrap_or("");
+            if token == "/dev/null" || token == "nul" || token == "NUL" {
+                index = target + token.len();
+                continue;
+            }
+            return true;
+        }
+        index += 1;
+    }
+    false
 }

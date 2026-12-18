@@ -111,7 +111,9 @@ pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {
                 ),
                 subagents: optional_capability(session_capabilities, "subagents"),
                 mcp_http: optional_capability(mcp, "http"),
-                mcp_stdio: optional_capability(mcp, "stdio"),
+                mcp_stdio: optional_capability(mcp, "stdio")
+                    || (mcp.is_some_and(Value::is_object)
+                        && mcp.and_then(|value| value.get("stdio")) != Some(&Value::Bool(false))),
             },
         });
     }

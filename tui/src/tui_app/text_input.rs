@@ -243,7 +243,7 @@ impl TextInput {
         let (window_start, _) = visible_window(&chars, cursor_char_idx, budget);
         chars[window_start..cursor_char_idx.min(chars.len())]
             .iter()
-            .map(|ch| ch.width().unwrap_or(1).max(1))
+            .map(|ch| ch.width().unwrap_or(0))
             .sum()
     }
 
@@ -269,8 +269,10 @@ impl TextInput {
         let before = &self.text[..self.cursor];
         let trimmed = before.trim_end_matches(char::is_whitespace);
         self.cursor = trimmed
-            .rfind(char::is_whitespace)
-            .map(|idx| idx + 1)
+            .char_indices()
+            .rev()
+            .find(|(_, c)| c.is_whitespace())
+            .map(|(idx, c)| idx + c.len_utf8())
             .unwrap_or(0);
     }
 
@@ -296,8 +298,10 @@ impl TextInput {
         let before = &self.text[..self.cursor];
         let trimmed = before.trim_end_matches(char::is_whitespace);
         let start = trimmed
-            .rfind(char::is_whitespace)
-            .map(|idx| idx + 1)
+            .char_indices()
+            .rev()
+            .find(|(_, c)| c.is_whitespace())
+            .map(|(idx, c)| idx + c.len_utf8())
             .unwrap_or(0);
         if start < self.cursor {
             self.text.drain(start..self.cursor);

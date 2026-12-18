@@ -28,6 +28,7 @@ pub(crate) struct Shared {
     pub cancellation: CancellationToken,
     pub controls: Arc<RwLock<SessionControls>>,
     pub desired_mode: Arc<Mutex<Option<String>>>,
+    pub desired_mode_pending: Arc<Mutex<bool>>,
     pub failure: Arc<Mutex<Option<String>>>,
 }
 
@@ -139,6 +140,7 @@ impl LiveSession {
             .mode_option()
             .and_then(|option| option.current_value_str().map(str::to_owned));
         let desired_mode = Arc::new(Mutex::new(initial_mode));
+        let desired_mode_pending = Arc::new(Mutex::new(false));
         let failure = Arc::new(Mutex::new(None));
         let orchestration_override = Arc::new(Mutex::new(orchestration_override));
         let shared = Shared {
@@ -150,6 +152,7 @@ impl LiveSession {
             cancellation: CancellationToken::new(),
             controls: Arc::clone(&controls),
             desired_mode: Arc::clone(&desired_mode),
+            desired_mode_pending: Arc::clone(&desired_mode_pending),
             failure: Arc::clone(&failure),
         };
         let driver_shared = Shared {
@@ -158,6 +161,7 @@ impl LiveSession {
             cancellation: shared.cancellation.clone(),
             controls,
             desired_mode,
+            desired_mode_pending,
             failure,
         };
         let driver_queue = queue.clone();
@@ -306,20 +310,34 @@ impl LiveSession {
     pub async fn set_mode(&self, mode_id: String) -> anyhow::Result<()> {
         let mode_id = mode_id.trim().to_owned();
         anyhow::ensure!(!mode_id.is_empty(), "mode id must not be empty");
+        if self.inner.queue.is_idle().await {
+            match self
+                .send_model_request(ModelConfigRequestKind::SetMode(mode_id.clone()), "mode")
+                .await
+            {
+                Ok(()) => return Ok(()),
+                Err(error)
+                    if error
+                        .to_string()
+                        .contains("session has active or queued prompts") => {}
+                Err(error) => return Err(error),
+            }
+        }
         self.inner
             .broker
             .set_policy(acpc_protocol::approval_mode::classify_mode_id(&mode_id))
             .await;
-        *self.inner.shared.desired_mode.lock().await = Some(mode_id.clone());
-        if self.inner.queue.is_idle().await {
-            self.send_model_request(ModelConfigRequestKind::SetMode(mode_id), "mode")
-                .await
-        } else {
-            Ok(())
-        }
+        *self.inner.shared.desired_mode.lock().await = Some(mode_id);
+        *self.inner.shared.desired_mode_pending.lock().await = true;
+        Ok(())
     }
 
     pub async fn active_mode(&self) -> Option<String> {
+        if !self.inner.queue.is_idle().await
+            && let Some(desired) = self.inner.shared.desired_mode.lock().await.clone()
+        {
+            return Some(desired);
+        }
         self.inner
             .shared
             .controls

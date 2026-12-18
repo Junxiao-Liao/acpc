@@ -21,7 +21,7 @@ pub(super) async fn switch(
     request: SwitchRequest,
     orchestration: Option<ActiveOrchestration>,
 ) -> bool {
-    let result = replace_session(session, store, id, shared, &request, orchestration).await;
+    let result = replace_session(session, store, id, shared, broker, &request, orchestration).await;
     let succeeded = result.is_ok();
     if succeeded {
         broker.clear_grants().await;
@@ -36,6 +36,7 @@ async fn replace_session(
     store: &LocalEventStore,
     id: Uuid,
     shared: &Shared,
+    broker: &DecisionBroker,
     request: &SwitchRequest,
     orchestration: Option<ActiveOrchestration>,
 ) -> anyhow::Result<()> {
@@ -63,7 +64,18 @@ async fn replace_session(
         result = timeout(Duration::from_secs(90), prepared) => result.map_err(|_| anyhow!("harness switch timed out"))??,
     };
     let replacement = record_switch(store, id, replacement, events).await?;
+    let next_mode = replacement
+        .controls()
+        .mode_option()
+        .and_then(|option| option.current_value_str().map(str::to_owned));
     *shared.controls.write().await = replacement.controls().clone();
+    *shared.desired_mode.lock().await = next_mode.clone();
+    *shared.desired_mode_pending.lock().await = false;
+    if let Some(mode) = next_mode.as_deref() {
+        broker
+            .set_policy(acpc_protocol::approval_mode::classify_mode_id(mode))
+            .await;
+    }
     std::mem::replace(session, replacement).shutdown().await;
     Ok(())
 }

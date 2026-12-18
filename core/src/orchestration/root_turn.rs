@@ -83,6 +83,7 @@ async fn run_root_turn(
             &meta,
             secrets,
             fallback_enabled,
+            fallback_enabled,
         )
         .await?;
         if !fallback_enabled {

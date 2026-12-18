@@ -157,6 +157,15 @@ impl HitMap {
         }
     }
 
+    pub fn mask_rect(&mut self, rect: Rect) {
+        self.targets.retain(|(item, _)| !rects_overlap(*item, rect));
+        self.scroll_zones
+            .retain(|(item, _)| !rects_overlap(*item, rect));
+        self.scrollbars
+            .retain(|(_, item)| !rects_overlap(item.track_rect, rect));
+        self.dividers.retain(|item| !rects_overlap(item.rect, rect));
+    }
+
     pub fn hit_test(&self, col: u16, row: u16) -> Option<&HitTarget> {
         self.targets
             .iter()
@@ -219,4 +228,11 @@ pub fn rect_contains(rect: Rect, col: u16, row: u16) -> bool {
         && col < rect.x.saturating_add(rect.width)
         && row >= rect.y
         && row < rect.y.saturating_add(rect.height)
+}
+
+fn rects_overlap(a: Rect, b: Rect) -> bool {
+    a.x < b.x.saturating_add(b.width)
+        && b.x < a.x.saturating_add(a.width)
+        && a.y < b.y.saturating_add(b.height)
+        && b.y < a.y.saturating_add(a.height)
 }

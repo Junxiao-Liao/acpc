@@ -89,6 +89,22 @@ async fn drive(
         tokio::select! {
             _ = input.shared.cancellation.cancelled() => break,
             _ = input.shared.notify.notified() => {}
+            idle = session.receive_idle_update() => {
+                let update = idle?;
+                if let Some(update) = update {
+                    let _ = input
+                        .store
+                        .append(
+                            input.logical_session_id,
+                            Event::AgentUpdate {
+                                update: update.clone(),
+                            },
+                        )
+                        .await;
+                    *input.shared.controls.write().await = session.controls().clone();
+                    sync_mode_from_update(&update, session, &input.shared, &input.broker).await;
+                }
+            }
             Some(request) = input.switches.recv() => {
                 let orchestration = match orchestration_plan(input).await {
                     Ok(plan) => plan.map(|plan| plan.active),
@@ -123,6 +139,7 @@ async fn drive(
                         let applied = session.set_mode(mode_id).await;
                         if let Ok(resolved) = &applied {
                             *input.shared.desired_mode.lock().await = Some(resolved.clone());
+                            *input.shared.desired_mode_pending.lock().await = false;
                             input
                                 .broker
                                 .set_policy(acpc_protocol::approval_mode::classify_mode_id(resolved))
@@ -130,6 +147,18 @@ async fn drive(
                             if let Some(orch) = orch_session.as_ref() {
                                 orch.set_mode(resolved).await;
                             }
+                            let _ = input
+                                .store
+                                .append(
+                                    input.logical_session_id,
+                                    Event::AgentUpdate {
+                                        update: serde_json::json!({
+                                            "sessionUpdate": "current_mode_update",
+                                            "currentModeId": resolved,
+                                        }),
+                                    },
+                                )
+                                .await;
                         }
                         applied.map(|_| ())
                     }
@@ -272,9 +301,13 @@ async fn execute_turn(
                 old.shutdown().await;
                 *last_orch = None;
             }
+            session.detach_delegation();
             let update_store = input.store.clone();
             let update_session_id = input.logical_session_id;
             let controls_lock = Arc::clone(&input.shared.controls);
+            let desired_mode_lock = Arc::clone(&input.shared.desired_mode);
+            let desired_pending_lock = Arc::clone(&input.shared.desired_mode_pending);
+            let update_broker = input.broker.clone();
             let prompt_cancellation = turn.cancellation.child_token();
             let prompt = session.prompt_controlled(
                 &turn.text,
@@ -308,7 +341,23 @@ async fn execute_turn(
                             )
                             .await?;
                         if is_control {
-                            controls_lock.write().await.apply_session_update(&update);
+                            let mut controls = controls_lock.write().await;
+                            controls.apply_session_update(&update);
+                            let mode_after = controls
+                                .mode_option()
+                                .and_then(|option| option.current_value_str().map(str::to_owned));
+                            drop(controls);
+                            if matches!(kind, "current_mode_update" | "config_option_update")
+                                && !*desired_pending_lock.lock().await
+                                && let Some(mode_id) = mode_after
+                            {
+                                *desired_mode_lock.lock().await = Some(mode_id.clone());
+                                update_broker
+                                    .set_policy(acpc_protocol::approval_mode::classify_mode_id(
+                                        &mode_id,
+                                    ))
+                                    .await;
+                            }
                         }
                     }
                     Ok(())
@@ -361,15 +410,58 @@ async fn execute_turn(
         Err(_) if turn.cancellation.is_cancelled() => (TurnOutcome::Cancelled, None),
         Err(error) => (TurnOutcome::Failed, Some(error)),
     };
-    input.queue.finish(turn.id, outcome).await?;
-    if let Some(desired) = input.shared.desired_mode.lock().await.clone()
-        && session
-            .controls()
-            .mode_option()
-            .and_then(|option| option.current_value_str())
-            != Some(desired.as_str())
-    {
-        let _ = session.set_mode(&desired).await;
+    let failure_reason = error.as_ref().map(|err| format!("{err:#}"));
+    input
+        .queue
+        .finish_with_reason(turn.id, outcome, failure_reason)
+        .await?;
+    let fatal_error = error.as_ref().is_some_and(is_fatal_driver_error);
+    if !fatal_error {
+        let pending_mode = {
+            let mut pending = input.shared.desired_mode_pending.lock().await;
+            if *pending {
+                *pending = false;
+                input.shared.desired_mode.lock().await.clone()
+            } else {
+                None
+            }
+        };
+        if let Some(desired) = pending_mode {
+            match session.set_mode(&desired).await {
+                Ok(resolved) => {
+                    *input.shared.desired_mode.lock().await = Some(resolved.clone());
+                    input
+                        .broker
+                        .set_policy(acpc_protocol::approval_mode::classify_mode_id(&resolved))
+                        .await;
+                    let _ = input
+                        .store
+                        .append(
+                            input.logical_session_id,
+                            Event::AgentUpdate {
+                                update: serde_json::json!({
+                                    "sessionUpdate": "current_mode_update",
+                                    "currentModeId": resolved,
+                                }),
+                            },
+                        )
+                        .await;
+                }
+                Err(_) => {
+                    if let Some(actual) = session
+                        .controls()
+                        .mode_option()
+                        .and_then(|option| option.current_value_str().map(str::to_owned))
+                    {
+                        *input.shared.desired_mode.lock().await = Some(actual.clone());
+                        input
+                            .broker
+                            .set_policy(acpc_protocol::approval_mode::classify_mode_id(&actual))
+                            .await;
+                    }
+                }
+            }
+        }
     }
     *input.shared.controls.write().await = session.controls().clone();
     if outcome != TurnOutcome::Finished {
@@ -378,9 +470,52 @@ async fn execute_turn(
         }
         *last_orch = None;
     }
-    if let Some(error) = error {
+    if let Some(error) = error
+        && fatal_error
+    {
         Err(error)
     } else {
         Ok(())
     }
+}
+
+async fn sync_mode_from_update(
+    update: &serde_json::Value,
+    session: &Session,
+    shared: &Shared,
+    broker: &DecisionBroker,
+) {
+    let kind = update
+        .get("sessionUpdate")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if !matches!(kind, "current_mode_update" | "config_option_update") {
+        return;
+    }
+    if *shared.desired_mode_pending.lock().await {
+        return;
+    }
+    if let Some(mode_id) = session
+        .controls()
+        .mode_option()
+        .and_then(|option| option.current_value_str().map(str::to_owned))
+    {
+        *shared.desired_mode.lock().await = Some(mode_id.clone());
+        broker
+            .set_policy(acpc_protocol::approval_mode::classify_mode_id(&mode_id))
+            .await;
+    }
+}
+
+fn is_fatal_driver_error(error: &anyhow::Error) -> bool {
+    let text = format!("{error:#}").to_ascii_lowercase();
+    text.contains("harness connection closed")
+        || text.contains("session history write failed")
+        || text.contains("session history writer closed")
+        || text.contains("failed to write harness input")
+        || text.contains("failed to serialize outgoing message")
+        || text.contains("outgoing message exceeds the frame limit")
+        || text.contains("cancelled prompt did not finish")
+        || text.contains("prompt cancellation")
+        || text.contains("request id overflow")
 }

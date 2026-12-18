@@ -27,14 +27,23 @@ pub async fn prompt(
             record_update(store, logical_session_id, update, &mut display_update).await
         })
         .await;
-    let recorded = if result.is_ok() {
-        store
-            .append(logical_session_id, Event::PromptFinished { turn_id: None })
-            .await
-    } else {
-        store
-            .append(logical_session_id, Event::PromptFailed { turn_id: None })
-            .await
+    let recorded = match &result {
+        Ok(()) => {
+            store
+                .append(logical_session_id, Event::PromptFinished { turn_id: None })
+                .await
+        }
+        Err(error) => {
+            store
+                .append(
+                    logical_session_id,
+                    Event::PromptFailed {
+                        turn_id: None,
+                        reason: Some(error.to_string()),
+                    },
+                )
+                .await
+        }
     };
     recorded?;
     result

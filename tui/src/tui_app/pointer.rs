@@ -281,7 +281,12 @@ fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics:
         .hit_map
         .scrollbar_for_zone(zone)
         .map(|scrollbar| scrollbar.max_offset)
-        .unwrap_or(0);
+        .unwrap_or_else(|| match zone {
+            ScrollZone::Transcript => metrics
+                .total_lines
+                .saturating_sub(metrics.transcript_area.height as usize),
+            _ => 0,
+        });
     let apply = |current: usize| {
         if delta < 0 {
             current.saturating_sub((-delta) as usize)

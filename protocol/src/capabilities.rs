@@ -88,6 +88,8 @@ pub struct SessionControls {
     pub commands: Vec<SessionCommand>,
     #[serde(default)]
     pub supports_research: bool,
+    #[serde(default)]
+    pub mode_uses_v1_rpc: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,31 +219,31 @@ impl SessionControls {
     }
 
     pub fn model_option(&self) -> Option<&SessionConfigOption> {
+        self.find_option_by_category("model")
+    }
+
+    pub fn thought_level_option(&self) -> Option<&SessionConfigOption> {
+        self.find_option_by_category("thought_level")
+    }
+
+    pub fn mode_option(&self) -> Option<&SessionConfigOption> {
+        self.find_option_by_category("mode")
+    }
+
+    fn find_option_by_category(&self, target: &str) -> Option<&SessionConfigOption> {
         self.config_options
             .iter()
             .find(|option| {
                 option
                     .category
                     .as_deref()
-                    .is_some_and(|category| category.eq_ignore_ascii_case("model"))
+                    .is_some_and(|category| category.eq_ignore_ascii_case(target))
             })
             .or_else(|| {
                 self.config_options.iter().find(|option| {
-                    option.category.is_none() && option.id.eq_ignore_ascii_case("model")
+                    option.category.is_none() && option.id.eq_ignore_ascii_case(target)
                 })
             })
-    }
-
-    pub fn thought_level_option(&self) -> Option<&SessionConfigOption> {
-        self.config_options
-            .iter()
-            .find(|option| option.category.as_deref() == Some("thought_level"))
-    }
-
-    pub fn mode_option(&self) -> Option<&SessionConfigOption> {
-        self.config_options
-            .iter()
-            .find(|option| option.category.as_deref() == Some("mode"))
     }
 
     pub fn effective_mode_choices(&self) -> (Vec<SessionConfigChoice>, bool) {
@@ -268,7 +270,17 @@ impl SessionControls {
     }
 
     fn apply_config_options(&mut self, options: &[Value]) {
+        let preserved_v1_mode = if self.mode_uses_v1_rpc {
+            self.mode_option().cloned()
+        } else {
+            None
+        };
         self.config_options = options.iter().filter_map(parse_config_option).collect();
+        if self.mode_option().is_some() {
+            self.mode_uses_v1_rpc = false;
+        } else if let Some(v1_mode) = preserved_v1_mode {
+            self.config_options.push(v1_mode);
+        }
         let Some(model_option) = self.model_option().cloned() else {
             return;
         };
@@ -305,6 +317,7 @@ impl SessionControls {
             return;
         }
         if let Some(option) = crate::approval_mode::parse_v1_modes_option(modes) {
+            self.mode_uses_v1_rpc = true;
             self.config_options.push(option);
         }
     }

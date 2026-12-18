@@ -498,14 +498,23 @@ fn render_review_body(
         ("Decline", HitTarget::FormDecline, text_muted_color()),
         ("Cancel", HitTarget::FormCancel, text_muted_color()),
     ];
-    for (idx, (label, target, color)) in actions.into_iter().enumerate() {
-        let focused = qform.review_selected == idx;
-        let btn = button_span(label, focused, color);
-        lines.push((Line::from(vec![Span::raw("  "), btn]), Some(target)));
-    }
+    let action_lines: Vec<(Line<'static>, Option<HitTarget>)> = actions
+        .into_iter()
+        .enumerate()
+        .map(|(idx, (label, target, color))| {
+            let focused = qform.review_selected == idx;
+            let btn = button_span(label, focused, color);
+            (Line::from(vec![Span::raw("  "), btn]), Some(target))
+        })
+        .collect();
     let view_h = area.height as usize;
-    let mut rendered = Vec::with_capacity(view_h);
-    for (offset, (line, target)) in lines.into_iter().take(view_h).enumerate() {
+    let footer_h = action_lines.len().min(view_h);
+    let summary_budget = view_h.saturating_sub(footer_h);
+    let mut display: Vec<(Line<'static>, Option<HitTarget>)> =
+        lines.into_iter().take(summary_budget).collect();
+    display.extend(action_lines.into_iter().take(footer_h));
+    let mut rendered = Vec::with_capacity(display.len());
+    for (offset, (line, target)) in display.into_iter().enumerate() {
         if let Some(hit) = target {
             hit_map.push_target(
                 Rect::new(area.x, area.y + offset as u16, area.width, 1),

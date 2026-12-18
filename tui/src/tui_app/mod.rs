@@ -33,6 +33,7 @@ mod render_form_dock;
 mod render_form_fields;
 mod render_overlays;
 mod render_transcript;
+mod render_welcome;
 mod render_worker_inspector;
 mod render_workers;
 mod selection;
@@ -46,7 +47,9 @@ mod setup_steps_render;
 mod setup_tiers_render;
 mod state;
 mod state_updates;
+mod terminal_guard;
 mod text_input;
+mod text_sanitize;
 mod theme;
 mod transcript_folds;
 mod ui_chrome;
@@ -61,17 +64,8 @@ use std::time::Duration;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::{ActiveOrchestration, EventSubscription, LocalEventStore};
 use acpc_protocol::events::{Event, SessionEvent};
-use crossterm::event::{
-    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    Event as TermEvent,
-};
-use crossterm::execute;
-use crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
-};
+use crossterm::event::{self, Event as TermEvent, KeyCode, KeyModifiers};
 use futures_util::StreamExt;
-use ratatui::Terminal;
-use ratatui::backend::CrosstermBackend;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -92,6 +86,7 @@ use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, StartSessionRequest, spawn_start_session,
 };
 use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::terminal_guard::{TerminalGuard, create_terminal, draw_synchronized};
 use crate::tui_app::theme::{ThemeId, set_active_theme};
 
 pub struct AppLaunch {
@@ -105,33 +100,6 @@ pub struct AppLaunch {
     pub orchestration_override: Option<ActiveOrchestration>,
     pub bridge_host: Option<String>,
     pub bridge_token: Option<String>,
-}
-
-struct TerminalGuard;
-
-impl TerminalGuard {
-    fn enter() -> anyhow::Result<Self> {
-        enable_raw_mode()?;
-        execute!(
-            io::stdout(),
-            EnterAlternateScreen,
-            EnableBracketedPaste,
-            EnableMouseCapture
-        )?;
-        Ok(Self)
-    }
-}
-
-impl Drop for TerminalGuard {
-    fn drop(&mut self) {
-        let _ = execute!(
-            io::stdout(),
-            DisableMouseCapture,
-            DisableBracketedPaste,
-            LeaveAlternateScreen
-        );
-        let _ = disable_raw_mode();
-    }
 }
 
 pub fn should_use_fullscreen(plain: bool) -> bool {
@@ -263,9 +231,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     }
 
     let mut guard = Some(TerminalGuard::enter()?);
-    let backend = CrosstermBackend::new(io::stdout());
-    let mut terminal = Terminal::new(backend)?;
-    terminal.clear()?;
+    let mut terminal = create_terminal()?;
 
     let (event_tx, mut event_rx) = mpsc::channel(256);
     let input_cancel = CancellationToken::new();
@@ -275,6 +241,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     let mut bridge: Option<LiveBridge> = None;
     let mut quitting = false;
     let mut dirty = true;
+    let mut force_full_redraw = false;
     let mut event_subscription: Option<(Uuid, EventSubscription)> = None;
     let mut decision_subscription: Option<(Uuid, broadcast::Receiver<SessionEvent>)> = None;
     let mut subscription_failed_for: Option<Uuid> = None;
@@ -318,20 +285,28 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         if login_attempt.is_some() && poll_login(&mut login_attempt, &mut state).await {
             dirty = true;
         }
-        if let Some(live) = active.as_ref()
-            && let Some(error) = live.live.driver_error().await
-        {
-            let message = format!("Session driver stopped: {error}");
-            if state.notice != message {
-                state.notice = message;
-                state.active_turn = None;
-                state.turn_started_at = None;
-                state.queued_count = 0;
-                state.pending_permissions.clear();
-                state.pending_forms.clear();
-                state.session_connected = false;
-                dirty = true;
+        let driver_stopped = match active.as_ref() {
+            Some(live) => live.live.driver_error().await,
+            None => None,
+        };
+        if let Some(error) = driver_stopped {
+            if let Some(old) = active.take() {
+                old.shutdown().await;
             }
+            if let Some(old_bridge) = bridge.take() {
+                old_bridge.cancel.cancel();
+                state.bridge_active = false;
+            }
+            event_subscription = None;
+            decision_subscription = None;
+            state.notice = format!("Session driver stopped: {error}");
+            state.active_turn = None;
+            state.turn_started_at = None;
+            state.queued_count = 0;
+            state.pending_permissions.clear();
+            state.pending_forms.clear();
+            state.session_connected = false;
+            dirty = true;
         }
         if state.prune_expired_toast() {
             dirty = true;
@@ -339,13 +314,14 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         if state.prune_workers_retention() {
             dirty = true;
         }
-        if dirty {
-            if let Err(error) = terminal.draw(|frame| {
+        if dirty || force_full_redraw {
+            if let Err(error) = draw_synchronized(&mut terminal, force_full_redraw, |frame| {
                 render::draw(frame, &state, &mut last_metrics);
             }) {
                 break Err(error.into());
             }
             dirty = false;
+            force_full_redraw = false;
         }
         tokio::select! {
             _ = scheduler.next_wakeup(&state, login_attempt.is_some()) => {
@@ -409,7 +385,10 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                 let batch = drain_and_coalesce_events(first_ev, &mut event_rx);
                 for ev in batch {
                     let (action, changed) = match ev {
-                        TermEvent::Resize(_, _) => (UiAction::None, true),
+                        TermEvent::Resize(_, _) | TermEvent::FocusGained => {
+                            force_full_redraw = true;
+                            (UiAction::None, true)
+                        }
                         TermEvent::Paste(text) => {
                             handle_paste(&mut state, &text);
                             (UiAction::None, true)
@@ -420,7 +399,14 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                         TermEvent::Key(key)
                             if key.kind != crossterm::event::KeyEventKind::Release =>
                         {
-                            (handle_key(&mut state, key, &last_metrics), true)
+                            if key.code == KeyCode::Char('l')
+                                && key.modifiers == KeyModifiers::CONTROL
+                            {
+                                force_full_redraw = true;
+                                (UiAction::None, true)
+                            } else {
+                                (handle_key(&mut state, key, &last_metrics), true)
+                            }
                         }
                         _ => (UiAction::None, false),
                     };

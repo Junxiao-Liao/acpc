@@ -252,6 +252,9 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             }
             let has_live = controls.is_some();
             if let Some(controls) = controls {
+                if let Some(mode) = controls.mode_option().and_then(|o| o.current_value_str()) {
+                    state.approval_mode = mode.to_owned();
+                }
                 state.controls = controls;
             }
             if let Some(target) = switched_to.clone() {
@@ -549,6 +552,9 @@ pub async fn apply_session_bg_result(
                 Ok(()) => {
                     if let Some(live) = active.as_ref() {
                         state.controls = live.live.controls().await;
+                        if let Some(mode) = live.live.active_mode().await {
+                            state.approval_mode = mode;
+                        }
                     }
                     state.harness = target.clone();
                     state.workers.clear();

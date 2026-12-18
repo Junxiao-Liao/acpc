@@ -84,6 +84,9 @@ impl EventSubscription {
                             }
                             Err(broadcast::error::RecvError::Closed) => {
                                 self.replay_pending().await?;
+                                if self.pending.is_empty() {
+                                    tokio::time::sleep(FALLBACK_INTERVAL).await;
+                                }
                             }
                         }
                     }
@@ -103,6 +106,9 @@ impl EventSubscription {
                     }
                     Err(broadcast::error::RecvError::Closed) => {
                         self.replay_pending().await?;
+                        if self.pending.is_empty() {
+                            tokio::time::sleep(FALLBACK_INTERVAL).await;
+                        }
                     }
                 }
             }

@@ -87,8 +87,10 @@ impl ComposerEditor {
         let before = &self.text[..self.cursor];
         let trimmed = before.trim_end_matches(|c: char| c.is_whitespace());
         let target = trimmed
-            .rfind(|c: char| c.is_whitespace())
-            .map(|idx| idx + 1)
+            .char_indices()
+            .rev()
+            .find(|(_, c)| c.is_whitespace())
+            .map(|(idx, c)| idx + c.len_utf8())
             .unwrap_or(0);
         self.cursor = target;
     }
@@ -132,8 +134,10 @@ impl ComposerEditor {
             let before = &self.text[..self.cursor];
             let trimmed = before.trim_end_matches(|c: char| c.is_whitespace());
             trimmed
-                .rfind(|c: char| c.is_whitespace())
-                .map(|idx| idx + 1)
+                .char_indices()
+                .rev()
+                .find(|(_, c)| c.is_whitespace())
+                .map(|(idx, c)| idx + c.len_utf8())
                 .unwrap_or(0)
         };
         if start < self.cursor {
@@ -283,7 +287,7 @@ impl ComposerEditor {
                         cursor_vrow = visual_rows.len();
                         let col_w: usize = chunk[..local_col]
                             .iter()
-                            .map(|c| c.width().unwrap_or(1))
+                            .map(|c| editor_char_width(*c))
                             .sum();
                         cursor_vcol = 2 + col_w;
                     }
@@ -310,7 +314,14 @@ impl ComposerEditor {
                 } else {
                     EMPTY_GUTTER
                 };
-                let body: String = chunk.iter().collect();
+                let body: String = chunk
+                    .iter()
+                    .map(|ch| match ch {
+                        '\t' => "    ".to_owned(),
+                        c if c.is_control() => String::new(),
+                        c => c.to_string(),
+                    })
+                    .collect();
                 Line::from(vec![
                     Span::styled(gutter, prompt_style),
                     Span::styled(body, Style::default().fg(text_color())),
@@ -368,7 +379,7 @@ impl ComposerEditor {
         let mut used = 0usize;
         let mut char_col = 0usize;
         for ch in chunk {
-            let ch_w = ch.width().unwrap_or(1).max(1);
+            let ch_w = editor_char_width(*ch);
             if used + ch_w / 2 >= target_width {
                 break;
             }
@@ -422,13 +433,21 @@ fn byte_index_at_char_col(line: &str, col: usize) -> usize {
         .unwrap_or(line.len())
 }
 
+fn editor_char_width(ch: char) -> usize {
+    match ch {
+        '\t' => 4,
+        c if c.is_control() => 0,
+        c => c.width().unwrap_or(0),
+    }
+}
+
 fn wrap_chars(text: &str, max_width: usize) -> Vec<Vec<char>> {
     let mut rows = Vec::new();
     let mut current = Vec::new();
     let mut width = 0usize;
     for ch in text.chars() {
-        let cw = ch.width().unwrap_or(1).max(1);
-        if !current.is_empty() && width + cw > max_width {
+        let cw = editor_char_width(ch);
+        if !current.is_empty() && cw > 0 && width + cw > max_width {
             rows.push(std::mem::take(&mut current));
             width = 0;
         }

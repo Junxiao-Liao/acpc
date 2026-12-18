@@ -381,10 +381,7 @@ impl DecisionBroker {
             },
         );
         let _ = self.notifications.send(event);
-        Ok(ApprovalOpening::Pending {
-            decision_id,
-            response,
-        })
+        Ok(ApprovalOpening::Pending { response })
     }
 
     pub(crate) async fn open_form(
@@ -447,10 +444,7 @@ impl DecisionBroker {
             },
         );
         let _ = self.notifications.send(event);
-        Ok(ApprovalOpening::Pending {
-            decision_id,
-            response,
-        })
+        Ok(ApprovalOpening::Pending { response })
     }
 
     pub(crate) async fn clear_grants(&self) {

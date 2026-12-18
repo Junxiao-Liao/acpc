@@ -59,6 +59,8 @@ pub enum Event {
     PromptFailed {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn_id: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     QueuedPromptDiscarded {
         turn_id: Uuid,

@@ -325,10 +325,19 @@ pub fn extract_screen_text(buffer: &Buffer, selection: &ScreenSelection) -> Opti
             max_col
         };
         let mut line = String::new();
+        let mut skip_cols = 0usize;
         for col in c_from..=c_to {
+            if skip_cols > 0 {
+                skip_cols -= 1;
+                continue;
+            }
             if let Some(cell) = buffer.cell((col, row)) {
                 let sym = cell.symbol();
                 if !sym.is_empty() {
+                    let w = sym.width();
+                    if w > 1 {
+                        skip_cols = w - 1;
+                    }
                     line.push_str(sym);
                 }
             }
