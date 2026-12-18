@@ -21,7 +21,7 @@ podman compose up -d --build host
 container="$(podman ps -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --filter "label=com.docker.compose.service=host")"
 test -n "$container"
 test -z "$(podman port "$container")"
-podman compose run -T --rm --no-deps tunnel tunnel run --help | grep -- --token-file
+podman run --rm "$CLOUDFLARED_IMAGE" tunnel run --help | grep -- --token-file
 podman run --rm -i --network "container:$container" docker.io/library/python:3.12-alpine python - <<'PY'
 import http.client
 
