@@ -112,7 +112,7 @@ fn is_delegation_mcp_tool_call(tool_call: &Value) -> bool {
     if is_codex_delegation_mcp_tool_call(tool_call) {
         return true;
     }
-    let known_tools = ["spawn_subagent", "send_subagent", "cancel_subagent"];
+    let known_tools = advertised_tool_names();
     let raw_input = tool_call.get("rawInput");
     let server_is_subagents = raw_input
         .and_then(|input| {
@@ -134,12 +134,12 @@ fn is_delegation_mcp_tool_call(tool_call: &Value) -> bool {
         .or_else(|| tool_call.get("name").and_then(Value::as_str))
         .or_else(|| tool_call.get("title").and_then(Value::as_str))
         .unwrap_or("");
-    let matched_tool = known_tools.iter().copied().find(|tool| {
-        raw_tool_name == *tool
+    let matched_tool = known_tools.iter().find(|tool| {
+        raw_tool_name == tool.as_str()
             || raw_tool_name == format!("mcp__acpc-subagents__{tool}")
             || raw_tool_name == format!("acpc-subagents/{tool}")
             || raw_tool_name == format!("acpc-subagents:{tool}")
-            || (server_is_subagents && raw_tool_name.contains(tool))
+            || (server_is_subagents && raw_tool_name.contains(tool.as_str()))
     });
     let Some(tool_name) = matched_tool else {
         return false;
@@ -189,27 +189,16 @@ fn is_codex_delegation_mcp_tool_call(tool_call: &Value) -> bool {
         return false;
     };
     let message = request.get("message").and_then(Value::as_str).unwrap_or("");
-    let tools = [
-        (
-            "spawn_subagent",
-            "Spawn a downstream subagent, run a bounded task, and return its report.",
-        ),
-        (
-            "send_subagent",
-            "Send a follow-up task to an existing live downstream subagent.",
-        ),
-        ("cancel_subagent", "Cancel and close a downstream subagent."),
-    ];
-    for (name, description) in tools {
+    for (name, description) in advertised_tools() {
         let titled = meta
             .get("tool_title")
             .or_else(|| meta.get("tool_name"))
             .and_then(Value::as_str)
-            == Some(name);
+            == Some(name.as_str());
         if !titled && !message.contains(&format!("tool \"{name}\"")) {
             continue;
         }
-        if meta.get("tool_description").and_then(Value::as_str) != Some(description) {
+        if meta.get("tool_description").and_then(Value::as_str) != Some(description.as_str()) {
             continue;
         }
         let params = json!({"name":name,"arguments":arguments});
@@ -218,6 +207,29 @@ fn is_codex_delegation_mcp_tool_call(tool_call: &Value) -> bool {
         }
     }
     false
+}
+
+fn advertised_tools() -> Vec<(String, String)> {
+    crate::orchestration::mcp_bridge::subagent_tool_definitions()
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|tool| {
+                    let name = tool.get("name").and_then(Value::as_str)?;
+                    let description = tool.get("description").and_then(Value::as_str)?;
+                    Some((name.to_owned(), description.to_owned()))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn advertised_tool_names() -> Vec<String> {
+    advertised_tools()
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect()
 }
 
 fn is_delegation_command(actual: &str, command: &str, token: &str) -> bool {
@@ -241,8 +253,9 @@ fn is_delegation_command(actual: &str, command: &str, token: &str) -> bool {
         return false;
     }
     match action {
-        "spawn" | "send" => actual.len() == expected.len() + 4,
-        "cancel" => actual.len() == expected.len() + 3,
+        "spawn" | "send" | "resolve" | "resolve_review" => actual.len() == expected.len() + 4,
+        "await" | "cancel" => actual.len() == expected.len() + 3,
+        "list" => actual.len() == expected.len() + 2,
         _ => false,
     }
 }

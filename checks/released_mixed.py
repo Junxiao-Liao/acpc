@@ -1,25 +1,13 @@
 import json
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-import re
-import shlex
 import subprocess
 import sys
 
-from released_codex import Provider, prepare, with_provider
-from released_codex_orchestration import LEAF_TASK, ROOT_TASK, turns, verify
+from released_codex import MachineProvider, payload_strings, prepare, with_provider
+from released_codex_orchestration import ROOT_TASK, decide, verify
 from released_lh_setup import configure_model
 from stdio import session_id_from_stderr
-
-
-def payload_strings(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, list):
-        for item in value:
-            yield from payload_strings(item)
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from payload_strings(item)
 
 
 def sse_body(chunks):
@@ -44,11 +32,7 @@ def complete_reply(text):
     }).encode()
 
 
-def ipc_spawn_reply(payload_text, call_id):
-    match = re.search(r"\bacpc-worker\s+spawn\s+([0-9a-f]{64})\s+", payload_text)
-    if not match:
-        return None
-    command = f"acpc-worker spawn {match.group(1)} leaf {shlex.quote(LEAF_TASK)}"
+def bash_reply(command, call_id):
     arguments = json.dumps({"command": command}, separators=(",", ":"))
     return [{
         "choices": [{
@@ -66,7 +50,10 @@ def ipc_spawn_reply(payload_text, call_id):
     }]
 
 
-class LhProvider(Provider):
+class LhMachineProvider(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
     def write_body(self, body, content_type):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
@@ -76,6 +63,10 @@ class LhProvider(Provider):
 
     def write_chunks(self, chunks):
         self.write_body(sse_body(chunks), "text/event-stream")
+
+    def do_GET(self):
+        self.server.errors.append(f"unexpected lh GET {self.path}")
+        self.send_error(400)
 
     def do_POST(self):
         if self.path != "/chat/completions":
@@ -88,34 +79,33 @@ class LhProvider(Provider):
             self.server.errors.append("lh provider received invalid JSON")
             self.send_error(400)
             return
-        payload_text = "\n".join(payload_strings(payload))
-        if "You are a command approval reviewer for a coding agent." in payload_text:
+        full_text = "\n".join(payload_strings(payload))
+        if "You are a command approval reviewer for a coding agent." in full_text:
             self.write_body(complete_reply("REVIEW\nneeds user decision"), "application/json")
             return
         index = self.server.requests
-        if index >= len(self.server.turns):
-            self.server.errors.append(f"unexpected lh POST {self.path} (request {index + 1})")
-            self.send_error(400)
-            return
         self.server.requests += 1
-        needles, reply = self.server.turns[index]
-        if not all(needle in payload_text for needle in needles):
-            self.server.errors.append(f"lh turn {index + 1} did not receive {needles!r}")
+        messages = payload.get("messages", [])
+        last = messages[-1] if messages else {}
+        if last.get("role") == "tool":
+            last_kind = "tool_output"
+            last_text = str(last.get("content", ""))
+        else:
+            last_kind = "message"
+            last_text = str(last.get("content", ""))
+        decision = decide(full_text, last_kind, last_text, self.server.tier, "bash")
+        kind = decision[0]
+        if kind == "error":
+            self.server.errors.append(f"lh machine request {index + 1}: {decision[1]}")
             self.send_error(400)
             return
-        if self.server.before_reply is not None and not self.server.before_reply():
-            self.server.errors.append("lh provider reply gate timed out")
-            self.send_error(503)
-            return
-        if isinstance(reply, dict) and reply.get("ipc_spawn"):
-            chunks = ipc_spawn_reply(payload_text, f"call_fixture_{index}")
-            if chunks is None:
-                self.server.errors.append(f"lh turn {index + 1} did not expose an acpc-worker token")
-                self.send_error(400)
-                return
+        if kind == "text":
+            self.write_chunks(text_reply(decision[1]))
+        elif kind == "bash":
+            self.write_chunks(bash_reply(decision[1], f"call_fixture_{index}"))
         else:
-            chunks = text_reply(reply)
-        self.write_chunks(chunks)
+            self.server.errors.append(f"lh machine request {index + 1}: unsupported decision {kind}")
+            self.send_error(400)
 
 
 def install_provider(lh, root, workspace, env, port):
@@ -169,21 +159,19 @@ def run_mixed(codex, root, server, lh, lh_port, tier):
 
 def check(codex, lh):
     for tier in (2, 3):
-        all_turns = turns(tier, middle_ipc=(tier == 3))
-        lh_indexes = {1} if tier == 2 else {1, 3}
-        lh_turns = [turn for index, turn in enumerate(all_turns) if index in lh_indexes]
-        codex_turns = [turn for index, turn in enumerate(all_turns) if index not in lh_indexes]
-
-        def with_lh_provider(_, _lh_root, lh_server):
+        def with_lh_provider(_, _lh_root, lh_server, tier=tier):
+            lh_server.tier = tier
             try:
-                with_provider(codex, codex_turns,
-                              lambda binary, root, server: run_mixed(binary, root, server, lh, lh_server.server_port, tier))
+                def scenario(binary, root, server):
+                    server.tier = tier
+                    run_mixed(binary, root, server, lh, lh_server.server_port, tier)
+                with_provider(codex, (), scenario, MachineProvider)
             except AssertionError:
                 if lh_server.errors:
                     print(f"lh provider errors: {lh_server.errors}", file=sys.stderr)
                 raise
 
-        with_provider(lh, lh_turns, with_lh_provider, LhProvider)
+        with_provider(lh, (), with_lh_provider, LhMachineProvider)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ import sys
 import tempfile
 import threading
 
-from released_codex_orchestration import ROOT_TASK, turns, verify
+from released_codex_orchestration import ROOT_TASK, decide, verify
 from stdio import executable_path, session_id_from_stderr
 
 TURNS = (
@@ -105,6 +105,72 @@ class Provider(BaseHTTPRequestHandler):
             self.send_error(503)
             return
         body = reply_stream(index, reply)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def mcp_call_stream(index, name, arguments):
+    response_id = f"resp_fixture_{index}"
+    encoded = json.dumps(arguments, separators=(",", ":"))
+    events = [
+        {"type": "response.created", "response": {"id": response_id}},
+        {"type": "response.output_item.done", "item": {
+            "type": "function_call",
+            "call_id": f"call_fixture_{index}",
+            "namespace": "mcp__acpc_subagents",
+            "name": name,
+            "arguments": encoded,
+        }},
+        {"type": "response.completed", "response": {"id": response_id, "usage": {
+            "input_tokens": 0, "input_tokens_details": None, "output_tokens": 0,
+            "output_tokens_details": None, "total_tokens": 0,
+        }}},
+    ]
+    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events).encode()
+
+
+class MachineProvider(Provider):
+    def do_POST(self):
+        if self.path != "/v1/responses":
+            self.server.errors.append(f"unexpected POST {self.path}")
+            self.send_error(400)
+            return
+        try:
+            payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+        except (ValueError, UnicodeError):
+            self.server.errors.append("provider received invalid JSON")
+            self.send_error(400)
+            return
+        index = self.server.requests
+        self.server.requests += 1
+        inputs = payload.get("input", [])
+        last = inputs[-1] if inputs else {}
+        full_text = "\n".join(payload_strings(payload))
+        if last.get("type") == "function_call_output":
+            last_kind = "tool_output"
+            last_text = str(last.get("output", ""))
+        else:
+            last_kind = "message"
+            last_text = str(last.get("content", ""))
+        decision = decide(full_text, last_kind, last_text, self.server.tier, "mcp")
+        kind = decision[0]
+        if kind == "error":
+            self.server.errors.append(f"machine request {index + 1}: {decision[1]}")
+            self.send_error(400)
+            return
+        if kind == "spawn":
+            body = mcp_call_stream(index, "spawn_subagent", {"worker": decision[1], "task": decision[2]})
+        elif kind == "await":
+            body = mcp_call_stream(index, "await_subagent", {"handle": decision[1]})
+        elif kind == "text":
+            body = response_stream(index, decision[1])
+        else:
+            self.server.errors.append(f"machine request {index + 1}: unsupported decision {kind}")
+            self.send_error(400)
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Content-Length", str(len(body)))
@@ -214,13 +280,18 @@ def with_provider(codex, script, scenario, handler=Provider):
         finally:
             server.shutdown()
             thread.join(timeout=5)
-        assert server.requests == len(script) and not server.errors, (server.requests, server.errors)
+        if script:
+            assert server.requests == len(script), (server.requests, server.errors)
+        assert not server.errors, server.errors
 
 
 def check(codex):
     with_provider(codex, [((prompt,), reply) for prompt, reply in TURNS], run_acpc)
     for tier in (2, 3):
-        with_provider(codex, turns(tier), lambda binary, root, server: run_orchestration(binary, root, server, tier))
+        def scenario(binary, root, server, tier=tier):
+            server.tier = tier
+            run_orchestration(binary, root, server, tier)
+        with_provider(codex, (), scenario, MachineProvider)
 
 
 if __name__ == "__main__":
