@@ -6,13 +6,14 @@ test ! -e deploy/host.env && test ! -L deploy/host.env
 project="$(mktemp -d)"
 export COMPOSE_PROJECT_NAME="acpc-pages-ci-$$"
 export COMPOSE_FILE="deploy/compose.pages.yml:$project/compose.test.yml"
+export PODMAN_COMPOSE_PROVIDER="${PODMAN_COMPOSE_PROVIDER:-podman-compose}"
 export ACPC_HOST_BINARY=target/debug/acpc-host
-export CADDY_IMAGE=caddy:2.11-alpine
+export CADDY_IMAGE=docker.io/library/caddy:2.11-alpine
 export ACPC_ORIGIN_HOST=origin.example.test
 export ACPC_PUBLIC_HOST=acpc.example.com
 export ACPC_ORIGIN_SECRET="$(printf '%064d' 2)"
 
-trap 'docker compose down --volumes >/dev/null || true; rm -f -- deploy/auth.json deploy/host.env "$project"/{compose.test.yml,Caddyfile,origin.pem,origin.key}; rmdir -- "$project"' EXIT
+trap 'podman compose down --volumes >/dev/null || true; rm -f -- deploy/auth.json deploy/host.env "$project"/{compose.test.yml,Caddyfile,origin.pem,origin.key}; rmdir -- "$project"' EXIT
 cp deploy/auth.example.json deploy/auth.json
 printf 'ACPC_SIGNING_KEY=%064d\nACPC_RESEND_API_KEY=fixture-not-a-key\n' 1 > deploy/host.env
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$ACPC_ORIGIN_HOST" \
@@ -34,9 +35,11 @@ services:
       - "$project/origin.key:/fixture/origin.key:ro"
 YAML
 
-docker compose config --quiet
-docker compose up --build -d
-address="$(docker compose port host 443)"
+podman compose config --quiet
+podman compose up --build -d
+container="$(podman ps -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --filter "label=com.docker.compose.service=host")"
+test -n "$container"
+address="$(podman port "$container" 443)"
 port="${address##*:}"
 url="https://$ACPC_ORIGIN_HOST:$port"
 status() {
@@ -53,7 +56,7 @@ for _ in {1..20}; do
     sleep 0.5
 done
 if [[ "$ready" = 0 ]]; then
-    docker compose logs --tail 20
+    podman compose logs --tail 20
     exit 1
 fi
 origin_secret="X-Acpc-Origin-Secret: $ACPC_ORIGIN_SECRET"

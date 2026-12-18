@@ -13,7 +13,7 @@ printf 'fixture-not-in-state\n' > "$fixture/deploy/.env"
 printf 'fixture-not-in-state\n' > "$fixture/deploy/.env.pages"
 printf 'fixture-not-in-state\n' > "$fixture/deploy/auth.json"
 printf 'fixture-not-in-state\n' > "$fixture/deploy/host.env"
-cat > "$fixture/bin/docker" <<'SH'
+cat > "$fixture/bin/podman" <<'SH'
 #!/bin/bash
 set -euo pipefail
 test "$PWD" = "$FIXTURE_DEPLOY"
@@ -21,7 +21,7 @@ test "$ACPC_HOST_BINARY" = target/debug/acpc-host
 test -z "${ACPC_ORIGIN_SECRET:-}"
 printf '%s\n' "$*" >> "$COMPOSE_CALLS"
 SH
-chmod +x "$fixture/bin/docker"
+chmod +x "$fixture/bin/podman"
 export PATH="$fixture/bin:$PATH"
 export FIXTURE_DEPLOY="$fixture/deploy"
 export COMPOSE_CALLS="$fixture/compose.calls"

@@ -144,9 +144,9 @@ jobs:
         run: cargo build --locked -p acpc-host-server --features cloud-catalog
       - if: matrix.os == 'ubuntu-latest'
         run: |
-          if ! command -v podman >/dev/null 2>&1; then
+          if ! command -v podman >/dev/null 2>&1 || ! command -v podman-compose >/dev/null 2>&1; then
             sudo apt-get update
-            sudo apt-get install -y podman
+            sudo apt-get install -y podman podman-compose
           fi
       - if: matrix.os == 'ubuntu-latest'
         run: podman pull docker.io/library/python:3.12-alpine

@@ -37,8 +37,8 @@ resource "terraform_data" "compose_release" {
         printf '%s\n' 'Configure the ingress env file, auth.json and host.env before applying.' >&2
         exit 1
       }
-      docker compose --project-name "$ACPC_PROJECT" --env-file "$ACPC_ENV" --file "$ACPC_COMPOSE" config --quiet
-      docker compose --project-name "$ACPC_PROJECT" --env-file "$ACPC_ENV" --file "$ACPC_COMPOSE" up -d --build --remove-orphans --force-recreate
+      podman compose --project-name "$ACPC_PROJECT" --env-file "$ACPC_ENV" --file "$ACPC_COMPOSE" config --quiet
+      podman compose --project-name "$ACPC_PROJECT" --env-file "$ACPC_ENV" --file "$ACPC_COMPOSE" up -d --build --remove-orphans --force-recreate
     EOT
   }
 }

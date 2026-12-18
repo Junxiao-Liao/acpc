@@ -9,13 +9,13 @@ Two ingress modes are available:
 
 ## Build the binary
 
-The image packages a prebuilt Linux glibc binary; no compilation happens inside Docker. Build on Linux for the target architecture, with glibc no newer than 2.41 (the `debian:trixie-slim` runtime):
+The image packages a prebuilt Linux glibc binary; no compilation happens inside the container build. Build on Linux for the target architecture, with glibc no newer than 2.41 (the `debian:trixie-slim` runtime):
 
 ```sh
 cargo build --release --locked -p acpc-host-server --features cloud-catalog
 ```
 
-The Docker build context includes only `target/release/acpc-host` and `target/debug/acpc-host`. If you use a different Cargo target directory, put the Linux binary at one of these paths. Set `ACPC_HOST_BINARY=target/debug/acpc-host` in `.env` to package the debug build.
+The container build context includes only `target/release/acpc-host` and `target/debug/acpc-host`. If you use a different Cargo target directory, put the Linux binary at one of these paths. Set `ACPC_HOST_BINARY=target/debug/acpc-host` in `.env` to package the debug build.
 
 ## Named Cloudflare Tunnel
 
@@ -51,8 +51,8 @@ In the Cloudflare dashboard, create or edit the named tunnel and add a public ho
 ### Run
 
 ```sh
-docker compose --env-file .env -f compose.tunnel.yml config --quiet
-docker compose --env-file .env -f compose.tunnel.yml up -d --build
+podman compose --env-file .env -f compose.tunnel.yml config --quiet
+podman compose --env-file .env -f compose.tunnel.yml up -d --build
 ```
 
 Both containers run read-only as UID 65532 with all capabilities dropped and no new privileges. The tunnel shares the host container's network namespace, so nothing else is exposed.
@@ -74,7 +74,7 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
    - `CADDY_IMAGE`: pin the Caddy image tag or digest yourself.
    - `ACPC_ORIGIN_HOST`: the VPS hostname, for example `example.203.0.113.10.sslip.io`.
    - `ACPC_PUBLIC_HOST`: the Pages hostname, for example `example.pages.dev`.
-   - `ACPC_ORIGIN_SECRET`: generate with `openssl rand -hex 32` (64 lowercase hex). Do not log, commit, or expose it — note that `docker compose config` prints expanded secrets, so avoid running it where output is captured. Set the `.env.pages` file mode to `0600`.
+   - `ACPC_ORIGIN_SECRET`: generate with `openssl rand -hex 32` (64 lowercase hex). Do not log, commit, or expose it — note that `podman compose config` prints expanded secrets, so avoid running it where output is captured. Set the `.env.pages` file mode to `0600`.
    Set the same value as a secret in the Pages project so the two ends match.
 3. Keep `auth.json` and `host.env` exactly as in the tunnel template, except that `public_origin` in `auth.json` must be the Pages origin, for example `https://example.pages.dev` — not the VPS origin hostname.
 4. In the already-created operator Pages project, configure the variable `ACPC_ORIGIN` as `https://<ACPC_ORIGIN_HOST>` and the secret `ACPC_ORIGIN_SECRET` identical to the private Caddy env value. The middleware validates both before proxying.
@@ -100,8 +100,8 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 6. Validate the Compose file and start the stack from `deploy`:
 
    ```sh
-   docker compose --env-file .env.pages -f compose.pages.yml config --quiet
-   docker compose --env-file .env.pages -f compose.pages.yml up -d --build
+   podman compose --env-file .env.pages -f compose.pages.yml config --quiet
+   podman compose --env-file .env.pages -f compose.pages.yml up -d --build
    ```
 
 ### Zero-domain caveats
@@ -128,7 +128,7 @@ Rootless Podman must be available to the host-server process as the same user th
 
 ## OpenTofu or Terraform
 
-The `deploy/tofu` configuration can drive either ingress template on an existing Linux machine with local Docker Compose v2 and the prebuilt host binary (release by default). Copy the example variables and edit them:
+The `deploy/tofu` configuration can drive either ingress template on an existing Linux machine with local Podman Compose (`podman` + `podman-compose`; set `PODMAN_COMPOSE_PROVIDER=podman-compose` if `docker-compose` is also installed without a running Podman socket) and the prebuilt host binary (release by default). Copy the example variables and edit them:
 
 ```sh
 cp deploy/tofu/example.tfvars.example deploy/tofu/local.tfvars

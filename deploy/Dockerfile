@@ -1,4 +1,4 @@
-FROM debian:trixie-slim
+FROM docker.io/library/debian:trixie-slim
 
 ARG HOST_BINARY=target/release/acpc-host
 
