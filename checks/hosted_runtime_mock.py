@@ -48,13 +48,17 @@ while True:
                 launches.write(target + "\n")
         except Exception:
             pass
-        write({"jsonrpc":"2.0","id":req,"result":{"sessionId":"mock-session","models":{"currentModelId":model,"availableModels":[{"modelId":"alpha-fast","name":"Alpha"},{"modelId":"beta-deep","name":"Beta"},{"modelId":"tiny","name":"Tiny"}]}}})
+        write({"jsonrpc":"2.0","id":req,"result":{"sessionId":"mock-session","models":{"currentModelId":model,"availableModels":[{"modelId":"alpha-fast","name":"Alpha"},{"modelId":"beta-deep","name":"Beta"},{"modelId":"tiny","name":"Tiny"}]},"configOptions":[{"id":"thought_level","name":"Effort","category":"thought_level","type":"select","currentValue":"medium","options":[{"value":"low","name":"Low"},{"value":"medium","name":"Medium"},{"value":"high","name":"High"}]}]}})
     elif method == "session/set_model":
         model = params.get("modelId", model)
         write({"jsonrpc":"2.0","id":req,"result":{}})
     elif method == "session/set_config_option":
-        model = params.get("value", model)
-        write({"jsonrpc":"2.0","id":req,"result":{"configOptions":[{"id":"model","currentValue":model}]}})
+        config_id = params.get("configId", "")
+        if config_id == "thought_level":
+            write({"jsonrpc":"2.0","id":req,"result":{"configOptions":[{"id":"thought_level","category":"thought_level","type":"select","currentValue":params.get("value","medium"),"options":[{"value":"low","name":"Low"},{"value":"medium","name":"Medium"},{"value":"high","name":"High"}]}]}})
+        else:
+            model = params.get("value", model)
+            write({"jsonrpc":"2.0","id":req,"result":{"configOptions":[{"id":"model","currentValue":model}]}})
     elif method == "session/prompt":
         session = params.get("sessionId")
         text = (params.get("prompt") or [{}])[0].get("text", "")
@@ -556,6 +560,23 @@ def hosted_case(root, config):
             assert status == 201 and isinstance(secret.get("expires_at_ms"), int), (status, secret)
             status, secret_status, _ = auth.request(port, "GET", "/api/secret-chats/" + secret["id"] + "/status", headers=owner)
             assert status == 200 and secret_status.get("expires_at_ms") == secret["expires_at_ms"], (status, secret_status)
+            secret_base = "/api/secret-chats/" + secret["id"]
+            status, controls, _ = auth.request(port, "GET", secret_base + "/controls", headers=owner)
+            assert status == 200, (status, controls)
+            assert [item["id"] for item in controls.get("models", [])] == ["alpha-fast", "beta-deep", "tiny"], controls
+            assert controls.get("current_model") == "alpha-fast", controls
+            thought = next((item for item in controls.get("config_options", []) if item.get("category") == "thought_level"), None)
+            assert thought is not None and thought["kind"]["current_value"] == "medium", controls
+            assert auth.request(port, "GET", secret_base + "/controls", headers=foreign)[0] == 404
+            status, searched, _ = auth.request(port, "GET", secret_base + "/models?q=beta", headers=owner)
+            assert status == 200 and [item["id"] for item in searched["matches"]] == ["beta-deep"], (status, searched)
+            status, model_result, _ = auth.request(port, "POST", secret_base + "/model", {"model_id": "beta-deep"}, owner)
+            assert status == 200 and model_result.get("model_id") == "beta-deep", (status, model_result)
+            status, effort_result, _ = auth.request(port, "POST", secret_base + "/effort", {"thought_level": "high"}, owner)
+            assert status == 200 and effort_result.get("thought_level") == "high", (status, effort_result)
+            status, mode_result, _ = auth.request(port, "POST", secret_base + "/mode", {"mode_id": "manual"}, owner)
+            assert status == 200 and mode_result.get("mode_id") == "manual", (status, mode_result)
+            assert auth.request(port, "POST", secret_base + "/model", {"model_id": "beta-deep"}, foreign)[0] == 404
 
 
 def capacity_case(root):

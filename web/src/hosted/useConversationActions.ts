@@ -11,7 +11,11 @@ import {
   resolveSecretPermission,
   resolveWorkPermission,
   listCloudResearch,
+  searchSecretModels,
   searchWorkModels,
+  setSecretEffort,
+  setSecretMode,
+  setSecretModel,
   setWorkEffort,
   setWorkMode,
   setWorkModel,
@@ -358,6 +362,7 @@ export function useConversationActions({
     async (query: string): Promise<ModelSearchResult> => {
       const signal = lifetimeRef.current?.signal
       if (kind === 'work') return searchWorkModels(id, query, signal)
+      if (kind === 'secret') return searchSecretModels(id, query, signal)
       return {
         guidance: 'No models reported for this session.',
         matches: [],
@@ -370,9 +375,10 @@ export function useConversationActions({
   const selectModel = useCallback(
     async (modelId: string): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || kind !== 'work') return false
+      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret')) return false
       try {
-        await setWorkModel(id, modelId, signal)
+        if (kind === 'secret') await setSecretModel(id, modelId, signal)
+        else await setWorkModel(id, modelId, signal)
         setNotice(`Model switched to ${modelId}.`)
         return true
       } catch {
@@ -386,9 +392,10 @@ export function useConversationActions({
   const selectEffort = useCallback(
     async (thoughtLevel: string): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || kind !== 'work') return false
+      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret')) return false
       try {
-        await setWorkEffort(id, thoughtLevel, signal)
+        if (kind === 'secret') await setSecretEffort(id, thoughtLevel, signal)
+        else await setWorkEffort(id, thoughtLevel, signal)
         setNotice(`Effort switched to ${thoughtLevel}.`)
         return true
       } catch {
@@ -402,9 +409,10 @@ export function useConversationActions({
   const selectMode = useCallback(
     async (modeId: string): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || kind !== 'work') return false
+      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret')) return false
       try {
-        await setWorkMode(id, modeId, signal)
+        if (kind === 'secret') await setSecretMode(id, modeId, signal)
+        else await setWorkMode(id, modeId, signal)
         setNotice(`Execution mode switched to ${modeId}.`)
         return true
       } catch {

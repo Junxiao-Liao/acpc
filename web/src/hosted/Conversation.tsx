@@ -163,7 +163,8 @@ export function Conversation({
   const forms = useMemo(() => decisionFormsEnabled ? pendingForms(view.liveEvents) : [], [decisionFormsEnabled, view.liveEvents])
   const turns = useMemo(() => projectSecretTurns(view.liveEvents), [view.liveEvents])
   const activeTurn = turns.active !== null
-  const thoughtControl = thoughtLevelControl(selection.controls)
+  const effectiveControls = selection.kind === 'secret' ? (view.secretControls ?? undefined) : selection.controls
+  const thoughtControl = thoughtLevelControl(effectiveControls)
   const liveControls = useMemo(() => liveControlValues(view.liveEvents, selection.id), [view.liveEvents, selection.id])
   const [optimisticEffort, setOptimisticEffort] = useState<string | undefined>(undefined)
   const [optimisticModel, setOptimisticModel] = useState<string | undefined>(undefined)
@@ -172,7 +173,7 @@ export function Conversation({
   }, [selection.id, liveControls.effort, thoughtControl.current])
   useEffect(() => {
     setOptimisticModel(undefined)
-  }, [selection.id, liveControls.model, selection.controls?.current_model])
+  }, [selection.id, liveControls.model, effectiveControls?.current_model])
   const workers = useProjectedWorkers(view.workerEvents)
   const workerRows = useWorkerTreeRows(workers, selection.id)
   const inspectedWorker = workerInspectorId === null ? undefined : workers.find((worker) => worker.id === workerInspectorId)
@@ -180,11 +181,12 @@ export function Conversation({
   const canResearch =
     selection.kind === 'cloud' || (selection.kind === 'work' && selection.controls?.supports_research === true)
   const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
-  const canControlSession = selection.kind === 'work' && ((selection.controls?.models.length ?? 0) > 0 || controlEffortOptions.length > 0)
-  const modeControlOptions = modeControl(selection.controls)
+  const canControlSession = (selection.kind === 'work' || selection.kind === 'secret') && ((effectiveControls?.models.length ?? 0) > 0 || controlEffortOptions.length > 0)
+  const modeControlOptions = modeControl(effectiveControls)
   const controlModeOptions = liveControls.modeOptions ?? modeControlOptions.options
-  const supportsMode = selection.kind === 'work'
-    && (selection.origin === 'hosted' || (selection.bridge_capabilities ?? []).includes('set_mode'))
+  const supportsMode = (selection.kind === 'work'
+    && (selection.origin === 'hosted' || (selection.bridge_capabilities ?? []).includes('set_mode')))
+    || selection.kind === 'secret'
   const [optimisticMode, setOptimisticMode] = useState<string | undefined>(undefined)
   useEffect(() => {
     setOptimisticMode(undefined)
@@ -244,7 +246,7 @@ export function Conversation({
         </select>
       )}
       <ModelSearchControl
-        currentModel={optimisticModel ?? liveControls.model ?? selection.controls?.current_model}
+        currentModel={optimisticModel ?? liveControls.model ?? effectiveControls?.current_model}
         currentEffort={optimisticEffort ?? liveControls.effort ?? (controlEffortOptions.length === 0 && liveControls.effortOptions !== undefined ? undefined : thoughtControl.current)}
         effortOptions={controlEffortOptions}
         disabled={!view.ready}

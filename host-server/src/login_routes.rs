@@ -25,27 +25,27 @@ pub(crate) struct LoginAttempts {
 
 #[derive(Deserialize)]
 pub(crate) struct ModelSearchQuery {
-    q: Option<String>,
+    pub(crate) q: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetModelBody {
-    model_id: String,
-    tier: Option<String>,
+    pub(crate) model_id: String,
+    pub(crate) tier: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetEffortBody {
-    thought_level: String,
-    tier: Option<String>,
+    pub(crate) thought_level: String,
+    pub(crate) tier: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetModeBody {
-    mode_id: String,
+    pub(crate) mode_id: String,
 }
 
 pub(crate) async fn session_controls(

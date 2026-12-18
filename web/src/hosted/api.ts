@@ -314,6 +314,26 @@ export function switchWorkHarness(id: string, harness: string, signal?: AbortSig
   return request(`/api/works/${encodeURIComponent(id)}/switch`, { method: 'POST', body: { harness }, signal })
 }
 
+export function fetchSecretControls(id: string, signal?: AbortSignal): Promise<import('./types').SessionControls> {
+  return request<import('./types').SessionControls>(`/api/secret-chats/${encodeURIComponent(id)}/controls`, { signal })
+}
+
+export function searchSecretModels(id: string, q: string, signal?: AbortSignal): Promise<ModelSearchResult> {
+  return request<ModelSearchResult>(`/api/secret-chats/${encodeURIComponent(id)}/models?q=${encodeURIComponent(q)}`, { signal })
+}
+
+export function setSecretModel(id: string, modelId: string, signal?: AbortSignal): Promise<unknown> {
+  return request(`/api/secret-chats/${encodeURIComponent(id)}/model`, { method: 'POST', body: { model_id: modelId }, signal })
+}
+
+export function setSecretEffort(id: string, thoughtLevel: string, signal?: AbortSignal): Promise<unknown> {
+  return request(`/api/secret-chats/${encodeURIComponent(id)}/effort`, { method: 'POST', body: { thought_level: thoughtLevel }, signal })
+}
+
+export function setSecretMode(id: string, modeId: string, signal?: AbortSignal): Promise<unknown> {
+  return request(`/api/secret-chats/${encodeURIComponent(id)}/mode`, { method: 'POST', body: { mode_id: modeId }, signal })
+}
+
 export function searchWorkModels(id: string, q: string, signal?: AbortSignal): Promise<ModelSearchResult> {
   return request<ModelSearchResult>(`/api/works/${encodeURIComponent(id)}/models?q=${encodeURIComponent(q)}`, { signal })
 }

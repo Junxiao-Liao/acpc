@@ -4,6 +4,7 @@ import {
   conversationPath,
   fetchCloudHistory,
   fetchEvents,
+  fetchSecretControls,
   fetchWorkSnapshot,
   listCloudResearch,
   session,
@@ -15,7 +16,7 @@ import { useConversationActions } from './useConversationActions'
 import { urgentEvent, validBridgeSnapshot, validHistoryPage, validSessionEvent } from './conversationValidation'
 import { createTimeline, projectionEvents } from '../features/conversation/timeline'
 import type { TimelineRow } from '../features/conversation/timeline'
-import type { AttemptPreview, BridgeSnapshot, Conversation, ModelSearchResult, ResearchDepth, ResearchEvidence, SessionEvent } from './types'
+import type { AttemptPreview, BridgeSnapshot, Conversation, ModelSearchResult, ResearchDepth, ResearchEvidence, SessionControls, SessionEvent } from './types'
 
 export type ConversationView = {
   events: SessionEvent[]
@@ -46,6 +47,7 @@ export type ConversationView = {
   selectMode: (modeId: string) => Promise<boolean>
   selectEffort: (thoughtLevel: string) => Promise<boolean>
   switchCloudTarget: (harness: string, model: string) => Promise<boolean>
+  secretControls: SessionControls | null
 }
 
 export function useConversation(selection: Conversation, onClosed: (id: string) => void): ConversationView {
@@ -61,6 +63,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
   const [closing, setClosing] = useState(false)
   const [researchEvidence, setResearchEvidence] = useState<ResearchEvidence[]>([])
   const [preview, setPreview] = useState<AttemptPreview | null>(null)
+  const [secretControls, setSecretControls] = useState<SessionControls | null>(null)
   const [earlierHistoryUnavailable, setEarlierHistoryUnavailable] = useState(false)
   const [canLoadOlder, setCanLoadOlder] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -557,6 +560,21 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     onClosed,
   })
 
+  useEffect(() => {
+    if (kind !== 'secret') {
+      setSecretControls(null)
+      return
+    }
+    const controller = new AbortController()
+    void fetchSecretControls(id, controller.signal).then(
+      (controls) => {
+        if (!controller.signal.aborted) setSecretControls(controls)
+      },
+      () => {},
+    )
+    return () => controller.abort()
+  }, [kind, id])
+
   const liveEvents = useMemo(() => [...controlEvents, ...events], [controlEvents, events])
 
   return {
@@ -588,5 +606,6 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     selectEffort,
     selectMode,
     switchCloudTarget,
+    secretControls,
   }
 }

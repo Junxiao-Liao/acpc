@@ -29,6 +29,26 @@ pub(crate) fn router() -> Router<HostedAuth> {
             axum::routing::post(submit_prompt),
         )
         .route(
+            "/api/secret-chats/{id}/controls",
+            axum::routing::get(chat_controls),
+        )
+        .route(
+            "/api/secret-chats/{id}/models",
+            axum::routing::get(search_models),
+        )
+        .route(
+            "/api/secret-chats/{id}/model",
+            axum::routing::post(set_model),
+        )
+        .route(
+            "/api/secret-chats/{id}/effort",
+            axum::routing::post(set_effort),
+        )
+        .route(
+            "/api/secret-chats/{id}/mode",
+            axum::routing::post(set_mode),
+        )
+        .route(
             "/api/secret-chats/{id}/permissions/{decision_id}",
             axum::routing::post(resolve_permission),
         )
@@ -120,6 +140,116 @@ async fn submit_prompt(
             .await
             .map_err(|_| ApiError(StatusCode::CONFLICT, "prompt not accepted"))?;
         Ok((StatusCode::ACCEPTED, Json(json!({"turn_id":turn}))))
+    })
+    .await
+}
+
+async fn chat_controls(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let chats = chats(&auth)?;
+    let (session, _) = chats.find(id, &owner).await?;
+    let controls = session.controls().await;
+    let (choices, native) = controls.effective_mode_choices();
+    let mut encoded = serde_json::to_value(&controls)
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
+    encoded["mode_choices"] = serde_json::to_value(&choices)
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
+    encoded["mode_choices_native"] = json!(native);
+    Ok(Json(encoded))
+}
+
+async fn search_models(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<crate::login_routes::ModelSearchQuery>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let q = query_value(query)?.q.unwrap_or_default();
+    let chats = chats(&auth)?;
+    let (session, _) = chats.find(id, &owner).await?;
+    let controls = session.controls().await;
+    let result = controls.search_models(&q);
+    Ok(Json(serde_json::to_value(result).map_err(|_| {
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
+    })?))
+}
+
+async fn set_model(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<crate::login_routes::SetModelBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    if body.model_id.trim().is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid model id"));
+    }
+    let chats = chats(&auth)?;
+    commit(async move {
+        let (session, _) = chats.find(id, &owner).await?;
+        session
+            .set_model(body.model_id.clone())
+            .await
+            .map_err(|_| ApiError(StatusCode::CONFLICT, "model update rejected"))?;
+        Ok(Json(json!({"model_id": body.model_id})))
+    })
+    .await
+}
+
+async fn set_effort(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<crate::login_routes::SetEffortBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    let thought_level = body.thought_level.trim().to_owned();
+    if thought_level.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid thought level"));
+    }
+    let chats = chats(&auth)?;
+    commit(async move {
+        let (session, _) = chats.find(id, &owner).await?;
+        session
+            .set_thought_level(thought_level.clone())
+            .await
+            .map_err(|_| ApiError(StatusCode::CONFLICT, "thought level update rejected"))?;
+        Ok(Json(json!({"thought_level": thought_level})))
+    })
+    .await
+}
+
+async fn set_mode(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<crate::login_routes::SetModeBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    if body.mode_id.trim().is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid mode id"));
+    }
+    let chats = chats(&auth)?;
+    commit(async move {
+        let (session, _) = chats.find(id, &owner).await?;
+        session
+            .set_mode(body.mode_id.clone())
+            .await
+            .map_err(|_| ApiError(StatusCode::CONFLICT, "mode update rejected"))?;
+        Ok(Json(json!({"mode_id": body.mode_id})))
     })
     .await
 }
