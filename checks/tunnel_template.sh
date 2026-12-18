@@ -22,45 +22,53 @@ container="$(podman ps -q --filter "label=com.docker.compose.project=$COMPOSE_PR
 test -n "$container"
 test -z "$(podman port "$container")"
 podman run --rm "$CLOUDFLARED_IMAGE" tunnel run --help | grep -- --token-file
+cat > "$project/probe.py" <<'PY'
+import http.client
+
+def request(headers):
+    connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
+    try:
+        connection.request("GET", "/api/cloud/chats", headers=headers)
+        response = connection.getresponse()
+        response.read()
+        return response.status
+    finally:
+        connection.close()
+
+try:
+    host = {"Host": "acpc.example.com"}
+    assert request(host) == 401, request(host)
+    assert request({**host, "Origin": "https://other.example.com"}) == 403
+    assert request({"Host": "other.example.com"}) == 400
+except (ConnectionError, OSError):
+    raise SystemExit(75)
+PY
+probe() {
+    if test -n "$pod"; then
+        podman run --rm --pod "$pod" -v "$project/probe.py:/probe.py:ro" docker.io/library/python:3.12-alpine python /probe.py
+    else
+        podman run --rm --network "container:$container" -v "$project/probe.py:/probe.py:ro" docker.io/library/python:3.12-alpine python /probe.py
+    fi
+}
 pod="$(podman inspect "$container" --format '{{.Pod}}')"
-if test -n "$pod"; then
-    podman run --rm -i --pod "$pod" docker.io/library/python:3.12-alpine python - <<'PY'
-import http.client
-
-def request(headers):
-    connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
-    try:
-        connection.request("GET", "/api/cloud/chats", headers=headers)
-        response = connection.getresponse()
-        response.read()
-        return response.status
-    finally:
-        connection.close()
-
-host = {"Host": "acpc.example.com"}
-assert request(host) == 401
-assert request({**host, "Origin": "https://other.example.com"}) == 403
-assert request({"Host": "other.example.com"}) == 400
-PY
-else
-    podman run --rm -i --network "container:$container" docker.io/library/python:3.12-alpine python - <<'PY'
-import http.client
-
-def request(headers):
-    connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
-    try:
-        connection.request("GET", "/api/cloud/chats", headers=headers)
-        response = connection.getresponse()
-        response.read()
-        return response.status
-    finally:
-        connection.close()
-
-host = {"Host": "acpc.example.com"}
-assert request(host) == 401
-assert request({**host, "Origin": "https://other.example.com"}) == 403
-assert request({"Host": "other.example.com"}) == 400
-PY
+ready=""
+for _ in $(seq 1 20); do
+    if probe; then
+        ready=yes
+        break
+    else
+        status=$?
+    fi
+    if test "$status" != 75; then
+        echo "probe failed with unexpected status $status" >&2
+        break
+    fi
+    sleep 1
+done
+if test -z "$ready"; then
+    podman ps -a >&2 || true
+    podman logs "$container" >&2 || true
+    exit 1
 fi
 podman exec "$container" sh -ec '
     test "$(id -u)" = 65532
