@@ -34,6 +34,24 @@ function localRequest(action, args) {
       if (args.length !== 1 || typeof args[0] !== 'object' || args[0] === null) return null
       return ['PUT', '/api/settings', args[0]]
     }
+    case 'tierTargets':
+      return args.length === 0 ? ['GET', '/api/tier-targets'] : null
+    case 'setTierPreferences': {
+      if (args.length !== 1 || typeof args[0] !== 'object' || args[0] === null) return null
+      const body = args[0]
+      if (typeof body.tier !== 'string' || !/^(lead|middle|worker)$/.test(body.tier)) return null
+      if (typeof body.harness_id !== 'string' || !HARNESS.test(body.harness_id)) return null
+      if (body.expected_revision !== undefined && (typeof body.expected_revision !== 'number' || !Number.isSafeInteger(body.expected_revision) || body.expected_revision < 0)) return null
+      if (body.model_id !== undefined && typeof body.model_id !== 'string') return null
+      if (body.thought_level !== undefined && typeof body.thought_level !== 'string') return null
+      return ['POST', '/api/tier-preferences', {
+        tier: body.tier,
+        harness_id: body.harness_id,
+        expected_revision: body.expected_revision,
+        model_id: body.model_id,
+        thought_level: body.thought_level,
+      }]
+    }
     case 'profiles':
       return args.length === 0 ? ['GET', '/api/profiles'] : null
     case 'saveProfile': {

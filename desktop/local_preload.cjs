@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   deleteHarness: (id) => ipcRenderer.invoke('local-acpc-request', 'deleteHarness', [id]),
   settings: () => ipcRenderer.invoke('local-acpc-request', 'settings', []),
   saveSettings: (settings) => ipcRenderer.invoke('local-acpc-request', 'saveSettings', [settings]),
+  tierTargets: () => ipcRenderer.invoke('local-acpc-request', 'tierTargets', []),
+  setTierPreferences: (body) => ipcRenderer.invoke('local-acpc-request', 'setTierPreferences', [body]),
   profiles: () => ipcRenderer.invoke('local-acpc-request', 'profiles', []),
   saveProfile: (name, profile) => ipcRenderer.invoke('local-acpc-request', 'saveProfile', [name, profile]),
   deleteProfile: (name) => ipcRenderer.invoke('local-acpc-request', 'deleteProfile', [name]),

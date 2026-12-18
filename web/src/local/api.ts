@@ -61,6 +61,37 @@ export type RegistryCatalogSnapshot = {
   synced_at_ms: number | null
   agents: RegistryAgentCandidate[]
 }
+export type TierTarget = {
+  tier: 'lead' | 'middle' | 'worker'
+  active: boolean
+  harness_id: string | null
+  model_id?: string | null
+  effort?: string | null
+  revision?: number
+  effective_model?: string | null
+  effective_effort?: string | null
+  source?: string | null
+  model_choices?: Array<{ id: string; name?: string }>
+}
+
+export type TierTargetsReply = { targets: TierTarget[] }
+
+export type TierPreferencesInput = {
+  tier: 'lead' | 'middle' | 'worker'
+  harness_id: string
+  expected_revision?: number
+  model_id?: string
+  thought_level?: string
+}
+
+export type TierPreferenceValues = {
+  tier: string
+  harness_id: string
+  model_id: string | null
+  effort: string | null
+  revision: number
+}
+
 export type HarnessProbeReply =
   | {
       ok: true
@@ -121,6 +152,8 @@ export type LocalApi = {
   deleteHarness: (id: string) => Promise<Reply<null>>
   settings: () => Promise<Reply<LocalSettings>>
   saveSettings: (settings: LocalSettings) => Promise<Reply<null>>
+  tierTargets: () => Promise<Reply<TierTargetsReply>>
+  setTierPreferences: (body: TierPreferencesInput) => Promise<Reply<TierPreferenceValues>>
   profiles: () => Promise<Reply<FusionProfile[]>>
   saveProfile: (name: string, profile: FusionProfile) => Promise<Reply<null>>
   deleteProfile: (name: string) => Promise<Reply<null>>

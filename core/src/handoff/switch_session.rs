@@ -185,9 +185,13 @@ pub(crate) async fn stage_switch(
         to_harness,
         acpc_protocol::orchestration::Tier::Lead,
         None,
-        settings
-            .as_ref()
-            .and_then(|settings| settings.lead_model.as_deref()),
+        settings.as_ref().and_then(|settings| {
+            if settings.lead_harness.as_deref() == Some(to_harness) {
+                settings.lead_model.as_deref()
+            } else {
+                None
+            }
+        }),
     )
     .await;
     let requested_model = resolution.model_id.clone();

@@ -129,6 +129,10 @@ def mock():
                 effort = value
             notify(session, {"sessionUpdate": "config_option_update", "configOptions": config_options(effort)})
             write({"jsonrpc": "2.0", "id": request_id, "result": {"configOptions": config_options(effort)}})
+        elif method == "session/set_model":
+            params = message.get("params") or {}
+            log_entry({"kind": "set_model", "model": params.get("modelId")})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {}})
         elif method == "session/load":
             params = message.get("params") or {}
             log_entry({"kind": "session_load", "workspace": params.get("cwd"), "session": params.get("sessionId")})
@@ -310,7 +314,22 @@ def read_stdout_line(process):
 
 
 def host_case():
-    with tempfile.TemporaryDirectory() as temporary:
+    preserve = os.environ.get("ACPC_HOST_PRESERVE", "")
+    if preserve:
+        temporary = preserve
+        Path(temporary).mkdir(parents=True, exist_ok=True)
+    ctx = tempfile.TemporaryDirectory() if not preserve else None
+    if ctx is not None:
+        temporary = ctx.name
+    try:
+        host_case_inner(temporary)
+    finally:
+        if ctx is not None:
+            ctx.cleanup()
+
+
+def host_case_inner(temporary):
+    if True:
         root = Path(temporary)
         workspace_root = root / "workspaces"
         workspace = workspace_root / "project"
@@ -384,6 +403,67 @@ def host_case():
                 assert status == 204, status
             status, settings = http_request("GET", base + "/api/settings", token)
             assert status == 200 and settings["tier_mode"] == "solo", (status, settings)
+            status, targets = http_request("GET", base + "/api/tier-targets", token)
+            assert status == 200, (status, targets)
+            by_tier = {target["tier"]: target for target in targets["targets"]}
+            assert by_tier["lead"]["active"] is True and by_tier["lead"]["harness_id"] == "fixture", targets
+            assert by_tier["middle"]["active"] is False and by_tier["worker"]["active"] is False, targets
+            assert by_tier["lead"]["model_id"] is None and by_tier["lead"]["revision"] == 0, targets
+
+            status, body = http_request(
+                "POST",
+                base + "/api/tier-preferences",
+                token,
+                {"tier": "worker", "harness_id": "fixture", "model_id": "fixture-model"},
+            )
+            assert status == 409, (status, body)
+            status, body = http_request(
+                "POST",
+                base + "/api/tier-preferences",
+                token,
+                {"tier": "lead", "harness_id": "wrong", "model_id": "fixture-model"},
+            )
+            assert status == 409, (status, body)
+            status, body = http_request(
+                "POST",
+                base + "/api/tier-preferences",
+                token,
+                {"tier": "lead", "harness_id": "fixture"},
+            )
+            assert status == 400, (status, body)
+            status, body = http_request(
+                "POST",
+                base + "/api/tier-preferences",
+                token,
+                {"tier": "lead", "harness_id": "fixture", "model_id": "fixture-model"},
+            )
+            assert status == 200 and body["model_id"] == "fixture-model" and body["revision"] > 0, (status, body)
+            revision = body["revision"]
+            status, body = http_request(
+                "POST",
+                base + "/api/tier-preferences",
+                token,
+                {"tier": "lead", "harness_id": "fixture", "model_id": "other-model", "expected_revision": revision + 99},
+            )
+            assert status == 409, (status, body)
+            status, body = http_request(
+                "POST",
+                base + "/api/tier-preferences",
+                token,
+                {"tier": "lead", "harness_id": "fixture", "thought_level": "low", "expected_revision": revision},
+            )
+            assert status == 200 and body["effort"] == "low", (status, body)
+            status, targets = http_request("GET", base + "/api/tier-targets", token)
+            lead = next(target for target in targets["targets"] if target["tier"] == "lead")
+            assert lead["model_id"] == "fixture-model" and lead["effort"] == "low", lead
+            assert lead["effective_model"] == "fixture-model" and lead["effective_effort"] == "low", lead
+            status, body = http_request(
+                "POST",
+                base + "/api/tier-preferences",
+                token,
+                {"tier": "lead", "harness_id": "fixture", "model_id": "fixture-model"},
+            )
+            assert status == 200, (status, body)
             status, body = http_request("POST", base + "/api/sessions", token, create_body, {"Origin": "https://invalid.test"})
             assert status == 403, (status, body)
             status, body = http_request("POST", base + "/api/sessions", token, create_body, {"Host": "localhost:" + str(port)})
@@ -398,6 +478,15 @@ def host_case():
             assert status == 201, (status, body)
             session_id = body["id"]
             session_base = base + "/api/sessions/" + session_id
+            launch_entries = read_log(log)
+            assert any(
+                entry.get("kind") == "set_config" and entry.get("config") == "model" and entry.get("value") == "fixture-model"
+                for entry in launch_entries
+            ), launch_entries
+            assert any(
+                entry.get("kind") == "set_config" and entry.get("config") == "thought_level" and entry.get("value") == "low"
+                for entry in launch_entries
+            ), launch_entries
             status, listed = http_request("GET", base + "/api/sessions", token)
             assert status == 200 and len(listed) == 1, (status, listed)
             assert listed[0]["id"] == session_id, listed
@@ -409,7 +498,7 @@ def host_case():
             config = controls.get("config_options") or []
             thought = next((item for item in config if item.get("category") == "thought_level"), None)
             boolean = next((item for item in config if item.get("id") == "brave_mode"), None)
-            assert thought is not None and thought["kind"]["current_value"] == "high", controls
+            assert thought is not None and thought["kind"]["current_value"] == "low", controls
             assert boolean is not None and boolean["kind"] == {"type": "boolean", "current_value": False}, controls
 
             stream = open_stream(session_base + "/stream?after_seq=0", token)
@@ -480,9 +569,10 @@ def host_case():
             session_new = [entry for entry in entries if entry["kind"] == "session_new"]
             assert entries[0]["kind"] == "session_new", entries
             config_sets = [entry for entry in entries if entry["kind"] == "set_config"]
-            assert config_sets and config_sets[0]["config"] == "thought_level" and config_sets[0]["value"] == "high", entries
+            assert [entry["config"] for entry in config_sets[:2]] == ["model", "thought_level"], entries
+            assert config_sets[0]["value"] == "fixture-model" and config_sets[1]["value"] == "low", entries
             first_prompt_index = next(index for index, entry in enumerate(entries) if entry["kind"] == "prompt" and entry["count"] == 1)
-            assert entries.index(config_sets[0]) < first_prompt_index, entries
+            assert entries.index(config_sets[1]) < first_prompt_index, entries
             assert len(session_new) == 1 and session_new[0]["workspace"] == os.path.realpath(workspace), session_new
             assert len(permission_responses) == 1, permission_responses
             assert len(prompts) == 2, prompts

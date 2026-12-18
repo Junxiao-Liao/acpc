@@ -131,6 +131,14 @@ pub fn router(state: HostState) -> Router {
             axum::routing::get(local_catalog::get_settings).put(local_catalog::save_settings),
         )
         .route(
+            "/api/tier-targets",
+            axum::routing::get(local_catalog::tier_targets),
+        )
+        .route(
+            "/api/tier-preferences",
+            axum::routing::post(local_catalog::set_tier_preferences_route),
+        )
+        .route(
             "/api/profiles",
             axum::routing::get(local_catalog::list_profiles),
         )
