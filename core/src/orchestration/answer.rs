@@ -1,6 +1,7 @@
 use anyhow::ensure;
 use serde_json::Value;
 
+use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::message_content::{
     MAX_MESSAGE_ID_BYTES, MAX_STREAM_MESSAGES, chunk_text, full_text, message_id,
 };
@@ -29,6 +30,7 @@ pub(super) async fn collect_answer(
     secrets: Vec<String>,
     fallback_enabled: bool,
     require_non_empty: bool,
+    review_router: Option<std::sync::Arc<dyn DecisionReviewRouter>>,
 ) -> anyhow::Result<String> {
     let collector = std::sync::Arc::new(std::sync::Mutex::new(AnswerCollector::default()));
     let filter_fallback = fallback_enabled && meta.tier != OrchestrationTier::Worker;
@@ -53,7 +55,11 @@ pub(super) async fn collect_answer(
     let scoped_broker = sender
         .broker
         .as_ref()
-        .map(|broker| broker.scoped_with_origin(session.scope, origin));
+        .map(|broker| broker.scoped_with_origin(session.scope, origin))
+        .map(|broker| match review_router {
+            Some(router) => broker.with_review_router(router),
+            None => broker,
+        });
     let outcome = session
         .prompt_controlled(
             prompt,

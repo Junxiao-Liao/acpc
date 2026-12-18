@@ -162,21 +162,44 @@ impl Session {
         self.set_config_option(&option.id, level).await
     }
 
+    fn note_approval_policy(&mut self, value: String) -> String {
+        self.approval_policy = Some(value.clone());
+        value
+    }
+
     pub async fn set_mode(&mut self, mode_id: &str) -> anyhow::Result<String> {
         let mode_id = mode_id.trim();
         ensure!(!mode_id.is_empty(), "mode id must not be empty");
+        let requested_policy = acpc_protocol::approval_mode::ApprovalPolicy::parse(mode_id);
         let Some(option) = self.controls.mode_option().cloned() else {
-            return Ok(mode_id.to_owned());
+            let requested = requested_policy
+                .map(|policy| policy.as_str().to_owned())
+                .unwrap_or_else(|| mode_id.to_owned());
+            return Ok(self.note_approval_policy(requested));
         };
         let resolved = option
             .select_options()
             .and_then(|choices| {
-                acpc_protocol::approval_mode::match_requested_mode(mode_id, choices)
+                requested_policy
+                    .and_then(|policy| {
+                        acpc_protocol::approval_mode::match_execution_mode(policy, choices)
+                    })
+                    .or_else(|| {
+                        acpc_protocol::approval_mode::match_requested_mode(mode_id, choices)
+                    })
             })
-            .unwrap_or(mode_id)
-            .to_owned();
+            .map(str::to_owned);
+        if resolved.is_none() && requested_policy.is_none() {
+            anyhow::bail!("mode is not advertised by this harness");
+        }
+        let requested_result = requested_policy
+            .map(|policy| policy.as_str().to_owned())
+            .unwrap_or_else(|| resolved.clone().unwrap_or_else(|| mode_id.to_owned()));
+        let Some(resolved) = resolved else {
+            return Ok(self.note_approval_policy(requested_result));
+        };
         if option.current_value_str() == Some(resolved.as_str()) {
-            return Ok(resolved);
+            return Ok(self.note_approval_policy(requested_result));
         }
         let v1_params = json!({"sessionId": self.native_id, "modeId": resolved});
         if self.controls.mode_uses_v1_rpc {
@@ -220,11 +243,7 @@ impl Session {
                 Err(error) => return Err(error),
             }
         }
-        Ok(self
-            .controls
-            .mode_option()
-            .and_then(|opt| opt.current_value_str().map(str::to_owned))
-            .unwrap_or(resolved))
+        Ok(self.note_approval_policy(requested_result))
     }
 }
 

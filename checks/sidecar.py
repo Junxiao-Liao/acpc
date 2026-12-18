@@ -29,11 +29,48 @@ def write(message):
         raise SystemExit(0)
 
 
+def write_all(fd, data):
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        view = view[written:]
+
+
 def record(row):
     path = os.environ.get("ACPC_SIDECAR_LOG", "")
-    if path:
-        with open(path, "a", encoding="utf-8") as log:
-            log.write(json.dumps(row, separators=(",", ":")) + "\n")
+    if not path:
+        return
+    data = (json.dumps(row, separators=(",", ":")) + "\n").encode("utf-8")
+    lock_path = path + ".lock"
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock_fd, msvcrt.LK_LOCK, 1)
+            try:
+                log_fd = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o666)
+                try:
+                    write_all(log_fd, data)
+                finally:
+                    os.close(log_fd)
+            finally:
+                os.lseek(lock_fd, 0, os.SEEK_SET)
+                msvcrt.locking(lock_fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            try:
+                log_fd = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o666)
+                try:
+                    write_all(log_fd, data)
+                finally:
+                    os.close(log_fd)
+            finally:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+    finally:
+        os.close(lock_fd)
 
 
 def payload_task(text):
@@ -98,6 +135,7 @@ def fixture():
             continue
         method = message.get("method")
         request_id = message.get("id")
+        record({"role": role, "kind": "rx", "method": method})
         params = message.get("params") or {}
         if method == "initialize":
             write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "sidecar-fixture", "version": "0"}, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {}}}})

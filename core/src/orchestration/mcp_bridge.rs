@@ -22,39 +22,60 @@ pub fn subagent_tool_definitions() -> Value {
     json!([
         {
             "name":"spawn_subagent",
-            "description":"Spawn a downstream subagent, run a bounded task, and return its report.",
+            "description":"Spawn a one-shot downstream subagent for a bounded task and return its handle immediately.",
             "inputSchema":{
                 "type":"object",
                 "properties":{
-                    "worker":{"type":"string","description":"Short unique worker name"},
-                    "task":{"type":"string","description":"Bounded task for the worker"}
+                    "worker":{"type":"string","description":"Short display name; identity comes from the returned handle"},
+                    "task":{"type":"string","description":"Bounded independently checkable task with explicit inputs and expected result"}
                 },
                 "required":["worker","task"],
                 "additionalProperties":false
             }
         },
         {
-            "name":"send_subagent",
-            "description":"Send a follow-up task to an existing live downstream subagent.",
+            "name":"list_subagents",
+            "description":"List this parent's live starting, running, reviewing or closing subagent assignments.",
+            "inputSchema":{"type":"object","properties":{},"additionalProperties":false}
+        },
+        {
+            "name":"await_subagent",
+            "description":"Wait for one owned assignment handle and return either its terminal result or a review ticket.",
+            "inputSchema":{
+                "type":"object",
+                "properties":{"handle":{"type":"string","description":"Opaque assignment handle returned by spawn"}},
+                "required":["handle"],
+                "additionalProperties":false
+            }
+        },
+        {
+            "name":"resolve_subagent_review",
+            "description":"Resolve or escalate one owned review ticket without starting a second assignment.",
             "inputSchema":{
                 "type":"object",
                 "properties":{
-                    "worker":{"type":"string","description":"Existing worker name"},
-                    "task":{"type":"string","description":"Follow-up task"}
+                    "ticket":{"type":"string","description":"Opaque review ticket returned by await"},
+                    "response":{
+                        "type":"object",
+                        "properties":{
+                            "decision":{"type":"string","enum":["allow_once","deny","escalate","answer","cancel"]},
+                            "content":{"type":"object"}
+                        },
+                        "required":["decision"],
+                        "additionalProperties":false
+                    }
                 },
-                "required":["worker","task"],
+                "required":["ticket","response"],
                 "additionalProperties":false
             }
         },
         {
             "name":"cancel_subagent",
-            "description":"Cancel and close a downstream subagent.",
+            "description":"Cancel one owned assignment handle and wait for its cleanup.",
             "inputSchema":{
                 "type":"object",
-                "properties":{
-                    "worker":{"type":"string","description":"Worker name to cancel"}
-                },
-                "required":["worker"],
+                "properties":{"handle":{"type":"string","description":"Opaque assignment handle returned by spawn"}},
+                "required":["handle"],
                 "additionalProperties":false
             }
         }

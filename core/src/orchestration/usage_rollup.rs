@@ -85,13 +85,13 @@ impl UsageRollup {
         self.project_ancestors(session_id)
     }
 
-    pub fn close_child(&mut self, child_id: &str) {
+    pub fn close_child(&mut self, child_id: &str) -> Vec<OrchestrationUpdate> {
         let Some(parent_id) = self
             .sessions
             .get(child_id)
             .and_then(|session| session.parent.clone())
         else {
-            return;
+            return Vec::new();
         };
         let mut totals = BTreeMap::new();
         let mut missing = false;
@@ -108,6 +108,7 @@ impl UsageRollup {
         for descendant in descendants {
             self.sessions.remove(&descendant);
         }
+        self.project_ancestors(&parent_id)
     }
 
     fn descendants(&self, session_id: &str) -> Vec<String> {

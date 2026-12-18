@@ -1,3 +1,4 @@
+use crate::tui_app::input_clipboard::{copy_active_selection, hotkey_to_decision};
 use std::time::{Duration, Instant};
 
 use acpc_core::{Harness, LayeringPolicy, TierMode};
@@ -7,14 +8,11 @@ use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use uuid::Uuid;
 
-use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::composer_commands::dispatch_composer_line;
-use crate::tui_app::form_input::handle_form_paste;
 use crate::tui_app::input_overlays::handle_overlay_key;
-use crate::tui_app::overlay_state::{HarnessFormSlot, Overlay, SetupStep};
+use crate::tui_app::overlay_state::{Overlay, SetupStep};
 use crate::tui_app::render_approval::approval_choices;
-use crate::tui_app::selection::{extract_markdown, extract_screen_text};
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::theme::ThemeId;
 
@@ -22,10 +20,13 @@ pub struct FusionApply {
     pub tier_mode: TierMode,
     pub lead_harness: String,
     pub lead_model: Option<String>,
+    pub lead_effort: Option<String>,
     pub middle_harness: Option<String>,
     pub middle_model: Option<String>,
+    pub middle_effort: Option<String>,
     pub worker_harness: Option<String>,
     pub worker_model: Option<String>,
+    pub worker_effort: Option<String>,
     pub layering_policy: LayeringPolicy,
     pub allow_automated_workers: bool,
     pub save_default: bool,
@@ -71,13 +72,30 @@ pub enum UiAction {
     ApplyFusion(FusionApply),
     OpenSwitchOverlay,
     SwitchHarness(String),
-    SelectModel(String),
     SelectModelAndSaveDefault {
         harness_id: String,
         model_id: String,
     },
-    SetThoughtLevel(String),
-    CycleThoughtLevel(i8),
+    OpenTierModelPicker {
+        tier: acpc_protocol::orchestration::Tier,
+        query: String,
+    },
+    SelectTierModel {
+        tier: acpc_protocol::orchestration::Tier,
+        harness_id: String,
+        model_id: String,
+        effort: Option<String>,
+    },
+    OpenTierEffortPicker {
+        tier: acpc_protocol::orchestration::Tier,
+        typed: Option<String>,
+    },
+    SetTierEffort {
+        tier: acpc_protocol::orchestration::Tier,
+        harness_id: String,
+        model_id: Option<String>,
+        level: String,
+    },
     OpenModePicker,
     SetMode(String),
     CycleMode,
@@ -94,46 +112,6 @@ pub enum UiAction {
     DisconnectBridge,
     ToggleCopyMode,
     Quit,
-}
-
-pub fn handle_paste(state: &mut TuiState, text: &str) {
-    if let Some(overlay) = &mut state.overlay {
-        match overlay {
-            Overlay::Setup(setup) => {
-                if let Some(form) = setup.form.as_mut() {
-                    match form.focused_slot() {
-                        HarnessFormSlot::CommandLine => form.command_line.insert_str(text),
-                        HarnessFormSlot::DefaultModel => form.default_model.insert_str(text),
-                        HarnessFormSlot::IdOverride => {
-                            form.id_override.insert_str(text);
-                            form.id_touched = !form.id_override.is_empty();
-                        }
-                        HarnessFormSlot::Env => form.env.insert_str(text),
-                        HarnessFormSlot::Login => form.login.insert_str(text),
-                        _ => {}
-                    }
-                } else if setup.filtering {
-                    setup.filter.insert_str(text);
-                }
-            }
-            Overlay::ModelPicker(picker) => {
-                picker.query.insert_str(text);
-                picker.selected = 0;
-                picker.scroll = 0;
-            }
-            Overlay::Research { topic, .. } => topic.insert_str(text),
-            Overlay::Bridge(ov) => match ov.focused {
-                0 => ov.origin.insert_str(text),
-                1 => ov.token.insert_str(text),
-                _ => {}
-            },
-            Overlay::Form(form) => handle_form_paste(form, text),
-            _ => {}
-        }
-        return;
-    }
-    state.editor.insert_str(text);
-    state.slash_selected = 0;
 }
 
 pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) -> UiAction {
@@ -267,7 +245,20 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
     if key.modifiers.contains(KeyModifiers::CONTROL) {
         return match key.code {
             KeyCode::Char('p') => UiAction::OpenSetup(SetupStep::Tiers),
-            KeyCode::Char('o') => UiAction::OpenSetup(SetupStep::Harnesses),
+            KeyCode::Char('o') => {
+                state.full_detail = !state.full_detail;
+                state.bump_transcript();
+                let label = if state.full_detail {
+                    "full detail"
+                } else {
+                    "concise detail"
+                };
+                state.set_toast(
+                    format!("Transcript: {label}"),
+                    crate::tui_app::state::ToastKind::Info,
+                );
+                UiAction::None
+            }
             KeyCode::Char('k') => {
                 if state.editor.is_empty() {
                     UiAction::OpenModelPicker(String::new())
@@ -337,8 +328,6 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
 
     if key.modifiers.contains(KeyModifiers::ALT) {
         return match key.code {
-            KeyCode::Char('.') => UiAction::CycleThoughtLevel(1),
-            KeyCode::Char(',') => UiAction::CycleThoughtLevel(-1),
             KeyCode::Char('w') => {
                 state.toggle_workers_focus();
                 UiAction::None
@@ -431,6 +420,13 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 return UiAction::None;
             }
             KeyCode::Enter => {
+                let idx = state.slash_selected.min(slash_matches.len() - 1);
+                let chosen = slash_matches[idx].name;
+                state.editor.clear();
+                state.slash_selected = 0;
+                return dispatch_composer_line(state, chosen);
+            }
+            KeyCode::Tab if key.modifiers.is_empty() => {
                 let idx = state.slash_selected.min(slash_matches.len() - 1);
                 let chosen = slash_matches[idx].name;
                 state.editor.clear();
@@ -558,38 +554,4 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         }
         _ => UiAction::None,
     }
-}
-
-pub fn hotkey_to_decision(hotkey: &str) -> PermissionDecision {
-    match hotkey {
-        "y" => PermissionDecision::Approve,
-        "a" => PermissionDecision::AlwaysThisSession,
-        "n" => PermissionDecision::Deny,
-        _ => PermissionDecision::Cancel,
-    }
-}
-
-fn copy_active_selection(state: &mut TuiState, metrics: &RenderMetrics) -> bool {
-    if let Some(sel) = state.drag_selection.take()
-        && let Some(text) = extract_markdown(&metrics.transcript_cache.lines, &sel)
-    {
-        let _ = copy_text(&text);
-        let lines = text.lines().count().max(1);
-        let chars = text.chars().count();
-        state.set_toast(
-            format!("Copied ({lines} line(s), {chars} chars)"),
-            ToastKind::Success,
-        );
-        return true;
-    }
-    if let Some(sel) = state.screen_selection.take()
-        && let Some(buf) = metrics.frame_buffer.as_ref()
-        && let Some(text) = extract_screen_text(buf, &sel)
-    {
-        let _ = copy_text(&text);
-        let lines = text.lines().count().max(1);
-        state.set_toast(format!("Copied ({lines} line(s))"), ToastKind::Success);
-        return true;
-    }
-    false
 }

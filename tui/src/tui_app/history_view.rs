@@ -102,6 +102,14 @@ pub fn rebuild_history_projection(state: &mut TuiState) {
     for event in events {
         projection.apply_historical_event(&event);
     }
+    for node in projection.workers.values_mut() {
+        if !node.status.terminal() {
+            node.status = crate::tui_app::worker_tree::WorkerStatus::Failed;
+            node.stop_reason = Some("interrupted".to_owned());
+            node.current_tool.clear();
+        }
+    }
+    projection.show_workers_pane = state.orchestration.is_some();
     state.transcript = projection.transcript;
     state.expanded_transcript_folds.clear();
     state.streaming_assistant = projection.streaming_assistant;

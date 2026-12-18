@@ -50,7 +50,7 @@ pub(crate) fn cancel_reply(rpc_id: Value) -> Value {
     acpc_protocol::rpc::result(rpc_id, json!({"action":"cancel"}))
 }
 
-pub(super) fn decision_reply(
+pub(crate) fn decision_reply(
     rpc_id: Value,
     action: &str,
     content: Option<Map<String, Value>>,

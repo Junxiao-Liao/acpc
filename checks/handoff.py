@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -91,8 +92,19 @@ def mock():
                 write({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": "summary failure"}})
             elif role == "source":
                 if os.environ.get("ACPC_ORCHESTRATED") == "1":
-                    if "ACPC SUBAGENT RESULTS:" in text:
+                    if "orchestrated worker report" in text:
                         answer_v1(request_id, session, "source answer")
+                    elif "ACPC SUBAGENT OPERATION RESULTS:" in text or "ACPC SUBAGENT JOIN:" in text:
+                        handles = re.findall(r'"handle":"([^"]+)"', text)
+                        tickets = re.findall(r'"ticket":"([^"]+)"', text)
+                        if tickets:
+                            block = {"actions": [{"action": "resolve_review", "ticket": tickets[0], "response": {"decision": "allow_once"}}]}
+                        elif handles:
+                            block = {"actions": [{"action": "await", "handle": handles[0]}]}
+                        else:
+                            answer_v1(request_id, session, "source answer")
+                            continue
+                        answer_v1(request_id, session, "```acpc-delegate\n" + json.dumps(block, separators=(",", ":")) + "\n```")
                     else:
                         block = {"actions": [{"action": "spawn", "worker": "alpha", "task": "alpha-task"}]}
                         answer_v1(request_id, session, "```acpc-delegate\n" + json.dumps(block, separators=(",", ":")) + "\n```")
@@ -281,7 +293,8 @@ def assert_orchestrated_positive():
     if len(worker_prompts) != 1 or not worker_prompts[0]["text"].endswith("\nUser task:\nalpha-task"):
         raise AssertionError(f"worker delegation mismatch: {records}")
     source_prompts = [row for row in records if row["role"] == "source" and row["kind"] == "prompt"]
-    if len(source_prompts) != 2 or "ACPC SUBAGENT RESULTS:" not in source_prompts[1]["text"] or "orchestrated worker report" not in source_prompts[1]["text"]:
+    result_prompts = [row for row in source_prompts if "ACPC SUBAGENT OPERATION RESULTS:" in row["text"]]
+    if len(source_prompts) < 3 or not result_prompts or not any("orchestrated worker report" in row["text"] for row in result_prompts):
         raise AssertionError(f"fallback result prompt mismatch: {source_prompts}")
     target_news = [row for row in records if row["role"] == "append" and row["kind"] == "new"]
     if len(target_news) != 1:

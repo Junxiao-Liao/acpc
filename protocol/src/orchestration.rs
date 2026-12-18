@@ -1,25 +1,172 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    Lead,
+    Middle,
+    Worker,
+}
+
+impl Tier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Lead => "lead",
+            Self::Middle => "middle",
+            Self::Worker => "worker",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Lead => "Lead",
+            Self::Middle => "Middle",
+            Self::Worker => "Worker",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "lead" => Some(Self::Lead),
+            "middle" | "coordinator" => Some(Self::Middle),
+            "worker" => Some(Self::Worker),
+            _ => None,
+        }
+    }
+}
 
 pub const DISPATCH_PREFIX: &str = "ACPC_DISPATCH ";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum LeadOutput {
     Final,
     Dispatch(DispatchBatch),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DispatchBatch {
     pub actions: Vec<DispatchAction>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DispatchAction {
-    Spawn { worker: String, task: String },
-    Send { worker: String, task: String },
-    Cancel { worker: String },
+    Spawn {
+        worker: String,
+        task: String,
+    },
+    List,
+    Await {
+        handle: String,
+    },
+    ResolveReview {
+        ticket: String,
+        response: ReviewResponse,
+    },
+    Cancel {
+        handle: String,
+    },
+    Send {
+        worker: String,
+        task: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "decision", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ReviewResponse {
+    AllowOnce,
+    Deny,
+    Escalate,
+    Answer { content: Value },
+    Cancel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssignmentLifecycle {
+    Starting,
+    Running,
+    WaitingForReview,
+    Closing,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssignmentOutcomeStatus {
+    Done,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubagentDescriptor {
+    pub handle: String,
+    pub worker: String,
+    pub state: AssignmentLifecycle,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubagentOutcome {
+    pub handle: String,
+    pub worker: String,
+    pub status: AssignmentOutcomeStatus,
+    pub report: String,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubagentReviewKind {
+    Permission,
+    Question,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubagentReview {
+    pub ticket: String,
+    pub handle: String,
+    pub worker: String,
+    pub kind: SubagentReviewKind,
+    pub actor: String,
+    pub title: String,
+    pub detail: String,
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SubagentOperationOutput {
+    Spawned {
+        handle: String,
+        worker: String,
+        state: AssignmentLifecycle,
+    },
+    Workers {
+        workers: Vec<SubagentDescriptor>,
+    },
+    Outcome {
+        outcome: SubagentOutcome,
+    },
+    Review {
+        review: SubagentReview,
+    },
+    ReviewResolved {
+        ticket: String,
+    },
+    Cancelled {
+        handle: String,
+        worker: String,
+        already_requested: bool,
+    },
 }
 
 pub fn parse_directives(text: &str) -> anyhow::Result<LeadOutput> {
@@ -36,32 +183,36 @@ pub fn parse_directives(text: &str) -> anyhow::Result<LeadOutput> {
 fn validate_batch(batch: &DispatchBatch) -> anyhow::Result<()> {
     use anyhow::ensure;
     ensure!(
-        !batch.actions.is_empty() && batch.actions.len() <= 4,
+        !batch.actions.is_empty() && batch.actions.len() <= 8,
         "invalid orchestration directives"
     );
-    let mut workers = std::collections::HashSet::new();
     for action in &batch.actions {
-        let (worker, task) = match action {
+        match action {
             DispatchAction::Spawn { worker, task } | DispatchAction::Send { worker, task } => {
-                (worker, Some(task))
+                ensure!(valid_identifier(worker), "invalid orchestration directives");
+                ensure!(
+                    !task.trim().is_empty() && task.len() <= 4096,
+                    "invalid orchestration directives"
+                );
             }
-            DispatchAction::Cancel { worker } => (worker, None),
-        };
-        ensure!(valid_worker(worker), "invalid orchestration directives");
-        ensure!(
-            workers.insert(worker.as_str()),
-            "invalid orchestration directives"
-        );
-        if let Some(task) = task {
-            ensure!(
-                !task.trim().is_empty() && task.len() <= 4096,
-                "invalid orchestration directives"
-            );
+            DispatchAction::Await { handle } | DispatchAction::Cancel { handle } => {
+                ensure!(valid_identifier(handle), "invalid orchestration directives");
+            }
+            DispatchAction::ResolveReview { ticket, response } => {
+                ensure!(valid_identifier(ticket), "invalid orchestration directives");
+                if let ReviewResponse::Answer { content } = response {
+                    ensure!(
+                        serde_json::to_vec(content).is_ok_and(|bytes| bytes.len() <= 4096),
+                        "invalid orchestration directives"
+                    );
+                }
+            }
+            DispatchAction::List => {}
         }
     }
     Ok(())
 }
 
-fn valid_worker(worker: &str) -> bool {
-    !worker.trim().is_empty() && worker.len() <= 128 && !worker.chars().any(char::is_control)
+fn valid_identifier(value: &str) -> bool {
+    !value.trim().is_empty() && value.len() <= 128 && !value.chars().any(char::is_control)
 }

@@ -1,6 +1,7 @@
 pub mod approval_mode;
 pub mod approvals;
 pub mod capabilities;
+mod capabilities_parse;
 pub mod elicitation;
 pub mod events;
 pub mod handoff;

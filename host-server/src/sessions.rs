@@ -135,22 +135,47 @@ async fn create_session_inner(
             .replace_harness_models(&harness_id, session.controls().models.clone())
             .await;
     }
-    let tier_model = if settings.lead_harness.as_deref() == Some(harness_id.as_str()) {
+    let legacy_tier_model = if settings.lead_harness.as_deref() == Some(harness_id.as_str()) {
         settings.lead_model.as_deref()
     } else {
         None
     };
-    let requested_model = harness.effective_model(tier_model).map(str::to_owned);
+    let tier_preference = state
+        .store
+        .get_tier_preferences(acpc_protocol::orchestration::Tier::Lead, &harness_id)
+        .await
+        .ok()
+        .and_then(|values| values.model_id);
+    let requested_model = harness
+        .effective_model(tier_preference.as_deref().or(legacy_tier_model))
+        .map(str::to_owned);
     if let Some(model_id) = requested_model.as_deref() {
         let _ = session.set_model(model_id).await;
     }
-    restore_remembered_thought_level(
-        &mut session,
-        &state.store,
-        &harness_id,
-        requested_model.as_deref(),
-    )
-    .await;
+    let tier_effort = match requested_model.as_deref() {
+        Some(model_id) => state
+            .store
+            .get_tier_model_effort(
+                acpc_protocol::orchestration::Tier::Lead,
+                &harness_id,
+                model_id,
+            )
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
+    if let Some(level) = tier_effort {
+        let _ = session.set_thought_level(&level).await;
+    } else {
+        restore_remembered_thought_level(
+            &mut session,
+            &state.store,
+            &harness_id,
+            requested_model.as_deref(),
+        )
+        .await;
+    }
     let initial_mode = apply_initial_mode(&mut session, &settings.approval_mode).await;
     let binding = Event::HarnessBound {
         harness_id,

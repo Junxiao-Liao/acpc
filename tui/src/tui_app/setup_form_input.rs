@@ -245,9 +245,18 @@ pub fn handle_models_step_key(
             }
             let tier_offset = setup.model_selected.saturating_sub(setup.configured.len());
             match (setup.tier_mode, tier_offset) {
-                (_, 0) => setup.lead_model.clear(),
-                (TierMode::ThreeTier, 1) => setup.middle_model.clear(),
-                (TierMode::ThreeTier, 2) | (TierMode::TwoTier, 1) => setup.worker_model.clear(),
+                (_, 0) => {
+                    setup.lead_model.clear();
+                    setup.lead_effort.clear();
+                }
+                (TierMode::ThreeTier, 1) => {
+                    setup.middle_model.clear();
+                    setup.middle_effort.clear();
+                }
+                (TierMode::ThreeTier, 2) | (TierMode::TwoTier, 1) => {
+                    setup.worker_model.clear();
+                    setup.worker_effort.clear();
+                }
                 _ => {}
             }
             UiAction::ApplyFusion(build_fusion_apply(setup, true))

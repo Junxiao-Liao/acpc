@@ -14,8 +14,10 @@ pub async fn run_worker(
     worker: &str,
     task: &[String],
 ) -> anyhow::Result<()> {
-    if token.is_empty() || worker.is_empty() {
-        bail!("usage: acpc _worker <spawn|send|cancel> <token> <worker> [task]");
+    if token.is_empty() || (action != "list" && worker.is_empty()) {
+        bail!(
+            "usage: acpc _worker <spawn|list|await|resolve|cancel> <token> [worker|handle|ticket] [task|response-json]"
+        );
     }
     let expected = std::env::var("ACPC_SUBAGENT_TOKEN")
         .map_err(|_| anyhow!("ACPC_SUBAGENT_TOKEN is not configured"))?;
@@ -34,10 +36,25 @@ pub async fn run_worker(
             worker: worker.to_owned(),
             task,
         },
-        "cancel" if task.is_empty() => WorkerInvocation::Cancel {
-            worker: worker.to_owned(),
+        "list" if worker.is_empty() && task.is_empty() => WorkerInvocation::List,
+        "await" if task.is_empty() => WorkerInvocation::Await {
+            handle: worker.to_owned(),
         },
-        _ => bail!("usage: acpc _worker <spawn|send|cancel> <token> <worker> [task]"),
+        "cancel" if task.is_empty() => WorkerInvocation::Cancel {
+            handle: worker.to_owned(),
+        },
+        "resolve" | "resolve_review" if !task.is_empty() => {
+            let response =
+                serde_json::from_str::<acpc_protocol::orchestration::ReviewResponse>(&task)
+                    .map_err(|_| anyhow!("review response must be typed JSON"))?;
+            WorkerInvocation::ResolveReview {
+                ticket: worker.to_owned(),
+                response,
+            }
+        }
+        _ => bail!(
+            "usage: acpc _worker <spawn|list|await|resolve|cancel> <token> [worker|handle|ticket] [task|response-json]"
+        ),
     };
     match invoke_subagent_once(&endpoint, &invocation).await {
         Ok(result) => {

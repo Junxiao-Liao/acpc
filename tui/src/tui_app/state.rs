@@ -58,13 +58,13 @@ pub struct Toast {
 pub struct TranscriptCache {
     pub version: u64,
     pub wrap_width: usize,
+    pub full_detail: bool,
     pub theme_id: Option<crate::tui_app::theme::ThemeId>,
     pub lines: Vec<RenderedLine>,
     pub code_blocks: Vec<String>,
     pub items: Vec<TranscriptItem>,
     pub item_lines: Vec<Vec<RenderedLine>>,
     pub item_blocks: Vec<Vec<String>>,
-    pub live_worker_tick: u64,
 }
 
 #[derive(Default)]
@@ -79,6 +79,14 @@ pub struct RenderMetrics {
     pub frame_buffer: Option<Buffer>,
 }
 
+#[derive(Clone, Default)]
+pub struct WorkerStreaming {
+    pub thought: String,
+    pub assistant: String,
+    pub message_id: Option<String>,
+    pub actor: String,
+}
+
 pub struct TuiState {
     pub logical_session_id: Option<Uuid>,
     pub local_cwd: PathBuf,
@@ -89,17 +97,17 @@ pub struct TuiState {
     pub controls: SessionControls,
     pub transcript: Vec<TranscriptItem>,
     pub expanded_transcript_folds: BTreeSet<usize>,
+    pub full_detail: bool,
     pub streaming_assistant: String,
     pub streaming_thought: String,
     pub streaming_actor: Option<String>,
     pub streaming_message_id: Option<String>,
     pub message_positions: BTreeMap<String, usize>,
+    pub worker_streaming: BTreeMap<String, WorkerStreaming>,
     pub binding_start_index: usize,
     pub workers: BTreeMap<WorkerKey, WorkerNode>,
     pub worker_selected: Option<WorkerKey>,
     pub workers_focused: bool,
-    pub workers_auto: bool,
-    pub workers_idle_since: Option<Instant>,
     pub workers_scroll: usize,
     pub usage_summary: String,
     pub show_workers_pane: bool,
@@ -152,17 +160,17 @@ impl TuiState {
             controls: SessionControls::default(),
             transcript: Vec::new(),
             expanded_transcript_folds: BTreeSet::new(),
+            full_detail: false,
             streaming_assistant: String::new(),
             streaming_thought: String::new(),
             streaming_actor: None,
             streaming_message_id: None,
             message_positions: BTreeMap::new(),
+            worker_streaming: BTreeMap::new(),
             binding_start_index: 0,
             workers: BTreeMap::new(),
             worker_selected: None,
             workers_focused: false,
-            workers_auto: false,
-            workers_idle_since: None,
             workers_scroll: 0,
             usage_summary: String::new(),
             show_workers_pane: false,
@@ -331,8 +339,6 @@ impl TuiState {
         self.workers.clear();
         self.worker_selected = None;
         self.workers_focused = false;
-        self.workers_auto = false;
-        self.workers_idle_since = None;
         self.workers_scroll = 0;
         self.show_workers_pane = false;
     }
@@ -411,14 +417,6 @@ impl TuiState {
             }
             Event::AgentUpdate { update } => {
                 self.controls.apply_session_update(update);
-                if self.active_turn.is_none()
-                    && let Some(mode_id) = self
-                        .controls
-                        .mode_option()
-                        .and_then(|option| option.current_value_str().map(str::to_owned))
-                {
-                    self.approval_mode = mode_id;
-                }
                 crate::tui_app::state_updates::apply_agent_update(self, update);
             }
             Event::OrchestrationUpdate { session_id, update } => {
@@ -429,24 +427,33 @@ impl TuiState {
             Event::PromptCancelRequested { .. } => {
                 self.set_toast("Cancelling turn...", ToastKind::Info);
             }
-            Event::PromptCancelled { .. } => {
-                self.flush_streaming();
-                self.active_turn = None;
-                self.turn_started_at = None;
+            Event::PromptCancelled { turn_id } => {
+                if self.active_turn == Some(*turn_id) || self.active_turn.is_none() {
+                    self.flush_streaming();
+                    self.active_turn = None;
+                    self.turn_started_at = None;
+                }
                 self.push_system("Turn cancelled.");
             }
-            Event::PromptFinished { .. } => {
-                self.flush_streaming();
-                self.active_turn = None;
-                self.turn_started_at = None;
+            Event::PromptFinished { turn_id } => {
+                if turn_id.is_none_or(|id| self.active_turn == Some(id))
+                    && self.active_turn.is_some()
+                {
+                    self.flush_streaming();
+                    self.active_turn = None;
+                    self.turn_started_at = None;
+                }
             }
-            Event::PromptFailed { reason, .. } => {
-                self.flush_streaming();
-                self.active_turn = None;
-                self.turn_started_at = None;
-                match reason.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                    Some(msg) => self.push_system(format!("Turn failed: {msg}")),
-                    None => self.push_system("Turn failed."),
+            Event::PromptFailed { turn_id, reason } => {
+                let matches_turn = turn_id.is_none_or(|id| self.active_turn == Some(id));
+                if matches_turn {
+                    self.flush_streaming();
+                    self.active_turn = None;
+                    self.turn_started_at = None;
+                    match reason.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        Some(msg) => self.push_system(format!("Turn failed: {msg}")),
+                        None => self.push_system("Turn failed."),
+                    }
                 }
             }
             Event::QueuedPromptDiscarded { .. } => {
@@ -464,7 +471,8 @@ impl TuiState {
                     self.bump_transcript();
                 }
             }
-            Event::PermissionResolved { decision_id, .. } => {
+            Event::PermissionResolved { decision_id, .. }
+            | Event::PermissionWithdrawn { decision_id } => {
                 self.pending_permissions
                     .retain(|card| card.decision_id != *decision_id);
                 self.approval_selected = 0;

@@ -9,6 +9,13 @@ use crate::registry::{
     validate_harness_id, validate_profile_name,
 };
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TierPreferenceValues {
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
+    pub revision: i64,
+}
+
 impl LocalEventStore {
     pub async fn load_registry(&self) -> anyhow::Result<Registry> {
         let harnesses = self.list_harnesses().await?;
@@ -146,64 +153,6 @@ impl LocalEventStore {
             self.changes.send_replace(());
         }
         Ok(updated > 0)
-    }
-
-    pub async fn get_model_effort(
-        &self,
-        harness_id: &str,
-        model_id: &str,
-    ) -> anyhow::Result<Option<String>> {
-        let guard = self.config_read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
-        let mut rows = connection
-            .query(
-                "SELECT thought_level FROM harness_model_effort WHERE harness_id = ?1 AND model_id = ?2",
-                turso::params![harness_id.to_owned(), model_id.to_owned()],
-            )
-            .await?;
-        let Some(row) = rows.next().await? else {
-            return Ok(None);
-        };
-        let thought_level: String = row.get(0)?;
-        Ok((!thought_level.is_empty()).then_some(thought_level))
-    }
-
-    pub async fn set_model_effort(
-        &self,
-        harness_id: &str,
-        model_id: &str,
-        thought_level: &str,
-    ) -> anyhow::Result<()> {
-        ensure!(
-            !harness_id.trim().is_empty()
-                && !model_id.trim().is_empty()
-                && !thought_level.trim().is_empty(),
-            "model effort keys and value must not be empty"
-        );
-        let _guard = self.writer.lock().await;
-        let mut connection = self.connection().await?;
-        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
-        let transaction = connection.transaction().await?;
-        transaction
-            .execute(
-                "INSERT INTO harness_model_effort (harness_id, model_id, thought_level, updated_at_ms)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(harness_id, model_id) DO UPDATE SET
-                    thought_level = excluded.thought_level,
-                    updated_at_ms = excluded.updated_at_ms",
-                turso::params![
-                    harness_id.trim().to_owned(),
-                    model_id.trim().to_owned(),
-                    thought_level.trim().to_owned(),
-                    now_ms()?
-                ],
-            )
-            .await?;
-        transaction.commit().await?;
-        self.changes.send_replace(());
-        Ok(())
     }
 
     pub async fn load_settings(&self) -> anyhow::Result<LocalSettings> {
@@ -371,7 +320,7 @@ impl LocalEventStore {
     }
 }
 
-fn optional_text(row: &turso::Row, index: usize) -> anyhow::Result<Option<String>> {
+pub(crate) fn optional_text(row: &turso::Row, index: usize) -> anyhow::Result<Option<String>> {
     match row.get_value(index)? {
         turso::Value::Null => Ok(None),
         turso::Value::Text(value) => Ok(Some(value)),
@@ -379,7 +328,7 @@ fn optional_text(row: &turso::Row, index: usize) -> anyhow::Result<Option<String
     }
 }
 
-fn nullable_text(value: Option<&str>) -> turso::Value {
+pub(crate) fn nullable_text(value: Option<&str>) -> turso::Value {
     match value.map(str::trim).filter(|text| !text.is_empty()) {
         Some(text) => turso::Value::Text(text.to_owned()),
         None => turso::Value::Null,
@@ -566,6 +515,48 @@ fn save_settings_tx(
                 ],
             )
             .await?;
+        for (tier, harness, model) in [
+            (
+                "lead",
+                settings.lead_harness.as_deref(),
+                settings.lead_model.as_deref(),
+            ),
+            (
+                "middle",
+                settings.middle_harness.as_deref(),
+                settings.middle_model.as_deref(),
+            ),
+            (
+                "worker",
+                settings.worker_harness.as_deref(),
+                settings.worker_model.as_deref(),
+            ),
+        ] {
+            if let (Some(harness), Some(model)) = (harness, model) {
+                transaction
+                    .execute(
+                        "INSERT INTO tier_model_preferences (tier, harness_id, model_id, updated_at_ms)
+                         VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT(tier, harness_id) DO UPDATE SET
+                            model_id = excluded.model_id,
+                            updated_at_ms = excluded.updated_at_ms",
+                        turso::params![
+                            tier.to_owned(),
+                            harness.to_owned(),
+                            model.to_owned(),
+                            now_ms()?
+                        ],
+                    )
+                    .await?;
+            } else if let Some(harness) = harness {
+                transaction
+                    .execute(
+                        "DELETE FROM tier_model_preferences WHERE tier = ?1 AND harness_id = ?2",
+                        turso::params![tier.to_owned(), harness.to_owned()],
+                    )
+                    .await?;
+            }
+        }
         transaction
             .execute("DELETE FROM additional_directories", ())
             .await?;

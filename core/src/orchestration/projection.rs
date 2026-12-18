@@ -38,13 +38,11 @@ pub(super) async fn publish_active(
     sink: &ProjectionSender,
     update: OrchestrationUpdate,
 ) -> anyhow::Result<()> {
-    if sink.cancellation.is_cancelled() {
-        return Err(anyhow::anyhow!("orchestration turn cancelled"));
-    }
-    match sink.tx.try_send(ProjectionMessage::Update(update)) {
-        Ok(()) | Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => Ok(()),
-        Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-            Err(anyhow::anyhow!("orchestration projection closed"))
+    tokio::select! {
+        biased;
+        _ = sink.cancellation.cancelled() => Err(anyhow::anyhow!("orchestration turn cancelled")),
+        result = sink.tx.send(ProjectionMessage::Update(update)) => {
+            result.map_err(|_| anyhow::anyhow!("orchestration projection closed"))
         }
     }
 }
@@ -130,7 +128,7 @@ pub(super) fn expand_message(
             result.push(update);
             result.append(&mut changes);
             if let Some(child_id) = terminal_child {
-                usage.close_child(&child_id);
+                result.extend(usage.close_child(&child_id));
             }
             result
         }
@@ -234,6 +232,7 @@ pub fn subagent(
     cwd: &str,
     state: &str,
     stop_reason: Option<&str>,
+    elapsed_ms: Option<u64>,
 ) -> Value {
     let mut snapshot = json!({"state":state});
     if let Some(stop_reason) = stop_reason {
@@ -246,6 +245,9 @@ pub fn subagent(
         "description":"ACP delegated worker",
         "state":snapshot,
     });
+    if let Some(elapsed_ms) = elapsed_ms {
+        update["elapsed_ms"] = json!(elapsed_ms);
+    }
     if absolute_wire_path(cwd) {
         update["cwd"] = json!(cwd);
     }

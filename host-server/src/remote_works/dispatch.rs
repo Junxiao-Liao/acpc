@@ -51,7 +51,8 @@ impl RemoteWorks {
                     | BridgeServerMessage::GetForm { request_id, .. }
                     | BridgeServerMessage::SwitchHarness { request_id, .. }
                     | BridgeServerMessage::SetModel { request_id, .. }
-                    | BridgeServerMessage::SetThoughtLevel { request_id, .. } => *request_id,
+                    | BridgeServerMessage::SetThoughtLevel { request_id, .. }
+                    | BridgeServerMessage::SetMode { request_id, .. } => *request_id,
                     _ => return Err(ApiError(StatusCode::BAD_REQUEST, "invalid remote command")),
                 };
                 let (tx, rx) = oneshot::channel();
@@ -121,7 +122,13 @@ impl RemoteWorks {
                         None => Err(ApiError(StatusCode::NOT_FOUND, "form unavailable")),
                     }
                 }
-                BridgeServerMessage::SetModel { model_id, .. } => {
+                BridgeServerMessage::SetModel { model_id, tier, .. } => {
+                    if tier.as_deref().is_some_and(|value| value != "lead") {
+                        return Err(ApiError(
+                            StatusCode::NOT_IMPLEMENTED,
+                            "hosted work is single-tier; only lead model control is supported",
+                        ));
+                    }
                     session
                         .set_model(model_id.clone())
                         .await
@@ -130,7 +137,17 @@ impl RemoteWorks {
                         .await?;
                     Ok(json!({"model": model_id}))
                 }
-                BridgeServerMessage::SetThoughtLevel { thought_level, .. } => {
+                BridgeServerMessage::SetThoughtLevel {
+                    thought_level,
+                    tier,
+                    ..
+                } => {
+                    if tier.as_deref().is_some_and(|value| value != "lead") {
+                        return Err(ApiError(
+                            StatusCode::NOT_IMPLEMENTED,
+                            "hosted work is single-tier; only lead effort control is supported",
+                        ));
+                    }
                     session
                         .set_thought_level(thought_level.clone())
                         .await
@@ -140,6 +157,16 @@ impl RemoteWorks {
                     self.update_hosted_controls(owner, id, session.controls().await)
                         .await?;
                     Ok(json!({"thought_level": thought_level}))
+                }
+                BridgeServerMessage::SetMode { mode_id, .. } => {
+                    session
+                        .set_mode(mode_id.clone())
+                        .await
+                        .map_err(|_| ApiError(StatusCode::CONFLICT, "mode change rejected"))?;
+                    let active_mode = session.active_mode().await.unwrap_or(mode_id.clone());
+                    self.update_hosted_controls(owner, id, session.controls().await)
+                        .await?;
+                    Ok(json!({"mode_id": active_mode}))
                 }
                 BridgeServerMessage::SwitchHarness { .. } => Err(ApiError(
                     StatusCode::NOT_IMPLEMENTED,

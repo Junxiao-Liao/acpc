@@ -214,8 +214,10 @@ impl LocalSettings {
                 Some(ActiveOrchestration {
                     middle: None,
                     middle_model: None,
+                    middle_model_override: false,
                     worker,
                     worker_model: self.worker_model.clone(),
+                    worker_model_override: false,
                     layering_policy: self.layering_policy,
                 })
             }
@@ -225,8 +227,10 @@ impl LocalSettings {
                 Some(ActiveOrchestration {
                     middle: Some(middle),
                     middle_model: self.middle_model.clone(),
+                    middle_model_override: false,
                     worker,
                     worker_model: self.worker_model.clone(),
+                    worker_model_override: false,
                     layering_policy: self.layering_policy,
                 })
             }
@@ -238,8 +242,10 @@ impl LocalSettings {
 pub struct ActiveOrchestration {
     pub middle: Option<String>,
     pub middle_model: Option<String>,
+    pub middle_model_override: bool,
     pub worker: String,
     pub worker_model: Option<String>,
+    pub worker_model_override: bool,
     pub layering_policy: LayeringPolicy,
 }
 

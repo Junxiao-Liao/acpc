@@ -18,6 +18,7 @@ mod history_actions;
 mod history_view;
 mod hit_targets;
 mod input;
+mod input_clipboard;
 mod input_overlays;
 mod markdown;
 mod model_picker_input;
@@ -29,6 +30,7 @@ mod preference_actions;
 mod render;
 mod render_approval;
 mod render_docks;
+mod render_docks_misc;
 mod render_form_dock;
 mod render_form_fields;
 mod render_overlays;
@@ -44,6 +46,7 @@ mod setup_input;
 mod setup_models_render;
 mod setup_render;
 mod setup_steps_render;
+mod setup_tiers_input;
 mod setup_tiers_render;
 mod state;
 mod state_updates;
@@ -51,10 +54,13 @@ mod terminal_guard;
 mod text_input;
 mod text_sanitize;
 mod theme;
+mod tier_picker_actions;
 mod transcript_folds;
 mod ui_chrome;
 mod worker_display;
+mod worker_transcript_rows;
 mod worker_tree;
+mod worker_updates;
 
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
@@ -79,7 +85,8 @@ use crate::tui_app::background::{
 use crate::tui_app::bg_results::{apply_bg_result, apply_session_bg_result};
 use crate::tui_app::bridge::{handle_idle_command, recv_bridge};
 use crate::tui_app::frame_scheduler::FrameScheduler;
-use crate::tui_app::input::{UiAction, handle_key, handle_paste};
+use crate::tui_app::input::{UiAction, handle_key};
+use crate::tui_app::input_clipboard::handle_paste;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer::{PointerState, handle_mouse};
 use crate::tui_app::session_ops::{
@@ -132,6 +139,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         .or_else(|| snapshot.settings.active_orchestration());
     if let Some(orch) = initial_orch.clone() {
         state.orchestration = Some(orch);
+        state.show_workers_pane = true;
     }
     state.harness = harness_override
         .clone()
@@ -309,9 +317,6 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             dirty = true;
         }
         if state.prune_expired_toast() {
-            dirty = true;
-        }
-        if state.prune_workers_retention() {
             dirty = true;
         }
         if dirty || force_full_redraw {

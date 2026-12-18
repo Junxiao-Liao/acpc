@@ -35,6 +35,10 @@ pub(crate) struct PendingDecision {
     pub(crate) workspace_edit: bool,
     pub(crate) response: oneshot::Sender<Value>,
     pub(crate) sequence: u64,
+    pub(crate) params: Value,
+    pub(crate) version: acpc_protocol::negotiation::Version,
+    pub(crate) router:
+        Option<std::sync::Arc<dyn crate::approvals::review_routing::DecisionReviewRouter>>,
 }
 
 pub(crate) struct PendingForm {
@@ -69,8 +73,7 @@ pub(crate) enum ApprovalOpening {
 }
 
 pub(crate) fn policy_allows(policy: ApprovalPolicy, workspace_edit: bool) -> bool {
-    policy == ApprovalPolicy::Bypass
-        || (matches!(policy, ApprovalPolicy::AllowEdits | ApprovalPolicy::Auto) && workspace_edit)
+    policy == ApprovalPolicy::Bypass || (policy == ApprovalPolicy::AllowEdits && workspace_edit)
 }
 
 pub(crate) fn duplicate_rpc(state: &DecisionState, rpc_id: &Value, scope: Uuid) -> bool {

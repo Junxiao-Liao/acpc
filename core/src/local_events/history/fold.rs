@@ -34,7 +34,8 @@ impl SparseState {
             Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } => {
                 self.events.insert(event.seq, event);
             }
-            Event::PermissionResolved { decision_id, .. } => {
+            Event::PermissionResolved { decision_id, .. }
+            | Event::PermissionWithdrawn { decision_id } => {
                 let decision_id = *decision_id;
                 self.events.retain(|_, existing| match &existing.event {
                     Event::PermissionRequested { card } => card.decision_id != decision_id,

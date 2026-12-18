@@ -32,12 +32,14 @@ pub(crate) struct ModelSearchQuery {
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetModelBody {
     model_id: String,
+    tier: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetEffortBody {
     thought_level: String,
+    tier: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -53,9 +55,15 @@ pub(crate) async fn session_controls(
     let id = path_value(id)?;
     let session = live_session(&state, id).await?;
     let controls = session.controls().await;
-    Ok(Json(serde_json::to_value(controls).map_err(|_| {
+    let (choices, native) = controls.effective_mode_choices();
+    let mut encoded = serde_json::to_value(&controls).map_err(|_| {
         ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
-    })?))
+    })?;
+    encoded["mode_choices"] = serde_json::to_value(&choices).map_err(|_| {
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
+    })?;
+    encoded["mode_choices_native"] = json!(native);
+    Ok(Json(encoded))
 }
 
 pub(crate) async fn search_session_models(
@@ -84,11 +92,88 @@ pub(crate) async fn set_session_model(
         return Err(ApiError(StatusCode::BAD_REQUEST, "invalid model id"));
     }
     let session = live_session(&state, id).await?;
+    if let Some(tier) = resolve_tier_target(&state, body.tier.as_deref()).await? {
+        let harness_id = tier_harness(&state, tier).await?;
+        let saved = state
+            .store
+            .set_tier_preferences(tier, &harness_id, Some(body.model_id.trim()), None, None)
+            .await
+            .map_err(|_| ApiError(StatusCode::CONFLICT, "model preference save failed"))?;
+        return Ok(Json(json!({
+            "tier": tier.as_str(),
+            "harness_id": harness_id,
+            "model_id": saved.model_id,
+            "effort": saved.effort,
+            "revision": saved.revision,
+            "applied": "next-assignment",
+        })));
+    }
     session
         .set_model(body.model_id.clone())
         .await
         .map_err(|_| ApiError(StatusCode::CONFLICT, "model update rejected"))?;
     Ok(Json(json!({"model_id": body.model_id})))
+}
+
+async fn resolve_tier_target(
+    state: &HostState,
+    tier: Option<&str>,
+) -> Result<Option<acpc_protocol::orchestration::Tier>, ApiError> {
+    let Some(raw) = tier else {
+        return Ok(None);
+    };
+    let parsed = acpc_protocol::orchestration::Tier::parse(raw).ok_or(ApiError(
+        StatusCode::BAD_REQUEST,
+        "unknown tier; use lead, middle or worker",
+    ))?;
+    if parsed == acpc_protocol::orchestration::Tier::Lead {
+        return Ok(None);
+    }
+    let settings = state
+        .store
+        .load_settings()
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "settings unavailable"))?;
+    let orchestration = settings.active_orchestration();
+    let active = match parsed {
+        acpc_protocol::orchestration::Tier::Lead => true,
+        acpc_protocol::orchestration::Tier::Middle => orchestration
+            .as_ref()
+            .is_some_and(|orch| orch.middle.is_some()),
+        acpc_protocol::orchestration::Tier::Worker => orchestration.is_some(),
+    };
+    if !active {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "tier is not active in the current topology",
+        ));
+    }
+    Ok(Some(parsed))
+}
+
+async fn tier_harness(
+    state: &HostState,
+    tier: acpc_protocol::orchestration::Tier,
+) -> Result<String, ApiError> {
+    let settings = state
+        .store
+        .load_settings()
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "settings unavailable"))?;
+    let orchestration = settings.active_orchestration();
+    let harness = match tier {
+        acpc_protocol::orchestration::Tier::Lead => settings.lead_harness.clone(),
+        acpc_protocol::orchestration::Tier::Middle => {
+            orchestration.as_ref().and_then(|orch| orch.middle.clone())
+        }
+        acpc_protocol::orchestration::Tier::Worker => {
+            orchestration.as_ref().map(|orch| orch.worker.clone())
+        }
+    };
+    harness.ok_or(ApiError(
+        StatusCode::CONFLICT,
+        "tier harness is not configured",
+    ))
 }
 
 pub(crate) async fn set_session_effort(
@@ -103,6 +188,38 @@ pub(crate) async fn set_session_effort(
         return Err(ApiError(StatusCode::BAD_REQUEST, "invalid thought level"));
     }
     let session = live_session(&state, id).await?;
+    if let Some(tier) = resolve_tier_target(&state, body.tier.as_deref()).await? {
+        let harness_id = tier_harness(&state, tier).await?;
+        let saved = state
+            .store
+            .get_tier_preferences(tier, &harness_id)
+            .await
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "preferences unavailable"))?;
+        let Some(model_id) = saved.model_id.clone() else {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "select a model for this tier before setting effort",
+            ));
+        };
+        state
+            .store
+            .set_tier_model_effort(tier, &harness_id, &model_id, &thought_level)
+            .await
+            .map_err(|_| ApiError(StatusCode::CONFLICT, "effort preference save failed"))?;
+        let saved = state
+            .store
+            .get_tier_preferences(tier, &harness_id)
+            .await
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "preferences unavailable"))?;
+        return Ok(Json(json!({
+            "tier": tier.as_str(),
+            "harness_id": harness_id,
+            "model_id": saved.model_id,
+            "effort": saved.effort,
+            "revision": saved.revision,
+            "applied": "next-assignment",
+        })));
+    }
     session
         .set_thought_level(thought_level.clone())
         .await

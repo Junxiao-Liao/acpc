@@ -6,7 +6,8 @@ use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::composer_commands::dispatch_composer_line;
 use crate::tui_app::form_input::activate_question_row;
 use crate::tui_app::form_state::{FormLayout, QuestionFocus};
-use crate::tui_app::input::{UiAction, hotkey_to_decision};
+use crate::tui_app::input::UiAction;
+use crate::tui_app::input_clipboard::hotkey_to_decision;
 use crate::tui_app::model_picker_input::{apply_model_picker_choice, resolve_picker_selection};
 use crate::tui_app::overlay_state::{Overlay, SetupStep, session_matches};
 use crate::tui_app::render_approval::approval_choices;
@@ -177,6 +178,69 @@ pub fn dispatch_click(
                 });
                 UiAction::None
             }
+            Some(Overlay::TierPicker {
+                command,
+                rows,
+                selected,
+                scroll,
+            }) => {
+                if (selected == idx || is_double)
+                    && let Some(row) = rows.get(idx)
+                {
+                    let tier = row.tier;
+                    return match &command {
+                        crate::tui_app::overlay_state::TierCommand::Model { query } => {
+                            UiAction::OpenTierModelPicker {
+                                tier,
+                                query: query.clone(),
+                            }
+                        }
+                        crate::tui_app::overlay_state::TierCommand::Effort { level } => {
+                            UiAction::OpenTierEffortPicker {
+                                tier,
+                                typed: level.clone(),
+                            }
+                        }
+                    };
+                }
+                let next_selected = idx.min(rows.len().saturating_sub(1));
+                state.overlay = Some(Overlay::TierPicker {
+                    command,
+                    rows,
+                    selected: next_selected,
+                    scroll,
+                });
+                UiAction::None
+            }
+            Some(Overlay::EffortPicker {
+                tier,
+                harness_id,
+                model_id,
+                options,
+                selected,
+                scroll,
+            }) => {
+                if (selected == idx || is_double)
+                    && let Some(choice) = options.get(idx)
+                {
+                    return UiAction::SetTierEffort {
+                        tier,
+                        harness_id: harness_id.clone(),
+                        model_id: model_id.clone(),
+                        level: choice.value.clone(),
+                    };
+                }
+                let next_selected = idx.min(options.len().saturating_sub(1));
+                state.overlay = Some(Overlay::EffortPicker {
+                    tier,
+                    harness_id,
+                    model_id,
+                    options,
+                    selected: next_selected,
+                    scroll,
+                });
+                UiAction::None
+            }
             Some(Overlay::SwitchHarness {
                 harnesses,
                 selected,
@@ -236,9 +300,6 @@ pub fn dispatch_click(
                 if kind == "effort" && !picker.effort_options.is_empty() {
                     picker.effort_selected =
                         (picker.effort_selected + 1) % picker.effort_options.len();
-                    let value = picker.effort_options[picker.effort_selected].value.clone();
-                    state.overlay = Some(Overlay::ModelPicker(picker));
-                    return UiAction::SetThoughtLevel(value);
                 }
                 if kind == "save_default"
                     && let Some(chosen) = resolve_picker_selection(&picker)

@@ -64,16 +64,6 @@ impl WorkerStatus {
     pub fn terminal(self) -> bool {
         matches!(self, Self::Done | Self::Failed | Self::Cancelled)
     }
-
-    pub fn attention_rank(self) -> usize {
-        match self {
-            Self::Failed => 0,
-            Self::Cancelled => 1,
-            Self::Running => 2,
-            Self::Waiting => 3,
-            Self::Done => 4,
-        }
-    }
 }
 
 #[derive(Clone, Default)]
@@ -174,6 +164,7 @@ pub struct WorkerNode {
     pub current_tool: String,
     pub tool_count: usize,
     pub usage: WorkerUsage,
+    pub elapsed_ms: Option<u64>,
     pub started_at: Option<Instant>,
     pub finished_at: Option<Instant>,
 }
@@ -201,6 +192,7 @@ impl WorkerNode {
             current_tool: String::new(),
             tool_count: 0,
             usage: WorkerUsage::default(),
+            elapsed_ms: None,
             started_at: None,
             finished_at: None,
         }
@@ -333,6 +325,11 @@ impl WorkerNode {
     }
 
     pub fn elapsed_label(&self) -> String {
+        if self.status.terminal()
+            && let Some(elapsed_ms) = self.elapsed_ms
+        {
+            return format!("{}s", elapsed_ms / 1000);
+        }
         let Some(started) = self.started_at else {
             return String::new();
         };
@@ -401,8 +398,15 @@ pub fn first_nonempty_line(text: &str) -> String {
 }
 
 pub fn bounded_text(text: &str) -> String {
-    text.chars()
+    let filtered = text
+        .chars()
         .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
-        .take(MAX_WORKER_TEXT_CHARS)
-        .collect()
+        .take(MAX_WORKER_TEXT_CHARS + 1)
+        .collect::<Vec<_>>();
+    if filtered.len() > MAX_WORKER_TEXT_CHARS {
+        let kept = filtered[..MAX_WORKER_TEXT_CHARS].iter().collect::<String>();
+        format!("{kept}\n[truncated: display cap {MAX_WORKER_TEXT_CHARS} chars]")
+    } else {
+        filtered.into_iter().collect()
+    }
 }

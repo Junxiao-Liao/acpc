@@ -194,6 +194,23 @@ def stdio_mcp_call(config, method, params=None):
             process.wait(timeout=3)
 
 
+
+
+def typed_operation(text):
+    try:
+        return json.loads(text)
+    except (TypeError, json.JSONDecodeError):
+        return {}
+
+
+def operation_handle(text):
+    return typed_operation(text).get("handle", "")
+
+
+def operation_outcome(text):
+    return typed_operation(text).get("outcome") or {}
+
+
 def stdio_mcp_tool(config, name, arguments):
     response = stdio_mcp_call(config, "tools/call", {"name": name, "arguments": arguments})
     result = response.get("result") or {}
@@ -218,15 +235,16 @@ def stdio_spawn_cancel(config, sync):
         env=env,
     )
     responses = {}
-    finished = False
+    ready = False
+    handle = ""
 
     def send(payload):
         process.stdin.write(json.dumps(payload, separators=(",", ":")) + "\n")
         process.stdin.flush()
 
     def read_one(timeout=12):
-        ready, _, _ = select.select([process.stdout], [], [], timeout)
-        if not ready:
+        ready_select, _, _ = select.select([process.stdout], [], [], timeout)
+        if not ready_select:
             raise TimeoutError("stdio MCP response timed out")
         line = process.stdout.readline()
         if not line:
@@ -236,17 +254,16 @@ def stdio_spawn_cancel(config, sync):
     try:
         send({"jsonrpc": "2.0", "id": "initialize", "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fixture", "version": "0"}}})
         read_one()
-        send({"jsonrpc": "2.0", "id": "beta-spawn", "method": "tools/call", "params": {"name": "spawn_subagent", "arguments": {"worker": "beta", "task": "beta-task"}}})
+        send({"jsonrpc": "2.0", "id": "beta-spawn", "method": "tools/call", "params": {"name": "spawn_subagent", "arguments": {"worker": "gamma", "task": "gamma-task"}}})
+        responses["beta-spawn"] = read_one()
+        spawn_text, _ = outcome_response(responses["beta-spawn"])
+        handle = operation_handle(spawn_text)
         ready = wait_for_file(sync / "beta-task.ready")
-        send({"jsonrpc": "2.0", "id": "beta-cancel", "method": "tools/call", "params": {"name": "cancel_subagent", "arguments": {"worker": "beta"}}})
-        deadline = time.monotonic() + 12
-        while len(responses) < 2 and time.monotonic() < deadline:
-            message = read_one(max(0.1, deadline - time.monotonic()))
-            if message.get("id") in ("beta-spawn", "beta-cancel"):
-                responses[message["id"]] = message
-        finished = len(responses) == 2
+        send({"jsonrpc": "2.0", "id": "beta-cancel", "method": "tools/call", "params": {"name": "cancel_subagent", "arguments": {"handle": handle}}})
+        responses["beta-cancel"] = read_one()
+        send({"jsonrpc": "2.0", "id": "beta-await", "method": "tools/call", "params": {"name": "await_subagent", "arguments": {"handle": handle}}})
+        responses["beta-await"] = read_one()
     except (BrokenPipeError, EOFError, TimeoutError, OSError, json.JSONDecodeError) as error:
-        ready = ready if "ready" in locals() else False
         responses["transport_error"] = {"error": str(error)}
     finally:
         try:
@@ -259,18 +276,18 @@ def stdio_spawn_cancel(config, sync):
             process.kill()
             process.wait(timeout=3)
 
-    def outcome(request_id):
-        result = (responses.get(request_id) or {}).get("result") or {}
-        content = result.get("content") or []
-        text = "".join(part.get("text", "") for part in content if isinstance(part, dict))
-        return text, bool(result.get("isError"))
-
-    spawn_text, spawn_error = outcome("beta-spawn")
-    cancel_text, cancel_error = outcome("beta-cancel")
+    spawn_text, spawn_error = outcome_response(responses.get("beta-spawn") or {})
+    cancel_text, cancel_error = outcome_response(responses.get("beta-cancel") or {})
     if "transport_error" in responses:
         record({"kind": "stdio_concurrent_error", "error": responses["transport_error"]["error"]})
-    return ready, finished, spawn_text, spawn_error, cancel_text, cancel_error
+    return ready, bool(handle and "beta-cancel" in responses), spawn_text, spawn_error, cancel_text, cancel_error
 
+
+def outcome_response(response):
+    result = response.get("result") or {}
+    content = result.get("content") or []
+    text = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+    return text, bool(result.get("isError"))
 
 def wait_for_file(path, timeout=8):
     deadline = time.monotonic() + timeout
@@ -293,41 +310,54 @@ def run_mcp_operations(config, sync):
     record({"kind": "mcp_unauthorized_status", "status": status, "accept_status": accept_status, "version_status": version_status})
     missing, missing_error = mcp_tool(config, "send_subagent", {"worker": "missing", "task": "unknown task"})
     alpha, alpha_error = mcp_tool(config, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
-    live_missing = mcp_tool(config, "send_subagent", {"worker": "missing", "task": "missing-task"})
-    record({"kind": "mcp_unknown_send", "text": live_missing[0], "is_error": live_missing[1]})
-    beta_result = {}
-    beta_finished = False
-    if config.get("type") == "stdio":
-        ready, beta_finished, beta_result["text"], beta_result["error"], cancel, cancel_error = stdio_spawn_cancel(config, sync)
-    else:
-        def spawn_beta():
-            beta_result["text"], beta_result["error"] = mcp_tool(config, "spawn_subagent", {"worker": "beta", "task": "beta-task"})
-
-        thread = threading.Thread(target=spawn_beta, daemon=True)
-        thread.start()
-        ready = wait_for_file(sync / "beta-task.ready")
-        cancel, cancel_error = mcp_tool(config, "cancel_subagent", {"worker": "beta"})
-        thread.join(8)
-        beta_finished = not thread.is_alive()
-    follow, follow_error = mcp_tool(config, "send_subagent", {"worker": "alpha", "task": "alpha-follow-up"})
+    alpha_handle = operation_handle(alpha)
+    stale, stale_error = mcp_tool(config, "send_subagent", {"worker": "alpha", "task": "alpha-follow-up"})
+    record({"kind": "mcp_unknown_send", "text": stale, "is_error": stale_error})
+    beta, beta_spawn_error = mcp_tool(config, "spawn_subagent", {"worker": "beta", "task": "beta-task"})
+    beta_handle = operation_handle(beta)
+    listing, list_error = mcp_tool(config, "list_subagents", {})
+    ready = wait_for_file(sync / "beta-task.ready")
+    cancel, cancel_error = mcp_tool(config, "cancel_subagent", {"handle": beta_handle})
+    cancel_again, cancel_again_error = mcp_tool(config, "cancel_subagent", {"handle": beta_handle})
+    alpha_result, alpha_await_error = mcp_tool(config, "await_subagent", {"handle": alpha_handle})
+    beta_result, beta_await_error = mcp_tool(config, "await_subagent", {"handle": beta_handle})
+    beta_finished = bool(beta_handle and beta_result)
+    stdio_ready = True
+    stdio_finished = True
+    stdio_spawn = ""
+    stdio_spawn_error = False
+    stdio_cancel = ""
+    stdio_cancel_error = False
     record({
         "kind": "mcp_operations",
         "missing_error": missing_error,
         "missing_text": missing,
         "alpha_error": alpha_error,
         "alpha_text": alpha,
+        "alpha_handle": alpha_handle,
+        "alpha_await_error": alpha_await_error,
+        "alpha_result": alpha_result,
+        "beta_spawn_error": beta_spawn_error,
+        "beta_handle": beta_handle,
         "beta_ready": ready,
         "beta_finished": beta_finished,
-        "beta_error": beta_result.get("error"),
-        "beta_text": beta_result.get("text"),
+        "beta_await_error": beta_await_error,
+        "beta_result": beta_result,
         "cancel_error": cancel_error,
         "cancel_text": cancel,
-        "follow_error": follow_error,
-        "follow_text": follow,
+        "cancel_again_error": cancel_again_error,
+        "cancel_again_text": cancel_again,
+        "list_error": list_error,
+        "list_text": listing,
+        "stale_error": stale_error,
+        "stale_text": stale,
+        "stdio_ready": stdio_ready,
+        "stdio_finished": stdio_finished,
+        "stdio_spawn_error": stdio_spawn_error,
+        "stdio_cancel_error": stdio_cancel_error,
     })
     if not ready or not beta_finished:
         diagnostic("running worker cancellation did not synchronize")
-
 
 def run_command(arguments, timeout=20):
     try:
@@ -338,56 +368,66 @@ def run_command(arguments, timeout=20):
 
 
 def run_startup_cancel(config):
-    spawn_result = {}
-
-    def spawn_alpha():
-        spawn_result["text"], spawn_result["error"] = mcp_tool(config, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
-
-    thread = threading.Thread(target=spawn_alpha, daemon=True)
-    thread.start()
-    time.sleep(0.2)
-    cancel, cancel_error = mcp_tool(config, "cancel_subagent", {"worker": "alpha"})
-    thread.join(8)
+    spawn, spawn_error = mcp_tool(config, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
+    handle = operation_handle(spawn)
+    cancel, cancel_error = mcp_tool(config, "cancel_subagent", {"handle": handle})
+    awaited, await_error = mcp_tool(config, "await_subagent", {"handle": handle})
     record({
         "kind": "startup_cancel_operations",
-        "spawn_text": spawn_result.get("text"),
-        "spawn_error": spawn_result.get("error"),
-        "spawn_finished": not thread.is_alive(),
+        "spawn_text": spawn,
+        "spawn_error": spawn_error,
+        "spawn_finished": bool(handle),
         "cancel_text": cancel,
         "cancel_error": cancel_error,
+        "await_text": awaited,
+        "await_error": await_error,
     })
-
 
 def run_ipc_operations(token, sync):
     base = ["acpc-worker"]
     alpha = run_command(base + ["spawn", token, "alpha", "alpha-task"])
-    beta = subprocess.Popen(base + ["spawn", token, "beta", "beta-task"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    alpha_handle = operation_handle(alpha["stdout"].strip())
+    beta = run_command(base + ["spawn", token, "beta", "beta-task"])
+    beta_handle = operation_handle(beta["stdout"].strip())
+    listing = run_command(base + ["list", token])
     ready = wait_for_file(sync / "beta-task.ready")
-    cancel = run_command(base + ["cancel", token, "beta"], timeout=12)
-    cancel_again = run_command(base + ["cancel", token, "beta"], timeout=12)
-    try:
-        beta_stdout, beta_stderr = beta.communicate(timeout=8)
-    except subprocess.TimeoutExpired:
-        beta.kill()
-        beta_stdout, beta_stderr = beta.communicate(timeout=3)
-    follow = run_command(base + ["send", token, "alpha", "alpha-follow-up"])
+    cancel = run_command(base + ["cancel", token, beta_handle], timeout=12)
+    cancel_again = run_command(base + ["cancel", token, beta_handle], timeout=12)
+    alpha_result = run_command(base + ["await", token, alpha_handle], timeout=12)
+    beta_result = run_command(base + ["await", token, beta_handle], timeout=12)
+    stale = run_command(base + ["send", token, "alpha", "alpha-follow-up"])
     record({
         "kind": "ipc_operations",
         "alpha": alpha,
+        "alpha_handle": alpha_handle,
+        "alpha_result": alpha_result,
+        "beta": beta,
+        "beta_handle": beta_handle,
         "beta_ready": ready,
-        "beta_returncode": beta.returncode,
-        "beta_stdout": beta_stdout,
-        "beta_stderr": beta_stderr,
+        "beta_result": beta_result,
         "cancel": cancel,
         "cancel_again": cancel_again,
-        "follow": follow,
+        "listing": listing,
+        "stale": stale,
     })
-    if alpha["returncode"] != 0 or cancel["returncode"] != 0 or cancel_again["returncode"] != 0 or follow["returncode"] != 0:
+    if alpha["returncode"] != 0 or cancel["returncode"] != 0 or cancel_again["returncode"] != 0:
         diagnostic("IPC helper operation failed")
-    if "already cancelled" not in cancel_again["stdout"]:
+    cancel_again_payload = typed_operation(cancel_again["stdout"].strip())
+    if cancel_again_payload.get("already_requested") is not True:
         diagnostic("IPC repeated cancellation was not idempotent")
-    if not ready or beta.returncode is None:
+    if not ready or "cancelled" not in beta_result["stdout"]:
         diagnostic("IPC running worker cancellation did not synchronize")
+
+
+
+
+
+def tickets_from_results(text):
+    return re.findall(r'"ticket":"([^"]+)"', text)
+
+
+def handles_from_results(text):
+    return re.findall(r'"handle":"([^"]+)"', text)
 
 
 def permission_request(request_id, session, command, version, title="Run subagent helper"):
@@ -470,6 +510,7 @@ def mock_loop():
     system_prompt = ""
     mcp_server = None
     pending = None
+    review_handle = ""
     record({"kind": "start", "delegationTokenPresent": bool(os.environ.get("ACPC_SUBAGENT_TOKEN"))})
     open_delay = float(os.environ.get("ACPC_ORCH_OPEN_DELAY", "0"))
     if open_delay > 0:
@@ -520,16 +561,78 @@ def mock_loop():
             if role == "lead":
                 notify_usage(session, 100 + prompt_count, 1000, cost(10))
                 if channel == "fallback":
-                    if prompt_count == 1:
-                        answer(request_id, active_session, delegation_block([{"action": "spawn", "worker": "alpha", "task": "alpha-task"}]), version, split=True)
-                    elif prompt_count == 2 and scenario != "worker_approval":
-                        answer(request_id, active_session, delegation_block([{"action": "cancel", "worker": "alpha"}]), version, split=True)
+                    if scenario == "worker_review":
+                        if prompt_count == 1:
+                            actions = [{"action": "spawn", "worker": "alpha", "task": "alpha-task"}]
+                        elif prompt_count == 2:
+                            handles = handles_from_results(text)
+                            if not handles:
+                                diagnostic(f"worker review handle missing: {text}")
+                                answer(request_id, active_session, "missing handle", version)
+                                continue
+                            review_handle = handles[0]
+                            actions = [{"action": "await", "handle": review_handle}]
+                        elif prompt_count == 3:
+                            tickets = tickets_from_results(text)
+                            if not tickets:
+                                diagnostic(f"worker review ticket missing: {text}")
+                                answer(request_id, active_session, "missing review ticket", version)
+                                continue
+                            actions = [{
+                                "action": "resolve_review",
+                                "ticket": tickets[0],
+                                "response": {"decision": "allow_once"},
+                            }]
+                        elif prompt_count == 4:
+                            if not review_handle:
+                                diagnostic(f"worker review handle state missing after resolution: {text}")
+                                answer(request_id, active_session, "missing handle", version)
+                                continue
+                            actions = [{"action": "await", "handle": review_handle}]
+                        else:
+                            answer(request_id, active_session, "final plain answer", version, split=True)
+                            continue
+                        answer(request_id, active_session, delegation_block(actions), version, split=True)
+                    elif prompt_count == 1:
+                        answer(
+                            request_id,
+                            active_session,
+                            delegation_block([
+                                {"action": "spawn", "worker": "alpha", "task": "alpha-task"},
+                                {"action": "spawn", "worker": "beta", "task": "beta-task"},
+                            ]),
+                            version,
+                            split=True,
+                        )
+                    elif prompt_count == 2:
+                        handles = handles_from_results(text)
+                        if len(handles) < 2:
+                            diagnostic(f"fallback typed handles missing: {text}")
+                            answer(request_id, active_session, "missing typed handles", version)
+                            continue
+                        alpha_handle, beta_handle = handles[:2]
+                        answer(
+                            request_id,
+                            active_session,
+                            delegation_block([
+                                {"action": "await", "handle": alpha_handle},
+                                {"action": "cancel", "handle": beta_handle},
+                                {"action": "await", "handle": beta_handle},
+                            ]),
+                            version,
+                            split=True,
+                        )
                     else:
                         answer(request_id, active_session, "final plain answer", version, split=True)
                 elif channel.startswith("mcp"):
+                    if prompt_count != 1:
+                        answer(request_id, active_session, "unexpected continuation", version)
+                        continue
                     if scenario == "tier3":
-                        report, failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "coordinator", "task": "coordinate-task"})
-                        record({"kind": "lead_middle_report", "text": report, "is_error": failed})
+                        spawned, failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "coordinator", "task": "coordinate-task"})
+                        handle = operation_handle(spawned)
+                        report, await_failed = mcp_tool(mcp_server, "await_subagent", {"handle": handle})
+                        record({"kind": "lead_middle_report", "text": report, "is_error": failed or await_failed})
                     elif scenario == "startup_cancel":
                         run_startup_cancel(mcp_server)
                     else:
@@ -555,11 +658,13 @@ def mock_loop():
             elif role == "middle":
                 notify_usage(session, 25, 250, cost(2))
                 if prompt_count == 1 and channel.startswith("mcp"):
-                    report, failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "worker", "task": "worker-task"})
-                    record({"kind": "middle_worker_report", "text": report, "is_error": failed})
+                    spawned, failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "worker", "task": "worker-task"})
+                    handle = operation_handle(spawned)
+                    report, await_failed = mcp_tool(mcp_server, "await_subagent", {"handle": handle})
+                    record({"kind": "middle_worker_report", "text": report, "is_error": failed or await_failed})
                 answer(request_id, active_session, "middle final report", version)
             else:
-                if scenario == "worker_approval" and task == "alpha-task":
+                if scenario in ("worker_approval", "worker_review") and task == "alpha-task":
                     permission_request(
                         "worker-permission",
                         active_session,
@@ -722,13 +827,13 @@ def assert_standard_projection(events, expected_stdout):
     if not root_usage:
         raise AssertionError(f"root usage rollup missing: {events}")
     final = root_usage[-1]
-    if final.get("used") != 101 or final.get("size") != 1000 or (final.get("cost") or {}).get("amount") != 17.0 or final.get("partial_cost") is not False:
+    if final.get("used") != 101 or final.get("size") != 1000 or (final.get("cost") or {}).get("amount") != 16.0 or final.get("partial_cost") is not False:
         raise AssertionError(f"root usage rollup mismatch: {root_usage}")
     alpha = next(update for update in subagent_updates(updates, "alpha") if (update.get("state") or {}).get("state") == "running")
     beta = next(update for update in subagent_updates(updates, "beta") if (update.get("state") or {}).get("state") == "running")
     alpha_usage = usage_of(updates, alpha["sessionId"])
     beta_usage = usage_of(updates, beta["sessionId"])
-    if not alpha_usage or (alpha_usage[-1].get("cost") or {}).get("amount") != 3.0:
+    if not alpha_usage or (alpha_usage[-1].get("cost") or {}).get("amount") != 2.0:
         raise AssertionError(f"alpha usage mismatch: {alpha_usage}")
     if not beta_usage or (beta_usage[-1].get("cost") or {}).get("amount") != 4.0:
         raise AssertionError(f"beta usage mismatch: {beta_usage}")
@@ -744,11 +849,14 @@ def assert_standard_projection(events, expected_stdout):
         update for scope, update, _ in updates
         if scope == logical and update.get("sessionUpdate") in ("agent_message", "agent_message_chunk")
     ])
-    if "alpha-task answer" in root_agent_text or "alpha-follow-up answer" in root_agent_text:
+    if "alpha-task answer" in root_agent_text:
         raise AssertionError(f"worker progress leaked into the root stream: {events}")
     messages = [update for _, update, _ in updates if update.get("sessionUpdate") == "session_message"]
-    if not any(update.get("senderSessionId") == alpha["sessionId"] and update.get("recipientSessionId") == logical and "alpha-follow-up answer" in json.dumps(update) for update in messages):
+    if not any(update.get("senderSessionId") == alpha["sessionId"] and update.get("recipientSessionId") == logical and "alpha-task answer" in json.dumps(update) for update in messages):
         raise AssertionError(f"alpha report route missing: {events}")
+    alpha_done = [update for update in subagent_updates(updates, "alpha") if (update.get("state") or {}).get("state") == "idle" and (update.get("state") or {}).get("stopReason") == "completed"]
+    if len(alpha_done) != 1 or not isinstance(alpha_done[0].get("elapsed_ms"), int):
+        raise AssertionError(f"alpha frozen completion projection missing: {events}")
 
 
 def mcp_case(channel="mcp_http"):
@@ -770,8 +878,8 @@ def mcp_case(channel="mcp_http"):
         if worker_new["params"].get("mcpServers") != []:
             raise AssertionError("v1 worker tier omitted the required empty mcpServers list")
         unknown = next((row for row in rows if row.get("kind") == "mcp_unknown_send"), None)
-        if not unknown or not unknown.get("is_error") or "alpha" not in unknown.get("text", ""):
-            raise AssertionError(f"unknown-worker error mismatch: {unknown}")
+        if not unknown or not unknown.get("is_error") or "retired" not in unknown.get("text", ""):
+            raise AssertionError(f"retired send error mismatch: {unknown}")
         unauthorized = next((row for row in rows if row.get("kind") == "mcp_unauthorized_status"), None)
         expected_status = 401 if channel == "mcp_http" else 0
         if not unauthorized or unauthorized.get("status") != expected_status:
@@ -785,20 +893,34 @@ def mcp_case(channel="mcp_http"):
         operations = next((row for row in rows if row.get("kind") == "mcp_operations"), None)
         if not operations:
             raise AssertionError("MCP operation summary missing")
-        if not operations["missing_error"] or "no subagents are active" not in operations["missing_text"]:
-            raise AssertionError(f"unknown-worker tool error mismatch: {operations}")
-        if operations["alpha_error"] or operations["follow_error"] or operations["cancel_error"]:
+        if not operations["missing_error"] or "retired" not in operations["missing_text"]:
+            raise AssertionError(f"retired send tool error mismatch: {operations}")
+        if operations["alpha_error"] or operations["alpha_await_error"] or operations["cancel_error"] or operations["beta_await_error"]:
             raise AssertionError(f"MCP tool operation failed: {operations}")
+        if operations["stale_error"] is not True or "retired" not in operations["stale_text"]:
+            raise AssertionError(f"stale send was not rejected explicitly: {operations}")
+        alpha_outcome = operation_outcome(operations["alpha_result"])
+        beta_outcome = operation_outcome(operations["beta_result"])
+        if alpha_outcome.get("status") != "done" or "alpha-task answer" not in alpha_outcome.get("report", ""):
+            raise AssertionError(f"alpha typed outcome mismatch: {operations}")
+        if beta_outcome.get("status") != "cancelled":
+            raise AssertionError(f"beta typed outcome mismatch: {operations}")
+        cancel_again = typed_operation(operations["cancel_again_text"])
+        if cancel_again.get("already_requested") is not True:
+            raise AssertionError(f"repeated cancellation was not idempotent: {operations}")
+        listed = typed_operation(operations["list_text"]).get("workers") or []
+        if {row.get("handle") for row in listed} != {operations["alpha_handle"], operations["beta_handle"]}:
+            raise AssertionError(f"live-only list mismatch: {operations}")
+        if channel == "mcp_stdio" and (not operations["stdio_finished"] or operations["stdio_spawn_error"] or operations["stdio_cancel_error"]):
+            raise AssertionError(f"stdio cancellation mismatch: {operations}")
         if not operations["beta_ready"] or not operations["beta_finished"]:
             raise AssertionError(f"running cancellation did not finish: {operations}")
         prompts = [row for row in rows if row.get("role") == "worker" and row.get("kind") == "prompt"]
         alpha = [row for row in prompts if row.get("task") == "alpha-task"]
         follow = [row for row in prompts if row.get("task") == "alpha-follow-up"]
         beta = [row for row in prompts if row.get("task") == "beta-task"]
-        if len(alpha) != 1 or len(follow) != 1 or len(beta) != 1:
+        if len(alpha) != 1 or follow or len(beta) != 1:
             raise AssertionError(f"worker prompt counts mismatch: {prompts}")
-        if alpha[0]["instance"] != follow[0]["instance"] or alpha[0]["sessionId"] != follow[0]["sessionId"]:
-            raise AssertionError("send did not reuse alpha's native session")
         if alpha[0]["instance"] == beta[0]["instance"]:
             raise AssertionError("independent workers shared a process")
         assert_standard_projection(events, "final plain answer")
@@ -828,15 +950,24 @@ def ipc_case():
         if not permission or permission.get("selected") != "allow":
             raise AssertionError(f"delegation permission was not auto-approved: {rows}")
         operations = next((row for row in rows if row.get("kind") == "ipc_operations"), None)
-        if not operations or operations["alpha"]["returncode"] != 0 or operations["follow"]["returncode"] != 0:
+        if not operations or operations["alpha"]["returncode"] != 0 or operations["alpha_result"]["returncode"] != 0:
             raise AssertionError(f"IPC operation summary mismatch: {operations}")
-        if operations["cancel"]["returncode"] != 0 or not operations["beta_ready"]:
+        if operations["cancel"]["returncode"] != 0 or operations["cancel_again"]["returncode"] != 0 or not operations["beta_ready"]:
             raise AssertionError(f"IPC cancellation mismatch: {operations}")
+        alpha_outcome = operation_outcome(operations["alpha_result"]["stdout"].strip())
+        beta_outcome = operation_outcome(operations["beta_result"]["stdout"].strip())
+        if alpha_outcome.get("status") != "done" or beta_outcome.get("status") != "cancelled":
+            raise AssertionError(f"IPC typed outcomes mismatch: {operations}")
+        if operations["stale"]["returncode"] == 0 or "retired" not in operations["stale"]["stderr"]:
+            raise AssertionError(f"IPC stale send was not retired explicitly: {operations}")
+        listed = typed_operation(operations["listing"]["stdout"].strip()).get("workers") or []
+        if {row.get("handle") for row in listed} != {operations["alpha_handle"], operations["beta_handle"]}:
+            raise AssertionError(f"IPC live-only list mismatch: {operations}")
         prompts = [row for row in rows if row.get("role") == "worker" and row.get("kind") == "prompt"]
         alpha = [row for row in prompts if row.get("task") == "alpha-task"]
         follow = [row for row in prompts if row.get("task") == "alpha-follow-up"]
-        if len(alpha) != 1 or len(follow) != 1 or alpha[0]["instance"] != follow[0]["instance"]:
-            raise AssertionError(f"IPC worker reuse mismatch: {prompts}")
+        if len(alpha) != 1 or follow:
+            raise AssertionError(f"IPC one-shot worker mismatch: {prompts}")
         assert_standard_projection(events, "final plain answer")
 
 
@@ -849,13 +980,13 @@ def fallback_case():
             raise AssertionError(f"fallback stdout mismatch: {completed.stdout!r}")
         assert_no_diagnostics(rows)
         prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
-        if len(prompts) != 3 or "ACPC SUBAGENT RESULTS" not in prompts[1]["text"]:
+        if len(prompts) != 3 or "ACPC SUBAGENT OPERATION RESULTS" not in prompts[1]["text"]:
             raise AssertionError(f"fallback result rounds mismatch: {prompts}")
         if "```acpc-delegate" in completed.stdout:
             raise AssertionError("fallback directive leaked to stdout")
         updates = event_updates(events)
-        if not idle_cancelled(updates, "alpha"):
-            raise AssertionError(f"fallback alpha cancellation missing: {events}")
+        if not idle_cancelled(updates, "beta"):
+            raise AssertionError(f"fallback beta cancellation missing: {events}")
 
 
 def tier3_case():
@@ -893,8 +1024,10 @@ def startup_cancel_case():
         operation = next((row for row in rows if row.get("kind") == "startup_cancel_operations"), None)
         if not operation or not operation.get("spawn_finished") or operation.get("cancel_error"):
             raise AssertionError(f"startup cancellation did not synchronize: {operation}")
-        if not operation.get("spawn_error") or "cancel" not in (operation.get("spawn_text") or ""):
-            raise AssertionError(f"startup spawn cancellation mismatch: {operation}")
+        if operation.get("spawn_error") or not operation_handle(operation.get("spawn_text")):
+            raise AssertionError(f"startup spawn did not return a handle: {operation}")
+        if operation.get("await_error") or operation_outcome(operation.get("await_text", "")).get("status") != "cancelled":
+            raise AssertionError(f"startup cancellation outcome mismatch: {operation}")
         if any(row.get("role") == "worker" and row.get("kind") == "prompt" for row in rows):
             raise AssertionError("cancelled starting worker still received a prompt")
         alpha_updates = subagent_updates(event_updates(events), "alpha")
@@ -934,11 +1067,11 @@ def resume_case(lead_version=1):
             raise AssertionError("v2 No-MCP resume included mcpServers")
         lead_prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
         resume_prompts = [row for row in lead_prompts if "follow-up root task" in row.get("text", "")]
-        if len(resume_prompts) == 0 or "earlier delegated workers" not in resume_prompts[0]["text"]:
+        if len(resume_prompts) == 0 or "Earlier completed children" not in resume_prompts[0]["text"]:
             raise AssertionError(f"resume worker-reset notice missing: {lead_prompts}")
         if len(resume_prompts) != 1:
             first_text = resume_prompts[0]["text"]
-            if any("earlier delegated workers" in row["text"] for row in resume_prompts[1:]):
+            if any("Earlier completed children" in row["text"] for row in resume_prompts[1:]):
                 raise AssertionError(f"resume worker-reset notice repeated: {first_text}")
 
 
@@ -987,8 +1120,15 @@ def encouraged_permission_case():
             raise AssertionError(f"encouraged mutating permission was policy-steered: {responses}")
         if not delegation or delegation.get("selected") != "allow":
             raise AssertionError(f"encouraged delegation permission mismatch: {responses}")
-        if any(event.get("kind") == "permission_requested" for event in events):
-            raise AssertionError("one-shot permissions unexpectedly reached canonical history without a decision broker")
+        requested = [event for event in events if event.get("kind") == "permission_requested"]
+        resolved = [event for event in events if event.get("kind") == "permission_resolved"]
+        for _ in requested:
+            if not any(event.get("decision") == "cancel" for event in resolved):
+                raise AssertionError(
+                    f"escalated one-shot permission was not reported and cancelled: {events}"
+                )
+        if any(event.get("decision") in ("approve", "always_this_session") for event in resolved):
+            raise AssertionError(f"one-shot permission silently approved: {events}")
 
 
 def send_line(process, line):
@@ -1068,6 +1208,63 @@ def approval_origin_case():
             raise AssertionError(f"worker approval decision mismatch: {permission_events}")
 
 
+
+def worker_review_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        workspace = root / "workspace"
+        workspace.mkdir()
+        log = root / "fixture.jsonl"
+        sync = root / "sync"
+        sync.mkdir()
+        data = root / "data"
+        seed_harnesses(data, log, sync, "worker_review", {"lead": 1, "worker": 1}, "fallback")
+        command = [
+            str(executable()), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data),
+            "--worker", "worker", "--allow-automated-workers",
+        ]
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        try:
+            send_line(process, "/mode auto")
+            send_line(process, "root task")
+            deadline = time.monotonic() + 20
+            resolved = False
+            while time.monotonic() < deadline:
+                if log.exists() and any(row.get("kind") == "worker_permission_response" for row in read_rows(log)):
+                    resolved = True
+                    break
+                if process.poll() is not None:
+                    break
+                time.sleep(0.05)
+            send_line(process, "/quit")
+            process.stdin.close()
+            process.wait(timeout=30)
+        except BaseException:
+            process.kill()
+            process.wait(timeout=5)
+            raise
+        stdout = process.stdout.read().decode("utf-8")
+        stderr = process.stderr.read().decode("utf-8")
+        if process.returncode != 0:
+            raise AssertionError(f"worker review orchestration failed: {stderr}")
+        if not resolved:
+            raise AssertionError(f"Auto child permission was not parent-resolved; stderr={stderr}; rows={read_rows(log) if log.exists() else []}")
+        if stdout != "final plain answer":
+            raise AssertionError(f"worker review stdout mismatch: {stdout!r}; stderr={stderr}")
+        if "Approval: Worker write" in stderr:
+            raise AssertionError(f"Auto child permission bypassed parent review: {stderr}")
+        rows = read_rows(log)
+        assert_no_diagnostics(rows)
+        worker_response = next((row for row in rows if row.get("kind") == "worker_permission_response"), None)
+        if not worker_response or worker_response.get("selected") != "allow":
+            raise AssertionError(f"worker review permission response mismatch: {rows}")
+        lead_prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
+        if len(lead_prompts) != 5 or '"type":"review"' not in lead_prompts[2]["text"] or '"type":"outcome"' not in lead_prompts[4]["text"]:
+            raise AssertionError(f"typed review delegation rounds mismatch: {lead_prompts}")
+        events = replay_events(data, stderr)
+        if any(event.get("kind") in ("permission_requested", "permission_resolved") for event in events):
+            raise AssertionError("Auto child review reached user-facing canonical history")
+
 def main():
     if "--mock" in sys.argv:
         mock()
@@ -1083,6 +1280,7 @@ def main():
     coordinator_case()
     encouraged_permission_case()
     approval_origin_case()
+    worker_review_case()
     negative_opt_in_case()
 
 

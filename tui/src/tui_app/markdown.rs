@@ -372,7 +372,6 @@ fn push_wrapped_styled(
                 copy_block: None,
                 fold_key: None,
                 worker_session: None,
-                animated: false,
             });
         } else {
             spans.push(Span::styled(chunk.clone(), base));

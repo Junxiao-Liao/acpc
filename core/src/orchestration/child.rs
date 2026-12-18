@@ -1,4 +1,6 @@
-use crate::model_effort::restore_remembered_thought_level;
+use crate::model_effort::{
+    apply_thought_level_if_available, restore_remembered_thought_level_for_tier,
+};
 use crate::orchestration::control::{RuntimeOrchestration, SubagentControl};
 use crate::orchestration::delegated::open_delegated_connection;
 use crate::orchestration::policy::{DelegationChannel, OrchestrationTier};
@@ -12,7 +14,6 @@ pub struct ChildSession {
     pub worker_name: String,
     pub spawn_seq: u64,
     pub parent_scope: String,
-    pub wire_cwd: String,
     pub fallback_enabled: bool,
     pub harness_id: String,
     pub model_id: Option<String>,
@@ -27,6 +28,7 @@ impl ChildSession {
         config: &RuntimeOrchestration,
         harness_id: &str,
         model_id: Option<&str>,
+        effort: Option<&str>,
         projection_id: String,
         tier: OrchestrationTier,
         worker_name: String,
@@ -48,20 +50,30 @@ impl ChildSession {
         let mut native = connection
             .new_session_with_delegation(&wire_cwd, delegation)
             .await?;
-        let requested_model = harness.effective_model(model_id).map(str::to_owned);
+        let requested_model = model_id
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
         if let Some(model_id) = requested_model.as_deref()
             && let Err(error) = native.set_model(model_id).await
         {
             native.shutdown().await;
             return Err(error);
         }
-        restore_remembered_thought_level(
-            &mut native,
-            &config.store,
-            harness_id,
-            requested_model.as_deref(),
-        )
-        .await;
+        let applied_effort = match effort {
+            Some(level) => apply_thought_level_if_available(&mut native, level).await,
+            None => false,
+        };
+        if !applied_effort {
+            restore_remembered_thought_level_for_tier(
+                &mut native,
+                &config.store,
+                harness_id,
+                requested_model.as_deref(),
+                Some(crate::tier_preferences::protocol_tier(tier)),
+            )
+            .await;
+        }
         if let Some(mode_id) = config.approval_mode.as_deref() {
             let _ = native.set_mode(mode_id).await;
         }
@@ -94,7 +106,6 @@ impl ChildSession {
             worker_name,
             spawn_seq,
             parent_scope,
-            wire_cwd,
             fallback_enabled,
             harness_id: harness_id.to_owned(),
             model_id,

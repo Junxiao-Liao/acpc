@@ -1,5 +1,3 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -13,8 +11,8 @@ use crate::tui_app::render_workers::render_workers;
 use crate::tui_app::selection::{RenderedLine, apply_transcript_highlight};
 use crate::tui_app::state::{RenderMetrics, TranscriptItem, TuiState};
 use crate::tui_app::theme::{
-    SPINNER, accent_style, err_color, ok_color, text_faint_color, text_muted_style, tool_color,
-    user_color, warn_color,
+    accent_style, err_color, ok_color, text_faint_color, text_muted_style, tool_color, user_color,
+    warn_color,
 };
 use crate::tui_app::transcript_folds::append_transcript_items;
 use crate::tui_app::ui_chrome::{
@@ -110,19 +108,6 @@ fn render_transcript(
     };
     metrics.transcript_area = content_area;
     let wrap_width = content_area.width.max(12) as usize;
-    let live_worker_tick = if state.active_turn.is_some()
-        || state
-            .workers
-            .values()
-            .any(|w| matches!(w.status, crate::tui_app::worker_tree::WorkerStatus::Running))
-    {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0)
-    } else {
-        0
-    };
     let current_theme = crate::tui_app::theme::active_theme();
     let cache = &mut metrics.transcript_cache;
     if cache.theme_id != Some(current_theme) {
@@ -131,13 +116,11 @@ fn render_transcript(
         cache.item_blocks.clear();
         cache.theme_id = Some(current_theme);
         refresh_transcript_cache(state, wrap_width, cache);
-        cache.live_worker_tick = live_worker_tick;
     } else if cache.version != state.transcript_version
         || cache.wrap_width != wrap_width
-        || cache.live_worker_tick != live_worker_tick
+        || cache.full_detail != state.full_detail
     {
         refresh_transcript_cache(state, wrap_width, cache);
-        cache.live_worker_tick = live_worker_tick;
     }
     let total_lines = cache.lines.len();
     let viewport_h = content_area.height as usize;
@@ -187,17 +170,7 @@ fn render_transcript(
         start_line,
         state.drag_selection.as_ref(),
     );
-    let visible_lines = highlighted
-        .into_iter()
-        .enumerate()
-        .map(|(offset, line)| {
-            if cache.lines[start_line + offset].animated {
-                animate_spinner_line(line, state.tick)
-            } else {
-                line
-            }
-        })
-        .collect::<Vec<_>>();
+    let visible_lines = highlighted.into_iter().collect::<Vec<_>>();
     frame.render_widget(Paragraph::new(visible_lines), content_area);
     preserve_inner_spaces(frame, content_area);
 
@@ -216,16 +189,6 @@ fn render_transcript(
 
     metrics.start_line = start_line;
     metrics.total_lines = total_lines;
-}
-
-fn animate_spinner_line(mut line: Line<'static>, tick: u64) -> Line<'static> {
-    let spinner = SPINNER[(tick as usize) % SPINNER.len()];
-    if let Some(span) = line.spans.first_mut()
-        && span.content.starts_with("  ")
-    {
-        span.content = span.content.replacen(SPINNER[0], spinner, 1).into();
-    }
-    line
 }
 
 pub fn measure_transcript_lines(
@@ -255,9 +218,10 @@ fn refresh_transcript_cache(
         suffix += 1;
     }
     for (index, item) in state.transcript.iter().enumerate() {
-        let old_index = if cache.wrap_width == wrap_width && index < prefix {
+        let reusable = cache.wrap_width == wrap_width && cache.full_detail == state.full_detail;
+        let old_index = if reusable && index < prefix {
             Some(index)
-        } else if cache.wrap_width == wrap_width && index >= new_len.saturating_sub(suffix) {
+        } else if reusable && index >= new_len.saturating_sub(suffix) {
             let offset = index - new_len.saturating_sub(suffix);
             Some(old_len - suffix + offset).filter(|old| *old < old_len)
         } else {
@@ -271,7 +235,7 @@ fn refresh_transcript_cache(
             item_lines.push(cache.item_lines[old_index].clone());
             item_blocks.push(cache.item_blocks[old_index].clone());
         } else {
-            let (lines, blocks) = wrap_block(item, wrap_width);
+            let (lines, blocks) = wrap_block(item, wrap_width, state.full_detail);
             item_lines.push(lines);
             item_blocks.push(blocks);
         }
@@ -289,6 +253,7 @@ fn refresh_transcript_cache(
     append_streaming(state, wrap_width, &mut lines, &mut code_blocks);
     cache.version = state.transcript_version;
     cache.wrap_width = wrap_width;
+    cache.full_detail = state.full_detail;
     cache.items = state.transcript.clone();
     cache.item_lines = item_lines;
     cache.item_blocks = item_blocks;
@@ -297,12 +262,13 @@ fn refresh_transcript_cache(
 }
 
 fn build_transcript_lines(state: &TuiState, wrap_width: usize) -> (Vec<RenderedLine>, Vec<String>) {
+    let full_detail = state.full_detail;
     let mut lines: Vec<RenderedLine> = Vec::new();
     let mut code_blocks: Vec<String> = Vec::new();
     let mut item_lines = Vec::with_capacity(state.transcript.len());
     let mut item_blocks = Vec::with_capacity(state.transcript.len());
     for item in &state.transcript {
-        let (block_lines, blocks) = wrap_block(item, wrap_width);
+        let (block_lines, blocks) = wrap_block(item, wrap_width, full_detail);
         item_lines.push(block_lines);
         item_blocks.push(blocks);
     }
@@ -318,7 +284,11 @@ fn build_transcript_lines(state: &TuiState, wrap_width: usize) -> (Vec<RenderedL
     (lines, code_blocks)
 }
 
-pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine>, Vec<String>) {
+pub fn wrap_block(
+    item: &TranscriptItem,
+    wrap_width: usize,
+    full_detail: bool,
+) -> (Vec<RenderedLine>, Vec<String>) {
     let mut lines: Vec<RenderedLine> = Vec::new();
     let mut code_blocks: Vec<String> = Vec::new();
     match item {
@@ -422,21 +392,47 @@ pub fn wrap_block(item: &TranscriptItem, wrap_width: usize) -> (Vec<RenderedLine
                 Some(actor) => format!("  [{status}] · {actor}"),
                 None => format!("  [{status}]"),
             };
-            let shown_title = crate::tui_app::render::truncate_width(
-                &clean_title,
-                wrap_width.saturating_sub(4 + suffix.width()).max(8),
-            );
-            let spans = vec![
-                Span::styled(format!("  {glyph} "), Style::default().fg(color)),
-                Span::styled(shown_title, text_muted_style()),
-                Span::styled(suffix, Style::default().fg(text_faint_color())),
-            ];
-            lines.push(RenderedLine::plain(
-                Line::from(spans),
-                format!("{clean_title} [{status}]"),
-                4,
-                None,
-            ));
+            let title_width = wrap_width.saturating_sub(4 + suffix.width()).max(8);
+            if full_detail {
+                let chunks = wrap_source_plain(&clean_title, title_width);
+                let mut chunks = chunks.into_iter();
+                let first = chunks.next().unwrap_or_default();
+                let spans = vec![
+                    Span::styled(format!("  {glyph} "), Style::default().fg(color)),
+                    Span::styled(first, text_muted_style()),
+                    Span::styled(suffix.clone(), Style::default().fg(text_faint_color())),
+                ];
+                lines.push(RenderedLine::plain(
+                    Line::from(spans),
+                    format!("{clean_title} [{status}]"),
+                    4,
+                    None,
+                ));
+                for chunk in chunks {
+                    lines.push(RenderedLine::plain(
+                        Line::from(vec![
+                            Span::styled("    ", Style::default().fg(text_faint_color())),
+                            Span::styled(chunk.clone(), text_muted_style()),
+                        ]),
+                        chunk,
+                        4,
+                        Some(""),
+                    ));
+                }
+            } else {
+                let shown_title = crate::tui_app::render::truncate_width(&clean_title, title_width);
+                let spans = vec![
+                    Span::styled(format!("  {glyph} "), Style::default().fg(color)),
+                    Span::styled(shown_title, text_muted_style()),
+                    Span::styled(suffix, Style::default().fg(text_faint_color())),
+                ];
+                lines.push(RenderedLine::plain(
+                    Line::from(spans),
+                    format!("{clean_title} [{status}]"),
+                    4,
+                    None,
+                ));
+            }
         }
         TranscriptItem::WorkerAnchor(_) => {}
         TranscriptItem::System(text) => {
@@ -527,22 +523,5 @@ fn append_streaming(
         }
         code_blocks.extend(md.code_blocks);
         lines.extend(md.lines);
-    } else if state.active_turn.is_some() {
-        let spinner = SPINNER[0];
-        let elapsed = state
-            .turn_started_at
-            .map(|start| format!(" ({}s)", start.elapsed().as_secs()))
-            .unwrap_or_default();
-        let mut spans = vec![
-            Span::styled(format!("  {spinner} "), accent_style()),
-            Span::styled(format!("Working{elapsed}..."), text_muted_style()),
-        ];
-        if let Some(actor) = stream_actor.as_deref().filter(|a| !a.is_empty()) {
-            spans.push(Span::styled(
-                format!(" · {actor}"),
-                Style::default().fg(text_faint_color()),
-            ));
-        }
-        lines.push(RenderedLine::plain(Line::from(spans), String::new(), 4, None).animated());
     }
 }

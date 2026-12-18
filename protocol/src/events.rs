@@ -72,6 +72,9 @@ pub enum Event {
         decision_id: Uuid,
         decision: PermissionDecision,
     },
+    PermissionWithdrawn {
+        decision_id: Uuid,
+    },
     ElicitationRequested {
         card: ElicitationCard,
     },

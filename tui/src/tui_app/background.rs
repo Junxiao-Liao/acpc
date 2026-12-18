@@ -4,11 +4,13 @@ use std::time::Instant;
 
 use acpc_core::{
     ActiveOrchestration, Harness, HarnessProbeResult, LiveSession, LocalEventStore, LocalSettings,
-    RegistryCatalogSnapshot, cached_registry_catalog, probe_harness_auto, sync_official_registry,
+    RegistryCatalogSnapshot, TierPreferenceValues, cached_registry_catalog, probe_harness_auto,
+    sync_official_registry,
 };
-use acpc_protocol::capabilities::{SessionControls, SessionModel};
+use acpc_protocol::capabilities::{SessionConfigChoice, SessionControls, SessionModel};
 use acpc_protocol::history::HistoryPage;
 use acpc_protocol::local_sessions::LocalSessionSummary;
+use acpc_protocol::orchestration::Tier;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -62,6 +64,9 @@ pub struct SetupSnapshot {
     pub settings: LocalSettings,
     pub catalog: RegistryCatalogSnapshot,
     pub harness_models: BTreeMap<String, Vec<SessionModel>>,
+    pub harness_effort_options: BTreeMap<String, Vec<SessionConfigChoice>>,
+    pub harness_current_effort: BTreeMap<String, String>,
+    pub tier_preferences: BTreeMap<(Tier, String), TierPreferenceValues>,
     pub load_error: Option<String>,
 }
 
@@ -120,24 +125,50 @@ pub enum BgResult {
     },
 }
 
+async fn load_tier_preferences<'a>(
+    store: &LocalEventStore,
+    harness_ids: impl Iterator<Item = &'a String>,
+) -> BTreeMap<(Tier, String), TierPreferenceValues> {
+    let mut values = BTreeMap::new();
+    for harness_id in harness_ids {
+        for tier in [Tier::Lead, Tier::Middle, Tier::Worker] {
+            if let Ok(preference) = store.get_tier_preferences(tier, harness_id).await
+                && preference.model_id.is_some()
+            {
+                values.insert((tier, harness_id.clone()), preference);
+            }
+        }
+    }
+    values
+}
+
 pub async fn load_startup_snapshot(store: &LocalEventStore) -> anyhow::Result<SetupSnapshot> {
     let harnesses = store.list_harnesses().await?;
     let settings = store.load_settings().await?;
+    let tier_preferences = load_tier_preferences(store, harnesses.keys()).await;
+    let harness_effort_options = store
+        .list_all_harness_effort_options()
+        .await
+        .unwrap_or_default();
     Ok(SetupSnapshot {
         harnesses: harnesses.into_iter().collect(),
         settings,
         catalog: RegistryCatalogSnapshot::default(),
         harness_models: BTreeMap::new(),
+        harness_effort_options,
+        harness_current_effort: BTreeMap::new(),
+        tier_preferences,
         load_error: None,
     })
 }
 
 pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
-    let (harnesses_res, settings_res, catalog_res, models_res) = tokio::join!(
+    let (harnesses_res, settings_res, catalog_res, models_res, effort_options_res) = tokio::join!(
         store.list_harnesses(),
         store.load_settings(),
         cached_registry_catalog(store),
         store.list_all_harness_models(),
+        store.list_all_harness_effort_options(),
     );
     let mut errors = Vec::new();
     let harnesses = harnesses_res.unwrap_or_else(|error| {
@@ -156,11 +187,19 @@ pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
         errors.push(format!("models: {error}"));
         Default::default()
     });
+    let harness_effort_options = effort_options_res.unwrap_or_else(|error| {
+        errors.push(format!("effort options: {error}"));
+        Default::default()
+    });
+    let tier_preferences = load_tier_preferences(store, harnesses.keys()).await;
     SetupSnapshot {
         harnesses: harnesses.into_iter().collect(),
         settings,
         catalog,
         harness_models,
+        harness_effort_options,
+        harness_current_effort: BTreeMap::new(),
+        tier_preferences,
         load_error: (!errors.is_empty()).then(|| errors.join("; ")),
     }
 }
@@ -221,6 +260,9 @@ pub fn spawn_probe_harness(
                         if !result.models.is_empty() {
                             let _ = store.replace_harness_models(id, result.models.clone()).await;
                         }
+                        let _ = store
+                            .replace_harness_effort_options(id, result.effort_options.clone())
+                            .await;
                     }
                     Ok((resolved, result))
                 }
@@ -391,6 +433,39 @@ pub fn spawn_apply_fusion(
             let saved_settings = settings_to_save.clone();
             if let Some(settings) = settings_to_save {
                 store.save_settings(&settings).await?;
+            }
+            if apply.save_default {
+                store
+                    .set_tier_preferences(
+                        Tier::Lead,
+                        &apply.lead_harness,
+                        apply.lead_model.as_deref(),
+                        apply.lead_effort.as_deref(),
+                        None,
+                    )
+                    .await?;
+                if let Some(harness_id) = apply.middle_harness.as_deref() {
+                    store
+                        .set_tier_preferences(
+                            Tier::Middle,
+                            harness_id,
+                            apply.middle_model.as_deref(),
+                            apply.middle_effort.as_deref(),
+                            None,
+                        )
+                        .await?;
+                }
+                if let Some(harness_id) = apply.worker_harness.as_deref() {
+                    store
+                        .set_tier_preferences(
+                            Tier::Worker,
+                            harness_id,
+                            apply.worker_model.as_deref(),
+                            apply.worker_effort.as_deref(),
+                            None,
+                        )
+                        .await?;
+                }
             }
             let mut switched_to = None;
             let mut controls = None;

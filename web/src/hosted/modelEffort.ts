@@ -9,10 +9,19 @@ export type ThoughtLevelControl = {
 export const CLIENT_MODE_OPTIONS: SessionConfigChoice[] = [
   { value: 'manual', name: 'Ask', description: 'Prompt before tools that request permission' },
   { value: 'allow_edits', name: 'Auto-edits', description: 'Auto-approve workspace edits; ask for commands' },
+  { value: 'auto', name: 'Auto', description: 'Automated decisions; unresolved reviews escalate' },
   { value: 'bypass', name: 'Bypass / Yolo', description: 'Auto-approve all permission requests' },
 ]
 
+type ModeChoiceCarrier = SessionControls & { mode_choices?: SessionConfigChoice[] }
+
 export function modeControl(controls: SessionControls | undefined): ThoughtLevelControl {
+  const resolved = (controls as ModeChoiceCarrier | undefined)?.mode_choices
+  if (Array.isArray(resolved) && resolved.length > 0) {
+    const option = (controls?.config_options ?? []).find((item) => item.category === 'mode' && item.kind.type === 'select')
+    const current = option !== undefined && option.kind.type === 'select' ? option.kind.current_value : undefined
+    return { current, options: resolved }
+  }
   const option = (controls?.config_options ?? []).find((item) => item.category === 'mode' && item.kind.type === 'select')
   if (option !== undefined && option.kind.type === 'select' && option.kind.options.length > 0) {
     return { current: option.kind.current_value, options: option.kind.options }

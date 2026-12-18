@@ -25,6 +25,8 @@ pub struct RemoteWorkSummary {
     pub created_at_ms: i64,
     #[serde(default)]
     pub controls: SessionControls,
+    #[serde(default)]
+    pub bridge_capabilities: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,6 +39,8 @@ pub enum BridgeClientMessage {
         cwd: String,
         #[serde(default)]
         controls: SessionControls,
+        #[serde(default)]
+        capabilities: Vec<String>,
     },
     Event {
         event: SessionEvent,
@@ -88,10 +92,18 @@ pub enum BridgeServerMessage {
     SetModel {
         request_id: Uuid,
         model_id: String,
+        #[serde(default)]
+        tier: Option<String>,
     },
     SetThoughtLevel {
         request_id: Uuid,
         thought_level: String,
+        #[serde(default)]
+        tier: Option<String>,
+    },
+    SetMode {
+        request_id: Uuid,
+        mode_id: String,
     },
     Close,
 }

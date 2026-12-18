@@ -205,6 +205,8 @@ def positive(version):
         command = [str(executable()), "--harness", "approval", "--cwd", str(workspace), "--data-dir", str(data)]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         captured_stderr = bytearray()
+        send_line(process, "/mode auto")
+        read_stderr_until(process.stderr.fileno(), captured_stderr, b"Mode: auto", 1)
         send_line(process, "hello")
         read_stderr_until(process.stderr.fileno(), captured_stderr, b"Approval: Update notes", 1)
         send_line(process, "/always-this-session")

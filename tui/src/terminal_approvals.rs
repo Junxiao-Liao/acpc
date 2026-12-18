@@ -81,6 +81,7 @@ pub async fn drive_queued_turn(
                         Ok(event) => match event.event {
                             Event::PermissionRequested { .. }
                             | Event::PermissionResolved { .. }
+                            | Event::PermissionWithdrawn { .. }
                             | Event::ElicitationRequested { .. }
                             | Event::ElicitationResolved { .. } => {
                                 let decisions_unavailable =

@@ -4,6 +4,7 @@ use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, TierMode};
 use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
+use acpc_protocol::orchestration::Tier;
 use acpc_protocol::remote_work::BridgeClientMessage;
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -286,12 +287,6 @@ pub async fn finalize_active(
     let orchestration = launched.orchestration.clone();
     let logical_session_id = launched.logical_session_id;
     let controls = launched.session.controls().clone();
-    if let Some(mode) = controls
-        .mode_option()
-        .and_then(|option| option.current_value_str())
-    {
-        state.approval_mode = mode.to_owned();
-    }
     state.local_cwd = launched.local_cwd.clone();
     state.reset_for_session(logical_session_id, launched.harness_id, controls);
     match history {
@@ -336,6 +331,44 @@ pub fn build_active_model_picker(
             needs_load = true;
         }
     }
+    let effort_options = state
+        .controls
+        .thought_level_option()
+        .and_then(|option| {
+            option
+                .select_options()
+                .map(<[acpc_protocol::capabilities::SessionConfigChoice]>::to_vec)
+        })
+        .filter(|options| !options.is_empty())
+        .or_else(|| {
+            state
+                .cached_setup
+                .as_ref()
+                .and_then(|snapshot| snapshot.harness_effort_options.get(&state.harness))
+                .cloned()
+        })
+        .unwrap_or_default();
+    let preferred_effort = state
+        .controls
+        .thought_level_option()
+        .and_then(|option| option.current_value_str().map(str::to_owned))
+        .or_else(|| {
+            state.cached_setup.as_ref().and_then(|snapshot| {
+                snapshot
+                    .tier_preferences
+                    .get(&(Tier::Lead, state.harness.clone()))
+                    .and_then(|preference| preference.effort.clone())
+            })
+        });
+    let effort_selected = preferred_effort
+        .as_deref()
+        .and_then(|current| {
+            effort_options.iter().position(|choice| {
+                choice.value.eq_ignore_ascii_case(current)
+                    || choice.name.eq_ignore_ascii_case(current)
+            })
+        })
+        .unwrap_or(0);
     let picker = ModelPickerState {
         title: if state.harness.is_empty() {
             "Model".to_owned()
@@ -345,26 +378,8 @@ pub fn build_active_model_picker(
         harness_id: state.harness.clone(),
         models,
         current_model: state.controls.current_model.clone(),
-        effort_options: state
-            .controls
-            .thought_level_option()
-            .and_then(|option| {
-                option
-                    .select_options()
-                    .map(<[acpc_protocol::capabilities::SessionConfigChoice]>::to_vec)
-            })
-            .unwrap_or_default(),
-        effort_selected: state
-            .controls
-            .thought_level_option()
-            .and_then(|option| {
-                let current = option.current_value_str()?;
-                option.select_options()?.iter().position(|choice| {
-                    choice.value.eq_ignore_ascii_case(current)
-                        || choice.name.eq_ignore_ascii_case(current)
-                })
-            })
-            .unwrap_or(0),
+        effort_options,
+        effort_selected,
         loading: needs_load,
         query: TextInput::new(initial_query),
         selected: 0,
@@ -388,16 +403,20 @@ pub fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestrati
             .map(|worker| ActiveOrchestration {
                 middle: None,
                 middle_model: None,
+                middle_model_override: false,
                 worker,
                 worker_model: apply.worker_model.clone(),
+                worker_model_override: false,
                 layering_policy: apply.layering_policy,
             }),
         TierMode::ThreeTier => match (apply.worker_harness.clone(), apply.middle_harness.clone()) {
             (Some(worker), Some(middle)) => Some(ActiveOrchestration {
                 middle: Some(middle),
                 middle_model: apply.middle_model.clone(),
+                middle_model_override: false,
                 worker,
                 worker_model: apply.worker_model.clone(),
+                worker_model_override: false,
                 layering_policy: apply.layering_policy,
             }),
             _ => None,

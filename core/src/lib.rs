@@ -14,6 +14,7 @@ pub mod session;
 mod session_controls;
 mod session_delegation;
 pub mod skills;
+pub mod tier_preferences;
 pub mod transport;
 pub mod turn_queue;
 
@@ -26,9 +27,12 @@ pub use acp_registry::{
 };
 pub use harness_probe::{HarnessProbeResult, probe_harness, probe_harness_auto};
 pub use live_session::LiveSession;
-pub use local_events::{EventSubscription, LocalEventStore, SessionLease};
+pub use local_events::{EventSubscription, LocalEventStore, SessionLease, TierPreferenceValues};
 pub use logical_resume::resume_logical_session;
-pub use model_effort::restore_remembered_thought_level;
+pub use model_effort::{
+    apply_thought_level_if_available, restore_remembered_thought_level,
+    restore_remembered_thought_level_for_tier,
+};
 pub use native_connection::NativeConnection;
 pub use peer::Peer;
 pub use registry::{

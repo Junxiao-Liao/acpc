@@ -205,6 +205,101 @@ pub fn handle_overlay_key(
             }
             _ => UiAction::None,
         },
+        Overlay::TierPicker {
+            command,
+            rows,
+            selected,
+            scroll,
+        } => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                *selected = selected.saturating_sub(1);
+                if *selected < *scroll {
+                    *scroll = *selected;
+                }
+                UiAction::None
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if *selected + 1 < rows.len() {
+                    *selected += 1;
+                }
+                UiAction::None
+            }
+            KeyCode::Home => {
+                *selected = 0;
+                *scroll = 0;
+                UiAction::None
+            }
+            KeyCode::End => {
+                *selected = rows.len().saturating_sub(1);
+                UiAction::None
+            }
+            KeyCode::Enter => {
+                let Some(row) = rows.get(*selected) else {
+                    return UiAction::None;
+                };
+                let tier = row.tier;
+                keep_overlay = false;
+                match command {
+                    crate::tui_app::overlay_state::TierCommand::Model { query } => {
+                        UiAction::OpenTierModelPicker {
+                            tier,
+                            query: query.clone(),
+                        }
+                    }
+                    crate::tui_app::overlay_state::TierCommand::Effort { level } => {
+                        UiAction::OpenTierEffortPicker {
+                            tier,
+                            typed: level.clone(),
+                        }
+                    }
+                }
+            }
+            _ => UiAction::None,
+        },
+        Overlay::EffortPicker {
+            tier,
+            harness_id,
+            model_id,
+            options,
+            selected,
+            scroll,
+        } => match key.code {
+            KeyCode::Up | KeyCode::Char('k') | KeyCode::Left => {
+                *selected = selected.saturating_sub(1);
+                if *selected < *scroll {
+                    *scroll = *selected;
+                }
+                UiAction::None
+            }
+            KeyCode::Down | KeyCode::Char('j') | KeyCode::Right => {
+                if *selected + 1 < options.len() {
+                    *selected += 1;
+                }
+                UiAction::None
+            }
+            KeyCode::Home => {
+                *selected = 0;
+                *scroll = 0;
+                UiAction::None
+            }
+            KeyCode::End => {
+                *selected = options.len().saturating_sub(1);
+                UiAction::None
+            }
+            KeyCode::Enter => {
+                let Some(choice) = options.get(*selected) else {
+                    return UiAction::None;
+                };
+                keep_overlay = false;
+                UiAction::SetTierEffort {
+                    tier: *tier,
+                    harness_id: harness_id.clone(),
+                    model_id: model_id.clone(),
+                    level: choice.value.clone(),
+                }
+            }
+            _ => UiAction::None,
+        },
         Overlay::SwitchHarness {
             harnesses,
             selected,

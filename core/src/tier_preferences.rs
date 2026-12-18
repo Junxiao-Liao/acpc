@@ -1,0 +1,82 @@
+use acpc_protocol::orchestration::Tier;
+
+use crate::local_events::LocalEventStore;
+use crate::orchestration::OrchestrationTier;
+use crate::registry::Harness;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelPreferenceSource {
+    ExplicitOverride,
+    TierPreference,
+    LegacyTierDefault,
+    HarnessDefault,
+    NativeCurrent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TierModelResolution {
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
+    pub source: ModelPreferenceSource,
+}
+
+pub fn protocol_tier(tier: OrchestrationTier) -> Tier {
+    match tier {
+        OrchestrationTier::Lead => Tier::Lead,
+        OrchestrationTier::Middle => Tier::Middle,
+        OrchestrationTier::Worker => Tier::Worker,
+    }
+}
+
+pub async fn resolve_tier_model(
+    store: &LocalEventStore,
+    harness: &Harness,
+    harness_id: &str,
+    tier: Tier,
+    explicit_model: Option<&str>,
+    legacy_tier_model: Option<&str>,
+) -> TierModelResolution {
+    let explicit = explicit_model
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let legacy = legacy_tier_model
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let tier_preference = store
+        .get_tier_preferences(tier, harness_id)
+        .await
+        .ok()
+        .and_then(|values| values.model_id);
+    let (model_id, source) = if let Some(model) = explicit {
+        (Some(model), ModelPreferenceSource::ExplicitOverride)
+    } else if let Some(model) = tier_preference {
+        (Some(model), ModelPreferenceSource::TierPreference)
+    } else if let Some(model) = legacy {
+        (Some(model), ModelPreferenceSource::LegacyTierDefault)
+    } else if let Some(model) = harness.default_model() {
+        (
+            Some(model.to_owned()),
+            ModelPreferenceSource::HarnessDefault,
+        )
+    } else {
+        (None, ModelPreferenceSource::NativeCurrent)
+    };
+    let effort = match model_id.as_deref() {
+        Some(model) => match store.get_tier_model_effort(tier, harness_id, model).await {
+            Ok(Some(level)) => Some(level),
+            _ => store
+                .get_model_effort(harness_id, model)
+                .await
+                .ok()
+                .flatten(),
+        },
+        None => None,
+    };
+    TierModelResolution {
+        model_id,
+        effort,
+        source,
+    }
+}

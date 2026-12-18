@@ -9,8 +9,11 @@ use unicode_width::UnicodeWidthStr;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
 use crate::tui_app::render_docks::{
-    render_bridge_dock, render_first_run_dock, render_login_dock, render_mode_picker_dock,
-    render_research_dock, render_sessions_dock, render_switch_dock,
+    render_effort_picker_dock, render_mode_picker_dock, render_switch_dock, render_tier_picker_dock,
+};
+use crate::tui_app::render_docks_misc::{
+    render_bridge_dock, render_first_run_dock, render_login_dock, render_research_dock,
+    render_sessions_dock,
 };
 use crate::tui_app::render_form_dock::render_form_dock;
 use crate::tui_app::render_worker_inspector::render_worker_inspector;
@@ -20,7 +23,7 @@ use crate::tui_app::theme::{
     SPINNER, accent_color, accent_style, err_color, ok_color, row_focus_bg, text_faint_color,
     text_muted_color, text_muted_style, text_strong_style, tool_color, warn_style,
 };
-pub const HELP_LINE_COUNT: usize = 34;
+pub const HELP_LINE_COUNT: usize = 33;
 
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, button_span, full_row, render_dock_chrome, render_screen_chrome,
@@ -75,6 +78,32 @@ pub fn render_overlay(
         Overlay::WorkerInspector { worker, scroll } => {
             render_worker_inspector(frame, area, state, worker, *scroll, hit_map)
         }
+        Overlay::TierPicker {
+            command,
+            rows,
+            selected,
+            scroll,
+        } => {
+            let label = match command {
+                crate::tui_app::overlay_state::TierCommand::Model { .. } => {
+                    "Select tier for model".to_owned()
+                }
+                crate::tui_app::overlay_state::TierCommand::Effort { .. } => {
+                    "Select tier for effort".to_owned()
+                }
+            };
+            render_tier_picker_dock(frame, area, rows, &label, *selected, *scroll, hit_map)
+        }
+        Overlay::EffortPicker {
+            tier,
+            harness_id,
+            options,
+            selected,
+            scroll,
+            ..
+        } => render_effort_picker_dock(
+            frame, area, *tier, harness_id, options, *selected, *scroll, hit_map,
+        ),
     }
 }
 
@@ -111,9 +140,12 @@ fn render_help_screen(
             "Configure harnesses, tiers, and models",
         ),
         kv("/tiers  /fusion", "Configure 1/2/3-tier harnesses"),
-        kv("/model [query]", "Select model"),
+        kv("/model [query]", "Select model (per tier in multi-tier)"),
         kv("/mode [id]", "Change approval/execution mode"),
-        kv("/effort [level]", "Change model effort"),
+        kv(
+            "/effort [level]",
+            "Select effort level (per tier in multi-tier)",
+        ),
         kv("/theme [name]", "Switch terminal color theme"),
         kv("/import [session]", "Import a native harness session"),
         kv("/switch [harness]", "Switch active harness"),
@@ -130,16 +162,15 @@ fn render_help_screen(
         section_line("Keys"),
         kv("Enter / Shift+Enter", "Send / newline"),
         kv("Shift+Tab", "Cycle approval/execution mode"),
-        kv("Ctrl+O", "Harnesses"),
+        kv("Ctrl+O", "Toggle full detail"),
         kv("Ctrl+P", "Tiers"),
         kv("Ctrl+K", "Models / delete to line end"),
         kv("Ctrl+R", "Sessions"),
-        kv("Ctrl+W / Alt+W", "Focus workers / delete word"),
+        kv("Ctrl+W / Alt+W", "Focus workers pane"),
         kv("Worker rows", "↑↓ select · Enter inspect"),
         kv("Ctrl+F", "Open pending input form"),
         kv("Ctrl+X", "Cancel active turn"),
         kv("Ctrl+S", "Toggle terminal Copy Mode"),
-        kv("Alt+, / Alt+.", "Step model effort down / up"),
         kv("Esc", "Cancel op / close overlay / cancel turn"),
         kv(
             "Ctrl+C",
@@ -251,13 +282,10 @@ fn render_model_picker_dock(
 
     let effort_area = chunks[1];
     if picker.effort_options.is_empty() {
-        let message = if matches!(
-            picker.target,
-            crate::tui_app::overlay_state::ModelPickerTarget::ActiveSession
-        ) {
-            " Effort not supported"
+        let message = if picker.loading {
+            " Probing effort support..."
         } else {
-            ""
+            " Effort not supported"
         };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(

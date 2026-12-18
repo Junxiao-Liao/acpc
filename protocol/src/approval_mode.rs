@@ -69,6 +69,14 @@ pub fn client_mode_choices() -> Vec<SessionConfigChoice> {
             group: None,
         },
         SessionConfigChoice {
+            value: "auto".to_owned(),
+            name: "Auto".to_owned(),
+            description: Some(
+                "Delegate ordinary decisions to native Auto when available".to_owned(),
+            ),
+            group: None,
+        },
+        SessionConfigChoice {
             value: "bypass".to_owned(),
             name: "Bypass / Yolo".to_owned(),
             description: Some("Auto-approve all permission requests without prompting".to_owned()),
@@ -78,37 +86,39 @@ pub fn client_mode_choices() -> Vec<SessionConfigChoice> {
 }
 
 pub fn match_native_mode(policy: ApprovalPolicy, choices: &[SessionConfigChoice]) -> Option<&str> {
-    let find_by_policy = |target: ApprovalPolicy| {
+    choices
+        .iter()
+        .find(|choice| {
+            let classified = classify_mode_id(&choice.value);
+            if policy == ApprovalPolicy::Manual {
+                classified == ApprovalPolicy::Manual && !non_approval_native_mode(&choice.value)
+            } else {
+                classified == policy
+            }
+        })
+        .map(|choice| choice.value.as_str())
+}
+
+pub fn match_execution_mode(
+    policy: ApprovalPolicy,
+    choices: &[SessionConfigChoice],
+) -> Option<&str> {
+    match_native_mode(policy, choices).or_else(|| {
         choices
             .iter()
             .find(|choice| {
-                let classified = classify_mode_id(&choice.value);
-                if target == ApprovalPolicy::Manual {
-                    let lower = choice.value.to_ascii_lowercase();
-                    classified == ApprovalPolicy::Manual
-                        && !matches!(lower.as_str(), "plan" | "read-only" | "read_only")
-                } else {
-                    classified == target
-                }
+                classify_mode_id(&choice.value) == ApprovalPolicy::Manual
+                    && !non_approval_native_mode(&choice.value)
             })
             .map(|choice| choice.value.as_str())
-    };
-    match policy {
-        ApprovalPolicy::Bypass => find_by_policy(ApprovalPolicy::Bypass)
-            .or_else(|| find_by_policy(ApprovalPolicy::Auto))
-            .or_else(|| find_by_policy(ApprovalPolicy::AllowEdits)),
-        ApprovalPolicy::Auto => find_by_policy(ApprovalPolicy::Auto)
-            .or_else(|| find_by_policy(ApprovalPolicy::AllowEdits))
-            .or_else(|| find_by_policy(ApprovalPolicy::Bypass)),
-        ApprovalPolicy::AllowEdits => find_by_policy(ApprovalPolicy::AllowEdits)
-            .or_else(|| find_by_policy(ApprovalPolicy::Auto)),
-        ApprovalPolicy::Manual => find_by_policy(ApprovalPolicy::Manual).or_else(|| {
-            choices
-                .iter()
-                .find(|choice| classify_mode_id(&choice.value) == ApprovalPolicy::Manual)
-                .map(|choice| choice.value.as_str())
-        }),
-    }
+    })
+}
+
+pub fn non_approval_native_mode(mode_id: &str) -> bool {
+    matches!(
+        mode_id.to_ascii_lowercase().as_str(),
+        "plan" | "read-only" | "read_only" | "readonly"
+    )
 }
 
 pub fn match_requested_mode<'a>(

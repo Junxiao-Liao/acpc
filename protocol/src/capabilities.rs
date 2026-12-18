@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::capabilities_parse::{parse_commands, parse_config_option};
+
 pub const MODEL_SEARCH_GUIDANCE: &str = "No models advertised by this harness yet.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -247,15 +249,36 @@ impl SessionControls {
     }
 
     pub fn effective_mode_choices(&self) -> (Vec<SessionConfigChoice>, bool) {
-        if let Some(choices) = self
+        let client = crate::approval_mode::client_mode_choices();
+        let Some(native) = self
             .mode_option()
             .and_then(SessionConfigOption::select_options)
             .filter(|choices| !choices.is_empty())
-        {
-            (choices.to_vec(), true)
-        } else {
-            (crate::approval_mode::client_mode_choices(), false)
+        else {
+            return (client, false);
+        };
+        let mut choices = Vec::new();
+        for policy in client {
+            if let Some(native_choice) = crate::approval_mode::match_native_mode(
+                crate::approval_mode::classify_mode_id(&policy.value),
+                native,
+            )
+            .and_then(|value| native.iter().find(|choice| choice.value == value))
+            {
+                choices.push(native_choice.clone());
+            } else {
+                choices.push(policy);
+            }
         }
+        for choice in native {
+            if !choices
+                .iter()
+                .any(|existing| existing.value.eq_ignore_ascii_case(&choice.value))
+            {
+                choices.push(choice.clone());
+            }
+        }
+        (choices, true)
     }
 
     pub fn note_config_value(&mut self, config_id: &str, value: &str) {
@@ -464,142 +487,6 @@ fn is_subsequence(needle: &str, haystack: &str) -> bool {
     false
 }
 
-fn parse_config_option(item: &Value) -> Option<SessionConfigOption> {
-    let id = item
-        .get("configId")
-        .or_else(|| item.get("id"))
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())?;
-    let name = item
-        .get("name")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(id);
-    let description = item
-        .get("description")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned);
-    let category = item
-        .get("category")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned);
-    let declared_type = item.get("type").and_then(Value::as_str).unwrap_or("");
-    let current = item.get("currentValue");
-    let has_options = item.get("options").and_then(Value::as_array).is_some();
-    let kind = if declared_type == "boolean" || current.is_some_and(Value::is_boolean) {
-        current
-            .and_then(Value::as_bool)
-            .map(|current_value| SessionConfigOptionKind::Boolean { current_value })?
-    } else if declared_type == "select" || declared_type.is_empty() || has_options {
-        let mut choices = Vec::new();
-        if let Some(raw_options) = item.get("options").and_then(Value::as_array) {
-            collect_config_choices(raw_options, None, &mut choices);
-        }
-        let current_value = current
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
-            .or_else(|| choices.first().map(|choice| choice.value.clone()))?;
-        SessionConfigOptionKind::Select {
-            current_value,
-            options: choices,
-        }
-    } else {
-        return None;
-    };
-    Some(SessionConfigOption {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        description,
-        category,
-        kind,
-    })
-}
-
-fn collect_config_choices(
-    items: &[Value],
-    inherited_group: Option<&str>,
-    out: &mut Vec<SessionConfigChoice>,
-) {
-    for item in items {
-        let own_group = item
-            .get("groupId")
-            .or_else(|| item.get("group"))
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .or_else(|| {
-                item.get("name")
-                    .and_then(Value::as_str)
-                    .filter(|value| !value.is_empty() && item.get("options").is_some())
-            });
-        let group = own_group.or(inherited_group);
-        if let Some(nested) = item.get("options").and_then(Value::as_array) {
-            collect_config_choices(nested, group, out);
-            continue;
-        }
-        let Some(value) = item
-            .get("value")
-            .or_else(|| item.get("modelId"))
-            .or_else(|| item.get("id"))
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-        else {
-            continue;
-        };
-        if out.iter().any(|existing| existing.value == value) {
-            continue;
-        }
-        let name = item
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .unwrap_or(value);
-        let description = item
-            .get("description")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned);
-        out.push(SessionConfigChoice {
-            value: value.to_owned(),
-            name: name.to_owned(),
-            description,
-            group: group.map(str::to_owned),
-        });
-    }
-}
-
 pub fn format_research_command(depth: ResearchDepth, topic: &str) -> String {
     format!("/research --depth {} {}", depth.as_str(), topic.trim())
-}
-
-fn parse_commands(items: &[Value]) -> Vec<SessionCommand> {
-    let mut commands = Vec::new();
-    for item in items {
-        let Some(name) = item
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-        else {
-            continue;
-        };
-        let description = item
-            .get("description")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned);
-        let input_hint = item
-            .get("input")
-            .and_then(|value| value.get("hint"))
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned);
-        commands.push(SessionCommand {
-            name: name.trim_start_matches('/').to_owned(),
-            description,
-            input_hint,
-        });
-    }
-    commands
 }

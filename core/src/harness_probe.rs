@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use acpc_protocol::capabilities::{SessionControls, SessionModel};
+use acpc_protocol::capabilities::{SessionConfigChoice, SessionControls, SessionModel};
 use acpc_protocol::negotiation::{self, Capabilities, Version};
 use anyhow::{anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,10 @@ pub struct HarnessProbeResult {
     pub models: Vec<SessionModel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_model: Option<String>,
+    #[serde(default)]
+    pub effort_options: Vec<SessionConfigChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_note: Option<String>,
 }
@@ -131,8 +135,8 @@ pub async fn probe_harness(
         bail!("agent responded to initialize but does not support sessions");
     }
 
-    let (models, current_model, session_note) =
-        probe_session_models(&mut peer, harness, local_cwd, negotiated.version).await;
+    let (controls, session_note) =
+        probe_session_controls(&mut peer, harness, local_cwd, negotiated.version).await;
     peer.shutdown().await;
 
     let info = response
@@ -152,25 +156,34 @@ pub async fn probe_harness(
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
 
+    let effort_options = controls
+        .thought_level_option()
+        .and_then(|option| option.select_options().map(<[SessionConfigChoice]>::to_vec))
+        .unwrap_or_default();
+    let current_effort = controls
+        .thought_level_option()
+        .and_then(|option| option.current_value_str().map(str::to_owned));
     Ok(HarnessProbeResult {
         protocol_version: negotiated.version,
         agent_name,
         agent_version,
         capabilities: negotiated.capabilities,
-        models,
-        current_model,
+        models: controls.models,
+        current_model: controls.current_model,
+        effort_options,
+        current_effort,
         session_note,
     })
 }
 
-async fn probe_session_models(
+async fn probe_session_controls(
     peer: &mut Peer,
     harness: &Harness,
     local_cwd: &Path,
     version: Version,
-) -> (Vec<SessionModel>, Option<String>, Option<String>) {
+) -> (SessionControls, Option<String>) {
     let Ok(wire_cwd) = harness.wire_cwd(local_cwd) else {
-        return (Vec::new(), None, None);
+        return (SessionControls::default(), None);
     };
     let mut controls = SessionControls::default();
     let params = json!({"cwd": wire_cwd});
@@ -198,16 +211,14 @@ async fn probe_session_models(
                 )
                 .await;
             }
-            (controls.models, controls.current_model, None)
+            (controls, None)
         }
         Ok(Err(error)) => (
-            Vec::new(),
-            None,
+            SessionControls::default(),
             Some(format!("models unavailable ({error})")),
         ),
         Err(_) => (
-            Vec::new(),
-            None,
+            SessionControls::default(),
             Some("model discovery timed out".to_owned()),
         ),
     }

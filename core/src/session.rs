@@ -27,6 +27,7 @@ pub struct Session {
     forms: bool,
     pub(crate) controls: SessionControls,
     pub(crate) delegation: Option<SessionDelegation>,
+    pub(crate) approval_policy: Option<String>,
 }
 
 impl Session {
@@ -39,6 +40,7 @@ impl Session {
             forms,
             controls: SessionControls::default(),
             delegation: None,
+            approval_policy: None,
         }
     }
 
@@ -56,6 +58,10 @@ impl Session {
 
     pub fn controls(&self) -> &SessionControls {
         &self.controls
+    }
+
+    pub fn approval_policy(&self) -> Option<&str> {
+        self.approval_policy.as_deref()
     }
 
     pub(crate) fn attach_delegation(&mut self, delegation: SessionDelegation) {

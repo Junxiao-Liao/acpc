@@ -5,6 +5,7 @@ use acpc_protocol::capabilities::{
     HarnessLoginStatus, ResearchDepth, SessionConfigChoice, SessionModel,
 };
 use acpc_protocol::local_sessions::LocalSessionSummary;
+use acpc_protocol::orchestration::Tier;
 
 use crate::tui_app::background::SetupSnapshot;
 pub use crate::tui_app::command_line::{format_cmd_line, non_empty};
@@ -54,11 +55,26 @@ pub use crate::tui_app::harness_form_state::{HarnessForm, HarnessFormSlot, Runne
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ModelPickerTarget {
     ActiveSession,
+    SessionTier(Tier),
     HarnessDefault { harness_id_index: usize },
     SetupTierLead,
     SetupTierMiddle,
     SetupTierWorker,
     FormDefaultModel,
+}
+
+#[derive(Clone, Debug)]
+pub enum TierCommand {
+    Model { query: String },
+    Effort { level: Option<String> },
+}
+
+#[derive(Clone, Debug)]
+pub struct TierTargetRow {
+    pub tier: Tier,
+    pub harness_id: String,
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
 }
 
 #[derive(Clone)]
@@ -103,6 +119,8 @@ pub struct SetupScreen {
     pub loading: bool,
     pub configured: Vec<(String, Harness)>,
     pub harness_models: BTreeMap<String, Vec<SessionModel>>,
+    pub harness_effort_options: BTreeMap<String, Vec<SessionConfigChoice>>,
+    pub harness_current_effort: BTreeMap<String, String>,
     pub registry_agents: Vec<RegistryAgentCandidate>,
     pub registry_synced_at_ms: Option<i64>,
     pub active_pane: HarnessPane,
@@ -119,10 +137,13 @@ pub struct SetupScreen {
     pub layering_policy: LayeringPolicy,
     pub lead_harness: String,
     pub lead_model: String,
+    pub lead_effort: String,
     pub middle_harness: String,
     pub middle_model: String,
+    pub middle_effort: String,
     pub worker_harness: String,
     pub worker_model: String,
+    pub worker_effort: String,
     pub tier_focused: usize,
     pub tier_dropdown: Option<TierDropdown>,
     pub model_selected: usize,
@@ -145,6 +166,8 @@ impl SetupScreen {
             loading: true,
             configured: Vec::new(),
             harness_models: BTreeMap::new(),
+            harness_effort_options: BTreeMap::new(),
+            harness_current_effort: BTreeMap::new(),
             registry_agents: Vec::new(),
             registry_synced_at_ms: None,
             active_pane: HarnessPane::Configured,
@@ -161,10 +184,13 @@ impl SetupScreen {
             layering_policy: LayeringPolicy::Encouraged,
             lead_harness: String::new(),
             lead_model: String::new(),
+            lead_effort: String::new(),
             middle_harness: String::new(),
             middle_model: String::new(),
+            middle_effort: String::new(),
             worker_harness: String::new(),
             worker_model: String::new(),
+            worker_effort: String::new(),
             tier_focused: 0,
             tier_dropdown: None,
             model_selected: 0,
@@ -192,10 +218,13 @@ impl SetupScreen {
         self.configured = snapshot.harnesses;
         self.first_run = self.configured.is_empty();
         self.harness_models = snapshot.harness_models;
+        self.harness_effort_options = snapshot.harness_effort_options;
+        self.harness_current_effort = snapshot.harness_current_effort;
         self.registry_agents = snapshot.catalog.agents;
         self.registry_synced_at_ms = snapshot.catalog.synced_at_ms;
         let names: Vec<String> = self.configured.iter().map(|(id, _)| id.clone()).collect();
         let fallback = names.first().cloned().unwrap_or_default();
+        let tier_preferences = snapshot.tier_preferences;
         let settings: LocalSettings = snapshot.settings;
         if adopt_tier_values {
             self.tier_mode = settings.tier_mode;
@@ -218,12 +247,33 @@ impl SetupScreen {
                 .middle_harness
                 .filter(|id| names.contains(id))
                 .unwrap_or_else(|| self.worker_harness.clone());
-            self.lead_model = settings
-                .lead_model
+            let lead_preference = tier_preferences.get(&(Tier::Lead, self.lead_harness.clone()));
+            let middle_preference =
+                tier_preferences.get(&(Tier::Middle, self.middle_harness.clone()));
+            let worker_preference =
+                tier_preferences.get(&(Tier::Worker, self.worker_harness.clone()));
+            self.lead_model = lead_preference
+                .and_then(|preference| preference.model_id.clone())
+                .or(settings.lead_model)
                 .or_else(|| active_model.map(str::to_owned))
                 .unwrap_or_default();
-            self.middle_model = settings.middle_model.unwrap_or_default();
-            self.worker_model = settings.worker_model.unwrap_or_default();
+            self.lead_effort = lead_preference
+                .and_then(|preference| preference.effort.clone())
+                .unwrap_or_default();
+            self.middle_model = middle_preference
+                .and_then(|preference| preference.model_id.clone())
+                .or(settings.middle_model)
+                .unwrap_or_default();
+            self.middle_effort = middle_preference
+                .and_then(|preference| preference.effort.clone())
+                .unwrap_or_default();
+            self.worker_model = worker_preference
+                .and_then(|preference| preference.model_id.clone())
+                .or(settings.worker_model)
+                .unwrap_or_default();
+            self.worker_effort = worker_preference
+                .and_then(|preference| preference.effort.clone())
+                .unwrap_or_default();
         } else {
             if !names.contains(&self.lead_harness) {
                 self.lead_harness = if names.iter().any(|n| n == active_harness) {
@@ -421,6 +471,20 @@ pub enum Overlay {
     Form(FormState),
     WorkerInspector {
         worker: WorkerKey,
+        scroll: usize,
+    },
+    TierPicker {
+        command: TierCommand,
+        rows: Vec<TierTargetRow>,
+        selected: usize,
+        scroll: usize,
+    },
+    EffortPicker {
+        tier: Tier,
+        harness_id: String,
+        model_id: Option<String>,
+        options: Vec<SessionConfigChoice>,
+        selected: usize,
         scroll: usize,
     },
 }

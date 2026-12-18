@@ -154,62 +154,221 @@ pub(super) async fn handle_plain_bridge_command(
         BridgeServerMessage::SetModel {
             request_id,
             model_id,
-        } => match session.set_model(&model_id).await {
-            Ok(()) => {
-                let _ = cmd
-                    .reply
-                    .send(BridgeClientMessage::Controls {
-                        controls: session.controls().clone(),
-                    })
+            tier,
+        } => match bridge_tier(tier) {
+            Some(tier) => {
+                let Some(harness_id) = context.tier_harness(tier) else {
+                    reply_bridge(
+                        &cmd.reply,
+                        request_id,
+                        false,
+                        error_payload("tier is not active in the current topology"),
+                    )
                     .await;
-                reply_bridge(&cmd.reply, request_id, true, json!({"model": model_id})).await
+                    return;
+                };
+                match store
+                    .set_tier_preferences(tier, &harness_id, Some(model_id.trim()), None, None)
+                    .await
+                {
+                    Ok(saved) => {
+                        reply_bridge(
+                            &cmd.reply,
+                            request_id,
+                            true,
+                            json!({
+                                "tier": tier.as_str(),
+                                "harness_id": harness_id,
+                                "model_id": saved.model_id,
+                                "effort": saved.effort,
+                                "revision": saved.revision,
+                                "applied": "next-assignment",
+                            }),
+                        )
+                        .await
+                    }
+                    Err(error) => {
+                        reply_bridge(
+                            &cmd.reply,
+                            request_id,
+                            false,
+                            error_payload(&error.to_string()),
+                        )
+                        .await
+                    }
+                }
             }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await
-            }
+            None => match session.set_model(&model_id).await {
+                Ok(()) => {
+                    let _ = cmd
+                        .reply
+                        .send(BridgeClientMessage::Controls {
+                            controls: session.controls().clone(),
+                        })
+                        .await;
+                    reply_bridge(&cmd.reply, request_id, true, json!({"model": model_id})).await
+                }
+                Err(error) => {
+                    reply_bridge(
+                        &cmd.reply,
+                        request_id,
+                        false,
+                        error_payload(&error.to_string()),
+                    )
+                    .await
+                }
+            },
         },
         BridgeServerMessage::SetThoughtLevel {
             request_id,
             thought_level,
-        } => match session.set_thought_level(&thought_level).await {
-            Ok(()) => {
-                persist_remembered_thought_level(
-                    session,
-                    store,
-                    logical_session_id,
-                    &thought_level,
-                )
-                .await;
-                let _ = cmd
-                    .reply
-                    .send(BridgeClientMessage::Controls {
-                        controls: session.controls().clone(),
-                    })
+            tier,
+        } => match bridge_tier(tier) {
+            Some(tier) => {
+                let Some(harness_id) = context.tier_harness(tier) else {
+                    reply_bridge(
+                        &cmd.reply,
+                        request_id,
+                        false,
+                        error_payload("tier is not active in the current topology"),
+                    )
                     .await;
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    true,
-                    json!({"thought_level": thought_level}),
-                )
-                .await
+                    return;
+                };
+                let saved = store.get_tier_preferences(tier, &harness_id).await;
+                let model_id = saved.ok().and_then(|values| values.model_id);
+                let Some(model_id) = model_id else {
+                    reply_bridge(
+                        &cmd.reply,
+                        request_id,
+                        false,
+                        error_payload("select a model for this tier before setting effort"),
+                    )
+                    .await;
+                    return;
+                };
+                match store
+                    .set_tier_model_effort(tier, &harness_id, &model_id, thought_level.trim())
+                    .await
+                {
+                    Ok(()) => {
+                        let saved = store.get_tier_preferences(tier, &harness_id).await.ok();
+                        reply_bridge(
+                            &cmd.reply,
+                            request_id,
+                            true,
+                            json!({
+                                "tier": tier.as_str(),
+                                "harness_id": harness_id,
+                                "model_id": model_id,
+                                "effort": saved.and_then(|values| values.effort),
+                                "applied": "next-assignment",
+                            }),
+                        )
+                        .await
+                    }
+                    Err(error) => {
+                        reply_bridge(
+                            &cmd.reply,
+                            request_id,
+                            false,
+                            error_payload(&error.to_string()),
+                        )
+                        .await
+                    }
+                }
             }
-            Err(error) => {
+            None => match session.set_thought_level(&thought_level).await {
+                Ok(()) => {
+                    persist_remembered_thought_level(
+                        session,
+                        store,
+                        logical_session_id,
+                        &thought_level,
+                    )
+                    .await;
+                    let _ = cmd
+                        .reply
+                        .send(BridgeClientMessage::Controls {
+                            controls: session.controls().clone(),
+                        })
+                        .await;
+                    reply_bridge(
+                        &cmd.reply,
+                        request_id,
+                        true,
+                        json!({"thought_level": thought_level}),
+                    )
+                    .await
+                }
+                Err(error) => {
+                    reply_bridge(
+                        &cmd.reply,
+                        request_id,
+                        false,
+                        error_payload(&error.to_string()),
+                    )
+                    .await
+                }
+            },
+        },
+        BridgeServerMessage::SetMode {
+            request_id,
+            mode_id,
+        } => {
+            let (choices, native) = session.controls().effective_mode_choices();
+            let Some(resolved) =
+                acpc_protocol::approval_mode::match_requested_mode(&mode_id, &choices)
+                    .map(str::to_owned)
+            else {
                 reply_bridge(
                     &cmd.reply,
                     request_id,
                     false,
-                    error_payload(&error.to_string()),
+                    error_payload("unknown mode id"),
                 )
-                .await
+                .await;
+                return;
+            };
+            let result = if native {
+                session.set_mode(&resolved).await
+            } else {
+                Ok(resolved.clone())
+            };
+            match result {
+                Ok(applied) => {
+                    broker
+                        .set_policy(acpc_protocol::approval_mode::classify_mode_id(&applied))
+                        .await;
+                    if let Ok(mut settings) = store.load_settings().await {
+                        settings.approval_mode = applied.clone();
+                        let _ = store.save_settings(&settings).await;
+                    }
+                    let _ = cmd
+                        .reply
+                        .send(BridgeClientMessage::Controls {
+                            controls: session.controls().clone(),
+                        })
+                        .await;
+                    reply_bridge(
+                        &cmd.reply,
+                        request_id,
+                        true,
+                        json!({"mode_id": applied, "persisted": true}),
+                    )
+                    .await
+                }
+                Err(error) => {
+                    reply_bridge(
+                        &cmd.reply,
+                        request_id,
+                        false,
+                        error_payload(&error.to_string()),
+                    )
+                    .await
+                }
             }
-        },
+        }
         BridgeServerMessage::GetForm {
             request_id,
             decision_id,
@@ -279,4 +438,11 @@ pub(super) async fn handle_switch(
         }
         Err(error) => eprintln!("Switch failed: {error}"),
     }
+}
+
+fn bridge_tier(tier: Option<String>) -> Option<acpc_protocol::orchestration::Tier> {
+    let parsed = tier
+        .as_deref()
+        .and_then(acpc_protocol::orchestration::Tier::parse)?;
+    (parsed != acpc_protocol::orchestration::Tier::Lead).then_some(parsed)
 }

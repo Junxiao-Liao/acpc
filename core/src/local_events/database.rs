@@ -484,6 +484,7 @@ pub(super) fn event_kind(event: &Event) -> &'static str {
         Event::QueuedPromptDiscarded { .. } => "queued_prompt_discarded",
         Event::PermissionRequested { .. } => "permission_requested",
         Event::PermissionResolved { .. } => "permission_resolved",
+        Event::PermissionWithdrawn { .. } => "permission_withdrawn",
         Event::ElicitationRequested { .. } => "elicitation_requested",
         Event::ElicitationResolved { .. } => "elicitation_resolved",
     }

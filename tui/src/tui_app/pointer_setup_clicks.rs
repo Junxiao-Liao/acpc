@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 
+use crate::tui_app::setup_tiers_input::open_tier_dropdown;
 use acpc_core::{Harness, LayeringPolicy, TierMode};
 
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessPane, Overlay, SetupStep, TierRow};
 use crate::tui_app::setup_form_input::{submit_form, trigger_form_probe};
 use crate::tui_app::setup_input::{
-    activate_registry_row, build_fusion_apply, open_model_picker_for_setup_row, open_tier_dropdown,
+    activate_registry_row, build_fusion_apply, open_model_picker_for_setup_row,
     start_session_from_setup,
 };
 use crate::tui_app::state::{RenderMetrics, TuiState};
@@ -342,8 +343,11 @@ pub fn dispatch_setup_click(
                 setup.model_selected = idx;
                 if let Some(mut picker) = open_model_picker_for_setup_row(&setup, idx) {
                     picker.return_to_setup = Some(setup);
+                    let probe = picker.loading.then(|| picker.harness_id.clone());
                     state.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
-                    return UiAction::None;
+                    return probe
+                        .map(UiAction::ProbeActiveHarnessForPicker)
+                        .unwrap_or(UiAction::None);
                 }
                 state.overlay = Some(Overlay::Setup(setup));
             }

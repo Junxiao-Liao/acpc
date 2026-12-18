@@ -3,32 +3,30 @@ use std::sync::Arc;
 
 use acpc_protocol::approval_mode::ApprovalPolicy;
 use acpc_protocol::approvals::{DecisionAcknowledgment, PermissionCard, PermissionDecision};
-use acpc_protocol::elicitation::{ElicitationCard, FormDecision, FormOutcome};
+use acpc_protocol::elicitation::{FormDecision, FormOutcome};
 use acpc_protocol::events::{Event, SessionEvent};
 use serde_json::Value;
-use tokio::sync::{Mutex, broadcast, oneshot};
+use tokio::sync::{Mutex, broadcast};
 use uuid::Uuid;
 
 pub(crate) use crate::approvals::broker_state::{ApprovalOpening, BrokerCard};
-use crate::approvals::broker_state::{
-    DecisionState, GRANT_LIMIT, PENDING_LIMIT, PendingDecision, PendingForm, duplicate_rpc,
-    next_sequence, pending_count, policy_allows, push_resolved,
-};
+use crate::approvals::broker_state::{DecisionState, GRANT_LIMIT, policy_allows, push_resolved};
 use crate::approvals::elicitation_form::FormView;
-use crate::approvals::elicitation_request::{
-    cancel_reply, decision_reply, invalid_params, parse_form,
-};
-use crate::approvals::permission_request::{parse_request, reply};
+use crate::approvals::elicitation_request::decision_reply;
+use crate::approvals::permission_request::reply;
+use crate::approvals::review_routing::{DecisionReviewRouter, RoutedPermissionReview};
 use crate::local_events::LocalEventStore;
 
 #[derive(Clone)]
 pub struct DecisionBroker {
-    store: LocalEventStore,
-    logical_session_id: Uuid,
-    scope: Uuid,
-    origin: Option<String>,
-    state: Arc<Mutex<DecisionState>>,
-    notifications: broadcast::Sender<SessionEvent>,
+    pub(crate) store: LocalEventStore,
+    pub(crate) logical_session_id: Uuid,
+    pub(crate) scope: Uuid,
+    pub(crate) origin: Option<String>,
+    pub(crate) review_router: Option<Arc<dyn DecisionReviewRouter>>,
+    pub(crate) state: Arc<Mutex<DecisionState>>,
+    pub(crate) notifications: broadcast::Sender<SessionEvent>,
+    pub(crate) policy_watch: tokio::sync::watch::Sender<ApprovalPolicy>,
 }
 
 impl DecisionBroker {
@@ -39,6 +37,7 @@ impl DecisionBroker {
             logical_session_id: session_id,
             scope: session_id,
             origin: None,
+            review_router: None,
             state: Arc::new(Mutex::new(DecisionState {
                 pending: BTreeMap::new(),
                 forms: BTreeMap::new(),
@@ -50,7 +49,12 @@ impl DecisionBroker {
                 next_sequence: 0,
             })),
             notifications,
+            policy_watch: tokio::sync::watch::Sender::new(ApprovalPolicy::Manual),
         }
+    }
+
+    pub fn subscribe_policy(&self) -> tokio::sync::watch::Receiver<ApprovalPolicy> {
+        self.policy_watch.subscribe()
     }
 
     pub(crate) fn scoped(&self, scope: Uuid) -> Self {
@@ -68,6 +72,11 @@ impl DecisionBroker {
         }
     }
 
+    pub(crate) fn with_review_router(mut self, router: Arc<dyn DecisionReviewRouter>) -> Self {
+        self.review_router = Some(router);
+        self
+    }
+
     pub fn subscribe(&self) -> broadcast::Receiver<SessionEvent> {
         self.notifications.subscribe()
     }
@@ -80,6 +89,9 @@ impl DecisionBroker {
         let auto_ids: Vec<Uuid> = {
             let mut state = self.state.lock().await;
             state.policy = policy;
+            if matches!(policy, ApprovalPolicy::Manual | ApprovalPolicy::AllowEdits) {
+                state.grants.clear();
+            }
             state
                 .pending
                 .iter()
@@ -89,6 +101,71 @@ impl DecisionBroker {
         };
         for id in auto_ids {
             let _ = self.resolve(id, PermissionDecision::Approve).await;
+        }
+        if policy == ApprovalPolicy::Auto {
+            self.reroute_pending_to_parents().await;
+        }
+        self.policy_watch.send_replace(policy);
+    }
+
+    async fn reroute_pending_to_parents(&self) {
+        let rerouted = {
+            let mut state = self.state.lock().await;
+            let ids = state
+                .pending
+                .iter()
+                .filter(|(id, pending)| pending.router.is_some() && !state.resolving.contains(id))
+                .map(|(id, _)| *id)
+                .collect::<Vec<_>>();
+            ids.into_iter()
+                .filter_map(|id| state.pending.remove(&id).map(|pending| (id, pending)))
+                .collect::<Vec<_>>()
+        };
+        for (decision_id, pending) in rerouted {
+            if let Ok(event) = self
+                .store
+                .append(
+                    self.logical_session_id,
+                    Event::PermissionWithdrawn { decision_id },
+                )
+                .await
+            {
+                let _ = self.notifications.send(event);
+            }
+            let Some(router) = pending.router.clone() else {
+                continue;
+            };
+            let actor = pending.card.origin.clone().unwrap_or_else(|| {
+                if pending.scope == self.logical_session_id {
+                    "Lead".to_owned()
+                } else {
+                    pending.scope.to_string()
+                }
+            });
+            let cancel_reply = reply(pending.rpc_id.clone(), None);
+            let routed = RoutedPermissionReview {
+                rpc_id: pending.rpc_id.clone(),
+                scope: pending.scope,
+                actor,
+                title: pending.card.title.clone(),
+                detail: bounded_detail(&pending.params),
+                allow_once: pending.allow_once.clone(),
+                reject_once: pending.reject_once.clone(),
+                params: pending.params.clone(),
+                version: pending.version,
+            };
+            match router.open_permission_review(routed).await {
+                Ok(receiver) => {
+                    let sender = pending.response;
+                    tokio::spawn(async move {
+                        let value = receiver.await.unwrap_or(cancel_reply);
+                        let _ = sender.send(value);
+                    });
+                }
+                Err(_) => {
+                    let _ = pending.response.send(cancel_reply);
+                }
+            }
         }
     }
 
@@ -165,6 +242,12 @@ impl DecisionBroker {
                     (Some(option), None)
                 }
                 PermissionDecision::AlwaysThisSession => {
+                    if matches!(
+                        state.policy,
+                        ApprovalPolicy::Manual | ApprovalPolicy::AllowEdits
+                    ) {
+                        return Ok(DecisionAcknowledgment::Invalid);
+                    }
                     let (Some(option), Some(action)) =
                         (pending.allow_once.clone(), pending.exact_action)
                     else {
@@ -270,183 +353,6 @@ impl DecisionBroker {
         Ok(DecisionAcknowledgment::Resolved)
     }
 
-    pub(crate) async fn open_request(
-        &self,
-        rpc_id: Value,
-        params: &Value,
-        version: acpc_protocol::negotiation::Version,
-    ) -> anyhow::Result<ApprovalOpening> {
-        let mut state = self.state.lock().await;
-        let rpc_key = serde_json::to_string(&rpc_id).unwrap_or_default();
-        if duplicate_rpc(&state, &rpc_id, self.scope)
-            || state.opening_rpc.contains(&(self.scope, rpc_key.clone()))
-        {
-            return Ok(ApprovalOpening::Ignored);
-        }
-        let Some(mut request) = parse_request(rpc_id.clone(), params, version) else {
-            return Ok(ApprovalOpening::Reply(reply(rpc_id, None)));
-        };
-        if let Some(origin) = &self.origin {
-            request.card.origin = Some(origin.clone());
-        } else if self.scope != self.logical_session_id {
-            request.card.origin = Some(self.scope.to_string());
-        }
-        if pending_count(&state) + state.opening_rpc.len() >= PENDING_LIMIT {
-            return Ok(ApprovalOpening::Reply(reply(rpc_id, None)));
-        }
-        state.opening_rpc.insert((self.scope, rpc_key.clone()));
-        let auto_grant = request.allow_once.is_some()
-            && (policy_allows(state.policy, request.workspace_edit)
-                || request
-                    .exact_action
-                    .as_ref()
-                    .is_some_and(|action| state.grants.contains(&(self.scope, *action))));
-        if auto_grant {
-            drop(state);
-            let events = self
-                .store
-                .append_batch(
-                    self.logical_session_id,
-                    vec![
-                        Event::PermissionRequested {
-                            card: request.card.clone(),
-                        },
-                        Event::PermissionResolved {
-                            decision_id: request.card.decision_id,
-                            decision: PermissionDecision::Approve,
-                        },
-                    ],
-                )
-                .await;
-            let events = match events {
-                Ok(events) => events,
-                Err(error) => {
-                    self.state
-                        .lock()
-                        .await
-                        .opening_rpc
-                        .remove(&(self.scope, rpc_key));
-                    return Err(error);
-                }
-            };
-            let mut state = self.state.lock().await;
-            state.opening_rpc.remove(&(self.scope, rpc_key));
-            push_resolved(&mut state, request.card.decision_id);
-            for event in events {
-                let _ = self.notifications.send(event);
-            }
-            return Ok(ApprovalOpening::Reply(reply(
-                rpc_id,
-                request.allow_once.as_deref(),
-            )));
-        }
-        drop(state);
-        let event = self
-            .store
-            .append(
-                self.logical_session_id,
-                Event::PermissionRequested {
-                    card: request.card.clone(),
-                },
-            )
-            .await;
-        let event = match event {
-            Ok(event) => event,
-            Err(error) => {
-                self.state
-                    .lock()
-                    .await
-                    .opening_rpc
-                    .remove(&(self.scope, rpc_key));
-                return Err(error);
-            }
-        };
-        let decision_id = request.card.decision_id;
-        let (sender, response) = oneshot::channel();
-        let mut state = self.state.lock().await;
-        state.opening_rpc.remove(&(self.scope, rpc_key));
-        let sequence = next_sequence(&mut state);
-        state.pending.insert(
-            decision_id,
-            PendingDecision {
-                scope: self.scope,
-                rpc_id: request.rpc_id,
-                card: request.card,
-                allow_once: request.allow_once,
-                reject_once: request.reject_once,
-                exact_action: request.exact_action,
-                workspace_edit: request.workspace_edit,
-                response: sender,
-                sequence,
-            },
-        );
-        let _ = self.notifications.send(event);
-        Ok(ApprovalOpening::Pending { response })
-    }
-
-    pub(crate) async fn open_form(
-        &self,
-        rpc_id: Value,
-        params: &Value,
-        native_id: &str,
-    ) -> anyhow::Result<ApprovalOpening> {
-        let mut state = self.state.lock().await;
-        let rpc_key = serde_json::to_string(&rpc_id).unwrap_or_default();
-        if duplicate_rpc(&state, &rpc_id, self.scope)
-            || state.opening_rpc.contains(&(self.scope, rpc_key.clone()))
-        {
-            return Ok(ApprovalOpening::Ignored);
-        }
-        let Ok(schema) = parse_form(params, native_id) else {
-            return Ok(ApprovalOpening::Reply(invalid_params(rpc_id)));
-        };
-        if pending_count(&state) + state.opening_rpc.len() >= PENDING_LIMIT {
-            return Ok(ApprovalOpening::Reply(cancel_reply(rpc_id)));
-        }
-        state.opening_rpc.insert((self.scope, rpc_key.clone()));
-        let card = ElicitationCard {
-            decision_id: Uuid::new_v4(),
-            message: schema.message.clone(),
-        };
-        drop(state);
-        let event = self
-            .store
-            .append(
-                self.logical_session_id,
-                Event::ElicitationRequested { card: card.clone() },
-            )
-            .await;
-        let event = match event {
-            Ok(event) => event,
-            Err(error) => {
-                self.state
-                    .lock()
-                    .await
-                    .opening_rpc
-                    .remove(&(self.scope, rpc_key));
-                return Err(error);
-            }
-        };
-        let decision_id = card.decision_id;
-        let (sender, response) = oneshot::channel();
-        let mut state = self.state.lock().await;
-        state.opening_rpc.remove(&(self.scope, rpc_key));
-        let sequence = next_sequence(&mut state);
-        state.forms.insert(
-            decision_id,
-            PendingForm {
-                scope: self.scope,
-                rpc_id,
-                card,
-                schema,
-                response: sender,
-                sequence,
-            },
-        );
-        let _ = self.notifications.send(event);
-        Ok(ApprovalOpening::Pending { response })
-    }
-
     pub(crate) async fn clear_grants(&self) {
         self.state.lock().await.grants.clear();
     }
@@ -515,6 +421,9 @@ impl DecisionBroker {
     }
 
     pub(crate) async fn cancel_rpc_request(&self, rpc_id: &Value) -> anyhow::Result<()> {
+        if let Some(router) = self.review_router.clone() {
+            let _ = router.cancel_rpc_review(rpc_id).await;
+        }
         let id = {
             let state = self.state.lock().await;
             state
@@ -535,4 +444,18 @@ impl DecisionBroker {
         }
         Ok(())
     }
+}
+
+pub(crate) fn bounded_detail(value: &Value) -> String {
+    let encoded =
+        serde_json::to_string(value).unwrap_or_else(|_| "unrepresentable request".to_owned());
+    bounded_text(&encoded, 2048)
+}
+
+pub(crate) fn bounded_text(text: &str, limit: usize) -> String {
+    let mut bounded = text.chars().take(limit).collect::<String>();
+    if text.chars().count() > limit {
+        bounded.push('…');
+    }
+    bounded
 }

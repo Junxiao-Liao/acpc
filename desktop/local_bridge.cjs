@@ -87,6 +87,7 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
         harness: harness || 'local',
         cwd: cwd || '.',
         controls,
+        capabilities: ['set_mode', 'tiered_controls'],
       })
       heartbeatTimer = setInterval(() => {
         sendJson({ type: 'heartbeat' })
@@ -120,13 +121,19 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
         } else if (message.type === 'switch_harness') {
           reply = await sidecar.request('POST', `/api/sessions/${sessionId}/switch`, { harness: message.harness })
         } else if (message.type === 'set_model') {
-          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/model`, { model_id: message.model_id })
+          const body = { model_id: message.model_id }
+          if (typeof message.tier === 'string' && message.tier) body.tier = message.tier
+          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/model`, body)
         } else if (message.type === 'set_thought_level') {
-          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/effort`, { thought_level: message.thought_level })
+          const body = { thought_level: message.thought_level }
+          if (typeof message.tier === 'string' && message.tier) body.tier = message.tier
+          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/effort`, body)
+        } else if (message.type === 'set_mode') {
+          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/mode`, { mode_id: message.mode_id })
         } else {
           return
         }
-        if ((message.type === 'set_model' || message.type === 'set_thought_level' || message.type === 'switch_harness') && reply.status >= 200 && reply.status < 300) {
+        if ((message.type === 'set_model' || message.type === 'set_thought_level' || message.type === 'set_mode' || message.type === 'switch_harness') && reply.status >= 200 && reply.status < 300) {
           await publishControls()
         }
         sendJson({

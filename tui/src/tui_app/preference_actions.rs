@@ -1,13 +1,15 @@
 use acpc_core::LocalEventStore;
 use acpc_protocol::approval_mode::{ApprovalPolicy, classify_mode_id, match_requested_mode};
+use acpc_protocol::orchestration::Tier;
 
-use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::input::UiAction;
+use crate::tui_app::overlay_state::{Overlay, TierTargetRow};
 use crate::tui_app::session_ops::ActiveSession;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{ThemeId, set_active_theme};
 
 pub fn effective_mode_id(state: &TuiState) -> String {
-    if state.active_turn.is_some() && !state.approval_mode.trim().is_empty() {
+    if !state.approval_mode.trim().is_empty() {
         return state.approval_mode.clone();
     }
     state
@@ -15,7 +17,6 @@ pub fn effective_mode_id(state: &TuiState) -> String {
         .mode_option()
         .and_then(|option| option.current_value_str().map(str::to_owned))
         .filter(|value| !value.is_empty())
-        .or_else(|| (!state.approval_mode.trim().is_empty()).then(|| state.approval_mode.clone()))
         .unwrap_or_else(|| "manual".to_owned())
 }
 
@@ -43,6 +44,124 @@ pub fn open_mode_picker(state: &mut TuiState) {
         selected,
         scroll: 0,
     });
+}
+
+pub fn tier_harness(state: &TuiState, tier: Tier) -> Option<String> {
+    match tier {
+        Tier::Lead => {
+            if state.harness.trim().is_empty() {
+                None
+            } else {
+                Some(state.harness.clone())
+            }
+        }
+        Tier::Middle => state
+            .orchestration
+            .as_ref()
+            .and_then(|orchestration| orchestration.middle.clone()),
+        Tier::Worker => state
+            .orchestration
+            .as_ref()
+            .map(|orchestration| orchestration.worker.clone()),
+    }
+}
+
+pub fn tier_effort_options(
+    state: &TuiState,
+    tier: Tier,
+    harness_id: &str,
+) -> Vec<acpc_protocol::capabilities::SessionConfigChoice> {
+    if tier == Tier::Lead
+        && let Some(options) = state
+            .controls
+            .thought_level_option()
+            .and_then(|option| option.select_options().map(<[_]>::to_vec))
+        && !options.is_empty()
+    {
+        return options;
+    }
+    state
+        .cached_setup
+        .as_ref()
+        .and_then(|snapshot| snapshot.harness_effort_options.get(harness_id))
+        .cloned()
+        .unwrap_or_default()
+}
+
+pub fn tier_target_rows(state: &TuiState) -> Vec<TierTargetRow> {
+    let preference = |tier: Tier, harness: &str| {
+        state
+            .cached_setup
+            .as_ref()
+            .and_then(|snapshot| snapshot.tier_preferences.get(&(tier, harness.to_owned())))
+            .map(|values| (values.model_id.clone(), values.effort.clone()))
+    };
+    let mut rows = Vec::new();
+    let lead_harness = state.harness.clone();
+    let (pref_model, pref_effort) = preference(Tier::Lead, &lead_harness).unwrap_or((None, None));
+    rows.push(TierTargetRow {
+        tier: Tier::Lead,
+        harness_id: lead_harness,
+        model_id: state.controls.current_model.clone().or(pref_model),
+        effort: state
+            .controls
+            .thought_level_option()
+            .and_then(|option| option.current_value_str().map(str::to_owned))
+            .or(pref_effort),
+    });
+    if let Some(orchestration) = state.orchestration.as_ref() {
+        if let Some(middle) = orchestration.middle.as_deref() {
+            let (model, effort) = preference(Tier::Middle, middle).unwrap_or((None, None));
+            rows.push(TierTargetRow {
+                tier: Tier::Middle,
+                harness_id: middle.to_owned(),
+                model_id: model.or_else(|| orchestration.middle_model.clone()),
+                effort,
+            });
+        }
+        let worker = orchestration.worker.clone();
+        let (model, effort) = preference(Tier::Worker, &worker).unwrap_or((None, None));
+        rows.push(TierTargetRow {
+            tier: Tier::Worker,
+            harness_id: worker,
+            model_id: model.or_else(|| orchestration.worker_model.clone()),
+            effort,
+        });
+    }
+    rows
+}
+
+pub fn open_tier_or_model_picker(state: &mut TuiState, query: String) -> UiAction {
+    let rows = tier_target_rows(state);
+    if rows.len() > 1 {
+        state.overlay = Some(Overlay::TierPicker {
+            command: crate::tui_app::overlay_state::TierCommand::Model { query },
+            rows,
+            selected: 0,
+            scroll: 0,
+        });
+        UiAction::None
+    } else {
+        UiAction::OpenModelPicker(query)
+    }
+}
+
+pub fn open_tier_or_effort_picker(state: &mut TuiState, level: Option<String>) -> UiAction {
+    let rows = tier_target_rows(state);
+    if rows.len() > 1 {
+        state.overlay = Some(Overlay::TierPicker {
+            command: crate::tui_app::overlay_state::TierCommand::Effort { level },
+            rows,
+            selected: 0,
+            scroll: 0,
+        });
+        UiAction::None
+    } else {
+        UiAction::OpenTierEffortPicker {
+            tier: Tier::Lead,
+            typed: level.filter(|level| !level.is_empty()),
+        }
+    }
 }
 
 pub async fn apply_mode(
@@ -181,83 +300,6 @@ pub async fn apply_set_theme(store: &LocalEventStore, state: &mut TuiState, them
                 format!("Theme settings load failed: {error}"),
                 ToastKind::Error,
             );
-        }
-    }
-}
-
-pub async fn apply_thought_level(
-    active: Option<&ActiveSession>,
-    state: &mut TuiState,
-    requested: Option<&str>,
-    cycle_delta: i8,
-) {
-    let Some(live) = active else {
-        state.set_toast("No active session for effort control.", ToastKind::Info);
-        return;
-    };
-    let controls = live.live.controls().await;
-    let Some(option) = controls.thought_level_option() else {
-        state.set_toast(
-            "This harness does not advertise effort levels.",
-            ToastKind::Info,
-        );
-        return;
-    };
-    let Some(choices) = option.select_options() else {
-        state.set_toast(
-            "This harness does not advertise selectable effort levels.",
-            ToastKind::Info,
-        );
-        return;
-    };
-    if choices.is_empty() {
-        state.set_toast("No effort levels are advertised.", ToastKind::Info);
-        return;
-    }
-    let selected = if let Some(requested) = requested {
-        let requested = requested.trim();
-        match choices
-            .iter()
-            .find(|choice| {
-                choice.value.eq_ignore_ascii_case(requested)
-                    || choice.name.eq_ignore_ascii_case(requested)
-            })
-            .map(|choice| choice.value.clone())
-        {
-            Some(value) => value,
-            None => {
-                let valid = choices
-                    .iter()
-                    .map(|choice| choice.value.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                state.set_toast(
-                    format!("Unknown effort '{requested}'. Use one of: {valid}"),
-                    ToastKind::Error,
-                );
-                return;
-            }
-        }
-    } else {
-        let current = option.current_value_str().unwrap_or("");
-        let current_index = choices
-            .iter()
-            .position(|choice| {
-                choice.value.eq_ignore_ascii_case(current)
-                    || choice.name.eq_ignore_ascii_case(current)
-            })
-            .unwrap_or(0) as isize;
-        let len = choices.len() as isize;
-        let next = (current_index + cycle_delta as isize).clamp(0, len - 1) as usize;
-        choices[next].value.clone()
-    };
-    match live.live.set_thought_level(selected.clone()).await {
-        Ok(()) => {
-            state.controls = live.live.controls().await;
-            state.set_toast(format!("Effort: {selected}"), ToastKind::Success);
-        }
-        Err(error) => {
-            state.set_toast(format!("Effort change failed: {error}"), ToastKind::Error);
         }
     }
 }

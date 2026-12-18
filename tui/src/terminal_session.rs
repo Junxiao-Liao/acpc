@@ -8,4 +8,22 @@ pub struct TerminalSessionContext {
     pub orchestration: Option<ActiveOrchestration>,
     pub bridge_host: Option<String>,
     pub bridge_token: Option<String>,
+    pub workers: crate::orchestration_output::PlainWorkerTracker,
+    pub detail_full: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl TerminalSessionContext {
+    pub fn tier_harness(&self, tier: acpc_protocol::orchestration::Tier) -> Option<String> {
+        match tier {
+            acpc_protocol::orchestration::Tier::Lead => Some(self.current_harness.clone()),
+            acpc_protocol::orchestration::Tier::Middle => self
+                .orchestration
+                .as_ref()
+                .and_then(|active| active.middle.clone()),
+            acpc_protocol::orchestration::Tier::Worker => self
+                .orchestration
+                .as_ref()
+                .map(|active| active.worker.clone()),
+        }
+    }
 }

@@ -68,6 +68,7 @@ pub struct OrchestrationSession {
 struct ProjectionBudget {
     count: usize,
     essential_overflow: usize,
+    truncation_notice_sent: bool,
 }
 
 impl ProjectionBudget {
@@ -100,10 +101,29 @@ fn capped_updates(
     usage: &mut UsageRollup,
     budget: &mut ProjectionBudget,
 ) -> Vec<OrchestrationUpdate> {
-    expand_message(event, usage)
-        .into_iter()
-        .filter(|update| budget.admit(update))
-        .collect()
+    let expanded = expand_message(event, usage);
+    let mut admitted = Vec::with_capacity(expanded.len());
+    let mut dropped = false;
+    for update in expanded {
+        if budget.admit(&update) {
+            admitted.push(update);
+        } else {
+            dropped = true;
+        }
+    }
+    if dropped && !budget.truncation_notice_sent {
+        budget.truncation_notice_sent = true;
+        if let Some(first) = admitted.first() {
+            admitted.push(OrchestrationUpdate {
+                session_id: first.session_id.clone(),
+                update: serde_json::json!({
+                    "sessionUpdate":"session_notice",
+                    "message":"orchestration projection safety bound reached; subsequent nonessential updates were omitted"
+                }),
+            });
+        }
+    }
+    admitted
 }
 
 fn capped_events(
@@ -175,6 +195,7 @@ pub async fn orchestrate_turn(
     config: OrchestrationConfig<'_>,
     text: &str,
     root_scope: &str,
+    broker: Option<DecisionBroker>,
     output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     let mut session = OrchestrationSession::default();
@@ -184,7 +205,7 @@ pub async fn orchestrate_turn(
             config,
             text,
             root_scope,
-            None,
+            broker,
             CancellationToken::new(),
             output,
         )
@@ -219,6 +240,7 @@ impl OrchestrationSession {
         let mut budget = ProjectionBudget {
             count: 0,
             essential_overflow: 0,
+            truncation_notice_sent: false,
         };
         let mut output_error = None::<anyhow::Error>;
         let cycle = run_root(lead, prepared, root_scope, sender);
@@ -297,6 +319,7 @@ impl OrchestrationSession {
         let mut budget = ProjectionBudget {
             count: 0,
             essential_overflow: 0,
+            truncation_notice_sent: false,
         };
         let mut write_failure = None::<anyhow::Error>;
         let cycle = run_root(lead, prepared, &root_scope, sender);
@@ -448,12 +471,6 @@ impl OrchestrationSession {
             first_prompt(&instructions, notice, text)
         };
         (prompt, true)
-    }
-
-    pub async fn set_mode(&self, mode_id: &str) {
-        if let Some(control) = self.control.as_ref() {
-            control.set_children_mode(mode_id).await;
-        }
     }
 
     pub async fn shutdown(self) {

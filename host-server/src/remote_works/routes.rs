@@ -9,7 +9,7 @@ use axum::response::Response;
 use axum::{Router, routing};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -51,12 +51,14 @@ struct SwitchBody {
 #[serde(deny_unknown_fields)]
 struct ModelBody {
     model_id: String,
+    tier: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EffortBody {
     thought_level: String,
+    tier: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +95,7 @@ pub(crate) fn router() -> Router<HostedAuth> {
         .route("/api/works/{id}/switch", routing::post(switch_harness))
         .route("/api/works/{id}/model", routing::post(set_model))
         .route("/api/works/{id}/effort", routing::post(set_effort))
+        .route("/api/works/{id}/mode", routing::post(set_mode))
         .route("/api/works/{id}/models", routing::get(search_models))
 }
 
@@ -119,6 +122,7 @@ async fn run_bridge_socket(auth: HostedAuth, owner: String, socket: WebSocket) {
         harness,
         cwd,
         controls,
+        capabilities,
     }) = serde_json::from_str::<BridgeClientMessage>(&first)
     else {
         return;
@@ -133,6 +137,7 @@ async fn run_bridge_socket(auth: HostedAuth, owner: String, socket: WebSocket) {
             harness,
             cwd,
             controls,
+            capabilities,
             outbound: out_tx,
         })
         .await
@@ -301,9 +306,20 @@ async fn work_snapshot(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let snapshot = auth.remote_works.snapshot(&owner, id).await?;
-    Ok(Json(serde_json::to_value(snapshot).map_err(|_| {
+    let mut encoded = serde_json::to_value(&snapshot).map_err(|_| {
         ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
-    })?))
+    })?;
+    if let Some(controls) = encoded
+        .get("controls")
+        .and_then(|value| serde_json::from_value::<acpc_protocol::capabilities::SessionControls>(value.clone()).ok())
+    {
+        let (choices, native) = controls.effective_mode_choices();
+        if let Ok(encoded_choices) = serde_json::to_value(&choices) {
+            encoded["mode_choices"] = encoded_choices;
+            encoded["mode_choices_native"] = json!(native);
+        }
+    }
+    Ok(Json(encoded))
 }
 
 async fn work_stream(
@@ -513,6 +529,7 @@ async fn set_model(
             BridgeServerMessage::SetModel {
                 request_id: Uuid::new_v4(),
                 model_id: body.model_id,
+                tier: body.tier,
             },
         )
         .await?;
@@ -540,6 +557,53 @@ async fn set_effort(
             BridgeServerMessage::SetThoughtLevel {
                 request_id: Uuid::new_v4(),
                 thought_level,
+                tier: body.tier,
+            },
+        )
+        .await?;
+    Ok(Json(reply))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModeBody {
+    mode_id: String,
+}
+
+async fn set_mode(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<ModeBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    let mode_id = body.mode_id.trim().to_owned();
+    if mode_id.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid mode id"));
+    }
+    let summary = auth.remote_works.summary(&owner, id).await?;
+    let hosted = summary.origin == acpc_protocol::remote_work::RemoteWorkOrigin::Hosted;
+    if !hosted
+        && !summary
+            .bridge_capabilities
+            .iter()
+            .any(|cap| cap == "set_mode")
+    {
+        return Err(ApiError(
+            StatusCode::NOT_IMPLEMENTED,
+            "remote peer does not support mode control",
+        ));
+    }
+    let reply = auth
+        .remote_works
+        .dispatch(
+            &owner,
+            id,
+            BridgeServerMessage::SetMode {
+                request_id: Uuid::new_v4(),
+                mode_id,
             },
         )
         .await?;

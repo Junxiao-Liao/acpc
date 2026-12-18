@@ -12,6 +12,7 @@ mod session_output;
 mod terminal;
 mod terminal_approvals;
 mod terminal_bridge_commands;
+mod terminal_commands;
 mod terminal_form;
 mod terminal_input;
 mod terminal_session;
@@ -192,6 +193,8 @@ async fn main() -> anyhow::Result<()> {
         orchestration,
         bridge_host: args.bridge_host,
         bridge_token,
+        workers: Default::default(),
+        detail_full: Default::default(),
     };
     let result = terminal::run_plain_or_oneshot(
         &mut session,
@@ -221,8 +224,10 @@ fn build_cli_orchestration(
     }
     Ok(Some(ActiveOrchestration {
         middle,
+        middle_model_override: middle_model.is_some(),
         middle_model,
         worker,
+        worker_model_override: worker_model.is_some(),
         worker_model,
         layering_policy: layering_policy
             .map(|value| {

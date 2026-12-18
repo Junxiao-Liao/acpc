@@ -85,6 +85,12 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                                 .harness_models
                                 .insert(id.to_owned(), result.models.clone());
                         }
+                        cached
+                            .harness_effort_options
+                            .insert(id.to_owned(), result.effort_options.clone());
+                        if let Some(effort) = result.current_effort.clone() {
+                            cached.harness_current_effort.insert(id.to_owned(), effort);
+                        }
                         if let Some((_, existing)) =
                             cached.harnesses.iter_mut().find(|(hid, _)| hid == id)
                         {
@@ -97,6 +103,12 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                                 setup
                                     .harness_models
                                     .insert(id.to_owned(), result.models.clone());
+                            }
+                            setup
+                                .harness_effort_options
+                                .insert(id.to_owned(), result.effort_options.clone());
+                            if let Some(effort) = result.current_effort.clone() {
+                                setup.harness_current_effort.insert(id.to_owned(), effort);
                             }
                             if let Some((_, existing)) =
                                 setup.configured.iter_mut().find(|(hid, _)| hid == id)
@@ -119,11 +131,24 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         setup.status_is_error = false;
                     } else if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut()
                         && harness_id.as_deref() == Some(picker.harness_id.as_str())
-                        && !result.models.is_empty()
                     {
-                        picker.models = result.models.clone();
-                        picker.selected = 0;
-                        picker.scroll = 0;
+                        if !result.models.is_empty() {
+                            picker.models = result.models.clone();
+                            picker.selected = 0;
+                            picker.scroll = 0;
+                        }
+                        picker.effort_options = result.effort_options.clone();
+                        picker.effort_selected = result
+                            .current_effort
+                            .as_deref()
+                            .and_then(|current| {
+                                picker.effort_options.iter().position(|choice| {
+                                    choice.value.eq_ignore_ascii_case(current)
+                                        || choice.name.eq_ignore_ascii_case(current)
+                                })
+                            })
+                            .unwrap_or(0);
+                        picker.loading = false;
                     }
                     if !matches!(state.overlay, Some(Overlay::Setup(_))) {
                         state.set_toast(format!("Probe '{label}': {summary}"), ToastKind::Success);
@@ -249,12 +274,10 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             state.orchestration = orchestration;
             if orchestration_changed {
                 state.clear_worker_tree();
+                state.show_workers_pane = state.orchestration.is_some();
             }
             let has_live = controls.is_some();
             if let Some(controls) = controls {
-                if let Some(mode) = controls.mode_option().and_then(|o| o.current_value_str()) {
-                    state.approval_mode = mode.to_owned();
-                }
                 state.controls = controls;
             }
             if let Some(target) = switched_to.clone() {
@@ -552,9 +575,6 @@ pub async fn apply_session_bg_result(
                 Ok(()) => {
                     if let Some(live) = active.as_ref() {
                         state.controls = live.live.controls().await;
-                        if let Some(mode) = live.live.active_mode().await {
-                            state.approval_mode = mode;
-                        }
                     }
                     state.harness = target.clone();
                     state.workers.clear();

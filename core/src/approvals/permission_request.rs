@@ -161,7 +161,7 @@ fn exact_command_action(subject: &Value) -> Option<[u8; 32]> {
     (bytes.len() <= 16 * 1024).then(|| Sha256::digest(&bytes).into())
 }
 
-pub(super) fn reply(rpc_id: Value, option: Option<&str>) -> Value {
+pub(crate) fn reply(rpc_id: Value, option: Option<&str>) -> Value {
     let outcome = match option {
         Some(option) => json!({"outcome":{"outcome":"selected","optionId":option}}),
         None => json!({"outcome":{"outcome":"cancelled"}}),

@@ -135,10 +135,12 @@ impl LiveSession {
         let queue = TurnQueue::new(store.clone(), id);
         let broker = DecisionBroker::new(store.clone(), id);
         let controls = Arc::new(RwLock::new(session.controls().clone()));
-        let initial_mode = session
-            .controls()
-            .mode_option()
-            .and_then(|option| option.current_value_str().map(str::to_owned));
+        let initial_mode = session.approval_policy().map(str::to_owned).or_else(|| {
+            session
+                .controls()
+                .mode_option()
+                .and_then(|option| option.current_value_str().map(str::to_owned))
+        });
         let desired_mode = Arc::new(Mutex::new(initial_mode));
         let desired_mode_pending = Arc::new(Mutex::new(false));
         let failure = Arc::new(Mutex::new(None));
@@ -353,18 +355,21 @@ impl LiveSession {
         }
         self.inner
             .shared
-            .controls
-            .read()
+            .desired_mode
+            .lock()
             .await
-            .mode_option()
-            .and_then(|option| option.current_value_str().map(str::to_owned))
+            .clone()
             .or_else(|| {
                 self.inner
                     .shared
-                    .desired_mode
-                    .try_lock()
+                    .controls
+                    .try_read()
                     .ok()
-                    .and_then(|guard| guard.clone())
+                    .and_then(|controls| {
+                        controls
+                            .mode_option()
+                            .and_then(|option| option.current_value_str().map(str::to_owned))
+                    })
             })
     }
 

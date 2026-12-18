@@ -1,19 +1,22 @@
 use std::io::Write;
-use std::time::Duration;
 
 use acpc_core::approvals::DecisionBroker;
-use acpc_core::harness_login::HarnessLoginAttempt;
-use acpc_core::model_effort::{persist_remembered_thought_level, restore_remembered_thought_level};
+use acpc_core::model_effort::{
+    persist_remembered_thought_level, restore_remembered_thought_level_for_tier,
+};
 use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
 use acpc_core::turn_queue::{TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
-use acpc_protocol::capabilities::{HarnessLoginStatus, ResearchDepth, format_research_command};
+use acpc_protocol::capabilities::{ResearchDepth, format_research_command};
 use acpc_protocol::events::Event;
 use uuid::Uuid;
 
 use crate::remote_bridge::BridgeCommand;
 use crate::terminal_bridge_commands::{
     handle_plain_bridge_command, handle_switch, open_plain_bridge, recv_bridge,
+};
+use crate::terminal_commands::{
+    handle_login_command, handle_tier_effort_command, handle_tier_model_command, split_tier_prefix,
 };
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
@@ -65,10 +68,12 @@ pub async fn run_plain_or_oneshot(
     let mut bridge = open_plain_bridge(session, store, logical_session_id, context).await;
     let mut lines = TerminalInput::new()?;
     let mut broker = DecisionBroker::new(store.clone(), logical_session_id);
-    let mut active_mode = session
-        .controls()
-        .mode_option()
-        .and_then(|option| option.current_value_str().map(str::to_owned));
+    let mut active_mode = session.approval_policy().map(str::to_owned).or_else(|| {
+        session
+            .controls()
+            .mode_option()
+            .and_then(|option| option.current_value_str().map(str::to_owned))
+    });
     if active_mode.is_none()
         && let Ok(settings) = store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
@@ -91,6 +96,8 @@ pub async fn run_plain_or_oneshot(
                 let mut text = TerminalText::default();
                 let root_scope = logical_session_id.to_string();
                 let display_root = root_scope.clone();
+                let tracker = context.workers.clone();
+                let detail_full = context.detail_full.clone();
                 let mut reset_orchestration = false;
                 let prompt = async {
                     let result = orch_session
@@ -114,6 +121,7 @@ pub async fn run_plain_or_oneshot(
                                     .and_then(serde_json::Value::as_str)
                                     .map(|tier| tier == "lead")
                                     .unwrap_or(event.session_id == display_root);
+                                let scope_id = event.session_id.clone();
                                 update_store
                                     .append(
                                         logical_session_id,
@@ -123,8 +131,19 @@ pub async fn run_plain_or_oneshot(
                                         },
                                     )
                                     .await?;
+                                if let Some(card) = tracker.note(&event.update) {
+                                    eprintln!("{card}");
+                                }
                                 if lead_scoped {
                                     display_text(&text.push(&event.update));
+                                } else if detail_full.load(std::sync::atomic::Ordering::Relaxed)
+                                    && let Some(chunk) =
+                                        crate::orchestration_output::stream_text(&event.update)
+                                {
+                                    let scope = &scope_id;
+                                    let short = &scope[..scope.len().min(8)];
+                                    eprint!("[{short}] {chunk}");
+                                    let _ = std::io::Write::flush(&mut std::io::stderr());
                                 }
                                 Ok(())
                             },
@@ -269,13 +288,13 @@ pub async fn run_plain_or_oneshot(
                     continue;
                 }
                 if line == "/model" || line.starts_with("/model ") {
-                    handle_model_command(
-                        session,
-                        store,
-                        context,
-                        line.strip_prefix("/model").unwrap_or("").trim(),
-                    )
-                    .await;
+                    let raw = line.strip_prefix("/model").unwrap_or("").trim();
+                    let (tier, rest) = split_tier_prefix(raw);
+                    if let Some(tier) = tier {
+                        handle_tier_model_command(store, context, tier, rest).await;
+                    } else {
+                        handle_model_command(session, store, context, raw).await;
+                    }
                     continue;
                 }
                 if line == "/mode" || line.starts_with("/mode ") {
@@ -283,7 +302,6 @@ pub async fn run_plain_or_oneshot(
                         session,
                         store,
                         &broker,
-                        &orch_session,
                         &mut active_mode,
                         line.strip_prefix("/mode").unwrap_or("").trim(),
                     )
@@ -291,13 +309,38 @@ pub async fn run_plain_or_oneshot(
                     continue;
                 }
                 if line == "/effort" || line.starts_with("/effort ") {
-                    handle_effort_command(
-                        session,
-                        store,
-                        logical_session_id,
-                        line.strip_prefix("/effort").unwrap_or("").trim(),
-                    )
-                    .await;
+                    let raw = line.strip_prefix("/effort").unwrap_or("").trim();
+                    let (tier, rest) = split_tier_prefix(raw);
+                    if let Some(tier) = tier {
+                        handle_tier_effort_command(store, context, tier, rest).await;
+                    } else {
+                        handle_effort_command(session, store, logical_session_id, raw).await;
+                    }
+                    continue;
+                }
+                if line == "/workers" {
+                    eprint!("{}", context.workers.listing());
+                    continue;
+                }
+                if line == "/detail" || line.starts_with("/detail ") {
+                    let arg = line.strip_prefix("/detail").unwrap_or("").trim();
+                    match arg {
+                        "full" => {
+                            context
+                                .detail_full
+                                .store(true, std::sync::atomic::Ordering::Relaxed);
+                            eprintln!("detail: full");
+                        }
+                        "concise" | "" => {
+                            context
+                                .detail_full
+                                .store(false, std::sync::atomic::Ordering::Relaxed);
+                            eprintln!("detail: concise");
+                        }
+                        other => {
+                            eprintln!("Unknown detail level '{other}'. Use: concise, full");
+                        }
+                    }
                     continue;
                 }
                 if let Some(rest) = line.strip_prefix("/research ") {
@@ -382,11 +425,12 @@ async fn handle_model_command(
     {
         match session.set_model(arg).await {
             Ok(()) => {
-                restore_remembered_thought_level(
+                restore_remembered_thought_level_for_tier(
                     session,
                     store,
                     context.current_harness.as_str(),
                     Some(arg),
+                    Some(acpc_protocol::orchestration::Tier::Lead),
                 )
                 .await;
                 eprintln!("Model: {arg}");
@@ -409,16 +453,20 @@ async fn handle_mode_command(
     session: &mut Session,
     store: &LocalEventStore,
     broker: &DecisionBroker,
-    orch_session: &OrchestrationSession,
     active_mode: &mut Option<String>,
     arg: &str,
 ) {
     let (choices, native) = session.controls().effective_mode_choices();
     let current = session
-        .controls()
-        .mode_option()
-        .and_then(|option| option.current_value_str().map(str::to_owned))
+        .approval_policy()
+        .map(str::to_owned)
         .or_else(|| active_mode.clone())
+        .or_else(|| {
+            session
+                .controls()
+                .mode_option()
+                .and_then(|option| option.current_value_str().map(str::to_owned))
+        })
         .unwrap_or_else(|| "manual".to_owned());
     if arg.is_empty() {
         let kind = if native { "native ACP" } else { "client" };
@@ -456,7 +504,6 @@ async fn handle_mode_command(
             broker
                 .set_policy(acpc_protocol::approval_mode::classify_mode_id(&applied))
                 .await;
-            orch_session.set_mode(&applied).await;
             if let Ok(mut settings) = store.load_settings().await {
                 settings.approval_mode = applied.clone();
                 let _ = store.save_settings(&settings).await;
@@ -521,55 +568,6 @@ async fn handle_effort_command(
             eprintln!("Effort: {selected}");
         }
         Err(error) => eprintln!("Effort change failed: {error}"),
-    }
-}
-
-async fn handle_login_command(store: &LocalEventStore, context: &TerminalSessionContext) {
-    let Ok(registry) = store.load_registry().await else {
-        eprintln!("Login failed: registry unavailable");
-        return;
-    };
-    let Ok(harness) = registry.harness(context.current_harness.as_str()) else {
-        eprintln!("Login failed: unknown harness");
-        return;
-    };
-    let Some(config) = harness.login() else {
-        eprintln!("Current harness has no configured login command.");
-        return;
-    };
-    let attempt = match HarnessLoginAttempt::start(config, harness.env()) {
-        Ok(attempt) => attempt,
-        Err(error) => {
-            eprintln!("Login failed: {error}");
-            return;
-        }
-    };
-    let mut last_printed = String::new();
-    loop {
-        let status = attempt.status().await;
-        match status {
-            HarnessLoginStatus::Pending => {}
-            HarnessLoginStatus::AwaitingUser { url, code, message } => {
-                let rendered = format!(
-                    "Login: {} {}",
-                    url.unwrap_or_default(),
-                    code.unwrap_or(message)
-                );
-                if rendered != last_printed {
-                    eprintln!("{rendered}");
-                    last_printed = rendered;
-                }
-            }
-            HarnessLoginStatus::Succeeded { message } => {
-                eprintln!("{message}");
-                return;
-            }
-            HarnessLoginStatus::Failed { message } => {
-                eprintln!("{message}");
-                return;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(30)).await;
     }
 }
 

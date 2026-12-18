@@ -52,17 +52,17 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
         return UiAction::OpenSetup(SetupStep::Tiers);
     }
     if text == "/model" {
-        return UiAction::OpenModelPicker(String::new());
+        return crate::tui_app::preference_actions::open_tier_or_model_picker(state, String::new());
     }
     if let Some(query) = text.strip_prefix("/model ") {
         let query = query.trim();
         if query.eq_ignore_ascii_case("tiers") || query.eq_ignore_ascii_case("fusion") {
             return UiAction::OpenSetup(SetupStep::Tiers);
         }
-        if state.controls.models.iter().any(|model| model.id == query) {
-            return UiAction::SelectModel(query.to_owned());
-        }
-        return UiAction::OpenModelPicker(query.to_owned());
+        return crate::tui_app::preference_actions::open_tier_or_model_picker(
+            state,
+            query.to_owned(),
+        );
     }
     if text == "/mode" {
         return UiAction::OpenModePicker;
@@ -75,14 +75,14 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
         return UiAction::OpenModePicker;
     }
     if text == "/effort" {
-        return UiAction::CycleThoughtLevel(1);
+        return crate::tui_app::preference_actions::open_tier_or_effort_picker(state, None);
     }
     if let Some(level) = text.strip_prefix("/effort ") {
         let level = level.trim();
-        if !level.is_empty() {
-            return UiAction::SetThoughtLevel(level.to_owned());
-        }
-        return UiAction::CycleThoughtLevel(1);
+        return crate::tui_app::preference_actions::open_tier_or_effort_picker(
+            state,
+            (!level.is_empty()).then(|| level.to_owned()),
+        );
     }
     if text == "/theme" {
         state.set_toast(

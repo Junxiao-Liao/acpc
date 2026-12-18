@@ -95,7 +95,8 @@ impl BridgeHistory {
             Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } => {
                 self.prefix.insert(evicted.seq, evicted);
             }
-            Event::PermissionResolved { decision_id, .. } => {
+            Event::PermissionResolved { decision_id, .. }
+            | Event::PermissionWithdrawn { decision_id } => {
                 let decision_id = *decision_id;
                 self.prefix.retain(|_, event| match &event.event {
                     Event::PermissionRequested { card } => card.decision_id != decision_id,

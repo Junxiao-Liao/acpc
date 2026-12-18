@@ -15,7 +15,6 @@ pub struct RenderedLine {
     pub copy_block: Option<usize>,
     pub fold_key: Option<usize>,
     pub worker_session: Option<String>,
-    pub animated: bool,
 }
 
 impl RenderedLine {
@@ -29,7 +28,6 @@ impl RenderedLine {
             copy_block: None,
             fold_key: None,
             worker_session: None,
-            animated: false,
         }
     }
 
@@ -49,13 +47,7 @@ impl RenderedLine {
             copy_block: None,
             fold_key: None,
             worker_session: None,
-            animated: false,
         }
-    }
-
-    pub fn animated(mut self) -> Self {
-        self.animated = true;
-        self
     }
 
     pub fn with_copy_block(mut self, block_index: usize) -> Self {

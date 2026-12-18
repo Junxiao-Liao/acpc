@@ -5,6 +5,13 @@ use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget};
 use crate::tui_app::setup_input::build_fusion_apply;
 
+fn selected_effort(picker: &ModelPickerState) -> Option<String> {
+    picker
+        .effort_options
+        .get(picker.effort_selected)
+        .map(|choice| choice.value.clone())
+}
+
 pub fn apply_model_picker_choice(
     picker: &mut ModelPickerState,
     chosen_id: String,
@@ -20,30 +27,53 @@ pub fn apply_model_picker_choice(
                     model_id: chosen_id,
                 }
             } else {
-                UiAction::SelectModel(chosen_id)
+                UiAction::SelectTierModel {
+                    tier: acpc_protocol::orchestration::Tier::Lead,
+                    harness_id: picker.harness_id.clone(),
+                    model_id: chosen_id,
+                    effort: selected_effort(picker),
+                }
             }
         }
+        ModelPickerTarget::SessionTier(tier) => UiAction::SelectTierModel {
+            tier,
+            harness_id: picker.harness_id.clone(),
+            model_id: chosen_id,
+            effort: selected_effort(picker),
+        },
         ModelPickerTarget::HarnessDefault { .. } => UiAction::SetHarnessDefaultModel {
             id: picker.harness_id.clone(),
             model_id: Some(chosen_id),
         },
         ModelPickerTarget::SetupTierLead => {
+            let effort = selected_effort(picker);
             if let Some(setup) = picker.return_to_setup.as_mut() {
                 setup.lead_model = chosen_id;
+                if let Some(effort) = effort {
+                    setup.lead_effort = effort;
+                }
                 return UiAction::ApplyFusion(build_fusion_apply(setup, true));
             }
             UiAction::None
         }
         ModelPickerTarget::SetupTierMiddle => {
+            let effort = selected_effort(picker);
             if let Some(setup) = picker.return_to_setup.as_mut() {
                 setup.middle_model = chosen_id;
+                if let Some(effort) = effort {
+                    setup.middle_effort = effort;
+                }
                 return UiAction::ApplyFusion(build_fusion_apply(setup, true));
             }
             UiAction::None
         }
         ModelPickerTarget::SetupTierWorker => {
+            let effort = selected_effort(picker);
             if let Some(setup) = picker.return_to_setup.as_mut() {
                 setup.worker_model = chosen_id;
+                if let Some(effort) = effort {
+                    setup.worker_effort = effort;
+                }
                 return UiAction::ApplyFusion(build_fusion_apply(setup, true));
             }
             UiAction::None
@@ -140,7 +170,7 @@ pub fn handle_model_picker_key(
             } else {
                 (picker.effort_selected + 1).min(picker.effort_options.len() - 1)
             };
-            UiAction::SetThoughtLevel(picker.effort_options[picker.effort_selected].value.clone())
+            UiAction::None
         }
         KeyCode::Enter => {
             if let Some(chosen) = resolve_picker_selection(picker) {

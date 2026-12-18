@@ -17,7 +17,7 @@ pub fn spawn_connect_current(
     initial_prompt: Option<String>,
     import_native: Option<String>,
 ) -> bool {
-    let model_id = state.controls.current_model.clone();
+    let model_id = None;
     if import_native.is_none()
         && let Some(id) = state.logical_session_id
     {

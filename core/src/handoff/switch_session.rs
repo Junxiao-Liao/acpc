@@ -10,12 +10,15 @@ use crate::handoff::HandoffSource;
 use crate::handoff::compile::{compile_handoff, format_handoff};
 use crate::handoff::summary::summarize;
 use crate::local_events::LocalEventStore;
-use crate::model_effort::restore_remembered_thought_level;
+use crate::model_effort::{
+    apply_thought_level_if_available, restore_remembered_thought_level_for_tier,
+};
 use crate::native_connection::NativeConnection;
 use crate::orchestration::{OrchestrationTier, open_delegated_connection};
 use crate::peer::Peer;
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::Session;
+use crate::tier_preferences::resolve_tier_model;
 use crate::transport::connect;
 
 pub async fn prepare_switch(
@@ -165,12 +168,46 @@ pub(crate) async fn stage_switch(
             .replace_harness_models(to_harness, session.controls().models.clone())
             .await;
     }
-    let requested_model = target.default_model().map(str::to_owned);
+    if let Some(options) = session
+        .controls()
+        .thought_level_option()
+        .and_then(|option| option.select_options().map(<[_]>::to_vec))
+        && !options.is_empty()
+    {
+        let _ = store
+            .replace_harness_effort_options(to_harness, options)
+            .await;
+    }
+    let settings = store.load_settings().await.ok();
+    let resolution = resolve_tier_model(
+        store,
+        target,
+        to_harness,
+        acpc_protocol::orchestration::Tier::Lead,
+        None,
+        settings
+            .as_ref()
+            .and_then(|settings| settings.lead_model.as_deref()),
+    )
+    .await;
+    let requested_model = resolution.model_id.clone();
     if let Some(model_id) = requested_model.as_deref() {
         let _ = session.set_model(model_id).await;
     }
-    restore_remembered_thought_level(&mut session, store, to_harness, requested_model.as_deref())
+    let applied_effort = match resolution.effort.as_deref() {
+        Some(level) => apply_thought_level_if_available(&mut session, level).await,
+        None => false,
+    };
+    if !applied_effort {
+        restore_remembered_thought_level_for_tier(
+            &mut session,
+            store,
+            to_harness,
+            requested_model.as_deref(),
+            Some(acpc_protocol::orchestration::Tier::Lead),
+        )
         .await;
+    }
     if let Ok(settings) = store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
     {

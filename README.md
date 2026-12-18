@@ -13,7 +13,7 @@ This is a monorepo of:
 ## Core features
 
 - **Zero-config, config-only ACP client**: no hardcoded harnesses; sync the official ACP Registry (local `PATH` first, explicit consent for `npx`/`uvx`) or add any custom local ACP command with ACP v2 preferred and v1 fallback
-- **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model overrides, live worker inspection, and hybrid delegation (native ACP MCP, shell IPC, or bounded text fallback)
+- **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model/effort preferences, live worker inspection, and hybrid delegation (native ACP MCP, shell IPC, or bounded text fallback). Spawning returns a live handle; parents list live children, await outcomes or reviews, and join before finishing — one bounded assignment per child, with resources released at completion
 - **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` import, and semantic handoff across harnesses (`/switch`)
 - **Live remote control & hosted Web PWA**: optional cloud Chats/Projects with sandboxed previews and Web Push, ephemeral Secret Chats, and live-bridged local Agentic Works excluded from cloud persistence
 - **Single [Rust](https://www.rust-lang.org/) core**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/), [Axum](https://github.com/tokio-rs/axum), [React](https://react.dev/), and [Electron](https://www.electronjs.org/)
@@ -59,16 +59,17 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 |---|---|
 | `/setup`, `/harnesses`, `/config` | Manage harnesses (ACP Registry sync or custom), tiers, and default models |
 | `/tiers`, `/tier`, `/fusion` | Configure 1/2/3-tier orchestration harnesses and per-tier model overrides |
-| `/model [query]` | Fuzzy-search and select the session model |
-| `/mode [id]` | Change approval/execution mode (`Shift+Tab` to cycle) |
-| `/effort [level]` | Set or step model reasoning effort (`Alt+,` / `Alt+.`) |
+| `/model [tier] [query]` | Fuzzy-search and select a model; in multi-tier setups a tier chooser scopes the selection (tier preferences apply to the next assignment) |
+| `/mode [id]` | Change the approval policy (Manual, Allow Edits, Auto, Bypass, or harness-native modes; `Shift+Tab` to cycle) |
+| `/effort [tier] [level]` | Set model reasoning effort; tier-qualified in multi-tier setups, with Left/Right stepping inside pickers |
 | `/switch [harness]` | Switch the active harness mid-session with semantic handoff |
 | `/import <session>` | Import a native harness session into local `acpc` history |
 | `/resume`, `/sessions` | Open the session picker and resume a previous session |
 | `/new`, `/clear` | Start a new session |
 | `/research [depth] [topic]` | Run a structured research pass |
 | `/login` | Run the configured login command for the active harness |
-| `/workers` | Toggle the live workers pane |
+| `/workers` | Toggle the live workers pane (in `--plain`, list live and finished workers) |
+| `/detail` | Toggle concise/full transcript detail (in `--plain`, `/detail concise|full`) |
 | `/bridge` | Connect or disconnect the remote-control bridge to a hosted server |
 | `/connect`, `/live` | Connect or resume the current session's live harness process |
 | `/cancel` | Cancel the active turn |

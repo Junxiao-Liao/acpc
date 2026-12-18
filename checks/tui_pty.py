@@ -71,6 +71,27 @@ def mock_config_options(current_model, current_effort):
     ]
 
 
+def join_reply(prompt_text, final_text):
+    line = prompt_text.splitlines()[0] if prompt_text else ""
+    match = re.search(r"\{.*\}", line)
+    live = []
+    results = []
+    if match:
+        try:
+            payload = json.loads(match.group(0))
+            live = payload.get("live") or []
+            results = payload.get("results") or []
+        except json.JSONDecodeError:
+            live = []
+            results = []
+    for entry in live:
+        handle = entry.get("handle") if isinstance(entry, dict) else None
+        if handle:
+            actions = {"actions": [{"action": "await", "handle": handle}]}
+            return f"```acpc-delegate\n{json.dumps(actions)}\n```"
+    return final_text
+
+
 def mock_usage(session_id, used, size, amount):
     write_msg(
         {
@@ -324,7 +345,7 @@ def mock_agent():
                 )
             elif prompt_text == "markdown test":
                 reply = "# Title\n\n- item with **bold** and `code`\n\n| Name | Count |\n| --- | ---: |\n| alpha | 12 |\n\n```rust\nfn main() {}\n```"
-            elif role == "lead" and "ACPC SUBAGENT RESULTS:" not in prompt_text:
+            elif role == "lead" and "ACPC SUBAGENT OPERATION RESULTS:" not in prompt_text and "ACPC SUBAGENT JOIN:" not in prompt_text:
                 mock_usage(session_id, 256, 2000, 0.01)
                 if os.environ.get("ACPC_LEAD_BATCH"):
                     actions = [
@@ -336,6 +357,9 @@ def mock_agent():
                     task = os.environ.get("ACPC_LEAD_TASK", "check pty")
                     payload = {"actions": [{"action": "spawn", "worker": "helper", "task": task}]}
                 reply = f"```acpc-delegate\n{json.dumps(payload)}\n```"
+            elif role == "lead" and "ACPC SUBAGENT JOIN:" in prompt_text:
+                mock_usage(session_id, 256, 2000, 0.01)
+                reply = join_reply(prompt_text, "lead-final: join synthesis")
             elif role == "lead":
                 mock_usage(session_id, 256, 2000, 0.01)
                 lead_result_rounds += 1
@@ -347,9 +371,11 @@ def mock_agent():
                     }
                     reply = f"```acpc-delegate\n{json.dumps(payload)}\n```"
                 else:
-                    reply = f"lead-final: {prompt_text}"
-            elif role == "middle" and "ACPC SUBAGENT RESULTS:" not in prompt_text:
+                    reply = "lead-final: results synthesis"
+            elif role == "middle" and "ACPC SUBAGENT OPERATION RESULTS:" not in prompt_text and "ACPC SUBAGENT JOIN:" not in prompt_text:
                 reply = '```acpc-delegate\n{"actions":[{"action":"spawn","worker":"helper","task":"nested check"}]}\n```'
+            elif role == "middle" and "ACPC SUBAGENT JOIN:" in prompt_text:
+                reply = join_reply(prompt_text, "middle-done: ok")
             elif role == "middle":
                 reply = "middle-done: ok"
             elif role == "worker":
@@ -1372,15 +1398,15 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         pump(0.2)
 
         os.write(fd, b"/effort low\r")
-        wait_screen(screen, pump, "Effort: low")
-        os.write(fd, b"\x1b.")
-        wait_screen(screen, pump, "Effort: medium")
-        os.write(fd, b"\x1b.")
-        wait_screen(screen, pump, "Effort: high")
-        os.write(fd, b"\x1b,")
-        wait_screen(screen, pump, "Effort: medium")
-        os.write(fd, b"\x1b,")
-        wait_screen(screen, pump, "Effort: low")
+        wait_screen(screen, pump, "Lead effort: low")
+        for _ in range(2):
+            os.write(fd, b"\x1b.")
+            pump(0.15)
+            os.write(fd, b"\x1b,")
+            pump(0.15)
+        assert "effort: medium" not in screen() and "effort: high" not in screen(), (
+            f"removed Alt effort bindings changed effort:\n{screen()}"
+        )
         os.write(fd, b"/theme 16-color\r")
         wait_screen(screen, pump, "Theme: 16-color")
         os.write(fd, b"/theme high-contrast\r")
@@ -1428,7 +1454,9 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         mouse_click(fd, 106, 32)
         os.write(fd, b"\x1b[B" * 6)
         wait_screen(screen, pump, "Ctrl+S")
-        wait_screen(screen, pump, "Alt+, / Alt+.")
+        assert "Alt+," not in screen() and "Alt+." not in screen(), (
+            f"removed Alt effort hints still visible in help:\n{screen()}"
+        )
         os.write(fd, b"\x1b")
         wait_screen(screen, pump, "Type a message or /help")
         os.write(fd, b"\x13")
@@ -1452,7 +1480,7 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
     connection = sqlite3.connect(data_dir / "acpc.db")
     theme = connection.execute("SELECT theme FROM local_settings LIMIT 1").fetchone()
     effort = connection.execute(
-        "SELECT thought_level FROM harness_model_effort WHERE harness_id = 'main' AND model_id = 'model-alpha'"
+        "SELECT thought_level FROM tier_model_effort WHERE tier = 'lead' AND harness_id = 'main' AND model_id = 'model-alpha'"
     ).fetchone()
     connection.close()
     assert theme is not None and theme[0] == "light", f"theme was not persisted: {theme}"
@@ -1546,6 +1574,8 @@ def check_interactive_ux_upgrades(cwd, data_dir):
         os.write(fd, b"\x1b[Z")
         wait_screen(screen, pump, "mode:Allow Edits")
         os.write(fd, b"\x1b[Z")
+        wait_screen(screen, pump, "mode:Auto")
+        os.write(fd, b"\x1b[Z")
         wait_screen(screen, pump, "mode:Bypass")
         os.write(fd, b"approval keep\r")
         wait_screen(screen, pump, "approval done")
@@ -1632,7 +1662,12 @@ def check_interactive_orchestration_with_worker_model(cwd, data_dir):
     )
     assert proc.returncode == 0, f"interactive orchestration failed: {proc.stderr}"
     assert "consumer_subscription" in proc.stderr, f"missing consumer ToS warning: {proc.stderr}"
-    assert "worker-done(model-beta)" in proc.stdout, f"missing per-tier model worker output: {proc.stdout}"
+    assert "worker-done(model-beta)" in proc.stderr, (
+        f"missing per-tier model worker output on stderr: {proc.stderr}"
+    )
+    assert "worker-done(model-beta)" not in proc.stdout, (
+        f"worker scoped activity polluted the answer stream: {proc.stdout}"
+    )
 
 
 def check_a5_worker_tree_ui(cwd, data_dir):
@@ -1642,6 +1677,18 @@ def check_a5_worker_tree_ui(cwd, data_dir):
         wait_screen(screen, pump, "worker tool")
         assert "running" in screen(), f"worker running status missing:\n{screen()}"
         wait_screen(screen, pump, "lead-final:", timeout=8.0)
+
+        def worker_anchor_done():
+            pump(0.15)
+            return any(
+                "✓" in line and "Worker · helper" in line
+                for line in screen().splitlines()
+            )
+
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline and not worker_anchor_done():
+            pass
+        assert worker_anchor_done(), f"worker anchor never reached terminal state:\n{screen()}"
         lines = screen().splitlines()
         left = [line[:74] for line in lines]
         right = [line[75:] for line in lines]
@@ -1652,8 +1699,10 @@ def check_a5_worker_tree_ui(cwd, data_dir):
         assert any("↳" in line and "worker-done" in line for line in left), (
             f"inline worker activity detail missing:\n{screen()}"
         )
-        assert not any(line.startswith("  worker-done") for line in left), (
-            f"worker answer polluted the lead transcript:\n{screen()}"
+        standalone = [line for line in left if line.strip() == "worker-done(model-beta): ok"]
+        assert len(standalone) == 1, f"worker report missing or duplicated in transcript:\n{screen()}"
+        assert not any("worker-done" in line and "lead/" in line for line in left), (
+            f"worker answer attributed to the lead:\n{screen()}"
         )
         assert any("Worker · helper" in part and "0s" in part for part in right), (
             f"right workers HUD row missing:\n{screen()}"
@@ -1664,12 +1713,12 @@ def check_a5_worker_tree_ui(cwd, data_dir):
         assert "ctx 256/2000" in screen(), f"lead context usage missing from footer:\n{screen()}"
         assert "0.0120 USD" in screen(), f"rolled-up tree cost missing from footer:\n{screen()}"
 
-        deadline = time.monotonic() + 10.5
+        deadline = time.monotonic() + 9.0
         while time.monotonic() < deadline:
-            pump(0.2)
-            if "\n Workers" not in "\n" + screen():
-                break
-        assert "\n Workers" not in "\n" + screen(), f"idle workers HUD did not auto-hide:\n{screen()}"
+            pump(0.3)
+        assert "│ Workers" in screen() or "\n Workers" in "\n" + screen(), (
+            f"workers pane auto-hid despite topology visibility:\n{screen()}"
+        )
 
         os.write(fd, b"/workers\r")
         wait_screen(screen, pump, "Workers")
@@ -1844,25 +1893,23 @@ def check_a5_anchor_cap_and_failure_priority(workspace, data_dir):
         wait_screen(screen, pump, "lead-final:", timeout=10.0)
         wait_screen(screen, pump, "Type a message or /help")
         left = [line[:76] for line in screen().splitlines()]
-        anchor_rows = [
-            line
-            for line in left
-            if " Worker · w" in line and any(glyph in line for glyph in ("✓", "×", "◌", "●", "⊘"))
-        ]
-        assert len(anchor_rows) <= 4, f"inline anchors exceed the four-worker cap:\n{screen()}"
-        assert "… 1 more workers" in screen(), f"inline anchor overflow summary missing:\n{screen()}"
         failure_index = next(
             (index for index, line in enumerate(left) if "× Worker · w5" in line),
             None,
         )
-        done_index = next(
-            (index for index, line in enumerate(left) if "✓ Worker · w1" in line),
-            None,
-        )
         assert failure_index is not None, f"failed worker anchor missing:\n{screen()}"
-        assert done_index is None or failure_index < done_index, (
-            f"failed worker was not prioritized in inline anchors:\n{screen()}"
+        assert any("worker 'w5' failed" in line for line in left), (
+            f"failed worker error text missing from transcript:\n{screen()}"
         )
+        pane_lines = screen().splitlines()
+        pane_workers = {
+            name
+            for name in ("w1", "w2", "w3", "w4", "w5")
+            if any(f"Worker · {name}" in line for line in pane_lines)
+        }
+        assert len(pane_workers) == 5, f"workers pane does not track all batch workers:\n{screen()}"
+        failed_rows = [line for line in pane_lines if "× Worker · w5" in line]
+        assert failed_rows, f"failed worker not marked in workers pane:\n{screen()}"
         exit_tui(fd, pump)
 
     code, out, _final = run_pty(
@@ -1889,6 +1936,7 @@ def check_a5_three_tier_and_narrow_strip(cwd, data_dir):
         pump(0.8)
         os.write(fd, b"a5 nested\r")
         wait_screen(screen, pump, "lead-final:", timeout=9.0)
+        wait_screen(screen, pump, "Type a message or /help", timeout=20.0)
         lines = screen().splitlines()
         hud_start = next(
             (index for index, line in enumerate(lines) if line.strip() == "Workers"),
@@ -1904,9 +1952,8 @@ def check_a5_three_tier_and_narrow_strip(cwd, data_dir):
         assert worker_line.find("Worker · helper") > middle_line.find("Middle · helper"), (
             f"nested worker row is not indented below middle:\n{screen()}"
         )
-        assert any("128/1000" in line for line in lines), (
-            f"narrow workers strip missing scoped usage:\n{screen()}"
-        )
+        wait_screen(screen, pump, "128/1000", timeout=9.0)
+        lines = screen().splitlines()
 
         os.write(fd, b"\x17")
         wait_screen(screen, pump, "Workers · focused")

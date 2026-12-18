@@ -14,7 +14,9 @@ use crate::live_session::switch_request::{
     ModelConfigRequest, ModelConfigRequestKind, SwitchRequest,
 };
 use crate::local_events::LocalEventStore;
-use crate::model_effort::{persist_remembered_thought_level, restore_remembered_thought_level};
+use crate::model_effort::{
+    persist_remembered_thought_level, restore_remembered_thought_level_for_tier,
+};
 use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
 use crate::registry::{ActiveOrchestration, Registry, TierMode};
 use crate::session::Session;
@@ -102,7 +104,6 @@ async fn drive(
                         )
                         .await;
                     *input.shared.controls.write().await = session.controls().clone();
-                    sync_mode_from_update(&update, session, &input.shared, &input.broker).await;
                 }
             }
             Some(request) = input.switches.recv() => {
@@ -144,9 +145,6 @@ async fn drive(
                                 .broker
                                 .set_policy(acpc_protocol::approval_mode::classify_mode_id(resolved))
                                 .await;
-                            if let Some(orch) = orch_session.as_ref() {
-                                orch.set_mode(resolved).await;
-                            }
                             let _ = input
                                 .store
                                 .append(
@@ -178,11 +176,12 @@ async fn drive(
                             )
                             .await;
                         if let Ok(binding) = input.store.latest_binding(input.logical_session_id).await {
-                            restore_remembered_thought_level(
+                            restore_remembered_thought_level_for_tier(
                                 session,
                                 &input.store,
                                 &binding.harness_id,
                                 Some(model_id),
+                                Some(acpc_protocol::orchestration::Tier::Lead),
                             )
                             .await;
                         }
@@ -305,9 +304,6 @@ async fn execute_turn(
             let update_store = input.store.clone();
             let update_session_id = input.logical_session_id;
             let controls_lock = Arc::clone(&input.shared.controls);
-            let desired_mode_lock = Arc::clone(&input.shared.desired_mode);
-            let desired_pending_lock = Arc::clone(&input.shared.desired_mode_pending);
-            let update_broker = input.broker.clone();
             let prompt_cancellation = turn.cancellation.child_token();
             let prompt = session.prompt_controlled(
                 &turn.text,
@@ -343,21 +339,7 @@ async fn execute_turn(
                         if is_control {
                             let mut controls = controls_lock.write().await;
                             controls.apply_session_update(&update);
-                            let mode_after = controls
-                                .mode_option()
-                                .and_then(|option| option.current_value_str().map(str::to_owned));
                             drop(controls);
-                            if matches!(kind, "current_mode_update" | "config_option_update")
-                                && !*desired_pending_lock.lock().await
-                                && let Some(mode_id) = mode_after
-                            {
-                                *desired_mode_lock.lock().await = Some(mode_id.clone());
-                                update_broker
-                                    .set_policy(acpc_protocol::approval_mode::classify_mode_id(
-                                        &mode_id,
-                                    ))
-                                    .await;
-                            }
                         }
                     }
                     Ok(())
@@ -426,41 +408,26 @@ async fn execute_turn(
                 None
             }
         };
-        if let Some(desired) = pending_mode {
-            match session.set_mode(&desired).await {
-                Ok(resolved) => {
-                    *input.shared.desired_mode.lock().await = Some(resolved.clone());
-                    input
-                        .broker
-                        .set_policy(acpc_protocol::approval_mode::classify_mode_id(&resolved))
-                        .await;
-                    let _ = input
-                        .store
-                        .append(
-                            input.logical_session_id,
-                            Event::AgentUpdate {
-                                update: serde_json::json!({
-                                    "sessionUpdate": "current_mode_update",
-                                    "currentModeId": resolved,
-                                }),
-                            },
-                        )
-                        .await;
-                }
-                Err(_) => {
-                    if let Some(actual) = session
-                        .controls()
-                        .mode_option()
-                        .and_then(|option| option.current_value_str().map(str::to_owned))
-                    {
-                        *input.shared.desired_mode.lock().await = Some(actual.clone());
-                        input
-                            .broker
-                            .set_policy(acpc_protocol::approval_mode::classify_mode_id(&actual))
-                            .await;
-                    }
-                }
-            }
+        if let Some(desired) = pending_mode
+            && let Ok(resolved) = session.set_mode(&desired).await
+        {
+            *input.shared.desired_mode.lock().await = Some(resolved.clone());
+            input
+                .broker
+                .set_policy(acpc_protocol::approval_mode::classify_mode_id(&resolved))
+                .await;
+            let _ = input
+                .store
+                .append(
+                    input.logical_session_id,
+                    Event::AgentUpdate {
+                        update: serde_json::json!({
+                            "sessionUpdate": "current_mode_update",
+                            "currentModeId": resolved,
+                        }),
+                    },
+                )
+                .await;
         }
     }
     *input.shared.controls.write().await = session.controls().clone();
@@ -476,34 +443,6 @@ async fn execute_turn(
         Err(error)
     } else {
         Ok(())
-    }
-}
-
-async fn sync_mode_from_update(
-    update: &serde_json::Value,
-    session: &Session,
-    shared: &Shared,
-    broker: &DecisionBroker,
-) {
-    let kind = update
-        .get("sessionUpdate")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
-    if !matches!(kind, "current_mode_update" | "config_option_update") {
-        return;
-    }
-    if *shared.desired_mode_pending.lock().await {
-        return;
-    }
-    if let Some(mode_id) = session
-        .controls()
-        .mode_option()
-        .and_then(|option| option.current_value_str().map(str::to_owned))
-    {
-        *shared.desired_mode.lock().await = Some(mode_id.clone());
-        broker
-            .set_policy(acpc_protocol::approval_mode::classify_mode_id(&mode_id))
-            .await;
     }
 }
 

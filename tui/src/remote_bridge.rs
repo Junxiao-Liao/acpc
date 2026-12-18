@@ -62,6 +62,7 @@ pub async fn start_bridge(
         harness: registration.harness,
         cwd: registration.cwd,
         controls: registration.controls,
+        capabilities: vec!["set_mode".to_owned(), "tiered_controls".to_owned()],
     };
     sink.send(Message::Text(serde_json::to_string(&register)?.into()))
         .await?;

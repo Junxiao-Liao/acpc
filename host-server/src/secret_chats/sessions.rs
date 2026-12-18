@@ -124,7 +124,7 @@ impl SecretChats {
                                 break;
                             };
                             for item in batch.iter() {
-                                if matches!(item.event, Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } | Event::PermissionResolved { .. } | Event::ElicitationResolved { .. }) {
+                                if matches!(item.event, Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } | Event::PermissionResolved { .. } | Event::PermissionWithdrawn { .. } | Event::ElicitationResolved { .. }) {
                                     live.notify(&push_owner);
                                 }
                                 let Some(push) = &push else {

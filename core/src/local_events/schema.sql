@@ -51,12 +51,43 @@ CREATE TABLE IF NOT EXISTS harness_models (
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS harness_effort_options (
+    harness_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    option_value TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    option_group TEXT,
+    PRIMARY KEY (harness_id, position),
+    UNIQUE (harness_id, option_value),
+    FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS harness_model_effort (
     harness_id TEXT NOT NULL,
     model_id TEXT NOT NULL,
     thought_level TEXT NOT NULL,
     updated_at_ms INTEGER NOT NULL,
     PRIMARY KEY (harness_id, model_id),
+    FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS tier_model_preferences (
+    tier TEXT NOT NULL CHECK (tier IN ('lead', 'middle', 'worker')),
+    harness_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    updated_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (tier, harness_id),
+    FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS tier_model_effort (
+    tier TEXT NOT NULL CHECK (tier IN ('lead', 'middle', 'worker')),
+    harness_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    thought_level TEXT NOT NULL,
+    updated_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (tier, harness_id, model_id),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
 );
 

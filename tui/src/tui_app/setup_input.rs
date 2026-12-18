@@ -1,3 +1,4 @@
+use crate::tui_app::setup_tiers_input::handle_tiers_step_key;
 use std::collections::BTreeMap;
 
 use acpc_core::{Harness, RegistryResolution, TierMode};
@@ -6,10 +7,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::tui_app::input::{FusionApply, UiAction};
 use crate::tui_app::overlay_state::{
     HarnessForm, HarnessPane, ModelPickerState, ModelPickerTarget, Overlay, RunnerConsent,
-    SetupScreen, SetupStep, TierDropdown, TierRow, non_empty,
+    SetupScreen, SetupStep, non_empty,
 };
 use crate::tui_app::setup_form_input::{
-    handle_form_key, handle_models_step_key, step_tier_row, take_form_model_picker,
+    handle_form_key, handle_models_step_key, take_form_model_picker,
 };
 use crate::tui_app::state::TuiState;
 use crate::tui_app::text_input::TextInput;
@@ -181,8 +182,11 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
 
     if let Some(mut picker) = open_picker {
         picker.return_to_setup = Some(setup);
+        let probe = picker.loading.then(|| picker.harness_id.clone());
         state.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
-        return UiAction::None;
+        return probe
+            .map(UiAction::ProbeActiveHarnessForPicker)
+            .unwrap_or(UiAction::None);
     }
     state.overlay = Some(Overlay::Setup(setup));
     action
@@ -197,14 +201,21 @@ pub fn build_fusion_apply(setup: &SetupScreen, save_default: bool) -> FusionAppl
         tier_mode: setup.tier_mode,
         lead_harness: setup.lead_harness.clone(),
         lead_model: non_empty(&setup.lead_model),
+        lead_effort: non_empty(&setup.lead_effort),
         middle_harness: (setup.tier_mode == TierMode::ThreeTier)
             .then(|| setup.middle_harness.clone()),
         middle_model: (setup.tier_mode == TierMode::ThreeTier)
             .then(|| non_empty(&setup.middle_model))
             .flatten(),
+        middle_effort: (setup.tier_mode == TierMode::ThreeTier)
+            .then(|| non_empty(&setup.middle_effort))
+            .flatten(),
         worker_harness: (setup.tier_mode != TierMode::Solo).then(|| setup.worker_harness.clone()),
         worker_model: (setup.tier_mode != TierMode::Solo)
             .then(|| non_empty(&setup.worker_model))
+            .flatten(),
+        worker_effort: (setup.tier_mode != TierMode::Solo)
+            .then(|| non_empty(&setup.worker_effort))
             .flatten(),
         layering_policy: setup.layering_policy,
         allow_automated_workers: setup.tier_mode != TierMode::Solo,
@@ -309,14 +320,46 @@ pub fn open_model_picker_for_setup_row(
         .get(*harness_id)
         .cloned()
         .unwrap_or_default();
+    let is_tier_target = matches!(
+        target,
+        ModelPickerTarget::SetupTierLead
+            | ModelPickerTarget::SetupTierMiddle
+            | ModelPickerTarget::SetupTierWorker
+    );
+    let effort_options = if is_tier_target {
+        setup
+            .harness_effort_options
+            .get(*harness_id)
+            .cloned()
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let preferred_effort = match target {
+        ModelPickerTarget::SetupTierLead => non_empty(&setup.lead_effort),
+        ModelPickerTarget::SetupTierMiddle => non_empty(&setup.middle_effort),
+        ModelPickerTarget::SetupTierWorker => non_empty(&setup.worker_effort),
+        _ => None,
+    }
+    .or_else(|| setup.harness_current_effort.get(*harness_id).cloned());
+    let effort_selected = preferred_effort
+        .as_deref()
+        .and_then(|current| {
+            effort_options.iter().position(|choice| {
+                choice.value.eq_ignore_ascii_case(current)
+                    || choice.name.eq_ignore_ascii_case(current)
+            })
+        })
+        .unwrap_or(0);
+    let loading = is_tier_target && effort_options.is_empty();
     Some(ModelPickerState {
         title: format!("{label} ({harness_id})"),
         harness_id: (*harness_id).to_owned(),
         models,
         current_model: non_empty(current),
-        effort_options: Vec::new(),
-        effort_selected: 0,
-        loading: false,
+        effort_options,
+        effort_selected,
+        loading,
         query: TextInput::default(),
         selected: 0,
         scroll: 0,
@@ -485,122 +528,4 @@ fn move_harness_selection(setup: &mut SetupScreen, delta: isize) {
             }
         }
     }
-}
-
-fn handle_tiers_step_key(setup: &mut SetupScreen, key: KeyEvent) -> UiAction {
-    if setup.configured.is_empty() {
-        return UiAction::None;
-    }
-    let names: Vec<String> = setup.configured.iter().map(|(id, _)| id.clone()).collect();
-    if let Some(mut dd) = setup.tier_dropdown {
-        match key.code {
-            KeyCode::Up | KeyCode::Char('k') => {
-                dd.selected = dd.selected.saturating_sub(1);
-                if dd.selected < dd.scroll {
-                    dd.scroll = dd.selected;
-                }
-                setup.tier_dropdown = Some(dd);
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                if dd.selected + 1 < names.len() {
-                    dd.selected += 1;
-                }
-                setup.tier_dropdown = Some(dd);
-            }
-            KeyCode::Enter | KeyCode::Char(' ') => {
-                if let Some(chosen) = names.get(dd.selected).cloned() {
-                    setup.set_harness_for_tier_row(dd.row, chosen);
-                }
-                setup.tier_dropdown = None;
-            }
-            KeyCode::Left => {
-                setup.tier_dropdown = None;
-                step_tier_row(setup, &names, dd.row, -1);
-            }
-            KeyCode::Right => {
-                setup.tier_dropdown = None;
-                step_tier_row(setup, &names, dd.row, 1);
-            }
-            _ => {}
-        }
-        return UiAction::None;
-    }
-
-    let rows = setup.tier_rows();
-    let count = rows.len();
-    let focused = rows[setup.tier_focused.min(count.saturating_sub(1))];
-    match key.code {
-        KeyCode::Up | KeyCode::Char('k') => {
-            setup.tier_focused = (setup.tier_focused + count - 1) % count;
-            UiAction::None
-        }
-        KeyCode::Down | KeyCode::Char('j') => {
-            setup.tier_focused = (setup.tier_focused + 1) % count;
-            UiAction::None
-        }
-        KeyCode::PageDown => {
-            setup.tier_focused = (setup.tier_focused + 4).min(count.saturating_sub(1));
-            UiAction::None
-        }
-        KeyCode::PageUp => {
-            setup.tier_focused = setup.tier_focused.saturating_sub(4);
-            UiAction::None
-        }
-        KeyCode::Home => {
-            setup.tier_focused = 0;
-            UiAction::None
-        }
-        KeyCode::End => {
-            setup.tier_focused = count.saturating_sub(1);
-            UiAction::None
-        }
-        KeyCode::Left | KeyCode::Right => {
-            if matches!(focused, TierRow::SaveDefaults | TierRow::ApplySession) {
-                let other = if focused == TierRow::SaveDefaults {
-                    TierRow::ApplySession
-                } else {
-                    TierRow::SaveDefaults
-                };
-                if let Some(index) = rows.iter().position(|row| *row == other) {
-                    setup.tier_focused = index;
-                }
-            } else {
-                let delta = if key.code == KeyCode::Left { -1 } else { 1 };
-                step_tier_row(setup, &names, focused, delta);
-            }
-            UiAction::None
-        }
-        KeyCode::Char(' ') | KeyCode::Enter => match focused {
-            TierRow::Mode => {
-                step_tier_row(setup, &names, TierRow::Mode, 1);
-                UiAction::None
-            }
-            TierRow::LeadHarness | TierRow::MiddleHarness | TierRow::WorkerHarness => {
-                open_tier_dropdown(setup, focused);
-                UiAction::None
-            }
-            TierRow::LayeringPolicy => {
-                step_tier_row(setup, &names, focused, 1);
-                UiAction::None
-            }
-            TierRow::SaveDefaults | TierRow::ApplySession => {
-                UiAction::ApplyFusion(build_fusion_apply(setup, focused == TierRow::SaveDefaults))
-            }
-        },
-        _ => UiAction::None,
-    }
-}
-
-pub fn open_tier_dropdown(setup: &mut SetupScreen, row: TierRow) {
-    let current = setup.harness_for_tier_row(row).unwrap_or("");
-    let selected = setup
-        .configured
-        .iter()
-        .position(|(id, _)| id == current)
-        .unwrap_or(0);
-    setup.tier_dropdown = Some(TierDropdown {
-        row,
-        selected,
-        scroll: 0,
-    });
 }

@@ -120,14 +120,34 @@ pub(crate) async fn invoke_once(
 }
 
 pub(crate) fn invocation_request(invocation: &WorkerInvocation, token: &str) -> Value {
-    let (action, worker, task) = match invocation {
-        WorkerInvocation::Spawn { worker, task } => ("spawn", worker, Some(task)),
-        WorkerInvocation::Send { worker, task } => ("send", worker, Some(task)),
-        WorkerInvocation::Cancel { worker } => ("cancel", worker, None),
-    };
-    let mut request = json!({"token":token,"action":action,"worker":worker});
-    if let Some(task) = task {
-        request["task"] = json!(task);
+    let mut request = json!({"token":token});
+    match invocation {
+        WorkerInvocation::Spawn { worker, task } => {
+            request["action"] = json!("spawn");
+            request["worker"] = json!(worker);
+            request["task"] = json!(task);
+        }
+        WorkerInvocation::Send { worker, task } => {
+            request["action"] = json!("send");
+            request["worker"] = json!(worker);
+            request["task"] = json!(task);
+        }
+        WorkerInvocation::List => {
+            request["action"] = json!("list");
+        }
+        WorkerInvocation::Await { handle } => {
+            request["action"] = json!("await");
+            request["handle"] = json!(handle);
+        }
+        WorkerInvocation::ResolveReview { ticket, response } => {
+            request["action"] = json!("resolve_review");
+            request["ticket"] = json!(ticket);
+            request["response"] = serde_json::to_value(response).unwrap_or(Value::Null);
+        }
+        WorkerInvocation::Cancel { handle } => {
+            request["action"] = json!("cancel");
+            request["handle"] = json!(handle);
+        }
     }
     request
 }
@@ -168,27 +188,36 @@ async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<S
         .get("action")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let worker = request
-        .get("worker")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let task = request.get("task").and_then(Value::as_str);
+    let string = |key: &str| request.get(key).and_then(Value::as_str).map(str::to_owned);
     let invocation = match action {
-        "spawn" => task.map(|task| WorkerInvocation::Spawn {
-            worker: worker.to_owned(),
-            task: task.to_owned(),
-        }),
-        "send" => task.map(|task| WorkerInvocation::Send {
-            worker: worker.to_owned(),
-            task: task.to_owned(),
-        }),
-        "cancel" => Some(WorkerInvocation::Cancel {
-            worker: worker.to_owned(),
-        }),
+        "spawn" => match (string("worker"), string("task")) {
+            (Some(worker), Some(task)) => Some(WorkerInvocation::Spawn { worker, task }),
+            _ => None,
+        },
+        "send" => match (string("worker"), string("task")) {
+            (Some(worker), Some(task)) => Some(WorkerInvocation::Send { worker, task }),
+            _ => None,
+        },
+        "list" => Some(WorkerInvocation::List),
+        "await" => string("handle").map(|handle| WorkerInvocation::Await { handle }),
+        "cancel" => string("handle").map(|handle| WorkerInvocation::Cancel { handle }),
+        "resolve_review" => match (string("ticket"), request.get("response").cloned()) {
+            (Some(ticket), Some(encoded)) => {
+                match serde_json::from_value::<acpc_protocol::orchestration::ReviewResponse>(
+                    encoded,
+                ) {
+                    Ok(response) => Some(WorkerInvocation::ResolveReview { ticket, response }),
+                    Err(_) => None,
+                }
+            }
+            _ => None,
+        },
         _ => None,
     };
     let Some(invocation) = invocation else {
-        return Err("invalid subagent action; use spawn, send, or cancel".to_owned());
+        return Err(
+            "invalid subagent action; use spawn, list, await, resolve_review, or cancel".to_owned(),
+        );
     };
     shared.invoke(invocation).await
 }

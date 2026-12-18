@@ -93,6 +93,7 @@ pub(super) struct BridgedRegistration {
     pub harness: String,
     pub cwd: String,
     pub controls: SessionControls,
+    pub capabilities: Vec<String>,
     pub outbound: mpsc::Sender<BridgeServerMessage>,
 }
 
@@ -116,6 +117,7 @@ impl RemoteWorks {
             harness,
             cwd,
             controls,
+            capabilities,
             outbound,
         } = registration;
         let owner_key = owner.clone();
@@ -156,6 +158,7 @@ impl RemoteWorks {
             active: true,
             created_at_ms: now_ms(),
             controls,
+            bridge_capabilities: capabilities,
         };
         let (changes, _) = watch::channel(());
         let (closed, _) = watch::channel(false);
@@ -241,6 +244,7 @@ impl RemoteWorks {
             active: true,
             created_at_ms: now_ms(),
             controls,
+            bridge_capabilities: vec!["set_mode".to_owned()],
         };
         let (changes, _) = watch::channel(());
         let (closed, closed_rx) = watch::channel(false);
@@ -265,7 +269,7 @@ impl RemoteWorks {
                                 maybe_push_event(push, &push_owner, id, &event.event);
                             }
                             changes_tx.send_replace(());
-                            if matches!(event.event, Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } | Event::PermissionResolved { .. } | Event::ElicitationResolved { .. }) {
+                            if matches!(event.event, Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } | Event::PermissionResolved { .. } | Event::PermissionWithdrawn { .. } | Event::ElicitationResolved { .. }) {
                                 live.notify(&live_owner);
                             }
                         }

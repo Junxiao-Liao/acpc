@@ -84,29 +84,28 @@ pub fn role_prompt(
 }
 
 pub fn delegation_instructions(channel: DelegationChannel, command: &str, token: &str) -> String {
+    let operations = " Delegated work is one assignment per child. spawn_subagent returns a typed handle immediately; list_subagents shows only your live assignments; await_subagent returns one terminal result or review ticket; resolve_subagent_review answers a ticket without starting new work; cancel_subagent stops one handle. Never use send_subagent or reuse a completed child. Join every descendant before your final answer.";
     match channel {
-        DelegationChannel::Mcp => {
-            " Use the spawn_subagent, send_subagent, and cancel_subagent tools for delegation. Keep worker names short, lowercase, and unique. Each spawn or send waits for that worker's bounded report."
-                .to_owned()
-        }
+        DelegationChannel::Mcp => format!(
+            " Use the spawn_subagent, list_subagents, await_subagent, resolve_subagent_review, and cancel_subagent tools for delegation.{operations}"
+        ),
         DelegationChannel::Ipc => {
             let mut text = format!(
-                " Delegate through the local helper command, quoting each task as one shell argument: `{command} spawn {token} <worker> <task>`, `{command} send {token} <worker> <task>`, or `{command} cancel {token} <worker>`. Each spawn or send waits for that worker's bounded report. Keep worker names short, lowercase, and unique."
+                " Delegate through the local helper command, quoting each task as one shell argument: `{command} spawn {token} <worker> <task>`, `{command} list {token}`, `{command} await {token} <handle>`, `{command} resolve {token} <ticket> <response-json>`, or `{command} cancel {token} <handle>`.{operations}"
             );
             text.push_str(
-                " If shell commands are unavailable, emit one fenced ```acpc-delegate JSON block instead, shaped like {\"actions\":[{\"action\":\"spawn\",\"worker\":\"sample\",\"task\":\"bounded task\"}]}.",
+                " If shell commands are unavailable, emit one fenced ```acpc-delegate JSON block instead, shaped like {\"actions\":[{\"action\":\"spawn\",\"worker\":\"sample\",\"task\":\"bounded task\"}]}. Valid actions are spawn, list, await, resolve_review, and cancel.",
             );
             text
         }
-        DelegationChannel::Fallback => {
-            " If delegation is needed, emit one fenced block exactly like ```acpc-delegate followed by JSON {\"actions\":[{\"action\":\"spawn\",\"worker\":\"sample\",\"task\":\"bounded task\"}]}. Valid actions are spawn, send, and cancel. Otherwise answer normally."
-                .to_owned()
-        }
+        DelegationChannel::Fallback => format!(
+            " If delegation is needed, emit one fenced block exactly like ```acpc-delegate followed by JSON {{\"actions\":[{{\"action\":\"spawn\",\"worker\":\"sample\",\"task\":\"bounded task\"}}]}}. Valid actions are spawn, list, await, resolve_review, and cancel. Otherwise answer normally.{operations}"
+        ),
     }
 }
 
 pub fn bootstrap_notice() -> &'static str {
-    "If earlier delegated workers are not present in this in-memory session, treat them as unavailable and spawn replacements instead of sending follow-up work to them."
+    "Delegated children are one-shot assignments. Earlier completed children are inspectable history only and cannot receive follow-up work."
 }
 
 pub fn first_prompt(role: &str, notice: bool, task: &str) -> String {

@@ -3,12 +3,22 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 
 use acpc_protocol::negotiation::{Capabilities, Version};
-use serde_json::{Value, json};
-use tokio::sync::Mutex;
+use acpc_protocol::orchestration::{
+    AssignmentLifecycle, ReviewResponse, SubagentDescriptor, SubagentOutcome, SubagentReview,
+};
+use serde_json::{Map, Value, json};
+use tokio::sync::{Mutex, Notify, oneshot};
 use tokio::task::JoinHandle;
+use uuid::Uuid;
 
+use crate::approvals::elicitation_form::ValidatedForm;
+use crate::approvals::elicitation_request::decision_reply;
+use crate::approvals::permission_request::reply as permission_reply;
+use crate::approvals::review_routing::{
+    DecisionReviewRouter, ReviewCancelFuture, ReviewOpenFuture, RoutedFormReview,
+    RoutedPermissionReview,
+};
 use crate::local_events::LocalEventStore;
-use crate::orchestration::child::ChildSession;
 use crate::orchestration::ipc_bridge::{
     IpcEndpoint, PreparedShim, fallback_command, prepare_shim, start_listener,
 };
@@ -18,7 +28,14 @@ use crate::orchestration::policy::{DelegationChannel, OrchestrationTier, role_pr
 use crate::orchestration::projection::ProjectionSender;
 use crate::registry::{ActiveOrchestration, LayeringPolicy, Registry};
 
+mod review_router;
+mod subagent;
+
+pub(crate) use subagent::{delegation_bootstrap, validate_review_content};
+use subagent::{http_server_config, stdio_server_config};
+
 pub(crate) const MAX_CHILDREN: usize = 8;
+pub(crate) const MAX_MAILBOX_RESULTS: usize = 16;
 
 #[derive(Clone)]
 pub(crate) struct RuntimeOrchestration {
@@ -35,40 +52,161 @@ pub(crate) struct ActiveContext {
     pub sender: ProjectionSender,
     pub scope: String,
     pub tier: OrchestrationTier,
+    pub generation: Uuid,
+}
+
+#[derive(Clone)]
+pub(crate) struct AssignmentLaunch {
+    pub harness_id: String,
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
+    pub tier: OrchestrationTier,
 }
 
 #[derive(Clone)]
 pub enum WorkerInvocation {
-    Spawn { worker: String, task: String },
-    Send { worker: String, task: String },
-    Cancel { worker: String },
+    Spawn {
+        worker: String,
+        task: String,
+    },
+    List,
+    Await {
+        handle: String,
+    },
+    ResolveReview {
+        ticket: String,
+        response: ReviewResponse,
+    },
+    Cancel {
+        handle: String,
+    },
+    Send {
+        worker: String,
+        task: String,
+    },
 }
 
-pub(crate) enum ChildSlot {
-    Idle(Box<ChildSession>),
-    Running(RunningChild),
+pub(crate) enum ReviewExpectation {
+    Permission {
+        allow_once: Option<String>,
+        reject_once: Option<String>,
+    },
+    Form {
+        schema: ValidatedForm,
+    },
 }
 
-#[derive(Clone)]
-pub(crate) struct RunningChild {
+pub(crate) enum ReviewReopen {
+    Permission { params: Value, version: Version },
+    Form { params: Value, native_id: String },
+}
+
+pub(crate) struct AssignmentReview {
+    pub ticket: String,
+    pub kind: acpc_protocol::orchestration::SubagentReviewKind,
+    pub actor: String,
+    pub title: String,
+    pub detail: String,
+    pub revision: u64,
+    pub rpc_id: Value,
+    pub scope: Uuid,
+    pub origin_handle: String,
+    pub origin_worker: String,
+    pub expectation: ReviewExpectation,
+    pub reopen: ReviewReopen,
+    pub response: oneshot::Sender<Value>,
+}
+
+impl AssignmentReview {
+    pub fn view(&self) -> SubagentReview {
+        SubagentReview {
+            ticket: self.ticket.clone(),
+            handle: self.origin_handle.clone(),
+            worker: self.origin_worker.clone(),
+            kind: self.kind,
+            actor: self.actor.clone(),
+            title: self.title.clone(),
+            detail: self.detail.clone(),
+            revision: self.revision,
+        }
+    }
+}
+
+pub(crate) struct AssignmentEntry {
+    pub handle: String,
+    pub worker: String,
+    pub parent_scope: String,
+    pub generation: Uuid,
+    pub state: AssignmentLifecycle,
     pub cancellation: tokio_util::sync::CancellationToken,
-    pub completion: std::sync::Arc<Mutex<()>>,
-    pub cancellation_notified: bool,
+    pub cancel_requested: bool,
+    pub outcome: Option<SubagentOutcome>,
+    pub outcome_consumed: bool,
+    pub reviews: BTreeMap<String, AssignmentReview>,
+}
+
+impl AssignmentEntry {
+    pub fn live(&self) -> bool {
+        !matches!(
+            self.state,
+            AssignmentLifecycle::Done
+                | AssignmentLifecycle::Failed
+                | AssignmentLifecycle::Cancelled
+        )
+    }
+
+    pub fn descriptor(&self) -> SubagentDescriptor {
+        SubagentDescriptor {
+            handle: self.handle.clone(),
+            worker: self.worker.clone(),
+            state: self.state,
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct JoinSnapshot {
+    pub results: Vec<SubagentOutcome>,
+    pub reviews: Vec<SubagentReview>,
+    pub live: Vec<SubagentDescriptor>,
+}
+
+impl JoinSnapshot {
+    pub fn empty(&self) -> bool {
+        self.results.is_empty() && self.reviews.is_empty() && self.live.is_empty()
+    }
 }
 
 pub(crate) struct ControlState {
     pub active: Option<ActiveContext>,
-    pub children: BTreeMap<String, ChildSlot>,
+    pub assignments: BTreeMap<String, AssignmentEntry>,
     pub next_spawn_seq: u64,
     pub resume_notice_pending: bool,
     pub shutting_down: bool,
-    pub cancelled_workers: Vec<String>,
+    pub policy_watcher_epoch: u64,
 }
 
 pub(crate) struct ControlShared {
     pub token: String,
     pub state: Mutex<ControlState>,
+    pub state_changed: Notify,
     endpoint: StdMutex<IpcEndpoint>,
+    parent: StdMutex<Option<ParentLink>>,
+}
+
+#[derive(Clone)]
+pub(crate) struct ParentLink {
+    pub control: Arc<ControlShared>,
+    pub assignment_handle: String,
+}
+
+#[derive(Clone)]
+pub(crate) struct ParentReviewRouter {
+    pub shared: Arc<ControlShared>,
+    pub assignment_handle: String,
+    pub parent_scope: String,
+    pub generation: Uuid,
+    pub worker: String,
 }
 
 impl ControlShared {
@@ -92,12 +230,28 @@ impl ControlShared {
                 WorkerInvocation::Spawn { worker, task } => {
                     operations::spawn_subagent(Arc::clone(&shared), active, worker, task).await
                 }
-                WorkerInvocation::Send { worker, task } => {
-                    operations::send_subagent(Arc::clone(&shared), active, worker, task).await
+                WorkerInvocation::List => {
+                    operations::list_subagents(Arc::clone(&shared), active).await
                 }
-                WorkerInvocation::Cancel { worker } => {
-                    operations::cancel_subagent(Arc::clone(&shared), active, worker).await
+                WorkerInvocation::Await { handle } => {
+                    operations::await_subagent(Arc::clone(&shared), active, handle).await
                 }
+                WorkerInvocation::ResolveReview { ticket, response } => {
+                    operations::resolve_subagent_review(
+                        Arc::clone(&shared),
+                        active,
+                        ticket,
+                        response,
+                    )
+                    .await
+                }
+                WorkerInvocation::Cancel { handle } => {
+                    operations::cancel_subagent(Arc::clone(&shared), active, handle).await
+                }
+                WorkerInvocation::Send { .. } => Err(
+                    "send_subagent is retired: spawn a new bounded task and await its handle"
+                        .to_owned(),
+                ),
             }
         })
     }
@@ -113,6 +267,185 @@ impl ControlShared {
         if let Ok(mut current) = self.endpoint.lock() {
             *current = endpoint;
         }
+    }
+
+    pub(crate) fn set_parent(&self, parent: ParentLink) {
+        if let Ok(mut current) = self.parent.lock() {
+            *current = Some(parent);
+        }
+    }
+
+    pub(crate) fn parent(&self) -> Option<ParentLink> {
+        self.parent.lock().ok().and_then(|parent| parent.clone())
+    }
+
+    pub(crate) fn notify_changed(&self) {
+        self.state_changed.notify_waiters();
+    }
+
+    pub(crate) async fn finish_assignment(&self, handle: &str, outcome: SubagentOutcome) {
+        let mut state = self.state.lock().await;
+        if let Some(entry) = state.assignments.get_mut(handle)
+            && entry.outcome.is_none()
+        {
+            entry.reviews.clear();
+            entry.state = match outcome.status {
+                acpc_protocol::orchestration::AssignmentOutcomeStatus::Done => {
+                    AssignmentLifecycle::Done
+                }
+                acpc_protocol::orchestration::AssignmentOutcomeStatus::Failed => {
+                    AssignmentLifecycle::Failed
+                }
+                acpc_protocol::orchestration::AssignmentOutcomeStatus::Cancelled => {
+                    AssignmentLifecycle::Cancelled
+                }
+            };
+            entry.outcome = Some(outcome);
+        }
+        drop(state);
+        self.notify_changed();
+    }
+
+    pub(crate) async fn set_assignment_state(&self, handle: &str, lifecycle: AssignmentLifecycle) {
+        let changed = {
+            let mut state = self.state.lock().await;
+            if let Some(entry) = state.assignments.get_mut(handle)
+                && entry.live()
+            {
+                entry.state = lifecycle;
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            self.notify_changed();
+        }
+    }
+
+    pub(crate) async fn peek_join_signature(
+        &self,
+        scope: &str,
+        generation: Uuid,
+    ) -> Option<String> {
+        let state = self.state.lock().await;
+        let mut live = Vec::new();
+        let mut reviews = 0usize;
+        let mut pending_results = 0usize;
+        for entry in state.assignments.values() {
+            if entry.parent_scope != scope || entry.generation != generation {
+                continue;
+            }
+            if entry.live() {
+                live.push(entry.descriptor());
+            }
+            reviews += entry.reviews.len();
+            if !entry.outcome_consumed && entry.outcome.is_some() {
+                pending_results += 1;
+            }
+        }
+        if live.is_empty() && reviews == 0 && pending_results == 0 {
+            return None;
+        }
+        Some(
+            serde_json::to_string(&live).unwrap_or_default()
+                + &reviews.to_string()
+                + ":"
+                + &pending_results.to_string(),
+        )
+    }
+
+    pub(crate) async fn take_join_snapshot(&self, scope: &str, generation: Uuid) -> JoinSnapshot {
+        let mut state = self.state.lock().await;
+        let mut snapshot = JoinSnapshot::default();
+        for entry in state.assignments.values_mut() {
+            if entry.parent_scope != scope || entry.generation != generation {
+                continue;
+            }
+            if entry.live() {
+                snapshot.live.push(entry.descriptor());
+            }
+            if !entry.outcome_consumed
+                && let Some(outcome) = entry.outcome.clone()
+            {
+                entry.outcome_consumed = true;
+                snapshot.results.push(outcome);
+            }
+            snapshot
+                .reviews
+                .extend(entry.reviews.values().map(AssignmentReview::view));
+        }
+        snapshot
+    }
+}
+
+async fn watch_policy_reviews(
+    shared: Arc<ControlShared>,
+    broker: crate::approvals::DecisionBroker,
+    epoch: u64,
+) {
+    use acpc_protocol::approval_mode::ApprovalPolicy;
+
+    let mut watch = broker.subscribe_policy();
+    loop {
+        if watch.changed().await.is_err() {
+            return;
+        }
+        let policy = *watch.borrow();
+        if policy == ApprovalPolicy::Auto {
+            continue;
+        }
+        let reviews = {
+            let mut state = shared.state.lock().await;
+            if state.policy_watcher_epoch != epoch {
+                return;
+            }
+            let mut drained = Vec::new();
+            for entry in state.assignments.values_mut() {
+                let tickets = entry
+                    .reviews
+                    .iter()
+                    .filter(|(_, review)| {
+                        matches!(
+                            review.kind,
+                            acpc_protocol::orchestration::SubagentReviewKind::Permission
+                        )
+                    })
+                    .map(|(ticket, _)| ticket.clone())
+                    .collect::<Vec<_>>();
+                for ticket in tickets {
+                    if let Some(review) = entry.reviews.remove(&ticket) {
+                        drained.push(review);
+                    }
+                }
+                if entry.state == AssignmentLifecycle::WaitingForReview
+                    && entry.reviews.is_empty()
+                    && entry.live()
+                {
+                    entry.state = AssignmentLifecycle::Running;
+                }
+            }
+            drained
+        };
+        if reviews.is_empty() {
+            continue;
+        }
+        shared.notify_changed();
+        for review in reviews {
+            let ticket = review.ticket.clone();
+            let handle = review.origin_handle.clone();
+            if let Err(failure) = operations::escalate_review_to_user(&broker, review).await
+                && let Some(review) = failure.review
+            {
+                let mut state = shared.state.lock().await;
+                if let Some(entry) = state.assignments.get_mut(&handle)
+                    && entry.live()
+                {
+                    entry.reviews.insert(ticket, *review);
+                }
+            }
+        }
+        shared.notify_changed();
     }
 }
 
@@ -141,173 +474,6 @@ impl Drop for ControlOwner {
 #[derive(Clone)]
 pub(crate) struct SubagentControl {
     owner: Arc<ControlOwner>,
-}
-
-impl SubagentControl {
-    pub(crate) fn same_control(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.owner, &other.owner)
-    }
-
-    pub(crate) fn new(resume_notice: bool) -> Self {
-        let endpoint = IpcEndpoint::new();
-        Self {
-            owner: Arc::new(ControlOwner {
-                shared: Arc::new(ControlShared {
-                    token: random_token(),
-                    state: Mutex::new(ControlState {
-                        active: None,
-                        children: BTreeMap::new(),
-                        next_spawn_seq: 0,
-                        resume_notice_pending: resume_notice,
-                        shutting_down: false,
-                        cancelled_workers: Vec::new(),
-                    }),
-                    endpoint: StdMutex::new(endpoint),
-                }),
-                tasks: StdMutex::new(Vec::new()),
-                shim: StdMutex::new(None),
-            }),
-        }
-    }
-
-    pub(crate) fn shared(&self) -> Arc<ControlShared> {
-        Arc::clone(&self.owner.shared)
-    }
-
-    pub(crate) fn token(&self) -> &str {
-        &self.owner.shared.token
-    }
-
-    pub(crate) async fn start_ipc(&self) -> anyhow::Result<()> {
-        {
-            let tasks = self
-                .owner
-                .tasks
-                .lock()
-                .map_err(|_| anyhow::anyhow!("subagent bridge state unavailable"))?;
-            if tasks.iter().any(|task| !task.is_finished()) {
-                return Ok(());
-            }
-        }
-        let endpoint = self.owner.shared.endpoint();
-        let (endpoint, task) = start_listener(&endpoint, self.shared()).await?;
-        self.owner.shared.set_endpoint(endpoint);
-        let mut tasks = self
-            .owner
-            .tasks
-            .lock()
-            .map_err(|_| anyhow::anyhow!("subagent bridge state unavailable"))?;
-        tasks.push(task);
-        Ok(())
-    }
-
-    pub(crate) async fn start_mcp_http(&self) -> anyhow::Result<String> {
-        let (endpoint, task) = start_http(self.shared()).await?;
-        let mut tasks = self
-            .owner
-            .tasks
-            .lock()
-            .map_err(|_| anyhow::anyhow!("subagent bridge state unavailable"))?;
-        tasks.push(task);
-        Ok(endpoint.url)
-    }
-
-    pub(crate) fn endpoint(&self) -> IpcEndpoint {
-        self.owner.shared.endpoint()
-    }
-
-    pub(crate) fn shim(&self) -> Option<PreparedShim> {
-        let mut shim = self.owner.shim.lock().ok()?;
-        if shim.is_none() {
-            *shim = Some(prepare_shim().ok().flatten());
-        }
-        shim.as_ref().and_then(Clone::clone)
-    }
-
-    pub(crate) fn command_hint(&self) -> String {
-        self.shim()
-            .map(|shim| shim.command)
-            .unwrap_or_else(fallback_command)
-    }
-
-    pub(crate) async fn activate(
-        &self,
-        config: RuntimeOrchestration,
-        scope: String,
-        tier: OrchestrationTier,
-        sender: ProjectionSender,
-    ) {
-        let mut state = self.owner.shared.state.lock().await;
-        state.shutting_down = false;
-        state.active = Some(ActiveContext {
-            config,
-            sender,
-            scope,
-            tier,
-        });
-    }
-
-    pub(crate) async fn deactivate(&self) {
-        self.owner.shared.state.lock().await.active = None;
-    }
-
-    pub(crate) async fn take_resume_notice(&self) -> bool {
-        let mut state = self.owner.shared.state.lock().await;
-        if state.resume_notice_pending {
-            state.resume_notice_pending = false;
-            return state.children.is_empty();
-        }
-        false
-    }
-
-    pub(crate) fn set_children_mode<'a>(
-        &'a self,
-        mode_id: &'a str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            let mut nested_controls = Vec::new();
-            {
-                let mut state = self.owner.shared.state.lock().await;
-                for slot in state.children.values_mut() {
-                    if let ChildSlot::Idle(child) = slot {
-                        if let Some(native) = child.native.as_mut() {
-                            let _ = native.set_mode(mode_id).await;
-                        }
-                        nested_controls.push(child.control.clone());
-                    }
-                }
-            }
-            for child_control in nested_controls {
-                child_control.set_children_mode(mode_id).await;
-            }
-        })
-    }
-
-    pub(crate) fn shutdown_children(
-        &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
-        Box::pin(async move {
-            let children = {
-                let mut state = self.owner.shared.state.lock().await;
-                state.shutting_down = true;
-                let children = std::mem::take(&mut state.children);
-                if !children.is_empty() {
-                    state.resume_notice_pending = true;
-                }
-                children
-            };
-            futures_util::future::join_all(children.into_values().map(|slot| async move {
-                match slot {
-                    ChildSlot::Idle(child) => child.shutdown().await,
-                    ChildSlot::Running(running) => {
-                        running.cancellation.cancel();
-                        drop(running.completion.lock().await);
-                    }
-                }
-            }))
-            .await;
-        })
-    }
 }
 
 pub struct SessionDelegation {
@@ -373,45 +539,4 @@ pub(crate) async fn configure_session_delegation(
         system_prompt: prompt,
         mcp_servers: servers,
     })
-}
-
-pub(crate) fn delegation_bootstrap(delegation: &SessionDelegation) -> (Option<String>, Vec<Value>) {
-    (
-        delegation.system_prompt.clone(),
-        delegation.mcp_servers.clone(),
-    )
-}
-
-fn http_server_config(url: &str, token: &str) -> Value {
-    json!({
-        "type":"http",
-        "name":"acpc-subagents",
-        "url":url,
-        "headers":[{"name":"Authorization","value":format!("Bearer {token}")}]
-    })
-}
-
-fn stdio_server_config(version: Version, control: &SubagentControl) -> Option<Value> {
-    let executable = std::env::current_exe().ok()?;
-    let mut config = json!({
-        "name":"acpc-subagents",
-        "command":executable.to_string_lossy(),
-        "args":["_mcp"],
-        "env":[
-            {"name":"ACPC_SUBAGENT_SOCK","value":control.endpoint().location},
-            {"name":"ACPC_SUBAGENT_TOKEN","value":control.token()}
-        ]
-    });
-    if version == Version::V2 {
-        config["type"] = json!("stdio");
-    }
-    Some(config)
-}
-
-fn random_token() -> String {
-    format!(
-        "{}{}",
-        uuid::Uuid::new_v4().simple(),
-        uuid::Uuid::new_v4().simple()
-    )
 }

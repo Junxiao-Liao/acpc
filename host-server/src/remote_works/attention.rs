@@ -97,6 +97,7 @@ async fn bridged_attention(state: &Arc<BridgedState>) -> Vec<serde_json::Value> 
                 );
             }
             Event::PermissionResolved { decision_id, .. }
+            | Event::PermissionWithdrawn { decision_id }
             | Event::ElicitationResolved { decision_id, .. } => {
                 resolved.insert(*decision_id);
             }

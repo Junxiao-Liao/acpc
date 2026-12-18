@@ -1,5 +1,3 @@
-use std::time::{Duration, Instant};
-
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
@@ -175,14 +173,6 @@ pub fn worker_needs_approval(state: &TuiState, node: &WorkerNode) -> bool {
     })
 }
 
-pub fn worker_attention_rank(state: &TuiState, node: &WorkerNode) -> usize {
-    if worker_needs_approval(state, node) {
-        0
-    } else {
-        node.status.attention_rank() + 1
-    }
-}
-
 pub fn compact_label(text: &str, width: usize) -> String {
     let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if normalized.width() <= width {
@@ -195,7 +185,6 @@ pub fn compact_label(text: &str, width: usize) -> String {
 impl TuiState {
     pub fn toggle_workers_pane(&mut self) {
         self.show_workers_pane = !self.show_workers_pane;
-        self.workers_auto = false;
         if !self.show_workers_pane {
             self.workers_focused = false;
         }
@@ -258,32 +247,5 @@ impl TuiState {
             self.worker_selected = keys.first().cloned();
         }
         self.worker_selected.clone()
-    }
-
-    pub fn workers_all_terminal(&self) -> bool {
-        !self.workers.is_empty() && self.workers.values().all(|w| w.status.terminal())
-    }
-
-    pub fn note_worker_terminal_state(&mut self) {
-        if self.workers_all_terminal() {
-            self.workers_idle_since.get_or_insert_with(Instant::now);
-        } else {
-            self.workers_idle_since = None;
-        }
-    }
-
-    pub fn prune_workers_retention(&mut self) -> bool {
-        if self.workers_auto
-            && !self.workers_focused
-            && self.show_workers_pane
-            && self
-                .workers_idle_since
-                .is_some_and(|s| s.elapsed() >= Duration::from_secs(8))
-        {
-            self.show_workers_pane = false;
-            self.workers_auto = false;
-            return true;
-        }
-        false
     }
 }
