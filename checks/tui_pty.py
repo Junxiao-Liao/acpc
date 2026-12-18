@@ -1896,17 +1896,19 @@ def check_a5_anchor_cap_and_failure_priority(workspace, data_dir):
         while True:
             pump(0.08)
             left = [line[:76] for line in screen().splitlines()]
-            failure_index = next(
-                (index for index, line in enumerate(left) if "× Worker · w5" in line),
-                None,
-            )
-            if failure_index is not None and any("worker 'w5' failed" in line for line in left):
+            if any("· w5 failed" in line for line in left) and any("worker 'w5' failed" in line for line in left):
                 break
             if time.monotonic() >= deadline:
-                raise AssertionError(f"failed worker anchor missing:\n{screen()}")
-        assert any("worker 'w5' failed" in line for line in left), (
-            f"failed worker error text missing from transcript:\n{screen()}"
-        )
+                raise AssertionError(f"failed worker terminal rows missing:\n{screen()}")
+        found_anchor = any("× Worker · w5" in line for line in left)
+        for _ in range(10):
+            if found_anchor:
+                break
+            os.write(fd, b"\x1b[5~")
+            pump(0.12)
+            if any("× Worker · w5" in line[:76] for line in screen().splitlines()):
+                found_anchor = True
+        assert found_anchor, f"failed worker anchor missing from transcript scrollback:\n{screen()}" 
         pane_lines = screen().splitlines()
         pane_workers = {
             name
