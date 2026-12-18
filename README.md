@@ -69,7 +69,7 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/research [depth] [topic]` | Run a structured research pass |
 | `/login` | Run the configured login command for the active harness |
 | `/workers` | Toggle the live workers pane (in `--plain`, list live and finished workers) |
-| `/detail` | Toggle concise/full transcript detail (in `--plain`, `/detail concise|full`) |
+| `/detail` | Toggle concise/full transcript detail in `--plain` (`/detail concise|full`); in the TUI, `Ctrl+O` toggles detail |
 | `/bridge` | Connect or disconnect the remote-control bridge to a hosted server |
 | `/connect`, `/live` | Connect or resume the current session's live harness process |
 | `/cancel` | Cancel the active turn |
