@@ -56,12 +56,10 @@ pub(crate) async fn session_controls(
     let session = live_session(&state, id).await?;
     let controls = session.controls().await;
     let (choices, native) = controls.effective_mode_choices();
-    let mut encoded = serde_json::to_value(&controls).map_err(|_| {
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
-    })?;
-    encoded["mode_choices"] = serde_json::to_value(&choices).map_err(|_| {
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
-    })?;
+    let mut encoded = serde_json::to_value(&controls)
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
+    encoded["mode_choices"] = serde_json::to_value(&choices)
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
     encoded["mode_choices_native"] = json!(native);
     Ok(Json(encoded))
 }

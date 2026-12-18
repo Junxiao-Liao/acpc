@@ -1,3 +1,5 @@
+pub(super) mod control;
+
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
@@ -48,20 +50,6 @@ struct SwitchBody {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ModelBody {
-    model_id: String,
-    tier: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EffortBody {
-    thought_level: String,
-    tier: Option<String>,
-}
-
-#[derive(Deserialize)]
 struct ModelQuery {
     q: Option<String>,
 }
@@ -93,9 +81,9 @@ pub(crate) fn router() -> Router<HostedAuth> {
             routing::get(get_form).post(resolve_form),
         )
         .route("/api/works/{id}/switch", routing::post(switch_harness))
-        .route("/api/works/{id}/model", routing::post(set_model))
-        .route("/api/works/{id}/effort", routing::post(set_effort))
-        .route("/api/works/{id}/mode", routing::post(set_mode))
+        .route("/api/works/{id}/model", routing::post(control::set_model))
+        .route("/api/works/{id}/effort", routing::post(control::set_effort))
+        .route("/api/works/{id}/mode", routing::post(control::set_mode))
         .route("/api/works/{id}/models", routing::get(search_models))
 }
 
@@ -306,13 +294,11 @@ async fn work_snapshot(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let snapshot = auth.remote_works.snapshot(&owner, id).await?;
-    let mut encoded = serde_json::to_value(&snapshot).map_err(|_| {
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
-    })?;
-    if let Some(controls) = encoded
-        .get("controls")
-        .and_then(|value| serde_json::from_value::<acpc_protocol::capabilities::SessionControls>(value.clone()).ok())
-    {
+    let mut encoded = serde_json::to_value(&snapshot)
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
+    if let Some(controls) = encoded.get("controls").and_then(|value| {
+        serde_json::from_value::<acpc_protocol::capabilities::SessionControls>(value.clone()).ok()
+    }) {
         let (choices, native) = controls.effective_mode_choices();
         if let Ok(encoded_choices) = serde_json::to_value(&choices) {
             encoded["mode_choices"] = encoded_choices;
@@ -506,104 +492,6 @@ async fn switch_harness(
             BridgeServerMessage::SwitchHarness {
                 request_id: Uuid::new_v4(),
                 harness: body.harness,
-            },
-        )
-        .await?;
-    Ok(Json(reply))
-}
-
-async fn set_model(
-    State(auth): State<HostedAuth>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<ModelBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
-    let id = path_value(id)?;
-    let body = json_body(body)?;
-    let reply = auth
-        .remote_works
-        .dispatch(
-            &owner,
-            id,
-            BridgeServerMessage::SetModel {
-                request_id: Uuid::new_v4(),
-                model_id: body.model_id,
-                tier: body.tier,
-            },
-        )
-        .await?;
-    Ok(Json(reply))
-}
-
-async fn set_effort(
-    State(auth): State<HostedAuth>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<EffortBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
-    let id = path_value(id)?;
-    let body = json_body(body)?;
-    let thought_level = body.thought_level.trim().to_owned();
-    if thought_level.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid thought level"));
-    }
-    let reply = auth
-        .remote_works
-        .dispatch(
-            &owner,
-            id,
-            BridgeServerMessage::SetThoughtLevel {
-                request_id: Uuid::new_v4(),
-                thought_level,
-                tier: body.tier,
-            },
-        )
-        .await?;
-    Ok(Json(reply))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ModeBody {
-    mode_id: String,
-}
-
-async fn set_mode(
-    State(auth): State<HostedAuth>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<ModeBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
-    let id = path_value(id)?;
-    let body = json_body(body)?;
-    let mode_id = body.mode_id.trim().to_owned();
-    if mode_id.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid mode id"));
-    }
-    let summary = auth.remote_works.summary(&owner, id).await?;
-    let hosted = summary.origin == acpc_protocol::remote_work::RemoteWorkOrigin::Hosted;
-    if !hosted
-        && !summary
-            .bridge_capabilities
-            .iter()
-            .any(|cap| cap == "set_mode")
-    {
-        return Err(ApiError(
-            StatusCode::NOT_IMPLEMENTED,
-            "remote peer does not support mode control",
-        ));
-    }
-    let reply = auth
-        .remote_works
-        .dispatch(
-            &owner,
-            id,
-            BridgeServerMessage::SetMode {
-                request_id: Uuid::new_v4(),
-                mode_id,
             },
         )
         .await?;

@@ -86,7 +86,10 @@ async fn resume_session_inner(
     };
     let tier_preference = state
         .store
-        .get_tier_preferences(acpc_protocol::orchestration::Tier::Lead, &binding.harness_id)
+        .get_tier_preferences(
+            acpc_protocol::orchestration::Tier::Lead,
+            &binding.harness_id,
+        )
         .await
         .ok()
         .and_then(|values| values.model_id);
