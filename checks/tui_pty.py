@@ -1892,12 +1892,18 @@ def check_a5_anchor_cap_and_failure_priority(workspace, data_dir):
         os.write(fd, b"a5 batch\r")
         wait_screen(screen, pump, "lead-final:", timeout=10.0)
         wait_screen(screen, pump, "Type a message or /help")
-        left = [line[:76] for line in screen().splitlines()]
-        failure_index = next(
-            (index for index, line in enumerate(left) if "× Worker · w5" in line),
-            None,
-        )
-        assert failure_index is not None, f"failed worker anchor missing:\n{screen()}"
+        deadline = time.monotonic() + 6.0
+        while True:
+            pump(0.08)
+            left = [line[:76] for line in screen().splitlines()]
+            failure_index = next(
+                (index for index, line in enumerate(left) if "× Worker · w5" in line),
+                None,
+            )
+            if failure_index is not None and any("worker 'w5' failed" in line for line in left):
+                break
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"failed worker anchor missing:\n{screen()}")
         assert any("worker 'w5' failed" in line for line in left), (
             f"failed worker error text missing from transcript:\n{screen()}"
         )
