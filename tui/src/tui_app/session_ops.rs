@@ -309,11 +309,7 @@ pub async fn finalize_active(
     );
     live.set_orchestration_override(orchestration).await;
     if !state.approval_mode.trim().is_empty() {
-        live.broker()
-            .set_policy(acpc_protocol::approval_mode::classify_mode_id(
-                &state.approval_mode,
-            ))
-            .await;
+        live.initialize_mode(state.approval_mode.clone()).await;
     }
     let decision_events = live.broker().subscribe();
     ActiveSession {

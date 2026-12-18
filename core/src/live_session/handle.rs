@@ -307,6 +307,19 @@ impl LiveSession {
         .await
     }
 
+    pub async fn initialize_mode(&self, mode_id: String) {
+        let mode_id = mode_id.trim().to_owned();
+        if mode_id.is_empty() {
+            return;
+        }
+        self.inner
+            .broker
+            .set_policy(acpc_protocol::approval_mode::classify_mode_id(&mode_id))
+            .await;
+        *self.inner.shared.desired_mode.lock().await = Some(mode_id);
+        *self.inner.shared.desired_mode_pending.lock().await = false;
+    }
+
     pub async fn set_mode(&self, mode_id: String) -> anyhow::Result<()> {
         let mode_id = mode_id.trim().to_owned();
         anyhow::ensure!(!mode_id.is_empty(), "mode id must not be empty");

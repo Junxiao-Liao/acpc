@@ -151,6 +151,7 @@ async fn create_session_inner(
         requested_model.as_deref(),
     )
     .await;
+    let initial_mode = apply_initial_mode(&mut session, &settings.approval_mode).await;
     let binding = Event::HarnessBound {
         harness_id,
         native_session_id: session.native_id.clone(),
@@ -177,8 +178,8 @@ async fn create_session_inner(
         lease,
         workspace,
     );
-    if !settings.approval_mode.trim().is_empty() {
-        let _ = live.set_mode(settings.approval_mode.clone()).await;
+    if let Some(mode) = initial_mode {
+        live.initialize_mode(mode).await;
     }
     let inserted = {
         let mut sessions = state.sessions.lock().await;
@@ -218,6 +219,21 @@ async fn delete_session_inner(state: HostState, id: Uuid) -> Result<StatusCode, 
     };
     session.stop().await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn apply_initial_mode(
+    session: &mut acpc_core::Session,
+    approval_mode: &str,
+) -> Option<String> {
+    if !approval_mode.trim().is_empty()
+        && let Ok(resolved) = session.set_mode(approval_mode).await
+    {
+        return Some(resolved);
+    }
+    session
+        .controls()
+        .mode_option()
+        .and_then(|option| option.current_value_str().map(str::to_owned))
 }
 
 pub(crate) async fn live_session(state: &HostState, id: Uuid) -> Result<LiveSession, ApiError> {

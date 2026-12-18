@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::extract::path_value;
 use crate::mutation::commit;
-use crate::sessions::SESSION_LIMIT;
+use crate::sessions::{SESSION_LIMIT, apply_initial_mode};
 use crate::workspace::stored_workspace_path;
 use crate::{DetailedError, HostState};
 
@@ -89,9 +89,10 @@ async fn resume_session_inner(
         requested_model.as_deref(),
     )
     .await;
+    let initial_mode = apply_initial_mode(&mut session, &settings.approval_mode).await;
     let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
-    if !settings.approval_mode.trim().is_empty() {
-        let _ = live.set_mode(settings.approval_mode.clone()).await;
+    if let Some(mode) = initial_mode {
+        live.initialize_mode(mode).await;
     }
     let inserted = {
         let mut sessions = state.sessions.lock().await;
