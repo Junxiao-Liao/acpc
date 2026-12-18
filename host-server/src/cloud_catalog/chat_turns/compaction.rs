@@ -16,6 +16,7 @@ pub(crate) async fn summarize(
     budget: &ModelBudget,
     prior: Option<&str>,
     exchanges: &[Exchange],
+    effort: Option<&str>,
 ) -> Result<String, ApiError> {
     if exchanges.is_empty() {
         return Err(ApiError(
@@ -38,6 +39,9 @@ pub(crate) async fn summarize(
         .start_target(target, model, None, false)
         .await
         .map_err(|_| ApiError(StatusCode::BAD_GATEWAY, "hosted compaction runtime failed"))?;
+    if let Some(effort) = effort {
+        acpc_core::apply_thought_level_if_available(&mut session, effort).await;
+    }
     let answer = Arc::new(Mutex::new(AnswerCollector::default()));
     let collector = Arc::clone(&answer);
     let result = session

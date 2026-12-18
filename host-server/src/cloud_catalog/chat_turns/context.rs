@@ -56,11 +56,12 @@ pub(crate) async fn turn_snapshot(
     let transaction = connection.transaction().await.map_err(|_| unavailable())?;
     let mut rows = transaction
         .query(
-            "SELECT COALESCE(p.instructions, ''), c.project_id, cs.active_harness, cs.active_model, pd.default_harness, pd.default_model
+            "SELECT COALESCE(p.instructions, ''), c.project_id, cs.active_harness, cs.active_model, pd.default_harness, pd.default_model, cp.effort
              FROM chats c
              LEFT JOIN chat_projects p ON p.owner = c.owner AND p.id = c.project_id
              LEFT JOIN chat_settings cs ON cs.owner = c.owner AND cs.chat_id = c.id
              LEFT JOIN project_defaults pd ON pd.owner = c.owner AND pd.project_id = c.project_id
+             LEFT JOIN chat_control_preferences cp ON cp.owner = c.owner AND cp.chat_id = c.id
              WHERE c.owner = ?1 AND c.id = ?2",
             turso::params![owner.to_owned(), key.clone()],
         )
@@ -77,6 +78,8 @@ pub(crate) async fn turn_snapshot(
     let chat_model = crate::cloud_catalog::store::optional_text(&row, 3)?;
     let project_harness = crate::cloud_catalog::store::optional_text(&row, 4)?;
     let project_model = crate::cloud_catalog::store::optional_text(&row, 5)?;
+    let effort = crate::cloud_catalog::store::optional_text(&row, 6)?
+        .filter(|value| !value.trim().is_empty());
     drop(rows);
     let notes = match project_id {
         Some(project_id) => {
@@ -116,8 +119,9 @@ pub(crate) async fn turn_snapshot(
     if head != expected_seq {
         return Err(crate::cloud_catalog::store::stale_cursor());
     }
-    let choice = resolve_choice(
+    let choice = routing::resolve_choice(
         runtime,
+        effort,
         chat_harness,
         chat_model,
         project_harness,
@@ -194,45 +198,6 @@ pub(crate) async fn turn_snapshot(
         summary: stored,
         revision,
         exchanges,
-    })
-}
-
-fn resolve_choice(
-    runtime: &HostedRuntime,
-    chat_harness: Option<String>,
-    chat_model: Option<String>,
-    project_harness: Option<String>,
-    project_model: Option<String>,
-) -> Result<routing::EffectiveTarget, ApiError> {
-    let (harness, model, source) = if let Some(harness) = chat_harness {
-        (harness, chat_model, "chat")
-    } else if project_harness.is_some() || project_model.is_some() {
-        let host = runtime
-            .target(None)
-            .map_err(|_| unavailable_target())?
-            .0
-            .to_owned();
-        (project_harness.unwrap_or(host), project_model, "project")
-    } else {
-        let host = runtime
-            .target(None)
-            .map_err(|_| unavailable_target())?
-            .0
-            .to_owned();
-        (host, None, "host")
-    };
-    let (_, target) = runtime
-        .target(Some(&harness))
-        .map_err(|_| unavailable_target())?;
-    let model = match model {
-        Some(model) if target.models.contains_key(&model) => model,
-        Some(_) => return Err(unavailable_target()),
-        None => target.default_model.clone(),
-    };
-    Ok(routing::EffectiveTarget {
-        harness,
-        model,
-        source,
     })
 }
 

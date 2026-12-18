@@ -114,6 +114,10 @@ export function fetchAttempt(id: string, requestId: string, signal?: AbortSignal
   return request<AttemptPreview>(`/api/cloud/chats/${encodeURIComponent(id)}/attempt?request_id=${encodeURIComponent(requestId)}`, { signal })
 }
 
+export function setCloudEffort(id: string, thoughtLevel: string, signal?: AbortSignal): Promise<unknown> {
+  return request(`/api/cloud/chats/${encodeURIComponent(id)}/effort`, { method: 'POST', body: { thought_level: thoughtLevel }, signal })
+}
+
 export function fetchChatTargets(id: string, signal?: AbortSignal): Promise<TargetsResponse> {
   return request<TargetsResponse>(`/api/cloud/chats/${encodeURIComponent(id)}/targets`, { signal })
 }

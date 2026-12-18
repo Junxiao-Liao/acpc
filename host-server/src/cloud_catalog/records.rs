@@ -42,6 +42,12 @@ pub(super) struct ChatSwitchInput {
     pub(super) model: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ChatEffortInput {
+    pub(super) thought_level: String,
+}
+
 #[derive(Serialize)]
 pub(super) struct ProjectRecord {
     pub(super) id: Uuid,

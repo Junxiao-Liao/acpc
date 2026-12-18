@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 
 import { fetchSecretStatus } from './api'
 import { ArtifactPane } from './ArtifactPane'
+import { CloudEffortControl } from './CloudEffortControl'
 import { CloudTargetControl } from './CloudTargetControl'
 import type { Artifact } from './artifacts'
 import { pendingForms } from './formProjection'
@@ -285,11 +286,14 @@ export function Conversation({
         </button>
       )}
       {selection.kind === 'cloud' && !view.closed && (
-        <CloudTargetControl
-          chatId={selection.id}
-          idle={!view.sending && !activeTurn && (view.preview === null || ['idle', 'saved', 'failed', 'unknown'].includes(view.preview.status))}
-          onSwitch={view.switchCloudTarget}
-        />
+        <>
+          <CloudTargetControl
+            chatId={selection.id}
+            idle={!view.sending && !activeTurn && (view.preview === null || ['idle', 'saved', 'failed', 'unknown'].includes(view.preview.status))}
+            onSwitch={view.switchCloudTarget}
+          />
+          <CloudEffortControl chatId={selection.id} refreshKey={view.sending} />
+        </>
       )}
       {selection.kind === 'secret' && (
         <>

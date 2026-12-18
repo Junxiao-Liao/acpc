@@ -54,6 +54,11 @@ while True:
         write({"jsonrpc":"2.0","id":req,"result":{}})
     elif method == "session/set_config_option":
         config_id = params.get("configId", "")
+        try:
+            with open(os.path.join(os.path.dirname(__file__), "prompts.jsonl"), "a", encoding="utf-8") as log:
+                log.write(json.dumps({"config_write": {"id": config_id, "value": params.get("value")}}, separators=(",", ":")) + "\n")
+        except Exception:
+            pass
         if config_id == "thought_level":
             write({"jsonrpc":"2.0","id":req,"result":{"configOptions":[{"id":"thought_level","category":"thought_level","type":"select","currentValue":params.get("value","medium"),"options":[{"value":"low","name":"Low"},{"value":"medium","name":"Medium"},{"value":"high","name":"High"}]}]}})
         else:
@@ -336,6 +341,13 @@ def hosted_case(root, config):
             assert status == 200, (status, switched)
             status, targets_after, _ = auth.request(port, "GET", "/api/cloud/chats/" + chat + "/targets", headers=owner)
             assert (targets_after["harness"], targets_after["model"], targets_after["source"]) == ("alpha", "alpha-fast", "chat"), targets_after
+            assert [item["value"] for item in targets_after.get("effort_options", [])] == ["low", "medium", "high"], targets_after
+
+            status, effort_set, _ = auth.request(port, "POST", "/api/cloud/chats/" + chat + "/effort", {"thought_level": "high"}, owner)
+            assert status == 200 and effort_set.get("thought_level") == "high", (status, effort_set)
+            assert auth.request(port, "POST", "/api/cloud/chats/" + chat + "/effort", {"thought_level": "high"}, foreign)[0] == 404
+            status, targets_effort, _ = auth.request(port, "GET", "/api/cloud/chats/" + chat + "/targets", headers=owner)
+            assert targets_effort.get("effort") == "high", targets_effort
 
             head = current_head(port, chat, owner)
             status, turn, _ = post_turn(port, chat, owner, "tool heavy", head)
@@ -346,6 +358,9 @@ def hosted_case(root, config):
             assert all(update.get("status") == "completed" for update in tool_updates), tool_updates
             assert len(turn) == 23, turn
             assert answer_text(turn).startswith("answer:sha256:01010:alpha-fast:tool heavy:h2"), answer_text(turn)
+            log_entries = [json.loads(line) for line in open(config.parent / "prompts.jsonl", encoding="utf-8") if line.strip()]
+            writes = [entry for entry in log_entries if entry.get("config_write", {}).get("id") == "thought_level"]
+            assert any(entry["config_write"]["value"] == "high" for entry in writes), log_entries[-6:]
 
             status, history, _ = auth.request(port, "GET", "/api/cloud/chats/" + chat + "/history", headers=owner)
             assert status == 200, (status, history)

@@ -104,6 +104,9 @@ export type TargetsResponse = {
   harness: string | null
   model: string | null
   source: 'chat' | 'project' | 'host' | null
+  effort?: string | null
+  effort_options?: Array<{ value: string; name: string }>
+  current_effort?: string | null
 }
 
 export type AttentionItem = {

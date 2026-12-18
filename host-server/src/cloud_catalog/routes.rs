@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use super::page::{self, PageQuery};
 use super::records::{
-    ChatInput, ChatRecord, ChatSwitchInput, ProjectFileInput, ProjectFileRecord, ProjectInput,
-    ProjectRecord, ProjectUpdateInput, ResearchEvidenceRecord, valid_file_name,
+    ChatEffortInput, ChatInput, ChatRecord, ChatSwitchInput, ProjectFileInput, ProjectFileRecord,
+    ProjectInput, ProjectRecord, ProjectUpdateInput, ResearchEvidenceRecord, valid_file_name,
     valid_optional_identifier, valid_title,
 };
 use super::store::CloudCatalog;
@@ -51,6 +51,10 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
         .route("/api/cloud/chats/{id}/targets", routing::get(chat_targets))
         .route("/api/cloud/chats/{id}/history", routing::get(chat_history))
         .route("/api/cloud/chats/{id}/switch", routing::post(switch_chat))
+        .route(
+            "/api/cloud/chats/{id}/effort",
+            routing::post(set_chat_effort),
+        )
         .route(
             "/api/cloud/chats/{id}/research",
             routing::get(list_research),
@@ -191,7 +195,7 @@ async fn cloud_targets(
         StatusCode::NOT_FOUND,
         "hosted runtime unavailable",
     ))?;
-    let response = super::chat_turns::routing::targets_response(&runtime, None)?;
+    let response = super::chat_turns::routing::targets_response(&runtime, None, None)?;
     Ok(Json(response))
 }
 
@@ -222,7 +226,22 @@ async fn chat_targets(
             Err(error) if error.0 == StatusCode::NOT_FOUND => return Err(error),
             Err(_) => None,
         };
-    let response = super::chat_turns::routing::targets_response(&runtime, effective.as_ref())?;
+    let discovered = match effective.as_ref() {
+        Some(choice) => catalog
+            .effort_options(&choice.harness, &choice.model)
+            .await
+            .ok()
+            .flatten()
+            .map(|(encoded, current)| {
+                (
+                    super::chat_turns::routing::parse_effort_options(&encoded),
+                    current,
+                )
+            }),
+        None => None,
+    };
+    let response =
+        super::chat_turns::routing::targets_response(&runtime, effective.as_ref(), discovered)?;
     Ok(Json(response))
 }
 
@@ -283,6 +302,11 @@ async fn switch_chat(
                     "hosted target launch or model validation failed",
                 )
             })?;
+        crate::cloud_catalog::turn::capture_effort_options(
+            &probe,
+            Some((&catalog, harness.as_str())),
+        )
+        .await;
         let native_id = probe.native_id.clone();
         probe.shutdown().await;
         super::chat_turns::routing::commit_switch(
@@ -302,6 +326,43 @@ async fn switch_chat(
     body: Result<Json<ChatSwitchInput>, JsonRejection>,
 ) -> Result<Json<Vec<SessionEvent>>, ApiError> {
     let _ = (auth, headers, path_value(id)?, json_body(body)?);
+    Err(ApiError(
+        StatusCode::NOT_FOUND,
+        "hosted runtime unavailable",
+    ))
+}
+
+#[cfg(target_os = "linux")]
+async fn set_chat_effort(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<ChatEffortInput>, JsonRejection>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let body = json_body(body)?;
+    let effort = body.thought_level.trim().to_owned();
+    if effort.is_empty() || effort.len() > 120 {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid thought level"));
+    }
+    if auth.runtime.is_none() {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "hosted runtime unavailable",
+        ));
+    }
+    catalog.chat_exists(&owner, id).await?;
+    commit(async move {
+        catalog.set_chat_effort(&owner, id, &effort).await?;
+        Ok(Json(serde_json::json!({"thought_level": effort})))
+    })
+    .await
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn set_chat_effort() -> Result<Json<serde_json::Value>, ApiError> {
     Err(ApiError(
         StatusCode::NOT_FOUND,
         "hosted runtime unavailable",

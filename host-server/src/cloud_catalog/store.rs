@@ -6,6 +6,8 @@ use axum::http::StatusCode;
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
+mod controls;
+
 use super::changes::CatalogChanges;
 use super::page::CatalogPage;
 use super::records::{ChatRecord, ResearchEvidenceRecord};
@@ -46,6 +48,9 @@ pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
         .await?;
     connection
         .execute_batch(include_str!("0003_hosted_turns.sql"))
+        .await?;
+    connection
+        .execute_batch(include_str!("0004_hosted_controls.sql"))
         .await?;
     ensure_column(
         &connection,

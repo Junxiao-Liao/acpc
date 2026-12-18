@@ -197,6 +197,10 @@ pub(super) async fn execute_durable_turn(
             plan.prompt,
             lease.as_ref(),
             progress.clone(),
+            TurnControls {
+                effort: snapshot.choice.effort.as_deref(),
+                discovery: Some((&catalog, &snapshot.choice.harness)),
+            },
         )
         .await?;
         if text.trim().is_empty() {
@@ -326,6 +330,7 @@ async fn prepare_prompt(
             model_budget,
             prior.as_deref(),
             &snapshot.exchanges[covered..end],
+            snapshot.choice.effort.as_deref(),
         )
         .await
         {
@@ -343,6 +348,7 @@ async fn prepare_prompt(
                             model_budget,
                             prior.as_deref(),
                             &snapshot.exchanges[covered..refined_end],
+                            snapshot.choice.effort.as_deref(),
                         )
                         .await?;
                         let refined_candidate = build(Some(&refined), refined_end);
@@ -418,6 +424,45 @@ fn compaction_end(
     Ok(end.max(covered + 1).min(exchanges.len()))
 }
 
+pub(crate) async fn capture_effort_options(
+    session: &acpc_core::Session,
+    discovery: Option<(&CloudCatalog, &str)>,
+) {
+    let Some((catalog, harness)) = discovery else {
+        return;
+    };
+    let Some(model) = session.controls().current_model.clone() else {
+        return;
+    };
+    let Some(option) = session.controls().thought_level_option() else {
+        return;
+    };
+    let Some(options) = option.select_options() else {
+        return;
+    };
+    if options.is_empty() {
+        return;
+    }
+    let current = option.current_value_str().map(str::to_owned);
+    let encoded = match serde_json::to_string(
+        &options
+            .iter()
+            .map(|choice| json!({"value": choice.value, "name": choice.name}))
+            .collect::<Vec<_>>(),
+    ) {
+        Ok(encoded) => encoded,
+        Err(_) => return,
+    };
+    let _ = catalog
+        .save_effort_options(harness, &model, &encoded, current.as_deref())
+        .await;
+}
+
+struct TurnControls<'a> {
+    effort: Option<&'a str>,
+    discovery: Option<(&'a CloudCatalog, &'a str)>,
+}
+
 async fn run_prompt(
     runtime: HostedRuntime,
     target: &crate::hosted_runtime::Target,
@@ -425,11 +470,16 @@ async fn run_prompt(
     prompt: String,
     lease: Option<&WorkspaceLease>,
     progress: Option<TurnProgress>,
+    controls: TurnControls<'_>,
 ) -> Result<(String, Vec<Value>, String), ApiError> {
     let mut session = runtime
         .start_target(target, model, lease, false)
         .await
         .map_err(|_| runtime_error())?;
+    if let Some(effort) = controls.effort {
+        acpc_core::apply_thought_level_if_available(&mut session, effort).await;
+    }
+    capture_effort_options(&session, controls.discovery).await;
     let native_id = session.native_id.clone();
     if let Some(progress) = &progress {
         progress("generating", None);
