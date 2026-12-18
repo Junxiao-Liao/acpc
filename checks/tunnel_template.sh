@@ -22,11 +22,19 @@ container="$(podman ps -q --filter "label=com.docker.compose.project=$COMPOSE_PR
 test -n "$container"
 test -z "$(podman port "$container")"
 podman run --rm "$CLOUDFLARED_IMAGE" tunnel run --help | grep -- --token-file
-podman run --rm -i --network "container:$container" docker.io/library/python:3.12-alpine python - <<'PY'
+address="$(podman inspect "$container" --format '{{.NetworkSettings.IPAddress}}')"
+if test -z "$address"; then
+    pod="$(podman inspect "$container" --format '{{.Pod}}')"
+    test -n "$pod"
+    address="$(podman pod inspect "$pod" --format '{{.InfraContainerID}}' | xargs podman inspect --format '{{.NetworkSettings.IPAddress}}')"
+fi
+test -n "$address"
+ACPC_PROBE_ADDRESS="$address" python3 - <<'PY'
 import http.client
+import os
 
 def request(headers):
-    connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
+    connection = http.client.HTTPConnection(os.environ["ACPC_PROBE_ADDRESS"], 8080, timeout=5)
     try:
         connection.request("GET", "/api/cloud/chats", headers=headers)
         response = connection.getresponse()
