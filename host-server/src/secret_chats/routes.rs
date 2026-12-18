@@ -44,10 +44,7 @@ pub(crate) fn router() -> Router<HostedAuth> {
             "/api/secret-chats/{id}/effort",
             axum::routing::post(set_effort),
         )
-        .route(
-            "/api/secret-chats/{id}/mode",
-            axum::routing::post(set_mode),
-        )
+        .route("/api/secret-chats/{id}/mode", axum::routing::post(set_mode))
         .route(
             "/api/secret-chats/{id}/permissions/{decision_id}",
             axum::routing::post(resolve_permission),

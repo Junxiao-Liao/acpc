@@ -128,12 +128,14 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'setEffort',
       'setMode',
       'setModel',
+      'setTierPreferences',
       'settings',
       'skills',
       'startLogin',
       'subscribeSession',
       'switchHarness',
       'syncRegistry',
+      'tierTargets',
     ])
     expect(isolation.functions).toBe(true)
 

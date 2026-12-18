@@ -290,7 +290,9 @@ fn tier_topology_active(
     let orchestration = settings.active_orchestration();
     match tier {
         Tier::Lead => true,
-        Tier::Middle => orchestration.as_ref().is_some_and(|orch| orch.middle.is_some()),
+        Tier::Middle => orchestration
+            .as_ref()
+            .is_some_and(|orch| orch.middle.is_some()),
         Tier::Worker => orchestration.is_some(),
     }
 }
@@ -352,9 +354,15 @@ pub(crate) async fn tier_targets(
             target["model_id"] = json!(saved.model_id);
             target["effort"] = json!(saved.effort);
             target["revision"] = json!(saved.revision);
-            target["effective_model"] = json!(resolution.as_ref().and_then(|value| value.model_id.clone()));
-            target["effective_effort"] = json!(resolution.as_ref().and_then(|value| value.effort.clone()));
-            target["source"] = json!(resolution.as_ref().map(|value| format!("{:?}", value.source)));
+            target["effective_model"] =
+                json!(resolution.as_ref().and_then(|value| value.model_id.clone()));
+            target["effective_effort"] =
+                json!(resolution.as_ref().and_then(|value| value.effort.clone()));
+            target["source"] = json!(
+                resolution
+                    .as_ref()
+                    .map(|value| format!("{:?}", value.source))
+            );
             target["model_choices"] = json!(choices);
         }
         targets.push(target);
@@ -369,7 +377,10 @@ pub(crate) async fn set_tier_preferences_route(
     use acpc_protocol::orchestration::Tier;
     let body = json_body(body)?;
     let tier = Tier::parse(body.tier.trim()).ok_or_else(|| {
-        DetailedError::message(StatusCode::BAD_REQUEST, "unknown tier; use lead, middle or worker")
+        DetailedError::message(
+            StatusCode::BAD_REQUEST,
+            "unknown tier; use lead, middle or worker",
+        )
     })?;
     let harnesses = state.store.list_harnesses().await.map_err(|_| {
         DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable")
@@ -427,7 +438,9 @@ pub(crate) async fn set_tier_preferences_route(
         .store
         .get_tier_preferences(tier, &configured)
         .await
-        .map_err(|_| DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "preferences unavailable"))?;
+        .map_err(|_| {
+            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "preferences unavailable")
+        })?;
     match model {
         Some(model) => {
             state
@@ -441,7 +454,10 @@ pub(crate) async fn set_tier_preferences_route(
                 )
                 .await
                 .map_err(|error| {
-                    DetailedError::message(StatusCode::CONFLICT, format!("preference save failed: {error}"))
+                    DetailedError::message(
+                        StatusCode::CONFLICT,
+                        format!("preference save failed: {error}"),
+                    )
                 })?;
         }
         None => {
@@ -462,7 +478,10 @@ pub(crate) async fn set_tier_preferences_route(
                     "select a model for this tier before setting effort",
                 ));
             };
-            if body.expected_revision.is_some_and(|expected| expected != saved_before.revision) {
+            if body
+                .expected_revision
+                .is_some_and(|expected| expected != saved_before.revision)
+            {
                 return Err(DetailedError::message(
                     StatusCode::CONFLICT,
                     "tier preferences changed concurrently; reload and retry",
@@ -481,7 +500,9 @@ pub(crate) async fn set_tier_preferences_route(
         .store
         .get_tier_preferences(tier, &configured)
         .await
-        .map_err(|_| DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "preferences unavailable"))?;
+        .map_err(|_| {
+            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "preferences unavailable")
+        })?;
     Ok(Json(json!({
         "tier": tier.as_str(),
         "harness_id": configured,
