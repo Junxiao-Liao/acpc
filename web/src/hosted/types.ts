@@ -56,6 +56,7 @@ export type RemoteWorkSummary = {
   active: boolean
   created_at_ms: number
   controls?: SessionControls
+  bridge_capabilities?: string[]
   expires_at_ms?: number
 }
 export type Conversation = {
@@ -66,6 +67,7 @@ export type Conversation = {
   harness?: string
   cwd?: string
   controls?: SessionControls
+  bridge_capabilities?: string[]
   expires_at_ms?: number
 }
 export type SessionEvent = {

@@ -322,6 +322,10 @@ export function setWorkModel(id: string, modelId: string, signal?: AbortSignal):
   return request(`/api/works/${encodeURIComponent(id)}/model`, { method: 'POST', body: { model_id: modelId }, signal })
 }
 
+export function setWorkMode(id: string, modeId: string, signal?: AbortSignal): Promise<unknown> {
+  return request(`/api/works/${encodeURIComponent(id)}/mode`, { method: 'POST', body: { mode_id: modeId }, signal })
+}
+
 export function setWorkEffort(id: string, thoughtLevel: string, signal?: AbortSignal): Promise<unknown> {
   return request(`/api/works/${encodeURIComponent(id)}/effort`, { method: 'POST', body: { thought_level: thoughtLevel }, signal })
 }

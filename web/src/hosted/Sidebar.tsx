@@ -179,6 +179,7 @@ export function Sidebar({
                     harness: work.harness,
                     cwd: work.cwd,
                     controls: work.controls,
+                    bridge_capabilities: work.bridge_capabilities,
                   },
                   work.origin === 'local' ? 'Local' : 'Hosted',
                 ),

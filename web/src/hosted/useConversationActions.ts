@@ -13,6 +13,7 @@ import {
   listCloudResearch,
   searchWorkModels,
   setWorkEffort,
+  setWorkMode,
   setWorkModel,
   submitCloud,
   submitCloudResearch,
@@ -398,6 +399,22 @@ export function useConversationActions({
     [id, kind],
   )
 
+  const selectMode = useCallback(
+    async (modeId: string): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || signal.aborted || kind !== 'work') return false
+      try {
+        await setWorkMode(id, modeId, signal)
+        setNotice(`Execution mode switched to ${modeId}.`)
+        return true
+      } catch {
+        if (!signal.aborted) setNotice('Could not change execution mode right now.')
+        return false
+      }
+    },
+    [id, kind],
+  )
+
   return {
     send,
     closeChat,
@@ -408,6 +425,7 @@ export function useConversationActions({
     searchModels,
     selectModel,
     selectEffort,
+    selectMode,
     switchCloudTarget,
   }
 }

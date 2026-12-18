@@ -248,6 +248,7 @@ export function Workspace() {
         harness: created.harness,
         cwd: created.cwd,
         controls: created.controls,
+        bridge_capabilities: created.bridge_capabilities,
       })
     } catch (error) {
       actionFailure(error, 'Could not start a hosted work.', signal)
@@ -328,6 +329,7 @@ export function Workspace() {
           harness: work.harness,
           cwd: work.cwd,
           controls: work.controls,
+          bridge_capabilities: work.bridge_capabilities,
         }
       }
     } else if (item.kind === 'secret') {

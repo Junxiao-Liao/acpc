@@ -200,15 +200,31 @@ async fn run_bridge_socket(auth: HostedAuth, owner: String, socket: WebSocket) {
         .await;
 }
 
+fn encode_work_summary(
+    summary: &acpc_protocol::remote_work::RemoteWorkSummary,
+) -> Result<Value, ApiError> {
+    let mut encoded = serde_json::to_value(summary)
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
+    let (choices, native) = summary.controls.effective_mode_choices();
+    if let Some(controls) = encoded.get_mut("controls") {
+        controls["mode_choices"] = serde_json::to_value(&choices)
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
+        controls["mode_choices_native"] = json!(native);
+    }
+    Ok(encoded)
+}
+
 async fn list_works(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let works = auth.remote_works.list(&owner).await;
-    Ok(Json(serde_json::to_value(works).map_err(|_| {
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
-    })?))
+    let encoded = works
+        .iter()
+        .map(encode_work_summary)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(Value::Array(encoded)))
 }
 
 #[cfg(target_os = "linux")]
@@ -294,17 +310,8 @@ async fn work_snapshot(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let snapshot = auth.remote_works.snapshot(&owner, id).await?;
-    let mut encoded = serde_json::to_value(&snapshot)
+    let encoded = serde_json::to_value(&snapshot)
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
-    if let Some(controls) = encoded.get("controls").and_then(|value| {
-        serde_json::from_value::<acpc_protocol::capabilities::SessionControls>(value.clone()).ok()
-    }) {
-        let (choices, native) = controls.effective_mode_choices();
-        if let Ok(encoded_choices) = serde_json::to_value(&choices) {
-            encoded["mode_choices"] = encoded_choices;
-            encoded["mode_choices_native"] = json!(native);
-        }
-    }
     Ok(Json(encoded))
 }
 

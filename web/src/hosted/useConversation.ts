@@ -43,6 +43,7 @@ export type ConversationView = {
   runResearch: (topic: string, depth: ResearchDepth) => Promise<boolean>
   searchModels: (query: string) => Promise<ModelSearchResult>
   selectModel: (modelId: string) => Promise<boolean>
+  selectMode: (modeId: string) => Promise<boolean>
   selectEffort: (thoughtLevel: string) => Promise<boolean>
   switchCloudTarget: (harness: string, model: string) => Promise<boolean>
 }
@@ -530,6 +531,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     searchModels,
     selectModel,
     selectEffort,
+    selectMode,
     switchCloudTarget,
   } = useConversationActions({
     kind,
@@ -584,6 +586,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     searchModels,
     selectModel,
     selectEffort,
+    selectMode,
     switchCloudTarget,
   }
 }

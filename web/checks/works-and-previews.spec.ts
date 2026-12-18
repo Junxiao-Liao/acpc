@@ -23,12 +23,17 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
     origin: 'local',
     active: true,
     created_at_ms: 30,
+    bridge_capabilities: ['set_mode'],
     controls: {
       models: [
         { id: 'model-alpha', name: 'Alpha Fast' },
         { id: 'model-beta', name: 'Beta Reasoning' },
       ],
       current_model: 'model-alpha',
+      mode_choices: [
+        { value: 'manual', name: 'Ask' },
+        { value: 'auto', name: 'Auto' },
+      ],
       config_options: [
         {
           id: 'thought-level',
@@ -53,6 +58,7 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   const files: Array<{ id: string; project_id: string; name: string; content: string; created_at_ms: number }> = []
   let chosenModel = ''
   let chosenEffort = ''
+  let chosenMode = ''
   let approvedDecision = ''
 
   const richMessage = [
@@ -177,6 +183,10 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
       chosenEffort = (route.request().postDataJSON() as { thought_level: string }).thought_level
       return route.fulfill({ json: { thought_level: chosenEffort } })
     }
+    if (url.pathname === `/api/works/${work.id}/mode` && method === 'POST') {
+      chosenMode = (route.request().postDataJSON() as { mode_id: string }).mode_id
+      return route.fulfill({ json: { mode: chosenMode } })
+    }
     if (url.pathname === `/api/works/${work.id}/permissions/${decisionId}` && method === 'POST') {
       approvedDecision = (route.request().postDataJSON() as { decision: string }).decision
       workEvents.push({
@@ -246,6 +256,12 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await page.getByLabel('Search models').press('Escape')
   await expect(page.getByRole('dialog', { name: 'Choose model and effort' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Model: model-beta · medium' })).toBeFocused()
+
+  const modeSelect = page.getByLabel('Execution mode')
+  await expect(modeSelect).toBeVisible()
+  await expect(modeSelect.locator('option')).toHaveText(['Mode: Ask', 'Mode: Auto'])
+  await modeSelect.selectOption('auto')
+  await expect.poll(() => chosenMode).toBe('auto')
 
   await page.getByRole('button', { name: 'Approve once', exact: true }).click()
   expect(approvedDecision).toBe('approve')

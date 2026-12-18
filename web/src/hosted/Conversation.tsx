@@ -7,7 +7,7 @@ import { CloudTargetControl } from './CloudTargetControl'
 import type { Artifact } from './artifacts'
 import { pendingForms } from './formProjection'
 import { ModelSearchControl } from './ModelSearchControl'
-import { liveControlValues, thoughtLevelControl } from './modelEffort'
+import { liveControlValues, modeControl, thoughtLevelControl } from './modelEffort'
 import { PermissionPrompt } from './PermissionPrompt'
 import { pendingPermissions } from './permissions'
 import { ResearchPanel } from './ResearchPanel'
@@ -181,6 +181,15 @@ export function Conversation({
     selection.kind === 'cloud' || (selection.kind === 'work' && selection.controls?.supports_research === true)
   const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
   const canControlSession = selection.kind === 'work' && ((selection.controls?.models.length ?? 0) > 0 || controlEffortOptions.length > 0)
+  const modeControlOptions = modeControl(selection.controls)
+  const controlModeOptions = liveControls.modeOptions ?? modeControlOptions.options
+  const supportsMode = selection.kind === 'work'
+    && (selection.origin === 'hosted' || (selection.bridge_capabilities ?? []).includes('set_mode'))
+  const [optimisticMode, setOptimisticMode] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    setOptimisticMode(undefined)
+  }, [selection.id, liveControls.mode, modeControlOptions.current])
+  const currentMode = optimisticMode ?? liveControls.mode ?? modeControlOptions.current ?? controlModeOptions[0]?.value
 
   const submitSwitch = async (event: FormEvent) => {
     event.preventDefault()
@@ -213,21 +222,43 @@ export function Conversation({
     </>
   )
   const modelControl = canControlSession && !view.closed ? (
-    <ModelSearchControl
-      currentModel={optimisticModel ?? liveControls.model ?? selection.controls?.current_model}
-      currentEffort={optimisticEffort ?? liveControls.effort ?? (controlEffortOptions.length === 0 && liveControls.effortOptions !== undefined ? undefined : thoughtControl.current)}
-      effortOptions={controlEffortOptions}
-      disabled={!view.ready}
-      search={view.searchModels}
-      onSelect={async (modelId) => {
-        const selected = await view.selectModel(modelId)
-        if (selected) setOptimisticModel(modelId)
-        return selected
-      }}
-      onEffortSelect={async (thoughtLevel) => {
-        if (await view.selectEffort(thoughtLevel)) setOptimisticEffort(thoughtLevel)
-      }}
-    />
+    <div className="inline-control">
+      {supportsMode && controlModeOptions.length > 0 && (
+        <select
+          className="quiet-button mode-select"
+          aria-label="Execution mode"
+          value={controlModeOptions.some((option) => option.value === currentMode) ? currentMode : (controlModeOptions[0]?.value ?? '')}
+          disabled={!view.ready}
+          onChange={(event) => {
+            const modeId = event.currentTarget.value
+            void view.selectMode(modeId).then((selected) => {
+              if (selected) setOptimisticMode(modeId)
+            })
+          }}
+        >
+          {controlModeOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              Mode: {option.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <ModelSearchControl
+        currentModel={optimisticModel ?? liveControls.model ?? selection.controls?.current_model}
+        currentEffort={optimisticEffort ?? liveControls.effort ?? (controlEffortOptions.length === 0 && liveControls.effortOptions !== undefined ? undefined : thoughtControl.current)}
+        effortOptions={controlEffortOptions}
+        disabled={!view.ready}
+        search={view.searchModels}
+        onSelect={async (modelId) => {
+          const selected = await view.selectModel(modelId)
+          if (selected) setOptimisticModel(modelId)
+          return selected
+        }}
+        onEffortSelect={async (thoughtLevel) => {
+          if (await view.selectEffort(thoughtLevel)) setOptimisticEffort(thoughtLevel)
+        }}
+      />
+    </div>
   ) : undefined
 
   const actions = (
