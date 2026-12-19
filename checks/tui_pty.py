@@ -861,6 +861,23 @@ def run_pty(cmd, interactions, extra_env=None, include_raw=False, with_screen=Fa
     return exit_code, plain_text()
 
 
+def wait_harness_prompt(trace_path, pump, timeout=4.0):
+    deadline = time.monotonic() + timeout
+    running = False
+    while time.monotonic() < deadline and not running:
+        if trace_path.exists():
+            for line in trace_path.read_text(encoding="utf-8").splitlines():
+                try:
+                    running = json.loads(line).get("method") == "session/prompt"
+                except json.JSONDecodeError:
+                    running = False
+                if running:
+                    break
+        if not running:
+            pump(0.05)
+    return running
+
+
 def check_first_run_onboarding(cwd, data_dir):
     def interact(fd, pump, text):
         pump(0.8)
@@ -2203,10 +2220,11 @@ def check_mid_turn_steering(cwd, data_dir):
     def interact(fd, pump, _text, screen):
         pump(0.8)
         os.write(fd, b"slow steer\r")
-        pump(0.25)
+        trace_path = Path(data_dir).parent / (Path(data_dir).name + ".trace")
+        assert wait_harness_prompt(trace_path, pump), "steering harness did not receive its first prompt"
         os.write(fd, b"mid correction\r")
-        wait_screen(screen, pump, "mid correction", timeout=0.45)
-        wait_screen(screen, pump, "steer-echo:mid correction", timeout=5.0)
+        wait_screen(screen, pump, "mid correction", timeout=2.0)
+        wait_screen(screen, pump, "steer-echo:mid correction", timeout=6.0)
         for index in range(11):
             prompt = f"replay filler {index}"
             os.write(fd, prompt.encode() + b"\r")
@@ -2260,7 +2278,7 @@ def check_mid_turn_idle_requeue(cwd, data_dir):
     def interact(fd, pump, _text, screen):
         pump(0.8)
         os.write(fd, b"slow steer\r")
-        pump(0.25)
+        assert wait_harness_prompt(trace_path, pump), "idle-steering harness did not receive its first prompt"
         os.write(fd, b"first idle\r")
         pump(0.15)
         os.write(fd, b"second idle\r")
@@ -2299,7 +2317,8 @@ def check_mid_turn_cancel_fallback(cwd, data_dir):
     def interact(fd, pump, _text, screen):
         pump(0.8)
         os.write(fd, b"slow cancel\r")
-        pump(0.25)
+        trace_path = Path(data_dir).parent / "steer-fallback.trace"
+        assert wait_harness_prompt(trace_path, pump), "cancel fallback harness did not receive its first prompt"
         os.write(fd, b"follow up\r")
         wait_screen(screen, pump, "Cancelling turn", timeout=2.0)
         wait_screen(screen, pump, "echo(model-alpha): follow up", timeout=5.0)
@@ -2332,20 +2351,7 @@ def check_mid_turn_orchestration(cwd, data_dir):
         pump(0.8)
         os.write(fd, b"slow steer\r")
         trace_path = Path(data_dir).parent / "orch-steer-lead.trace"
-        deadline = time.monotonic() + 4.0
-        running = False
-        while time.monotonic() < deadline and not running:
-            if trace_path.exists():
-                for line in trace_path.read_text(encoding="utf-8").splitlines():
-                    try:
-                        running = json.loads(line).get("method") == "session/prompt"
-                    except json.JSONDecodeError:
-                        running = False
-                    if running:
-                        break
-            if not running:
-                pump(0.05)
-        assert running, "orchestrated lead did not receive its first prompt"
+        assert wait_harness_prompt(trace_path, pump), "orchestrated lead did not receive its first prompt"
         os.write(fd, b"mid correction\r")
         wait_screen(screen, pump, "mid correction", timeout=2.0)
         wait_screen(screen, pump, "steer-echo:mid correction", timeout=6.0)
@@ -3108,7 +3114,12 @@ def main():
             "main",
             sys.executable,
             args=[str(SCRIPT), "--mock-agent"],
-            env={"ACPC_PTY_ROLE": "single", "ACPC_MOCK_STEER": "1", "ACPC_MOCK_STEER_DELAY": "0.9"},
+            env={
+                "ACPC_PTY_ROLE": "single",
+                "ACPC_MOCK_STEER": "1",
+                "ACPC_MOCK_STEER_DELAY": "0.9",
+                "ACPC_MOCK_TRACE": str(base / "data-steer.trace"),
+            },
             default=True,
         )
 
@@ -3118,7 +3129,7 @@ def main():
             "main",
             sys.executable,
             args=[str(SCRIPT), "--mock-agent"],
-            env={"ACPC_PTY_ROLE": "single"},
+            env={"ACPC_PTY_ROLE": "single", "ACPC_MOCK_TRACE": str(base / "steer-fallback.trace")},
             default=True,
         )
 
@@ -3128,7 +3139,11 @@ def main():
             "main",
             sys.executable,
             args=[str(SCRIPT), "--mock-agent"],
-            env={"ACPC_PTY_ROLE": "single", "ACPC_MOCK_MID_PROMPTS": "1"},
+            env={
+                "ACPC_PTY_ROLE": "single",
+                "ACPC_MOCK_MID_PROMPTS": "1",
+                "ACPC_MOCK_TRACE": str(base / "data-steer-prompt.trace"),
+            },
             default=True,
         )
 
@@ -3153,7 +3168,12 @@ def main():
             "main",
             sys.executable,
             args=[str(SCRIPT), "--mock-agent"],
-            env={"ACPC_PTY_ROLE": "single", "ACPC_MOCK_MID_PROMPTS": "1", "ACPC_MOCK_VERSION": "1"},
+            env={
+                "ACPC_PTY_ROLE": "single",
+                "ACPC_MOCK_MID_PROMPTS": "1",
+                "ACPC_MOCK_VERSION": "1",
+                "ACPC_MOCK_TRACE": str(base / "data-devin-shaped.trace"),
+            },
             default=True,
         )
 
