@@ -1,11 +1,8 @@
-use std::io;
 use std::path::Path;
 
 use acpc_core::LocalEventStore;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_protocol::orchestration::Tier;
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
-use crossterm::execute;
 use tokio::sync::mpsc;
 
 use crate::remote_bridge::LiveBridge;
@@ -31,30 +28,6 @@ use crate::tui_app::tier_picker_actions::{
     spawn_picker_probe,
 };
 
-pub fn set_mouse_capture(enabled: bool) {
-    if enabled {
-        let _ = execute!(io::stdout(), EnableMouseCapture);
-    } else {
-        let _ = execute!(io::stdout(), DisableMouseCapture);
-    }
-}
-
-pub fn toggle_copy_mode(state: &mut TuiState) {
-    state.copy_mode = !state.copy_mode;
-    if state.copy_mode {
-        state.drag_selection = None;
-        state.screen_selection = None;
-        set_mouse_capture(false);
-        state.set_toast(
-            "Copy Mode ON (terminal selection active · Ctrl+S exit)",
-            ToastKind::Info,
-        );
-    } else {
-        set_mouse_capture(true);
-        state.set_toast("Copy Mode OFF", ToastKind::Info);
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub async fn apply_idle_action(
     action: UiAction,
@@ -77,7 +50,6 @@ pub async fn apply_idle_action(
             }
         }
         UiAction::Quit => *quitting = true,
-        UiAction::ToggleCopyMode => toggle_copy_mode(state),
         UiAction::SubmitPrompt(text) => {
             if let Some(live) = active.as_ref() {
                 if let Err(error) = live.live.submit(text.clone()).await {
@@ -532,6 +504,24 @@ pub async fn apply_idle_action(
                 cancel,
                 sess_tx.clone(),
             );
+        }
+        UiAction::ForkSession { up_to_seq } => {
+            crate::tui_app::conversation_actions::fork_session(
+                active, store, bridge, sess_tx, state, up_to_seq,
+            )
+            .await;
+        }
+        UiAction::OpenTreeOverlay => {
+            crate::tui_app::conversation_actions::open_tree(active, store, state).await;
+        }
+        UiAction::ExportTranscript { path } => {
+            crate::tui_app::conversation_actions::export_transcript(
+                state,
+                active.as_ref(),
+                store,
+                path,
+            )
+            .await;
         }
         UiAction::NewSession => {
             history_actions::replace_with_disconnected_new(active, bridge, state).await;

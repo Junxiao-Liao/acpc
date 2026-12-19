@@ -1,0 +1,81 @@
+pub fn validate_export_path(relative: &str) -> anyhow::Result<()> {
+    let path = std::path::Path::new(relative);
+    if path.is_absolute()
+        || path
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        anyhow::bail!("export path must stay inside the workspace");
+    }
+    Ok(())
+}
+
+pub async fn render_transcript_markdown(
+    store: &acpc_core::LocalEventStore,
+    logical_session_id: uuid::Uuid,
+) -> anyhow::Result<String> {
+    use acpc_protocol::events::Event;
+    let mut out = String::from("# acpc session transcript\n\n");
+    let mut after = 0i64;
+    loop {
+        let events = store.replay(logical_session_id, after).await?;
+        if events.is_empty() {
+            break;
+        }
+        for stored in events {
+            after = stored.seq;
+            match stored.event {
+                Event::PromptSubmitted { text, .. } => {
+                    out.push_str(&format!("## User\n\n{}\n\n", text.trim()));
+                }
+                Event::AgentUpdate { update } => {
+                    let kind = update
+                        .get("sessionUpdate")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    if matches!(kind, "agent_message_chunk" | "agent_message")
+                        && let Some(text) = update
+                            .get("content")
+                            .and_then(|content| content.get("text"))
+                            .and_then(|value| value.as_str())
+                    {
+                        out.push_str(text);
+                        if kind == "agent_message" {
+                            out.push_str("\n\n");
+                        }
+                    }
+                }
+                Event::ElicitationResolved {
+                    outcome, answers, ..
+                } => {
+                    if let Some(answers) = answers {
+                        out.push_str("### Q&A\n\n");
+                        for answer in &answers {
+                            out.push_str(&format!("- **{}:** {}", answer.question, answer.answer));
+                            if let Some(note) = &answer.note {
+                                out.push_str(&format!(" (note: {note})"));
+                            }
+                            out.push('\n');
+                        }
+                        out.push('\n');
+                    } else {
+                        out.push_str(&format!("### Form {outcome:?}\n\n"));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub async fn export_plain_transcript(
+    store: &acpc_core::LocalEventStore,
+    logical_session_id: uuid::Uuid,
+    relative: &str,
+) -> anyhow::Result<String> {
+    validate_export_path(relative)?;
+    let out = render_transcript_markdown(store, logical_session_id).await?;
+    std::fs::write(relative, &out)?;
+    Ok(relative.to_owned())
+}

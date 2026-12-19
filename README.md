@@ -4,7 +4,7 @@
 
 This is a monorepo of:
 
-- **[`tui/`](tui/)** (`acpc`) — frameless [Ratatui](https://ratatui.rs/) terminal client with inline approvals, structured ACP forms, Copy Mode, and `--plain` fallback
+- **[`tui/`](tui/)** (`acpc`) — frameless [Ratatui](https://ratatui.rs/) terminal client with inline approvals, structured ACP forms, and `--plain` fallback
 - **[`desktop/`](desktop/)** (`acpc-desktop`) — [Electron](https://www.electronjs.org/) desktop app sharing the same local [Turso](https://turso.tech/) database (`acpc.db`) via a local `acpc-host` sidecar
 - **[`web/`](web/)** (`acpc-web`) — [React](https://react.dev/) + [Vite](https://vite.dev/) PWA for hosted Chats/Projects, ephemeral Secret Chats, and live bridged local works
 - **[`host-server/`](host-server/)** (`acpc-host`) — [Axum](https://github.com/tokio-rs/axum) server powering local desktop SSE/RPC, hosted cloud catalog, remote-control bridge, and Linux rootless-Podman runtimes
@@ -72,9 +72,13 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/detail` | Toggle concise/full transcript detail in `--plain` (`/detail concise|full`); in the TUI, `Ctrl+O` toggles detail |
 | `/bridge` | Connect or disconnect the remote-control bridge to a hosted server |
 | `/connect`, `/live` | Connect or resume the current session's live harness process |
+| `/copy [last\|code\|all]` | Copy the last assistant message, last code block, or full transcript to the clipboard |
+| `/tree`, `/rewind` | Browse conversation turns and branches; rewind conversation-only to an earlier turn or fork from it |
+| `/fork` | Fork the conversation into a new independent session seeded with the verbatim transcript prefix |
+| `/export [path]` | Write the session transcript as a Markdown file in the workspace |
 | `/cancel` | Cancel the active turn |
 | `/theme [name]` | Switch the terminal color theme |
-| `/help` | Show commands and keybindings (`Ctrl+S` toggles native Copy Mode) |
+| `/help` | Show commands and keybindings |
 | `/quit`, `/exit` | Exit `acpc` |
 
 ## CLI commands
@@ -93,3 +97,14 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `acpc sessions` | List recent local sessions |
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
 | `acpc uninstall [--purge] [-y]` | Remove the installed `acpc` binary (`--purge` also deletes local data) |
+
+## Diagnostics
+
+Healthy runs write no log files. Genuine failures (harness crashes with their captured `stderr` tail, ACP JSON-RPC errors, MCP/IPC rejections, approval auto-cancellations, store write errors) are appended to `<data-dir>/logs/errors.jsonl` (`0o700` directory, `0o600` files, rotated at 2 MB with two backups).
+
+Opt-in verbose diagnostics:
+
+- `--log-file <path>` or `ACPC_LOG=error|warn|info|debug|trace` — full structured lifecycle logs (orchestration, approvals, MCP bridge) as JSONL; with `ACPC_LOG` alone the file is `<data-dir>/logs/acpc.jsonl`
+- `--trace-acp` or `ACPC_LOG_ACP=1` — raw ACP wire frames per session in `<data-dir>/logs/acp-wire-<session-id>.jsonl`
+
+All diagnostic output is secret-redacted (bearer tokens, bridge tokens, credential fields) before it reaches any file or failure report, and never writes to the terminal.

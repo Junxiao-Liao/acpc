@@ -70,7 +70,6 @@ pub fn dispatch_click(
             state.toggle_workers_pane();
             UiAction::None
         }
-        HitTarget::StatusCopyMode => UiAction::ToggleCopyMode,
         HitTarget::StatusHelp => {
             state.overlay = Some(Overlay::Help { scroll: 0 });
             UiAction::None
@@ -405,9 +404,13 @@ pub fn dispatch_click(
         HitTarget::FormSubmit => {
             if let Some(Overlay::Form(mut form)) = state.overlay.take() {
                 let action = match form.build_answer() {
-                    Ok(content) => {
-                        UiAction::ResolveForm(form.decision_id, FormDecision::Accept { content })
-                    }
+                    Ok((content, notes)) => UiAction::ResolveForm(
+                        form.decision_id,
+                        FormDecision::Accept {
+                            content,
+                            notes: if notes.is_empty() { None } else { Some(notes) },
+                        },
+                    ),
                     Err(message) => {
                         form.error = message.clone();
                         state.notice = message;

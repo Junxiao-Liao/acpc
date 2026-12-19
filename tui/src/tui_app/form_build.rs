@@ -100,6 +100,14 @@ pub fn should_use_question_layout(fields: &[FormFieldView]) -> bool {
     }) {
         return true;
     }
+    if fields
+        .iter()
+        .filter(|field| !field.choices.is_empty())
+        .count()
+        >= 2
+    {
+        return true;
+    }
     fields.len() == 1 && !fields[0].choices.is_empty()
 }
 
@@ -294,8 +302,17 @@ pub fn build_compact_answer(fields: &[FormField]) -> Result<Map<String, Value>, 
     Ok(content)
 }
 
-pub fn build_question_answer(qform: &QuestionForm) -> Result<Map<String, Value>, String> {
+pub fn build_question_answer(
+    qform: &QuestionForm,
+) -> Result<
+    (
+        Map<String, Value>,
+        Vec<acpc_protocol::elicitation::FormNote>,
+    ),
+    String,
+> {
     let mut content = Map::new();
+    let mut unattached_notes = Vec::new();
     for item in &qform.items {
         let other = item.trimmed_other();
         match &item.kind {
@@ -352,11 +369,34 @@ pub fn build_question_answer(qform: &QuestionForm) -> Result<Map<String, Value>,
                 content.insert(item.key.clone(), Value::Bool(*val));
             }
         }
-        if let (Some(key), Some(note)) = (&item.note_key, item.trimmed_note()) {
-            content.insert(key.clone(), Value::String(note));
+        if let Some(note) = item.trimmed_note() {
+            let attached = if let Some(key) = &item.note_key {
+                content.insert(key.clone(), Value::String(note.clone()));
+                true
+            } else if let QuestionKind::Text(_) = item.kind {
+                let mut embedded = false;
+                if let Some(Value::String(answer)) = content.get_mut(&item.key) {
+                    answer.push_str(&format!("\nNote: {note}"));
+                    embedded = true;
+                }
+                embedded
+            } else if let Some(key) = &item.other_key
+                && let Some(Value::String(answer)) = content.get_mut(key)
+            {
+                answer.push_str(&format!("\nNote: {note}"));
+                true
+            } else {
+                false
+            };
+            if !attached {
+                unattached_notes.push(acpc_protocol::elicitation::FormNote {
+                    key: item.key.clone(),
+                    note,
+                });
+            }
         }
     }
-    Ok(content)
+    Ok((content, unattached_notes))
 }
 
 fn parse_number(label: &str, trimmed: &str, integer: bool) -> Result<Value, String> {

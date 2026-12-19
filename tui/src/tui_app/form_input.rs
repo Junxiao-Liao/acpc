@@ -89,7 +89,13 @@ pub fn handle_form_key(
 
 fn submit_form(form: &mut FormState, state: &mut TuiState) -> UiAction {
     match form.build_answer() {
-        Ok(content) => UiAction::ResolveForm(form.decision_id, FormDecision::Accept { content }),
+        Ok((content, notes)) => UiAction::ResolveForm(
+            form.decision_id,
+            FormDecision::Accept {
+                content,
+                notes: if notes.is_empty() { None } else { Some(notes) },
+            },
+        ),
         Err(message) => {
             form.error = message.clone();
             state.notice = message;
@@ -156,10 +162,7 @@ fn handle_question_form_key(form: &mut FormState, state: &mut TuiState, key: Key
             UiAction::None
         }
         KeyCode::Char('n') | KeyCode::Char('N') if no_mod => {
-            if qform
-                .current_item()
-                .is_some_and(|item| item.note_key.is_some())
-            {
+            if qform.current_item().is_some() {
                 qform.focus = QuestionFocus::Note;
             }
             UiAction::None
@@ -203,14 +206,22 @@ fn handle_review_key(
             UiAction::None
         }
         KeyCode::Down => {
-            qform.review_selected = (qform.review_selected + 1).min(2);
+            qform.review_selected = (qform.review_selected + 1).min(qform.items.len() + 2);
             UiAction::None
         }
-        KeyCode::Enter if !in_grace => match qform.review_selected {
-            0 => submit_form(form, state),
-            1 => UiAction::ResolveForm(form.decision_id, FormDecision::Decline),
-            _ => UiAction::ResolveForm(form.decision_id, FormDecision::Cancel),
-        },
+        KeyCode::Enter if !in_grace => {
+            if qform.review_selected < qform.items.len() {
+                let tab = qform.review_selected;
+                qform.go_to_tab(tab);
+                UiAction::None
+            } else {
+                match qform.review_selected - qform.items.len() {
+                    0 => submit_form(form, state),
+                    1 => UiAction::ResolveForm(form.decision_id, FormDecision::Decline),
+                    _ => UiAction::ResolveForm(form.decision_id, FormDecision::Cancel),
+                }
+            }
+        }
         _ => UiAction::None,
     }
 }

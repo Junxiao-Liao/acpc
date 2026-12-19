@@ -205,6 +205,7 @@ impl NativeConnection {
                     .map(str::to_owned);
                 match native_id {
                     Some(native_id) => {
+                        peer.bind_trace_session(&native_id);
                         let mut session = Session::new(peer, negotiated, native_id, forms)
                             .with_controls(&created)
                             .with_control_updates(&control_updates);
@@ -378,6 +379,7 @@ impl NativeConnection {
             .await;
         match result {
             Ok(response) => {
+                peer.bind_trace_session(native_id);
                 let mut session = Session::new(peer, negotiated, native_id.to_owned(), forms)
                     .with_controls(&response)
                     .with_control_updates(&control_updates);
@@ -486,6 +488,7 @@ impl NativeConnection {
                 }
             }
             Ok(response) => {
+                peer.bind_trace_session(native_id);
                 let mut session = Session::new(peer, negotiated, native_id.to_owned(), forms)
                     .with_controls(&response)
                     .with_control_updates(&control_updates);

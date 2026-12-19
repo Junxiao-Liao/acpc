@@ -6,7 +6,7 @@ use acpc_core::ActiveOrchestration;
 use acpc_protocol::approvals::PermissionCard;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::elicitation::ElicitationCard;
-use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::events::SessionEvent;
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -36,6 +36,10 @@ pub enum TranscriptItem {
         title: String,
         status: String,
         actor: Option<String>,
+        kind: Option<String>,
+        input: Option<String>,
+        output: String,
+        exit_code: Option<i32>,
     },
     WorkerAnchor(String),
     System(String),
@@ -73,6 +77,7 @@ pub struct RenderMetrics {
     pub screen_area: Rect,
     pub transcript_area: Rect,
     pub composer_area: Rect,
+    pub workers_area: Option<Rect>,
     pub start_line: usize,
     pub total_lines: usize,
     pub transcript_cache: TranscriptCache,
@@ -101,6 +106,7 @@ pub struct TuiState {
     pub streaming_assistant: String,
     pub streaming_thought: String,
     pub streaming_actor: Option<String>,
+    pub form_cards: std::collections::HashMap<Uuid, String>,
     pub streaming_message_id: Option<String>,
     pub message_positions: BTreeMap<String, usize>,
     pub worker_streaming: BTreeMap<String, WorkerStreaming>,
@@ -132,7 +138,6 @@ pub struct TuiState {
     pub toast: Option<Toast>,
     pub pending_op: Option<PendingOp>,
     pub next_op_id: u64,
-    pub copy_mode: bool,
     pub hover_target: Option<HitTarget>,
     pub active_scrollbar_drag: Option<ScrollZone>,
     pub active_divider_drag: Option<DividerId>,
@@ -164,6 +169,7 @@ impl TuiState {
             streaming_assistant: String::new(),
             streaming_thought: String::new(),
             streaming_actor: None,
+            form_cards: std::collections::HashMap::new(),
             streaming_message_id: None,
             message_positions: BTreeMap::new(),
             worker_streaming: BTreeMap::new(),
@@ -195,7 +201,6 @@ impl TuiState {
             toast: None,
             pending_op: None,
             next_op_id: 1,
-            copy_mode: false,
             hover_target: None,
             active_scrollbar_drag: None,
             active_divider_drag: None,
@@ -314,6 +319,7 @@ impl TuiState {
         self.streaming_thought.clear();
         self.streaming_actor = None;
         self.streaming_message_id = None;
+        self.form_cards.clear();
         self.message_positions.clear();
         self.binding_start_index = 0;
         self.clear_worker_tree();
@@ -360,155 +366,11 @@ impl TuiState {
     }
 
     pub fn apply_event(&mut self, record: &SessionEvent) {
-        self.apply_event_mode(record, true);
+        crate::tui_app::state_events::apply_event_mode(self, record, true);
     }
 
     pub fn apply_historical_event(&mut self, record: &SessionEvent) {
-        self.apply_event_mode(record, false);
-    }
-
-    fn apply_event_mode(&mut self, record: &SessionEvent, live: bool) {
-        if record.seq <= self.last_seq {
-            return;
-        }
-        self.last_seq = record.seq;
-        match &record.event {
-            Event::SessionCreated => {}
-            Event::HarnessBound {
-                harness_id,
-                model_id,
-                ..
-            } => {
-                self.harness = harness_id.clone();
-                if let Some(model) = model_id {
-                    self.controls.current_model = Some(model.clone());
-                }
-                self.flush_streaming();
-                self.streaming_message_id = None;
-                self.message_positions.clear();
-                self.binding_start_index = self.transcript.len();
-            }
-            Event::HandoffCompiled {
-                from_harness,
-                to_harness,
-                summarized,
-            } => {
-                let kind = if *summarized { "summarized" } else { "digest" };
-                self.push_system(format!(
-                    "Switched {from_harness} → {to_harness} ({kind} handoff)"
-                ));
-            }
-            Event::PromptQueued { .. } => {
-                if live {
-                    self.queued_count = self.queued_count.saturating_add(1);
-                }
-            }
-            Event::PromptSubmitted { text, turn_id } => {
-                self.flush_streaming();
-                if live {
-                    self.queued_count = self.queued_count.saturating_sub(1);
-                    self.active_turn = *turn_id;
-                    if self.turn_started_at.is_none() {
-                        self.turn_started_at = Some(Instant::now());
-                    }
-                }
-                self.transcript.push(TranscriptItem::User(text.clone()));
-                self.bump_transcript();
-            }
-            Event::AgentUpdate { update } => {
-                self.controls.apply_session_update(update);
-                crate::tui_app::state_updates::apply_agent_update(self, update);
-            }
-            Event::OrchestrationUpdate { session_id, update } => {
-                crate::tui_app::state_updates::apply_orchestration_update(
-                    self, session_id, update, live,
-                );
-            }
-            Event::PromptCancelRequested { .. } => {
-                self.set_toast("Cancelling turn...", ToastKind::Info);
-            }
-            Event::PromptCancelled { turn_id } => {
-                if self.active_turn == Some(*turn_id) || self.active_turn.is_none() {
-                    self.flush_streaming();
-                    self.active_turn = None;
-                    self.turn_started_at = None;
-                }
-                self.push_system("Turn cancelled.");
-            }
-            Event::PromptFinished { turn_id } => {
-                if turn_id.is_none_or(|id| self.active_turn == Some(id))
-                    && self.active_turn.is_some()
-                {
-                    self.flush_streaming();
-                    self.active_turn = None;
-                    self.turn_started_at = None;
-                }
-            }
-            Event::PromptFailed { turn_id, reason } => {
-                let matches_turn = turn_id.is_none_or(|id| self.active_turn == Some(id));
-                if matches_turn {
-                    self.flush_streaming();
-                    self.active_turn = None;
-                    self.turn_started_at = None;
-                    match reason.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                        Some(msg) => self.push_system(format!("Turn failed: {msg}")),
-                        None => self.push_system("Turn failed."),
-                    }
-                }
-            }
-            Event::QueuedPromptDiscarded { .. } => {
-                self.queued_count = self.queued_count.saturating_sub(1);
-            }
-            Event::PermissionRequested { card } => {
-                if live {
-                    let was_empty = self.pending_permissions.is_empty();
-                    self.pending_permissions.push(card.clone());
-                    self.approval_selected = 0;
-                    if was_empty {
-                        self.approval_shown_at = Some(Instant::now());
-                    }
-                    self.notice = "Permission approval required.".to_owned();
-                    self.bump_transcript();
-                }
-            }
-            Event::PermissionResolved { decision_id, .. }
-            | Event::PermissionWithdrawn { decision_id } => {
-                self.pending_permissions
-                    .retain(|card| card.decision_id != *decision_id);
-                self.approval_selected = 0;
-                self.approval_shown_at = (!self.pending_permissions.is_empty()).then(Instant::now);
-                if self.pending_permissions.is_empty()
-                    && self.notice == "Permission approval required."
-                {
-                    self.notice.clear();
-                }
-                self.bump_transcript();
-            }
-            Event::ElicitationRequested { card } => {
-                if live {
-                    self.pending_forms.push(card.clone());
-                    self.form_minimized = false;
-                    self.notice = "Form input required (press Ctrl+F).".to_owned();
-                }
-            }
-            Event::ElicitationResolved { decision_id, .. } => {
-                self.pending_forms
-                    .retain(|card| card.decision_id != *decision_id);
-                if self.pending_forms.is_empty() {
-                    self.form_minimized = false;
-                }
-                if let Some(Overlay::Form(form)) = &self.overlay
-                    && form.decision_id == *decision_id
-                {
-                    self.overlay = None;
-                }
-                if self.pending_forms.is_empty()
-                    && self.notice == "Form input required (press Ctrl+F)."
-                {
-                    self.notice.clear();
-                }
-            }
-        }
+        crate::tui_app::state_events::apply_event_mode(self, record, false);
     }
 
     pub fn remove_transcript_item(&mut self, index: usize) {

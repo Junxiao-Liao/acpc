@@ -48,8 +48,8 @@ pub(super) async fn spawn_subagent(
     if task.trim().is_empty() {
         return Err("spawn_subagent requires a nonempty task".to_owned());
     }
-    if task.len() > 4096 {
-        return Err("spawn_subagent task exceeds the 4096 byte limit".to_owned());
+    if task.len() > 16384 {
+        return Err("spawn_subagent task exceeds the 16384 byte limit".to_owned());
     }
     let worker = normalize_worker(&requested_worker);
     let projection_id = Uuid::new_v4().to_string();
@@ -111,6 +111,66 @@ pub(super) async fn spawn_subagent(
         );
         spawn_seq
     };
+    let started = std::time::Instant::now();
+    let opening = crate::orchestration::assignment::open_assignment(
+        Arc::clone(&shared),
+        active.clone(),
+        worker.clone(),
+        spawn_seq,
+        projection_id.clone(),
+        &task,
+        &launch,
+        assignment_token.clone(),
+    );
+    let opened = match tokio::time::timeout(std::time::Duration::from_secs(60), opening).await {
+        Ok(opened) => opened,
+        Err(_) => Err(crate::orchestration::assignment::StartupFailure {
+            error: anyhow::anyhow!("worker startup timed out after 60 seconds"),
+            cancelled: assignment_token.is_cancelled(),
+        }),
+    };
+    let opened = match opened {
+        Ok(opened) => opened,
+        Err(failure) => {
+            let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+            let cancelled = failure.cancelled
+                || assignment_token.is_cancelled()
+                || active.sender.cancellation.is_cancelled();
+            let detail = if cancelled {
+                format!("worker '{worker}' cancelled")
+            } else {
+                format!("worker '{worker}' failed to start: {:#}", failure.error)
+            };
+            let (status, report) = if cancelled {
+                (
+                    acpc_protocol::orchestration::AssignmentOutcomeStatus::Cancelled,
+                    crate::orchestration::messages::bounded_report(&detail),
+                )
+            } else {
+                (
+                    acpc_protocol::orchestration::AssignmentOutcomeStatus::Failed,
+                    crate::orchestration::messages::bounded_report(&detail),
+                )
+            };
+            crate::orchestration::assignment::finalize_assignment(
+                &shared,
+                &active,
+                &worker,
+                spawn_seq,
+                &projection_id,
+                &launch,
+                launch.model_id.as_deref(),
+                launch.effort.as_deref(),
+                elapsed_ms,
+                status,
+                report,
+                true,
+            )
+            .await;
+            shared.notify_changed();
+            return Err(detail);
+        }
+    };
     let task_shared = Arc::clone(&shared);
     let task_active = active.clone();
     let task_worker = worker.clone();
@@ -126,6 +186,8 @@ pub(super) async fn spawn_subagent(
             task,
             assignment_token,
             task_launch,
+            opened,
+            started,
         )
         .await;
     });
@@ -133,7 +195,7 @@ pub(super) async fn spawn_subagent(
     output(SubagentOperationOutput::Spawned {
         handle: projection_id,
         worker,
-        state: AssignmentLifecycle::Starting,
+        state: AssignmentLifecycle::Running,
     })
 }
 
@@ -152,14 +214,41 @@ pub(super) async fn list_subagents(
         })
         .map(AssignmentEntry::descriptor)
         .collect();
-    output(SubagentOperationOutput::Workers { workers })
+    let unconsumed_outcomes = state
+        .assignments
+        .values()
+        .filter(|entry| {
+            entry.parent_scope == active.scope
+                && entry.generation == active.generation
+                && entry.outcome.is_some()
+                && !entry.outcome_consumed
+        })
+        .filter_map(|entry| {
+            entry.outcome.as_ref().map(|outcome| {
+                acpc_protocol::orchestration::SubagentOutcomeSummary {
+                    handle: outcome.handle.clone(),
+                    worker: outcome.worker.clone(),
+                    status: outcome.status,
+                    summary: outcome.report.chars().take(400).collect(),
+                }
+            })
+        })
+        .collect();
+    output(SubagentOperationOutput::Workers {
+        workers,
+        unconsumed_outcomes,
+    })
 }
 
 pub(super) async fn await_subagent(
     shared: Arc<ControlShared>,
     active: ActiveContext,
     handle: String,
+    timeout_seconds: Option<u64>,
 ) -> Result<String, String> {
+    let wait = timeout_seconds.unwrap_or(90).clamp(1, 120);
+    let started = std::time::Instant::now();
+    let deadline = started + std::time::Duration::from_secs(wait);
     loop {
         let notified = shared.state_changed.notified();
         let ready = {
@@ -198,10 +287,29 @@ pub(super) async fn await_subagent(
             return result;
         }
         drop(ready);
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            let (worker, state) = {
+                let state = shared.state.lock().await;
+                state
+                    .assignments
+                    .get(&handle)
+                    .map(|entry| (entry.worker.clone(), entry.state))
+                    .unwrap_or_else(|| ("unknown".to_owned(), AssignmentLifecycle::Running))
+            };
+            return output(SubagentOperationOutput::Pending {
+                handle,
+                worker,
+                state,
+                elapsed_ms: started.elapsed().as_millis() as u64,
+                hint: "Worker is still running. Call await_subagent again with this handle to keep waiting.".to_owned(),
+            });
+        }
         tokio::select! {
             _ = active.sender.cancellation.cancelled() => {
                 return Err("orchestration turn cancelled".to_owned());
             }
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {}
             _ = notified => {}
         }
     }
@@ -487,7 +595,7 @@ pub(super) async fn invoke_batch(
             WorkerInvocation::Spawn { worker, .. } | WorkerInvocation::Send { worker, .. } => {
                 format!("worker:{worker}")
             }
-            WorkerInvocation::Await { handle } | WorkerInvocation::Cancel { handle } => {
+            WorkerInvocation::Await { handle, .. } | WorkerInvocation::Cancel { handle } => {
                 format!("handle:{handle}")
             }
             WorkerInvocation::ResolveReview { ticket, .. } => format!("ticket:{ticket}"),

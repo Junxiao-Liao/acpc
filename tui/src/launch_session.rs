@@ -98,6 +98,7 @@ async fn resume(
     .await;
     let requested_model = resolution.model_id.clone();
     if let Some(model_id) = requested_model.as_deref()
+        && session.controls().current_model.as_deref() != Some(model_id)
         && let Err(error) = session.set_model(model_id).await
     {
         session.shutdown().await;
@@ -198,6 +199,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     .await;
     let requested_model = resolution.model_id.clone();
     if let Some(model_id) = requested_model.as_deref()
+        && session.controls().current_model.as_deref() != Some(model_id)
         && let Err(error) = session.set_model(model_id).await
     {
         session.shutdown().await;
@@ -237,6 +239,108 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
             .into_iter()
             .map(|update| Event::AgentUpdate { update }),
     );
+    if let Err(error) = input.store.append_batch(logical_session_id, events).await {
+        session.shutdown().await;
+        return Err(error);
+    }
+    Ok(LaunchedSession {
+        session_lease,
+        session,
+        logical_session_id,
+        harness_id: harness_id.to_owned(),
+        local_cwd,
+        orchestration: input.orchestration.cloned(),
+    })
+}
+
+pub async fn fork_launch(
+    input: LaunchInput<'_>,
+    forked_logical_session_id: Uuid,
+    verbatim_prefix: Option<String>,
+) -> anyhow::Result<LaunchedSession> {
+    let harness_id = input
+        .harness_id
+        .ok_or_else(|| anyhow::anyhow!("no harness configured; run `acpc` to set up"))?;
+    let harness = input.registry.harness(harness_id)?;
+    let local_cwd = canonical_cwd(input.cwd)?;
+    let wire_cwd = harness.wire_cwd(&local_cwd)?.to_owned();
+    let logical_session_id = forked_logical_session_id;
+    let session_lease = input
+        .store
+        .try_claim(logical_session_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("logical session is active in another client"))?;
+    let (connection, delegation) = match input.orchestration {
+        Some(active) => {
+            let (connection, delegation) = open_delegated_connection(
+                harness,
+                &local_cwd,
+                active,
+                OrchestrationTier::Lead,
+                input.forms,
+                false,
+            )
+            .await?;
+            (connection, Some(delegation))
+        }
+        None => {
+            let transport = connect(harness, &local_cwd).await?;
+            (
+                NativeConnection::open_with_forms(Peer::new(transport), input.forms).await?,
+                None,
+            )
+        }
+    };
+    let handoff = verbatim_prefix.filter(|prefix| !prefix.trim().is_empty());
+    let mut session = match delegation {
+        Some(delegation) => {
+            connection
+                .new_session_with_context_and_delegation(
+                    &wire_cwd,
+                    handoff.as_deref(),
+                    &[],
+                    delegation,
+                )
+                .await
+        }
+        None => {
+            connection
+                .new_session_with_context(&wire_cwd, handoff.as_deref(), &[])
+                .await
+        }
+    }?;
+    let settings = input.store.load_settings().await.ok();
+    let resolution = resolve_tier_model(
+        input.store,
+        harness,
+        harness_id,
+        Tier::Lead,
+        input.model_id,
+        settings
+            .as_ref()
+            .and_then(|settings| settings.lead_model.as_deref()),
+    )
+    .await;
+    let requested_model = resolution.model_id.clone();
+    if let Some(model_id) = requested_model.as_deref()
+        && session.controls().current_model.as_deref() != Some(model_id)
+        && let Err(error) = session.set_model(model_id).await
+    {
+        session.shutdown().await;
+        return Err(error);
+    }
+    if let Ok(settings) = input.store.load_settings().await
+        && !settings.approval_mode.trim().is_empty()
+    {
+        let _ = session.set_mode(&settings.approval_mode).await;
+    }
+    let active_model = session.controls().current_model.clone().or(requested_model);
+    let events = vec![Event::HarnessBound {
+        harness_id: harness_id.to_owned(),
+        native_session_id: session.native_id.clone(),
+        cwd: Some(wire_cwd),
+        model_id: active_model,
+    }];
     if let Err(error) = input.store.append_batch(logical_session_id, events).await {
         session.shutdown().await;
         return Err(error);

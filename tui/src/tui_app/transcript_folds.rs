@@ -34,7 +34,11 @@ pub fn append_transcript_items(
                 end += 1;
             }
             let count = end - index;
-            if count >= 2 && !state.full_detail {
+            let foldable = match kind {
+                FoldKind::Thought => count >= 1,
+                FoldKind::SearchTool => count >= 2,
+            };
+            if foldable && !state.full_detail {
                 let expanded = state.expanded_transcript_folds.contains(&index);
                 lines.push(fold_summary_line(
                     kind,
@@ -155,11 +159,31 @@ fn fold_summary_line(
         "[+ expand]"
     };
     let (glyph, glyph_color, summary) = match kind {
-        FoldKind::Thought => (
-            "◌",
-            text_muted_color(),
-            format!("{count} folded thought blocks"),
-        ),
+        FoldKind::Thought => {
+            let line_count: usize = items
+                .iter()
+                .map(|item| match item {
+                    TranscriptItem::Thought { text, .. } => text.lines().count().max(1),
+                    _ => 1,
+                })
+                .sum();
+            let actor = items
+                .iter()
+                .find_map(|item| match item {
+                    TranscriptItem::Thought { actor, .. } => actor.clone(),
+                    _ => None,
+                })
+                .filter(|actor| !actor.is_empty());
+            let summary = if count == 1 {
+                match actor {
+                    Some(actor) => format!("Thinking · {actor} ({line_count} lines)"),
+                    None => format!("Thinking ({line_count} lines)"),
+                }
+            } else {
+                format!("{count} folded thought blocks ({line_count} lines)")
+            };
+            ("▸", text_muted_color(), summary)
+        }
         FoldKind::SearchTool => {
             let mut done = 0usize;
             let mut failed = 0usize;

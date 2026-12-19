@@ -266,10 +266,18 @@ def interactive_case():
         if forms[1].get("outcome") != "accepted" or forms[0].get("card", {}).get("decision_id") != forms[1].get("decision_id"):
             raise AssertionError(f"elicitation resolution mismatch: {forms}")
         serialized = json.dumps(events, separators=(",", ":"))
-        forbidden = [MARKER, "default-note", "opt-a", "opt-b", "requestedSchema", "Implementation details"]
+        forbidden = ["default-note", "opt-a", "requestedSchema", "Implementation details"]
         leaked = [value for value in forbidden if value in serialized]
         if leaked:
-            raise AssertionError(f"form schema or response material leaked: {leaked}; events={events}")
+            raise AssertionError(f"form schema material leaked: {leaked}; events={events}")
+        resolved = forms[1]
+        answers = resolved.get("answers") or []
+        choice = next((row for row in answers if row.get("question") == "Approach"), None)
+        if not choice or choice.get("answer") != "opt-b":
+            raise AssertionError(f"chosen answer missing from persisted resolution: {answers}")
+        note = next((row for row in answers if row.get("question") == "note"), None)
+        if not note or note.get("answer") != MARKER:
+            raise AssertionError(f"note answer missing from persisted resolution: {answers}")
 
 
 def headless_case():

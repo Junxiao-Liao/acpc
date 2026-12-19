@@ -461,6 +461,108 @@ def mock_agent():
                 reply = "" if "fail worker" in prompt_text else f"worker-done({current_model}): ok"
             elif prompt_text == "effort probe":
                 reply = f"effort({current_effort})"
+            elif prompt_text == "code sample":
+                reply = "here is code:\n```python\nprint('hello')\n```\ndone"
+            elif prompt_text == "detail test":
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": session_id,
+                            "update": {
+                                "sessionUpdate": "agent_thought_chunk",
+                                "messageId": "detail-thought",
+                                "content": {"type": "text", "text": "thinking deeply about the detail test"},
+                            },
+                        },
+                    }
+                )
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": session_id,
+                            "update": {
+                                "sessionUpdate": "tool_call",
+                                "toolCallId": "detail-tool-1",
+                                "title": "run shell",
+                                "status": "completed",
+                                "rawInput": {"command": "echo detail-output"},
+                                "rawOutput": {"output": "detail-output-visible-only-in-full-mode"},
+                            },
+                        },
+                    }
+                )
+                reply = "detail done"
+            elif prompt_text == "markdown link":
+                reply = ("# See [tmp/plan/02-head.md](file:///home/user/tmp/plan/02-head.md) details\n\n"
+                         "- [tmp/plan/01-file.md](file:///home/user/tmp/plan/01-file.md) "
+                         "\u2014 preserving @ on accept")
+            elif prompt_text == "question bare":
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "pty-question-bare",
+                        "method": "elicitation/create",
+                        "params": {
+                            "sessionId": session_id,
+                            "mode": "form",
+                            "message": "Bare ordering probe",
+                            "requestedSchema": {
+                                "type": "object",
+                                "required": ["q_b", "q_a"],
+                                "properties": {
+                                    "q_b": {
+                                        "type": "string",
+                                        "title": "Bee question?",
+                                        "oneOf": [
+                                            {"const": "b1", "title": "Bee one"},
+                                            {"const": "b2", "title": "Bee two"},
+                                        ],
+                                    },
+                                    "q_a": {
+                                        "type": "string",
+                                        "title": "Ay question?",
+                                        "oneOf": [
+                                            {"const": "a1", "title": "Ay one"},
+                                            {"const": "a2", "title": "Ay two"},
+                                        ],
+                                    },
+                                    "q_d": {
+                                        "type": "string",
+                                        "title": "Dee question?",
+                                        "oneOf": [
+                                            {"const": "d1", "title": "Dee one"},
+                                            {"const": "d2", "title": "Dee two"},
+                                        ],
+                                    },
+                                    "q_c": {
+                                        "type": "string",
+                                        "title": "Cee question?",
+                                        "oneOf": [
+                                            {"const": "c1", "title": "Cee one"},
+                                            {"const": "c2", "title": "Cee two"},
+                                        ],
+                                    },
+                                },
+                            },
+                        },
+                    }
+                )
+                response_line = sys.stdin.readline()
+                try:
+                    response_msg = json.loads(response_line)
+                    content = (response_msg.get("result") or {}).get("content") or {}
+                except json.JSONDecodeError:
+                    content = {}
+                reply = "bare:{}:{}:{}:{}".format(
+                    content.get("q_b", "missing"),
+                    content.get("q_a", "missing"),
+                    content.get("q_d", "missing"),
+                    content.get("q_c", "missing"),
+                )
             else:
                 reply = f"echo({current_model}): {prompt_text[:80]}"
             write_msg(
@@ -1352,6 +1454,12 @@ def mouse_drag(fd, start_col, end_col, row):
     os.write(fd, f"\x1b[<0;{end_col};{row}m".encode())
 
 
+def mouse_drag_rows(fd, start_col, start_row, end_col, end_row):
+    os.write(fd, f"\x1b[<0;{start_col};{start_row}M".encode())
+    os.write(fd, f"\x1b[<32;{end_col};{end_row}M".encode())
+    os.write(fd, f"\x1b[<0;{end_col};{end_row}m".encode())
+
+
 def exit_tui(fd, pump):
     for _ in range(3):
         os.write(fd, b"\x03")
@@ -1452,17 +1560,25 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         wait_screen(screen, pump, "Type a message or /help")
 
         mouse_click(fd, 106, 32)
-        os.write(fd, b"\x1b[B" * 6)
-        wait_screen(screen, pump, "Ctrl+S")
+        os.write(fd, b"\x1b[B" * 20)
+        wait_screen(screen, pump, "Ctrl+C")
         assert "Alt+," not in screen() and "Alt+." not in screen(), (
             f"removed Alt effort hints still visible in help:\n{screen()}"
         )
+        assert "Ctrl+S" not in screen(), f"removed Ctrl+S hint still visible in help:\n{screen()}"
         os.write(fd, b"\x1b")
         wait_screen(screen, pump, "Type a message or /help")
+        status_line = screen().splitlines()[0] if screen().splitlines() else ""
+        assert "copy" not in status_line.lower(), (
+            f"copy-mode text visible in status bar: {status_line!r}\n{screen()}"
+        )
+        assert "copy:on" not in screen(), f"copy:on indicator visible:\n{screen()}"
+        before = screen()
         os.write(fd, b"\x13")
-        wait_screen(screen, pump, "copy:on")
-        os.write(fd, b"\x13")
-        wait_screen(screen, pump, "Copy Mode OFF")
+        pump(0.5)
+        assert "copy:on" not in screen() and screen() == before, (
+            f"Ctrl+S still toggles copy mode:\n{screen()}"
+        )
         exit_tui(fd, pump)
 
     code, out, raw, _final = run_pty(
@@ -1611,6 +1727,173 @@ def check_interactive_ux_upgrades(cwd, data_dir):
     assert "q:postgres:fast path:linux,macos" in final, f"question submission missing:\n{final}"
 
 
+def check_conversation_commands(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"turn one\r")
+        wait_screen(screen, pump, "echo(model-alpha): turn one")
+        os.write(fd, b"code sample\r")
+        wait_screen(screen, pump, "here is code")
+        os.write(fd, b"turn three\r")
+        wait_screen(screen, pump, "echo(model-alpha): turn three")
+
+        os.write(fd, b"/copy\r")
+        wait_screen(screen, pump, "Copied message")
+        os.write(fd, b"/copy code\r")
+        wait_screen(screen, pump, "Copied code block")
+        os.write(fd, b"/copy all\r")
+        wait_screen(screen, pump, "Copied transcript")
+
+        os.write(fd, b"/export\r")
+        wait_screen(screen, pump, "Exported transcript")
+
+        os.write(fd, b"/tree\r")
+        wait_screen(screen, pump, "onversation")
+        assert "turn one" in screen() or "turn 1" in screen() or "#1" in screen(), (
+            f"tree overlay missing turn rows:\n{screen()}"
+        )
+
+        os.write(fd, b"\x1b[H")
+        pump(0.2)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Forked into session")
+        pump(0.8)
+        assert "turn one" in screen(), (
+            f"rewound transcript missing the turn-1 prefix:\n{screen()}"
+        )
+        assert "turn three" not in screen(), (
+            f"rewound transcript still shows turns past the rewind point:\n{screen()}"
+        )
+
+        os.write(fd, b"branch alpha\r")
+        wait_screen(screen, pump, "echo(model-alpha): branch alpha")
+
+        os.write(fd, b"/tree\r")
+        wait_screen(screen, pump, "1 branch")
+        assert "branch alpha" in screen(), (
+            f"tree overlay missing new-turn preview:\n{screen()}"
+        )
+        os.write(fd, b"\x1b")
+        pump(0.2)
+
+        os.write(fd, b"/fork\r")
+        wait_screen(screen, pump, "Forked into session")
+        pump(0.8)
+        assert "turn one" in screen() and "echo(model-alpha): branch alpha" in screen(), (
+            f"full fork transcript incomplete:\n{screen()}"
+        )
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"conversation commands TUI exited with {code}: {out[-500:]}"
+    exports = list(Path(cwd).glob("acpc-session-*.md"))
+    assert exports, f"/export wrote no file in {cwd}"
+    content = exports[0].read_text(encoding="utf-8")
+    assert "turn one" in content and "echo(model-alpha): turn three" in content, (
+        f"export content incomplete:\n{content[:400]}"
+    )
+    assert "print('hello')" in content, f"export missing tool/code content:\n{content[:400]}"
+
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    lineage = connection.execute(
+        "SELECT logical_session_id, parent_session_id, fork_seq FROM sessions ORDER BY created_at_ms"
+    ).fetchall()
+    connection.close()
+    forks = [row for row in lineage if row[1] is not None]
+    assert len(forks) >= 2, f"expected at least two forked sessions, got {lineage}"
+    roots = [row[0] for row in lineage if row[1] is None]
+    rewind_fork = forks[0]
+    head_fork = forks[1]
+    assert rewind_fork[1] in roots, f"rewind fork parent is not the root session: {lineage}"
+    assert head_fork[1] == rewind_fork[0], (
+        f"head fork should descend from the rewound session: {lineage}"
+    )
+    assert rewind_fork[2] is not None and head_fork[2] is not None, (
+        f"fork rows missing fork_seq linkage: {lineage}"
+    )
+
+
+def check_module05_acceptance(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+
+        os.write(fd, b"detail test\r")
+        wait_screen(screen, pump, "detail done")
+        pump(0.4)
+        assert "detail-output-visible-only-in-full-mode" not in screen(), (
+            f"concise mode leaked full tool output:\n{screen()}"
+        )
+        assert "thinking deeply about the detail test" not in screen(), (
+            f"concise mode leaked thinking text:\n{screen()}"
+        )
+        os.write(fd, b"\x0f")
+        wait_screen(screen, pump, "detail-output-visible-only-in-full-mode")
+        assert "thinking deeply about the detail test" in screen(), (
+            f"full mode missing thinking text:\n{screen()}"
+        )
+        os.write(fd, b"\x0f")
+        pump(0.5)
+        assert "detail-output-visible-only-in-full-mode" not in screen(), (
+            f"second Ctrl+O did not collapse tool output:\n{screen()}"
+        )
+
+        os.write(fd, b"markdown link\r")
+        wait_screen(screen, pump, "preserving @ on accept")
+        assert "file:///" not in screen(), f"raw link url visible:\n{screen()}"
+        assert "tmp/plan/01-file.md" in screen(), f"link label missing:\n{screen()}"
+        assert "tmp/plan/02-head.md" in screen(), f"heading link label missing:\n{screen()}"
+
+        os.write(fd, b"question bare\r")
+        wait_screen(screen, pump, "Bee question?")
+        assert "Ay question?" not in screen(), (
+            f"questions not in schema order (q_a rendered before q_b):\n{screen()}"
+        )
+        for glyph in ("\u2611", "\u2610", "\u25cb"):
+            assert glyph not in screen(), f"legacy glyph {glyph!r} still rendered:\n{screen()}"
+        pump(0.2)
+        os.write(fd, b"n")
+        wait_screen(screen, pump, "Note")
+        os.write(fd, b"bee note\r")
+        pump(0.2)
+        os.write(fd, b"1")
+        wait_screen(screen, pump, "Ay question?")
+        os.write(fd, b"1")
+        wait_screen(screen, pump, "Dee question?")
+        os.write(fd, b"1")
+        wait_screen(screen, pump, "Cee question?")
+        os.write(fd, b"1")
+        wait_screen(screen, pump, "Review answers")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "bare:b1")
+        pump(0.5)
+        assert "Note: bee note" in screen() or "bee note" in screen(), (
+            f"note missing from submitted payload echo:\n{screen()}"
+        )
+        assert "Bee question?" in screen(), (
+            f"Q&A summary missing from transcript after submit:\n{screen()}"
+        )
+        os.write(fd, b"\x12")
+        wait_screen(screen, pump, "Enter resume")
+        pump(0.3)
+        os.write(fd, b"\r")
+        pump(1.2)
+        assert "Bee question?" in screen() and "bee note" in screen(), (
+            f"Q&A summary missing after resume replay:\n{screen()}"
+        )
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"module05 acceptance TUI exited with {code}: {out[-500:]}"
+
+
 def check_plain_features(cwd, data_dir):
     proc = subprocess.run(
         [
@@ -1754,6 +2037,22 @@ def check_a5_worker_tree_ui(cwd, data_dir):
         wait_screen(screen, pump, "Live activity")
         os.write(fd, b"\x1b")
         wait_screen(screen, pump, "Type a message or /help")
+
+        worker_row = None
+        for row, line in enumerate(screen().splitlines()):
+            if "Worker · hel" in line[75:]:
+                worker_row = row + 1
+                break
+        assert worker_row is not None, f"workers pane row missing for drag probe:\n{screen()}"
+        mouse_drag_rows(fd, 78, worker_row, 105, worker_row + 3)
+        pump(0.5)
+        copied = re.search(r"Copied \((\d+) line\(s\), (\d+) chars\)", screen())
+        assert copied, f"workers pane drag produced no copy toast:\n{screen()}"
+        drag_lines, drag_chars = int(copied.group(1)), int(copied.group(2))
+        assert drag_lines <= 4, f"drag escaped the workers pane rows: {copied.group(0)}\n{screen()}"
+        assert drag_chars <= drag_lines * 36, (
+            f"dragged text leaked outside the workers pane: {copied.group(0)}\n{screen()}"
+        )
         exit_tui(fd, pump)
 
     code, out, _final = run_pty(
@@ -2089,7 +2388,7 @@ def main():
         check_self_update(base)
         check_uninstall(base)
 
-        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision", "data-a4", "data-a4-form", "data-ux", "data-a5", "data-a5-3", "data-a5-fail", "data-a5-batch", "data-a5-approval"):
+        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision", "data-a4", "data-a4-form", "data-ux", "data-m05", "data-a5", "data-a5-3", "data-a5-fail", "data-a5-batch", "data-a5-approval"):
             data_dir = base / folder
             seed_harness(
                 acpc_binary(),
@@ -2152,6 +2451,8 @@ def main():
         check_a4_keyboard_effort_theme_mouse(workspace, base / "data-a4")
         check_a4_structured_form(workspace, base / "data-a4-form")
         check_interactive_ux_upgrades(workspace, base / "data-ux")
+        check_module05_acceptance(workspace, base / "data-m05")
+        check_conversation_commands(workspace, base / "data-ux")
         check_lazy_launch_and_failed_draft(workspace, base / "data-lazy", base / "data-failed", base)
         check_large_history_paging_and_checkpoint(workspace, base / "data-large")
         check_offline_history_hides_stale_approval(workspace, base / "data-stale")

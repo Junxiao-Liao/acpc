@@ -149,6 +149,21 @@ pub struct Arguments {
 
     #[arg(
         long,
+        global = true,
+        value_name = "PATH",
+        help = "Write verbose structured diagnostic logs to this file (or set ACPC_LOG=error|warn|info|debug|trace)"
+    )]
+    pub log_file: Option<PathBuf>,
+
+    #[arg(
+        long,
+        global = true,
+        help = "Trace raw redacted ACP wire frames into <data-dir>/logs/acp-wire-<session-id>.jsonl (or set ACPC_LOG_ACP=1)"
+    )]
+    pub trace_acp: bool,
+
+    #[arg(
+        long,
         help = "Force line-oriented terminal mode instead of full-screen TUI"
     )]
     pub plain: bool,

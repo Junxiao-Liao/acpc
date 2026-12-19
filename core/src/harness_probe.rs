@@ -186,7 +186,11 @@ async fn probe_session_controls(
         return (SessionControls::default(), None);
     };
     let mut controls = SessionControls::default();
-    let params = json!({"cwd": wire_cwd});
+    let params = if version == Version::V1 {
+        json!({"cwd": wire_cwd, "mcpServers": []})
+    } else {
+        json!({"cwd": wire_cwd})
+    };
     let session_reply = timeout(
         SESSION_PROBE_TIMEOUT,
         peer.call_with_updates("session/new", params, |method, params| {

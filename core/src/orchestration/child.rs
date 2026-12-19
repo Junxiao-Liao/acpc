@@ -42,7 +42,7 @@ impl ChildSession {
             &config.local_cwd,
             &config.active,
             tier,
-            false,
+            true,
             false,
         )
         .await?;
@@ -55,6 +55,7 @@ impl ChildSession {
             .filter(|value| !value.is_empty())
             .map(str::to_owned);
         if let Some(model_id) = requested_model.as_deref()
+            && native.controls().current_model.as_deref() != Some(model_id)
             && let Err(error) = native.set_model(model_id).await
         {
             native.shutdown().await;

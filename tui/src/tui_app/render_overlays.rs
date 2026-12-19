@@ -78,6 +78,9 @@ pub fn render_overlay(
         Overlay::WorkerInspector { worker, scroll } => {
             render_worker_inspector(frame, area, state, worker, *scroll, hit_map)
         }
+        Overlay::Tree(tree) => {
+            crate::tui_app::tree_overlay::render_tree_overlay(frame, area, tree, hit_map)
+        }
         Overlay::TierPicker {
             command,
             rows,
@@ -151,6 +154,13 @@ fn render_help_screen(
         kv("/switch [harness]", "Switch active harness"),
         kv("/resume  /sessions", "Resume a previous session"),
         kv("/new  /clear", "Start a new session"),
+        kv(
+            "/copy [last|code|all]",
+            "Copy message, code block, or transcript",
+        ),
+        kv("/tree  /rewind", "Browse turns and branches"),
+        kv("/fork", "Fork conversation into a new session"),
+        kv("/export [path]", "Export transcript as Markdown"),
         kv("/research [depth] [topic]", "Run structured research"),
         kv("/login", "Run harness login"),
         kv("/workers", "Toggle workers pane"),
@@ -170,7 +180,6 @@ fn render_help_screen(
         kv("Worker rows", "↑↓ select · Enter inspect"),
         kv("Ctrl+F", "Open pending input form"),
         kv("Ctrl+X", "Cancel active turn"),
-        kv("Ctrl+S", "Toggle terminal Copy Mode"),
         kv("Esc", "Cancel op / close overlay / cancel turn"),
         kv(
             "Ctrl+C",

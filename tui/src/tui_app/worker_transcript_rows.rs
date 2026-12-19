@@ -204,9 +204,14 @@ pub(crate) fn mirror_worker_stream_row(
                 });
                 return;
             }
+            let patch = crate::tui_app::tool_detail::patch_from_update(update);
             if !call_id.is_empty() && let Some(TranscriptItem::Tool {
                 title: existing_title,
                 status: existing_status,
+                kind: existing_kind,
+                input: existing_input,
+                output: existing_output,
+                exit_code: existing_exit,
                 ..
             }) = state.transcript.iter_mut().rev().find(
                 |item| matches!(item, TranscriptItem::Tool { call_id: cid, .. } if cid == &scoped),
@@ -215,15 +220,35 @@ pub(crate) fn mirror_worker_stream_row(
                     *existing_title = title;
                 }
                 *existing_status = status;
+                if patch.kind.is_some() {
+                    *existing_kind = patch.kind;
+                }
+                if patch.input.is_some() {
+                    *existing_input = patch.input;
+                }
+                if let Some(text) = patch.output_replace {
+                    crate::tui_app::tool_detail::replace_bounded(existing_output, &text);
+                }
+                if patch.exit_code.is_some() {
+                    *existing_exit = patch.exit_code;
+                }
                 return;
             }
             let actor = worker_row_actor(state, session_id);
             let actor = if actor.is_empty() { None } else { Some(actor) };
+            let mut output = String::new();
+            if let Some(text) = patch.output_replace {
+                crate::tui_app::tool_detail::replace_bounded(&mut output, &text);
+            }
             state.transcript.push(TranscriptItem::Tool {
                 call_id: scoped,
                 title,
                 status,
                 actor,
+                kind: patch.kind,
+                input: patch.input,
+                output,
+                exit_code: patch.exit_code,
             });
         }
         _ => {}

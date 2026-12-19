@@ -55,6 +55,18 @@ fn render_question_dock(
         y = y.saturating_add(1);
     }
 
+    if !form.message.trim().is_empty() && y < bottom {
+        let text: String = form.message.chars().take(w.saturating_sub(4)).collect();
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                format!("  {text}"),
+                Style::default().fg(text_faint_color()),
+            ))),
+            Rect::new(inner.x, y, inner.width, 1),
+        );
+        y = y.saturating_add(1);
+    }
+
     if !form.error.is_empty() && y < bottom {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
@@ -88,7 +100,7 @@ fn render_question_tabs(
     let max_x = area.x.saturating_add(area.width);
     for (idx, item) in qform.items.iter().enumerate() {
         let active = idx == qform.current;
-        let mark = if item.is_answered() { "☑" } else { "☐" };
+        let mark = if item.is_answered() { "[✓]" } else { "[ ]" };
         let label = format!(" {mark} Q{} ", idx + 1);
         let lw = label.width() as u16;
         if col.saturating_add(lw) > max_x {
@@ -164,7 +176,7 @@ fn render_question_body(
             for (idx, opt) in options.iter().enumerate() {
                 let focused = focus == QuestionFocus::Options && item.cursor == idx;
                 let picked = *chosen == Some(idx);
-                let glyph = if picked { "●" } else { "○" };
+                let glyph = if picked { "(x)" } else { "( )" };
                 push_option_lines(
                     &mut lines,
                     idx,
@@ -260,7 +272,7 @@ fn render_question_body(
         }
     }
 
-    if item.note_key.is_some() {
+    {
         lines.push((Line::raw(""), None));
         let editing = focus == QuestionFocus::Note;
         let row_idx = lines.len();
@@ -485,9 +497,15 @@ fn render_review_body(
     lines.push((Line::raw(""), None));
     for (idx, item) in qform.items.iter().enumerate() {
         let summary = format!("  Q{}: {} → {}", idx + 1, item.label, item.summary_text());
+        let focused = qform.review_selected == idx;
         for chunk in wrap_source_plain(&summary, w.saturating_sub(2).max(12)) {
+            let style = if focused {
+                accent_style().add_modifier(Modifier::BOLD)
+            } else {
+                text_muted_style()
+            };
             lines.push((
-                Line::from(Span::styled(chunk, text_muted_style())),
+                Line::from(Span::styled(chunk, style)),
                 Some(HitTarget::FormTab(idx)),
             ));
         }
@@ -502,7 +520,7 @@ fn render_review_body(
         .into_iter()
         .enumerate()
         .map(|(idx, (label, target, color))| {
-            let focused = qform.review_selected == idx;
+            let focused = qform.review_selected == qform.items.len() + idx;
             let btn = button_span(label, focused, color);
             (Line::from(vec![Span::raw("  "), btn]), Some(target))
         })

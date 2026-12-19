@@ -20,6 +20,17 @@ struct Arguments {
     auth_config: Option<PathBuf>,
     #[arg(long)]
     data_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Write verbose structured diagnostic logs to this file (or set ACPC_LOG)"
+    )]
+    log_file: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "Trace raw redacted ACP wire frames into the acpc logs directory (or set ACPC_LOG_ACP=1)"
+    )]
+    trace_acp: bool,
     #[arg(long)]
     workspace_root: Option<PathBuf>,
     #[arg(long)]
@@ -70,7 +81,13 @@ async fn main() -> anyhow::Result<()> {
         Some(path) => path,
         None => default_data_dir()?,
     };
+    acpc_core::diagnostics::initialize_from_environment(
+        data_dir.clone(),
+        args.log_file.clone(),
+        args.trace_acp,
+    );
     let token = read_operator_token()?;
+    acpc_core::diagnostics::register_secret(&token);
     let workspace_root = canonical_directory(&workspace_root).await?;
     let store = LocalEventStore::open(&data_dir).await?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;

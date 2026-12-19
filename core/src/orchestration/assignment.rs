@@ -24,7 +24,238 @@ use crate::tier_preferences::{protocol_tier, resolve_tier_model};
 
 const MAX_CHILD_FALLBACK_ROUNDS: usize = 12;
 
-type ObservedExecution = Arc<tokio::sync::Mutex<(Option<String>, Option<String>)>>;
+pub(crate) struct OpenedAssignment {
+    pub child: ChildSession,
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
+}
+
+pub(crate) struct StartupFailure {
+    pub error: anyhow::Error,
+    pub cancelled: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn open_assignment(
+    shared: Arc<ControlShared>,
+    active: ActiveContext,
+    worker: String,
+    spawn_seq: u64,
+    projection_id: String,
+    task: &str,
+    launch: &AssignmentLaunch,
+    assignment_token: tokio_util::sync::CancellationToken,
+) -> Result<OpenedAssignment, StartupFailure> {
+    let harness = launch.harness_id.clone();
+    let tier = launch.tier;
+    let wire_cwd = active
+        .config
+        .registry
+        .harness(&harness)
+        .and_then(|harness| harness.wire_cwd(&active.config.local_cwd))
+        .unwrap_or("")
+        .to_owned();
+    let meta = ProjectionMeta::child(&active.scope, tier, &worker, spawn_seq).with_execution(
+        &harness,
+        launch.model_id.as_deref(),
+        launch.effort.as_deref(),
+    );
+    let _ = publish(
+        &active.sender,
+        scoped_with_meta(
+            &active.scope,
+            &meta,
+            subagent(&projection_id, &worker, &wire_cwd, "running", None, None),
+        ),
+    )
+    .await;
+    let _ = publish(
+        &active.sender,
+        scoped_with_meta(
+            &projection_id,
+            &meta,
+            session_message(&active.scope, &projection_id, task),
+        ),
+    )
+    .await;
+    let opening = ChildSession::open(
+        &active.config,
+        &harness,
+        launch.model_id.as_deref(),
+        launch.effort.as_deref(),
+        projection_id.clone(),
+        tier,
+        worker.clone(),
+        spawn_seq,
+        active.scope.clone(),
+    );
+    tokio::pin!(opening);
+    let mut cancelled_while_opening = false;
+    let opened = tokio::select! {
+        biased;
+        _ = assignment_token.cancelled() => {
+            cancelled_while_opening = true;
+            None
+        }
+        opened = &mut opening => Some(opened),
+    };
+    let opened = match opened {
+        Some(opened) => opened,
+        None => opening.await,
+    };
+    let mut child = match opened {
+        Ok(child) => child,
+        Err(error) => {
+            let cancelled = cancelled_while_opening || assignment_token.is_cancelled();
+            return Err(StartupFailure { error, cancelled });
+        }
+    };
+    crate::diagnostics::log(
+        crate::diagnostics::LogLevel::Info,
+        "orchestration",
+        "worker_spawned",
+        format!("worker '{worker}' session opened"),
+        crate::diagnostics::LogFields::new()
+            .worker(worker.clone())
+            .harness(harness.clone())
+            .details(serde_json::json!({
+                "spawn_seq": spawn_seq,
+                "tier": format!("{tier:?}"),
+                "model": child.model_id,
+                "effort": child.effort,
+            })),
+    );
+    if let Some(broker) = active.sender.broker.as_ref() {
+        let policy = broker.policy().await;
+        if let Some(native) = child.native.as_mut() {
+            let _ = native.set_mode(policy.as_str()).await;
+        }
+    }
+    let actual_meta = ProjectionMeta::child(&active.scope, tier, &worker, spawn_seq)
+        .with_execution(&harness, child.model_id.as_deref(), child.effort.as_deref());
+    let _ = publish(
+        &active.sender,
+        scoped_with_meta(
+            &projection_id,
+            &actual_meta,
+            serde_json::json!({
+                "sessionUpdate":"current_model_update",
+                "currentModelId":child.model_id,
+            }),
+        ),
+    )
+    .await;
+    child.control.shared().set_parent(ParentLink {
+        control: Arc::clone(&shared),
+        assignment_handle: projection_id.clone(),
+    });
+    shared
+        .set_assignment_state(
+            &projection_id,
+            acpc_protocol::orchestration::AssignmentLifecycle::Running,
+        )
+        .await;
+    Ok(OpenedAssignment {
+        model_id: child.model_id.clone(),
+        effort: child.effort.clone(),
+        child,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn finalize_assignment(
+    shared: &Arc<ControlShared>,
+    active: &ActiveContext,
+    worker: &str,
+    spawn_seq: u64,
+    projection_id: &str,
+    launch: &AssignmentLaunch,
+    model_id: Option<&str>,
+    effort: Option<&str>,
+    elapsed_ms: u64,
+    status: AssignmentOutcomeStatus,
+    report: String,
+    outcome_consumed: bool,
+) {
+    let report = redact_text(
+        &report,
+        &[shared.token.clone(), shared.endpoint().location.clone()],
+    );
+    if status == AssignmentOutcomeStatus::Failed {
+        crate::diagnostics::log_error(
+            "orchestration",
+            "worker_failed",
+            format!("worker '{worker}' failed"),
+            crate::diagnostics::LogFields::new()
+                .worker(worker.to_owned())
+                .details(serde_json::json!({
+                    "report": report,
+                    "elapsed_ms": elapsed_ms,
+                })),
+        );
+    } else {
+        crate::diagnostics::log(
+            crate::diagnostics::LogLevel::Info,
+            "orchestration",
+            "worker_finished",
+            format!("worker '{worker}' finished with status {status:?}"),
+            crate::diagnostics::LogFields::new()
+                .worker(worker.to_owned())
+                .details(serde_json::json!({
+                    "status": format!("{status:?}"),
+                    "elapsed_ms": elapsed_ms,
+                })),
+        );
+    }
+    let harness = launch.harness_id.clone();
+    let model = model_id
+        .map(str::to_owned)
+        .or_else(|| launch.model_id.clone());
+    let effort = effort.map(str::to_owned).or_else(|| launch.effort.clone());
+    let tier = launch.tier;
+    let wire_cwd = active
+        .config
+        .registry
+        .harness(&harness)
+        .and_then(|harness| harness.wire_cwd(&active.config.local_cwd))
+        .unwrap_or("")
+        .to_owned();
+    let meta = ProjectionMeta::child(&active.scope, tier, worker, spawn_seq).with_execution(
+        &harness,
+        model.as_deref(),
+        effort.as_deref(),
+    );
+    let terminal_reason = match status {
+        AssignmentOutcomeStatus::Done => "completed",
+        AssignmentOutcomeStatus::Failed => "error",
+        AssignmentOutcomeStatus::Cancelled => "cancelled",
+    };
+    let _ = publish_terminal(
+        &active.sender,
+        &active.scope,
+        &meta,
+        projection_id,
+        worker,
+        &wire_cwd,
+        terminal_reason,
+        &report,
+        Some(elapsed_ms),
+    )
+    .await;
+    shared
+        .finish_assignment(
+            projection_id,
+            SubagentOutcome {
+                handle: projection_id.to_owned(),
+                worker: worker.to_owned(),
+                status,
+                report,
+                elapsed_ms,
+            },
+            outcome_consumed,
+        )
+        .await;
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_assignment(
@@ -36,19 +267,19 @@ pub(crate) async fn run_assignment(
     task: String,
     assignment_token: tokio_util::sync::CancellationToken,
     launch: AssignmentLaunch,
+    opened: OpenedAssignment,
+    started: Instant,
 ) {
-    let started = Instant::now();
-    let observed: ObservedExecution = Arc::new(tokio::sync::Mutex::new((None, None)));
+    let model_id = opened.model_id.clone();
+    let effort = opened.effort.clone();
     let execution = std::panic::AssertUnwindSafe(execute_assignment(
         Arc::clone(&shared),
         active.clone(),
         worker.clone(),
-        spawn_seq,
         projection_id.clone(),
         task,
         assignment_token.clone(),
-        launch.clone(),
-        Arc::clone(&observed),
+        opened,
     ))
     .catch_unwind()
     .await;
@@ -75,172 +306,33 @@ pub(crate) async fn run_assignment(
             )),
         ),
     };
-    let report = redact_text(
-        &report,
-        &[shared.token.clone(), shared.endpoint().location.clone()],
-    );
-    let harness = launch.harness_id.clone();
-    let (observed_model, observed_effort) = observed.lock().await.clone();
-    let model = observed_model.or_else(|| launch.model_id.clone());
-    let effort = observed_effort.or_else(|| launch.effort.clone());
-    let tier = launch.tier;
-    let wire_cwd = active
-        .config
-        .registry
-        .harness(&harness)
-        .and_then(|harness| harness.wire_cwd(&active.config.local_cwd))
-        .unwrap_or("")
-        .to_owned();
-    let meta = ProjectionMeta::child(&active.scope, tier, &worker, spawn_seq).with_execution(
-        &harness,
-        model.as_deref(),
-        effort.as_deref(),
-    );
-    let terminal_reason = match status {
-        AssignmentOutcomeStatus::Done => "completed",
-        AssignmentOutcomeStatus::Failed => "error",
-        AssignmentOutcomeStatus::Cancelled => "cancelled",
-    };
-    let _ = publish_terminal(
-        &active.sender,
-        &active.scope,
-        &meta,
-        &projection_id,
+    finalize_assignment(
+        &shared,
+        &active,
         &worker,
-        &wire_cwd,
-        terminal_reason,
-        &report,
-        Some(elapsed_ms),
+        spawn_seq,
+        &projection_id,
+        &launch,
+        model_id.as_deref(),
+        effort.as_deref(),
+        elapsed_ms,
+        status,
+        report,
+        false,
     )
     .await;
-    shared
-        .finish_assignment(
-            &projection_id,
-            SubagentOutcome {
-                handle: projection_id.clone(),
-                worker,
-                status,
-                report,
-                elapsed_ms,
-            },
-        )
-        .await;
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn execute_assignment(
     shared: Arc<ControlShared>,
     active: ActiveContext,
     worker: String,
-    spawn_seq: u64,
     projection_id: String,
     task: String,
     assignment_token: tokio_util::sync::CancellationToken,
-    launch: AssignmentLaunch,
-    observed: ObservedExecution,
+    opened: OpenedAssignment,
 ) -> anyhow::Result<String> {
-    let harness = launch.harness_id.clone();
-    let model = launch.model_id.clone();
-    let effort = launch.effort.clone();
-    let tier = launch.tier;
-    let wire_cwd = active
-        .config
-        .registry
-        .harness(&harness)
-        .and_then(|harness| harness.wire_cwd(&active.config.local_cwd))
-        .unwrap_or("")
-        .to_owned();
-    let meta = ProjectionMeta::child(&active.scope, tier, &worker, spawn_seq).with_execution(
-        &harness,
-        model.as_deref(),
-        effort.as_deref(),
-    );
-    publish(
-        &active.sender,
-        scoped_with_meta(
-            &active.scope,
-            &meta,
-            subagent(&projection_id, &worker, &wire_cwd, "running", None, None),
-        ),
-    )
-    .await?;
-    publish(
-        &active.sender,
-        scoped_with_meta(
-            &projection_id,
-            &meta,
-            session_message(&active.scope, &projection_id, &task),
-        ),
-    )
-    .await?;
-    let opening = ChildSession::open(
-        &active.config,
-        &harness,
-        model.as_deref(),
-        effort.as_deref(),
-        projection_id.clone(),
-        tier,
-        worker.clone(),
-        spawn_seq,
-        active.scope.clone(),
-    );
-    tokio::pin!(opening);
-    let mut cancelled_while_opening = false;
-    let opened = tokio::select! {
-        biased;
-        _ = assignment_token.cancelled() => {
-            cancelled_while_opening = true;
-            None
-        }
-        opened = &mut opening => Some(opened),
-    };
-    let opened = match opened {
-        Some(opened) => opened,
-        None => opening.await,
-    };
-    let mut child = match opened {
-        Ok(child) => child,
-        Err(error) => {
-            let cancelled = cancelled_while_opening || assignment_token.is_cancelled();
-            let detail = if cancelled {
-                format!("worker '{worker}' cancelled")
-            } else {
-                format!("worker '{worker}' failed to start: {error:#}")
-            };
-            anyhow::bail!(detail);
-        }
-    };
-    if let Some(broker) = active.sender.broker.as_ref() {
-        let policy = broker.policy().await;
-        if let Some(native) = child.native.as_mut() {
-            let _ = native.set_mode(policy.as_str()).await;
-        }
-    }
-    *observed.lock().await = (child.model_id.clone(), child.effort.clone());
-    let actual_meta = ProjectionMeta::child(&active.scope, tier, &worker, spawn_seq)
-        .with_execution(&harness, child.model_id.as_deref(), child.effort.as_deref());
-    let _ = publish(
-        &active.sender,
-        scoped_with_meta(
-            &projection_id,
-            &actual_meta,
-            serde_json::json!({
-                "sessionUpdate":"current_model_update",
-                "currentModelId":child.model_id,
-            }),
-        ),
-    )
-    .await;
-    child.control.shared().set_parent(ParentLink {
-        control: Arc::clone(&shared),
-        assignment_handle: projection_id.clone(),
-    });
-    shared
-        .set_assignment_state(
-            &projection_id,
-            acpc_protocol::orchestration::AssignmentLifecycle::Running,
-        )
-        .await;
+    let mut child = opened.child;
     let result = run_child_prompt(
         &mut child,
         &active,
@@ -374,7 +466,7 @@ pub(super) async fn run_child_prompt(
                 &meta,
                 secrets.clone(),
                 child.fallback_enabled,
-                true,
+                child.tier == OrchestrationTier::Worker,
                 Some(review_router.clone()),
             )
             .await?;
@@ -420,6 +512,7 @@ pub(super) async fn run_child_prompt(
                 prompt = join;
                 continue;
             }
+            anyhow::ensure!(!answer.trim().is_empty(), "orchestration answer was empty");
             return Ok(answer);
         }
         Err(anyhow::anyhow!("orchestration fallback round limit"))

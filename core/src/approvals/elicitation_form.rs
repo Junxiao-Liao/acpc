@@ -73,6 +73,14 @@ struct Choice {
     description: Option<String>,
 }
 
+fn note_companion(base: &str) -> String {
+    if base == "answer" {
+        "note".to_owned()
+    } else {
+        format!("{base}_note")
+    }
+}
+
 impl ValidatedForm {
     pub(crate) fn parse(message: &Value, schema: &Value) -> Result<Self, ()> {
         let raw_message = message.as_str().ok_or(())?;
@@ -171,6 +179,51 @@ impl ValidatedForm {
                 })
                 .collect(),
         }
+    }
+
+    pub(crate) fn answer_summaries(
+        &self,
+        content: &Map<String, Value>,
+        notes: Option<&[acpc_protocol::elicitation::FormNote]>,
+    ) -> Vec<acpc_protocol::elicitation::QuestionAnswerSummary> {
+        let mut summaries = Vec::new();
+        for field in &self.fields {
+            let note_key = note_companion(&field.name);
+            let note = content
+                .get(&note_key)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .filter(|text| !text.trim().is_empty())
+                .or_else(|| {
+                    notes.and_then(|notes| {
+                        notes
+                            .iter()
+                            .find(|entry| entry.key == field.name)
+                            .map(|entry| entry.note.clone())
+                    })
+                });
+            if content.get(&note_key).is_some() && !content.contains_key(&field.name) {
+                continue;
+            }
+            let Some(value) = content.get(&field.name) else {
+                continue;
+            };
+            let answer = match value {
+                Value::String(text) => text.clone(),
+                Value::Array(items) => items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                other => serde_json::to_string(other).unwrap_or_default(),
+            };
+            summaries.push(acpc_protocol::elicitation::QuestionAnswerSummary {
+                question: field.title.clone().unwrap_or_else(|| field.name.clone()),
+                answer,
+                note,
+            });
+        }
+        summaries
     }
 
     pub(crate) fn valid_content(&self, content: &Map<String, Value>) -> bool {

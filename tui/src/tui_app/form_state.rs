@@ -237,6 +237,9 @@ impl QuestionForm {
         self.current = idx.min(max_tab);
         self.scroll = 0;
         self.focus = QuestionFocus::Options;
+        if self.is_in_review() {
+            self.review_selected = self.items.len();
+        }
     }
 
     pub fn advance_tab(&mut self) {
@@ -335,13 +338,24 @@ impl FormState {
         }
     }
 
-    pub fn build_answer(&self) -> Result<Map<String, Value>, String> {
+    pub fn build_answer(
+        &self,
+    ) -> Result<
+        (
+            Map<String, Value>,
+            Vec<acpc_protocol::elicitation::FormNote>,
+        ),
+        String,
+    > {
         match &self.layout {
             FormLayout::RawJson => {
                 serde_json::from_str::<Map<String, Value>>(self.raw_json.value())
+                    .map(|content| (content, Vec::new()))
                     .map_err(|_| "Form answer must be a valid JSON object.".to_owned())
             }
-            FormLayout::CompactFields => build_compact_answer(&self.fields),
+            FormLayout::CompactFields => {
+                build_compact_answer(&self.fields).map(|content| (content, Vec::new()))
+            }
             FormLayout::Questions(qform) => build_question_answer(qform),
         }
     }

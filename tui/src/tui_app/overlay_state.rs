@@ -473,6 +473,7 @@ pub enum Overlay {
         worker: WorkerKey,
         scroll: usize,
     },
+    Tree(Box<crate::tui_app::tree_overlay::TreeState>),
     TierPicker {
         command: TierCommand,
         rows: Vec<TierTargetRow>,

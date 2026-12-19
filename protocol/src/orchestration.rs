@@ -60,6 +60,8 @@ pub enum DispatchAction {
     List,
     Await {
         handle: String,
+        #[serde(default)]
+        timeout_seconds: Option<u64>,
     },
     ResolveReview {
         ticket: String,
@@ -74,14 +76,44 @@ pub enum DispatchAction {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "decision", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "decision", rename_all = "snake_case")]
 pub enum ReviewResponse {
     AllowOnce,
     Deny,
     Escalate,
     Answer { content: Value },
     Cancel,
+}
+
+impl<'de> Deserialize<'de> for ReviewResponse {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut value = Value::deserialize(deserializer)?;
+        if let Some(object) = value.as_object_mut()
+            && object.get("content") == Some(&Value::Null)
+        {
+            object.remove("content");
+        }
+        #[derive(Deserialize)]
+        #[serde(tag = "decision", rename_all = "snake_case", deny_unknown_fields)]
+        enum Strict {
+            AllowOnce,
+            Deny,
+            Escalate,
+            Answer { content: Value },
+            Cancel,
+        }
+        match serde_json::from_value::<Strict>(value).map_err(serde::de::Error::custom)? {
+            Strict::AllowOnce => Ok(Self::AllowOnce),
+            Strict::Deny => Ok(Self::Deny),
+            Strict::Escalate => Ok(Self::Escalate),
+            Strict::Answer { content } => Ok(Self::Answer { content }),
+            Strict::Cancel => Ok(Self::Cancel),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +175,15 @@ pub struct SubagentReview {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubagentOutcomeSummary {
+    pub handle: String,
+    pub worker: String,
+    pub status: AssignmentOutcomeStatus,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SubagentOperationOutput {
     Spawned {
@@ -152,6 +193,14 @@ pub enum SubagentOperationOutput {
     },
     Workers {
         workers: Vec<SubagentDescriptor>,
+        unconsumed_outcomes: Vec<SubagentOutcomeSummary>,
+    },
+    Pending {
+        handle: String,
+        worker: String,
+        state: AssignmentLifecycle,
+        elapsed_ms: u64,
+        hint: String,
     },
     Outcome {
         outcome: SubagentOutcome,
@@ -191,11 +240,11 @@ fn validate_batch(batch: &DispatchBatch) -> anyhow::Result<()> {
             DispatchAction::Spawn { worker, task } | DispatchAction::Send { worker, task } => {
                 ensure!(valid_identifier(worker), "invalid orchestration directives");
                 ensure!(
-                    !task.trim().is_empty() && task.len() <= 4096,
+                    !task.trim().is_empty() && task.len() <= 16384,
                     "invalid orchestration directives"
                 );
             }
-            DispatchAction::Await { handle } | DispatchAction::Cancel { handle } => {
+            DispatchAction::Await { handle, .. } | DispatchAction::Cancel { handle } => {
                 ensure!(valid_identifier(handle), "invalid orchestration directives");
             }
             DispatchAction::ResolveReview { ticket, response } => {

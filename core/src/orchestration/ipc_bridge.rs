@@ -135,9 +135,15 @@ pub(crate) fn invocation_request(invocation: &WorkerInvocation, token: &str) -> 
         WorkerInvocation::List => {
             request["action"] = json!("list");
         }
-        WorkerInvocation::Await { handle } => {
+        WorkerInvocation::Await {
+            handle,
+            timeout_seconds,
+        } => {
             request["action"] = json!("await");
             request["handle"] = json!(handle);
+            if let Some(timeout_seconds) = timeout_seconds {
+                request["timeout_seconds"] = json!(timeout_seconds);
+            }
         }
         WorkerInvocation::ResolveReview { ticket, response } => {
             request["action"] = json!("resolve_review");
@@ -168,13 +174,30 @@ async fn handle_connection(
             return Ok(());
         }
         if line.len() > MAX_REQUEST_BYTES {
+            crate::diagnostics::log_error(
+                "ipc_bridge",
+                "request_too_large",
+                "subagent IPC request exceeded the size limit",
+                crate::diagnostics::LogFields::new()
+                    .details(json!({"max_bytes": MAX_REQUEST_BYTES})),
+            );
             write_response(&mut write, Err("subagent request is too large".to_owned())).await?;
             return Ok(());
         }
         let line = String::from_utf8_lossy(&line);
         let response = match serde_json::from_str::<Value>(line.trim_end()) {
             Ok(request) => handle_request(&shared, request).await,
-            Err(_) => Err("invalid subagent JSON request".to_owned()),
+            Err(_) => {
+                crate::diagnostics::log_error(
+                    "ipc_bridge",
+                    "malformed_request",
+                    "subagent IPC request was not valid JSON",
+                    crate::diagnostics::LogFields::new().details(json!({
+                        "preview": line.chars().take(200).collect::<String>(),
+                    })),
+                );
+                Err("invalid subagent JSON request".to_owned())
+            }
         };
         write_response(&mut write, response).await?;
     }
@@ -182,6 +205,14 @@ async fn handle_connection(
 
 async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<String, String> {
     if request.get("token").and_then(Value::as_str) != Some(shared.token.as_str()) {
+        crate::diagnostics::log_error(
+            "ipc_bridge",
+            "invalid_token",
+            "subagent IPC request presented an invalid token",
+            crate::diagnostics::LogFields::new().details(json!({
+                "action": request.get("action").cloned(),
+            })),
+        );
         return Err("invalid subagent token".to_owned());
     }
     let action = request
@@ -199,7 +230,13 @@ async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<S
             _ => None,
         },
         "list" => Some(WorkerInvocation::List),
-        "await" => string("handle").map(|handle| WorkerInvocation::Await { handle }),
+        "await" => string("handle").map(|handle| WorkerInvocation::Await {
+            handle,
+            timeout_seconds: request
+                .get("timeout_seconds")
+                .and_then(Value::as_u64)
+                .map(|value| value.clamp(1, 120)),
+        }),
         "cancel" => string("handle").map(|handle| WorkerInvocation::Cancel { handle }),
         "resolve_review" => match (string("ticket"), request.get("response").cloned()) {
             (Some(ticket), Some(encoded)) => {
@@ -215,6 +252,14 @@ async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<S
         _ => None,
     };
     let Some(invocation) = invocation else {
+        crate::diagnostics::log_error(
+            "ipc_bridge",
+            "invalid_action",
+            format!("subagent IPC action '{action}' was malformed or unsupported"),
+            crate::diagnostics::LogFields::new().details(json!({
+                "action": action,
+            })),
+        );
         return Err(
             "invalid subagent action; use spawn, list, await, resolve_review, or cancel".to_owned(),
         );

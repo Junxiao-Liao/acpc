@@ -16,6 +16,16 @@ use crate::approvals::permission_request::{parse_request, reply};
 use crate::approvals::review_routing::{RoutedFormReview, RoutedPermissionReview};
 
 use crate::approvals::broker::{DecisionBroker, bounded_detail, bounded_text};
+use crate::diagnostics::{LogFields, log_error};
+
+fn log_broker_event(event: &str, message: impl Into<String>, details: serde_json::Value) {
+    log_error(
+        "approvals",
+        event,
+        message,
+        LogFields::new().details(details),
+    );
+}
 
 impl DecisionBroker {
     pub(crate) async fn open_request(
@@ -32,6 +42,11 @@ impl DecisionBroker {
             return Ok(ApprovalOpening::Ignored);
         }
         let Some(mut request) = parse_request(rpc_id.clone(), params, version) else {
+            log_broker_event(
+                "permission_parse_rejected",
+                "harness permission request could not be parsed and was auto-cancelled",
+                serde_json::json!({"params": crate::diagnostics::redact_json_value(params)}),
+            );
             return Ok(ApprovalOpening::Reply(reply(rpc_id, None)));
         };
         if let Some(origin) = &self.origin {
@@ -40,16 +55,35 @@ impl DecisionBroker {
             request.card.origin = Some(self.scope.to_string());
         }
         if pending_count(&state) + state.opening_rpc.len() >= PENDING_LIMIT {
+            log_broker_event(
+                "pending_limit_cancel",
+                "permission request auto-cancelled because the pending approval limit is full",
+                serde_json::json!({"pending_limit": PENDING_LIMIT}),
+            );
             return Ok(ApprovalOpening::Reply(reply(rpc_id, None)));
         }
-        if matches!(
-            state.policy,
-            ApprovalPolicy::Manual | ApprovalPolicy::AllowEdits
-        ) {
-            request.card.can_always_this_session = false;
-        }
         state.opening_rpc.insert((self.scope, rpc_key.clone()));
+        crate::diagnostics::log(
+            crate::diagnostics::LogLevel::Debug,
+            "approvals",
+            "permission_opened",
+            format!("permission request opened: {}", request.card.title),
+            crate::diagnostics::LogFields::new().details(serde_json::json!({
+                "decision_id": request.card.decision_id.to_string(),
+                "title": request.card.title,
+                "policy": format!("{:?}", state.policy),
+                "workspace_edit": request.workspace_edit,
+            })),
+        );
+        let grant_matched = request
+            .grant_key
+            .as_ref()
+            .is_some_and(|key| state.grants.contains(&(self.scope, key.clone())));
+        let approvable = request.allow_once.is_some() || request.allow_always.is_some();
+        let auto_grant =
+            approvable && (grant_matched || policy_allows(state.policy, request.workspace_edit));
         if state.policy == ApprovalPolicy::Auto
+            && !auto_grant
             && let Some(router) = self.review_router.clone()
         {
             let actor = request.card.origin.clone().unwrap_or_else(|| {
@@ -59,6 +93,7 @@ impl DecisionBroker {
                     self.scope.to_string()
                 }
             });
+            let routed_title = request.card.title.clone();
             let routed = RoutedPermissionReview {
                 rpc_id: rpc_id.clone(),
                 scope: self.scope,
@@ -79,17 +114,33 @@ impl DecisionBroker {
                 .remove(&(self.scope, rpc_key));
             return match opened {
                 Ok(response) => Ok(ApprovalOpening::Pending { response }),
-                Err(_) => Ok(ApprovalOpening::Reply(reply(rpc_id, None))),
+                Err(error) => {
+                    log_broker_event(
+                        "review_router_cancel",
+                        format!(
+                            "permission review routing failed and was auto-cancelled: {error:#}"
+                        ),
+                        serde_json::json!({"title": routed_title}),
+                    );
+                    Ok(ApprovalOpening::Reply(reply(rpc_id, None)))
+                }
             };
         }
-        let auto_grant = request.allow_once.is_some()
-            && (policy_allows(state.policy, request.workspace_edit)
-                || (state.policy == ApprovalPolicy::Auto
-                    && request
-                        .exact_action
-                        .as_ref()
-                        .is_some_and(|action| state.grants.contains(&(self.scope, *action)))));
         if auto_grant {
+            crate::diagnostics::log(
+                crate::diagnostics::LogLevel::Info,
+                "approvals",
+                "permission_auto_approved",
+                format!(
+                    "permission auto-approved under {:?}: {}",
+                    state.policy, request.card.title
+                ),
+                crate::diagnostics::LogFields::new().details(serde_json::json!({
+                    "decision_id": request.card.decision_id.to_string(),
+                    "title": request.card.title,
+                    "policy": format!("{:?}", state.policy),
+                })),
+            );
             drop(state);
             let events = self
                 .store
@@ -123,10 +174,18 @@ impl DecisionBroker {
             for event in events {
                 let _ = self.notifications.send(event);
             }
-            return Ok(ApprovalOpening::Reply(reply(
-                rpc_id,
-                request.allow_once.as_deref(),
-            )));
+            let option = if grant_matched {
+                request
+                    .allow_always
+                    .as_deref()
+                    .or(request.allow_once.as_deref())
+            } else {
+                request
+                    .allow_once
+                    .as_deref()
+                    .or(request.allow_always.as_deref())
+            };
+            return Ok(ApprovalOpening::Reply(reply(rpc_id, option)));
         }
         drop(state);
         let event = self
@@ -162,7 +221,8 @@ impl DecisionBroker {
                 card: request.card,
                 allow_once: request.allow_once,
                 reject_once: request.reject_once,
-                exact_action: request.exact_action,
+                allow_always: request.allow_always,
+                grant_key: request.grant_key,
                 workspace_edit: request.workspace_edit,
                 response: sender,
                 sequence,
@@ -189,9 +249,19 @@ impl DecisionBroker {
             return Ok(ApprovalOpening::Ignored);
         }
         let Ok(schema) = parse_form(params, native_id) else {
+            log_broker_event(
+                "form_parse_rejected",
+                "harness elicitation form could not be parsed and was rejected",
+                serde_json::json!({"params": crate::diagnostics::redact_json_value(params)}),
+            );
             return Ok(ApprovalOpening::Reply(invalid_params(rpc_id)));
         };
         if pending_count(&state) + state.opening_rpc.len() >= PENDING_LIMIT {
+            log_broker_event(
+                "pending_limit_cancel",
+                "elicitation form auto-cancelled because the pending approval limit is full",
+                serde_json::json!({"pending_limit": PENDING_LIMIT}),
+            );
             return Ok(ApprovalOpening::Reply(cancel_reply(rpc_id)));
         }
         state.opening_rpc.insert((self.scope, rpc_key.clone()));
@@ -207,6 +277,7 @@ impl DecisionBroker {
                     self.scope.to_string()
                 }
             });
+            let schema_message = schema.message.clone();
             let view = schema.view(card.clone());
             let detail = serde_json::to_string(&view).unwrap_or_else(|_| schema.message.clone());
             let routed = RoutedFormReview {
@@ -228,7 +299,14 @@ impl DecisionBroker {
                 .remove(&(self.scope, rpc_key));
             return match opened {
                 Ok(response) => Ok(ApprovalOpening::Pending { response }),
-                Err(_) => Ok(ApprovalOpening::Reply(cancel_reply(rpc_id))),
+                Err(error) => {
+                    log_broker_event(
+                        "review_router_cancel",
+                        format!("form review routing failed and was auto-cancelled: {error:#}"),
+                        serde_json::json!({"title": schema_message}),
+                    );
+                    Ok(ApprovalOpening::Reply(cancel_reply(rpc_id)))
+                }
             };
         }
         drop(state);

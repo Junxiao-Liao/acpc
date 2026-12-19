@@ -8,12 +8,25 @@ use serde_json::{Value, json};
 const MAX_MCP_REQUEST_BYTES: usize = 256 * 1024;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+fn initialize_diagnostics() {
+    if let Ok(token) = std::env::var("ACPC_SUBAGENT_TOKEN") {
+        acpc_core::diagnostics::register_secret(token);
+    }
+    if let Some(data_dir) = std::env::var("ACPC_DATA_DIR")
+        .ok()
+        .map(std::path::PathBuf::from)
+    {
+        acpc_core::diagnostics::initialize_from_environment(data_dir, None, false);
+    }
+}
+
 pub async fn run_worker(
     action: &str,
     token: &str,
     worker: &str,
     task: &[String],
 ) -> anyhow::Result<()> {
+    initialize_diagnostics();
     if token.is_empty() || (action != "list" && worker.is_empty()) {
         bail!(
             "usage: acpc _worker <spawn|list|await|resolve|cancel> <token> [worker|handle|ticket] [task|response-json]"
@@ -39,6 +52,7 @@ pub async fn run_worker(
         "list" if worker.is_empty() && task.is_empty() => WorkerInvocation::List,
         "await" if task.is_empty() => WorkerInvocation::Await {
             handle: worker.to_owned(),
+            timeout_seconds: None,
         },
         "cancel" if task.is_empty() => WorkerInvocation::Cancel {
             handle: worker.to_owned(),
@@ -66,6 +80,7 @@ pub async fn run_worker(
 }
 
 pub async fn run_mcp() -> anyhow::Result<()> {
+    initialize_diagnostics();
     let stdin = tokio::io::stdin();
     let mut reader = BufReader::new(stdin);
     let stdout = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
@@ -181,7 +196,8 @@ async fn handle_message(message: Value) -> Option<Value> {
             Some(json!({
                 "protocolVersion":version,
                 "capabilities":{"tools":{"listChanged":false}},
-                "serverInfo":{"name":"acpc-subagents","version":env!("CARGO_PKG_VERSION")}
+                "serverInfo":{"name":"acpc-subagents","version":env!("CARGO_PKG_VERSION")},
+                "instructions":acpc_core::orchestration::SUBAGENT_SERVER_INSTRUCTIONS
             }))
         }
         "ping" => Some(json!({})),
@@ -201,6 +217,17 @@ async fn handle_message(message: Value) -> Option<Value> {
         _ => Some(json!({"error":{"code":-32601,"message":"Method not supported"}})),
     }?;
     if let Some(error) = response.get("error").cloned() {
+        acpc_core::diagnostics::log_error(
+            "worker_mcp",
+            "rpc_error_response",
+            format!(
+                "subagent MCP request rejected with {}: {}",
+                error.get("code").and_then(Value::as_i64).unwrap_or(0),
+                error.get("message").and_then(Value::as_str).unwrap_or("")
+            ),
+            acpc_core::diagnostics::LogFields::new()
+                .details(json!({"error": error, "method": method})),
+        );
         return id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":error}));
     }
     id.map(|id| json!({"jsonrpc":"2.0","id":id,"result":response}))

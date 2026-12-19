@@ -48,7 +48,13 @@ pub fn parse_fallback(text: &str) -> FallbackDirective {
                         WorkerInvocation::Spawn { worker, task }
                     }
                     DispatchAction::List => WorkerInvocation::List,
-                    DispatchAction::Await { handle } => WorkerInvocation::Await { handle },
+                    DispatchAction::Await {
+                        handle,
+                        timeout_seconds,
+                    } => WorkerInvocation::Await {
+                        handle,
+                        timeout_seconds,
+                    },
                     DispatchAction::ResolveReview { ticket, response } => {
                         WorkerInvocation::ResolveReview { ticket, response }
                     }

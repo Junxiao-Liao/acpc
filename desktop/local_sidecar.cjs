@@ -60,6 +60,8 @@ function readiness(child, signal, exited) {
   })
 }
 
+const MAX_STDERR_TAIL_BYTES = 4096
+
 async function launchSidecar(paths, signal) {
   const token = randomBytes(32).toString('hex')
   const args = [
@@ -70,7 +72,12 @@ async function launchSidecar(paths, signal) {
   if (paths.data) {
     args.push('--data-dir', paths.data)
   }
-  const child = spawn(binaryPath(), args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+  const child = spawn(binaryPath(), args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  let stderrTail = ''
+  child.stderr.on('data', (chunk) => {
+    stderrTail = (stderrTail + chunk.toString('utf8')).slice(-MAX_STDERR_TAIL_BYTES)
+  })
+  child.stderr.on('error', () => {})
   const exited = new Promise((resolve) => {
     child.once('error', resolve)
     child.once('close', resolve)
@@ -99,6 +106,10 @@ async function launchSidecar(paths, signal) {
     origin = await ready
   } catch (error) {
     await close()
+    const tail = stderrTail.trim()
+    if (tail !== '' && !String(error && error.message).includes(tail)) {
+      error.message = String(error && error.message ? error.message : error) + '\nhost stderr tail:\n' + tail
+    }
     throw error
   }
   if (signal?.aborted) {

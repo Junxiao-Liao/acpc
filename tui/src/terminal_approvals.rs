@@ -192,7 +192,13 @@ async fn handle_input_line(
             return Ok(());
         };
         match broker
-            .resolve_form(view.card.decision_id, FormDecision::Accept { content })
+            .resolve_form(
+                view.card.decision_id,
+                FormDecision::Accept {
+                    content,
+                    notes: None,
+                },
+            )
             .await?
         {
             acpc_protocol::approvals::DecisionAcknowledgment::Resolved

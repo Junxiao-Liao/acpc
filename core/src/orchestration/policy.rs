@@ -83,13 +83,34 @@ pub fn role_prompt(
     text
 }
 
+fn operations_sentence(
+    spawn: &str,
+    list: &str,
+    await_tool: &str,
+    resolve: &str,
+    cancel: &str,
+) -> String {
+    format!(
+        " Delegated work is one assignment per child. {spawn} returns a typed handle once the downstream session started, or an immediate error when the downstream harness cannot start; {list} shows your live assignments and unconsumed terminal outcomes; {await_tool} waits up to about 90 seconds for one terminal result or review ticket and may return a pending status — call it again with the same handle to keep waiting instead of polling {list}; {resolve} answers a ticket without starting new work; {cancel} stops one handle. Completed children cannot be reused; spawn a new bounded task instead. Join every descendant before your final answer."
+    )
+}
+
 pub fn delegation_instructions(channel: DelegationChannel, command: &str, token: &str) -> String {
-    let operations = " Delegated work is one assignment per child. spawn_subagent returns a typed handle immediately; list_subagents shows only your live assignments; await_subagent returns one terminal result or review ticket; resolve_subagent_review answers a ticket without starting new work; cancel_subagent stops one handle. Never use send_subagent or reuse a completed child. Join every descendant before your final answer.";
     match channel {
-        DelegationChannel::Mcp => format!(
-            " Use the spawn_subagent, list_subagents, await_subagent, resolve_subagent_review, and cancel_subagent tools for delegation.{operations}"
-        ),
+        DelegationChannel::Mcp => {
+            let operations = operations_sentence(
+                "spawn_subagent",
+                "list_subagents",
+                "await_subagent",
+                "resolve_subagent_review",
+                "cancel_subagent",
+            );
+            format!(
+                " Use the spawn_subagent, list_subagents, await_subagent, resolve_subagent_review, and cancel_subagent tools for delegation.{operations}"
+            )
+        }
         DelegationChannel::Ipc => {
+            let operations = operations_sentence("spawn", "list", "await", "resolve", "cancel");
             let mut text = format!(
                 " Delegate through the local helper command, quoting each task as one shell argument: `{command} spawn {token} <worker> <task>`, `{command} list {token}`, `{command} await {token} <handle>`, `{command} resolve {token} <ticket> <response-json>`, or `{command} cancel {token} <handle>`.{operations}"
             );
@@ -98,9 +119,13 @@ pub fn delegation_instructions(channel: DelegationChannel, command: &str, token:
             );
             text
         }
-        DelegationChannel::Fallback => format!(
-            " If delegation is needed, emit one fenced block exactly like ```acpc-delegate followed by JSON {{\"actions\":[{{\"action\":\"spawn\",\"worker\":\"sample\",\"task\":\"bounded task\"}}]}}. Valid actions are spawn, list, await, resolve_review, and cancel. Otherwise answer normally.{operations}"
-        ),
+        DelegationChannel::Fallback => {
+            let operations =
+                operations_sentence("spawn", "list", "await", "resolve_review", "cancel");
+            format!(
+                " If delegation is needed, emit one fenced block exactly like ```acpc-delegate followed by JSON {{\"actions\":[{{\"action\":\"spawn\",\"worker\":\"sample\",\"task\":\"bounded task\"}}]}}. Valid actions are spawn, list, await, resolve_review, and cancel. Otherwise answer normally.{operations}"
+            )
+        }
     }
 }
 

@@ -38,6 +38,13 @@ pub enum UiAction {
     Connect,
     ImportNative(String),
     OpenSessionHistory(Uuid),
+    ForkSession {
+        up_to_seq: Option<i64>,
+    },
+    OpenTreeOverlay,
+    ExportTranscript {
+        path: Option<String>,
+    },
     LoadOlderHistory,
     JumpLatestHistory,
     CancelTurn,
@@ -110,15 +117,10 @@ pub enum UiAction {
         token: String,
     },
     DisconnectBridge,
-    ToggleCopyMode,
     Quit,
 }
 
 pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) -> UiAction {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('s') {
-        return UiAction::ToggleCopyMode;
-    }
-
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         if copy_active_selection(state, metrics) {
             return UiAction::None;

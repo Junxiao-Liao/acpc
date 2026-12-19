@@ -81,6 +81,8 @@ pub enum Event {
     ElicitationResolved {
         decision_id: Uuid,
         outcome: FormOutcome,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answers: Option<Vec<crate::elicitation::QuestionAnswerSummary>>,
     },
 }
 

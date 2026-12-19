@@ -210,14 +210,19 @@ pub(crate) fn http_server_config(url: &str, token: &str) -> Value {
 
 pub(crate) fn stdio_server_config(version: Version, control: &SubagentControl) -> Option<Value> {
     let executable = std::env::current_exe().ok()?;
+    crate::diagnostics::register_secret(control.token());
+    let mut env = vec![
+        json!({"name":"ACPC_SUBAGENT_SOCK","value":control.endpoint().location}),
+        json!({"name":"ACPC_SUBAGENT_TOKEN","value":control.token()}),
+    ];
+    for (name, value) in crate::diagnostics::propagated_environment() {
+        env.push(json!({"name":name,"value":value}));
+    }
     let mut config = json!({
         "name":"acpc-subagents",
         "command":executable.to_string_lossy(),
         "args":["_mcp"],
-        "env":[
-            {"name":"ACPC_SUBAGENT_SOCK","value":control.endpoint().location},
-            {"name":"ACPC_SUBAGENT_TOKEN","value":control.token()}
-        ]
+        "env":env
     });
     if version == Version::V2 {
         config["type"] = json!("stdio");

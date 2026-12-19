@@ -31,18 +31,48 @@ def diagnostic(message):
             log.write(message + "\n")
 
 
-def tool_call(value):
+BEHAVIORS = {
+    "positive": {
+        "commands": {
+            1: "update-notes write alpha",
+            2: "update-notes write beta",
+            3: "wipe-notes write gamma",
+        },
+        "expected": {
+            1: "global",
+            2: "global",
+            3: "deny",
+        },
+        "final_stage": 3,
+        "gate_before": None,
+    },
+    "downgrade": {
+        "commands": {
+            1: "update-notes write alpha",
+            2: "update-notes write beta",
+        },
+        "expected": {
+            1: "global",
+            2: "once",
+        },
+        "final_stage": 2,
+        "gate_before": None,
+    },
+}
+
+
+def tool_call(command):
     return {
         "toolCallId": "call-1",
-        "kind": "edit",
+        "kind": "execute",
         "title": "Update notes",
-        "rawInput": {"path": "notes.txt", "value": value},
-        "locations": [{"path": "notes.txt"}],
+        "rawInput": {"command": command, "shell": "sh"},
     }
 
 
-def permission_request(stage, version):
-    call = tool_call("one" if stage < 3 else "two")
+def permission_request(stage, version, commands):
+    command = commands[stage]
+    call = tool_call(command)
     options = [
         {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
         {"optionId": "global", "name": "Allow always", "kind": "allow_always"},
@@ -52,7 +82,7 @@ def permission_request(stage, version):
         params = {
             "sessionId": "approval-session",
             "title": "Update notes",
-            "subject": {"type": "command", "command": "update-notes " + ("one" if stage < 3 else "two"), "cwd": os.getcwd()},
+            "subject": {"type": "command", "command": command, "cwd": os.getcwd()},
             "options": options,
         }
     else:
@@ -72,6 +102,11 @@ def notify(session, update):
 def mock():
     behavior = os.environ.get("ACPC_APPROVAL_BEHAVIOR", "positive")
     version = int(os.environ.get("ACPC_APPROVAL_VERSION", "1"))
+    script = BEHAVIORS[behavior] if behavior in BEHAVIORS else BEHAVIORS["positive"]
+    commands = script["commands"]
+    expected_options = script["expected"]
+    final_stage = script["final_stage"]
+    gate_before = script["gate_before"]
     prompt_request = None
     stage = 0
     answered = set()
@@ -99,8 +134,11 @@ def mock():
             if version == 2:
                 notify("approval-session", {"sessionUpdate": "state_update", "state": "running"})
                 write({"jsonrpc": "2.0", "id": prompt_request, "result": {}})
-            stage = 1
-            write(permission_request(stage, version))
+            if behavior == "downgrade":
+                stage += 1
+            else:
+                stage = 1
+            write(permission_request(stage, version, commands))
             if behavior == "close":
                 return
         elif method is None:
@@ -114,19 +152,29 @@ def mock():
             answered.add(request_id)
             result = message.get("result") or {}
             outcome = result.get("outcome") or {}
-            expected_option = "once" if stage < 3 else "deny"
+            expected_option = expected_options[stage]
             if outcome.get("outcome") != "selected" or outcome.get("optionId") != expected_option:
                 diagnostic(f"permission {stage} outcome mismatch: {outcome}")
                 continue
-            if stage == 3:
-                notify("approval-session", {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "finished"}})
+            finishing = stage == final_stage or behavior == "downgrade"
+            if finishing:
+                text = "finished" if stage == final_stage else "stage done"
+                notify("approval-session", {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
                 if version == 2:
                     notify("approval-session", {"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"})
                 else:
                     write({"jsonrpc": "2.0", "id": prompt_request, "result": {"stopReason": "end_turn"}})
             else:
                 stage += 1
-                write(permission_request(stage, version))
+                gate = os.environ.get("ACPC_APPROVAL_GATE", "")
+                if stage == gate_before and gate:
+                    deadline = time.monotonic() + 10
+                    while time.monotonic() < deadline and not Path(gate).exists():
+                        time.sleep(0.02)
+                    if not Path(gate).exists():
+                        diagnostic("downgrade gate never opened")
+                        return
+                write(permission_request(stage, version, commands))
 
 
 def executable():
@@ -136,18 +184,21 @@ def executable():
 from local_db import seed_harness
 
 
-def seed_approval_db(data, log, behavior, version):
+def seed_approval_db(data, log, behavior, version, gate=None):
+    env = {
+        "ACPC_APPROVAL_LOG": str(log),
+        "ACPC_APPROVAL_BEHAVIOR": behavior,
+        "ACPC_APPROVAL_VERSION": str(version),
+    }
+    if gate is not None:
+        env["ACPC_APPROVAL_GATE"] = str(gate)
     seed_harness(
         executable(),
         data,
         "approval",
         sys.executable,
         args=[str(SCRIPT), "--mock"],
-        env={
-            "ACPC_APPROVAL_LOG": str(log),
-            "ACPC_APPROVAL_BEHAVIOR": behavior,
-            "ACPC_APPROVAL_VERSION": str(version),
-        },
+        env=env,
         default=True,
     )
 
@@ -251,6 +302,68 @@ def positive(version):
             raise AssertionError(f"permission cards mismatch: {cards}")
 
 
+def downgrade_clears_grants():
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        workspace = root / "workspace"
+        workspace.mkdir()
+        log = root / "fixture.log"
+        data = root / "data"
+        seed_approval_db(data, log, "downgrade", 1)
+        command = [str(executable()), "--harness", "approval", "--cwd", str(workspace), "--data-dir", str(data)]
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        captured_stderr = bytearray()
+        send_line(process, "/mode auto")
+        read_stderr_until(process.stderr.fileno(), captured_stderr, b"Mode: auto", 1)
+        send_line(process, "hello")
+        read_stderr_until(process.stderr.fileno(), captured_stderr, b"Approval: Update notes", 1)
+        send_line(process, "/always-this-session")
+        deadline = time.monotonic() + 10
+        while b"Mode: manual" not in bytes(captured_stderr):
+            if time.monotonic() > deadline:
+                raise AssertionError(f"mode downgrade never applied; stderr={bytes(captured_stderr)!r}")
+            send_line(process, "/mode manual")
+            time.sleep(0.4)
+            ready, _, _ = select.select([process.stderr.fileno()], [], [], 0.3)
+            while ready:
+                chunk = os.read(process.stderr.fileno(), 4096)
+                if not chunk:
+                    break
+                captured_stderr.extend(chunk)
+                ready, _, _ = select.select([process.stderr.fileno()], [], [], 0.1)
+        send_line(process, "again")
+        read_stderr_until(process.stderr.fileno(), captured_stderr, b"Approval: Update notes", 2)
+        send_line(process, "/approve")
+        send_line(process, "/quit")
+        process.stdin.close()
+        try:
+            process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            raise AssertionError("downgrade approval CLI timed out")
+        stderr = read_stderr_to_eof(process.stderr.fileno(), captured_stderr)
+        stdout = process.stdout.read().decode("utf-8")
+        class Completed:
+            pass
+        completed = Completed()
+        completed.returncode = process.returncode
+        completed.stdout = stdout
+        completed.stderr = stderr
+        if completed.returncode != 0:
+            raise AssertionError(f"downgrade approval CLI failed: {completed.stderr}")
+        if completed.stdout != "stage donefinished":
+            raise AssertionError(f"downgrade stdout mismatch: {completed.stdout!r}")
+        if completed.stderr.count("Approval: Update notes") != 2:
+            raise AssertionError(f"downgrade rendered approval count mismatch: {completed.stderr}")
+        if log.exists() and log.read_text(encoding="utf-8"):
+            raise AssertionError(log.read_text(encoding="utf-8"))
+        events = replay_events(data, completed)
+        permission_events = [event for event in events if event.get("kind") in ("permission_requested", "permission_resolved")]
+        decisions = [event.get("decision") for event in permission_events if event.get("kind") == "permission_resolved"]
+        if decisions != ["always_this_session", "approve"]:
+            raise AssertionError(f"downgrade decisions mismatch: {decisions}; events={permission_events}")
+
+
 def negative():
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -293,6 +406,7 @@ def main():
         return
     for version in (1, 2):
         positive(version)
+    downgrade_clears_grants()
     negative()
 
 

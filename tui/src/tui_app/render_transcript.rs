@@ -45,6 +45,7 @@ pub fn render_body(
             rect: div_area,
             container: area,
         });
+        metrics.workers_area = Some(right_area);
         render_workers(frame, right_area, state, &mut metrics.hit_map);
     } else if state.show_workers_pane && area.height >= 2 {
         let strip_h = (area.height / 4).clamp(2, 5).min(area.height);
@@ -57,6 +58,7 @@ pub fn render_body(
             area.width,
             strip_h.saturating_sub(1),
         );
+        metrics.workers_area = Some(workers_area);
         render_transcript(frame, transcript_area, state, metrics, false);
         if rule_area.y < area.bottom() {
             frame.render_widget(
@@ -69,6 +71,7 @@ pub fn render_body(
         }
         render_workers(frame, workers_area, state, &mut metrics.hit_map);
     } else {
+        metrics.workers_area = None;
         render_transcript(frame, area, state, metrics, false);
     }
 }
@@ -376,6 +379,9 @@ pub fn wrap_block(
             title,
             status,
             actor,
+            input,
+            output,
+            exit_code,
             ..
         } => {
             let (glyph, color) = match status.as_str() {
@@ -416,6 +422,53 @@ pub fn wrap_block(
                         ]),
                         chunk,
                         4,
+                        Some(""),
+                    ));
+                }
+                let detail_width = wrap_width.saturating_sub(6).max(8);
+                if let Some(input) = input.as_deref().filter(|value| !value.trim().is_empty()) {
+                    for raw in input.lines() {
+                        for chunk in wrap_source_plain(raw, detail_width) {
+                            lines.push(RenderedLine::plain(
+                                Line::from(vec![
+                                    Span::styled("    │ ", Style::default().fg(text_faint_color())),
+                                    Span::styled(
+                                        chunk.clone(),
+                                        Style::default().fg(text_faint_color()),
+                                    ),
+                                ]),
+                                chunk,
+                                6,
+                                Some(""),
+                            ));
+                        }
+                    }
+                }
+                if !output.trim().is_empty() {
+                    let sanitized = crate::tui_app::text_sanitize::sanitize_terminal_text(output);
+                    for raw in sanitized.lines() {
+                        for chunk in wrap_source_plain(raw, detail_width) {
+                            lines.push(RenderedLine::plain(
+                                Line::from(vec![
+                                    Span::styled("    │ ", Style::default().fg(text_faint_color())),
+                                    Span::styled(chunk.clone(), text_muted_style()),
+                                ]),
+                                chunk,
+                                6,
+                                Some(""),
+                            ));
+                        }
+                    }
+                }
+                if let Some(code) = exit_code {
+                    let label = format!("exit code {code}");
+                    lines.push(RenderedLine::plain(
+                        Line::from(vec![
+                            Span::styled("    │ ", Style::default().fg(text_faint_color())),
+                            Span::styled(label.clone(), Style::default().fg(text_faint_color())),
+                        ]),
+                        label,
+                        6,
                         Some(""),
                     ));
                 }

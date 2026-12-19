@@ -481,6 +481,9 @@ pub fn handle_overlay_key(
                 UiAction::None
             }
         },
+        Overlay::Tree(tree) => {
+            crate::tui_app::tree_overlay::handle_tree_key(tree, key, &mut keep_overlay)
+        }
         Overlay::WorkerInspector { worker, scroll } => match key.code {
             KeyCode::Up | KeyCode::Char('k') => {
                 *scroll = scroll.saturating_sub(1);

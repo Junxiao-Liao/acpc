@@ -357,13 +357,32 @@ pub async fn run_plain_or_oneshot(
                     terminal_approvals::submit_interactive(&queue, formatted).await;
                     continue;
                 }
+                if line == "/export" || line.starts_with("/export ") {
+                    let arg = line.strip_prefix("/export").unwrap_or("").trim();
+                    let relative = if arg.is_empty() {
+                        format!("acpc-session-{}.md", &logical_session_id.to_string()[..8])
+                    } else {
+                        arg.to_owned()
+                    };
+                    match crate::terminal_export::export_plain_transcript(
+                        store,
+                        logical_session_id,
+                        &relative,
+                    )
+                    .await
+                    {
+                        Ok(path) => eprintln!("exported transcript to {path}"),
+                        Err(error) => eprintln!("export failed: {error}"),
+                    }
+                    continue;
+                }
                 if line == "/login" {
                     handle_login_command(store, context).await;
                     continue;
                 }
                 if line.starts_with('/') {
                     eprintln!(
-                        "Use plain text for a prompt, /cancel-turn, /switch <harness>, /model [query], /mode [id], /effort [level], /research [depth] <topic>, /login, or /quit."
+                        "Use plain text for a prompt, /cancel-turn, /switch <harness>, /model [query], /mode [id], /effort [level], /detail [concise|full], /workers, /export [path], /research [depth] <topic>, /login, or /quit."
                     );
                     continue;
                 }

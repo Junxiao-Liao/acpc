@@ -72,6 +72,7 @@ pub enum WorkerInvocation {
     List,
     Await {
         handle: String,
+        timeout_seconds: Option<u64>,
     },
     ResolveReview {
         ticket: String,
@@ -216,6 +217,22 @@ impl ControlShared {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>> {
         let shared = Arc::clone(self);
         Box::pin(async move {
+            let operation = match &invocation {
+                WorkerInvocation::Spawn { .. } => "spawn_subagent",
+                WorkerInvocation::Send { .. } => "send_subagent",
+                WorkerInvocation::List => "list_subagents",
+                WorkerInvocation::Await { .. } => "await_subagent",
+                WorkerInvocation::ResolveReview { .. } => "resolve_subagent_review",
+                WorkerInvocation::Cancel { .. } => "cancel_subagent",
+            };
+            crate::diagnostics::log(
+                crate::diagnostics::LogLevel::Info,
+                "orchestration",
+                "subagent_invoke",
+                format!("subagent operation {operation} invoked"),
+                crate::diagnostics::LogFields::new()
+                    .details(serde_json::json!({"operation": operation})),
+            );
             let active = {
                 let state = shared.state.lock().await;
                 state.active.clone()
@@ -226,15 +243,19 @@ impl ControlShared {
             if active.tier == OrchestrationTier::Worker {
                 return Err("worker tiers cannot delegate further".to_owned());
             }
-            match invocation {
+            let result = match invocation {
                 WorkerInvocation::Spawn { worker, task } => {
                     operations::spawn_subagent(Arc::clone(&shared), active, worker, task).await
                 }
                 WorkerInvocation::List => {
                     operations::list_subagents(Arc::clone(&shared), active).await
                 }
-                WorkerInvocation::Await { handle } => {
-                    operations::await_subagent(Arc::clone(&shared), active, handle).await
+                WorkerInvocation::Await {
+                    handle,
+                    timeout_seconds,
+                } => {
+                    operations::await_subagent(Arc::clone(&shared), active, handle, timeout_seconds)
+                        .await
                 }
                 WorkerInvocation::ResolveReview { ticket, response } => {
                     operations::resolve_subagent_review(
@@ -252,7 +273,20 @@ impl ControlShared {
                     "send_subagent is retired: spawn a new bounded task and await its handle"
                         .to_owned(),
                 ),
+            };
+            if let Err(error) = result.as_ref() {
+                crate::diagnostics::log(
+                    crate::diagnostics::LogLevel::Warn,
+                    "orchestration",
+                    "subagent_rejected",
+                    format!("subagent operation {operation} rejected: {error}"),
+                    crate::diagnostics::LogFields::new().details(serde_json::json!({
+                        "operation": operation,
+                        "error": error,
+                    })),
+                );
             }
+            result
         })
     }
 
@@ -283,11 +317,17 @@ impl ControlShared {
         self.state_changed.notify_waiters();
     }
 
-    pub(crate) async fn finish_assignment(&self, handle: &str, outcome: SubagentOutcome) {
+    pub(crate) async fn finish_assignment(
+        &self,
+        handle: &str,
+        outcome: SubagentOutcome,
+        consumed: bool,
+    ) {
         let mut state = self.state.lock().await;
         if let Some(entry) = state.assignments.get_mut(handle)
             && entry.outcome.is_none()
         {
+            entry.outcome_consumed = consumed;
             entry.reviews.clear();
             entry.state = match outcome.status {
                 acpc_protocol::orchestration::AssignmentOutcomeStatus::Done => {

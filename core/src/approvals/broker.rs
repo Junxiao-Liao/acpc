@@ -10,7 +10,9 @@ use tokio::sync::{Mutex, broadcast};
 use uuid::Uuid;
 
 pub(crate) use crate::approvals::broker_state::{ApprovalOpening, BrokerCard};
-use crate::approvals::broker_state::{DecisionState, GRANT_LIMIT, policy_allows, push_resolved};
+use crate::approvals::broker_state::{
+    DecisionState, GRANT_LIMIT, policy_allows, policy_strictness, push_resolved,
+};
 use crate::approvals::elicitation_form::FormView;
 use crate::approvals::elicitation_request::decision_reply;
 use crate::approvals::permission_request::reply;
@@ -88,8 +90,9 @@ impl DecisionBroker {
     pub async fn set_policy(&self, policy: ApprovalPolicy) {
         let auto_ids: Vec<Uuid> = {
             let mut state = self.state.lock().await;
+            let previous = state.policy;
             state.policy = policy;
-            if matches!(policy, ApprovalPolicy::Manual | ApprovalPolicy::AllowEdits) {
+            if policy_strictness(policy) < policy_strictness(previous) {
                 state.grants.clear();
             }
             state
@@ -225,7 +228,7 @@ impl DecisionBroker {
         id: Uuid,
         decision: PermissionDecision,
     ) -> anyhow::Result<DecisionAcknowledgment> {
-        let (option, exact_action) = {
+        let (option, grant) = {
             let mut state = self.state.lock().await;
             if state.resolved.contains(&id) || state.resolving.contains(&id) {
                 return Ok(DecisionAcknowledgment::AlreadyResolved);
@@ -236,27 +239,27 @@ impl DecisionBroker {
             let pending_scope = pending.scope;
             let prepared = match decision {
                 PermissionDecision::Approve => {
-                    let Some(option) = pending.allow_once.clone() else {
+                    let option = pending
+                        .allow_once
+                        .clone()
+                        .or_else(|| pending.allow_always.clone());
+                    let Some(option) = option else {
                         return Ok(DecisionAcknowledgment::Invalid);
                     };
                     (Some(option), None)
                 }
                 PermissionDecision::AlwaysThisSession => {
-                    if matches!(
-                        state.policy,
-                        ApprovalPolicy::Manual | ApprovalPolicy::AllowEdits
-                    ) {
-                        return Ok(DecisionAcknowledgment::Invalid);
-                    }
-                    let (Some(option), Some(action)) =
-                        (pending.allow_once.clone(), pending.exact_action)
-                    else {
+                    let option = pending
+                        .allow_always
+                        .clone()
+                        .or_else(|| pending.allow_once.clone());
+                    let (Some(option), Some(key)) = (option, pending.grant_key.clone()) else {
                         return Ok(DecisionAcknowledgment::Invalid);
                     };
                     if state.grants.len() >= GRANT_LIMIT {
                         return Ok(DecisionAcknowledgment::Invalid);
                     }
-                    (Some(option), Some((pending_scope, action)))
+                    (Some(option), Some((pending_scope, key)))
                 }
                 PermissionDecision::Deny => (pending.reject_once.clone(), None),
                 PermissionDecision::Cancel => (None, None),
@@ -286,10 +289,25 @@ impl DecisionBroker {
         let Some(pending) = state.pending.remove(&id) else {
             return Ok(DecisionAcknowledgment::AlreadyResolved);
         };
-        if let Some((scope, action)) = exact_action {
-            state.grants.insert((scope, action));
+        if let Some((scope, key)) = grant {
+            state.grants.insert((scope, key));
         }
         push_resolved(&mut state, id);
+        crate::diagnostics::log(
+            crate::diagnostics::LogLevel::Info,
+            "approvals",
+            "permission_resolved",
+            format!(
+                "permission '{}' resolved as {:?}",
+                pending.card.title, decision
+            ),
+            crate::diagnostics::LogFields::new().details(serde_json::json!({
+                "decision_id": id.to_string(),
+                "decision": format!("{decision:?}"),
+                "title": pending.card.title,
+                "scope": pending.scope.to_string(),
+            })),
+        );
         let _ = self.notifications.send(event);
         let _ = pending
             .response
@@ -302,7 +320,7 @@ impl DecisionBroker {
         id: Uuid,
         decision: FormDecision,
     ) -> anyhow::Result<DecisionAcknowledgment> {
-        let (outcome, action, content) = {
+        let (outcome, action, content, answer_notes) = {
             let mut state = self.state.lock().await;
             if state.resolved.contains(&id) || state.resolving.contains(&id) {
                 return Ok(DecisionAcknowledgment::AlreadyResolved);
@@ -311,17 +329,29 @@ impl DecisionBroker {
                 return Ok(DecisionAcknowledgment::Unknown);
             };
             let prepared = match decision {
-                FormDecision::Accept { content } => {
+                FormDecision::Accept { content, notes } => {
                     if !pending.schema.valid_content(&content) {
                         return Ok(DecisionAcknowledgment::Invalid);
                     }
-                    (FormOutcome::Accepted, "accept", Some(content))
+                    (FormOutcome::Accepted, "accept", Some(content), notes)
                 }
-                FormDecision::Decline => (FormOutcome::Declined, "decline", None),
-                FormDecision::Cancel => (FormOutcome::Cancelled, "cancel", None),
+                FormDecision::Decline => (FormOutcome::Declined, "decline", None, None),
+                FormDecision::Cancel => (FormOutcome::Cancelled, "cancel", None, None),
             };
             state.resolving.insert(id);
             prepared
+        };
+        let stored_content = content.clone();
+        let answers = match (outcome, stored_content.as_ref()) {
+            (FormOutcome::Accepted, Some(content)) => {
+                let schema = self.state.lock().await.forms.get(&id).map(|pending| {
+                    pending
+                        .schema
+                        .answer_summaries(content, answer_notes.as_deref())
+                });
+                schema.filter(|summaries| !summaries.is_empty())
+            }
+            _ => None,
         };
         let event = self
             .store
@@ -330,6 +360,7 @@ impl DecisionBroker {
                 Event::ElicitationResolved {
                     decision_id: id,
                     outcome,
+                    answers,
                 },
             )
             .await;

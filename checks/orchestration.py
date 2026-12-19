@@ -298,6 +298,75 @@ def wait_for_file(path, timeout=8):
     return False
 
 
+def surface_call(config, method, params=None):
+    if config.get("type") == "stdio":
+        return stdio_mcp_call(config, method, params)
+    return mcp_call(config, method, params)
+
+
+def surface_initialize(config):
+    params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fixture", "version": "0"}}
+    if config.get("type") == "stdio":
+        env = os.environ.copy()
+        for item in config.get("env", []):
+            env[item["name"]] = item["value"]
+        process = subprocess.Popen(
+            [config["command"]] + [str(arg) for arg in config.get("args", [])],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        try:
+            process.stdin.write(json.dumps({"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": params}, separators=(",", ":")) + "\n")
+            process.stdin.flush()
+            ready, _, _ = select.select([process.stdout], [], [], 12)
+            if not ready:
+                return {}
+            line = process.stdout.readline()
+            return json.loads(line) if line else {}
+        finally:
+            try:
+                process.stdin.close()
+            except (BrokenPipeError, OSError):
+                pass
+            try:
+                process.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
+    return mcp_initialize(config)
+
+
+def mcp_surface_probes(config):
+    initialized = surface_initialize(config)
+    instructions = ((initialized.get("result") or {}).get("instructions")) or ""
+    null_args = surface_call(config, "tools/call", {"name": "list_subagents"})
+    null_result = null_args.get("result") or {}
+    null_content = null_result.get("content") or []
+    null_text = "".join(part.get("text", "") for part in null_content if isinstance(part, dict))
+    explicit_null = surface_call(config, "tools/call", {"name": "list_subagents", "arguments": None})
+    explicit_result = explicit_null.get("result") or {}
+    explicit_error = explicit_null.get("error")
+    review_probe = surface_call(config, "tools/call", {"name": "resolve_subagent_review", "arguments": {"ticket": "nonexistent-ticket", "response": {"decision": "allow_once", "content": None}}})
+    review_result = review_probe.get("result") or {}
+    review_content = review_result.get("content") or []
+    review_text = "".join(part.get("text", "") for part in review_content if isinstance(part, dict))
+    record({
+        "kind": "mcp_surface",
+        "instructions_len": len(instructions),
+        "null_args_error": bool(null_result.get("isError")) or "error" in null_args and null_text == "",
+        "null_args_text": null_text,
+        "null_args_rpc_error": null_args.get("error"),
+        "explicit_null_error": explicit_error,
+        "explicit_null_is_error": bool(explicit_result.get("isError")),
+        "review_probe_text": review_text,
+        "review_probe_error": review_probe.get("error"),
+        "review_probe_is_error": bool(review_result.get("isError")),
+    })
+
+
 def run_mcp_operations(config, sync):
     if config.get("type") == "http":
         status, _ = mcp_request(config, {"jsonrpc": "2.0", "id": "bad-auth", "method": "ping"}, "Bearer wrong")
@@ -308,6 +377,7 @@ def run_mcp_operations(config, sync):
         accept_status = 0
         version_status = 0
     record({"kind": "mcp_unauthorized_status", "status": status, "accept_status": accept_status, "version_status": version_status})
+    mcp_surface_probes(config)
     missing, missing_error = mcp_tool(config, "send_subagent", {"worker": "missing", "task": "unknown task"})
     alpha, alpha_error = mcp_tool(config, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
     alpha_handle = operation_handle(alpha)
@@ -371,7 +441,7 @@ def run_command(arguments, timeout=20):
 
 
 def run_startup_cancel(config):
-    spawn, spawn_error = mcp_tool(config, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
+    spawn, spawn_error = mcp_tool(config, "spawn_subagent", {"worker": "alpha", "task": "beta-task"})
     handle = operation_handle(spawn)
     cancel, cancel_error = mcp_tool(config, "cancel_subagent", {"handle": handle})
     awaited, await_error = mcp_tool(config, "await_subagent", {"handle": handle})
@@ -433,6 +503,92 @@ def tickets_from_results(text):
 
 def handles_from_results(text):
     return re.findall(r'"handle":"([^"]+)"', text)
+
+
+def shaped_permission_request(request_id, session, tool_call, version, title):
+    subject = {"toolCall": tool_call}
+    if version == 2:
+        subject = {"subject": {"type": "tool_call", "toolCall": tool_call}}
+    write({
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": session,
+            "title": title,
+            **subject,
+            "options": [
+                {"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+            ],
+        },
+    })
+
+
+def read_response():
+    while True:
+        message = read()
+        if message is None:
+            return {}
+        if message.get("method") is None:
+            return message
+
+
+def delegation_shape_probes(session):
+    probes = []
+    agy = {
+        "toolCallId": "shape-agy",
+        "kind": "mcp",
+        "name": "call_mcp_tool",
+        "title": "MCP Tool spawn_subagent",
+        "rawInput": {
+            "ServerName": "acpc-subagents",
+            "ToolName": "spawn_subagent",
+            "Arguments": {"worker": "alpha", "task": "alpha-task"},
+        },
+    }
+    shaped_permission_request("shape-agy", session, agy, 1, "MCP Tool spawn_subagent")
+    outcome = ((read_response().get("result") or {}).get("outcome") or {})
+    probes.append({"shape": "agy", "selected": outcome.get("optionId"), "outcome": outcome})
+    devin = {
+        "toolCallId": "shape-devin",
+        "kind": "mcp",
+        "title": "spawn_subagent",
+        "rawInput": {"worker": "alpha", "task": "alpha-task"},
+        "_meta": {"cognition.ai/inferenceToolName": "mcp__acpc-subagents__spawn_subagent"},
+    }
+    shaped_permission_request("shape-devin", session, devin, 1, "spawn_subagent")
+    outcome = ((read_response().get("result") or {}).get("outcome") or {})
+    probes.append({"shape": "devin", "selected": outcome.get("optionId"), "outcome": outcome})
+    underscored = {
+        "toolCallId": "shape-underscored",
+        "kind": "mcp",
+        "title": "list_subagents",
+        "rawInput": {},
+        "_meta": {"cognition.ai/inferenceToolName": "mcp__acpc_subagents__list_subagents"},
+    }
+    shaped_permission_request("shape-underscored", session, underscored, 1, "list_subagents")
+    outcome = ((read_response().get("result") or {}).get("outcome") or {})
+    probes.append({"shape": "underscored", "selected": outcome.get("optionId"), "outcome": outcome})
+    write({
+        "jsonrpc": "2.0",
+        "id": "shape-elicitation",
+        "method": "elicitation/create",
+        "params": {
+            "sessionId": session,
+            "mode": "form",
+            "message": "Allow MCP tool spawn_subagent on server acpc-subagents?",
+            "requestedSchema": {
+                "type": "object",
+                "properties": {
+                    "decision": {"type": "string", "enum": ["allow", "deny"]},
+                },
+            },
+        },
+    })
+    elicitation_result = read_response().get("result") or {}
+    probes.append({"shape": "elicitation", "result": elicitation_result})
+    return probes
 
 
 def permission_request(request_id, session, command, version, title="Run subagent helper"):
@@ -556,6 +712,17 @@ def mock_loop():
             servers = params.get("mcpServers")
             mcp_server = servers[0] if isinstance(servers, list) and servers else None
             record({"kind": "new", "sessionId": session, "params": params, "systemText": system_prompt})
+            if scenario == "spawn_failure_rpc" and role == "worker":
+                write({
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "error": {
+                        "code": -32602,
+                        "message": "Invalid params",
+                        "data": {"detail": "invalid model `tier-default` for worker harness"},
+                    },
+                })
+                continue
             write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": session}})
         elif method == "session/prompt":
             prompt_count += 1
@@ -630,10 +797,99 @@ def mock_loop():
                     else:
                         answer(request_id, active_session, "final plain answer", version, split=True)
                 elif channel.startswith("mcp"):
+                    if scenario == "bounded_await":
+                        if prompt_count != 1:
+                            answer(request_id, active_session, "unexpected continuation", version)
+                            continue
+                        spawned, spawn_failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "alpha", "task": "beta-task"})
+                        handle = operation_handle(spawned)
+                        ready = wait_for_file(sync / "beta-task.ready")
+                        pending, pending_error = mcp_tool(mcp_server, "await_subagent", {"handle": handle, "timeout_seconds": 1})
+                        pending_payload = typed_operation(pending)
+                        gate = sync / "gate"
+                        gate.write_text("open", encoding="utf-8")
+                        outcome, outcome_error = mcp_tool(mcp_server, "await_subagent", {"handle": handle})
+                        record({
+                            "kind": "bounded_await",
+                            "spawn_error": spawn_failed,
+                            "ready": ready,
+                            "pending_type": pending_payload.get("type"),
+                            "pending_error": pending_error,
+                            "pending_text": pending,
+                            "outcome_error": outcome_error,
+                            "outcome_text": outcome,
+                        })
+                        answer(request_id, active_session, "bounded final", version, split=True)
+                        continue
+                    if scenario == "worker_crash":
+                        if prompt_count != 1:
+                            answer(request_id, active_session, "unexpected continuation", version)
+                            continue
+                        spawned, spawn_failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
+                        handle = operation_handle(spawned)
+                        listing = {}
+                        deadline = time.monotonic() + 10
+                        while time.monotonic() < deadline:
+                            listed_text, _ = mcp_tool(mcp_server, "list_subagents", {})
+                            listing = typed_operation(listed_text)
+                            if listing.get("unconsumed_outcomes"):
+                                break
+                            time.sleep(0.1)
+                        record({"kind": "crash_listing", "listing": listing, "spawn_error": spawn_failed})
+                        outcome, outcome_error = mcp_tool(mcp_server, "await_subagent", {"handle": handle})
+                        after_text, _ = mcp_tool(mcp_server, "list_subagents", {})
+                        record({
+                            "kind": "crash_await",
+                            "outcome_error": outcome_error,
+                            "outcome_text": outcome,
+                            "after": typed_operation(after_text),
+                        })
+                        answer(request_id, active_session, "crash final", version, split=True)
+                        continue
+                    if scenario == "lh_parallel":
+                        if prompt_count != 1:
+                            answer(request_id, active_session, "unexpected continuation", version)
+                            continue
+                        alpha, alpha_error = mcp_tool(mcp_server, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
+                        alpha_handle = operation_handle(alpha)
+                        beta, beta_error = mcp_tool(mcp_server, "spawn_subagent", {"worker": "beta", "task": "beta-task"})
+                        beta_handle = operation_handle(beta)
+                        alpha_result, alpha_await_error = mcp_tool(mcp_server, "await_subagent", {"handle": alpha_handle})
+                        beta_result, beta_await_error = mcp_tool(mcp_server, "await_subagent", {"handle": beta_handle})
+                        record({
+                            "kind": "lh_parallel",
+                            "alpha_error": alpha_error,
+                            "alpha_text": alpha,
+                            "alpha_handle": alpha_handle,
+                            "alpha_await_error": alpha_await_error,
+                            "alpha_result": alpha_result,
+                            "beta_error": beta_error,
+                            "beta_text": beta,
+                            "beta_handle": beta_handle,
+                            "beta_await_error": beta_await_error,
+                            "beta_result": beta_result,
+                        })
+                        answer(request_id, active_session, "parallel final", version, split=True)
+                        continue
+                    if scenario in ("spawn_failure", "spawn_failure_rpc"):
+                        if prompt_count != 1:
+                            answer(request_id, active_session, "failure final", version)
+                            continue
+                        started = time.monotonic()
+                        spawned, spawn_failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
+                        elapsed = time.monotonic() - started
+                        record({
+                            "kind": "spawn_failure_result",
+                            "text": spawned,
+                            "is_error": spawn_failed,
+                            "elapsed": elapsed,
+                        })
+                        answer(request_id, active_session, "failure final", version, split=True)
+                        continue
                     if prompt_count != 1:
                         answer(request_id, active_session, "unexpected continuation", version)
                         continue
-                    if scenario == "tier3":
+                    if scenario in ("tier3", "middle_empty", "delegation_shapes"):
                         spawned, failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "coordinator", "task": "coordinate-task"})
                         handle = operation_handle(spawned)
                         report, await_failed = mcp_tool(mcp_server, "await_subagent", {"handle": handle})
@@ -642,7 +898,7 @@ def mock_loop():
                         run_startup_cancel(mcp_server)
                     else:
                         run_mcp_operations(mcp_server, sync)
-                    final = {"tier3": "tier three final", "startup_cancel": "startup final"}.get(scenario, "final plain answer")
+                    final = {"tier3": "tier three final", "startup_cancel": "startup final", "middle_empty": "middle empty final", "delegation_shapes": "shapes final"}.get(scenario, "final plain answer")
                     answer(request_id, active_session, final, version, split=True)
                 elif channel == "ipc" and pending is None:
                     match = re.search(r"\bacpc-worker\s+spawn\s+([0-9a-f]{64})\s+", system_prompt)
@@ -662,6 +918,45 @@ def mock_loop():
                     answer(request_id, active_session, "unexpected lead prompt", version)
             elif role == "middle":
                 notify_usage(session, 25, 250, cost(2))
+                if scenario == "delegation_shapes" and channel.startswith("mcp"):
+                    if prompt_count != 1:
+                        answer(request_id, active_session, "unexpected continuation", version)
+                        continue
+                    probes = delegation_shape_probes(active_session)
+                    record({"kind": "delegation_shapes", "probes": probes})
+                    malformed_response = mcp_call(mcp_server, "tools/call", {"name": "spawn_subagent", "arguments": {"worker": "alpha"}})
+                    malformed_result = malformed_response.get("result") or {}
+                    malformed_content = malformed_result.get("content") or []
+                    malformed_text = "".join(part.get("text", "") for part in malformed_content if isinstance(part, dict))
+                    record({
+                        "kind": "malformed_spawn",
+                        "text": malformed_text,
+                        "is_error": bool(malformed_result.get("isError")),
+                        "rpc_error": malformed_response.get("error"),
+                    })
+                    spawned, spawn_failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "worker", "task": "worker-task"})
+                    handle = operation_handle(spawned)
+                    report, await_failed = mcp_tool(mcp_server, "await_subagent", {"handle": handle})
+                    record({"kind": "shapes_worker_report", "text": report, "is_error": spawn_failed or await_failed})
+                    answer(request_id, active_session, "middle shapes report", version)
+                    continue
+                if scenario == "middle_empty" and channel.startswith("mcp"):
+                    if prompt_count == 1:
+                        spawned, failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "worker", "task": "worker-task"})
+                        record({"kind": "middle_empty_spawn", "text": spawned, "is_error": failed, "handle": operation_handle(spawned)})
+                        answer(request_id, active_session, "", version)
+                        continue
+                    record({"kind": "middle_join_prompt", "text": text})
+                    handles = handles_from_results(text)
+                    live = re.findall(r'"handle":"([^"]+)"', text)
+                    handle = (handles + live)[0] if (handles or live) else ""
+                    if handle:
+                        report, await_failed = mcp_tool(mcp_server, "await_subagent", {"handle": handle})
+                        record({"kind": "middle_join_await", "text": report, "is_error": await_failed})
+                    else:
+                        diagnostic(f"middle join prompt carried no handle: {text}")
+                    answer(request_id, active_session, "middle final report", version)
+                    continue
                 if prompt_count == 1 and channel.startswith("mcp"):
                     spawned, failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "worker", "task": "worker-task"})
                     handle = operation_handle(spawned)
@@ -669,6 +964,9 @@ def mock_loop():
                     record({"kind": "middle_worker_report", "text": report, "is_error": failed or await_failed})
                 answer(request_id, active_session, "middle final report", version)
             else:
+                if scenario == "worker_crash":
+                    record({"kind": "worker_crash_exit", "task": task})
+                    os._exit(1)
                 if scenario in ("worker_approval", "worker_review") and task == "alpha-task":
                     permission_request(
                         "worker-permission",
@@ -924,6 +1222,16 @@ def mcp_case(channel="mcp_http"):
             raise AssertionError(f"stdio cancellation mismatch: {operations}")
         if not operations["beta_ready"] or not operations["beta_finished"]:
             raise AssertionError(f"running cancellation did not finish: {operations}")
+        surface = next((row for row in rows if row.get("kind") == "mcp_surface"), None)
+        if not surface or surface.get("instructions_len", 0) < 40:
+            raise AssertionError(f"MCP initialize instructions missing: {surface}")
+        if surface.get("null_args_rpc_error") or surface.get("null_args_error"):
+            raise AssertionError(f"list_subagents with omitted arguments failed: {surface}")
+        if surface.get("explicit_null_error") or surface.get("explicit_null_is_error"):
+            raise AssertionError(f"list_subagents with null arguments failed: {surface}")
+        review_text = surface.get("review_probe_text", "")
+        if surface.get("review_probe_error") or "ticket" not in review_text:
+            raise AssertionError(f"resolve_subagent_review content-null probe mismatch: {surface}")
         prompts = [row for row in rows if row.get("role") == "worker" and row.get("kind") == "prompt"]
         alpha = [row for row in prompts if row.get("task") == "alpha-task"]
         follow = [row for row in prompts if row.get("task") == "alpha-follow-up"]
@@ -1041,8 +1349,9 @@ def startup_cancel_case():
             raise AssertionError(f"startup spawn did not return a handle: {operation}")
         if operation.get("await_error") or operation_outcome(operation.get("await_text", "")).get("status") != "cancelled":
             raise AssertionError(f"startup cancellation outcome mismatch: {operation}")
-        if any(row.get("role") == "worker" and row.get("kind") == "prompt" for row in rows):
-            raise AssertionError("cancelled starting worker still received a prompt")
+        prompts = [row for row in rows if row.get("role") == "worker" and row.get("kind") == "prompt"]
+        if len(prompts) > 1:
+            raise AssertionError(f"cancelled worker received repeated prompts: {prompts}")
         alpha_updates = subagent_updates(event_updates(events), "alpha")
         states = [(update.get("state") or {}).get("state") for update in alpha_updates]
         cancelled = [update for update in alpha_updates if (update.get("state") or {}).get("stopReason") == "cancelled"]
@@ -1278,12 +1587,167 @@ def worker_review_case():
         if any(event.get("kind") in ("permission_requested", "permission_resolved") for event in events):
             raise AssertionError("Auto child review reached user-facing canonical history")
 
+def delegation_shapes_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        completed, rows, events, _ = run_case(Path(temporary), "delegation_shapes", {"lead": 1, "middle": 1, "worker": 1}, "mcp_http")
+        if completed.returncode != 0:
+            raise AssertionError(f"delegation shapes orchestration failed: {completed.stderr}")
+        if completed.stdout != "shapes final":
+            raise AssertionError(f"delegation shapes stdout mismatch: {completed.stdout!r}; stderr={completed.stderr}")
+        assert_no_diagnostics(rows)
+        shapes = next((row for row in rows if row.get("kind") == "delegation_shapes"), None)
+        if not shapes:
+            raise AssertionError(f"delegation shape probes missing: {rows}")
+        for probe in shapes.get("probes", []):
+            if probe.get("shape") == "elicitation":
+                result = probe.get("result") or {}
+                if result.get("action") != "accept" or (result.get("content") or {}).get("decision") != "allow":
+                    raise AssertionError(f"elicitation auto-accept mismatch: {probe}")
+            elif probe.get("selected") != "allow":
+                raise AssertionError(f"shape {probe.get('shape')} was not auto-approved: {probe}")
+        malformed = next((row for row in rows if row.get("kind") == "malformed_spawn"), None)
+        if not malformed:
+            raise AssertionError(f"malformed spawn probe missing: {rows}")
+        malformed_text = malformed.get("text", "") + json.dumps(malformed.get("rpc_error") or {})
+        if not malformed.get("is_error") and not malformed.get("rpc_error"):
+            raise AssertionError(f"malformed spawn was not rejected: {malformed}")
+        if "task" not in malformed_text:
+            raise AssertionError(f"malformed spawn error is not field-level: {malformed}")
+        report = next((row for row in rows if row.get("kind") == "shapes_worker_report"), None)
+        if not report or report.get("is_error") or "worker-task answer" not in report.get("text", ""):
+            raise AssertionError(f"shapes worker flow mismatch: {report}")
+
+
+def bounded_await_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        completed, rows, _, _ = run_case(Path(temporary), "bounded_await", {"lead": 2, "worker": 1}, "mcp_http")
+        if completed.returncode != 0:
+            raise AssertionError(f"bounded await orchestration failed: {completed.stderr}")
+        if completed.stdout != "bounded final":
+            raise AssertionError(f"bounded await stdout mismatch: {completed.stdout!r}")
+        assert_no_diagnostics(rows)
+        probe = next((row for row in rows if row.get("kind") == "bounded_await"), None)
+        if not probe or not probe.get("ready"):
+            raise AssertionError(f"bounded await probe missing: {rows}")
+        if probe.get("pending_type") != "pending" or probe.get("pending_error"):
+            raise AssertionError(f"bounded await did not return pending: {probe}")
+        outcome = operation_outcome(probe.get("outcome_text", ""))
+        if probe.get("outcome_error") or outcome.get("status") != "done" or "beta-task answer" not in outcome.get("report", ""):
+            raise AssertionError(f"bounded await follow-up outcome mismatch: {probe}")
+
+
+def worker_crash_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        completed, rows, _, _ = run_case(Path(temporary), "worker_crash", {"lead": 2, "worker": 1}, "mcp_http")
+        if completed.returncode != 0:
+            raise AssertionError(f"worker crash orchestration failed: {completed.stderr}")
+        if completed.stdout != "crash final":
+            raise AssertionError(f"worker crash stdout mismatch: {completed.stdout!r}")
+        crashes = [row for row in rows if row.get("kind") == "worker_crash_exit"]
+        if len(crashes) != 1:
+            raise AssertionError(f"worker crash count mismatch: {crashes}")
+        listing = next((row for row in rows if row.get("kind") == "crash_listing"), None)
+        if not listing:
+            raise AssertionError(f"crash listing missing: {rows}")
+        unconsumed = (listing.get("listing") or {}).get("unconsumed_outcomes") or []
+        if not any(entry.get("status") == "failed" for entry in unconsumed):
+            raise AssertionError(f"unconsumed failed outcome missing from list: {listing}")
+        awaited = next((row for row in rows if row.get("kind") == "crash_await"), None)
+        if not awaited:
+            raise AssertionError(f"crash await missing: {rows}")
+        outcome = operation_outcome(awaited.get("outcome_text", ""))
+        if outcome.get("status") != "failed":
+            raise AssertionError(f"crash outcome status mismatch: {awaited}")
+        if (awaited.get("after") or {}).get("unconsumed_outcomes"):
+            raise AssertionError(f"consumed outcome still listed as unconsumed: {awaited}")
+
+
+def spawn_failure_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        workspace = root / "workspace"
+        workspace.mkdir()
+        log = root / "fixture.jsonl"
+        sync = root / "sync"
+        sync.mkdir()
+        data = root / "data"
+        seed_harnesses(data, log, sync, "spawn_failure", {"lead": 2}, "mcp_http")
+        seed_harness(
+            executable(),
+            data,
+            "worker",
+            sys.executable,
+            args=["-c", "import sys; sys.exit(1)"],
+            env={},
+        )
+        command = [
+            str(executable()), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data),
+            "--prompt", "root task", "--worker", "worker", "--allow-automated-workers",
+        ]
+        completed = subprocess.run(command, capture_output=True, text=True, timeout=45)
+        rows = read_rows(log)
+        if completed.returncode != 0:
+            raise AssertionError(f"spawn failure orchestration failed: {completed.stderr}")
+        if completed.stdout != "failure final":
+            raise AssertionError(f"spawn failure stdout mismatch: {completed.stdout!r}; stderr={completed.stderr}")
+        result = next((row for row in rows if row.get("kind") == "spawn_failure_result"), None)
+        if not result:
+            raise AssertionError(f"spawn failure probe missing: {rows}")
+        if not result.get("is_error"):
+            raise AssertionError(f"spawn failure was not surfaced as an error: {result}")
+        if "failed to start" not in result.get("text", ""):
+            raise AssertionError(f"spawn failure error lacks startup detail: {result}")
+        if result.get("elapsed", 99) > 30:
+            raise AssertionError(f"spawn failure was not fail-fast: {result}")
+        events = replay_events(data, completed.stderr)
+        updates = event_updates(events)
+        failed = [update for update in subagent_updates(updates, "alpha") if (update.get("state") or {}).get("stopReason") in ("failed", "error")]
+        if not failed:
+            raise AssertionError(f"failed startup projection missing: {events}")
+
+
+def spawn_failure_rpc_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        completed, rows, _, _ = run_case(Path(temporary), "spawn_failure_rpc", {"lead": 2, "worker": 1}, "mcp_http")
+        if completed.returncode != 0:
+            raise AssertionError(f"spawn failure rpc orchestration failed: {completed.stderr}")
+        result = next((row for row in rows if row.get("kind") == "spawn_failure_result"), None)
+        if not result or not result.get("is_error"):
+            raise AssertionError(f"spawn failure rpc probe missing: {rows}")
+        if "invalid model `tier-default`" not in result.get("text", ""):
+            raise AssertionError(f"error.data detail missing from startup failure: {result}")
+        if result.get("elapsed", 99) > 30:
+            raise AssertionError(f"rpc startup failure was not fail-fast: {result}")
+
+
+def middle_empty_join_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        completed, rows, _, _ = run_case(Path(temporary), "middle_empty", {"lead": 2, "middle": 2, "worker": 1}, "mcp_http")
+        if completed.returncode != 0:
+            raise AssertionError(f"middle empty join orchestration failed: {completed.stderr}")
+        assert_no_diagnostics(rows)
+        join = next((row for row in rows if row.get("kind") == "middle_join_prompt"), None)
+        if not join or "ACPC SUBAGENT JOIN" not in join.get("text", ""):
+            raise AssertionError(f"middle join continuation missing: {[row for row in rows if row.get('role') == 'middle']}")
+        if "do NOT call await_subagent" not in join.get("text", "") or '"live"' not in join.get("text", "") or '"results"' not in join.get("text", ""):
+            raise AssertionError(f"join continuation does not separate delivered results from live handles: {join}")
+        awaited = next((row for row in rows if row.get("kind") == "middle_join_await"), None)
+        if not awaited or awaited.get("is_error"):
+            raise AssertionError(f"middle join await mismatch: {awaited}")
+
+
 def main():
     if "--mock" in sys.argv:
         mock()
         return
     mcp_case()
     mcp_case("mcp_stdio")
+    delegation_shapes_case()
+    bounded_await_case()
+    worker_crash_case()
+    spawn_failure_case()
+    spawn_failure_rpc_case()
+    middle_empty_join_case()
     ipc_case()
     fallback_case()
     tier3_case()

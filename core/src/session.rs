@@ -210,11 +210,7 @@ impl Session {
                                 }
                                 acknowledged = true;
                             } else {
-                                return Err(anyhow!(
-                                    "agent returned error code {}: {}",
-                                    error.code,
-                                    error.message
-                                ));
+                                return Err(anyhow!(crate::peer::format_rpc_error(&error)));
                             }
                         }
                     },
@@ -225,6 +221,13 @@ impl Session {
                         if method == "elicitation/create" {
                             if !self.forms {
                                 reject_agent_request(&self.peer, id, &method).await?;
+                            } else if let Some(reply) = crate::session_delegation::mcp_approval_elicitation_reply(
+                                self.delegation.as_ref(),
+                                &id,
+                                &params,
+                            ) {
+                                prompt_evidence = true;
+                                self.peer.send(reply).await?;
                             } else if let (Some(broker), false) = (broker, cancel_requested) {
                                 let redacted_params =
                                     redacted_delegation_params(self.delegation.as_ref(), &params);

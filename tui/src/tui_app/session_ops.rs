@@ -153,6 +153,89 @@ pub fn spawn_resume_session(
     });
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_fork_session(
+    op_id: u64,
+    store: LocalEventStore,
+    source_session_id: Uuid,
+    up_to_seq: Option<i64>,
+    local_cwd: PathBuf,
+    orchestration: Option<ActiveOrchestration>,
+    initial_prompt: Option<String>,
+    cancel: CancellationToken,
+    tx: mpsc::UnboundedSender<SessionBgResult>,
+) {
+    tokio::spawn(async move {
+        let outcome: Result<(Box<StartedOutcome>, String), String> = if cancel.is_cancelled() {
+            Err("Fork cancelled.".to_owned())
+        } else {
+            let result: anyhow::Result<(Uuid, launch_session::LaunchedSession)> = async {
+                let head = match up_to_seq {
+                    Some(seq) => seq,
+                    None => store.head(source_session_id).await?,
+                };
+                let cwd_text = local_cwd.to_string_lossy().to_string();
+                let fork_id = acpc_core::local_events::lineage::fork_session_events(
+                    &store,
+                    source_session_id,
+                    head,
+                    &cwd_text,
+                )
+                .await?;
+                let prefix = acpc_core::local_events::lineage::compile_verbatim_prefix(
+                    &store,
+                    source_session_id,
+                    head,
+                    acpc_core::local_events::lineage::DEFAULT_PREFIX_BUDGET_CHARS,
+                )
+                .await?;
+                let registry = store.load_registry().await?;
+                let source_harness = store
+                    .latest_binding(source_session_id)
+                    .await
+                    .map(|binding| binding.harness_id)
+                    .ok();
+                let launched = launch_session::fork_launch(
+                    launch_session::LaunchInput {
+                        registry: &registry,
+                        store: &store,
+                        cwd: Some(local_cwd.as_path()),
+                        harness_id: source_harness.as_deref(),
+                        model_id: None,
+                        import_native: None,
+                        resume: None,
+                        forms: true,
+                        orchestration: orchestration.as_ref(),
+                    },
+                    fork_id,
+                    Some(prefix),
+                )
+                .await?;
+                anyhow::Ok((fork_id, launched))
+            }
+            .await;
+            match result {
+                Ok((fork_id, launched)) => {
+                    let short = fork_id.to_string()[..8].to_owned();
+                    let outcome = started_outcome(store.clone(), Ok(launched)).await;
+                    outcome.map(|boxed| (boxed, format!("Forked into session #{short}.")))
+                }
+                Err(error) => Err(error.to_string()),
+            }
+        };
+        let (outcome, notice) = match outcome {
+            Ok((boxed, notice)) => (Ok(boxed), notice),
+            Err(error) => (Err(error), String::new()),
+        };
+        let _ = tx.send(SessionBgResult::Started {
+            op_id,
+            outcome,
+            notice,
+            initial_prompt,
+        });
+    });
+}
+
 pub struct SwitchHarnessRequest {
     pub op_id: u64,
     pub live: LiveSession,

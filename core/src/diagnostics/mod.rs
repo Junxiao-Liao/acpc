@@ -1,0 +1,229 @@
+mod redact;
+mod ring;
+mod sink;
+mod wire;
+
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::{Value, json};
+
+pub use redact::{redact_json_value, redact_secrets, register_secret};
+pub use ring::{REPORT_TAIL_LINES, StderrCapture};
+pub use wire::WireTracer;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LogLevel {
+    Error = 0,
+    Warn = 1,
+    Info = 2,
+    Debug = 3,
+    Trace = 4,
+}
+
+impl LogLevel {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.to_ascii_lowercase().as_str() {
+            "error" => Some(Self::Error),
+            "warn" | "warning" => Some(Self::Warn),
+            "info" => Some(Self::Info),
+            "debug" => Some(Self::Debug),
+            "trace" => Some(Self::Trace),
+            _ => None,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warn => "warn",
+            Self::Info => "info",
+            Self::Debug => "debug",
+            Self::Trace => "trace",
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct LogFields {
+    pub session_id: Option<String>,
+    pub worker: Option<String>,
+    pub harness_id: Option<String>,
+    pub details: Value,
+}
+
+impl LogFields {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn session(mut self, session_id: impl Into<String>) -> Self {
+        self.session_id = Some(session_id.into());
+        self
+    }
+
+    pub fn worker(mut self, worker: impl Into<String>) -> Self {
+        self.worker = Some(worker.into());
+        self
+    }
+
+    pub fn harness(mut self, harness_id: impl Into<String>) -> Self {
+        self.harness_id = Some(harness_id.into());
+        self
+    }
+
+    pub fn details(mut self, details: Value) -> Self {
+        self.details = details;
+        self
+    }
+}
+
+struct Diagnostics {
+    data_dir: PathBuf,
+    logs_dir: PathBuf,
+    verbose_level: Option<LogLevel>,
+    log_file: Option<PathBuf>,
+    trace_acp: bool,
+    state: Mutex<DiagnosticsState>,
+}
+
+struct DiagnosticsState {
+    error_sink: Option<sink::JsonlSink>,
+    verbose_sink: Option<sink::JsonlSink>,
+}
+
+static DIAGNOSTICS: OnceLock<Diagnostics> = OnceLock::new();
+
+pub struct DiagnosticsConfig {
+    pub data_dir: PathBuf,
+    pub verbose_level: Option<LogLevel>,
+    pub log_file: Option<PathBuf>,
+    pub trace_acp: bool,
+}
+
+pub fn initialize(config: DiagnosticsConfig) {
+    let diagnostics = Diagnostics {
+        logs_dir: config.data_dir.join("logs"),
+        data_dir: config.data_dir.clone(),
+        verbose_level: config.verbose_level,
+        log_file: config.log_file,
+        trace_acp: config.trace_acp,
+        state: Mutex::new(DiagnosticsState {
+            error_sink: None,
+            verbose_sink: None,
+        }),
+    };
+    let _ = DIAGNOSTICS.set(diagnostics);
+}
+
+pub fn initialize_from_environment(data_dir: PathBuf, log_file: Option<PathBuf>, trace_flag: bool) {
+    let verbose_level = std::env::var("ACPC_LOG")
+        .ok()
+        .and_then(|value| LogLevel::parse(&value))
+        .or(log_file.is_some().then_some(LogLevel::Debug));
+    let trace_acp = trace_flag || std::env::var("ACPC_LOG_ACP").ok().as_deref() == Some("1");
+    initialize(DiagnosticsConfig {
+        data_dir,
+        verbose_level,
+        log_file,
+        trace_acp,
+    });
+}
+
+fn diagnostics() -> Option<&'static Diagnostics> {
+    DIAGNOSTICS.get()
+}
+
+pub fn log(
+    level: LogLevel,
+    component: &str,
+    event: &str,
+    message: impl Into<String>,
+    fields: LogFields,
+) {
+    let Some(diagnostics) = diagnostics() else {
+        return;
+    };
+    let message = redact_secrets(&message.into());
+    let details = redact_json_value(&fields.details);
+    let entry = json!({
+        "ts_ms": now_ms(),
+        "level": level.label(),
+        "component": component,
+        "session_id": fields.session_id,
+        "worker": fields.worker,
+        "harness_id": fields.harness_id,
+        "event": event,
+        "message": message,
+        "details": details,
+    });
+    let Some(line) = serde_json::to_string(&entry).ok() else {
+        return;
+    };
+    let verbose_enabled = diagnostics
+        .verbose_level
+        .is_some_and(|verbose| level <= verbose);
+    if level != LogLevel::Error && !verbose_enabled {
+        return;
+    }
+    if let Ok(mut state) = diagnostics.state.lock() {
+        if level == LogLevel::Error {
+            if state.error_sink.is_none() {
+                let path = diagnostics.logs_dir.join("errors.jsonl");
+                state.error_sink = sink::JsonlSink::open(&path).ok();
+            }
+            if let Some(sink) = state.error_sink.as_mut() {
+                let _ = sink.write_line(&line);
+            }
+        }
+        if verbose_enabled {
+            if state.verbose_sink.is_none() {
+                let path = diagnostics
+                    .log_file
+                    .clone()
+                    .unwrap_or_else(|| diagnostics.logs_dir.join("acpc.jsonl"));
+                state.verbose_sink = sink::JsonlSink::open(&path).ok();
+            }
+            if let Some(sink) = state.verbose_sink.as_mut() {
+                let _ = sink.write_line(&line);
+            }
+        }
+    }
+}
+
+pub fn log_error(component: &str, event: &str, message: impl Into<String>, fields: LogFields) {
+    log(LogLevel::Error, component, event, message, fields);
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
+        .unwrap_or(0)
+}
+
+pub(crate) fn wire_tracing_enabled() -> bool {
+    diagnostics().is_some_and(|diagnostics| diagnostics.trace_acp)
+}
+
+pub fn propagated_environment() -> Vec<(String, String)> {
+    let mut variables = Vec::new();
+    if let Some(diagnostics) = diagnostics() {
+        variables.push((
+            "ACPC_DATA_DIR".to_owned(),
+            diagnostics.data_dir.to_string_lossy().into_owned(),
+        ));
+        if let Some(level) = diagnostics.verbose_level {
+            variables.push(("ACPC_LOG".to_owned(), level.label().to_owned()));
+        }
+        if diagnostics.trace_acp {
+            variables.push(("ACPC_LOG_ACP".to_owned(), "1".to_owned()));
+        }
+    }
+    variables
+}
+
+pub(crate) fn wire_logs_dir() -> Option<PathBuf> {
+    diagnostics().map(|diagnostics| diagnostics.logs_dir.clone())
+}

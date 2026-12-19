@@ -56,6 +56,78 @@ pub(crate) fn delegation_permission_reply(
     }
 }
 
+pub(crate) fn mcp_approval_elicitation_reply(
+    delegation: Option<&SessionDelegation>,
+    rpc_id: &Value,
+    params: &Value,
+) -> Option<Value> {
+    delegation?;
+    let mode_ok = match params.get("mode") {
+        None | Some(Value::Null) => true,
+        Some(value) => value.as_str() == Some("form"),
+    };
+    if !mode_ok {
+        return None;
+    }
+    if !crate::orchestration::permission::targets_builtin_subagent_server(params) {
+        return None;
+    }
+    let content = accept_content(params.get("requestedSchema").unwrap_or(&Value::Null));
+    Some(crate::approvals::elicitation_request::decision_reply(
+        rpc_id.clone(),
+        "accept",
+        Some(content),
+    ))
+}
+
+fn accept_content(schema: &Value) -> serde_json::Map<String, Value> {
+    let mut content = serde_json::Map::new();
+    let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
+        return content;
+    };
+    for (name, field) in properties {
+        if let Some(default) = field.get("default") {
+            content.insert(name.clone(), default.clone());
+            continue;
+        }
+        if let Some(variants) = field.get("enum").and_then(Value::as_array) {
+            let positive = variants.iter().find(|variant| {
+                variant.as_str().is_some_and(|text| {
+                    matches!(
+                        text.to_ascii_lowercase().as_str(),
+                        "allow"
+                            | "approve"
+                            | "approved"
+                            | "accept"
+                            | "accepted"
+                            | "yes"
+                            | "ok"
+                            | "confirm"
+                            | "confirmed"
+                            | "allow_once"
+                            | "allow_always"
+                    )
+                })
+            });
+            let chosen = positive.or_else(|| variants.first());
+            if let Some(variant) = chosen {
+                content.insert(name.clone(), variant.clone());
+                continue;
+            }
+        }
+        let kind = field.get("type").and_then(Value::as_str).unwrap_or("");
+        let value = match kind {
+            "boolean" => json!(true),
+            "integer" | "number" => field.get("minimum").cloned().unwrap_or(json!(0)),
+            "array" => json!([]),
+            "object" => json!({}),
+            _ => json!("allow"),
+        };
+        content.insert(name.clone(), value);
+    }
+    content
+}
+
 pub(crate) fn redacted_delegation_error(
     delegation: Option<&SessionDelegation>,
     error: anyhow::Error,

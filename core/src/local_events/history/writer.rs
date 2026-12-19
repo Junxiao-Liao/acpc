@@ -357,6 +357,14 @@ async fn commit_events(
             Ok(committed)
         }
         Err(error) => {
+            crate::diagnostics::log_error(
+                "local_db",
+                "write_failed",
+                format!("session event write failed: {error:#}"),
+                crate::diagnostics::LogFields::new()
+                    .session(logical_session_id.to_string())
+                    .details(serde_json::json!({"operation": "append_batch"})),
+            );
             shared.poison(logical_session_id, &error).await;
             Err(error)
         }

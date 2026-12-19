@@ -4,6 +4,7 @@ mod config_store_tiers;
 mod database;
 mod harness_models_store;
 mod history;
+pub mod lineage;
 mod migrations;
 mod path;
 mod registry_cache_store;

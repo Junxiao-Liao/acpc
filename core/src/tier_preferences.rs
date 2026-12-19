@@ -49,17 +49,20 @@ pub async fn resolve_tier_model(
         .await
         .ok()
         .and_then(|values| values.model_id);
+    let tier_preference = tier_preference.filter(|value| !value.eq_ignore_ascii_case("default"));
+    let legacy = legacy.filter(|value| !value.eq_ignore_ascii_case("default"));
+    let harness_default = harness
+        .default_model()
+        .filter(|value| !value.eq_ignore_ascii_case("default"))
+        .map(str::to_owned);
     let (model_id, source) = if let Some(model) = explicit {
         (Some(model), ModelPreferenceSource::ExplicitOverride)
     } else if let Some(model) = tier_preference {
         (Some(model), ModelPreferenceSource::TierPreference)
     } else if let Some(model) = legacy {
         (Some(model), ModelPreferenceSource::LegacyTierDefault)
-    } else if let Some(model) = harness.default_model() {
-        (
-            Some(model.to_owned()),
-            ModelPreferenceSource::HarnessDefault,
-        )
+    } else if let Some(model) = harness_default {
+        (Some(model), ModelPreferenceSource::HarnessDefault)
     } else {
         (None, ModelPreferenceSource::NativeCurrent)
     };

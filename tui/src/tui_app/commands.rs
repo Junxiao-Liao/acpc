@@ -74,6 +74,26 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         description: "Cancel active turn",
     },
     SlashCommand {
+        name: "/copy",
+        description: "Copy transcript text (count/turn)",
+    },
+    SlashCommand {
+        name: "/fork",
+        description: "Fork conversation into a new session",
+    },
+    SlashCommand {
+        name: "/export",
+        description: "Export transcript as Markdown",
+    },
+    SlashCommand {
+        name: "/tree",
+        description: "Conversation tree, rewind, and fork",
+    },
+    SlashCommand {
+        name: "/rewind",
+        description: "Alias for /tree",
+    },
+    SlashCommand {
         name: "/help",
         description: "Commands and keybindings",
     },

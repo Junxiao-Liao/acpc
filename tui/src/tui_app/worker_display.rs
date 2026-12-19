@@ -81,10 +81,25 @@ pub fn worker_configuration(node: &WorkerNode, state: &TuiState) -> String {
         "middle" => configured.and_then(|active| active.middle_model.clone()),
         _ => configured.and_then(|active| active.worker_model.clone()),
     });
-    let harness = harness.unwrap_or_else(|| "default".to_owned());
-    let model = model.unwrap_or_else(|| "default".to_owned());
-    let effort = node.effort.as_deref().unwrap_or("default");
-    format!("{harness}/{model}/{effort}")
+    let mut segments = Vec::new();
+    if let Some(harness) = harness.filter(|value| !value.is_empty()) {
+        segments.push(harness);
+    }
+    if let Some(model) = model.filter(|value| !value.is_empty() && value != "default") {
+        segments.push(model);
+    }
+    if let Some(effort) = node
+        .effort
+        .as_deref()
+        .filter(|value| !value.is_empty() && *value != "default")
+    {
+        segments.push(effort.to_owned());
+    }
+    if segments.is_empty() {
+        "auto".to_owned()
+    } else {
+        segments.join("/")
+    }
 }
 
 pub fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> Vec<RenderedLine> {

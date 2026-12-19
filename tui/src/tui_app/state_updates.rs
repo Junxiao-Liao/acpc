@@ -85,10 +85,15 @@ pub fn apply_agent_update(state: &mut TuiState, update: &Value) {
                 state.bump_transcript();
                 return;
             }
+            let patch = crate::tui_app::tool_detail::patch_from_update(update);
             let binding_start = state.binding_start_index.min(state.transcript.len());
             if !call_id.is_empty() && let Some(TranscriptItem::Tool {
                 title: existing_title,
                 status: existing_status,
+                kind: existing_kind,
+                input: existing_input,
+                output: existing_output,
+                exit_code: existing_exit,
                 ..
             }) = state.transcript[binding_start..].iter_mut().rev().find(
                 |item| matches!(item, TranscriptItem::Tool { call_id: id, .. } if id == &call_id),
@@ -97,16 +102,60 @@ pub fn apply_agent_update(state: &mut TuiState, update: &Value) {
                     *existing_title = title;
                 }
                 *existing_status = status;
+                if patch.kind.is_some() {
+                    *existing_kind = patch.kind;
+                }
+                if patch.input.is_some() {
+                    *existing_input = patch.input;
+                }
+                if let Some(text) = patch.output_replace {
+                    crate::tui_app::tool_detail::replace_bounded(existing_output, &text);
+                }
+                if let Some(text) = patch.output_append {
+                    crate::tui_app::tool_detail::append_bounded(existing_output, &text);
+                }
+                if patch.exit_code.is_some() {
+                    *existing_exit = patch.exit_code;
+                }
                 state.bump_transcript();
                 return;
+            }
+            let mut output = String::new();
+            if let Some(text) = patch.output_replace {
+                crate::tui_app::tool_detail::replace_bounded(&mut output, &text);
             }
             state.transcript.push(TranscriptItem::Tool {
                 call_id,
                 title,
                 status,
                 actor: active_actor_label(state),
+                kind: patch.kind,
+                input: patch.input,
+                output,
+                exit_code: patch.exit_code,
             });
             state.bump_transcript();
+        }
+        "tool_call_content_chunk" | "terminal_update" | "terminal_output_chunk" => {
+            let Some(call_id) = crate::tui_app::tool_detail::chunk_call_id(update) else {
+                return;
+            };
+            let patch = crate::tui_app::tool_detail::patch_from_chunk(update);
+            let binding_start = state.binding_start_index.min(state.transcript.len());
+            if let Some(TranscriptItem::Tool {
+                output: existing_output,
+                ..
+            }) = state.transcript[binding_start..].iter_mut().rev().find(
+                |item| matches!(item, TranscriptItem::Tool { call_id: id, .. } if id == &call_id),
+            ) {
+                if let Some(text) = patch.output_append {
+                    crate::tui_app::tool_detail::append_bounded(existing_output, &text);
+                }
+                if let Some(text) = patch.output_replace {
+                    crate::tui_app::tool_detail::replace_bounded(existing_output, &text);
+                }
+                state.bump_transcript();
+            }
         }
         "usage_update" => state.update_usage_summary(update),
         "session_notice" => {

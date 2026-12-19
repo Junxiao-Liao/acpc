@@ -9,10 +9,18 @@ pub struct ElicitationCard {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FormNote {
+    pub key: String,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FormDecision {
     Accept {
         content: serde_json::Map<String, Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        notes: Option<Vec<FormNote>>,
     },
     Decline,
     Cancel,
@@ -24,4 +32,12 @@ pub enum FormOutcome {
     Accepted,
     Declined,
     Cancelled,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuestionAnswerSummary {
+    pub question: String,
+    pub answer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }

@@ -32,7 +32,9 @@ pub use driver::{
     orchestrate_turn,
 };
 pub(crate) use ipc_bridge::fallback_command as ipc_fallback_command;
-pub use mcp_bridge::{MCP_PROTOCOL_VERSIONS, subagent_tool_definitions};
+pub use mcp_bridge::{
+    MCP_PROTOCOL_VERSIONS, SUBAGENT_SERVER_INSTRUCTIONS, subagent_tool_definitions,
+};
 pub use policy::OrchestrationTier;
 pub use projection::OrchestrationUpdate;
 pub use tool_call::{SubagentToolCall, subagent_tool_call};

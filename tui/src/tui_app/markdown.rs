@@ -2,6 +2,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use crate::tui_app::markdown_inline::{InlineAtom, parse_inline_atoms, wrap_atoms};
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::theme::{
     accent_style, code_color, surface_bg, text_color, text_faint_color, text_muted_style,
@@ -121,7 +122,7 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                 heading,
                 width,
                 accent_style().add_modifier(Modifier::BOLD),
-                false,
+                true,
             );
             continue;
         }
@@ -133,7 +134,7 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                 heading,
                 width,
                 accent_style().add_modifier(Modifier::BOLD),
-                false,
+                true,
             );
             continue;
         }
@@ -145,7 +146,7 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                 heading,
                 width,
                 text_strong_style().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
-                false,
+                true,
             );
             continue;
         }
@@ -348,6 +349,69 @@ fn push_wrapped_styled(
 ) {
     let prefix_w = first_prefix.width();
     let body_w = max_width.saturating_sub(prefix_w).max(8);
+    if parse_md_inline {
+        let atoms = parse_inline_atoms(source, base);
+        let rows = wrap_atoms(&atoms, body_w);
+        if rows.is_empty() {
+            let prefix_cols = first_prefix.width();
+            let prefix_style = Style::default().fg(text_faint_color());
+            out.push(RenderedLine::plain(
+                Line::from(vec![Span::styled(first_prefix.to_owned(), prefix_style)]),
+                String::new(),
+                prefix_cols,
+                None,
+            ));
+            return;
+        }
+        for (idx, row) in rows.into_iter().enumerate() {
+            let prefix = if idx == 0 { first_prefix } else { cont_prefix };
+            let prefix_cols = prefix.width();
+            let prefix_style = if prefix.contains('•') {
+                accent_style()
+            } else {
+                Style::default().fg(text_faint_color())
+            };
+            let mut spans = vec![Span::styled(prefix.to_owned(), prefix_style)];
+            let mut col_to_source_byte = vec![0; prefix_cols];
+            for atom in &row {
+                for _ in 0..atom.width.max(1) {
+                    col_to_source_byte.push(atom.byte);
+                }
+            }
+            let mut run = String::new();
+            let mut run_style = None;
+            for atom in &row {
+                if run_style != Some(atom.style) && !run.is_empty() {
+                    spans.push(Span::styled(
+                        std::mem::take(&mut run),
+                        run_style.unwrap_or(base),
+                    ));
+                }
+                if run_style != Some(atom.style) {
+                    run_style = Some(atom.style);
+                }
+                run.push(atom.ch);
+            }
+            if !run.is_empty() {
+                spans.push(Span::styled(run, run_style.unwrap_or(base)));
+            }
+            if spans.len() == 1 {
+                spans.push(Span::raw(""));
+            }
+            let source_text = row_source_slice(source, &row);
+            out.push(RenderedLine {
+                line: Line::from(spans),
+                source: source_text,
+                gutter_cols: prefix_cols,
+                join_with_previous: (idx > 0).then_some(" "),
+                col_to_source_byte,
+                copy_block: None,
+                fold_key: None,
+                worker_session: None,
+            });
+        }
+        return;
+    }
     let chunks = wrap_source_words(source, body_w);
     for (idx, chunk) in chunks.into_iter().enumerate() {
         let prefix = if idx == 0 { first_prefix } else { cont_prefix };
@@ -358,31 +422,29 @@ fn push_wrapped_styled(
             Style::default().fg(text_faint_color())
         };
         let mut spans = vec![Span::styled(prefix.to_owned(), prefix_style)];
-        if parse_md_inline {
-            let (inline_spans, source_map) = parse_inline_mapped(&chunk, base);
-            spans.extend(inline_spans);
-            let mut col_to_source_byte = vec![0; prefix_cols];
-            col_to_source_byte.extend(source_map);
-            out.push(RenderedLine {
-                line: Line::from(spans),
-                source: chunk.clone(),
-                gutter_cols: prefix_cols,
-                join_with_previous: (idx > 0).then_some(" "),
-                col_to_source_byte,
-                copy_block: None,
-                fold_key: None,
-                worker_session: None,
-            });
-        } else {
-            spans.push(Span::styled(chunk.clone(), base));
-            out.push(RenderedLine::plain(
-                Line::from(spans),
-                chunk,
-                prefix_cols,
-                (idx > 0).then_some(" "),
-            ));
-        }
+        spans.push(Span::styled(chunk.clone(), base));
+        out.push(RenderedLine::plain(
+            Line::from(spans),
+            chunk,
+            prefix_cols,
+            (idx > 0).then_some(" "),
+        ));
     }
+}
+
+fn row_source_slice(source: &str, row: &[InlineAtom]) -> String {
+    let Some(first) = row.first() else {
+        return String::new();
+    };
+    let Some(last) = row.last() else {
+        return String::new();
+    };
+    let start = first.byte.min(source.len());
+    let end = (last.byte + last.ch.len_utf8()).min(source.len());
+    if start >= end {
+        return String::new();
+    }
+    source[start..end].to_owned()
 }
 
 pub fn wrap_source_plain(text: &str, max_width: usize) -> Vec<String> {
@@ -444,103 +506,4 @@ fn wrap_source_words(text: &str, max_width: usize) -> Vec<String> {
         rows.push(current.trim_end().to_owned());
     }
     rows
-}
-
-fn parse_inline_mapped(text: &str, base: Style) -> (Vec<Span<'static>>, Vec<usize>) {
-    let mut spans = Vec::new();
-    let mut current = String::new();
-    let mut kept: Vec<(usize, char)> = Vec::new();
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let mut i = 0;
-
-    while i < chars.len() {
-        if chars[i].1 == '`'
-            && let Some(end) = find_char(&chars, i + 1, '`')
-        {
-            flush(&mut spans, &mut current, base);
-            let code: String = chars[i + 1..end].iter().map(|(_, ch)| ch).collect();
-            kept.extend(chars[i + 1..end].iter().copied());
-            spans.push(Span::styled(
-                code,
-                Style::default().fg(code_color()).bg(surface_bg()),
-            ));
-            i = end + 1;
-            continue;
-        }
-        if i + 1 < chars.len()
-            && chars[i].1 == '*'
-            && chars[i + 1].1 == '*'
-            && let Some(end) = find_double(&chars, i + 2, '*')
-        {
-            flush(&mut spans, &mut current, base);
-            let bold: String = chars[i + 2..end].iter().map(|(_, ch)| ch).collect();
-            kept.extend(chars[i + 2..end].iter().copied());
-            spans.push(Span::styled(bold, base.add_modifier(Modifier::BOLD)));
-            i = end + 2;
-            continue;
-        }
-        if chars[i].1 == '*'
-            && i + 1 < chars.len()
-            && chars[i + 1].1 != ' '
-            && let Some(end) = find_char(&chars, i + 1, '*')
-        {
-            flush(&mut spans, &mut current, base);
-            let italic: String = chars[i + 1..end].iter().map(|(_, ch)| ch).collect();
-            kept.extend(chars[i + 1..end].iter().copied());
-            spans.push(Span::styled(italic, base.add_modifier(Modifier::ITALIC)));
-            i = end + 1;
-            continue;
-        }
-        if chars[i].1 == '['
-            && let Some(close_bracket) = find_char(&chars, i + 1, ']')
-            && close_bracket + 1 < chars.len()
-            && chars[close_bracket + 1].1 == '('
-            && let Some(close_paren) = find_char(&chars, close_bracket + 2, ')')
-        {
-            flush(&mut spans, &mut current, base);
-            let label: String = chars[i + 1..close_bracket]
-                .iter()
-                .map(|(_, ch)| ch)
-                .collect();
-            kept.extend(chars[i + 1..close_bracket].iter().copied());
-            spans.push(Span::styled(
-                label,
-                Style::default()
-                    .fg(tool_color())
-                    .add_modifier(Modifier::UNDERLINED),
-            ));
-            i = close_paren + 1;
-            continue;
-        }
-        kept.push(chars[i]);
-        current.push(chars[i].1);
-        i += 1;
-    }
-    flush(&mut spans, &mut current, base);
-    if spans.is_empty() {
-        spans.push(Span::raw(""));
-    }
-    let mut source_map = Vec::new();
-    for (byte, ch) in kept {
-        for _ in 0..ch.width().unwrap_or(1).max(1) {
-            source_map.push(byte);
-        }
-    }
-    (spans, source_map)
-}
-
-fn flush(spans: &mut Vec<Span<'static>>, current: &mut String, style: Style) {
-    if current.is_empty() {
-        return;
-    }
-    spans.push(Span::styled(std::mem::take(current), style));
-}
-
-fn find_char(chars: &[(usize, char)], start: usize, target: char) -> Option<usize> {
-    (start..chars.len()).find(|&idx| chars[idx].1 == target)
-}
-
-fn find_double(chars: &[(usize, char)], start: usize, target: char) -> Option<usize> {
-    (start..chars.len().saturating_sub(1))
-        .find(|&idx| chars[idx].1 == target && chars[idx + 1].1 == target)
 }

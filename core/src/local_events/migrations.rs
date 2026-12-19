@@ -35,6 +35,27 @@ pub(super) async fn ensure_schema_compatibility(
         "approval_mode",
         "ALTER TABLE local_settings ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'manual'",
     )
+    .await?;
+    ensure_table_column(
+        connection,
+        "sessions",
+        "parent_session_id",
+        "ALTER TABLE sessions ADD COLUMN parent_session_id TEXT",
+    )
+    .await?;
+    ensure_table_column(
+        connection,
+        "sessions",
+        "fork_seq",
+        "ALTER TABLE sessions ADD COLUMN fork_seq INTEGER",
+    )
+    .await?;
+    ensure_table_column(
+        connection,
+        "sessions",
+        "title",
+        "ALTER TABLE sessions ADD COLUMN title TEXT",
+    )
     .await
 }
 

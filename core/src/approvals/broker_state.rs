@@ -20,7 +20,7 @@ pub(crate) struct DecisionState {
     pub(crate) resolved: VecDeque<Uuid>,
     pub(crate) resolving: HashSet<Uuid>,
     pub(crate) opening_rpc: HashSet<(Uuid, String)>,
-    pub(crate) grants: HashSet<(Uuid, [u8; 32])>,
+    pub(crate) grants: HashSet<(Uuid, crate::approvals::permission_request::SessionGrantKey)>,
     pub(crate) policy: ApprovalPolicy,
     pub(crate) next_sequence: u64,
 }
@@ -31,7 +31,8 @@ pub(crate) struct PendingDecision {
     pub(crate) card: PermissionCard,
     pub(crate) allow_once: Option<String>,
     pub(crate) reject_once: Option<String>,
-    pub(crate) exact_action: Option<[u8; 32]>,
+    pub(crate) allow_always: Option<String>,
+    pub(crate) grant_key: Option<crate::approvals::permission_request::SessionGrantKey>,
     pub(crate) workspace_edit: bool,
     pub(crate) response: oneshot::Sender<Value>,
     pub(crate) sequence: u64,
@@ -70,6 +71,15 @@ pub(crate) enum ApprovalOpening {
     Reply(Value),
     Pending { response: oneshot::Receiver<Value> },
     Ignored,
+}
+
+pub(crate) fn policy_strictness(policy: ApprovalPolicy) -> u8 {
+    match policy {
+        ApprovalPolicy::Manual => 0,
+        ApprovalPolicy::AllowEdits => 1,
+        ApprovalPolicy::Auto => 2,
+        ApprovalPolicy::Bypass => 3,
+    }
 }
 
 pub(crate) fn policy_allows(policy: ApprovalPolicy, workspace_edit: bool) -> bool {

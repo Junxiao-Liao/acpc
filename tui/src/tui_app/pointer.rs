@@ -168,11 +168,35 @@ fn pointer_drag(
             let (line, c) = transcript_pos(origin.0, origin.1, metrics);
             state.drag_selection = Some(DragSelection::start(line, c));
         } else {
-            state.screen_selection = Some(ScreenSelection::start(origin.1, origin.0));
+            let bounds = selection_bounds(origin.0, origin.1, metrics);
+            state.screen_selection = Some(ScreenSelection::start(origin.1, origin.0, bounds));
         }
     }
     update_selection(state, col, row, metrics, false);
     (UiAction::None, true)
+}
+
+fn selection_bounds(col: u16, row: u16, metrics: &RenderMetrics) -> ratatui::layout::Rect {
+    let inside = |rect: ratatui::layout::Rect| {
+        rect.width > 0
+            && rect.height > 0
+            && col >= rect.x
+            && col < rect.x + rect.width
+            && row >= rect.y
+            && row < rect.y + rect.height
+    };
+    if let Some(workers) = metrics.workers_area
+        && inside(workers)
+    {
+        return workers;
+    }
+    if inside(metrics.transcript_area) {
+        return metrics.transcript_area;
+    }
+    if inside(metrics.composer_area) {
+        return metrics.composer_area;
+    }
+    metrics.screen_area
 }
 
 fn pointer_up(
@@ -211,7 +235,11 @@ fn pointer_up(
         {
             let _ = copy_text(&text);
             let lines = text.lines().count().max(1);
-            state.set_toast(format!("Copied ({lines} line(s))"), ToastKind::Success);
+            let chars = text.chars().count();
+            state.set_toast(
+                format!("Copied ({lines} line(s), {chars} chars)"),
+                ToastKind::Success,
+            );
         }
         pointer.press_origin = None;
         pointer.dragged = false;

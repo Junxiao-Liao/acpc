@@ -199,11 +199,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         render_overlay(frame, area, state, overlay, &mut metrics.hit_map);
     }
 
-    if !state.copy_mode {
-        metrics.frame_buffer = Some(frame.buffer_mut().clone());
-    } else {
-        metrics.frame_buffer = None;
-    }
+    metrics.frame_buffer = Some(frame.buffer_mut().clone());
     if state.screen_selection.is_some() {
         apply_screen_highlight(frame.buffer_mut(), state.screen_selection.as_ref());
     }
@@ -470,15 +466,6 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
     if state.bridge_active {
         items.push(("bridge".to_owned(), ok_color(), None));
     }
-    items.push((
-        if state.copy_mode { "copy:on" } else { "copy" }.to_owned(),
-        if state.copy_mode {
-            warn_color()
-        } else {
-            text_faint_color()
-        },
-        Some(HitTarget::StatusCopyMode),
-    ));
     if !state.usage_summary.is_empty() {
         items.push((state.usage_summary.clone(), text_muted_color(), None));
     }

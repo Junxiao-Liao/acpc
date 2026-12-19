@@ -1,16 +1,113 @@
 use acpc_protocol::approvals::PermissionCard;
 use acpc_protocol::negotiation::Version;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum SessionGrantKey {
+    McpTool {
+        server: String,
+        tool: String,
+    },
+    CommandPrefix {
+        executable: String,
+        subcommand: Option<String>,
+    },
+    ToolKind {
+        kind: String,
+        tool_name: String,
+    },
+}
 
 pub(super) struct PermissionRequest {
     pub rpc_id: Value,
     pub card: PermissionCard,
     pub allow_once: Option<String>,
+    pub allow_always: Option<String>,
     pub reject_once: Option<String>,
-    pub exact_action: Option<[u8; 32]>,
+    pub grant_key: Option<SessionGrantKey>,
     pub workspace_edit: bool,
+}
+
+fn grant_key_for(
+    tool_call: Option<&serde_json::Map<String, Value>>,
+    params: &Value,
+    version: Version,
+) -> Option<SessionGrantKey> {
+    let tool_call_value = tool_call.map(|map| Value::Object(map.clone()));
+    if let Some(tool_call) = tool_call_value.as_ref() {
+        if let Some(server) =
+            crate::orchestration::permission::mcp_server_extraction(tool_call, params)
+            && let Some(tool) =
+                crate::orchestration::permission::mcp_tool_extraction(tool_call, params)
+        {
+            return Some(SessionGrantKey::McpTool {
+                server: server.to_ascii_lowercase(),
+                tool,
+            });
+        }
+        let kind = tool_call
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if matches!(
+            kind.as_str(),
+            "execute" | "shell" | "bash" | "terminal" | "command"
+        ) && let Some(command) = crate::orchestration::permission::tool_command_text(tool_call)
+        {
+            return command_grant_key(&command);
+        }
+        let name = tool_call
+            .get("name")
+            .and_then(Value::as_str)
+            .or_else(|| tool_call.get("title").and_then(Value::as_str))
+            .unwrap_or("");
+        if !kind.is_empty() && !name.is_empty() {
+            return Some(SessionGrantKey::ToolKind {
+                kind,
+                tool_name: name.to_owned(),
+            });
+        }
+    }
+    if version == Version::V2 {
+        let subject = params.get("subject");
+        if let Some(subject) = subject
+            && subject.get("type").and_then(Value::as_str) == Some("command")
+            && let Some(command) = subject.get("command").and_then(Value::as_str)
+        {
+            return command_grant_key(command);
+        }
+    }
+    None
+}
+
+fn command_grant_key(command: &str) -> Option<SessionGrantKey> {
+    let words = crate::orchestration::permission::shell_word_list(command)?;
+    let executable = words.first()?.clone();
+    if executable.is_empty() {
+        return None;
+    }
+    let base = executable.rsplit('/').next().unwrap_or(&executable);
+    if matches!(
+        base,
+        "sh" | "bash" | "zsh" | "dash" | "fish" | "cmd" | "powershell" | "pwsh"
+    ) && words.get(1).is_some_and(|flag| flag.starts_with('-'))
+    {
+        return None;
+    }
+    let subcommand = words
+        .get(1)
+        .filter(|word| !word.starts_with('-'))
+        .filter(|word| {
+            word.chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+        })
+        .cloned();
+    Some(SessionGrantKey::CommandPrefix {
+        executable,
+        subcommand,
+    })
 }
 
 pub(super) fn parse_request(
@@ -90,29 +187,25 @@ pub(super) fn parse_request(
             _ => {}
         }
     }
-    let allow_once = allow_once.or(allow_fallback);
+    let allow_always = allow_fallback;
     let reject_once = reject_once.or(reject_fallback);
-    let mut exact_action = exact_action(tool_call);
-    if exact_action.is_none() && version == Version::V2 {
-        exact_action = params
-            .get("subject")
-            .filter(|subject| subject.get("type").and_then(Value::as_str) == Some("command"))
-            .and_then(exact_command_action);
-    }
+    let grant_key = grant_key_for(tool_call, params, version);
     let workspace_edit = is_workspace_edit(tool_call);
+    let approvable = allow_once.is_some() || allow_always.is_some();
     Some(PermissionRequest {
         rpc_id,
         card: PermissionCard {
             decision_id: Uuid::new_v4(),
             title,
-            can_approve: allow_once.is_some(),
+            can_approve: approvable,
             can_deny: reject_once.is_some(),
-            can_always_this_session: allow_once.is_some() && exact_action.is_some(),
+            can_always_this_session: approvable && grant_key.is_some(),
             origin: None,
         },
         allow_once,
+        allow_always,
         reject_once,
-        exact_action,
+        grant_key,
         workspace_edit,
     })
 }
@@ -128,37 +221,6 @@ fn is_workspace_edit(tool_call: Option<&serde_json::Map<String, Value>>) -> bool
         kind.to_ascii_lowercase().as_str(),
         "edit" | "write" | "create" | "patch" | "apply_patch"
     )
-}
-
-fn exact_action(tool_call: Option<&serde_json::Map<String, Value>>) -> Option<[u8; 32]> {
-    let tool_call = tool_call?;
-    let kind = tool_call.get("kind")?.as_str()?;
-    let title = tool_call.get("title")?.as_str()?;
-    if kind.is_empty() || title.is_empty() {
-        return None;
-    }
-    let mut raw_input = tool_call.get("rawInput")?.clone();
-    if raw_input.as_object()?.is_empty() {
-        return None;
-    }
-    raw_input.sort_all_objects();
-    let mut locations = tool_call.get("locations").cloned().unwrap_or(Value::Null);
-    locations.sort_all_objects();
-    let mut key = json!({"kind":kind,"title":title,"rawInput":raw_input,"locations":locations});
-    key.sort_all_objects();
-    let bytes = serde_json::to_vec(&key).ok()?;
-    (bytes.len() <= 16 * 1024).then(|| Sha256::digest(&bytes).into())
-}
-
-fn exact_command_action(subject: &Value) -> Option<[u8; 32]> {
-    let command = subject.get("command")?.as_str()?;
-    let cwd = subject.get("cwd")?.as_str()?;
-    if command.is_empty() || cwd.is_empty() {
-        return None;
-    }
-    let key = json!({"type":"command","command":command,"cwd":cwd});
-    let bytes = serde_json::to_vec(&key).ok()?;
-    (bytes.len() <= 16 * 1024).then(|| Sha256::digest(&bytes).into())
 }
 
 pub(crate) fn reply(rpc_id: Value, option: Option<&str>) -> Value {

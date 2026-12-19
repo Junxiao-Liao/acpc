@@ -20,6 +20,8 @@ pub enum RpcMessage {
 pub struct RpcError {
     pub code: i64,
     pub message: String,
+    #[serde(default)]
+    pub data: Option<Value>,
 }
 
 pub fn request(id: u64, method: &str, params: Value) -> Value {

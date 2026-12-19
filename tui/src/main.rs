@@ -13,6 +13,7 @@ mod terminal;
 mod terminal_approvals;
 mod terminal_bridge_commands;
 mod terminal_commands;
+mod terminal_export;
 mod terminal_form;
 mod terminal_input;
 mod terminal_session;
@@ -50,6 +51,9 @@ async fn main() -> anyhow::Result<()> {
     let bridge_token = args
         .bridge_token
         .or_else(|| std::env::var("ACPC_BRIDGE_TOKEN").ok());
+    if let Some(token) = bridge_token.as_deref() {
+        acpc_core::diagnostics::register_secret(token);
+    }
     if let Some(remote_origin) = args.remote_host {
         return remote_host::run_remote_cloud(&remote_origin, bridge_token).await;
     }
@@ -66,6 +70,11 @@ async fn main() -> anyhow::Result<()> {
         return self_uninstall::run(&data_dir, purge, yes);
     }
     let data_dir = resolve_data_dir(args.data_dir)?;
+    acpc_core::diagnostics::initialize_from_environment(
+        data_dir.clone(),
+        args.log_file.clone(),
+        args.trace_acp,
+    );
     let store = LocalEventStore::open(&data_dir).await?;
     if let Some(command) = args.command {
         return cli_commands::run(&store, command, args.cwd.as_deref()).await;

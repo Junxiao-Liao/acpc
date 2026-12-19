@@ -6,10 +6,12 @@ use std::process::Stdio;
 use anyhow::{Context, anyhow, ensure};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::io::AsyncReadExt;
+use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
+use crate::diagnostics::{LogFields, StderrCapture, log_error};
 use crate::transport::{CHANNEL_CAPACITY, MAX_FRAME_BYTES, WireTransport};
 
 const SCRUBBED_ENVIRONMENT: &[&str] = &[
@@ -43,8 +45,9 @@ pub fn connect_process(
     process
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
+    let command_label = format!("{program:?}", program = process.as_std().get_program());
     let mut child = process.spawn().context("failed to spawn harness process")?;
     let stdin = child
         .stdin
@@ -54,28 +57,87 @@ pub fn connect_process(
         .stdout
         .take()
         .ok_or_else(|| anyhow!("harness stdout was unavailable"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| anyhow!("harness stderr was unavailable"))?;
+    let stderr_capture = StderrCapture::new();
+    let drain = tokio::spawn(drain_stderr(stderr, stderr_capture.clone()));
     let (outgoing_sender, outgoing_receiver) = mpsc::channel(CHANNEL_CAPACITY);
     let (incoming_sender, incoming_receiver) = mpsc::channel(CHANNEL_CAPACITY);
+    let capture = stderr_capture.clone();
     let shutdown = tokio::spawn(async move {
-        supervise_process(child, stdin, stdout, outgoing_receiver, incoming_sender).await;
+        supervise_process(Supervision {
+            child,
+            stdin,
+            stdout,
+            outgoing: outgoing_receiver,
+            incoming: incoming_sender,
+            stderr_capture: capture,
+            command_label,
+            drain,
+        })
+        .await;
         on_shutdown.await;
     });
     Ok(WireTransport {
         outgoing: outgoing_sender,
         incoming: incoming_receiver,
+        stderr: stderr_capture,
         shutdown,
     })
 }
 
-async fn supervise_process(
-    mut child: Child,
+async fn drain_stderr(stderr: ChildStderr, capture: StderrCapture) {
+    let mut reader = tokio::io::BufReader::new(stderr);
+    let mut pending = String::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match reader.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => {
+                pending.push_str(&String::from_utf8_lossy(&chunk[..read]));
+                while let Some(newline) = pending.find('\n') {
+                    let line = pending[..newline].trim_end_matches('\r').to_owned();
+                    capture.push_line(&line);
+                    pending = pending[newline + 1..].to_owned();
+                }
+                if pending.len() > 2048 {
+                    capture.push_line(&pending.clone());
+                    pending.clear();
+                }
+            }
+        }
+    }
+    if !pending.trim().is_empty() {
+        capture.push_line(&pending);
+    }
+}
+
+struct Supervision {
+    child: Child,
     stdin: ChildStdin,
     stdout: ChildStdout,
     outgoing: mpsc::Receiver<Value>,
     incoming: mpsc::Sender<anyhow::Result<Value>>,
-) {
+    stderr_capture: StderrCapture,
+    command_label: String,
+    drain: tokio::task::JoinHandle<()>,
+}
+
+async fn supervise_process(parts: Supervision) {
+    let Supervision {
+        mut child,
+        stdin,
+        stdout,
+        outgoing,
+        incoming,
+        stderr_capture,
+        command_label,
+        drain,
+    } = parts;
     let result = {
-        let reader = read_frames(stdout, &incoming);
+        let reader = read_frames(stdout, &incoming, &stderr_capture);
         let writer = write_frames(stdin, outgoing);
         tokio::pin!(reader, writer);
         tokio::select! {
@@ -84,11 +146,41 @@ async fn supervise_process(
             _ = incoming.closed() => Ok(()),
         }
     };
+    let failed = result.is_err();
     if let Err(error) = result {
         let _ = incoming.send(Err(error)).await;
     }
+    let exited_before_kill = child.try_wait().ok().flatten();
     let _ = child.start_kill();
-    let _ = child.wait().await;
+    let status = child.wait().await.ok();
+    let code = status.and_then(|status| status.code());
+    if failed || exited_before_kill.is_some() {
+        stderr_capture.note_exit(code);
+    }
+    if tokio::time::timeout(std::time::Duration::from_secs(2), drain)
+        .await
+        .is_err()
+    {
+        stderr_capture.push_line("[stderr capture timed out before process pipe closed]");
+    }
+    if let Some(exited) = exited_before_kill
+        && exited.code().is_some_and(|code| code != 0)
+    {
+        let tail = stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES);
+        log_error(
+            "harness",
+            "unexpected_exit",
+            format!(
+                "harness process {command_label} exited with code {}",
+                exited.code().unwrap_or(-1)
+            ),
+            LogFields::new().details(serde_json::json!({
+                "command": command_label,
+                "exit_code": exited.code(),
+                "stderr_tail": tail,
+            })),
+        );
+    }
 }
 
 async fn write_frames(
@@ -114,6 +206,7 @@ async fn write_frames(
 async fn read_frames(
     stdout: ChildStdout,
     incoming: &mpsc::Sender<anyhow::Result<Value>>,
+    stderr_capture: &StderrCapture,
 ) -> anyhow::Result<()> {
     let codec = LinesCodec::new_with_max_length(MAX_FRAME_BYTES);
     let mut frames = FramedRead::new(stdout, codec);
@@ -123,8 +216,22 @@ async fn read_frames(
             line.len() <= MAX_FRAME_BYTES,
             "harness output exceeded the frame limit"
         );
-        let message = serde_json::from_str::<Value>(&line)
-            .map_err(|_| anyhow!("harness emitted malformed JSON"))?;
+        let message = match serde_json::from_str::<Value>(&line) {
+            Ok(message) => message,
+            Err(_) => {
+                let preview: String = line.chars().take(200).collect();
+                log_error(
+                    "acp",
+                    "malformed_frame",
+                    "harness emitted malformed JSON",
+                    LogFields::new().details(serde_json::json!({
+                        "preview": preview,
+                        "stderr_tail": stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES),
+                    })),
+                );
+                return Err(anyhow!("harness emitted malformed JSON"));
+            }
+        };
         if incoming.send(Ok(message)).await.is_err() {
             return Ok(());
         }
