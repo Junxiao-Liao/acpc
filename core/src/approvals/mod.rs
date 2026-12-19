@@ -4,8 +4,10 @@ mod broker_state;
 pub(crate) mod elicitation_form;
 pub(crate) mod elicitation_request;
 pub(crate) mod permission_request;
+pub mod posture;
 pub(crate) mod review_routing;
 
 pub use broker::DecisionBroker;
 pub use broker_state::BrokerCard;
 pub use elicitation_form::{FormChoiceView, FormFieldView, FormView};
+pub use posture::{ExecGrantRule, HeadlessPosture};

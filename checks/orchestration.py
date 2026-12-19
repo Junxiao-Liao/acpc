@@ -367,16 +367,29 @@ def mcp_surface_probes(config):
     })
 
 
+def mcp_raw_get(config, path):
+    url = urllib.parse.urlparse(config["url"])
+    connection = http.client.HTTPConnection(url.hostname, url.port, timeout=12)
+    connection.request("GET", path)
+    response = connection.getresponse()
+    response.read()
+    status = response.status
+    connection.close()
+    return status
+
+
 def run_mcp_operations(config, sync):
     if config.get("type") == "http":
         status, _ = mcp_request(config, {"jsonrpc": "2.0", "id": "bad-auth", "method": "ping"}, "Bearer wrong")
         accept_status, _ = mcp_request(config, {"jsonrpc": "2.0", "id": "bad-accept", "method": "ping"}, extra_headers={"Accept": "text/plain"})
         version_status, _ = mcp_request(config, {"jsonrpc": "2.0", "id": "bad-version", "method": "ping"}, extra_headers={"MCP-Protocol-Version": "1999-01-01"})
+        discovery_status = mcp_raw_get(config, "/.well-known/oauth-protected-resource/mcp")
     else:
         status = 0
         accept_status = 0
         version_status = 0
-    record({"kind": "mcp_unauthorized_status", "status": status, "accept_status": accept_status, "version_status": version_status})
+        discovery_status = 0
+    record({"kind": "mcp_unauthorized_status", "status": status, "accept_status": accept_status, "version_status": version_status, "discovery_status": discovery_status})
     mcp_surface_probes(config)
     missing, missing_error = mcp_tool(config, "send_subagent", {"worker": "missing", "task": "unknown task"})
     alpha, alpha_error = mcp_tool(config, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
@@ -619,6 +632,73 @@ def permission_request(request_id, session, command, version, title="Run subagen
     })
 
 
+def permission_request_write(request_id, session, path, version, title="Write probe file"):
+    tool_call = {
+        "toolCallId": "write-probe",
+        "title": title,
+        "kind": "edit",
+        "status": "pending",
+        "rawInput": {"path": path, "content": "probe"},
+    }
+    if version == 2:
+        subject = {"subject": {"type": "tool_call", "toolCall": tool_call}}
+    else:
+        subject = {"toolCall": tool_call}
+    write({
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": session,
+            "title": title,
+            **subject,
+            "options": [
+                {"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+            ],
+        },
+    })
+
+
+def posture_probe_worker(request_id, active_session, version):
+    probes = []
+
+    def probe(label, send):
+        send()
+        response = read() or {}
+        outcome = (response.get("result") or {}).get("outcome") or {}
+        probes.append({
+            "label": label,
+            "selected": outcome.get("optionId"),
+            "outcome": outcome.get("outcome"),
+            "reason": ((response.get("result") or {}).get("_meta") or {}).get("reason"),
+        })
+
+    seq = 0
+
+    def next_id():
+        nonlocal seq
+        seq += 1
+        return f"posture-probe-{seq}"
+
+    probe("write_inside", lambda: permission_request_write(next_id(), active_session, "probe-inside.txt", version))
+    probe("write_escape", lambda: permission_request_write(next_id(), active_session, "/tmp/posture-escape-probe.txt", version))
+    probe("exec_plain", lambda: permission_request(next_id(), active_session, "probecli run", version))
+    probe("exec_operators", lambda: permission_request(next_id(), active_session, "probecli run && echo smuggled", version))
+    probe("exec_unmatched", lambda: permission_request(next_id(), active_session, "othercli run", version))
+    record({"kind": "posture_probes", "probes": probes})
+    answer(request_id, active_session, "posture probe answer", version)
+
+
+def posture_spam_worker(request_id, active_session, version):
+    for index in range(30):
+        permission_request(f"spam-{index}", active_session, f"spamcli attempt{index}", version)
+        response = read() or {}
+        outcome = (response.get("result") or {}).get("outcome") or {}
+        record({"kind": "spam_response", "index": index, "outcome": outcome.get("outcome"), "selected": outcome.get("optionId")})
+    answer(request_id, active_session, "spam finished", version)
+
+
 def delegation_block(actions):
     return "```acpc-delegate\n" + json.dumps({"actions": actions}, separators=(",", ":")) + "\n```"
 
@@ -689,8 +769,7 @@ def mock_loop():
             selected = outcome.get("optionId")
             record({"kind": "permission_response", "permission_kind": pending["kind"], "outcome": outcome, "selected": selected})
             if pending["kind"] == "mutating":
-                expected = "reject" if scenario == "coordinator" else None
-                if selected != expected:
+                if selected != "reject":
                     diagnostic(f"mutating permission steering mismatch: {outcome}")
                 token = pending["token"]
                 command = f"acpc-worker spawn {token} alpha alpha-task"
@@ -820,6 +899,23 @@ def mock_loop():
                             "outcome_text": outcome,
                         })
                         answer(request_id, active_session, "bounded final", version, split=True)
+                        continue
+                    if scenario in ("worker_notice_empty", "posture_probe", "posture_spam"):
+                        if prompt_count != 1:
+                            answer(request_id, active_session, "unexpected continuation", version)
+                            continue
+                        spawned, spawn_failed = mcp_tool(mcp_server, "spawn_subagent", {"worker": "alpha", "task": "alpha-task"})
+                        handle = operation_handle(spawned)
+                        outcome, outcome_error = mcp_tool(mcp_server, "await_subagent", {"handle": handle})
+                        kind = {"worker_notice_empty": "notice_empty_report", "posture_probe": "posture_report", "posture_spam": "spam_report"}[scenario]
+                        record({
+                            "kind": kind,
+                            "spawn_error": spawn_failed,
+                            "outcome_error": outcome_error,
+                            "outcome_text": outcome,
+                        })
+                        final = {"worker_notice_empty": "notice empty final", "posture_probe": "posture final", "posture_spam": "spam final"}[scenario]
+                        answer(request_id, active_session, final, version, split=True)
                         continue
                     if scenario == "worker_crash":
                         if prompt_count != 1:
@@ -964,6 +1060,23 @@ def mock_loop():
                     record({"kind": "middle_worker_report", "text": report, "is_error": failed or await_failed})
                 answer(request_id, active_session, "middle final report", version)
             else:
+                if scenario == "posture_probe":
+                    posture_probe_worker(request_id, active_session, version)
+                    continue
+                if scenario == "posture_spam":
+                    posture_spam_worker(request_id, active_session, version)
+                    continue
+                if scenario == "worker_notice_empty":
+                    if version == 2:
+                        notify(active_session, {"sessionUpdate": "state_update", "state": "running"})
+                        write({"jsonrpc": "2.0", "id": request_id, "result": {}})
+                        notify(active_session, {"sessionUpdate": "notice", "severity": "error", "title": "notice-probe model failure", "description": "no model configured for this probe"})
+                        notify(active_session, {"sessionUpdate": "notice", "severity": "info", "title": "notice-probe noise that must not surface"})
+                        notify(active_session, {"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"})
+                    else:
+                        notify(active_session, {"sessionUpdate": "notice", "severity": "error", "title": "notice-probe model failure", "description": "no model configured for this probe"})
+                        write({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
+                    continue
                 if scenario == "worker_crash":
                     record({"kind": "worker_crash_exit", "task": task})
                     os._exit(1)
@@ -1189,6 +1302,19 @@ def mcp_case(channel="mcp_http"):
             raise AssertionError(f"MCP bearer rejection missing: {rows}")
         if channel == "mcp_http" and (unauthorized.get("accept_status") != 406 or unauthorized.get("version_status") != 400):
             raise AssertionError(f"MCP header rejection mismatch: {unauthorized}")
+        if channel == "mcp_http":
+            if unauthorized.get("discovery_status") != 404:
+                raise AssertionError(f"MCP discovery probe rejection mismatch: {unauthorized}")
+            errors_log = Path(temporary) / "data" / "logs" / "errors.jsonl"
+            entries = []
+            if errors_log.exists():
+                entries = [json.loads(line) for line in errors_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+            rejections = [entry for entry in entries if entry.get("event") == "http_rejection"]
+            statuses = sorted((entry.get("details") or {}).get("status") for entry in rejections)
+            if 400 in statuses or 404 in statuses:
+                raise AssertionError(f"discovery probe rejections logged as errors: {rejections}")
+            if 401 not in statuses:
+                raise AssertionError(f"genuine auth rejection missing from error log: {rejections}")
         if channel == "mcp_stdio":
             command = servers[0].get("command", "")
             if not os.path.isabs(command) or servers[0].get("args") != ["_mcp"]:
@@ -1438,16 +1564,16 @@ def encouraged_permission_case():
         responses = [row for row in rows if row.get("kind") == "permission_response"]
         mutating = next((row for row in responses if row.get("permission_kind") == "mutating"), None)
         delegation = next((row for row in responses if row.get("permission_kind") == "delegation"), None)
-        if not mutating or mutating.get("selected") is not None or (mutating.get("outcome") or {}).get("outcome") != "cancelled":
-            raise AssertionError(f"encouraged mutating permission was policy-steered: {responses}")
+        if not mutating or mutating.get("selected") != "reject":
+            raise AssertionError(f"encouraged mutating permission was not posture-denied: {responses}")
         if not delegation or delegation.get("selected") != "allow":
             raise AssertionError(f"encouraged delegation permission mismatch: {responses}")
         requested = [event for event in events if event.get("kind") == "permission_requested"]
         resolved = [event for event in events if event.get("kind") == "permission_resolved"]
         for _ in requested:
-            if not any(event.get("decision") == "cancel" for event in resolved):
+            if not any(event.get("decision") == "deny" for event in resolved):
                 raise AssertionError(
-                    f"escalated one-shot permission was not reported and cancelled: {events}"
+                    f"escalated one-shot permission was not reported and denied: {events}"
                 )
         if any(event.get("decision") in ("approve", "always_this_session") for event in resolved):
             raise AssertionError(f"one-shot permission silently approved: {events}")
@@ -1720,6 +1846,93 @@ def spawn_failure_rpc_case():
             raise AssertionError(f"rpc startup failure was not fail-fast: {result}")
 
 
+def notice_empty_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        completed, rows, _, _ = run_case(Path(temporary), "worker_notice_empty", {"lead": 2, "worker": 2}, "mcp_http")
+        if completed.returncode != 0:
+            raise AssertionError(f"notice empty orchestration failed: {completed.stderr}")
+        assert_no_diagnostics(rows)
+        result = next((row for row in rows if row.get("kind") == "notice_empty_report"), None)
+        if not result:
+            raise AssertionError(f"notice empty probe missing: {rows}")
+        outcome = operation_outcome(result.get("outcome_text", ""))
+        if outcome.get("status") not in ("failed", "error"):
+            raise AssertionError(f"notice empty outcome status mismatch: {result}")
+        text = result.get("outcome_text", "")
+        if "notice-probe model failure" not in text:
+            raise AssertionError(f"worker error notice missing from failure report: {result}")
+        if "no model configured for this probe" not in text:
+            raise AssertionError(f"worker notice description missing from failure report: {result}")
+        if "notice-probe noise" in text:
+            raise AssertionError(f"info severity notice leaked into failure report: {result}")
+
+
+def posture_cases():
+    expectations = {
+        "default": (
+            [],
+            {"write_inside": "reject", "write_escape": "reject", "exec_plain": "reject", "exec_operators": "reject", "exec_unmatched": "reject"},
+        ),
+        "write": (
+            ["--allow-write"],
+            {"write_inside": "allow", "write_escape": "reject", "exec_plain": "reject", "exec_operators": "reject", "exec_unmatched": "reject"},
+        ),
+        "write_exec": (
+            ["--allow-write", "--allow-exec", "probecli:run"],
+            {"write_inside": "allow", "write_escape": "reject", "exec_plain": "allow", "exec_operators": "reject", "exec_unmatched": "reject"},
+        ),
+        "allow_all": (
+            ["--dangerously-allow-all"],
+            {"write_inside": "allow", "write_escape": "allow", "exec_plain": "allow", "exec_operators": "allow", "exec_unmatched": "allow"},
+        ),
+    }
+    for name, (extra_args, expected) in expectations.items():
+        with tempfile.TemporaryDirectory() as temporary:
+            completed, rows, events, _ = run_case(
+                Path(temporary), "posture_probe", {"lead": 2, "worker": 2}, "mcp_http", extra_args=extra_args
+            )
+            if completed.returncode != 0:
+                raise AssertionError(f"posture {name} orchestration failed: {completed.stderr}")
+            if completed.stdout != "posture final":
+                raise AssertionError(f"posture {name} stdout mismatch: {completed.stdout!r}")
+            probe_row = next((row for row in rows if row.get("kind") == "posture_probes"), None)
+            if not probe_row:
+                raise AssertionError(f"posture {name} probes missing: {rows}")
+            for probe in probe_row.get("probes", []):
+                wanted = expected.get(probe.get("label"))
+                if probe.get("selected") != wanted:
+                    raise AssertionError(f"posture {name} probe {probe.get('label')} mismatch: wanted {wanted}, got {probe}")
+                if wanted == "reject" and probe.get("outcome") != "selected":
+                    raise AssertionError(f"posture {name} probe {probe.get('label')} was not explicitly denied: {probe}")
+            if len(probe_row.get("probes", [])) != len(expected):
+                raise AssertionError(f"posture {name} probe count mismatch: {probe_row}")
+            if name == "allow_all" and "dangerously-allow-all" not in completed.stderr:
+                raise AssertionError(f"break-glass warning missing from stderr: {completed.stderr}")
+            if name == "default" and "read-only" not in completed.stderr:
+                raise AssertionError(f"posture summary missing from stderr: {completed.stderr}")
+            resolved = [event for event in events if event.get("kind") == "permission_resolved"]
+            denials = [event for event in resolved if event.get("decision") == "deny"]
+            approvals = [event for event in resolved if event.get("decision") in ("approve", "always_this_session")]
+            wanted_deny = sum(1 for outcome in expected.values() if outcome == "reject")
+            wanted_allow = sum(1 for outcome in expected.values() if outcome == "allow")
+            if len(denials) != wanted_deny or len(approvals) != wanted_allow:
+                raise AssertionError(f"posture {name} canonical decisions mismatch: {len(denials)} denials/{len(approvals)} approvals, wanted {wanted_deny}/{wanted_allow}")
+
+
+def posture_circuit_breaker_case():
+    with tempfile.TemporaryDirectory() as temporary:
+        completed, rows, _, _ = run_case(Path(temporary), "posture_spam", {"lead": 2, "worker": 2}, "mcp_http")
+        if completed.returncode == 0:
+            raise AssertionError(f"circuit breaker run unexpectedly succeeded: {completed.stdout!r}")
+        if "circuit breaker" not in completed.stderr:
+            raise AssertionError(f"circuit breaker message missing: {completed.stderr}")
+        responses = [row for row in rows if row.get("kind") == "spam_response"]
+        if len(responses) < 15:
+            raise AssertionError(f"spam probe responses missing: {responses}")
+        if any(row.get("selected") == "allow" for row in responses):
+            raise AssertionError(f"spam probe was approved under read-only posture: {responses}")
+
+
 def middle_empty_join_case():
     with tempfile.TemporaryDirectory() as temporary:
         completed, rows, _, _ = run_case(Path(temporary), "middle_empty", {"lead": 2, "middle": 2, "worker": 1}, "mcp_http")
@@ -1747,6 +1960,9 @@ def main():
     worker_crash_case()
     spawn_failure_case()
     spawn_failure_rpc_case()
+    notice_empty_case()
+    posture_cases()
+    posture_circuit_breaker_case()
     middle_empty_join_case()
     ipc_case()
     fallback_case()

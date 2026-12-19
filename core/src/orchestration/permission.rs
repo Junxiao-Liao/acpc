@@ -1,3 +1,5 @@
+pub(crate) use crate::orchestration::shell_syntax::{shell_has_operators, shell_word_list};
+use crate::orchestration::shell_syntax::{shell_join, shell_words};
 use acpc_protocol::negotiation::Version;
 use serde_json::{Value, json};
 
@@ -347,72 +349,8 @@ fn is_delegation_command(actual: &str, command: &str, token: &str) -> bool {
     }
 }
 
-fn shell_words(input: &str) -> Option<Vec<String>> {
-    #[derive(PartialEq)]
-    enum Quote {
-        None,
-        Single,
-        Double,
-    }
-    let mut words = Vec::new();
-    let mut word = String::new();
-    let mut quote = Quote::None;
-    let mut in_word = false;
-    let mut chars = input.chars();
-    while let Some(ch) = chars.next() {
-        match quote {
-            Quote::None if ch.is_whitespace() => {
-                if in_word {
-                    words.push(std::mem::take(&mut word));
-                    in_word = false;
-                }
-            }
-            Quote::None if ch == '\'' => {
-                quote = Quote::Single;
-                in_word = true;
-            }
-            Quote::None if ch == '"' => {
-                quote = Quote::Double;
-                in_word = true;
-            }
-            Quote::None if ch == '\\' => {
-                word.push(chars.next()?);
-                in_word = true;
-            }
-            Quote::Single if ch == '\'' => quote = Quote::None,
-            Quote::Double if ch == '"' => quote = Quote::None,
-            Quote::Double if ch == '\\' => {
-                let escaped = chars.next()?;
-                match escaped {
-                    '"' | '\\' => word.push(escaped),
-                    other => {
-                        word.push('\\');
-                        word.push(other);
-                    }
-                }
-                in_word = true;
-            }
-            _ => {
-                word.push(ch);
-                in_word = true;
-            }
-        }
-    }
-    if quote != Quote::None {
-        return None;
-    }
-    if in_word {
-        words.push(word);
-    }
-    Some(words)
-}
-
 pub(crate) fn tool_command_text(tool_call: &Value) -> Option<String> {
     command_text(tool_call)
-}
-
-pub(crate) fn shell_word_list(input: &str) -> Option<Vec<String>> {
-    shell_words(input)
 }
 
 pub(crate) fn mcp_server_extraction(tool_call: &Value, params: &Value) -> Option<String> {
@@ -470,25 +408,6 @@ fn command_text_value(value: &Value, depth: usize) -> Option<String> {
         }
         _ => None,
     }
-}
-
-fn shell_join(words: &[&str]) -> String {
-    words
-        .iter()
-        .map(|word| shell_quote_word(word))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn shell_quote_word(word: &str) -> String {
-    if !word.is_empty()
-        && word
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/' | ':'))
-    {
-        return word.to_owned();
-    }
-    format!("'{}'", word.replace('\'', "'\\''"))
 }
 
 fn workspace_mutating(tool_call: &Value) -> bool {

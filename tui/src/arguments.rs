@@ -87,6 +87,26 @@ pub struct Arguments {
         help = "Authorize automated downstream agent credentials for delegation"
     )]
     pub allow_automated_workers: bool,
+
+    #[arg(
+        long,
+        help = "Non-interactive runs: auto-approve writes whose targets stay inside the workspace"
+    )]
+    pub allow_write: bool,
+
+    #[arg(
+        long,
+        value_name = "EXECUTABLE[:SUB1,SUB2]",
+        help = "Non-interactive runs: auto-approve matching shell commands (repeatable; shell operators never match)"
+    )]
+    pub allow_exec: Vec<String>,
+
+    #[arg(
+        long,
+        conflicts_with_all = ["allow_write", "allow_exec"],
+        help = "Non-interactive runs: approve every permission request without scoping (dangerous)"
+    )]
+    pub dangerously_allow_all: bool,
     #[arg(
         long,
         requires = "worker",

@@ -85,6 +85,12 @@ async fn main() -> anyhow::Result<()> {
 
     let prompt = args.prompt.or(args.positional_prompt);
     let local_cwd = canonical_cwd(args.cwd.as_deref())?;
+    let headless_posture = build_headless_posture(
+        args.allow_write,
+        &args.allow_exec,
+        args.dangerously_allow_all,
+        &local_cwd,
+    )?;
 
     if args.list_native {
         let registry = store.load_registry().await?;
@@ -204,6 +210,7 @@ async fn main() -> anyhow::Result<()> {
         bridge_token,
         workers: Default::default(),
         detail_full: Default::default(),
+        headless_posture,
     };
     let result = terminal::run_plain_or_oneshot(
         &mut session,
@@ -215,6 +222,30 @@ async fn main() -> anyhow::Result<()> {
     .await;
     session.shutdown().await;
     result
+}
+
+fn build_headless_posture(
+    allow_write: bool,
+    allow_exec: &[String],
+    dangerously_allow_all: bool,
+    local_cwd: &std::path::Path,
+) -> anyhow::Result<acpc_core::approvals::HeadlessPosture> {
+    let mut exec_rules = Vec::new();
+    for spec in allow_exec {
+        let rule =
+            acpc_core::approvals::HeadlessPosture::parse_exec_rule(spec).ok_or_else(|| {
+                anyhow!(
+                    "invalid --allow-exec rule '{spec}'; use executable or executable:sub1,sub2"
+                )
+            })?;
+        exec_rules.push(rule);
+    }
+    Ok(acpc_core::approvals::HeadlessPosture {
+        allow_write,
+        exec_rules,
+        allow_all: dangerously_allow_all,
+        workspace_root: Some(local_cwd.to_path_buf()),
+    })
 }
 
 fn build_cli_orchestration(

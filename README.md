@@ -98,6 +98,21 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
 | `acpc uninstall [--purge] [-y]` | Remove the installed `acpc` binary (`--purge` also deletes local data) |
 
+## Non-interactive permission posture
+
+One-shot runs (`-p`/`--prompt` or a positional prompt) have no terminal for a human to approve decisions, so every permission request is decided centrally against an explicit posture. Saved interactive approval modes and "always" grants never apply to these runs. Harnesses are driven in their manual callback mode so the broker sees every request; enforcement is cooperative (a granted shell command can itself perform further actions, so grant commands narrowly).
+
+| Flag | Effect |
+|---|---|
+| *(none)* | Read-only: every write, command, and tool request is denied with a structured reason the agent can adapt to |
+| `--allow-write` | Auto-approve edit/write tools whose target paths stay inside the workspace |
+| `--allow-exec <exe[:sub1,sub2]>` | Auto-approve matching shell commands (repeatable). Commands containing shell operators (`&&`, `;`, `\|`, `>`, `<`, `$(...)`, backticks) never match, and neither do commands routed through a shell wrapper such as `sh -c` |
+| `--dangerously-allow-all` | Approve every request without scoping; prints a warning and cannot be saved in configuration |
+
+Denials are printed to stderr as they happen. After 20 denials in one run the run aborts (non-zero exit) so agents cannot burn tokens retrying a boundary the operator did not grant. Forms and free-form questions still require a human and are always cancelled.
+
+Interactive sessions are unaffected: the TUI and plain terminal keep the `/mode` approval policy ladder (Manual, Allow Edits, Auto, Bypass) with per-session "always" grants. As a hardening measure, commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
+
 ## Diagnostics
 
 Healthy runs write no log files. Genuine failures (harness crashes with their captured `stderr` tail, ACP JSON-RPC errors, MCP/IPC rejections, approval auto-cancellations, store write errors) are appended to `<data-dir>/logs/errors.jsonl` (`0o700` directory, `0o600` files, rotated at 2 MB with two backups).

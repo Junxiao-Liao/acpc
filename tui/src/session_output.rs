@@ -22,11 +22,25 @@ pub async fn prompt(
             },
         )
         .await?;
-    let result = session
-        .prompt_with_decisions(text, broker, async |update| -> anyhow::Result<()> {
-            record_update(store, logical_session_id, update, &mut display_update).await
-        })
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let _posture_supervisor = broker.map(|broker| {
+        crate::orchestration_output::spawn_posture_supervisor(broker, cancellation.clone())
+    });
+    let outcome = session
+        .prompt_controlled(
+            text,
+            broker,
+            cancellation,
+            async |update| -> anyhow::Result<()> {
+                record_update(store, logical_session_id, update, &mut display_update).await
+            },
+        )
         .await;
+    let result = outcome.and_then(|outcome| match outcome {
+        TurnOutcome::Finished => Ok(()),
+        TurnOutcome::Cancelled => Err(anyhow::anyhow!("prompt cancelled")),
+        TurnOutcome::Failed => Err(anyhow::anyhow!("prompt failed")),
+    });
     let recorded = match &result {
         Ok(()) => {
             store

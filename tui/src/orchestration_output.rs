@@ -14,6 +14,7 @@ pub async fn prompt(
     logical_session_id: Uuid,
     text: &str,
     config: OrchestrationConfig<'_>,
+    posture: acpc_core::approvals::HeadlessPosture,
 ) -> anyhow::Result<()> {
     store
         .append(
@@ -25,24 +26,18 @@ pub async fn prompt(
         )
         .await?;
     let root_scope = logical_session_id.to_string();
-    let broker = acpc_core::approvals::DecisionBroker::new(store.clone(), logical_session_id);
-    if let Ok(settings) = store.load_settings().await {
-        let saved = settings.approval_mode.trim();
-        let unattended_default = settings.allow_automated_workers
-            && (saved.is_empty() || saved.eq_ignore_ascii_case("manual"));
-        let effective = if unattended_default { "auto" } else { saved };
-        if !effective.is_empty() {
-            broker
-                .set_policy(acpc_protocol::approval_mode::classify_mode_id(effective))
-                .await;
-            if unattended_default {
-                eprintln!(
-                    "Non-interactive policy: auto (manual cannot prompt without a terminal;                      human-only decisions will be reported and denied)"
-                );
-            }
-        }
+    let posture_summary = posture_summary(&posture);
+    eprintln!("Non-interactive permission posture: {posture_summary}");
+    if posture.allow_all {
+        eprintln!(
+            "Warning: --dangerously-allow-all approves every permission request without scoping"
+        );
     }
-    let _blocked_reporter = spawn_blocked_reporter(&broker);
+    let broker = acpc_core::approvals::DecisionBroker::new(store.clone(), logical_session_id)
+        .with_posture(posture);
+    let _ = session.set_mode("manual").await;
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let _posture_supervisor = spawn_posture_supervisor(&broker, cancellation.clone());
     let tracker = PlainWorkerTracker::default();
     let mut terminal_text = TerminalText::default();
     let result = orchestrate_turn(
@@ -51,6 +46,7 @@ pub async fn prompt(
         text,
         &root_scope,
         Some(broker.clone()),
+        cancellation.clone(),
         async |update| -> anyhow::Result<()> {
             let lead_scoped = update
                 .update
@@ -257,12 +253,38 @@ fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or("").trim()
 }
 
-fn spawn_blocked_reporter(
+pub(crate) fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -> String {
+    if posture.allow_all {
+        return "unrestricted (--dangerously-allow-all)".to_owned();
+    }
+    let mut parts = vec!["read-only".to_owned()];
+    if posture.allow_write {
+        parts.push("workspace writes (--allow-write)".to_owned());
+    }
+    if !posture.exec_rules.is_empty() {
+        let rules = posture
+            .exec_rules
+            .iter()
+            .map(|rule| match &rule.subcommands {
+                Some(subcommands) => format!("{}:{}", rule.executable, subcommands.join(",")),
+                None => rule.executable.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        parts.push(format!("exec grants: {rules}"));
+    }
+    parts.join(" + ")
+}
+
+pub(crate) fn spawn_posture_supervisor(
     broker: &acpc_core::approvals::DecisionBroker,
+    cancellation: tokio_util::sync::CancellationToken,
 ) -> tokio::task::JoinHandle<()> {
     let broker = broker.clone();
     let mut events = broker.subscribe();
     tokio::spawn(async move {
+        let mut titles = std::collections::HashMap::new();
+        let mut denials = 0usize;
         loop {
             let event = match events.recv().await {
                 Ok(event) => event,
@@ -271,16 +293,28 @@ fn spawn_blocked_reporter(
             };
             match event.event {
                 Event::PermissionRequested { card } => {
-                    eprintln!(
-                        "Blocked: '{}' requires a human decision unavailable in non-interactive mode; cancelling.",
-                        card.title
-                    );
-                    let _ = broker
-                        .resolve(
-                            card.decision_id,
-                            acpc_protocol::approvals::PermissionDecision::Cancel,
-                        )
-                        .await;
+                    titles.insert(card.decision_id, card.title);
+                }
+                Event::PermissionResolved {
+                    decision_id,
+                    decision,
+                } => {
+                    if decision != acpc_protocol::approvals::PermissionDecision::Deny {
+                        continue;
+                    }
+                    denials += 1;
+                    let title = titles
+                        .remove(&decision_id)
+                        .unwrap_or_else(|| "permission request".to_owned());
+                    eprintln!("Denied (headless scope): '{title}'");
+                    if denials >= acpc_core::approvals::posture::CIRCUIT_BREAKER_DENIAL_LIMIT
+                        && !cancellation.is_cancelled()
+                    {
+                        eprintln!(
+                            "Aborting run: {denials} permission denials hit the circuit breaker; agents keep bumping the headless permission scope"
+                        );
+                        cancellation.cancel();
+                    }
                 }
                 Event::ElicitationRequested { card } => {
                     eprintln!(

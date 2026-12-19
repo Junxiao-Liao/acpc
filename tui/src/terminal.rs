@@ -33,11 +33,6 @@ pub async fn run_plain_or_oneshot(
     if let Some(prompt) = prompt {
         if let Some(active) = context.orchestration.as_ref() {
             let registry = store.load_registry().await?;
-            let saved_mode = store
-                .load_settings()
-                .await
-                .ok()
-                .map(|settings| settings.approval_mode);
             return orchestration_output::prompt(
                 session,
                 store,
@@ -48,11 +43,24 @@ pub async fn run_plain_or_oneshot(
                     store,
                     local_cwd: &context.local_cwd,
                     active,
-                    approval_mode: saved_mode.as_deref(),
+                    approval_mode: None,
                 },
+                context.headless_posture.clone(),
             )
             .await;
         }
+        let broker = DecisionBroker::new(store.clone(), logical_session_id)
+            .with_posture(context.headless_posture.clone());
+        eprintln!(
+            "Non-interactive permission posture: {}",
+            crate::orchestration_output::posture_summary(&context.headless_posture)
+        );
+        if context.headless_posture.allow_all {
+            eprintln!(
+                "Warning: --dangerously-allow-all approves every permission request without scoping"
+            );
+        }
+        let _ = session.set_mode("manual").await;
         let mut text = TerminalText::default();
         return session_output::prompt(
             session,
@@ -60,7 +68,7 @@ pub async fn run_plain_or_oneshot(
             logical_session_id,
             &prompt,
             |update| display_text(&text.push(&update)),
-            None,
+            Some(&broker),
         )
         .await;
     }

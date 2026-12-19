@@ -29,6 +29,7 @@ pub struct DecisionBroker {
     pub(crate) state: Arc<Mutex<DecisionState>>,
     pub(crate) notifications: broadcast::Sender<SessionEvent>,
     pub(crate) policy_watch: tokio::sync::watch::Sender<ApprovalPolicy>,
+    pub(crate) posture: Option<crate::approvals::posture::HeadlessPosture>,
 }
 
 impl DecisionBroker {
@@ -52,7 +53,13 @@ impl DecisionBroker {
             })),
             notifications,
             policy_watch: tokio::sync::watch::Sender::new(ApprovalPolicy::Manual),
+            posture: None,
         }
+    }
+
+    pub fn with_posture(mut self, posture: crate::approvals::posture::HeadlessPosture) -> Self {
+        self.posture = Some(posture);
+        self
     }
 
     pub fn subscribe_policy(&self) -> tokio::sync::watch::Receiver<ApprovalPolicy> {

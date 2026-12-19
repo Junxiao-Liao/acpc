@@ -27,6 +27,7 @@ pub(super) struct PermissionRequest {
     pub reject_once: Option<String>,
     pub grant_key: Option<SessionGrantKey>,
     pub workspace_edit: bool,
+    pub write_paths: Vec<String>,
 }
 
 fn grant_key_for(
@@ -83,6 +84,9 @@ fn grant_key_for(
 }
 
 fn command_grant_key(command: &str) -> Option<SessionGrantKey> {
+    if crate::orchestration::permission::shell_has_operators(command) {
+        return None;
+    }
     let words = crate::orchestration::permission::shell_word_list(command)?;
     let executable = words.first()?.clone();
     if executable.is_empty() {
@@ -191,6 +195,12 @@ pub(super) fn parse_request(
     let reject_once = reject_once.or(reject_fallback);
     let grant_key = grant_key_for(tool_call, params, version);
     let workspace_edit = is_workspace_edit(tool_call);
+    let tool_call_value = tool_call.map(|map| Value::Object(map.clone()));
+    let write_paths = if workspace_edit {
+        crate::approvals::posture::write_path_strings(tool_call_value.as_ref())
+    } else {
+        Vec::new()
+    };
     let approvable = allow_once.is_some() || allow_always.is_some();
     Some(PermissionRequest {
         rpc_id,
@@ -207,6 +217,7 @@ pub(super) fn parse_request(
         reject_once,
         grant_key,
         workspace_edit,
+        write_paths,
     })
 }
 

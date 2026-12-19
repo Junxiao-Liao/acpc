@@ -12,7 +12,7 @@ use crate::approvals::broker_state::{
     policy_allows, push_resolved,
 };
 use crate::approvals::elicitation_request::{cancel_reply, invalid_params, parse_form};
-use crate::approvals::permission_request::{parse_request, reply};
+use crate::approvals::permission_request::{PermissionRequest, parse_request, reply};
 use crate::approvals::review_routing::{RoutedFormReview, RoutedPermissionReview};
 
 use crate::approvals::broker::{DecisionBroker, bounded_detail, bounded_text};
@@ -75,13 +75,37 @@ impl DecisionBroker {
                 "workspace_edit": request.workspace_edit,
             })),
         );
+        if let Some(posture) = self.posture.clone() {
+            let decision = posture.decide(
+                request.grant_key.as_ref(),
+                request.workspace_edit,
+                &request.write_paths,
+            );
+            let approvable = request.allow_once.is_some() || request.allow_always.is_some();
+            match decision {
+                crate::approvals::posture::PostureDecision::Approve if approvable => {}
+                crate::approvals::posture::PostureDecision::Approve => {
+                    state.opening_rpc.remove(&(self.scope, rpc_key.clone()));
+                    return Ok(ApprovalOpening::Reply(reply(rpc_id, None)));
+                }
+                crate::approvals::posture::PostureDecision::Deny { reason } => {
+                    state.opening_rpc.remove(&(self.scope, rpc_key.clone()));
+                    return self
+                        .deny_under_posture(state, request, rpc_id, rpc_key, reason)
+                        .await;
+                }
+            }
+        }
         let grant_matched = request
             .grant_key
             .as_ref()
             .is_some_and(|key| state.grants.contains(&(self.scope, key.clone())));
         let approvable = request.allow_once.is_some() || request.allow_always.is_some();
-        let auto_grant =
-            approvable && (grant_matched || policy_allows(state.policy, request.workspace_edit));
+        let posture_approved = self.posture.is_some();
+        let auto_grant = approvable
+            && (posture_approved
+                || grant_matched
+                || policy_allows(state.policy, request.workspace_edit));
         if state.policy == ApprovalPolicy::Auto
             && !auto_grant
             && let Some(router) = self.review_router.clone()
@@ -233,6 +257,73 @@ impl DecisionBroker {
         );
         let _ = self.notifications.send(event);
         Ok(ApprovalOpening::Pending { response })
+    }
+
+    async fn deny_under_posture(
+        &self,
+        state: tokio::sync::MutexGuard<'_, crate::approvals::broker_state::DecisionState>,
+        request: PermissionRequest,
+        rpc_id: Value,
+        rpc_key: String,
+        reason: String,
+    ) -> anyhow::Result<ApprovalOpening> {
+        crate::diagnostics::log(
+            crate::diagnostics::LogLevel::Info,
+            "approvals",
+            "posture_denied",
+            format!(
+                "permission denied by headless posture: {}",
+                request.card.title
+            ),
+            crate::diagnostics::LogFields::new().details(serde_json::json!({
+                "decision_id": request.card.decision_id.to_string(),
+                "title": request.card.title,
+                "reason": reason,
+            })),
+        );
+        drop(state);
+        let decision_id = request.card.decision_id;
+        let reject = request.reject_once.clone();
+        let events = self
+            .store
+            .append_batch(
+                self.logical_session_id,
+                vec![
+                    Event::PermissionRequested {
+                        card: request.card.clone(),
+                    },
+                    Event::PermissionResolved {
+                        decision_id,
+                        decision: PermissionDecision::Deny,
+                    },
+                ],
+            )
+            .await;
+        let events = match events {
+            Ok(events) => events,
+            Err(error) => {
+                self.state
+                    .lock()
+                    .await
+                    .opening_rpc
+                    .remove(&(self.scope, rpc_key));
+                return Err(error);
+            }
+        };
+        let mut state = self.state.lock().await;
+        push_resolved(&mut state, decision_id);
+        drop(state);
+        for event in events {
+            let _ = self.notifications.send(event);
+        }
+        let mut response = match reject.as_deref() {
+            Some(option) => serde_json::json!({"outcome":{"outcome":"selected","optionId":option}}),
+            None => serde_json::json!({"outcome":{"outcome":"cancelled"}}),
+        };
+        response["_meta"] = serde_json::json!({"reason": reason});
+        Ok(ApprovalOpening::Reply(acpc_protocol::rpc::result(
+            rpc_id, response,
+        )))
     }
 
     pub(crate) async fn open_form(

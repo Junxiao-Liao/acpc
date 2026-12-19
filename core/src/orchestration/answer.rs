@@ -120,18 +120,29 @@ pub(super) async fn collect_answer(
     let mut guard = collector
         .lock()
         .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?;
-    let answer = redact_text(&std::mem::take(&mut *guard).into_text(), &secrets);
-    if require_non_empty {
-        ensure!(!answer.trim().is_empty(), "orchestration answer was empty");
+    let collected = std::mem::take(&mut *guard);
+    let failure_context = collected.failure_context();
+    let answer = redact_text(&collected.into_text(), &secrets);
+    if require_non_empty && answer.trim().is_empty() {
+        match failure_context {
+            Some(context) => {
+                anyhow::bail!("orchestration answer was empty; harness reported: {context}")
+            }
+            None => anyhow::bail!("orchestration answer was empty"),
+        }
     }
     Ok(answer)
 }
+
+const MAX_FAILURE_NOTICES: usize = 4;
+const NOTICE_LIMIT_BYTES: usize = 240;
 
 #[derive(Default)]
 pub struct AnswerCollector {
     order: Vec<String>,
     messages: std::collections::BTreeMap<String, String>,
     truncated: bool,
+    notices: Vec<String>,
 }
 
 impl AnswerCollector {
@@ -182,9 +193,49 @@ impl AnswerCollector {
                     }
                 }
             }
+            "notice" => self.push_notice(update),
             _ => {}
         }
         Ok(())
+    }
+
+    pub fn failure_context(&self) -> Option<String> {
+        if self.notices.is_empty() {
+            return None;
+        }
+        Some(self.notices.join("; "))
+    }
+
+    fn push_notice(&mut self, update: &Value) {
+        if self.notices.len() >= MAX_FAILURE_NOTICES {
+            return;
+        }
+        let severity = update.get("severity").and_then(Value::as_str).unwrap_or("");
+        if severity == "info" {
+            return;
+        }
+        let title = update
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if title.is_empty() {
+            return;
+        }
+        let description = update
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        let mut line = if description.is_empty() {
+            title.to_owned()
+        } else {
+            format!("{title} — {description}")
+        };
+        truncate_chars(&mut line, NOTICE_LIMIT_BYTES);
+        if !self.notices.iter().any(|existing| existing == &line) {
+            self.notices.push(line);
+        }
     }
 
     fn replace_message(&mut self, id: &str, part: &str) -> anyhow::Result<()> {
@@ -260,6 +311,17 @@ impl AnswerCollector {
         }
         text
     }
+}
+
+fn truncate_chars(text: &mut String, limit: usize) {
+    if text.len() <= limit {
+        return;
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
 }
 
 fn append_bounded(text: &mut String, part: &str, truncated: &mut bool, other_len: usize) {

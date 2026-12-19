@@ -196,19 +196,12 @@ pub async fn orchestrate_turn(
     text: &str,
     root_scope: &str,
     broker: Option<DecisionBroker>,
+    cancellation: CancellationToken,
     output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     let mut session = OrchestrationSession::default();
     let result = session
-        .run_turn(
-            lead,
-            config,
-            text,
-            root_scope,
-            broker,
-            CancellationToken::new(),
-            output,
-        )
+        .run_turn(lead, config, text, root_scope, broker, cancellation, output)
         .await;
     session.shutdown().await;
     result
