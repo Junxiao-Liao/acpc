@@ -586,8 +586,20 @@ def form_case(root, forms_config, initial_containers):
                 raise AssertionError("resolved form GET did not return 404")
             replay = secret_events(port, chat_id, first, after_seq=2)
             serialized = json.dumps(replay)
-            if "only-the-agent-sees-this" in serialized or "wire-value" in serialized:
-                raise AssertionError("secret form values leaked into canonical replay")
+            forbidden = ["Friendly label", "requestedSchema", "minLength", "oneOf"]
+            leaked = [value for value in forbidden if value in serialized]
+            if leaked:
+                raise AssertionError(f"form schema material leaked into canonical replay: {leaked}")
+            resolutions = [event for event in replay if event.get("kind") == "elicitation_resolved"]
+            if len(resolutions) != 1:
+                raise AssertionError(f"canonical replay missing the form resolution: {replay}")
+            answers = resolutions[0].get("answers") or []
+            choice = next((row for row in answers if row.get("question") == "choice"), None)
+            if not choice or choice.get("answer") != "wire-value":
+                raise AssertionError(f"chosen answer missing from persisted resolution: {answers}")
+            note = next((row for row in answers if row.get("question") == "note"), None)
+            if not note or note.get("answer") != note_value:
+                raise AssertionError(f"note answer missing from persisted resolution: {answers}")
             response.close()
             status, _, _ = auth.request(port, "DELETE", chat_path, headers=first)
             if status != 204:
