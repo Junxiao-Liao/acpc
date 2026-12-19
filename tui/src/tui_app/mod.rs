@@ -1,5 +1,6 @@
 mod actions;
 mod background;
+mod background_fusion;
 mod bg_results;
 mod bridge;
 mod clipboard;
@@ -35,12 +36,14 @@ mod render_docks;
 mod render_docks_misc;
 mod render_form_dock;
 mod render_form_fields;
+mod render_form_question_parts;
 mod render_overlays;
 mod render_transcript;
 mod render_welcome;
 mod render_worker_inspector;
 mod render_workers;
 mod selection;
+mod session_bg_results;
 mod session_ops;
 mod setup_form_input;
 mod setup_harnesses_render;
@@ -63,6 +66,7 @@ mod transcript_copy;
 mod transcript_folds;
 mod tree_overlay;
 mod ui_chrome;
+mod ui_hover;
 mod worker_display;
 mod worker_transcript_rows;
 mod worker_tree;
@@ -88,13 +92,14 @@ use crate::tui_app::actions::apply_idle_action;
 use crate::tui_app::background::{
     BgResult, PendingOpKind, load_startup_snapshot, spawn_load_sessions,
 };
-use crate::tui_app::bg_results::{apply_bg_result, apply_session_bg_result};
+use crate::tui_app::bg_results::apply_bg_result;
 use crate::tui_app::bridge::{handle_idle_command, recv_bridge};
 use crate::tui_app::frame_scheduler::FrameScheduler;
 use crate::tui_app::input::{UiAction, handle_key};
 use crate::tui_app::input_clipboard::handle_paste;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer::{PointerState, handle_mouse};
+use crate::tui_app::session_bg_results::apply_session_bg_result;
 use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, StartSessionRequest, spawn_start_session,
 };

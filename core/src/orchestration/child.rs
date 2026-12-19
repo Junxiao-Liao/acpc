@@ -50,16 +50,29 @@ impl ChildSession {
         let mut native = connection
             .new_session_with_delegation(&wire_cwd, delegation)
             .await?;
+        crate::model_effort::record_session_model_effort_options(
+            &native,
+            &config.store,
+            harness_id,
+        )
+        .await;
         let requested_model = model_id
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_owned);
         if let Some(model_id) = requested_model.as_deref()
             && native.controls().current_model.as_deref() != Some(model_id)
-            && let Err(error) = native.set_model(model_id).await
         {
-            native.shutdown().await;
-            return Err(error);
+            if let Err(error) = native.set_model(model_id).await {
+                native.shutdown().await;
+                return Err(error);
+            }
+            crate::model_effort::record_session_model_effort_options(
+                &native,
+                &config.store,
+                harness_id,
+            )
+            .await;
         }
         let applied_effort = match effort {
             Some(level) => apply_thought_level_if_available(&mut native, level).await,

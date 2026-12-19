@@ -49,6 +49,13 @@ pub fn handle_form_paste(form: &mut FormState, text: &str) {
 }
 
 pub fn handle_form_esc(form: &mut FormState) -> Option<UiAction> {
+    if form.resolving {
+        return Some(UiAction::None);
+    }
+    if form.confirm_cancel {
+        form.confirm_cancel = false;
+        return Some(UiAction::None);
+    }
     if let FormLayout::Questions(qform) = &mut form.layout
         && !qform.is_in_review()
         && matches!(qform.focus, QuestionFocus::Other | QuestionFocus::Note)
@@ -56,7 +63,8 @@ pub fn handle_form_esc(form: &mut FormState) -> Option<UiAction> {
         qform.focus = QuestionFocus::Options;
         return Some(UiAction::None);
     }
-    None
+    form.confirm_cancel = true;
+    Some(UiAction::None)
 }
 
 pub fn handle_form_key(
@@ -76,8 +84,25 @@ pub fn handle_form_key(
         state.form_minimized = true;
         return UiAction::None;
     }
+    if form.resolving {
+        return UiAction::None;
+    }
+    if form.confirm_cancel {
+        match key.code {
+            KeyCode::Enter | KeyCode::Char('y') | KeyCode::Char('Y') => {
+                form.confirm_cancel = false;
+                form.resolving = true;
+                return UiAction::ResolveForm(form.decision_id, FormDecision::Cancel);
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') => {
+                form.confirm_cancel = false;
+            }
+            _ => {}
+        }
+        return UiAction::None;
+    }
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('d') {
-        *keep_overlay = false;
+        form.resolving = true;
         return UiAction::ResolveForm(form.decision_id, FormDecision::Decline);
     }
     match form.layout {
@@ -89,13 +114,16 @@ pub fn handle_form_key(
 
 fn submit_form(form: &mut FormState, state: &mut TuiState) -> UiAction {
     match form.build_answer() {
-        Ok((content, notes)) => UiAction::ResolveForm(
-            form.decision_id,
-            FormDecision::Accept {
-                content,
-                notes: if notes.is_empty() { None } else { Some(notes) },
-            },
-        ),
+        Ok((content, notes)) => {
+            form.resolving = true;
+            UiAction::ResolveForm(
+                form.decision_id,
+                FormDecision::Accept {
+                    content,
+                    notes: if notes.is_empty() { None } else { Some(notes) },
+                },
+            )
+        }
         Err(message) => {
             form.error = message.clone();
             state.notice = message;
@@ -217,8 +245,14 @@ fn handle_review_key(
             } else {
                 match qform.review_selected - qform.items.len() {
                     0 => submit_form(form, state),
-                    1 => UiAction::ResolveForm(form.decision_id, FormDecision::Decline),
-                    _ => UiAction::ResolveForm(form.decision_id, FormDecision::Cancel),
+                    decision_index => {
+                        form.resolving = true;
+                        if decision_index == 1 {
+                            UiAction::ResolveForm(form.decision_id, FormDecision::Decline)
+                        } else {
+                            UiAction::ResolveForm(form.decision_id, FormDecision::Cancel)
+                        }
+                    }
                 }
             }
         }

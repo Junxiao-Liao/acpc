@@ -414,7 +414,25 @@ pub fn build_active_model_picker(
             needs_load = true;
         }
     }
-    let effort_options = state
+    let fallback_effort_options = state
+        .cached_setup
+        .as_ref()
+        .and_then(|snapshot| snapshot.harness_effort_options.get(&state.harness))
+        .cloned()
+        .unwrap_or_default();
+    let mut model_effort_options = state
+        .cached_setup
+        .as_ref()
+        .and_then(|snapshot| snapshot.harness_model_effort_options.get(&state.harness))
+        .cloned()
+        .unwrap_or_default();
+    let mut model_efforts = state
+        .cached_setup
+        .as_ref()
+        .and_then(|snapshot| snapshot.harness_model_efforts.get(&state.harness))
+        .cloned()
+        .unwrap_or_default();
+    let live_effort_options = state
         .controls
         .thought_level_option()
         .and_then(|option| {
@@ -422,15 +440,17 @@ pub fn build_active_model_picker(
                 .select_options()
                 .map(<[acpc_protocol::capabilities::SessionConfigChoice]>::to_vec)
         })
-        .filter(|options| !options.is_empty())
-        .or_else(|| {
-            state
-                .cached_setup
-                .as_ref()
-                .and_then(|snapshot| snapshot.harness_effort_options.get(&state.harness))
-                .cloned()
-        })
         .unwrap_or_default();
+    if let Some(model_id) = state.controls.current_model.clone() {
+        model_effort_options.insert(model_id.clone(), live_effort_options.clone());
+        if let Some(effort) = state
+            .controls
+            .thought_level_option()
+            .and_then(|option| option.current_value_str().map(str::to_owned))
+        {
+            model_efforts.insert(model_id, effort);
+        }
+    }
     let preferred_effort = state
         .controls
         .thought_level_option()
@@ -443,16 +463,10 @@ pub fn build_active_model_picker(
                     .and_then(|preference| preference.effort.clone())
             })
         });
-    let effort_selected = preferred_effort
-        .as_deref()
-        .and_then(|current| {
-            effort_options.iter().position(|choice| {
-                choice.value.eq_ignore_ascii_case(current)
-                    || choice.name.eq_ignore_ascii_case(current)
-            })
-        })
-        .unwrap_or(0);
-    let picker = ModelPickerState {
+    if let (Some(model), Some(effort)) = (state.controls.current_model.clone(), preferred_effort) {
+        model_efforts.insert(model, effort);
+    }
+    let mut picker = ModelPickerState {
         title: if state.harness.is_empty() {
             "Model".to_owned()
         } else {
@@ -461,8 +475,12 @@ pub fn build_active_model_picker(
         harness_id: state.harness.clone(),
         models,
         current_model: state.controls.current_model.clone(),
-        effort_options,
-        effort_selected,
+        effort_options: live_effort_options,
+        fallback_effort_options,
+        model_effort_options,
+        model_efforts,
+        probing_model: None,
+        effort_selected: 0,
         loading: needs_load,
         query: TextInput::new(initial_query),
         selected: 0,
@@ -471,6 +489,7 @@ pub fn build_active_model_picker(
         target: ModelPickerTarget::ActiveSession,
         return_to_setup: None,
     };
+    picker.sync_effort_to_highlighted();
     (picker, needs_load)
 }
 

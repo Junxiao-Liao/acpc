@@ -17,7 +17,8 @@ use crate::tui_app::theme::{
     row_focus_bg, surface_bg, text_faint_color, text_muted_color, text_muted_style,
     text_strong_color, text_strong_style, tool_color, warn_color,
 };
-use crate::tui_app::ui_chrome::{HitMap, HitTarget, apply_hover_highlight};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget};
+use crate::tui_app::ui_hover::apply_hover_highlight;
 
 pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics) {
     metrics.hit_map = HitMap::default();
@@ -119,7 +120,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         let max_scroll = metrics
             .total_lines
             .saturating_sub(metrics.transcript_area.height as usize);
-        let visible_scroll = state.scroll_from_bottom.min(max_scroll);
+        let visible_scroll = state.transcript_unread_lines(metrics).min(max_scroll);
         if visible_scroll > 0 {
             let jump = format!(" ↓ {visible_scroll} new ");
             let jump_w = jump.width() as u16;

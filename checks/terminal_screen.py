@@ -7,6 +7,8 @@ class TerminalScreen:
         self.rows = rows
         self.cols = cols
         self.grid = [[" "] * cols for _ in range(rows)]
+        self.bg_grid = [[None] * cols for _ in range(rows)]
+        self.current_bg = None
         self.row = 0
         self.col = 0
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -24,12 +26,15 @@ class TerminalScreen:
 
     def resize(self, rows, cols):
         old = self.grid
+        old_bg = self.bg_grid
         self.rows = rows
         self.cols = cols
         self.grid = [[" "] * cols for _ in range(rows)]
+        self.bg_grid = [[None] * cols for _ in range(rows)]
         for row in range(min(rows, len(old))):
             for col in range(min(cols, len(old[row]))):
                 self.grid[row][col] = old[row][col]
+                self.bg_grid[row][col] = old_bg[row][col]
         self.row = min(self.row, rows - 1)
         self.col = min(self.col, cols - 1)
 
@@ -94,8 +99,10 @@ class TerminalScreen:
                 self.row = min(self.row + 1, self.rows - 1)
             if 0 <= self.row < self.rows and 0 <= self.col < self.cols:
                 self.grid[self.row][self.col] = ch
+                self.bg_grid[self.row][self.col] = self.current_bg
                 if width == 2 and self.col + 1 < self.cols:
                     self.grid[self.row][self.col + 1] = " "
+                    self.bg_grid[self.row][self.col + 1] = self.current_bg
             self.col += width
 
     def _handle_csi(self, sequence, final):
@@ -107,6 +114,37 @@ class TerminalScreen:
         except ValueError:
             values = []
         first = values[0] if values else 0
+        if final == "m" and not private:
+            raw_parts = clean.split(";") if clean else [""]
+            values = []
+            for part in raw_parts:
+                try:
+                    values.append(int(part or "0"))
+                except ValueError:
+                    values.append(0)
+            if not values:
+                values = [0]
+            index = 0
+            while index < len(values):
+                value = values[index]
+                if value == 0 or value == 49:
+                    self.current_bg = None
+                elif value == 48 and index + 1 < len(values):
+                    mode = values[index + 1]
+                    if mode == 5 and index + 2 < len(values):
+                        self.current_bg = ("indexed", values[index + 2])
+                        index += 2
+                    elif mode == 2 and index + 4 < len(values):
+                        self.current_bg = (
+                            "rgb",
+                            values[index + 2],
+                            values[index + 3],
+                            values[index + 4],
+                        )
+                        index += 4
+                    else:
+                        index += 1
+                index += 1
         if final in ("H", "f") and not private:
             row = (values[0] if values else 1) or 1
             col = (values[1] if len(values) > 1 else 1) or 1
@@ -158,12 +196,15 @@ class TerminalScreen:
     def _erase_to_end_of_line(self):
         for col in range(self.col, self.cols):
             self.grid[self.row][col] = " "
+            self.bg_grid[self.row][col] = self.current_bg
 
     def _erase_to_start_of_line(self):
         for col in range(0, self.col + 1):
             self.grid[self.row][col] = " "
+            self.bg_grid[self.row][col] = self.current_bg
 
     def _clear(self):
         self.grid = [[" "] * self.cols for _ in range(self.rows)]
+        self.bg_grid = [[self.current_bg] * self.cols for _ in range(self.rows)]
         self.row = 0
         self.col = 0

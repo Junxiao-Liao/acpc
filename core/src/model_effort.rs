@@ -1,8 +1,41 @@
+use acpc_protocol::capabilities::SessionConfigChoice;
 use acpc_protocol::orchestration::Tier;
 use uuid::Uuid;
 
 use crate::local_events::LocalEventStore;
 use crate::session::Session;
+
+pub async fn record_model_effort_options(
+    store: &LocalEventStore,
+    harness_id: &str,
+    model_id: &str,
+    options: Vec<SessionConfigChoice>,
+) {
+    let _ = store
+        .replace_harness_model_effort_options(harness_id, model_id, options.clone())
+        .await;
+    if !options.is_empty() {
+        let _ = store
+            .replace_harness_effort_options(harness_id, options)
+            .await;
+    }
+}
+
+pub async fn record_session_model_effort_options(
+    session: &Session,
+    store: &LocalEventStore,
+    harness_id: &str,
+) {
+    let Some(model_id) = session.controls().current_model.clone() else {
+        return;
+    };
+    let options = session
+        .controls()
+        .thought_level_option()
+        .and_then(|option| option.select_options().map(<[SessionConfigChoice]>::to_vec))
+        .unwrap_or_default();
+    record_model_effort_options(store, harness_id, &model_id, options).await;
+}
 
 pub async fn apply_thought_level_if_available(session: &mut Session, level: &str) -> bool {
     let available = session

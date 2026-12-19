@@ -1,5 +1,4 @@
 use ratatui::Frame;
-use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -9,7 +8,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::tui_app::theme::{
     CRUMB_SEP, DIVIDER_ACTIVE, DIVIDER_IDLE, EMPTY_GUTTER, FOCUS_GUTTER, HAIRLINE, SCROLL_THUMB,
     SCROLL_TRACK, accent_color, accent_style, border_color, border_focus_color, canvas_bg,
-    hover_bg, row_focus_bg, scroll_thumb_color, scroll_track_color, surface_bg, text_faint_color,
+    row_focus_bg, scroll_thumb_color, scroll_track_color, surface_bg, text_faint_color,
     text_muted_color, text_muted_style, text_strong_style,
 };
 
@@ -256,6 +255,18 @@ pub fn render_dock_chrome(
                     HitTarget::NewSession,
                 );
             }
+            if let Some(pos) = right_hint.find("Ctrl+F hide") {
+                let col_offset = right_hint[..pos].width() as u16;
+                hit_map.push_target(
+                    Rect::new(
+                        hint_x.saturating_add(col_offset),
+                        dock.y + 1,
+                        "Ctrl+F hide".width() as u16,
+                        1,
+                    ),
+                    HitTarget::CloseOverlay,
+                );
+            }
             if let Some(pos) = right_hint.find("Esc") {
                 let col_offset = right_hint[..pos].width() as u16;
                 let label = right_hint[pos..]
@@ -292,6 +303,24 @@ pub fn render_dock_chrome(
         dock.width,
         dock.height.saturating_sub(3),
     )
+}
+
+pub fn render_dock_footer(frame: &mut Frame<'_>, inner: Rect, text: &str) {
+    if inner.width == 0 || inner.height == 0 || text.is_empty() {
+        return;
+    }
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            format!(" {text}"),
+            text_muted_style(),
+        ))),
+        Rect::new(
+            inner.x,
+            inner.y.saturating_add(inner.height.saturating_sub(1)),
+            inner.width,
+            1,
+        ),
+    );
 }
 
 pub fn render_action_bar(
@@ -412,53 +441,6 @@ pub fn compose_lr_line(
         left.extend(right);
     }
     Line::from(left)
-}
-
-pub fn apply_hover_highlight(buffer: &mut Buffer, hit_map: &HitMap, target: Option<&HitTarget>) {
-    let Some(target) = target else {
-        return;
-    };
-    if matches!(target, HitTarget::Composer) {
-        return;
-    }
-    let Some(rect) = hit_map.rect_for_target(target) else {
-        return;
-    };
-    let area = buffer.area;
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let max_row = area.y + area.height - 1;
-    let max_col = area.x + area.width - 1;
-    let r_from = rect.y.clamp(area.y, max_row);
-    let r_to = rect
-        .y
-        .saturating_add(rect.height)
-        .saturating_sub(1)
-        .clamp(area.y, max_row);
-    let c_from = rect.x.clamp(area.x, max_col);
-    let c_to = rect
-        .x
-        .saturating_add(rect.width)
-        .saturating_sub(1)
-        .clamp(area.x, max_col);
-    for row in r_from..=r_to {
-        for col in c_from..=c_to {
-            if let Some(cell) = buffer.cell_mut((col, row))
-                && !cell.symbol().trim().is_empty()
-            {
-                match crate::tui_app::theme::active_theme() {
-                    crate::tui_app::theme::ThemeId::Light
-                    | crate::tui_app::theme::ThemeId::Dark => {
-                        cell.set_bg(hover_bg());
-                    }
-                    _ => {
-                        cell.modifier.insert(Modifier::REVERSED | Modifier::BOLD);
-                    }
-                }
-            }
-        }
-    }
 }
 
 pub fn styled_field_row(

@@ -103,6 +103,9 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
                         default_model: None,
                     },
                     discovered_models: Vec::new(),
+                    discovered_effort_model: None,
+                    discovered_effort_options: Vec::new(),
+                    default_effort: None,
                     auto_detect: false,
                 }
             }
@@ -183,9 +186,16 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     if let Some(mut picker) = open_picker {
         picker.return_to_setup = Some(setup);
         let probe = picker.loading.then(|| picker.harness_id.clone());
+        let probe_model = picker.highlighted_model_id();
+        if probe.is_some() {
+            picker.probing_model = probe_model.clone();
+        }
         state.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
         return probe
-            .map(UiAction::ProbeActiveHarnessForPicker)
+            .map(|harness_id| UiAction::ProbeActiveHarnessForPicker {
+                harness_id,
+                model_id: probe_model,
+            })
             .unwrap_or(UiAction::None);
     }
     state.overlay = Some(Overlay::Setup(setup));
@@ -273,12 +283,37 @@ pub fn open_model_picker_for_setup_row(
     if row_index < setup.configured.len() {
         let (id, harness) = &setup.configured[row_index];
         let models = setup.harness_models.get(id).cloned().unwrap_or_default();
-        return Some(ModelPickerState {
+        let fallback_effort_options = setup
+            .harness_effort_options
+            .get(id)
+            .cloned()
+            .unwrap_or_default();
+        let model_effort_options = setup
+            .harness_model_effort_options
+            .get(id)
+            .cloned()
+            .unwrap_or_default();
+        let mut model_efforts = setup
+            .harness_model_efforts
+            .get(id)
+            .cloned()
+            .unwrap_or_default();
+        if let (Some(model), Some(effort)) = (
+            harness.default_model.as_ref(),
+            setup.harness_current_effort.get(id),
+        ) {
+            model_efforts.insert(model.clone(), effort.clone());
+        }
+        let mut picker = ModelPickerState {
             title: format!("Default Model for '{id}'"),
             harness_id: id.clone(),
             models,
             current_model: harness.default_model.clone(),
-            effort_options: Vec::new(),
+            effort_options: fallback_effort_options.clone(),
+            fallback_effort_options,
+            model_effort_options,
+            model_efforts,
+            probing_model: None,
             effort_selected: 0,
             loading: false,
             query: TextInput::default(),
@@ -289,7 +324,12 @@ pub fn open_model_picker_for_setup_row(
                 harness_id_index: row_index,
             },
             return_to_setup: None,
-        });
+        };
+        picker.sync_effort_to_highlighted();
+        picker.loading = picker.models.is_empty()
+            || picker.has_only_legacy_placeholder()
+            || !picker.highlighted_model_probed();
+        return Some(picker);
     }
     let tier_offset = row_index - setup.configured.len();
     let mut slots: Vec<(ModelPickerTarget, &str, &str, &str)> = vec![(
@@ -320,21 +360,21 @@ pub fn open_model_picker_for_setup_row(
         .get(*harness_id)
         .cloned()
         .unwrap_or_default();
-    let is_tier_target = matches!(
-        target,
-        ModelPickerTarget::SetupTierLead
-            | ModelPickerTarget::SetupTierMiddle
-            | ModelPickerTarget::SetupTierWorker
-    );
-    let effort_options = if is_tier_target {
-        setup
-            .harness_effort_options
-            .get(*harness_id)
-            .cloned()
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let fallback_effort_options = setup
+        .harness_effort_options
+        .get(*harness_id)
+        .cloned()
+        .unwrap_or_default();
+    let model_effort_options = setup
+        .harness_model_effort_options
+        .get(*harness_id)
+        .cloned()
+        .unwrap_or_default();
+    let mut model_efforts = setup
+        .harness_model_efforts
+        .get(*harness_id)
+        .cloned()
+        .unwrap_or_default();
     let preferred_effort = match target {
         ModelPickerTarget::SetupTierLead => non_empty(&setup.lead_effort),
         ModelPickerTarget::SetupTierMiddle => non_empty(&setup.middle_effort),
@@ -342,31 +382,33 @@ pub fn open_model_picker_for_setup_row(
         _ => None,
     }
     .or_else(|| setup.harness_current_effort.get(*harness_id).cloned());
-    let effort_selected = preferred_effort
-        .as_deref()
-        .and_then(|current| {
-            effort_options.iter().position(|choice| {
-                choice.value.eq_ignore_ascii_case(current)
-                    || choice.name.eq_ignore_ascii_case(current)
-            })
-        })
-        .unwrap_or(0);
-    let loading = is_tier_target && effort_options.is_empty();
-    Some(ModelPickerState {
+    if let (Some(model), Some(effort)) = (non_empty(current), preferred_effort) {
+        model_efforts.insert(model, effort);
+    }
+    let mut picker = ModelPickerState {
         title: format!("{label} ({harness_id})"),
         harness_id: (*harness_id).to_owned(),
         models,
         current_model: non_empty(current),
-        effort_options,
-        effort_selected,
-        loading,
+        effort_options: fallback_effort_options.clone(),
+        fallback_effort_options,
+        model_effort_options,
+        model_efforts,
+        probing_model: None,
+        effort_selected: 0,
+        loading: false,
         query: TextInput::default(),
         selected: 0,
         scroll: 0,
         allow_save_default: false,
         target: *target,
         return_to_setup: None,
-    })
+    };
+    picker.sync_effort_to_highlighted();
+    picker.loading = picker.models.is_empty()
+        || picker.has_only_legacy_placeholder()
+        || !picker.highlighted_model_probed();
+    Some(picker)
 }
 
 fn handle_harnesses_step_key(
@@ -436,7 +478,19 @@ fn handle_harnesses_step_key(
                 && let Some((id, harness)) = setup.configured.get(setup.left_selected - 2)
             {
                 let models = setup.harness_models.get(id).cloned().unwrap_or_default();
-                setup.form = Some(Box::new(HarnessForm::from_existing(id, harness, models)));
+                let default_effort = harness.default_model.as_ref().and_then(|model| {
+                    setup
+                        .harness_model_efforts
+                        .get(id)
+                        .and_then(|efforts| efforts.get(model))
+                        .cloned()
+                });
+                setup.form = Some(Box::new(HarnessForm::from_existing(
+                    id,
+                    harness,
+                    models,
+                    default_effort,
+                )));
             }
             UiAction::None
         }

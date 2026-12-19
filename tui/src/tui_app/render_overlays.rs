@@ -263,7 +263,15 @@ fn render_model_picker_dock(
         search_area.width.saturating_sub(18) as usize,
         row_focus_bg(),
     ));
-    let count_badge = format!(" {} total ", result.total_available);
+    let count_badge = if result.matches.len() < result.total_available {
+        format!(
+            " showing {} of {} ",
+            result.matches.len(),
+            result.total_available
+        )
+    } else {
+        format!(" {} total ", result.total_available)
+    };
     let used: usize = search_spans
         .iter()
         .map(|s| s.content.as_ref().width())
@@ -292,7 +300,7 @@ fn render_model_picker_dock(
     let effort_area = chunks[1];
     if picker.effort_options.is_empty() {
         let message = if picker.loading {
-            " Probing effort support..."
+            " Loading effort options..."
         } else {
             " Effort not supported"
         };
@@ -309,7 +317,7 @@ fn render_model_picker_dock(
             .effort_options
             .get(picker.effort_selected.min(picker.effort_options.len() - 1));
         let effort_spans = vec![
-            Span::styled(" Effort: ", text_muted_style()),
+            Span::styled(" Effort (ACP thought_level): ", text_muted_style()),
             Span::styled("● ", accent_style().add_modifier(Modifier::BOLD)),
             Span::styled(
                 selected
@@ -317,7 +325,17 @@ fn render_model_picker_dock(
                     .unwrap_or_default(),
                 accent_style().add_modifier(Modifier::BOLD),
             ),
-            Span::styled("  ←/→ adjust", Style::default().fg(text_faint_color())),
+            Span::styled(
+                if matches!(
+                    picker.target,
+                    crate::tui_app::overlay_state::ModelPickerTarget::HarnessDefault { .. }
+                ) {
+                    "  ←/→ adjust · saved with model"
+                } else {
+                    "  ←/→ adjust"
+                },
+                Style::default().fg(text_faint_color()),
+            ),
         ];
         frame.render_widget(Paragraph::new(Line::from(effort_spans)), effort_area);
     }
@@ -419,7 +437,15 @@ fn render_model_picker_dock(
             accent_style().add_modifier(Modifier::BOLD),
         ));
     } else {
-        foot.push(Span::styled(" Enter select · ↑↓ move ", text_muted_style()));
+        let select_hint = if matches!(
+            picker.target,
+            crate::tui_app::overlay_state::ModelPickerTarget::HarnessDefault { .. }
+        ) {
+            " Enter save model + effort · ↑↓ move "
+        } else {
+            " Enter select · ↑↓ move "
+        };
+        foot.push(Span::styled(select_hint, text_muted_style()));
     }
     if picker.allow_save_default {
         let btn = button_span("Ctrl+D Save as Harness Default", false, tool_color());

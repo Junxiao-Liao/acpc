@@ -1,13 +1,7 @@
-use std::path::Path;
+use acpc_protocol::capabilities::filter_models;
 
-use acpc_core::LocalEventStore;
-use tokio::sync::mpsc;
-
-use crate::remote_bridge::LiveBridge;
-use crate::tui_app::background::{BgResult, FusionOutcome, spawn_reload_setup};
-use crate::tui_app::bridge::open_bridge;
-use crate::tui_app::overlay_state::{Overlay, SetupScreen, SetupStep, format_cmd_line};
-use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, finalize_active};
+use crate::tui_app::background::{BgResult, FusionOutcome};
+use crate::tui_app::overlay_state::{Overlay, SetupStep, format_cmd_line};
 use crate::tui_app::state::{ToastKind, TuiState};
 
 fn close_finished_fusion_setup(state: &mut TuiState) {
@@ -85,11 +79,26 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                                 .harness_models
                                 .insert(id.to_owned(), result.models.clone());
                         }
-                        cached
-                            .harness_effort_options
-                            .insert(id.to_owned(), result.effort_options.clone());
-                        if let Some(effort) = result.current_effort.clone() {
-                            cached.harness_current_effort.insert(id.to_owned(), effort);
+                        if !result.effort_options.is_empty() {
+                            cached
+                                .harness_effort_options
+                                .insert(id.to_owned(), result.effort_options.clone());
+                        }
+                        if let Some(model_id) = result.current_model.as_ref() {
+                            cached
+                                .harness_model_effort_options
+                                .entry(id.to_owned())
+                                .or_default()
+                                .insert(model_id.clone(), result.effort_options.clone());
+                            if let Some(effort) = result.current_effort.clone() {
+                                cached
+                                    .harness_model_efforts
+                                    .entry(id.to_owned())
+                                    .or_default()
+                                    .entry(model_id.clone())
+                                    .or_insert_with(|| effort.clone());
+                                cached.harness_current_effort.insert(id.to_owned(), effort);
+                            }
                         }
                         if let Some((_, existing)) =
                             cached.harnesses.iter_mut().find(|(hid, _)| hid == id)
@@ -104,11 +113,26 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                                     .harness_models
                                     .insert(id.to_owned(), result.models.clone());
                             }
-                            setup
-                                .harness_effort_options
-                                .insert(id.to_owned(), result.effort_options.clone());
-                            if let Some(effort) = result.current_effort.clone() {
-                                setup.harness_current_effort.insert(id.to_owned(), effort);
+                            if !result.effort_options.is_empty() {
+                                setup
+                                    .harness_effort_options
+                                    .insert(id.to_owned(), result.effort_options.clone());
+                            }
+                            if let Some(model_id) = result.current_model.as_ref() {
+                                setup
+                                    .harness_model_effort_options
+                                    .entry(id.to_owned())
+                                    .or_default()
+                                    .insert(model_id.clone(), result.effort_options.clone());
+                                if let Some(effort) = result.current_effort.clone() {
+                                    setup
+                                        .harness_model_efforts
+                                        .entry(id.to_owned())
+                                        .or_default()
+                                        .entry(model_id.clone())
+                                        .or_insert_with(|| effort.clone());
+                                    setup.harness_current_effort.insert(id.to_owned(), effort);
+                                }
                             }
                             if let Some((_, existing)) =
                                 setup.configured.iter_mut().find(|(hid, _)| hid == id)
@@ -125,6 +149,12 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                             if !result.models.is_empty() {
                                 form.probed_models = result.models.clone();
                             }
+                            form.probed_effort_options = result.effort_options.clone();
+                            form.probed_current_effort = result.current_effort.clone();
+                            form.probed_effort_model = result.current_model.clone();
+                            if form.default_effort.is_none() {
+                                form.default_effort = result.current_effort.clone();
+                            }
                             return;
                         }
                         setup.status = format!("Probe '{label}': {summary}");
@@ -132,23 +162,82 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                     } else if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut()
                         && harness_id.as_deref() == Some(picker.harness_id.as_str())
                     {
+                        let highlighted = picker.highlighted_model_id();
                         if !result.models.is_empty() {
                             picker.models = result.models.clone();
-                            picker.selected = 0;
-                            picker.scroll = 0;
+                            if let Some(highlighted) = highlighted {
+                                let filtered = filter_models(
+                                    &picker.models,
+                                    picker.current_model.as_deref(),
+                                    picker.query.value(),
+                                );
+                                if let Some(position) = filtered
+                                    .matches
+                                    .iter()
+                                    .position(|model| model.id == highlighted)
+                                {
+                                    picker.selected = position;
+                                }
+                            }
                         }
-                        picker.effort_options = result.effort_options.clone();
-                        picker.effort_selected = result
-                            .current_effort
-                            .as_deref()
-                            .and_then(|current| {
-                                picker.effort_options.iter().position(|choice| {
-                                    choice.value.eq_ignore_ascii_case(current)
-                                        || choice.name.eq_ignore_ascii_case(current)
-                                })
-                            })
-                            .unwrap_or(0);
-                        picker.loading = false;
+                        if !result.effort_options.is_empty() {
+                            picker.fallback_effort_options = result.effort_options.clone();
+                        }
+                        if let Some(model_id) = result.current_model.as_ref() {
+                            picker
+                                .model_effort_options
+                                .insert(model_id.clone(), result.effort_options.clone());
+                            if let Some(effort) = result.current_effort.clone() {
+                                picker
+                                    .model_efforts
+                                    .entry(model_id.clone())
+                                    .or_insert(effort);
+                            }
+                            if picker.probing_model.as_ref() == Some(model_id)
+                                || picker.probing_model.is_none()
+                            {
+                                picker.probing_model = None;
+                            }
+                        } else {
+                            picker.probing_model = None;
+                        }
+                        if let (Some(id), Some(setup)) =
+                            (harness_id.as_deref(), picker.return_to_setup.as_mut())
+                        {
+                            if !result.models.is_empty() {
+                                setup
+                                    .harness_models
+                                    .insert(id.to_owned(), result.models.clone());
+                            }
+                            if !result.effort_options.is_empty() {
+                                setup
+                                    .harness_effort_options
+                                    .insert(id.to_owned(), result.effort_options.clone());
+                            }
+                            if let Some(model_id) = result.current_model.as_ref() {
+                                setup
+                                    .harness_model_effort_options
+                                    .entry(id.to_owned())
+                                    .or_default()
+                                    .insert(model_id.clone(), result.effort_options.clone());
+                                if let Some(effort) = result.current_effort.clone() {
+                                    setup
+                                        .harness_model_efforts
+                                        .entry(id.to_owned())
+                                        .or_default()
+                                        .entry(model_id.clone())
+                                        .or_insert_with(|| effort.clone());
+                                    setup.harness_current_effort.insert(id.to_owned(), effort);
+                                }
+                            }
+                            if let Some((_, existing)) =
+                                setup.configured.iter_mut().find(|(hid, _)| hid == id)
+                            {
+                                *existing = resolved.clone();
+                            }
+                        }
+                        picker.sync_effort_to_highlighted();
+                        picker.loading = picker.probing_model.is_some();
                     }
                     if !matches!(state.overlay, Some(Overlay::Setup(_))) {
                         state.set_toast(format!("Probe '{label}': {summary}"), ToastKind::Success);
@@ -162,6 +251,12 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         }
                         setup.status = format!("Probe '{label}' failed: {error}");
                         setup.status_is_error = true;
+                    }
+                    if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut()
+                        && harness_id.as_deref() == Some(picker.harness_id.as_str())
+                    {
+                        picker.loading = false;
+                        picker.probing_model = None;
                     }
                     if !matches!(state.overlay, Some(Overlay::Setup(_))) {
                         state.set_toast(
@@ -459,137 +554,6 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             }
             if !matches!(state.overlay, Some(Overlay::Setup(_))) {
                 state.set_toast(format!("'{id}' model: {desc}"), ToastKind::Success);
-            }
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub async fn apply_session_bg_result(
-    result: SessionBgResult,
-    active: &mut Option<ActiveSession>,
-    bridge: &mut Option<LiveBridge>,
-    pending_bridge: &mut Option<(String, String)>,
-    store: &LocalEventStore,
-    local_cwd: &Path,
-    bg_tx: &mpsc::UnboundedSender<BgResult>,
-    state: &mut TuiState,
-) {
-    match result {
-        SessionBgResult::Started {
-            op_id,
-            outcome,
-            notice,
-            initial_prompt,
-        } => {
-            let current = state.finish_pending_op(op_id);
-            match outcome {
-                Ok(launched) if !current => {
-                    launched.launched.session.shutdown().await;
-                    if let Some(text) = initial_prompt {
-                        state.editor.set_text(text);
-                    }
-                }
-                Ok(launched) => {
-                    if let Some(old) = active.as_ref()
-                        && !old.live.is_idle().await
-                    {
-                        launched.launched.session.shutdown().await;
-                        if let Some(text) = initial_prompt {
-                            state.editor.set_text(text);
-                        }
-                        state.set_toast(
-                            "Existing session has active or queued work; launch discarded.",
-                            ToastKind::Error,
-                        );
-                        return;
-                    }
-                    if let Some(old_bridge) = bridge.take() {
-                        old_bridge.cancel.cancel();
-                        state.bridge_active = false;
-                    }
-                    if let Some(old) = active.take() {
-                        old.shutdown().await;
-                    }
-                    let started = finalize_active(*launched, store, state).await;
-                    if let Some(text) = initial_prompt
-                        && let Err(error) = started.live.submit(text.clone()).await
-                    {
-                        state.editor.set_text(text);
-                        state.set_toast(format!("Prompt error: {error}"), ToastKind::Error);
-                    }
-                    let queued = std::mem::take(&mut state.queued_launch_prompts);
-                    for text in queued {
-                        if let Err(error) = started.live.submit(text.clone()).await {
-                            state.queued_launch_prompts.push(text);
-                            state.set_toast(
-                                format!("Queued prompt error: {error}"),
-                                ToastKind::Error,
-                            );
-                            break;
-                        }
-                    }
-                    if let Some((host, token)) = pending_bridge.take()
-                        && let Ok(opened) =
-                            open_bridge(&started, store, local_cwd, &state.harness, host, token)
-                                .await
-                    {
-                        state.bridge_active = true;
-                        *bridge = Some(opened);
-                    }
-                    *active = Some(started);
-                    state.overlay = None;
-                    state.set_toast(notice, ToastKind::Success);
-                }
-                Err(error) => {
-                    if let Some(text) = initial_prompt {
-                        state.editor.set_text(text);
-                    }
-                    state.set_toast(format!("Launch failed: {error}"), ToastKind::Error);
-                    if active.is_none() && state.harness.is_empty() {
-                        let snapshot = state.cached_setup.clone().unwrap_or_default();
-                        let mut setup = SetupScreen::from_snapshot(
-                            snapshot,
-                            true,
-                            SetupStep::Harnesses,
-                            "",
-                            None,
-                        );
-                        setup.loading = true;
-                        setup.status = format!("Launch failed: {error}");
-                        setup.status_is_error = true;
-                        state.overlay = Some(Overlay::Setup(Box::new(setup)));
-                        spawn_reload_setup(None, store.clone(), bg_tx.clone());
-                    }
-                }
-            }
-        }
-        SessionBgResult::Switched {
-            op_id,
-            target,
-            outcome,
-            post_model_outcome,
-        } => {
-            state.finish_pending_op(op_id);
-            match outcome {
-                Ok(()) => {
-                    if let Some(live) = active.as_ref() {
-                        state.controls = live.live.controls().await;
-                    }
-                    state.harness = target.clone();
-                    state.workers.clear();
-                    if let Some(Err(error)) = post_model_outcome {
-                        state.set_toast(
-                            format!("Switched to {target}; model update failed: {error}"),
-                            ToastKind::Error,
-                        );
-                    } else {
-                        state.set_toast(format!("Switched to {target}."), ToastKind::Success);
-                    }
-                }
-                Err(error) => {
-                    state.set_toast(format!("Switch failed: {error}"), ToastKind::Error);
-                }
             }
         }
     }

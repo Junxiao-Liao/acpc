@@ -160,6 +160,9 @@ pub fn dispatch_setup_click(
                         default_model: None,
                     },
                     discovered_models: Vec::new(),
+                    discovered_effort_model: None,
+                    discovered_effort_options: Vec::new(),
+                    default_effort: None,
                     auto_detect: false,
                 };
             }
@@ -344,9 +347,16 @@ pub fn dispatch_setup_click(
                 if let Some(mut picker) = open_model_picker_for_setup_row(&setup, idx) {
                     picker.return_to_setup = Some(setup);
                     let probe = picker.loading.then(|| picker.harness_id.clone());
+                    let probe_model = picker.highlighted_model_id();
+                    if probe.is_some() {
+                        picker.probing_model = probe_model.clone();
+                    }
                     state.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
                     return probe
-                        .map(UiAction::ProbeActiveHarnessForPicker)
+                        .map(|harness_id| UiAction::ProbeActiveHarnessForPicker {
+                            harness_id,
+                            model_id: probe_model,
+                        })
                         .unwrap_or(UiAction::None);
                 }
                 state.overlay = Some(Overlay::Setup(setup));

@@ -32,18 +32,16 @@ impl Session {
                 Err(error) if is_method_not_found(&error) => {}
                 Err(error) => return Err(error),
             }
-            self.peer
-                .call(
-                    "session/set_model",
-                    json!({"sessionId": self.native_id, "modelId": model_id}),
-                )
-                .await?;
+            self.call_with_control_updates(
+                "session/set_model",
+                json!({"sessionId": self.native_id, "modelId": model_id}),
+            )
+            .await?;
             self.controls.current_model = Some(model_id.to_owned());
             return Ok(());
         }
         match self
-            .peer
-            .call(
+            .call_with_control_updates(
                 "session/set_model",
                 json!({"sessionId": self.native_id, "modelId": model_id}),
             )

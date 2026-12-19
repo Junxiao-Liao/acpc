@@ -222,6 +222,8 @@ pub(super) async fn execute_durable_turn(
         events.push(Event::PromptSubmitted {
             text: user_text,
             turn_id: Some(turn_id),
+            source_turn_id: None,
+            steered: false,
         });
         for update in activities {
             events.push(Event::AgentUpdate { update });

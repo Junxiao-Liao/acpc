@@ -468,6 +468,7 @@ pub(super) async fn run_child_prompt(
                 child.fallback_enabled,
                 child.tier == OrchestrationTier::Worker,
                 Some(review_router.clone()),
+                None,
             )
             .await?;
             if child.tier != OrchestrationTier::Worker && child.fallback_enabled {

@@ -1,6 +1,7 @@
 pub(crate) mod broker;
 mod broker_open;
 mod broker_state;
+mod elicitation_companions;
 pub(crate) mod elicitation_form;
 pub(crate) mod elicitation_request;
 pub(crate) mod permission_request;

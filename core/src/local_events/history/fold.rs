@@ -52,12 +52,16 @@ impl SparseState {
             Event::PromptQueued { .. } | Event::PromptCancelRequested { .. } => {
                 self.events.insert(event.seq, event);
             }
-            Event::PromptSubmitted { turn_id, .. } => {
-                let turn_id = *turn_id;
+            Event::PromptSubmitted {
+                turn_id,
+                source_turn_id,
+                ..
+            } => {
+                let queued_turn_id = source_turn_id.or(*turn_id);
                 self.events.retain(|_, existing| match &existing.event {
                     Event::PromptQueued {
                         turn_id: queued, ..
-                    } => Some(*queued) != turn_id,
+                    } => Some(*queued) != queued_turn_id,
                     _ => true,
                 });
                 self.events.insert(event.seq, event);

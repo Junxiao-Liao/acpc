@@ -202,6 +202,6 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
             return UiAction::ResolvePermission(card.decision_id, decision);
         }
     }
-    state.scroll_from_bottom = 0;
+    state.scroll_transcript_bottom();
     UiAction::SubmitPrompt(text.to_owned())
 }

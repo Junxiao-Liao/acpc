@@ -8,7 +8,7 @@ use crate::orchestration::fallback::{
 use crate::orchestration::join::{JoinProgress, continuation_prompt};
 use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::projection::{ProjectionMeta, ProjectionSender};
-use crate::session::Session;
+use crate::session::{PromptSteering, Session};
 
 const MAX_FALLBACK_ROUNDS: usize = 12;
 
@@ -25,6 +25,7 @@ pub(super) async fn run_root(
     prepared: PreparedRoot,
     root_scope: &str,
     sender: ProjectionSender,
+    steering: Option<&mut PromptSteering>,
 ) -> anyhow::Result<()> {
     let generation = prepared
         .control
@@ -43,6 +44,7 @@ pub(super) async fn run_root(
         &prepared.control,
         &sender,
         prepared.fallback_enabled,
+        steering,
     )
     .await;
     prepared.control.deactivate().await;
@@ -58,6 +60,7 @@ pub(super) async fn run_root(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_root_turn(
     lead: &mut Session,
     first: &str,
@@ -66,6 +69,7 @@ async fn run_root_turn(
     control: &SubagentControl,
     sender: &ProjectionSender,
     fallback_enabled: bool,
+    mut steering: Option<&mut PromptSteering>,
 ) -> anyhow::Result<()> {
     let meta = ProjectionMeta::root(root_scope);
     let mut prompt = first.to_owned();
@@ -89,6 +93,7 @@ async fn run_root_turn(
             fallback_enabled,
             fallback_enabled,
             None,
+            steering.as_deref_mut(),
         )
         .await?;
         if fallback_enabled {

@@ -5,7 +5,8 @@ use acpc_core::orchestration::{OrchestrationTier, open_delegated_connection};
 use acpc_core::registry::{ActiveOrchestration, Registry};
 use acpc_core::tier_preferences::resolve_tier_model;
 use acpc_core::{
-    NativeConnection, Peer, Session, SessionLease, apply_thought_level_if_available, connect,
+    NativeConnection, Peer, Session, SessionLease, apply_thought_level_if_available,
+    clear_placeholder_default_model, connect, record_session_model_effort_options,
     restore_remembered_thought_level, resume_logical_session,
 };
 use acpc_protocol::events::Event;
@@ -72,18 +73,16 @@ async fn resume(
             .store
             .replace_harness_models(&binding.harness_id, session.controls().models.clone())
             .await;
+        clear_placeholder_default_model(
+            input.store,
+            &binding.harness_id,
+            harness.default_model.as_deref(),
+            &session.controls().models,
+            session.controls().current_model.as_deref(),
+        )
+        .await;
     }
-    if let Some(options) = session
-        .controls()
-        .thought_level_option()
-        .and_then(|option| option.select_options().map(<[_]>::to_vec))
-        && !options.is_empty()
-    {
-        let _ = input
-            .store
-            .replace_harness_effort_options(&binding.harness_id, options)
-            .await;
-    }
+    record_session_model_effort_options(&session, input.store, &binding.harness_id).await;
     let settings = input.store.load_settings().await.ok();
     let resolution = resolve_tier_model(
         input.store,
@@ -99,10 +98,12 @@ async fn resume(
     let requested_model = resolution.model_id.clone();
     if let Some(model_id) = requested_model.as_deref()
         && session.controls().current_model.as_deref() != Some(model_id)
-        && let Err(error) = session.set_model(model_id).await
     {
-        session.shutdown().await;
-        return Err(error);
+        if let Err(error) = session.set_model(model_id).await {
+            session.shutdown().await;
+            return Err(error);
+        }
+        record_session_model_effort_options(&session, input.store, &binding.harness_id).await;
     }
     let applied_effort = match resolution.effort.as_deref() {
         Some(level) => apply_thought_level_if_available(&mut session, level).await,
@@ -173,18 +174,16 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
             .store
             .replace_harness_models(harness_id, session.controls().models.clone())
             .await;
+        clear_placeholder_default_model(
+            input.store,
+            harness_id,
+            harness.default_model.as_deref(),
+            &session.controls().models,
+            session.controls().current_model.as_deref(),
+        )
+        .await;
     }
-    if let Some(options) = session
-        .controls()
-        .thought_level_option()
-        .and_then(|option| option.select_options().map(<[_]>::to_vec))
-        && !options.is_empty()
-    {
-        let _ = input
-            .store
-            .replace_harness_effort_options(harness_id, options)
-            .await;
-    }
+    record_session_model_effort_options(&session, input.store, harness_id).await;
     let settings = input.store.load_settings().await.ok();
     let resolution = resolve_tier_model(
         input.store,
@@ -200,10 +199,12 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     let requested_model = resolution.model_id.clone();
     if let Some(model_id) = requested_model.as_deref()
         && session.controls().current_model.as_deref() != Some(model_id)
-        && let Err(error) = session.set_model(model_id).await
     {
-        session.shutdown().await;
-        return Err(error);
+        if let Err(error) = session.set_model(model_id).await {
+            session.shutdown().await;
+            return Err(error);
+        }
+        record_session_model_effort_options(&session, input.store, harness_id).await;
     }
     let applied_effort = match resolution.effort.as_deref() {
         Some(level) => apply_thought_level_if_available(&mut session, level).await,
@@ -309,6 +310,21 @@ pub async fn fork_launch(
                 .await
         }
     }?;
+    if !session.controls().models.is_empty() {
+        let _ = input
+            .store
+            .replace_harness_models(harness_id, session.controls().models.clone())
+            .await;
+        clear_placeholder_default_model(
+            input.store,
+            harness_id,
+            harness.default_model.as_deref(),
+            &session.controls().models,
+            session.controls().current_model.as_deref(),
+        )
+        .await;
+    }
+    record_session_model_effort_options(&session, input.store, harness_id).await;
     let settings = input.store.load_settings().await.ok();
     let resolution = resolve_tier_model(
         input.store,
@@ -324,10 +340,25 @@ pub async fn fork_launch(
     let requested_model = resolution.model_id.clone();
     if let Some(model_id) = requested_model.as_deref()
         && session.controls().current_model.as_deref() != Some(model_id)
-        && let Err(error) = session.set_model(model_id).await
     {
-        session.shutdown().await;
-        return Err(error);
+        if let Err(error) = session.set_model(model_id).await {
+            session.shutdown().await;
+            return Err(error);
+        }
+        record_session_model_effort_options(&session, input.store, harness_id).await;
+    }
+    let applied_effort = match resolution.effort.as_deref() {
+        Some(level) => apply_thought_level_if_available(&mut session, level).await,
+        None => false,
+    };
+    if !applied_effort {
+        restore_remembered_thought_level(
+            &mut session,
+            input.store,
+            harness_id,
+            requested_model.as_deref(),
+        )
+        .await;
     }
     if let Ok(settings) = input.store.load_settings().await
         && !settings.approval_mode.trim().is_empty()

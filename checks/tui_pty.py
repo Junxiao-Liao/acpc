@@ -43,32 +43,51 @@ def write_msg(obj):
         raise SystemExit(0)
 
 
-def mock_config_options(current_model, current_effort):
+def mock_model_entries():
     return [
+        {"value": "model-alpha", "name": "Alpha Fast"},
+        {"value": "model-beta", "name": "Beta Deep"},
+        {"value": "model-orchestrator", "name": "Orchestrator"},
+    ]
+
+
+def mock_effort_options(current_model):
+    if current_model == "model-orchestrator":
+        return []
+    options = [
+        {"value": "low", "name": "Low"},
+        {"value": "medium", "name": "Medium"},
+        {"value": "high", "name": "High"},
+    ]
+    if current_model == "model-beta":
+        options.append({"value": "xhigh", "name": "Xhigh"})
+    return options
+
+
+def mock_config_options(current_model, current_effort):
+    options = [
         {
             "configId": "model",
             "name": "Model",
             "category": "model",
             "type": "select",
             "currentValue": current_model,
-            "options": [
-                {"value": "model-alpha", "name": "Alpha Fast"},
-                {"value": "model-beta", "name": "Beta Deep"},
-            ],
-        },
-        {
-            "configId": "effort",
-            "name": "Effort",
-            "category": "thought_level",
-            "type": "select",
-            "currentValue": current_effort,
-            "options": [
-                {"value": "low", "name": "Low"},
-                {"value": "medium", "name": "Medium"},
-                {"value": "high", "name": "High"},
-            ],
+            "options": mock_model_entries(),
         },
     ]
+    efforts = mock_effort_options(current_model)
+    if efforts:
+        options.append(
+            {
+                "configId": "effort",
+                "name": "Effort",
+                "category": "thought_level",
+                "type": "select",
+                "currentValue": current_effort,
+                "options": efforts,
+            }
+        )
+    return options
 
 
 def join_reply(prompt_text, final_text):
@@ -110,8 +129,25 @@ def mock_usage(session_id, used, size, amount):
     )
 
 
+def mock_readline():
+    line = sys.stdin.readline()
+    trace = os.environ.get("ACPC_MOCK_TRACE")
+    if trace and line:
+        with open(trace, "a", encoding="utf-8") as handle:
+            handle.write(line)
+    return line
+
+
+def steer_delay():
+    try:
+        return float(os.environ.get("ACPC_MOCK_STEER_DELAY", "0"))
+    except ValueError:
+        return 0.0
+
+
 def mock_agent():
     role = os.environ.get("ACPC_PTY_ROLE", "single")
+    protocol_v1 = os.environ.get("ACPC_MOCK_VERSION") == "1"
     marker = os.environ.get("ACPC_AGENT_START_MARKER")
     if marker:
         with open(marker, "a", encoding="utf-8") as handle:
@@ -121,7 +157,7 @@ def mock_agent():
     current_effort = "medium"
     lead_result_rounds = 0
     while True:
-        line = sys.stdin.readline()
+        line = mock_readline()
         if not line:
             break
         msg = json.loads(line)
@@ -129,17 +165,30 @@ def mock_agent():
         req_id = msg.get("id")
         params = msg.get("params") or {}
         if method == "initialize":
-            write_msg(
-                {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "protocolVersion": 2,
-                        "info": {"name": "pty-mock", "version": "1.0.0"},
-                        "capabilities": {"session": {"systemPrompt": True}},
+            meta = {
+                **({"acpc/midTurnInput": True} if os.environ.get("ACPC_MOCK_STEER") else {}),
+                **({"cognition.ai/midTurnPrompts": True} if os.environ.get("ACPC_MOCK_MID_PROMPTS") else {}),
+            }
+            if protocol_v1:
+                result = {
+                    "protocolVersion": 1,
+                    "agentInfo": {"name": "pty-mock", "version": "1.0.0"},
+                    "agentCapabilities": {
+                        "loadSession": True,
+                        "sessionCapabilities": {"systemPrompt": True},
+                        **({"_meta": meta} if meta else {}),
                     },
                 }
-            )
+            else:
+                result = {
+                    "protocolVersion": 2,
+                    "info": {"name": "pty-mock", "version": "1.0.0"},
+                    "capabilities": {
+                        "session": {"systemPrompt": True},
+                        **({"_meta": meta} if meta else {}),
+                    },
+                }
+            write_msg({"jsonrpc": "2.0", "id": req_id, "result": result})
         elif method == "session/new":
             write_msg(
                 {
@@ -150,8 +199,8 @@ def mock_agent():
                         "models": {
                             "currentModelId": current_model,
                             "availableModels": [
-                                {"modelId": "model-alpha", "name": "Alpha Fast"},
-                                {"modelId": "model-beta", "name": "Beta Deep"},
+                                {"modelId": entry["value"], "name": entry["name"]}
+                                for entry in mock_model_entries()
                             ],
                         },
                         "availableCommands": [
@@ -180,8 +229,8 @@ def mock_agent():
                         "models": {
                             "currentModelId": current_model,
                             "availableModels": [
-                                {"modelId": "model-alpha", "name": "Alpha Fast"},
-                                {"modelId": "model-beta", "name": "Beta Deep"},
+                                {"modelId": entry["value"], "name": entry["name"]}
+                                for entry in mock_model_entries()
                             ],
                         },
                         "availableCommands": [
@@ -199,7 +248,7 @@ def mock_agent():
             value = str(params.get("value", ""))
             if config_id == "model" and value:
                 current_model = value
-            elif config_id == "effort" and value in ("low", "medium", "high"):
+            elif config_id == "effort" and value in ("low", "medium", "high", "xhigh"):
                 current_effort = value
             write_msg(
                 {
@@ -208,9 +257,15 @@ def mock_agent():
                     "result": {"configOptions": mock_config_options(current_model, current_effort)},
                 }
             )
+        elif method == "session/steer":
+            delay = steer_delay()
+            if delay > 0:
+                time.sleep(delay)
+            write_msg({"jsonrpc": "2.0", "id": req_id, "result": {"accepted": False, "mode": "idle"}})
         elif method == "session/prompt":
             prompt_text = params["prompt"][0]["text"]
-            write_msg({"jsonrpc": "2.0", "id": req_id, "result": {}})
+            if not protocol_v1:
+                write_msg({"jsonrpc": "2.0", "id": req_id, "result": {}})
             write_msg(
                 {
                     "jsonrpc": "2.0",
@@ -221,7 +276,81 @@ def mock_agent():
                     },
                 }
             )
-            if prompt_text == "approval keep":
+            stop_reason = "end_turn"
+            if "slow cancel" in prompt_text:
+                deadline = time.monotonic() + float(os.environ.get("ACPC_CANCEL_WINDOW", "1.8"))
+                cancelled = False
+                while time.monotonic() < deadline and not cancelled:
+                    ready, _, _ = select.select([sys.stdin], [], [], max(0.0, deadline - time.monotonic()))
+                    if not ready:
+                        break
+                    nested_line = mock_readline()
+                    if not nested_line:
+                        break
+                    nested = json.loads(nested_line)
+                    if nested.get("method") == "session/cancel":
+                        cancelled = True
+                    elif nested.get("id") is not None:
+                        write_msg(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": nested.get("id"),
+                                "error": {"code": -32601, "message": "unexpected nested request"},
+                            }
+                        )
+                reply = "cancelled-primary" if cancelled else "cancel-missed"
+                stop_reason = "cancelled" if cancelled else "end_turn"
+            elif "slow steer" in prompt_text:
+                deadline = time.monotonic() + float(os.environ.get("ACPC_STEER_WINDOW", "1.4"))
+                steered = []
+                deferred_prompt_ids = []
+                while time.monotonic() < deadline:
+                    ready, _, _ = select.select([sys.stdin], [], [], max(0.0, deadline - time.monotonic()))
+                    if not ready:
+                        break
+                    nested_line = mock_readline()
+                    if not nested_line:
+                        break
+                    nested = json.loads(nested_line)
+                    if nested.get("method") == "session/steer":
+                        delay = steer_delay()
+                        if delay > 0:
+                            time.sleep(delay)
+                        nested_params = nested.get("params") or {}
+                        nested_prompt = nested_params.get("prompt") or []
+                        text = nested_prompt[0].get("text", "") if nested_prompt else ""
+                        accept_steer = not os.environ.get("ACPC_MOCK_STEER_IDLE")
+                        if accept_steer:
+                            steered.append(text)
+                        write_msg(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": nested.get("id"),
+                                "result": {
+                                    "accepted": accept_steer,
+                                    "mode": "steered" if accept_steer else "idle",
+                                },
+                            }
+                        )
+                    elif nested.get("method") == "session/prompt" and os.environ.get("ACPC_MOCK_MID_PROMPTS"):
+                        nested_params = nested.get("params") or {}
+                        nested_prompt = nested_params.get("prompt") or []
+                        text = nested_prompt[0].get("text", "") if nested_prompt else ""
+                        steered.append(text)
+                        deferred_prompt_ids.append(nested.get("id"))
+                    elif nested.get("id") is not None:
+                        write_msg(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": nested.get("id"),
+                                "error": {"code": -32601, "message": "unexpected nested request"},
+                            }
+                        )
+                if not protocol_v1:
+                    for deferred_id in deferred_prompt_ids:
+                        write_msg({"jsonrpc": "2.0", "id": deferred_id, "result": {}})
+                reply = "steer-echo:" + ",".join(steered or ["missing"])
+            elif prompt_text == "approval keep":
                 write_msg(
                     {
                         "jsonrpc": "2.0",
@@ -237,7 +366,7 @@ def mock_agent():
                         },
                     }
                 )
-                response = sys.stdin.readline()
+                response = mock_readline()
                 reply = "approval done"
             elif prompt_text == "form test":
                 write_msg(
@@ -270,7 +399,7 @@ def mock_agent():
                         },
                     }
                 )
-                response_line = sys.stdin.readline()
+                response_line = mock_readline()
                 try:
                     response_msg = json.loads(response_line)
                     content = (response_msg.get("result") or {}).get("content") or {}
@@ -282,6 +411,44 @@ def mock_agent():
                     str(content.get("c_bool", "missing")).lower(),
                     content.get("d_enum", "missing"),
                 )
+            elif prompt_text == "question one":
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "pty-question-one",
+                        "method": "elicitation/create",
+                        "params": {
+                            "sessionId": session_id,
+                            "mode": "form",
+                            "message": "Single decision",
+                            "requestedSchema": {
+                                "type": "object",
+                                "required": ["question_1"],
+                                "properties": {
+                                    "question_1": {
+                                        "type": "string",
+                                        "title": "Pick the only option?",
+                                        "oneOf": [
+                                            {"const": "alpha", "title": "Alpha"},
+                                            {"const": "beta", "title": "Beta"},
+                                        ],
+                                    },
+                                    "question_1_note": {
+                                        "type": "string",
+                                        "title": "Note for only option",
+                                    },
+                                },
+                            },
+                        },
+                    }
+                )
+                response_line = mock_readline()
+                try:
+                    response_msg = json.loads(response_line)
+                    content = (response_msg.get("result") or {}).get("content") or {}
+                except json.JSONDecodeError:
+                    content = {}
+                reply = "one:{}".format(content.get("question_1", "missing"))
             elif prompt_text == "question test":
                 write_msg(
                     {
@@ -332,17 +499,19 @@ def mock_agent():
                         },
                     }
                 )
-                response_line = sys.stdin.readline()
+                response_line = mock_readline()
                 try:
                     response_msg = json.loads(response_line)
                     content = (response_msg.get("result") or {}).get("content") or {}
                 except json.JSONDecodeError:
                     content = {}
                 reply = "q:{}:{}:{}".format(
-                    content.get("question_1", "missing"),
+                    content.get("question_1") or content.get("question_1_other", "missing"),
                     content.get("question_1_note", "none"),
                     ",".join(content.get("question_2", [])) if isinstance(content.get("question_2"), list) else "missing",
                 )
+                if "question_2_note" in content:
+                    reply += ":" + str(content.get("question_2_note"))
             elif prompt_text == "markdown test":
                 reply = "# Title\n\n- item with **bold** and `code`\n\n| Name | Count |\n| --- | ---: |\n| alpha | 12 |\n\n```rust\nfn main() {}\n```"
             elif role == "lead" and "ACPC SUBAGENT OPERATION RESULTS:" not in prompt_text and "ACPC SUBAGENT JOIN:" not in prompt_text:
@@ -395,7 +564,7 @@ def mock_agent():
                             },
                         }
                     )
-                    sys.stdin.readline()
+                    mock_readline()
                 write_msg(
                     {
                         "jsonrpc": "2.0",
@@ -496,6 +665,23 @@ def mock_agent():
                     }
                 )
                 reply = "detail done"
+            elif prompt_text == "stream test":
+                for index in range(48):
+                    write_msg(
+                        {
+                            "jsonrpc": "2.0",
+                            "method": "session/update",
+                            "params": {
+                                "sessionId": session_id,
+                                "update": {
+                                    "sessionUpdate": "agent_message_chunk",
+                                    "content": {"type": "text", "text": f"stream-line-{index:03d}\n"},
+                                },
+                            },
+                        }
+                    )
+                    time.sleep(0.025)
+                reply = "stream end"
             elif prompt_text == "markdown link":
                 reply = ("# See [tmp/plan/02-head.md](file:///home/user/tmp/plan/02-head.md) details\n\n"
                          "- [tmp/plan/01-file.md](file:///home/user/tmp/plan/01-file.md) "
@@ -551,7 +737,7 @@ def mock_agent():
                         },
                     }
                 )
-                response_line = sys.stdin.readline()
+                response_line = mock_readline()
                 try:
                     response_msg = json.loads(response_line)
                     content = (response_msg.get("result") or {}).get("content") or {}
@@ -587,11 +773,28 @@ def mock_agent():
                         "update": {
                             "sessionUpdate": "state_update",
                             "state": "idle",
-                            "stopReason": "end_turn",
+                            "stopReason": stop_reason,
                         },
                     },
                 }
             )
+            if protocol_v1:
+                write_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {"stopReason": stop_reason},
+                    }
+                )
+                if "slow steer" in prompt_text:
+                    for deferred_id in deferred_prompt_ids:
+                        write_msg(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": deferred_id,
+                                "result": {"stopReason": stop_reason},
+                            }
+                        )
 
 
 def mock_login():
@@ -627,7 +830,7 @@ def run_pty(cmd, interactions, extra_env=None, include_raw=False, with_screen=Fa
                     chunk = os.read(master_fd, 4096)
                     if not chunk:
                         break
-                    if b"\x1b[6n" in chunk:
+                    if b"\x1b[6n" in chunk and not os.environ.get("ACPC_PTY_NO_CPR"):
                         os.write(master_fd, b"\x1b[1;1R")
                     collected.extend(chunk)
                     screen.feed(chunk)
@@ -1244,38 +1447,27 @@ def check_history_replacement_deletion_and_live_decision(cwd, data_dir):
     seed_turn_history(data_dir, cwd, turns=13)
     mutate_history_replacement(data_dir)
 
-    def interact(fd, pump, text):
-        deadline = time.monotonic() + 8.0
-        while time.monotonic() < deadline:
-            pump(0.15)
-            if "replacement survived tool" in text():
-                break
-        assert "replacement survived tool" in text(), f"replacement missing: {text()[-700:]}"
-        assert "outdated replacement source" not in text(), f"outdated message visible: {text()[-700:]}"
-        assert "deleted message marker" not in text(), f"deleted message visible: {text()[-700:]}"
-        assert "temporary tool" not in text(), f"deleted tool visible: {text()[-700:]}"
+    def interact(fd, pump, text, screen):
+        wait_screen(screen, pump, "replacement survived tool", timeout=8.0)
+        for stale in ("outdated replacement source", "deleted message marker", "temporary tool"):
+            assert stale not in screen(), f"{stale} visible on screen:\n{screen()}"
+            assert stale not in text(), f"{stale} painted in output stream"
         os.write(fd, b"approval keep\r")
-        deadline = time.monotonic() + 6.0
-        while time.monotonic() < deadline:
-            pump(0.15)
-            if "live approval survives paging" in text():
-                break
-        assert "live approval survives paging" in text(), f"live decision missing: {text()[-800:]}"
-        for _ in range(14):
+        wait_screen(screen, pump, "live approval survives paging", timeout=6.0)
+        deadline = time.monotonic() + 10.0
+        while "answer-0" not in screen() and time.monotonic() < deadline:
             os.write(fd, b"\x1b[5~")
-            pump(0.04)
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            pump(0.15)
-            if "answer-0" in text():
-                break
-        assert "answer-0" in text(), f"older page missing: {text()[-800:]}"
-        assert "live approval survives paging" in text(), f"live decision lost after paging: {text()[-900:]}"
-        close_after(fd, pump, text, "answer-0", ctrl_c_count=3)
+            pump(0.1)
+        assert "answer-0" in screen(), f"older page missing:\n{screen()}"
+        assert "live approval survives paging" in screen(), (
+            f"live decision lost after paging:\n{screen()}"
+        )
+        exit_tui(fd, pump)
 
-    code, out = run_pty(
+    code, out, final = run_pty(
         [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir), "--continue"],
         interact,
+        with_screen=True,
     )
     assert code == 0, f"replacement/decision history exited with {code}: {out[-600:]}"
 
@@ -1364,24 +1556,27 @@ def check_large_history_paging_and_checkpoint(cwd, data_dir):
     assert repaired is not None and repaired[0] != "corrupted", "mutated checkpoint was not rebuilt"
     assert repaired[0] == original_checksum, f"rebuilt checkpoint changed unexpectedly: {repaired[0]} != {original_checksum}"
 
-    def older_interact(fd, pump, text):
+    def older_interact(fd, pump, _text, screen):
         deadline = time.monotonic() + 8.0
         while time.monotonic() < deadline:
             pump(0.15)
-            if "answer-12" in text():
+            if "answer-12" in screen():
                 break
-        assert "answer-0" not in text(), "older turn visible before paging"
-        for _ in range(12):
+        assert "answer-0" not in screen(), "older turn visible before paging"
+        deadline = time.monotonic() + 8.0
+        while "answer-0" not in screen() and time.monotonic() < deadline:
             os.write(fd, b"\x1b[5~")
-            pump(0.04)
-        close_after(fd, pump, text, "answer-0", timeout=5.0)
+            pump(0.08)
+        assert "answer-0" in screen(), f"older page did not load:\n{screen()}"
+        exit_tui(fd, pump)
 
-    code, out = run_pty(
+    code, out, final_screen = run_pty(
         [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir), "--continue"],
         older_interact,
+        with_screen=True,
     )
     assert code == 0, f"older history paging exited with {code}: {out[-500:]}"
-    assert "answer-0" in out, f"older page did not load: {out[-700:]}"
+    assert "answer-0" in final_screen, f"older page did not load: {final_screen}"
 
 
 def check_offline_history_hides_stale_approval(cwd, data_dir):
@@ -1443,6 +1638,19 @@ def wait_screen(screen, pump, marker, timeout=6.0):
     raise AssertionError(f"missing {marker!r} on screen:\n{screen()}")
 
 
+def wait_screen_clear(screen, pump, markers, timeout=6.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        pump(0.08)
+        if not any(marker in screen() for marker in markers):
+            return
+    raise AssertionError(f"markers {markers!r} still on screen:\n{screen()}")
+
+
+def mouse_move(fd, col, row):
+    os.write(fd, f"\x1b[<35;{col};{row}M".encode())
+
+
 def mouse_click(fd, col, row):
     os.write(fd, f"\x1b[<0;{col};{row}M".encode())
     os.write(fd, f"\x1b[<0;{col};{row}m".encode())
@@ -1496,12 +1704,12 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         wait_screen(screen, pump, "Copied (1 line(s), 20 chars)")
 
         os.write(fd, b"/model\r")
-        wait_screen(screen, pump, "Effort: ● Medium")
+        wait_screen(screen, pump, "Effort (ACP thought_level): ● Medium")
         assert "Alpha Fast" in screen() and "Beta Deep" in screen(), (
             f"model rows missing:\n{screen()}"
         )
         os.write(fd, b"\x1b[C")
-        wait_screen(screen, pump, "Effort: ● High")
+        wait_screen(screen, pump, "Effort (ACP thought_level): ● High")
         os.write(fd, b"\x1b")
         pump(0.2)
 
@@ -1627,6 +1835,73 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
     assert "48;2;248;246;239" in reopen_raw, "persisted light theme was not active on first repaint"
 
 
+def check_setup_model_picker_per_model_effort(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"/setup\r")
+        wait_screen(screen, pump, "● Configured")
+        pump(0.8)
+        os.write(fd, b"\x1b[B")
+        pump(0.08)
+        os.write(fd, b"\x1b[B")
+        pump(0.08)
+        os.write(fd, b"m")
+        wait_screen(screen, pump, "Default Model for 'main'", timeout=3.0)
+        wait_screen(screen, pump, "Effort (ACP thought_level): ● Medium", timeout=5.0)
+        assert "Alpha Fast" in screen() and "Beta Deep" in screen() and "Orchestrator" in screen(), (
+            f"probed model rows missing from setup picker:\n{screen()}"
+        )
+        os.write(fd, b"\x1b[B")
+        wait_screen_clear(screen, pump, ("Probing 'main'", "Loading models"), timeout=6.0)
+        wait_screen(screen, pump, "Effort (ACP thought_level): ● Medium", timeout=2.0)
+        for _ in range(2):
+            os.write(fd, b"\x1b[C")
+            pump(0.08)
+        wait_screen(screen, pump, "Effort (ACP thought_level): ● Xhigh", timeout=2.0)
+        os.write(fd, b"\x1b[B")
+        wait_screen_clear(screen, pump, ("Probing 'main'", "Loading models"), timeout=6.0)
+        wait_screen(screen, pump, "Effort not supported", timeout=2.0)
+        os.write(fd, b"\x1b[A")
+        wait_screen(screen, pump, "Effort (ACP thought_level): ● Xhigh", timeout=2.0)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "'main' default model: model-beta", timeout=5.0)
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"setup model picker TUI exited with {code}: {out[-500:]}"
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    default_model = connection.execute(
+        "SELECT default_model FROM harnesses WHERE harness_id = 'main'"
+    ).fetchone()
+    effort = connection.execute(
+        "SELECT thought_level FROM harness_model_effort WHERE harness_id = 'main' AND model_id = 'model-beta'"
+    ).fetchone()
+    probed = dict(
+        connection.execute(
+            "SELECT model_id, COUNT(*) FROM harness_model_effort_options WHERE harness_id = 'main' GROUP BY model_id"
+        ).fetchall()
+    )
+    probe_marks = {
+        row[0]
+        for row in connection.execute(
+            "SELECT model_id FROM harness_model_effort_probes WHERE harness_id = 'main'"
+        ).fetchall()
+    }
+    connection.close()
+    assert default_model is not None and default_model[0] == "model-beta", (
+        f"default model was not persisted: {default_model}"
+    )
+    assert effort is not None and effort[0] == "xhigh", f"model effort was not persisted: {effort}"
+    assert probed.get("model-beta") == 4, f"beta effort options were not cached per model: {probed}"
+    assert "model-orchestrator" in probe_marks and "model-orchestrator" not in probed, (
+        f"empty orchestrator effort probe was not remembered: marks={probe_marks} options={probed}"
+    )
+
+
 def check_a4_structured_form(cwd, data_dir):
     def interact(fd, pump, _text, screen):
         pump(0.8)
@@ -1725,6 +2000,389 @@ def check_interactive_ux_upgrades(cwd, data_dir):
     )
     assert code == 0, f"interactive UX upgrades TUI exited with {code}: {out[-500:]}"
     assert "q:postgres:fast path:linux,macos" in final, f"question submission missing:\n{final}"
+
+
+def check_question_form_acceptance(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+
+        os.write(fd, b"question one\r")
+        wait_screen(screen, pump, "Pick the only option?")
+        assert "Single choice" in screen(), f"single-choice badge missing:\n{screen()}"
+        assert "○" in screen(), f"single-choice radio glyphs missing:\n{screen()}"
+        assert "[ ] Q1" not in screen() and "✓ Submit" not in screen(), (
+            f"single-question form still shows redundant tabs:\n{screen()}"
+        )
+        pump(0.3)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "one:alpha")
+
+        os.write(fd, b"question test\r")
+        wait_screen(screen, pump, "Which storage engine?")
+        assert "Single choice" in screen(), f"single-choice badge missing:\n{screen()}"
+        assert "○" in screen(), f"radio glyphs missing:\n{screen()}"
+        assert "1-9/Enter select" in screen(), f"single-choice footer missing:\n{screen()}"
+        os.write(fd, b"n")
+        os.write(fd, b"storage note")
+        os.write(fd, b"\r")
+        pump(0.1)
+        os.write(fd, b"3")
+        wait_screen(screen, pump, "type custom answer")
+        assert "Which storage engine?" in screen(), (
+            f"question title scrolled away while editing Other:\n{screen()}"
+        )
+        assert "Esc back to options" in screen(), f"Other footer missing:\n{screen()}"
+        os.write(fd, b"custom storage")
+        os.write(fd, b"\x1b")
+        pump(0.12)
+        assert "Cancel questions?" not in screen(), (
+            f"Esc inside Other opened cancel confirmation instead of leaving edit mode:\n{screen()}"
+        )
+        os.write(fd, b"\r")
+        pump(0.08)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Target platforms?")
+        assert "Multiple choice" in screen(), f"multi-choice badge missing:\n{screen()}"
+        assert "☐" in screen(), f"multi-choice checkbox glyphs missing:\n{screen()}"
+        assert "Space/1-9 toggle" in screen(), f"multi-choice footer missing:\n{screen()}"
+        os.write(fd, b"1")
+        pump(0.06)
+        os.write(fd, b"2")
+        pump(0.06)
+        assert "☑" in screen(), f"checked multi-choice glyph missing:\n{screen()}"
+        os.write(fd, b"n")
+        os.write(fd, b"platform note")
+        assert "Target platforms?" in screen(), (
+            f"question title scrolled away while editing a note:\n{screen()}"
+        )
+        os.write(fd, b"\r")
+        pump(0.08)
+        os.write(fd, b"\t")
+        wait_screen(screen, pump, "Review answers")
+        assert "custom storage" in screen(), f"custom Other missing from review:\n{screen()}"
+        pump(0.3)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "q:custom storage:storage note:linux,macos:platform note", timeout=6.0)
+        flat = " ".join(screen().split())
+        assert "Which storage engine?: custom storage" in flat, (
+            f"custom Other summary did not use the parent question title:\n{screen()}"
+        )
+        assert "note: storage note" in flat, f"question note missing from summary:\n{screen()}"
+        assert "Other: custom storage" not in flat, (
+            f"custom Other summary used the companion field title:\n{screen()}"
+        )
+
+        os.write(fd, b"question test\r")
+        wait_screen(screen, pump, "Single choice")
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Cancel questions?")
+        os.write(fd, b"\x1b")
+        pump(0.12)
+        assert "Cancel questions?" not in screen(), (
+            f"Esc did not dismiss cancel confirmation:\n{screen()}"
+        )
+        assert "Single choice" in screen(), f"form closed instead of resuming edit:\n{screen()}"
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Cancel questions?")
+        os.write(fd, b"n")
+        pump(0.12)
+        assert "Cancel questions?" not in screen(), (
+            f"N did not dismiss cancel confirmation:\n{screen()}"
+        )
+        assert "Single choice" in screen(), f"N closed the form:\n{screen()}"
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Cancel questions?")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Form cancelled", timeout=4.0)
+        pump(1.0)
+        assert "Single choice" not in screen(), (
+            f"cancelled form re-opened while resolution was in flight:\n{screen()}"
+        )
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"question form acceptance TUI exited with {code}: {out[-500:]}"
+    assert "q:custom storage:storage note:linux,macos:platform note" in final, (
+        f"custom question submission missing:\n{final}"
+    )
+
+
+def screen_row(text, marker):
+    for index, line in enumerate(text.splitlines()):
+        if marker in line:
+            return index
+    return None
+
+
+def check_scroll_anchoring(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"stream test\r")
+        wait_screen(screen, pump, "stream-line-012", timeout=4.0)
+        os.write(fd, b"\x1b[5~")
+        pump(0.15)
+        before = screen_row(screen(), "stream-line-012")
+        assert before is not None, f"anchor line missing after scrolling up:\n{screen()}"
+        pump(0.55)
+        after = screen_row(screen(), "stream-line-012")
+        assert after == before, (
+            f"streaming dragged the viewport while the user was scrolled up: before row {before}, after row {after}:\n{screen()}"
+        )
+        assert "new" in screen() and "↓" in screen(), (
+            f"unread jump-to-bottom pill missing while scrolled up:\n{screen()}"
+        )
+        os.write(fd, b"\x1b[F")
+        wait_screen(screen, pump, "stream end", timeout=4.0)
+        pump(0.35)
+        bottom_row = screen_row(screen(), "stream end")
+        assert bottom_row is not None, f"stream end missing after jumping to bottom:\n{screen()}"
+        assert "↓" not in screen(), f"unread pill remained after jumping to bottom:\n{screen()}"
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"scroll anchoring TUI exited with {code}: {out[-500:]}"
+    assert "stream end" in final, f"stream output missing:\n{final}"
+
+
+def check_hover_highlight(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"detail test\r")
+        wait_screen(screen, pump, "detail done")
+        pump(0.3)
+        terminal = screen.__self__
+        lines = terminal.lines()
+        row = next(
+            (index for index, line in enumerate(lines) if "▸ Thinking" in line),
+            None,
+        )
+        assert row is not None, f"thinking fold row missing:\n{screen()}"
+        mouse_move(fd, 12, row + 1)
+        pump(0.35)
+        line = terminal.lines()[row]
+        content_width = max(1, len(line) - 1)
+        visible = [
+            index for index, ch in enumerate(line[:content_width]) if not ch.isspace()
+        ]
+        assert visible, f"thinking fold row became blank after hover:\n{screen()}"
+        first, last = visible[0], visible[-1]
+        backgrounds = terminal.bg_grid[row][first : last + 1]
+        expected = ("indexed", 238)
+        missing = [
+            (first + offset, bg)
+            for offset, bg in enumerate(backgrounds)
+            if bg != expected
+        ]
+        assert not missing, (
+            f"hover highlight is chopped or missing inside columns {first}..={last}: {missing[:12]}\n{line!r}\n{screen()}"
+        )
+        trailing = terminal.bg_grid[row][last + 1 : content_width]
+        assert all(bg != expected for bg in trailing), (
+            f"hover highlight spilled past the end of the content span at column {last}:\n{line!r}"
+        )
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"hover highlight TUI exited with {code}: {out[-500:]}"
+    assert "detail done" in final, f"detail output missing:\n{final}"
+
+
+def check_mid_turn_steering(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"slow steer\r")
+        pump(0.25)
+        os.write(fd, b"mid correction\r")
+        wait_screen(screen, pump, "mid correction", timeout=0.45)
+        wait_screen(screen, pump, "steer-echo:mid correction", timeout=5.0)
+        for index in range(11):
+            prompt = f"replay filler {index}"
+            os.write(fd, prompt.encode() + b"\r")
+            wait_screen(screen, pump, f"echo(model-alpha): {prompt}", timeout=3.0)
+        os.write(fd, b"\x12")
+        wait_screen(screen, pump, "Enter resume")
+        pump(0.3)
+        os.write(fd, b"\r")
+        pump(1.2)
+        os.write(fd, b"\x1b[H")
+        pump(0.3)
+        assert "slow steer" in screen() and "mid correction" in screen(), (
+            f"native steering turn incomplete after resume replay:\n{screen()}"
+        )
+        assert screen().count("› mid correction") == 1, (
+            f"steered user prompt rendered zero times or duplicated after replay:\n{screen()}"
+        )
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+        rows=80,
+    )
+    assert code == 0, f"mid-turn steering TUI exited with {code}: {out[-500:]}"
+    assert "steer-echo:mid correction" in final, f"steered reply missing:\n{final}"
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    rows = connection.execute(
+        "SELECT kind, payload FROM session_events ORDER BY seq"
+    ).fetchall()
+    connection.close()
+    submitted = [json.loads(payload) for kind, payload in rows if kind == "prompt_submitted"]
+    assert len(submitted) == 13, f"expected steered turn plus replay filler submissions: {rows}"
+    assert submitted[0].get("text") == "slow steer", f"unexpected first submission: {submitted}"
+    assert submitted[1].get("text") == "mid correction", f"unexpected steered submission: {submitted}"
+    assert submitted[0].get("turn_id") and submitted[0].get("turn_id") == submitted[1].get("turn_id"), (
+        f"steered input did not join the active turn: {submitted}"
+    )
+    assert submitted[1].get("steered") is True, f"steering metadata missing: {submitted}"
+    assert submitted[1].get("source_turn_id") and submitted[1].get("source_turn_id") != submitted[1].get("turn_id"), (
+        f"steered source queue metadata missing: {submitted}"
+    )
+    cancelled = [kind for kind, _payload in rows if kind in ("prompt_cancel_requested", "prompt_cancelled")]
+    assert not cancelled, f"native steering cancelled the active turn: {rows}"
+
+
+def check_mid_turn_idle_requeue(cwd, data_dir):
+    trace_path = Path(data_dir).parent / "steer-idle.trace"
+
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"slow steer\r")
+        pump(0.25)
+        os.write(fd, b"first idle\r")
+        pump(0.15)
+        os.write(fd, b"second idle\r")
+        wait_screen(screen, pump, "steer-echo:missing", timeout=5.0)
+        wait_screen(screen, pump, "echo(model-alpha): first idle", timeout=5.0)
+        wait_screen(screen, pump, "echo(model-alpha): second idle", timeout=5.0)
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"idle steering requeue TUI exited with {code}: {out[-500:]}"
+    assert "echo(model-alpha): second idle" in final, f"idle steered input missing:\n{final}"
+    steered_texts = []
+    for line in trace_path.read_text(encoding="utf-8").splitlines():
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if msg.get("method") != "session/steer":
+            continue
+        prompt = ((msg.get("params") or {}).get("prompt") or [])
+        if prompt:
+            steered_texts.append(prompt[0].get("text"))
+    assert steered_texts.count("first idle") == 1, (
+        f"idle steering input was re-forwarded or dropped: {steered_texts}"
+    )
+    assert steered_texts.count("second idle") == 1, (
+        f"follow-up steering input was re-forwarded or dropped: {steered_texts}"
+    )
+
+
+def check_mid_turn_cancel_fallback(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"slow cancel\r")
+        pump(0.25)
+        os.write(fd, b"follow up\r")
+        wait_screen(screen, pump, "Cancelling turn", timeout=2.0)
+        wait_screen(screen, pump, "echo(model-alpha): follow up", timeout=5.0)
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"mid-turn fallback TUI exited with {code}: {out[-500:]}"
+    assert "echo(model-alpha): follow up" in final, f"fallback prompt missing:\n{final}"
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    rows = connection.execute(
+        "SELECT kind, payload FROM session_events ORDER BY seq"
+    ).fetchall()
+    connection.close()
+    kinds = [kind for kind, _payload in rows]
+    assert "prompt_cancel_requested" in kinds, f"fallback did not request cancellation: {rows}"
+    assert "prompt_cancelled" in kinds, f"fallback cancellation was not persisted: {rows}"
+    submitted = [json.loads(payload) for kind, payload in rows if kind == "prompt_submitted"]
+    assert len(submitted) == 2, f"expected original plus fallback submissions: {rows}"
+    assert submitted[0].get("turn_id") != submitted[1].get("turn_id"), (
+        f"fallback prompt reused the cancelled turn: {submitted}"
+    )
+
+
+def check_mid_turn_orchestration(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"slow steer\r")
+        trace_path = Path(data_dir).parent / "orch-steer-lead.trace"
+        deadline = time.monotonic() + 4.0
+        running = False
+        while time.monotonic() < deadline and not running:
+            if trace_path.exists():
+                for line in trace_path.read_text(encoding="utf-8").splitlines():
+                    try:
+                        running = json.loads(line).get("method") == "session/prompt"
+                    except json.JSONDecodeError:
+                        running = False
+                    if running:
+                        break
+            if not running:
+                pump(0.05)
+        assert running, "orchestrated lead did not receive its first prompt"
+        os.write(fd, b"mid correction\r")
+        wait_screen(screen, pump, "mid correction", timeout=2.0)
+        wait_screen(screen, pump, "steer-echo:mid correction", timeout=6.0)
+        wait_screen(screen, pump, "Type a message or /help", timeout=4.0)
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [
+            str(acpc_binary()),
+            "--cwd",
+            str(cwd),
+            "--data-dir",
+            str(data_dir),
+            "--harness",
+            "lead",
+            "--worker",
+            "worker",
+            "--allow-automated-workers",
+        ],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"orchestrated mid-turn steering TUI exited with {code}: {out[-500:]}"
+    assert "steer-echo:mid correction" in final, f"orchestrated steered reply missing:\n{final}"
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    rows = connection.execute(
+        "SELECT kind, payload FROM session_events ORDER BY seq"
+    ).fetchall()
+    connection.close()
+    submitted = [json.loads(payload) for kind, payload in rows if kind == "prompt_submitted"]
+    assert len(submitted) == 2, f"expected original plus steered submissions: {rows}"
+    assert submitted[0].get("turn_id") and submitted[0].get("turn_id") == submitted[1].get("turn_id"), (
+        f"orchestrated steering did not join the active turn: {submitted}"
+    )
+    assert submitted[1].get("steered") is True, f"orchestrated steering metadata missing: {submitted}"
+    cancelled = [kind for kind, _payload in rows if kind in ("prompt_cancel_requested", "prompt_cancelled")]
+    assert not cancelled, f"orchestrated native steering cancelled the active turn: {rows}"
 
 
 def check_conversation_commands(cwd, data_dir):
@@ -1856,8 +2514,8 @@ def check_module05_acceptance(cwd, data_dir):
         assert "Ay question?" not in screen(), (
             f"questions not in schema order (q_a rendered before q_b):\n{screen()}"
         )
-        for glyph in ("\u2611", "\u2610", "\u25cb"):
-            assert glyph not in screen(), f"legacy glyph {glyph!r} still rendered:\n{screen()}"
+        assert "○" in screen(), f"single-choice radio glyph missing:\n{screen()}"
+        assert "( )" not in screen(), f"legacy ASCII radio glyph still rendered:\n{screen()}"
         pump(0.2)
         os.write(fd, b"n")
         wait_screen(screen, pump, "Note")
@@ -2434,6 +3092,92 @@ def main():
                 consumer_subscription=True,
             )
 
+        seed_harness(
+            acpc_binary(),
+            base / "data-setup-picker",
+            "main",
+            sys.executable,
+            args=[str(SCRIPT), "--mock-agent"],
+            env={"ACPC_PTY_ROLE": "single"},
+            default=True,
+        )
+
+        seed_harness(
+            acpc_binary(),
+            base / "data-steer",
+            "main",
+            sys.executable,
+            args=[str(SCRIPT), "--mock-agent"],
+            env={"ACPC_PTY_ROLE": "single", "ACPC_MOCK_STEER": "1", "ACPC_MOCK_STEER_DELAY": "0.9"},
+            default=True,
+        )
+
+        seed_harness(
+            acpc_binary(),
+            base / "data-steer-fallback",
+            "main",
+            sys.executable,
+            args=[str(SCRIPT), "--mock-agent"],
+            env={"ACPC_PTY_ROLE": "single"},
+            default=True,
+        )
+
+        seed_harness(
+            acpc_binary(),
+            base / "data-steer-prompt",
+            "main",
+            sys.executable,
+            args=[str(SCRIPT), "--mock-agent"],
+            env={"ACPC_PTY_ROLE": "single", "ACPC_MOCK_MID_PROMPTS": "1"},
+            default=True,
+        )
+
+        seed_harness(
+            acpc_binary(),
+            base / "data-steer-idle",
+            "main",
+            sys.executable,
+            args=[str(SCRIPT), "--mock-agent"],
+            env={
+                "ACPC_PTY_ROLE": "single",
+                "ACPC_MOCK_STEER": "1",
+                "ACPC_MOCK_STEER_IDLE": "1",
+                "ACPC_MOCK_TRACE": str(base / "steer-idle.trace"),
+            },
+            default=True,
+        )
+
+        seed_harness(
+            acpc_binary(),
+            base / "data-devin-shaped",
+            "main",
+            sys.executable,
+            args=[str(SCRIPT), "--mock-agent"],
+            env={"ACPC_PTY_ROLE": "single", "ACPC_MOCK_MID_PROMPTS": "1", "ACPC_MOCK_VERSION": "1"},
+            default=True,
+        )
+
+        seed_harness(
+            acpc_binary(),
+            base / "data-orch-steer",
+            "lead",
+            sys.executable,
+            args=[str(SCRIPT), "--mock-agent"],
+            env={
+                "ACPC_PTY_ROLE": "lead",
+                "ACPC_MOCK_STEER": "1",
+                "ACPC_MOCK_TRACE": str(base / "orch-steer-lead.trace"),
+            },
+        )
+        seed_harness(
+            acpc_binary(),
+            base / "data-orch-steer",
+            "worker",
+            sys.executable,
+            args=[str(SCRIPT), "--mock-agent"],
+            env={"ACPC_PTY_ROLE": "worker"},
+        )
+
         for folder in ("data-a5", "data-a5-3"):
             seed_harness(
                 acpc_binary(),
@@ -2453,8 +3197,18 @@ def main():
         )
         check_fullscreen_zero_arg_and_fusion(workspace, base / "data-pty")
         check_a4_keyboard_effort_theme_mouse(workspace, base / "data-a4")
+        check_setup_model_picker_per_model_effort(workspace, base / "data-setup-picker")
         check_a4_structured_form(workspace, base / "data-a4-form")
         check_interactive_ux_upgrades(workspace, base / "data-ux")
+        check_question_form_acceptance(workspace, base / "data-ux")
+        check_scroll_anchoring(workspace, base / "data-ux")
+        check_hover_highlight(workspace, base / "data-ux")
+        check_mid_turn_steering(workspace, base / "data-steer")
+        check_mid_turn_steering(workspace, base / "data-steer-prompt")
+        check_mid_turn_steering(workspace, base / "data-devin-shaped")
+        check_mid_turn_idle_requeue(workspace, base / "data-steer-idle")
+        check_mid_turn_cancel_fallback(workspace, base / "data-steer-fallback")
+        check_mid_turn_orchestration(workspace, base / "data-orch-steer")
         check_module05_acceptance(workspace, base / "data-m05")
         check_conversation_commands(workspace, base / "data-ux")
         check_lazy_launch_and_failed_draft(workspace, base / "data-lazy", base / "data-failed", base)

@@ -8,7 +8,9 @@ use crate::tui_app::form_input::activate_question_row;
 use crate::tui_app::form_state::{FormLayout, QuestionFocus};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input_clipboard::hotkey_to_decision;
-use crate::tui_app::model_picker_input::{apply_model_picker_choice, resolve_picker_selection};
+use crate::tui_app::model_picker_input::{
+    apply_model_picker_choice, resolve_picker_selection, sync_model_picker_row_change,
+};
 use crate::tui_app::overlay_state::{Overlay, SetupStep, session_matches};
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
@@ -84,7 +86,7 @@ pub fn dispatch_click(
             if state.session_history.truncated_newer {
                 return UiAction::JumpLatestHistory;
             }
-            state.scroll_from_bottom = 0;
+            state.scroll_transcript_bottom();
             UiAction::None
         }
         HitTarget::WelcomeAction(cmd) => dispatch_composer_line(state, cmd),
@@ -154,8 +156,9 @@ pub fn dispatch_click(
                         return action;
                     }
                 }
+                let action = sync_model_picker_row_change(&mut picker);
                 state.overlay = Some(Overlay::ModelPicker(picker));
-                UiAction::None
+                action
             }
             Some(Overlay::ModePicker {
                 modes,
@@ -292,13 +295,35 @@ pub fn dispatch_click(
         HitTarget::PickerAction(kind) => {
             if let Some(Overlay::ModelPicker(mut picker)) = state.overlay.take() {
                 if kind == "probe" {
+                    if matches!(
+                        picker.target,
+                        crate::tui_app::overlay_state::ModelPickerTarget::FormDefaultModel
+                    ) {
+                        state.overlay = Some(Overlay::ModelPicker(picker));
+                        return UiAction::None;
+                    }
                     let id = picker.harness_id.clone();
+                    let model_id = picker.highlighted_model_id();
+                    picker.loading = true;
+                    picker.probing_model = model_id.clone();
                     state.overlay = Some(Overlay::ModelPicker(picker));
-                    return UiAction::ProbeActiveHarnessForPicker(id);
+                    return UiAction::ProbeActiveHarnessForPicker {
+                        harness_id: id,
+                        model_id,
+                    };
                 }
                 if kind == "effort" && !picker.effort_options.is_empty() {
                     picker.effort_selected =
                         (picker.effort_selected + 1) % picker.effort_options.len();
+                    if let (Some(model_id), Some(effort)) = (
+                        picker.highlighted_model_id(),
+                        picker
+                            .effort_options
+                            .get(picker.effort_selected)
+                            .map(|choice| choice.value.clone()),
+                    ) {
+                        picker.model_efforts.insert(model_id, effort);
+                    }
                 }
                 if kind == "save_default"
                     && let Some(chosen) = resolve_picker_selection(&picker)
@@ -404,13 +429,16 @@ pub fn dispatch_click(
         HitTarget::FormSubmit => {
             if let Some(Overlay::Form(mut form)) = state.overlay.take() {
                 let action = match form.build_answer() {
-                    Ok((content, notes)) => UiAction::ResolveForm(
-                        form.decision_id,
-                        FormDecision::Accept {
-                            content,
-                            notes: if notes.is_empty() { None } else { Some(notes) },
-                        },
-                    ),
+                    Ok((content, notes)) => {
+                        form.resolving = true;
+                        UiAction::ResolveForm(
+                            form.decision_id,
+                            FormDecision::Accept {
+                                content,
+                                notes: if notes.is_empty() { None } else { Some(notes) },
+                            },
+                        )
+                    }
                     Err(message) => {
                         form.error = message.clone();
                         state.notice = message;
@@ -423,14 +451,20 @@ pub fn dispatch_click(
             UiAction::None
         }
         HitTarget::FormDecline => {
-            if let Some(Overlay::Form(form)) = state.overlay.take() {
-                return UiAction::ResolveForm(form.decision_id, FormDecision::Decline);
+            if let Some(Overlay::Form(mut form)) = state.overlay.take() {
+                form.resolving = true;
+                let action = UiAction::ResolveForm(form.decision_id, FormDecision::Decline);
+                state.overlay = Some(Overlay::Form(form));
+                return action;
             }
             UiAction::None
         }
         HitTarget::FormCancel => {
-            if let Some(Overlay::Form(form)) = state.overlay.take() {
-                return UiAction::ResolveForm(form.decision_id, FormDecision::Cancel);
+            if let Some(Overlay::Form(mut form)) = state.overlay.take() {
+                form.resolving = true;
+                let action = UiAction::ResolveForm(form.decision_id, FormDecision::Cancel);
+                state.overlay = Some(Overlay::Form(form));
+                return action;
             }
             UiAction::None
         }

@@ -261,7 +261,8 @@ pub fn hover_bg() -> Color {
     match active_theme() {
         ThemeId::Light => Color::Rgb(226, 216, 190),
         ThemeId::Dark => Color::Rgb(33, 45, 41),
-        _ => Color::Reset,
+        ThemeId::Auto => Color::Indexed(238),
+        _ => Color::DarkGray,
     }
 }
 

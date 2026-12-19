@@ -18,6 +18,7 @@ pub(crate) async fn spawn_picker_probe(
     state: &mut TuiState,
     local_cwd: &Path,
     harness_id: String,
+    model_id: Option<String>,
     bg_tx: &mpsc::UnboundedSender<BgResult>,
 ) {
     let found = state.cached_setup.as_ref().and_then(|snap| {
@@ -48,6 +49,7 @@ pub(crate) async fn spawn_picker_probe(
                 harness,
                 local_cwd: local_cwd.to_path_buf(),
                 in_form: false,
+                model_id,
             },
             cancel,
             bg_tx.clone(),
@@ -123,8 +125,24 @@ pub(crate) async fn open_tier_model_picker(
             needs_load = true;
         }
     }
-    let effort_options =
-        crate::tui_app::preference_actions::tier_effort_options(state, tier, &harness_id);
+    let fallback_effort_options = state
+        .cached_setup
+        .as_ref()
+        .and_then(|snapshot| snapshot.harness_effort_options.get(&harness_id))
+        .cloned()
+        .unwrap_or_default();
+    let mut model_effort_options = state
+        .cached_setup
+        .as_ref()
+        .and_then(|snapshot| snapshot.harness_model_effort_options.get(&harness_id))
+        .cloned()
+        .unwrap_or_default();
+    let mut model_efforts = state
+        .cached_setup
+        .as_ref()
+        .and_then(|snapshot| snapshot.harness_model_efforts.get(&harness_id))
+        .cloned()
+        .unwrap_or_default();
     let preferred_effort = state
         .cached_setup
         .as_ref()
@@ -144,15 +162,6 @@ pub(crate) async fn open_tier_model_picker(
                 })
                 .flatten()
         });
-    let effort_selected = preferred_effort
-        .as_deref()
-        .and_then(|current| {
-            effort_options.iter().position(|choice| {
-                choice.value.eq_ignore_ascii_case(current)
-                    || choice.name.eq_ignore_ascii_case(current)
-            })
-        })
-        .unwrap_or(0);
     let current_model = if tier == Tier::Lead {
         state.controls.current_model.clone()
     } else {
@@ -163,13 +172,37 @@ pub(crate) async fn open_tier_model_picker(
                 .and_then(|preference| preference.model_id.clone())
         })
     };
-    let picker = crate::tui_app::overlay_state::ModelPickerState {
+    if tier == Tier::Lead
+        && let Some(model_id) = current_model.as_ref()
+    {
+        let live_options = state
+            .controls
+            .thought_level_option()
+            .and_then(|option| option.select_options().map(<[_]>::to_vec))
+            .unwrap_or_default();
+        model_effort_options.insert(model_id.clone(), live_options);
+        if let Some(effort) = state
+            .controls
+            .thought_level_option()
+            .and_then(|option| option.current_value_str().map(str::to_owned))
+        {
+            model_efforts.insert(model_id.clone(), effort);
+        }
+    }
+    if let (Some(model), Some(effort)) = (current_model.clone(), preferred_effort) {
+        model_efforts.insert(model, effort);
+    }
+    let mut picker = crate::tui_app::overlay_state::ModelPickerState {
         title: format!("{} model · {}", tier.label(), harness_id),
         harness_id: harness_id.clone(),
         models,
         current_model,
-        effort_options,
-        effort_selected,
+        effort_options: fallback_effort_options.clone(),
+        fallback_effort_options,
+        model_effort_options,
+        model_efforts,
+        probing_model: None,
+        effort_selected: 0,
         loading: needs_load,
         query: crate::tui_app::text_input::TextInput::new(query),
         selected: 0,
@@ -178,16 +211,21 @@ pub(crate) async fn open_tier_model_picker(
         target: crate::tui_app::overlay_state::ModelPickerTarget::SessionTier(tier),
         return_to_setup: None,
     };
-    let needs_probe = picker.effort_options.is_empty() || picker.models.is_empty();
+    picker.sync_effort_to_highlighted();
+    let needs_probe = picker.models.is_empty()
+        || picker.has_only_legacy_placeholder()
+        || !picker.highlighted_model_probed();
+    let probe_model = picker.highlighted_model_id();
     state.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
-    if needs_load {
-        let (op_id, _) = state.start_pending_op(PendingOpKind::LoadingModels, "Loading models...");
-        spawn_load_harness_models(op_id, store.clone(), harness_id.clone(), bg_tx.clone());
-    } else if needs_probe {
+    if needs_probe {
         if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut() {
             picker.loading = true;
+            picker.probing_model = probe_model.clone();
         }
-        spawn_picker_probe(store, state, local_cwd, harness_id, bg_tx).await;
+        spawn_picker_probe(store, state, local_cwd, harness_id, probe_model, bg_tx).await;
+    } else if needs_load {
+        let (op_id, _) = state.start_pending_op(PendingOpKind::LoadingModels, "Loading models...");
+        spawn_load_harness_models(op_id, store.clone(), harness_id.clone(), bg_tx.clone());
     }
 }
 
@@ -349,6 +387,11 @@ pub(crate) async fn apply_tier_effort(
                 });
                 entry.model_id = Some(model_id.clone());
                 entry.effort = Some(level.to_owned());
+                snapshot
+                    .harness_model_efforts
+                    .entry(harness_id.to_owned())
+                    .or_default()
+                    .insert(model_id.clone(), level.to_owned());
             }
             let scope = if tier == Tier::Lead && live_note.is_none() {
                 ""
@@ -363,6 +406,93 @@ pub(crate) async fn apply_tier_effort(
         }
         Err(error) => {
             state.set_toast(format!("Effort save failed: {error}"), ToastKind::Error);
+        }
+    }
+}
+
+pub(crate) async fn select_tier_model(
+    active: &mut Option<ActiveSession>,
+    store: &LocalEventStore,
+    state: &mut TuiState,
+    tier: Tier,
+    harness_id: String,
+    model_id: String,
+    effort: Option<String>,
+) {
+    let mut live_note = None::<String>;
+    if tier == Tier::Lead
+        && let Some(live) = active.as_mut()
+    {
+        match live.live.set_model(model_id.clone()).await {
+            Ok(()) => {
+                state.controls = live.live.controls().await;
+                if let Some(level) = effort.as_deref()
+                    && let Err(error) = live.live.set_thought_level(level.to_owned()).await
+                {
+                    live_note = Some(format!("effort apply failed: {error}"));
+                }
+                state.controls = live.live.controls().await;
+            }
+            Err(error) => {
+                live_note = Some(format!("live apply failed: {error}"));
+            }
+        }
+    }
+    match store
+        .set_tier_preferences(tier, &harness_id, Some(&model_id), effort.as_deref(), None)
+        .await
+    {
+        Ok(values) => {
+            if let Some(snapshot) = state.cached_setup.as_mut() {
+                snapshot
+                    .tier_preferences
+                    .insert((tier, harness_id.clone()), values);
+                if let Some(effort) = effort.as_ref() {
+                    snapshot
+                        .harness_model_efforts
+                        .entry(harness_id.clone())
+                        .or_default()
+                        .insert(model_id.clone(), effort.clone());
+                }
+                if tier == Tier::Lead {
+                    let live_options = state
+                        .controls
+                        .thought_level_option()
+                        .and_then(|option| option.select_options().map(<[_]>::to_vec))
+                        .unwrap_or_default();
+                    snapshot
+                        .harness_model_effort_options
+                        .entry(harness_id.clone())
+                        .or_default()
+                        .insert(model_id.clone(), live_options);
+                }
+            }
+            if tier == Tier::Lead {
+                state.controls.current_model = Some(model_id.clone());
+            }
+            let scope = if tier == Tier::Lead && active.is_some() {
+                "applied"
+            } else {
+                "saved for next launch"
+            };
+            let kind = if live_note.is_some() {
+                ToastKind::Error
+            } else {
+                ToastKind::Success
+            };
+            let toast = match live_note {
+                Some(note) => {
+                    format!("{} model {model_id} {scope}; {note}", tier.label())
+                }
+                None => format!("{} model {model_id} {scope}.", tier.label()),
+            };
+            state.set_toast(toast, kind);
+        }
+        Err(error) => {
+            state.set_toast(
+                format!("Model preference save failed: {error}"),
+                ToastKind::Error,
+            );
         }
     }
 }

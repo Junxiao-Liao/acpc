@@ -15,11 +15,13 @@ export function projectSecretTurns(events: SessionEvent[]): SecretTurns {
       case 'prompt_queued':
         queued.add(id)
         break
-      case 'prompt_submitted':
-        queued.delete(id)
+      case 'prompt_submitted': {
+        const sourceId = typeof event.source_turn_id === 'string' && event.source_turn_id !== '' ? event.source_turn_id : id
+        queued.delete(sourceId)
         activeId = id
         stopping = false
         break
+      }
       case 'queued_prompt_discarded':
         queued.delete(id)
         break

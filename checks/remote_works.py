@@ -176,8 +176,8 @@ def check_local_login_models_and_skills():
             )
             assert (
                 status == 200
-                and len(empty_search["matches"]) == 2
-                and empty_search["total_available"] == 2
+                and len(empty_search["matches"]) == 3
+                and empty_search["total_available"] == 3
             ), empty_search
 
             status, found = http_json(

@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use acpc_protocol::capabilities::SessionControls;
@@ -6,7 +7,7 @@ use acpc_protocol::rpc::{self, RpcMessage};
 use anyhow::{anyhow, ensure};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde_json::{Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -18,6 +19,27 @@ use crate::orchestration::control::{SessionDelegation, SubagentControl};
 use crate::peer::{Peer, reject_agent_request};
 use crate::session_delegation::{delegation_permission_reply, redacted_delegation_params};
 use crate::turn_queue::TurnOutcome;
+
+#[derive(Debug)]
+pub(crate) enum SteerOutcome {
+    Accepted(String),
+    Idle(String),
+    Rejected(String),
+}
+
+pub(crate) struct PromptSteering {
+    pub(crate) requests: mpsc::UnboundedReceiver<String>,
+    pub(crate) outcomes: mpsc::UnboundedSender<SteerOutcome>,
+}
+
+impl PromptSteering {
+    pub(crate) fn new(
+        requests: mpsc::UnboundedReceiver<String>,
+        outcomes: mpsc::UnboundedSender<SteerOutcome>,
+    ) -> Self {
+        Self { requests, outcomes }
+    }
+}
 
 pub struct Session {
     pub(crate) peer: Peer,
@@ -128,7 +150,33 @@ impl Session {
         text: &str,
         broker: Option<&DecisionBroker>,
         cancellation: CancellationToken,
+        on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
+    ) -> anyhow::Result<TurnOutcome> {
+        self.prompt_controlled_inner(text, broker, cancellation, on_update, None, None)
+            .await
+    }
+
+    pub(crate) async fn prompt_controlled_with_steering(
+        &mut self,
+        text: &str,
+        broker: Option<&DecisionBroker>,
+        cancellation: CancellationToken,
+        on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
+        steer_rx: Option<&mut mpsc::UnboundedReceiver<String>>,
+        steer_tx: Option<mpsc::UnboundedSender<SteerOutcome>>,
+    ) -> anyhow::Result<TurnOutcome> {
+        self.prompt_controlled_inner(text, broker, cancellation, on_update, steer_rx, steer_tx)
+            .await
+    }
+
+    async fn prompt_controlled_inner(
+        &mut self,
+        text: &str,
+        broker: Option<&DecisionBroker>,
+        cancellation: CancellationToken,
         mut on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
+        mut steer_rx: Option<&mut mpsc::UnboundedReceiver<String>>,
+        steer_tx: Option<mpsc::UnboundedSender<SteerOutcome>>,
     ) -> anyhow::Result<TurnOutcome> {
         ensure!(!text.is_empty(), "prompt must not be empty");
         let version = self.negotiated.version;
@@ -145,8 +193,17 @@ impl Session {
             let mut acknowledged = false;
             let mut completion = None::<TurnOutcome>;
             let mut prompt_evidence = false;
+            let immediate_steer_ack = !self.negotiated.capabilities.mid_turn_steer
+                && self.negotiated.capabilities.mid_turn_prompts;
+            let steer_method = if self.negotiated.capabilities.mid_turn_steer {
+                "session/steer"
+            } else {
+                "session/prompt"
+            };
             let mut cancel_requested = false;
             let mut cancel_deadline = None::<Instant>;
+            let mut steer_inflight = None::<(Value, String)>;
+            let mut steer_waiting = VecDeque::<String>::new();
             loop {
                 if version == Version::V2
                     && acknowledged
@@ -159,6 +216,31 @@ impl Session {
                     reply = pending_replies.next(), if !pending_replies.is_empty() => {
                         if let Some(reply) = reply.transpose()?.flatten() {
                             self.peer.send(reply).await?;
+                        }
+                        continue;
+                    }
+                    steer_text = async {
+                        if let Some(receiver) = steer_rx.as_mut() {
+                            receiver.recv().await
+                        } else {
+                            std::future::pending().await
+                        }
+                    } => {
+                        let Some(text) = steer_text else {
+                            steer_rx = None;
+                            continue;
+                        };
+                        if !immediate_steer_ack && steer_inflight.is_some() {
+                            steer_waiting.push_back(text);
+                            continue;
+                        }
+                        match start_steer_request(&mut self.peer, &self.native_id, &text, steer_method).await {
+                            Ok(id) if immediate_steer_ack => {
+                                let _ = id;
+                                report_steer(&steer_tx, SteerOutcome::Accepted(text));
+                            }
+                            Ok(id) => steer_inflight = Some((Value::from(id), text)),
+                            Err(_) => report_steer(&steer_tx, SteerOutcome::Rejected(text)),
                         }
                         continue;
                     }
@@ -191,6 +273,53 @@ impl Session {
                     }
                 };
                 match message {
+                    RpcMessage::Response { id, outcome }
+                        if steer_inflight
+                            .as_ref()
+                            .is_some_and(|(expected, _)| expected == &id) =>
+                    {
+                        let Some((_, text)) = steer_inflight.take() else {
+                            continue;
+                        };
+                        let accepted = outcome
+                            .as_ref()
+                            .ok()
+                            .and_then(|result| result.get("accepted"))
+                            .and_then(Value::as_bool)
+                            == Some(true)
+                            && outcome
+                                .as_ref()
+                                .ok()
+                                .and_then(|result| result.get("mode"))
+                                .and_then(Value::as_str)
+                                == Some("steered");
+                        let idle = outcome
+                            .as_ref()
+                            .ok()
+                            .and_then(|result| result.get("mode"))
+                            .and_then(Value::as_str)
+                            == Some("idle");
+                        if accepted {
+                            report_steer(&steer_tx, SteerOutcome::Accepted(text));
+                        } else if idle {
+                            report_steer(&steer_tx, SteerOutcome::Idle(text));
+                        } else {
+                            report_steer(&steer_tx, SteerOutcome::Rejected(text));
+                        }
+                        if let Some(next) = steer_waiting.pop_front() {
+                            match start_steer_request(
+                                &mut self.peer,
+                                &self.native_id,
+                                &next,
+                                steer_method,
+                            )
+                            .await
+                            {
+                                Ok(id) => steer_inflight = Some((Value::from(id), next)),
+                                Err(_) => report_steer(&steer_tx, SteerOutcome::Rejected(next)),
+                            }
+                        }
+                    }
                     RpcMessage::Response { id, outcome } if id == expected_id => match outcome {
                         Ok(result) => {
                             if version == Version::V1 {
@@ -384,6 +513,28 @@ impl Session {
             control.shutdown_children().await;
         }
         self.peer.shutdown().await;
+    }
+}
+
+async fn start_steer_request(
+    peer: &mut Peer,
+    session_id: &str,
+    text: &str,
+    method: &str,
+) -> anyhow::Result<u64> {
+    peer.start_request(
+        method,
+        json!({
+            "sessionId": session_id,
+            "prompt": [{"type":"text","text":text}],
+        }),
+    )
+    .await
+}
+
+fn report_steer(sender: &Option<mpsc::UnboundedSender<SteerOutcome>>, outcome: SteerOutcome) {
+    if let Some(sender) = sender {
+        let _ = sender.send(outcome);
     }
 }
 

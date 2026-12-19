@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -123,6 +123,7 @@ pub struct TuiState {
     pub turn_started_at: Option<Instant>,
     pub tick: u64,
     pub queued_count: usize,
+    pub queued_prompt_rows: HashMap<Uuid, usize>,
     pub pending_permissions: Vec<PermissionCard>,
     pub approval_selected: usize,
     pub approval_shown_at: Option<Instant>,
@@ -133,7 +134,8 @@ pub struct TuiState {
     pub slash_selected: usize,
     pub history: Vec<String>,
     pub history_index: Option<usize>,
-    pub scroll_from_bottom: usize,
+    pub follow_tail: bool,
+    pub scroll_top: usize,
     pub notice: String,
     pub toast: Option<Toast>,
     pub pending_op: Option<PendingOp>,
@@ -186,6 +188,7 @@ impl TuiState {
             turn_started_at: None,
             tick: 0,
             queued_count: 0,
+            queued_prompt_rows: HashMap::new(),
             pending_permissions: Vec::new(),
             approval_selected: 0,
             approval_shown_at: None,
@@ -196,7 +199,8 @@ impl TuiState {
             slash_selected: 0,
             history: Vec::new(),
             history_index: None,
-            scroll_from_bottom: 0,
+            follow_tail: true,
+            scroll_top: 0,
             notice: String::new(),
             toast: None,
             pending_op: None,
@@ -215,6 +219,54 @@ impl TuiState {
             session_history: SessionHistoryView::default(),
             queued_launch_prompts: Vec::new(),
         }
+    }
+
+    pub fn transcript_top(&self, metrics: &RenderMetrics) -> usize {
+        let max_scroll = metrics
+            .total_lines
+            .saturating_sub(metrics.transcript_area.height as usize);
+        if self.follow_tail {
+            max_scroll
+        } else {
+            self.scroll_top.min(max_scroll)
+        }
+    }
+
+    pub fn scroll_transcript_by(&mut self, metrics: &RenderMetrics, delta: isize) {
+        let max_scroll = metrics
+            .total_lines
+            .saturating_sub(metrics.transcript_area.height as usize);
+        let current = self.transcript_top(metrics);
+        if delta < 0 {
+            self.follow_tail = false;
+            self.scroll_top = current.saturating_sub(delta.unsigned_abs());
+        } else {
+            let next = current.saturating_add(delta as usize).min(max_scroll);
+            self.scroll_top = next;
+            self.follow_tail = next >= max_scroll;
+        }
+    }
+
+    pub fn scroll_transcript_to(&mut self, top: usize, metrics: &RenderMetrics) {
+        let max_scroll = metrics
+            .total_lines
+            .saturating_sub(metrics.transcript_area.height as usize);
+        self.scroll_top = top.min(max_scroll);
+        self.follow_tail = self.scroll_top >= max_scroll;
+    }
+
+    pub fn scroll_transcript_bottom(&mut self) {
+        self.follow_tail = true;
+    }
+
+    pub fn transcript_unread_lines(&self, metrics: &RenderMetrics) -> usize {
+        if self.follow_tail {
+            return 0;
+        }
+        let max_scroll = metrics
+            .total_lines
+            .saturating_sub(metrics.transcript_area.height as usize);
+        max_scroll.saturating_sub(self.scroll_top.min(max_scroll))
     }
 
     pub fn bump_transcript(&mut self) {
@@ -327,12 +379,14 @@ impl TuiState {
         self.active_turn = None;
         self.turn_started_at = None;
         self.queued_count = 0;
+        self.queued_prompt_rows.clear();
         self.pending_permissions.clear();
         self.approval_selected = 0;
         self.approval_shown_at = None;
         self.pending_forms.clear();
         self.form_minimized = false;
-        self.scroll_from_bottom = 0;
+        self.follow_tail = true;
+        self.scroll_top = 0;
         self.drag_selection = None;
         self.screen_selection = None;
         self.last_seq = 0;

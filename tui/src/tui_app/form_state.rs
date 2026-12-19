@@ -186,9 +186,7 @@ pub struct QuestionForm {
 
 impl QuestionForm {
     pub fn hide_submit_tab(&self) -> bool {
-        self.items.len() == 1
-            && matches!(self.items[0].kind, QuestionKind::SingleChoice { .. })
-            && self.items[0].note_key.is_none()
+        self.items.len() == 1 && matches!(self.items[0].kind, QuestionKind::SingleChoice { .. })
     }
 
     pub fn tab_count(&self) -> usize {
@@ -272,6 +270,8 @@ pub struct FormState {
     pub selected: usize,
     pub raw_json: TextInput,
     pub error: String,
+    pub confirm_cancel: bool,
+    pub resolving: bool,
     pub opened_at: Instant,
 }
 
@@ -321,6 +321,8 @@ impl FormState {
             selected: 0,
             raw_json: TextInput::new(initial_raw),
             error: String::new(),
+            confirm_cancel: false,
+            resolving: false,
             opened_at: Instant::now(),
         }
     }
@@ -334,6 +336,8 @@ impl FormState {
             selected: 0,
             raw_json: TextInput::new("{}"),
             error: String::new(),
+            confirm_cancel: false,
+            resolving: false,
             opened_at: Instant::now(),
         }
     }

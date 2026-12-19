@@ -3,18 +3,20 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use acpc_core::{
-    ActiveOrchestration, Harness, HarnessProbeResult, LiveSession, LocalEventStore, LocalSettings,
-    RegistryCatalogSnapshot, TierPreferenceValues, cached_registry_catalog, probe_harness_auto,
-    sync_official_registry,
+    Harness, HarnessProbeResult, LocalEventStore, LocalSettings, RegistryCatalogSnapshot,
+    TierPreferenceValues, cached_registry_catalog, probe_harness_auto,
+    probe_harness_auto_for_model, record_model_effort_options, sync_official_registry,
 };
-use acpc_protocol::capabilities::{SessionConfigChoice, SessionControls, SessionModel};
+use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::history::HistoryPage;
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use acpc_protocol::orchestration::Tier;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::tui_app::input::FusionApply;
+pub use crate::tui_app::background_fusion::{
+    FusionApplyRequest, FusionOutcome, spawn_apply_fusion,
+};
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum PendingOpKind {
@@ -65,6 +67,8 @@ pub struct SetupSnapshot {
     pub catalog: RegistryCatalogSnapshot,
     pub harness_models: BTreeMap<String, Vec<SessionModel>>,
     pub harness_effort_options: BTreeMap<String, Vec<SessionConfigChoice>>,
+    pub harness_model_effort_options: BTreeMap<String, BTreeMap<String, Vec<SessionConfigChoice>>>,
+    pub harness_model_efforts: BTreeMap<String, BTreeMap<String, String>>,
     pub harness_current_effort: BTreeMap<String, String>,
     pub tier_preferences: BTreeMap<(Tier, String), TierPreferenceValues>,
     pub load_error: Option<String>,
@@ -146,16 +150,19 @@ pub async fn load_startup_snapshot(store: &LocalEventStore) -> anyhow::Result<Se
     let harnesses = store.list_harnesses().await?;
     let settings = store.load_settings().await?;
     let tier_preferences = load_tier_preferences(store, harnesses.keys()).await;
-    let harness_effort_options = store
-        .list_all_harness_effort_options()
-        .await
-        .unwrap_or_default();
+    let (harness_effort_options, harness_model_effort_options, harness_model_efforts) = tokio::join!(
+        store.list_all_harness_effort_options(),
+        store.list_all_harness_model_effort_options(),
+        store.list_all_model_efforts(),
+    );
     Ok(SetupSnapshot {
         harnesses: harnesses.into_iter().collect(),
         settings,
         catalog: RegistryCatalogSnapshot::default(),
         harness_models: BTreeMap::new(),
-        harness_effort_options,
+        harness_effort_options: harness_effort_options.unwrap_or_default(),
+        harness_model_effort_options: harness_model_effort_options.unwrap_or_default(),
+        harness_model_efforts: harness_model_efforts.unwrap_or_default(),
         harness_current_effort: BTreeMap::new(),
         tier_preferences,
         load_error: None,
@@ -163,12 +170,22 @@ pub async fn load_startup_snapshot(store: &LocalEventStore) -> anyhow::Result<Se
 }
 
 pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
-    let (harnesses_res, settings_res, catalog_res, models_res, effort_options_res) = tokio::join!(
+    let (
+        harnesses_res,
+        settings_res,
+        catalog_res,
+        models_res,
+        effort_options_res,
+        model_effort_options_res,
+        model_efforts_res,
+    ) = tokio::join!(
         store.list_harnesses(),
         store.load_settings(),
         cached_registry_catalog(store),
         store.list_all_harness_models(),
         store.list_all_harness_effort_options(),
+        store.list_all_harness_model_effort_options(),
+        store.list_all_model_efforts(),
     );
     let mut errors = Vec::new();
     let harnesses = harnesses_res.unwrap_or_else(|error| {
@@ -191,6 +208,14 @@ pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
         errors.push(format!("effort options: {error}"));
         Default::default()
     });
+    let harness_model_effort_options = model_effort_options_res.unwrap_or_else(|error| {
+        errors.push(format!("model effort options: {error}"));
+        Default::default()
+    });
+    let harness_model_efforts = model_efforts_res.unwrap_or_else(|error| {
+        errors.push(format!("model efforts: {error}"));
+        Default::default()
+    });
     let tier_preferences = load_tier_preferences(store, harnesses.keys()).await;
     SetupSnapshot {
         harnesses: harnesses.into_iter().collect(),
@@ -198,6 +223,8 @@ pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
         catalog,
         harness_models,
         harness_effort_options,
+        harness_model_effort_options,
+        harness_model_efforts,
         harness_current_effort: BTreeMap::new(),
         tier_preferences,
         load_error: (!errors.is_empty()).then(|| errors.join("; ")),
@@ -232,6 +259,7 @@ pub struct ProbeRequest {
     pub harness: Harness,
     pub local_cwd: PathBuf,
     pub in_form: bool,
+    pub model_id: Option<String>,
 }
 
 pub fn spawn_probe_harness(
@@ -247,12 +275,13 @@ pub fn spawn_probe_harness(
         harness,
         local_cwd,
         in_form,
+        model_id,
     } = req;
     tokio::spawn(async move {
         let outcome = tokio::select! {
             _ = cancel.cancelled() => Err("Probe cancelled.".to_owned()),
-            res = probe_harness_auto(&harness, &local_cwd) => match res {
-                Ok((resolved, result)) => {
+            res = probe_harness_auto_for_model(&harness, &local_cwd, model_id.as_deref()) => match res {
+                Ok((mut resolved, result)) => {
                     if let Some(id) = harness_id.as_deref() {
                         if resolved.args != harness.args {
                             let _ = store.upsert_harness(id, &resolved).await;
@@ -260,9 +289,27 @@ pub fn spawn_probe_harness(
                         if !result.models.is_empty() {
                             let _ = store.replace_harness_models(id, result.models.clone()).await;
                         }
-                        let _ = store
-                            .replace_harness_effort_options(id, result.effort_options.clone())
+                        if let Some(model_id) = result.current_model.as_deref() {
+                            record_model_effort_options(
+                                &store,
+                                id,
+                                model_id,
+                                result.effort_options.clone(),
+                            )
                             .await;
+                        }
+                        if resolved.default_model.as_deref() == Some("default")
+                            && !result
+                                .models
+                                .iter()
+                                .any(|model| model.id == "default")
+                        {
+                            let replacement = result.current_model.as_deref().filter(|current| {
+                                result.models.iter().any(|model| model.id == *current)
+                            });
+                            let _ = store.set_harness_default_model(id, replacement).await;
+                            resolved.default_model = replacement.map(str::to_owned);
+                        }
                     }
                     Ok((resolved, result))
                 }
@@ -286,6 +333,9 @@ pub struct SaveHarnessRequest {
     pub harness: Harness,
     pub local_cwd: PathBuf,
     pub discovered_models: Vec<SessionModel>,
+    pub discovered_effort_model: Option<String>,
+    pub discovered_effort_options: Vec<SessionConfigChoice>,
+    pub default_effort: Option<String>,
     pub auto_detect: bool,
 }
 
@@ -302,6 +352,9 @@ pub fn spawn_save_harness(
         mut harness,
         local_cwd,
         mut discovered_models,
+        discovered_effort_model,
+        discovered_effort_options,
+        default_effort,
         auto_detect,
     } = req;
     tokio::spawn(async move {
@@ -334,6 +387,20 @@ pub fn spawn_save_harness(
             Ok(()) => {
                 if !discovered_models.is_empty() {
                     let _ = store.replace_harness_models(&id, discovered_models).await;
+                }
+                if let Some(model_id) = discovered_effort_model.as_deref() {
+                    record_model_effort_options(
+                        &store,
+                        &id,
+                        model_id,
+                        discovered_effort_options.clone(),
+                    )
+                    .await;
+                }
+                if let (Some(model_id), Some(effort)) =
+                    (harness.default_model.as_deref(), default_effort.as_deref())
+                {
+                    let _ = store.set_model_effort(&id, model_id, effort).await;
                 }
                 None
             }
@@ -373,14 +440,21 @@ pub fn spawn_set_harness_default_model(
     store: LocalEventStore,
     id: String,
     model_id: Option<String>,
+    effort: Option<String>,
     tx: mpsc::UnboundedSender<BgResult>,
 ) {
     tokio::spawn(async move {
-        let error = store
+        let mut error = store
             .set_harness_default_model(&id, model_id.as_deref())
             .await
             .err()
             .map(|e| e.to_string());
+        if error.is_none()
+            && let (Some(model_id), Some(effort)) = (model_id.as_deref(), effort.as_deref())
+            && let Err(effort_error) = store.set_model_effort(&id, model_id, effort).await
+        {
+            error = Some(effort_error.to_string());
+        }
         let snapshot = load_setup_snapshot(&store).await;
         let _ = tx.send(BgResult::HarnessModelUpdated {
             op_id,
@@ -389,123 +463,6 @@ pub fn spawn_set_harness_default_model(
             snapshot,
             error,
         });
-    });
-}
-
-pub struct FusionApplyRequest {
-    pub op_id: u64,
-    pub apply: FusionApply,
-    pub orchestration: Option<ActiveOrchestration>,
-    pub settings_to_save: Option<LocalSettings>,
-    pub live: Option<LiveSession>,
-    pub current_harness: String,
-    pub current_model: Option<String>,
-    pub local_cwd: PathBuf,
-}
-
-pub struct FusionOutcome {
-    pub apply: FusionApply,
-    pub orchestration: Option<ActiveOrchestration>,
-    pub saved_settings: Option<LocalSettings>,
-    pub switched_to: Option<String>,
-    pub controls: Option<SessionControls>,
-    pub model_error: Option<String>,
-}
-
-pub fn spawn_apply_fusion(
-    store: LocalEventStore,
-    req: FusionApplyRequest,
-    cancel: CancellationToken,
-    tx: mpsc::UnboundedSender<BgResult>,
-) {
-    let FusionApplyRequest {
-        op_id,
-        apply,
-        orchestration,
-        settings_to_save,
-        live,
-        current_harness,
-        current_model,
-        local_cwd,
-    } = req;
-    tokio::spawn(async move {
-        let work = async move {
-            let saved_settings = settings_to_save.clone();
-            if let Some(settings) = settings_to_save {
-                store.save_settings(&settings).await?;
-            }
-            if apply.save_default {
-                store
-                    .set_tier_preferences(
-                        Tier::Lead,
-                        &apply.lead_harness,
-                        apply.lead_model.as_deref(),
-                        apply.lead_effort.as_deref(),
-                        None,
-                    )
-                    .await?;
-                if let Some(harness_id) = apply.middle_harness.as_deref() {
-                    store
-                        .set_tier_preferences(
-                            Tier::Middle,
-                            harness_id,
-                            apply.middle_model.as_deref(),
-                            apply.middle_effort.as_deref(),
-                            None,
-                        )
-                        .await?;
-                }
-                if let Some(harness_id) = apply.worker_harness.as_deref() {
-                    store
-                        .set_tier_preferences(
-                            Tier::Worker,
-                            harness_id,
-                            apply.worker_model.as_deref(),
-                            apply.worker_effort.as_deref(),
-                            None,
-                        )
-                        .await?;
-                }
-            }
-            let mut switched_to = None;
-            let mut controls = None;
-            let mut model_error = None;
-            if let Some(live) = live {
-                if apply.save_default {
-                    live.clear_orchestration_override().await;
-                } else {
-                    live.set_orchestration_override(orchestration.clone()).await;
-                }
-                let switching =
-                    !apply.lead_harness.is_empty() && apply.lead_harness != current_harness;
-                if switching {
-                    let registry = std::sync::Arc::new(store.load_registry().await?);
-                    live.switch_local_harness(registry, local_cwd, apply.lead_harness.clone())
-                        .await?;
-                    switched_to = Some(apply.lead_harness.clone());
-                }
-                if let Some(model_id) = apply.lead_model.as_deref() {
-                    let should_set = switching || current_model.as_deref() != Some(model_id);
-                    if should_set && let Err(error) = live.set_model(model_id.to_owned()).await {
-                        model_error = Some(error.to_string());
-                    }
-                }
-                controls = Some(live.controls().await);
-            }
-            anyhow::Ok(Box::new(FusionOutcome {
-                apply,
-                orchestration,
-                saved_settings,
-                switched_to,
-                controls,
-                model_error,
-            }))
-        };
-        let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err("Tier update cancelled.".to_owned()),
-            result = work => result.map_err(|error| error.to_string()),
-        };
-        let _ = tx.send(BgResult::FusionApplied { op_id, outcome });
     });
 }
 

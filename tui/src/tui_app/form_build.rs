@@ -126,10 +126,29 @@ fn companion_names(base: &str) -> (Vec<String>, Vec<String>) {
 }
 
 pub fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
+    let mut companion_indexes = HashSet::new();
+    for (base_idx, base) in fields.iter().enumerate() {
+        let (other_candidates, note_candidates) = companion_names(&base.name);
+        for (candidate_idx, candidate) in fields.iter().enumerate() {
+            if candidate_idx == base_idx
+                || candidate.kind != "string"
+                || !candidate.choices.is_empty()
+            {
+                continue;
+            }
+            if other_candidates
+                .iter()
+                .chain(note_candidates.iter())
+                .any(|name| name == &candidate.name)
+            {
+                companion_indexes.insert(candidate_idx);
+            }
+        }
+    }
     let mut consumed = HashSet::new();
     let mut items = Vec::new();
     for (idx, field) in fields.iter().enumerate() {
-        if consumed.contains(&idx) {
+        if consumed.contains(&idx) || companion_indexes.contains(&idx) {
             continue;
         }
         let (other_candidates, note_candidates) = companion_names(&field.name);

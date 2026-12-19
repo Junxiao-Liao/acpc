@@ -19,11 +19,17 @@ pub struct Capabilities {
     pub subagents: bool,
     pub mcp_http: bool,
     pub mcp_stdio: bool,
+    pub mid_turn_steer: bool,
+    pub mid_turn_prompts: bool,
 }
 
 impl Capabilities {
     pub fn supports_mcp(self) -> bool {
         self.mcp_http || self.mcp_stdio
+    }
+
+    pub fn supports_mid_turn_input(self) -> bool {
+        self.mid_turn_steer || self.mid_turn_prompts
     }
 }
 
@@ -80,6 +86,8 @@ pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {
                 subagents: optional_capability(session, "subagents"),
                 mcp_http: optional_capability(mcp, "http"),
                 mcp_stdio: optional_capability(mcp, "stdio"),
+                mid_turn_steer: meta_flag(object, "acpc/midTurnInput"),
+                mid_turn_prompts: meta_flag(object, "cognition.ai/midTurnPrompts"),
             },
         });
     }
@@ -114,11 +122,37 @@ pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {
                 mcp_stdio: optional_capability(mcp, "stdio")
                     || (mcp.is_some_and(Value::is_object)
                         && mcp.and_then(|value| value.get("stdio")) != Some(&Value::Bool(false))),
+                mid_turn_steer: meta_flag(object, "acpc/midTurnInput"),
+                mid_turn_prompts: meta_flag(object, "cognition.ai/midTurnPrompts"),
             },
         });
     }
 
     Err("unrecognized initialize response version")
+}
+
+fn meta_flag(object: &serde_json::Map<String, Value>, key: &str) -> bool {
+    let nested = [
+        object.get("_meta"),
+        object
+            .get("capabilities")
+            .and_then(|value| value.get("_meta")),
+        object
+            .get("agentCapabilities")
+            .and_then(|value| value.get("_meta")),
+        object
+            .get("capabilities")
+            .and_then(|value| value.get("session"))
+            .and_then(|value| value.get("_meta")),
+        object
+            .get("agentCapabilities")
+            .and_then(|value| value.get("sessionCapabilities"))
+            .and_then(|value| value.get("_meta")),
+    ];
+    nested.into_iter().any(|meta| {
+        meta.and_then(|meta| meta.get(key))
+            .is_some_and(|value| value == &Value::Bool(true))
+    })
 }
 
 fn optional_capability(parent: Option<&Value>, name: &str) -> bool {

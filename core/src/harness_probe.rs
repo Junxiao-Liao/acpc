@@ -3,12 +3,13 @@ use std::time::Duration;
 
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionControls, SessionModel};
 use acpc_protocol::negotiation::{self, Capabilities, Version};
+use acpc_protocol::rpc::RpcMessage;
 use anyhow::{anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
-use crate::peer::Peer;
+use crate::peer::{Peer, reject_agent_request};
 use crate::registry::Harness;
 use crate::transport::connect;
 
@@ -81,15 +82,23 @@ pub async fn probe_harness_auto(
     harness: &Harness,
     local_cwd: &Path,
 ) -> anyhow::Result<(Harness, HarnessProbeResult)> {
+    probe_harness_auto_for_model(harness, local_cwd, None).await
+}
+
+pub async fn probe_harness_auto_for_model(
+    harness: &Harness,
+    local_cwd: &Path,
+    model_id: Option<&str>,
+) -> anyhow::Result<(Harness, HarnessProbeResult)> {
     if !harness.args.is_empty() {
-        let result = probe_harness(harness, local_cwd).await?;
+        let result = probe_harness_for_model(harness, local_cwd, model_id).await?;
         return Ok((harness.clone(), result));
     }
     let mut with_acp = harness.clone();
     with_acp.args = vec!["acp".to_owned()];
-    match probe_harness(&with_acp, local_cwd).await {
+    match probe_harness_for_model(&with_acp, local_cwd, model_id).await {
         Ok(result) => Ok((with_acp, result)),
-        Err(acp_err) => match probe_harness(harness, local_cwd).await {
+        Err(acp_err) => match probe_harness_for_model(harness, local_cwd, model_id).await {
             Ok(result) => Ok((harness.clone(), result)),
             Err(bare_err) => Err(anyhow!(
                 "'{} acp' failed ({acp_err}); '{}' failed ({bare_err})",
@@ -103,6 +112,14 @@ pub async fn probe_harness_auto(
 pub async fn probe_harness(
     harness: &Harness,
     local_cwd: &Path,
+) -> anyhow::Result<HarnessProbeResult> {
+    probe_harness_for_model(harness, local_cwd, None).await
+}
+
+pub async fn probe_harness_for_model(
+    harness: &Harness,
+    local_cwd: &Path,
+    model_id: Option<&str>,
 ) -> anyhow::Result<HarnessProbeResult> {
     let transport = connect(harness, local_cwd).await?;
     let mut peer = Peer::new(transport);
@@ -136,7 +153,7 @@ pub async fn probe_harness(
     }
 
     let (controls, session_note) =
-        probe_session_controls(&mut peer, harness, local_cwd, negotiated.version).await;
+        probe_session_controls(&mut peer, harness, local_cwd, negotiated.version, model_id).await;
     peer.shutdown().await;
 
     let info = response
@@ -176,11 +193,187 @@ pub async fn probe_harness(
     })
 }
 
+async fn set_probe_model(
+    peer: &mut Peer,
+    controls: &mut SessionControls,
+    session_id: &str,
+    version: Version,
+    model_id: &str,
+) -> anyhow::Result<()> {
+    let prefer_config = controls.model_config_id.is_some()
+        || (controls.models.is_empty() && version == Version::V2);
+    if prefer_config {
+        let config_id = controls
+            .model_config_id
+            .clone()
+            .unwrap_or_else(|| "model".to_owned());
+        let params = if version == Version::V2 {
+            json!({
+                "sessionId": session_id,
+                "configId": config_id,
+                "type": "id",
+                "value": model_id,
+            })
+        } else {
+            json!({
+                "sessionId": session_id,
+                "configId": config_id,
+                "value": model_id,
+            })
+        };
+        match call_probe_control_updates(
+            peer,
+            controls,
+            "session/set_config_option",
+            params,
+            session_id,
+        )
+        .await
+        {
+            Ok(response) => {
+                controls.apply_session_response(&response);
+                controls.current_model = Some(model_id.to_owned());
+                return Ok(());
+            }
+            Err(error) if error.to_string().contains("-32601") => {}
+            Err(error) => return Err(error),
+        }
+    }
+    match call_probe_control_updates(
+        peer,
+        controls,
+        "session/set_model",
+        json!({"sessionId": session_id, "modelId": model_id}),
+        session_id,
+    )
+    .await
+    {
+        Ok(_) => {
+            controls.current_model = Some(model_id.to_owned());
+            Ok(())
+        }
+        Err(error) if error.to_string().contains("-32601") => {
+            let params = if version == Version::V2 {
+                json!({
+                    "sessionId": session_id,
+                    "configId": "model",
+                    "type": "id",
+                    "value": model_id,
+                })
+            } else {
+                json!({
+                    "sessionId": session_id,
+                    "configId": "model",
+                    "value": model_id,
+                })
+            };
+            let response = call_probe_control_updates(
+                peer,
+                controls,
+                "session/set_config_option",
+                params,
+                session_id,
+            )
+            .await?;
+            controls.apply_session_response(&response);
+            controls.current_model = Some(model_id.to_owned());
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn call_probe_control_updates(
+    peer: &mut Peer,
+    controls: &mut SessionControls,
+    method: &str,
+    params: Value,
+    session_id: &str,
+) -> anyhow::Result<Value> {
+    let mut control_updates = Vec::new();
+    let response = peer
+        .call_with_updates(method, params, |update_method, update_params| {
+            if update_method != "session/update"
+                || update_params.get("sessionId").and_then(Value::as_str) != Some(session_id)
+            {
+                return Ok(());
+            }
+            let Some(update) = update_params
+                .get("update")
+                .filter(|value| value.is_object())
+            else {
+                return Ok(());
+            };
+            if matches!(
+                update.get("sessionUpdate").and_then(Value::as_str),
+                Some(
+                    "available_commands_update"
+                        | "current_model_update"
+                        | "current_mode_update"
+                        | "config_option_update"
+                )
+            ) {
+                control_updates.push(update.clone());
+            }
+            Ok(())
+        })
+        .await?;
+    for update in &control_updates {
+        controls.apply_session_update(update);
+    }
+    Ok(response)
+}
+
+async fn drain_probe_updates(
+    peer: &mut Peer,
+    controls: &mut SessionControls,
+    session_id: Option<&str>,
+) {
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(1800);
+    loop {
+        if controls.models.is_empty() || controls.thought_level_option().is_none() {
+        } else {
+            return;
+        }
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return;
+        }
+        let message = match timeout(deadline - now, peer.receive()).await {
+            Ok(Ok(message)) => message,
+            _ => return,
+        };
+        match message {
+            RpcMessage::Notification { method, params } if method == "session/update" => {
+                if let Some(expected) = session_id
+                    && params.get("sessionId").and_then(Value::as_str) != Some(expected)
+                {
+                    continue;
+                }
+                let Some(update) = params.get("update").filter(|value| value.is_object()) else {
+                    continue;
+                };
+                let config_update = update.get("sessionUpdate").and_then(Value::as_str)
+                    == Some("config_option_update");
+                controls.apply_session_update(update);
+                if config_update {
+                    return;
+                }
+            }
+            RpcMessage::Request { id, method, .. } => {
+                let _ = reject_agent_request(peer, id, &method).await;
+            }
+            _ => {}
+        }
+    }
+}
+
 async fn probe_session_controls(
     peer: &mut Peer,
     harness: &Harness,
     local_cwd: &Path,
     version: Version,
+    model_id: Option<&str>,
 ) -> (SessionControls, Option<String>) {
     let Ok(wire_cwd) = harness.wire_cwd(local_cwd) else {
         return (SessionControls::default(), None);
@@ -206,8 +399,26 @@ async fn probe_session_controls(
     match session_reply {
         Ok(Ok(response)) => {
             controls.apply_session_response(&response);
+            let session_id = response.get("sessionId").and_then(Value::as_str);
+            if controls.models.is_empty() || controls.thought_level_option().is_none() {
+                drain_probe_updates(peer, &mut controls, session_id).await;
+            }
+            let mut probe_note = None;
+            if let (Some(session_id), Some(target)) = (
+                session_id,
+                model_id.map(str::trim).filter(|value| !value.is_empty()),
+            ) && controls.current_model.as_deref() != Some(target)
+            {
+                if let Err(error) =
+                    set_probe_model(peer, &mut controls, session_id, version, target).await
+                {
+                    probe_note = Some(format!("model effort probe failed ({error})"));
+                } else if controls.thought_level_option().is_none() {
+                    drain_probe_updates(peer, &mut controls, Some(session_id)).await;
+                }
+            }
             if version == Version::V2
-                && let Some(session_id) = response.get("sessionId").and_then(Value::as_str)
+                && let Some(session_id) = session_id
             {
                 let _ = timeout(
                     Duration::from_secs(2),
@@ -215,7 +426,7 @@ async fn probe_session_controls(
                 )
                 .await;
             }
-            (controls, None)
+            (controls, probe_note)
         }
         Ok(Err(error)) => (
             SessionControls::default(),

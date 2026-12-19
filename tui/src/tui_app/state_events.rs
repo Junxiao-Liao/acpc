@@ -36,13 +36,29 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 "Switched {from_harness} → {to_harness} ({kind} handoff)"
             ));
         }
-        Event::PromptQueued { .. } => {
+        Event::PromptQueued { turn_id, text } => {
             if live {
                 state.queued_count = state.queued_count.saturating_add(1);
+                if state.active_turn.is_some() {
+                    state.set_toast("Steering input into the active turn...", ToastKind::Info);
+                    let index = state.transcript.len();
+                    state.transcript.push(TranscriptItem::User(text.clone()));
+                    state.queued_prompt_rows.insert(*turn_id, index);
+                    state.bump_transcript();
+                }
             }
         }
-        Event::PromptSubmitted { text, turn_id } => {
+        Event::PromptSubmitted {
+            text,
+            turn_id,
+            source_turn_id,
+            ..
+        } => {
             state.flush_streaming();
+            let already_rendered = source_turn_id
+                .or(*turn_id)
+                .and_then(|id| state.queued_prompt_rows.remove(&id))
+                .is_some();
             if live {
                 state.queued_count = state.queued_count.saturating_sub(1);
                 state.active_turn = *turn_id;
@@ -50,7 +66,9 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                     state.turn_started_at = Some(Instant::now());
                 }
             }
-            state.transcript.push(TranscriptItem::User(text.clone()));
+            if !already_rendered {
+                state.transcript.push(TranscriptItem::User(text.clone()));
+            }
             state.bump_transcript();
         }
         Event::AgentUpdate { update } => {
@@ -93,8 +111,19 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 }
             }
         }
-        Event::QueuedPromptDiscarded { .. } => {
+        Event::QueuedPromptDiscarded { turn_id } => {
             state.queued_count = state.queued_count.saturating_sub(1);
+            if let Some(index) = state.queued_prompt_rows.remove(turn_id)
+                && index < state.transcript.len()
+            {
+                state.transcript.remove(index);
+                for row_index in state.queued_prompt_rows.values_mut() {
+                    if *row_index > index {
+                        *row_index -= 1;
+                    }
+                }
+                state.bump_transcript();
+            }
         }
         Event::PermissionRequested { card } => {
             if live {

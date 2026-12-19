@@ -11,7 +11,7 @@ use crate::orchestration::projection::{
 };
 use crate::orchestration::stream_filter::FallbackStreamFilter;
 use crate::orchestration::usage_update::UsagePatch;
-use crate::session::Session;
+use crate::session::{PromptSteering, Session};
 
 pub(crate) use crate::orchestration::redaction::{redact_text, redact_update};
 
@@ -31,6 +31,7 @@ pub(super) async fn collect_answer(
     fallback_enabled: bool,
     require_non_empty: bool,
     review_router: Option<std::sync::Arc<dyn DecisionReviewRouter>>,
+    steering: Option<&mut PromptSteering>,
 ) -> anyhow::Result<String> {
     let collector = std::sync::Arc::new(std::sync::Mutex::new(AnswerCollector::default()));
     let filter_fallback = fallback_enabled && meta.tier != OrchestrationTier::Worker;
@@ -60,8 +61,12 @@ pub(super) async fn collect_answer(
             Some(router) => broker.with_review_router(router),
             None => broker,
         });
+    let (steer_rx, steer_tx) = match steering {
+        Some(pipe) => (Some(&mut pipe.requests), Some(pipe.outcomes.clone())),
+        None => (None, None),
+    };
     let outcome = session
-        .prompt_controlled(
+        .prompt_controlled_with_steering(
             prompt,
             scoped_broker.as_ref(),
             sender.cancellation.clone(),
@@ -95,6 +100,8 @@ pub(super) async fn collect_answer(
                     .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?;
                 collector.push(&redacted)
             },
+            steer_rx,
+            steer_tx,
         )
         .await?;
     ensure!(

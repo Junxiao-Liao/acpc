@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use acpc_core::{Harness, LayeringPolicy, TierMode};
 use acpc_protocol::approvals::PermissionDecision;
-use acpc_protocol::capabilities::SessionModel;
+use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use uuid::Uuid;
@@ -62,18 +62,25 @@ pub enum UiAction {
         harness: Harness,
         in_form: bool,
     },
-    ProbeActiveHarnessForPicker(String),
+    ProbeActiveHarnessForPicker {
+        harness_id: String,
+        model_id: Option<String>,
+    },
     SaveHarness {
         original_id: Option<String>,
         id: String,
         harness: Harness,
         discovered_models: Vec<SessionModel>,
+        discovered_effort_model: Option<String>,
+        discovered_effort_options: Vec<SessionConfigChoice>,
+        default_effort: Option<String>,
         auto_detect: bool,
     },
     DeleteHarness(String),
     SetHarnessDefaultModel {
         id: String,
         model_id: Option<String>,
+        effort: Option<String>,
     },
     SelectDefaultHarness(String),
     ApplyFusion(FusionApply),
@@ -82,6 +89,7 @@ pub enum UiAction {
     SelectModelAndSaveDefault {
         harness_id: String,
         model_id: String,
+        effort: Option<String>,
     },
     OpenTierModelPicker {
         tier: acpc_protocol::orchestration::Tier,
@@ -452,26 +460,27 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
         }
         KeyCode::PageUp => {
-            let max_scroll = metrics
-                .total_lines
-                .saturating_sub(metrics.transcript_area.height as usize);
-            let next = state.scroll_from_bottom.saturating_add(8);
-            state.scroll_from_bottom = next.min(max_scroll);
-            if state.scroll_from_bottom >= max_scroll && state.session_history.can_load_older() {
+            state.scroll_transcript_by(metrics, -8);
+            if !state.follow_tail && state.scroll_top == 0 && state.session_history.can_load_older()
+            {
                 UiAction::LoadOlderHistory
             } else {
                 UiAction::None
             }
         }
         KeyCode::PageDown => {
-            let max_scroll = metrics
-                .total_lines
-                .saturating_sub(metrics.transcript_area.height as usize);
-            state.scroll_from_bottom = state.scroll_from_bottom.min(max_scroll).saturating_sub(8);
+            state.scroll_transcript_by(metrics, 8);
             UiAction::None
         }
         KeyCode::Home => {
-            state.editor.move_line_start();
+            if state.editor.is_empty() {
+                state.scroll_transcript_to(0, metrics);
+                if state.session_history.can_load_older() {
+                    return UiAction::LoadOlderHistory;
+                }
+            } else {
+                state.editor.move_line_start();
+            }
             UiAction::None
         }
         KeyCode::End => {
@@ -479,7 +488,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 if state.session_history.truncated_newer {
                     return UiAction::JumpLatestHistory;
                 }
-                state.scroll_from_bottom = 0;
+                state.scroll_transcript_bottom();
             } else {
                 state.editor.move_line_end();
             }

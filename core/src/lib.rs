@@ -26,12 +26,15 @@ pub use acp_registry::{
     CachedRegistryAgent, OFFICIAL_ACP_REGISTRY_URL, RegistryAgentCandidate,
     RegistryCatalogSnapshot, RegistryResolution, cached_registry_catalog, sync_official_registry,
 };
-pub use harness_probe::{HarnessProbeResult, probe_harness, probe_harness_auto};
+pub use harness_probe::{
+    HarnessProbeResult, probe_harness, probe_harness_auto, probe_harness_auto_for_model,
+};
 pub use live_session::LiveSession;
 pub use local_events::{EventSubscription, LocalEventStore, SessionLease, TierPreferenceValues};
 pub use logical_resume::resume_logical_session;
 pub use model_effort::{
-    apply_thought_level_if_available, restore_remembered_thought_level,
+    apply_thought_level_if_available, record_model_effort_options,
+    record_session_model_effort_options, restore_remembered_thought_level,
     restore_remembered_thought_level_for_tier,
 };
 pub use native_connection::NativeConnection;
@@ -42,4 +45,5 @@ pub use registry::{
 };
 pub use session::Session;
 pub use stdio::connect_process;
+pub use tier_preferences::clear_placeholder_default_model;
 pub use transport::connect;

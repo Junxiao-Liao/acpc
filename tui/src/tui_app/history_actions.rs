@@ -83,7 +83,8 @@ pub async fn load_older_history(
         return;
     }
     state.session_history.loading_older = true;
-    let old_scroll = state.scroll_from_bottom;
+    let old_top = state.transcript_top(metrics);
+    let was_following = state.follow_tail;
     let old_total = metrics.total_lines;
     let viewport = metrics.transcript_area.height as usize;
     let width = metrics.transcript_area.width.max(12) as usize;
@@ -95,8 +96,10 @@ pub async fn load_older_history(
                 let (lines, _) =
                     crate::tui_app::render_transcript::measure_transcript_lines(state, width);
                 let added = lines.len().saturating_sub(old_total);
-                let max_scroll = lines.len().saturating_sub(viewport);
-                state.scroll_from_bottom = old_scroll.saturating_add(added).min(max_scroll);
+                if !was_following {
+                    let max_scroll = lines.len().saturating_sub(viewport);
+                    state.scroll_top = old_top.saturating_add(added).min(max_scroll);
+                }
             }
         }
         Err(error) => state.set_toast(format!("Older history failed: {error}"), ToastKind::Error),
@@ -111,7 +114,7 @@ pub async fn jump_latest_history(store: &LocalEventStore, state: &mut TuiState) 
     match store.history_page(id, None).await {
         Ok(page) => {
             apply_latest_page(state, page);
-            state.scroll_from_bottom = 0;
+            state.scroll_transcript_bottom();
         }
         Err(error) => state.set_toast(format!("Latest history failed: {error}"), ToastKind::Error),
     }

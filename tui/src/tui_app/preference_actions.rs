@@ -71,6 +71,28 @@ pub fn tier_effort_options(
     tier: Tier,
     harness_id: &str,
 ) -> Vec<acpc_protocol::capabilities::SessionConfigChoice> {
+    let model_id = if tier == Tier::Lead {
+        state.controls.current_model.clone()
+    } else {
+        None
+    }
+    .or_else(|| {
+        state.cached_setup.as_ref().and_then(|snapshot| {
+            snapshot
+                .tier_preferences
+                .get(&(tier, harness_id.to_owned()))
+                .and_then(|preference| preference.model_id.clone())
+        })
+    });
+    if let Some(model_id) = model_id.as_deref()
+        && let Some(options) = state
+            .cached_setup
+            .as_ref()
+            .and_then(|snapshot| snapshot.harness_model_effort_options.get(harness_id))
+            .and_then(|by_model| by_model.get(model_id))
+    {
+        return options.clone();
+    }
     if tier == Tier::Lead
         && let Some(options) = state
             .controls

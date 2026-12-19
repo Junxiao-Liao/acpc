@@ -1,5 +1,8 @@
 use acpc_core::orchestration::{OrchestrationTier, open_delegated_connection};
-use acpc_core::{LiveSession, NativeConnection, Peer, connect, restore_remembered_thought_level};
+use acpc_core::{
+    LiveSession, NativeConnection, Peer, clear_placeholder_default_model, connect,
+    record_session_model_effort_options, restore_remembered_thought_level,
+};
 use acpc_protocol::events::Event;
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -134,7 +137,16 @@ async fn create_session_inner(
             .store
             .replace_harness_models(&harness_id, session.controls().models.clone())
             .await;
+        clear_placeholder_default_model(
+            &state.store,
+            &harness_id,
+            harness.default_model.as_deref(),
+            &session.controls().models,
+            session.controls().current_model.as_deref(),
+        )
+        .await;
     }
+    record_session_model_effort_options(&session, &state.store, &harness_id).await;
     let legacy_tier_model = if settings.lead_harness.as_deref() == Some(harness_id.as_str()) {
         settings.lead_model.as_deref()
     } else {
@@ -149,8 +161,10 @@ async fn create_session_inner(
     let requested_model = harness
         .effective_model(tier_preference.as_deref().or(legacy_tier_model))
         .map(str::to_owned);
-    if let Some(model_id) = requested_model.as_deref() {
-        let _ = session.set_model(model_id).await;
+    if let Some(model_id) = requested_model.as_deref()
+        && session.set_model(model_id).await.is_ok()
+    {
+        record_session_model_effort_options(&session, &state.store, &harness_id).await;
     }
     let tier_effort = match requested_model.as_deref() {
         Some(model_id) => state

@@ -167,17 +167,16 @@ pub(crate) async fn stage_switch(
         let _ = store
             .replace_harness_models(to_harness, session.controls().models.clone())
             .await;
+        crate::tier_preferences::clear_placeholder_default_model(
+            store,
+            to_harness,
+            target.default_model.as_deref(),
+            &session.controls().models,
+            session.controls().current_model.as_deref(),
+        )
+        .await;
     }
-    if let Some(options) = session
-        .controls()
-        .thought_level_option()
-        .and_then(|option| option.select_options().map(<[_]>::to_vec))
-        && !options.is_empty()
-    {
-        let _ = store
-            .replace_harness_effort_options(to_harness, options)
-            .await;
-    }
+    crate::model_effort::record_session_model_effort_options(&session, store, to_harness).await;
     let settings = store.load_settings().await.ok();
     let resolution = resolve_tier_model(
         store,
@@ -195,8 +194,10 @@ pub(crate) async fn stage_switch(
     )
     .await;
     let requested_model = resolution.model_id.clone();
-    if let Some(model_id) = requested_model.as_deref() {
-        let _ = session.set_model(model_id).await;
+    if let Some(model_id) = requested_model.as_deref()
+        && session.set_model(model_id).await.is_ok()
+    {
+        crate::model_effort::record_session_model_effort_options(&session, store, to_harness).await;
     }
     let applied_effort = match resolution.effort.as_deref() {
         Some(level) => apply_thought_level_if_available(&mut session, level).await,

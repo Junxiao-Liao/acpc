@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use acpc_core::{Harness, LayeringPolicy, LocalSettings, RegistryAgentCandidate, TierMode};
 use acpc_protocol::capabilities::{
-    HarnessLoginStatus, ResearchDepth, SessionConfigChoice, SessionModel,
+    HarnessLoginStatus, ResearchDepth, SessionConfigChoice, SessionModel, filter_models,
 };
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use acpc_protocol::orchestration::Tier;
@@ -84,6 +84,10 @@ pub struct ModelPickerState {
     pub models: Vec<SessionModel>,
     pub current_model: Option<String>,
     pub effort_options: Vec<SessionConfigChoice>,
+    pub fallback_effort_options: Vec<SessionConfigChoice>,
+    pub model_effort_options: BTreeMap<String, Vec<SessionConfigChoice>>,
+    pub model_efforts: BTreeMap<String, String>,
+    pub probing_model: Option<String>,
     pub effort_selected: usize,
     pub loading: bool,
     pub query: TextInput,
@@ -92,6 +96,53 @@ pub struct ModelPickerState {
     pub allow_save_default: bool,
     pub target: ModelPickerTarget,
     pub return_to_setup: Option<Box<SetupScreen>>,
+}
+
+impl ModelPickerState {
+    pub fn highlighted_model_id(&self) -> Option<String> {
+        filter_models(
+            &self.models,
+            self.current_model.as_deref(),
+            self.query.value(),
+        )
+        .matches
+        .get(self.selected)
+        .map(|model| model.id.clone())
+    }
+
+    pub fn has_only_legacy_placeholder(&self) -> bool {
+        !self.models.is_empty()
+            && self
+                .models
+                .iter()
+                .all(|model| model.id.eq_ignore_ascii_case("default"))
+    }
+
+    pub fn highlighted_model_probed(&self) -> bool {
+        self.highlighted_model_id()
+            .is_some_and(|model_id| self.model_effort_options.contains_key(&model_id))
+    }
+
+    pub fn sync_effort_to_highlighted(&mut self) {
+        let Some(model_id) = self.highlighted_model_id() else {
+            return;
+        };
+        self.effort_options = self
+            .model_effort_options
+            .get(&model_id)
+            .cloned()
+            .unwrap_or_else(|| self.fallback_effort_options.clone());
+        let preferred = self.model_efforts.get(&model_id).cloned();
+        self.effort_selected = preferred
+            .as_deref()
+            .and_then(|current| {
+                self.effort_options.iter().position(|choice| {
+                    choice.value.eq_ignore_ascii_case(current)
+                        || choice.name.eq_ignore_ascii_case(current)
+                })
+            })
+            .unwrap_or(0);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -120,6 +171,8 @@ pub struct SetupScreen {
     pub configured: Vec<(String, Harness)>,
     pub harness_models: BTreeMap<String, Vec<SessionModel>>,
     pub harness_effort_options: BTreeMap<String, Vec<SessionConfigChoice>>,
+    pub harness_model_effort_options: BTreeMap<String, BTreeMap<String, Vec<SessionConfigChoice>>>,
+    pub harness_model_efforts: BTreeMap<String, BTreeMap<String, String>>,
     pub harness_current_effort: BTreeMap<String, String>,
     pub registry_agents: Vec<RegistryAgentCandidate>,
     pub registry_synced_at_ms: Option<i64>,
@@ -167,6 +220,8 @@ impl SetupScreen {
             configured: Vec::new(),
             harness_models: BTreeMap::new(),
             harness_effort_options: BTreeMap::new(),
+            harness_model_effort_options: BTreeMap::new(),
+            harness_model_efforts: BTreeMap::new(),
             harness_current_effort: BTreeMap::new(),
             registry_agents: Vec::new(),
             registry_synced_at_ms: None,
@@ -219,6 +274,8 @@ impl SetupScreen {
         self.first_run = self.configured.is_empty();
         self.harness_models = snapshot.harness_models;
         self.harness_effort_options = snapshot.harness_effort_options;
+        self.harness_model_effort_options = snapshot.harness_model_effort_options;
+        self.harness_model_efforts = snapshot.harness_model_efforts;
         self.harness_current_effort = snapshot.harness_current_effort;
         self.registry_agents = snapshot.catalog.agents;
         self.registry_synced_at_ms = snapshot.catalog.synced_at_ms;

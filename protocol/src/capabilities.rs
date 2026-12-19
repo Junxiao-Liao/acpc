@@ -308,11 +308,8 @@ impl SessionControls {
             return;
         };
         self.model_config_id = Some(model_option.id.clone());
-        if let Some(current) = model_option
-            .current_value_str()
-            .filter(|value| !value.is_empty())
-        {
-            self.current_model = Some(current.to_owned());
+        if let Some(current) = model_option.current_value_str() {
+            self.current_model = (!current.is_empty()).then(|| current.to_owned());
         }
         if let Some(choices) = model_option.select_options()
             && !choices.is_empty()

@@ -25,12 +25,17 @@ pub async fn resolve_form(
                     && form.decision_id == id
                 {
                     form.error = message.clone();
+                    form.resolving = false;
                 }
                 state.notice = message;
             }
-            Ok(_) => {
+            Ok(DecisionAcknowledgment::Resolved | DecisionAcknowledgment::AlreadyResolved) => {
                 if state.notice == INVALID_MESSAGE {
                     state.notice.clear();
+                }
+                state.pending_forms.retain(|card| card.decision_id != id);
+                if state.pending_forms.is_empty() {
+                    state.form_minimized = false;
                 }
                 if let Some(Overlay::Form(form)) = &state.overlay
                     && form.decision_id == id
@@ -38,10 +43,36 @@ pub async fn resolve_form(
                     state.overlay = None;
                 }
             }
+            Ok(DecisionAcknowledgment::Unknown) => {
+                let message = "That form is no longer active.".to_owned();
+                if let Some(Overlay::Form(form)) = &mut state.overlay
+                    && form.decision_id == id
+                {
+                    form.error = message.clone();
+                    form.resolving = false;
+                }
+                state.notice = message;
+            }
             Err(error) => {
-                state.set_toast(format!("Form resolution failed: {error}"), ToastKind::Error);
+                let message = format!("Form resolution failed: {error}");
+                if let Some(Overlay::Form(form)) = &mut state.overlay
+                    && form.decision_id == id
+                {
+                    form.error = message.clone();
+                    form.resolving = false;
+                }
+                state.set_toast(message, ToastKind::Error);
             }
         }
+    } else {
+        let message = "No live harness connection is available for this form.".to_owned();
+        if let Some(Overlay::Form(form)) = &mut state.overlay
+            && form.decision_id == id
+        {
+            form.error = message.clone();
+            form.resolving = false;
+        }
+        state.set_toast(message, ToastKind::Error);
     }
     if !invalid
         && state.pending_forms.len() <= 1

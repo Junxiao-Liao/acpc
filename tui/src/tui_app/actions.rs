@@ -2,15 +2,13 @@ use std::path::Path;
 
 use acpc_core::LocalEventStore;
 use acpc_core::harness_login::HarnessLoginAttempt;
-use acpc_protocol::orchestration::Tier;
 use tokio::sync::mpsc;
 
 use crate::remote_bridge::LiveBridge;
 use crate::tui_app::background::{
     BgResult, FusionApplyRequest, PendingOpKind, ProbeRequest, SaveHarnessRequest,
-    spawn_apply_fusion, spawn_delete_harness, spawn_load_harness_models, spawn_load_sessions,
-    spawn_probe_harness, spawn_reload_setup, spawn_save_harness, spawn_set_harness_default_model,
-    spawn_sync_registry,
+    spawn_apply_fusion, spawn_delete_harness, spawn_load_sessions, spawn_probe_harness,
+    spawn_reload_setup, spawn_save_harness, spawn_set_harness_default_model, spawn_sync_registry,
 };
 use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::connect_actions::spawn_connect_current;
@@ -139,19 +137,20 @@ pub async fn apply_idle_action(
             );
         }
         UiAction::OpenModelPicker(query) => {
-            let (picker, needs_load) = build_active_model_picker(state, query);
+            let (picker, _) = build_active_model_picker(state, query);
             let harness_id = picker.harness_id.clone();
-            let needs_probe = picker.effort_options.is_empty() && !harness_id.is_empty();
+            let probe_model = picker.highlighted_model_id();
+            let needs_probe = !harness_id.is_empty()
+                && (picker.models.is_empty()
+                    || picker.has_only_legacy_placeholder()
+                    || !picker.highlighted_model_probed());
             state.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
-            if needs_load {
-                let (op_id, _) =
-                    state.start_pending_op(PendingOpKind::LoadingModels, "Loading models...");
-                spawn_load_harness_models(op_id, store.clone(), harness_id.clone(), bg_tx.clone());
-            } else if needs_probe {
+            if needs_probe {
                 if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut() {
                     picker.loading = true;
+                    picker.probing_model = probe_model.clone();
                 }
-                spawn_picker_probe(store, state, local_cwd, harness_id, bg_tx).await;
+                spawn_picker_probe(store, state, local_cwd, harness_id, probe_model, bg_tx).await;
             }
         }
         UiAction::SyncRegistry => {
@@ -178,19 +177,26 @@ pub async fn apply_idle_action(
                     harness,
                     local_cwd: local_cwd.to_path_buf(),
                     in_form,
+                    model_id: None,
                 },
                 cancel,
                 bg_tx.clone(),
             );
         }
-        UiAction::ProbeActiveHarnessForPicker(harness_id) => {
-            spawn_picker_probe(store, state, local_cwd, harness_id, bg_tx).await;
+        UiAction::ProbeActiveHarnessForPicker {
+            harness_id,
+            model_id,
+        } => {
+            spawn_picker_probe(store, state, local_cwd, harness_id, model_id, bg_tx).await;
         }
         UiAction::SaveHarness {
             original_id,
             id,
             harness,
             discovered_models,
+            discovered_effort_model,
+            discovered_effort_options,
+            default_effort,
             auto_detect,
         } => {
             let label = if auto_detect && harness.args.is_empty() {
@@ -208,6 +214,9 @@ pub async fn apply_idle_action(
                     harness,
                     local_cwd: local_cwd.to_path_buf(),
                     discovered_models,
+                    discovered_effort_model,
+                    discovered_effort_options,
+                    default_effort,
                     auto_detect,
                 },
                 cancel,
@@ -221,12 +230,23 @@ pub async fn apply_idle_action(
             );
             spawn_delete_harness(op_id, store.clone(), id, bg_tx.clone());
         }
-        UiAction::SetHarnessDefaultModel { id, model_id } => {
+        UiAction::SetHarnessDefaultModel {
+            id,
+            model_id,
+            effort,
+        } => {
             let (op_id, _) = state.start_pending_op(
                 PendingOpKind::UpdatingHarnessModel,
                 format!("Updating model for '{id}'..."),
             );
-            spawn_set_harness_default_model(op_id, store.clone(), id, model_id, bg_tx.clone());
+            spawn_set_harness_default_model(
+                op_id,
+                store.clone(),
+                id,
+                model_id,
+                effort,
+                bg_tx.clone(),
+            );
         }
         UiAction::SelectDefaultHarness(id) => {
             if let Some(cached) = state.cached_setup.as_mut() {
@@ -355,63 +375,10 @@ pub async fn apply_idle_action(
             model_id,
             effort,
         } => {
-            let mut live_note = None::<String>;
-            if tier == Tier::Lead
-                && let Some(live) = active.as_mut()
-            {
-                match live.live.set_model(model_id.clone()).await {
-                    Ok(()) => {
-                        state.controls = live.live.controls().await;
-                        if let Some(level) = effort.as_deref()
-                            && let Err(error) = live.live.set_thought_level(level.to_owned()).await
-                        {
-                            live_note = Some(format!("effort apply failed: {error}"));
-                        }
-                        state.controls = live.live.controls().await;
-                    }
-                    Err(error) => {
-                        live_note = Some(format!("live apply failed: {error}"));
-                    }
-                }
-            }
-            match store
-                .set_tier_preferences(tier, &harness_id, Some(&model_id), effort.as_deref(), None)
-                .await
-            {
-                Ok(values) => {
-                    if let Some(snapshot) = state.cached_setup.as_mut() {
-                        snapshot
-                            .tier_preferences
-                            .insert((tier, harness_id.clone()), values);
-                    }
-                    if tier == Tier::Lead {
-                        state.controls.current_model = Some(model_id.clone());
-                    }
-                    let scope = if tier == Tier::Lead && active.is_some() {
-                        "applied"
-                    } else {
-                        "saved for next launch"
-                    };
-                    let kind = if live_note.is_some() {
-                        ToastKind::Error
-                    } else {
-                        ToastKind::Success
-                    };
-                    let toast = match live_note {
-                        Some(note) => {
-                            format!("{} model {model_id} {scope}; {note}", tier.label())
-                        }
-                        None => format!("{} model {model_id} {scope}.", tier.label()),
-                    };
-                    state.set_toast(toast, kind);
-                }
-                Err(error) => {
-                    state.set_toast(
-                        format!("Model preference save failed: {error}"),
-                        ToastKind::Error,
-                    );
-                }
-            }
+            crate::tui_app::tier_picker_actions::select_tier_model(
+                active, store, state, tier, harness_id, model_id, effort,
+            )
+            .await;
         }
         UiAction::OpenTierEffortPicker { tier, typed } => {
             open_tier_effort_picker(active.as_mut(), store, state, tier, typed).await;
@@ -436,17 +403,29 @@ pub async fn apply_idle_action(
         UiAction::SelectModelAndSaveDefault {
             harness_id,
             model_id,
+            effort,
         } => {
             let _ = store
                 .set_harness_default_model(&harness_id, Some(&model_id))
                 .await;
+            if let Some(effort) = effort.as_deref() {
+                let _ = store.set_model_effort(&harness_id, &model_id, effort).await;
+            }
             if let Some(live) = active.as_mut() {
                 match live.live.set_model(model_id.clone()).await {
                     Ok(()) => {
+                        let effort_note = if let Some(effort) = effort.as_deref() {
+                            match live.live.set_thought_level(effort.to_owned()).await {
+                                Ok(()) => format!(" effort {effort}"),
+                                Err(error) => format!("; effort apply failed: {error}"),
+                            }
+                        } else {
+                            String::new()
+                        };
                         state.controls = live.live.controls().await;
                         state.set_toast(
                             format!(
-                                "Model set to {model_id} & saved as default for '{harness_id}'."
+                                "Model set to {model_id}{effort_note} & saved as default for '{harness_id}'."
                             ),
                             ToastKind::Success,
                         );

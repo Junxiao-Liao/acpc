@@ -25,6 +25,7 @@ pub fn apply_model_picker_choice(
                 UiAction::SelectModelAndSaveDefault {
                     harness_id: picker.harness_id.clone(),
                     model_id: chosen_id,
+                    effort: selected_effort(picker),
                 }
             } else {
                 UiAction::SelectTierModel {
@@ -44,6 +45,7 @@ pub fn apply_model_picker_choice(
         ModelPickerTarget::HarnessDefault { .. } => UiAction::SetHarnessDefaultModel {
             id: picker.harness_id.clone(),
             model_id: Some(chosen_id),
+            effort: selected_effort(picker),
         },
         ModelPickerTarget::SetupTierLead => {
             let effort = selected_effort(picker);
@@ -79,10 +81,12 @@ pub fn apply_model_picker_choice(
             UiAction::None
         }
         ModelPickerTarget::FormDefaultModel => {
+            let effort = selected_effort(picker);
             if let Some(setup) = picker.return_to_setup.as_mut()
                 && let Some(form) = setup.form.as_mut()
             {
                 form.default_model.set_value(chosen_id);
+                form.default_effort = effort;
             }
             UiAction::None
         }
@@ -107,13 +111,55 @@ fn move_picker_selection(picker: &mut ModelPickerState, delta: isize, total: usi
     }
 }
 
+fn probe_action_for_highlighted(picker: &mut ModelPickerState) -> UiAction {
+    if matches!(picker.target, ModelPickerTarget::FormDefaultModel) {
+        return UiAction::None;
+    }
+    let Some(model_id) = picker.highlighted_model_id() else {
+        return UiAction::None;
+    };
+    if picker.model_effort_options.contains_key(&model_id)
+        || picker.probing_model.as_deref() == Some(model_id.as_str())
+    {
+        return UiAction::None;
+    }
+    picker.loading = true;
+    picker.probing_model = Some(model_id.clone());
+    UiAction::ProbeActiveHarnessForPicker {
+        harness_id: picker.harness_id.clone(),
+        model_id: Some(model_id),
+    }
+}
+
+fn after_model_row_change(picker: &mut ModelPickerState, probe: bool) -> UiAction {
+    picker.sync_effort_to_highlighted();
+    if probe {
+        probe_action_for_highlighted(picker)
+    } else {
+        UiAction::None
+    }
+}
+
+pub fn sync_model_picker_row_change(picker: &mut ModelPickerState) -> UiAction {
+    after_model_row_change(picker, true)
+}
+
 pub fn handle_model_picker_key(
     picker: &mut ModelPickerState,
     key: KeyEvent,
     keep_overlay: &mut bool,
 ) -> UiAction {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('t') {
-        return UiAction::ProbeActiveHarnessForPicker(picker.harness_id.clone());
+        if matches!(picker.target, ModelPickerTarget::FormDefaultModel) {
+            return UiAction::None;
+        }
+        let model_id = picker.highlighted_model_id();
+        picker.loading = true;
+        picker.probing_model = model_id.clone();
+        return UiAction::ProbeActiveHarnessForPicker {
+            harness_id: picker.harness_id.clone(),
+            model_id,
+        };
     }
     if key.modifiers.contains(KeyModifiers::CONTROL)
         && key.code == KeyCode::Char('d')
@@ -135,29 +181,29 @@ pub fn handle_model_picker_key(
             if picker.selected < picker.scroll {
                 picker.scroll = picker.selected;
             }
-            UiAction::None
+            after_model_row_change(picker, true)
         }
         KeyCode::Down => {
             move_picker_selection(picker, 1, result.matches.len());
-            UiAction::None
+            after_model_row_change(picker, true)
         }
         KeyCode::PageUp => {
             move_picker_selection(picker, -8, result.matches.len());
-            UiAction::None
+            after_model_row_change(picker, true)
         }
         KeyCode::PageDown => {
             move_picker_selection(picker, 8, result.matches.len());
-            UiAction::None
+            after_model_row_change(picker, true)
         }
         KeyCode::Home => {
             picker.selected = 0;
             picker.scroll = 0;
-            UiAction::None
+            after_model_row_change(picker, true)
         }
         KeyCode::End => {
             picker.selected = result.matches.len().saturating_sub(1);
             picker.scroll = picker.selected.saturating_sub(7);
-            UiAction::None
+            after_model_row_change(picker, true)
         }
         KeyCode::Left | KeyCode::Right
             if !picker.effort_options.is_empty()
@@ -170,6 +216,11 @@ pub fn handle_model_picker_key(
             } else {
                 (picker.effort_selected + 1).min(picker.effort_options.len() - 1)
             };
+            if let (Some(model_id), Some(effort)) =
+                (picker.highlighted_model_id(), selected_effort(picker))
+            {
+                picker.model_efforts.insert(model_id, effort);
+            }
             UiAction::None
         }
         KeyCode::Enter => {
@@ -182,6 +233,7 @@ pub fn handle_model_picker_key(
             if picker.query.handle_key(key) {
                 picker.selected = 0;
                 picker.scroll = 0;
+                picker.sync_effort_to_highlighted();
             }
             UiAction::None
         }

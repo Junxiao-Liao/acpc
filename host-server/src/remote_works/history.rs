@@ -113,12 +113,16 @@ impl BridgeHistory {
             Event::PromptQueued { .. } | Event::PromptCancelRequested { .. } => {
                 self.prefix.insert(evicted.seq, evicted);
             }
-            Event::PromptSubmitted { turn_id, .. } => {
-                let turn_id = *turn_id;
+            Event::PromptSubmitted {
+                turn_id,
+                source_turn_id,
+                ..
+            } => {
+                let queued_turn_id = source_turn_id.or(*turn_id);
                 self.prefix.retain(|_, event| match &event.event {
                     Event::PromptQueued {
                         turn_id: queued, ..
-                    } => Some(*queued) != turn_id,
+                    } => Some(*queued) != queued_turn_id,
                     _ => true,
                 });
                 self.prefix.insert(evicted.seq, evicted);

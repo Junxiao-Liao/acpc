@@ -144,7 +144,7 @@ pub fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.approval_selected = 0;
     state.approval_shown_at = None;
     state.pending_forms.clear();
-    state.scroll_from_bottom = 0;
+    state.scroll_transcript_bottom();
     state.drag_selection = None;
     state.screen_selection = None;
     state.last_seq = 0;

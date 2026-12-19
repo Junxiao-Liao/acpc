@@ -19,6 +19,8 @@ pub async fn prompt(
             Event::PromptSubmitted {
                 text: text.to_owned(),
                 turn_id: None,
+                source_turn_id: None,
+                steered: false,
             },
         )
         .await?;

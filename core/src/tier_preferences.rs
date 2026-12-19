@@ -1,3 +1,4 @@
+use acpc_protocol::capabilities::SessionModel;
 use acpc_protocol::orchestration::Tier;
 
 use crate::local_events::LocalEventStore;
@@ -26,6 +27,23 @@ pub fn protocol_tier(tier: OrchestrationTier) -> Tier {
         OrchestrationTier::Middle => Tier::Middle,
         OrchestrationTier::Worker => Tier::Worker,
     }
+}
+
+pub async fn clear_placeholder_default_model(
+    store: &LocalEventStore,
+    harness_id: &str,
+    configured_default: Option<&str>,
+    models: &[SessionModel],
+    current_model: Option<&str>,
+) {
+    if configured_default != Some("default") || models.iter().any(|model| model.id == "default") {
+        return;
+    }
+    let replacement =
+        current_model.filter(|current| models.iter().any(|model| model.id == *current));
+    let _ = store
+        .set_harness_default_model(harness_id, replacement)
+        .await;
 }
 
 pub async fn resolve_tier_model(

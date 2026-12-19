@@ -512,10 +512,10 @@ def orchestrated_stop_case():
                 lambda: any(row.get("role") == "worker" and row.get("task") == "hold-task" for row in read_log(log)),
                 "orchestrated child prompt",
             )
-            status, second_turn = request("POST", session_base + "/prompts", token, {"text": "queued follow-up"})
-            assert status == 202, (status, second_turn)
             status, cancelled = request("POST", session_base + "/turns/" + first_turn["turn_id"] + "/cancel", token)
             assert status == 200 and cancelled == {"requested": True}, (status, cancelled)
+            status, second_turn = request("POST", session_base + "/prompts", token, {"text": "queued follow-up"})
+            assert status == 202, (status, second_turn)
 
             def finished_follow_up():
                 rows = events(base, token, session_id)

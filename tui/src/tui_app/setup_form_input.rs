@@ -113,12 +113,31 @@ pub fn take_form_model_picker(
     }
     let form = setup.form.as_ref()?;
     let id = form.derived_id();
-    Some(ModelPickerState {
+    let current_model = non_empty(form.default_model.value());
+    let fallback_effort_options = form.probed_effort_options.clone();
+    let mut model_effort_options = std::collections::BTreeMap::new();
+    if let Some(model_id) = form.probed_effort_model.as_ref() {
+        model_effort_options.insert(model_id.clone(), form.probed_effort_options.clone());
+    }
+    let mut model_efforts = std::collections::BTreeMap::new();
+    if let (Some(model_id), Some(effort)) = (current_model.clone(), form.default_effort.clone()) {
+        model_efforts.insert(model_id, effort);
+    } else if let (Some(model_id), Some(effort)) = (
+        form.probed_effort_model.clone(),
+        form.probed_current_effort.clone(),
+    ) {
+        model_efforts.insert(model_id, effort);
+    }
+    let mut picker = ModelPickerState {
         title: format!("Pick Default Model for '{id}'"),
         harness_id: id,
         models: form.probed_models.clone(),
-        current_model: non_empty(form.default_model.value()),
-        effort_options: Vec::new(),
+        current_model,
+        effort_options: fallback_effort_options.clone(),
+        fallback_effort_options,
+        model_effort_options,
+        model_efforts,
+        probing_model: None,
         effort_selected: 0,
         loading: false,
         query: TextInput::default(),
@@ -127,7 +146,9 @@ pub fn take_form_model_picker(
         allow_save_default: false,
         target: ModelPickerTarget::FormDefaultModel,
         return_to_setup: Some(Box::new(setup.clone())),
-    })
+    };
+    picker.sync_effort_to_highlighted();
+    Some(picker)
 }
 
 pub fn trigger_form_probe(form: &mut HarnessForm) -> UiAction {
@@ -158,6 +179,9 @@ pub fn submit_form(form: &mut HarnessForm) -> UiAction {
                 id,
                 harness,
                 discovered_models: form.probed_models.clone(),
+                discovered_effort_model: form.probed_effort_model.clone(),
+                discovered_effort_options: form.probed_effort_options.clone(),
+                default_effort: form.default_effort.clone(),
                 auto_detect,
             }
         }
@@ -241,6 +265,7 @@ pub fn handle_models_step_key(
                 return UiAction::SetHarnessDefaultModel {
                     id: id.clone(),
                     model_id: None,
+                    effort: None,
                 };
             }
             let tier_offset = setup.model_selected.saturating_sub(setup.configured.len());

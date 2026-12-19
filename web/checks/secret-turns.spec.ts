@@ -5,10 +5,25 @@ test('secret chat shows queued prompts and stops the active reply', async ({ pag
   const chat = { id: '3dce6441-f26e-49ec-a4f2-a492ef971ced', title: 'Fixture cloud chat', project_id: null, created_at_ms: 1 }
   const turnA = 'aa11b2c3-1111-4a11-9a11-aa1111111111'
   const turnB = 'bb22c3d4-2222-4b22-8b22-bb2222222222'
+  const steeredSource = 'cc33d4e5-3333-4c33-9c33-cc3333333333'
   const event = (seq: number, kind: string, turn: string) => ({ logical_session_id: secret.id, seq, kind, turn_id: turn })
-  const initial = [event(1, 'prompt_queued', turnA), event(2, 'prompt_submitted', turnA), event(3, 'prompt_queued', turnB)]
-  const stopping = event(4, 'prompt_cancel_requested', turnA)
-  const completion = [event(5, 'prompt_cancelled', turnA), event(6, 'prompt_submitted', turnB)]
+  const steeredSubmission = {
+    logical_session_id: secret.id,
+    seq: 4,
+    kind: 'prompt_submitted',
+    turn_id: turnA,
+    source_turn_id: steeredSource,
+    steered: true,
+  }
+  const initial = [
+    event(1, 'prompt_queued', turnA),
+    event(2, 'prompt_submitted', turnA),
+    event(3, 'prompt_queued', steeredSource),
+    steeredSubmission,
+    event(5, 'prompt_queued', turnB),
+  ]
+  const stopping = event(6, 'prompt_cancel_requested', turnA)
+  const completion = [event(7, 'prompt_cancelled', turnA), event(8, 'prompt_submitted', turnB)]
   let replay = [...initial]
   const cancels: { url: string; body: string | null }[] = []
   let releaseStream: () => void = () => {}

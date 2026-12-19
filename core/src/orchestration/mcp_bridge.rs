@@ -16,13 +16,13 @@ pub(crate) struct McpEndpoint {
     pub url: String,
 }
 
-pub const SUBAGENT_SERVER_INSTRUCTIONS: &str = "acpc subagent orchestration: (1) spawn_subagent returns a live handle immediately after the downstream session started; 'worker' is only a short display slug (a-z, 0-9, -, max 32 chars) for UI tracking — do NOT pass harness or model names because the downstream harness and model are pre-configured by acpc per tier. (2) await_subagent waits up to timeout_seconds (default 90, clamped 1..=120) for a terminal result or a review ticket; a {\"type\":\"pending\"} result is normal — call await_subagent again with the same handle to keep waiting instead of polling list_subagents. (3) If await_subagent returns a review ticket, resolve it with resolve_subagent_review exactly once. (4) list_subagents shows live assignments plus unconsumed terminal outcomes. (5) cancel_subagent stops one handle. Finish your own answer only after every spawned handle is terminal, every review resolved or escalated, and every result incorporated; finished children cannot be reused — spawn a new bounded task instead.";
+pub const SUBAGENT_SERVER_INSTRUCTIONS: &str = "acpc subagent orchestration: prefer spawning parallel one-shot subagents for codebase exploration, multi-file reads or searches, independent research, and verification instead of filling your own context with raw search output; launch independent spawns before calling await_subagent. (1) spawn_subagent returns a live handle immediately after the downstream session started; 'worker' is only a short display slug (a-z, 0-9, -, max 32 chars) for UI tracking — do NOT pass harness or model names because the downstream harness and model are pre-configured by acpc per tier. (2) await_subagent waits up to timeout_seconds (default 90, clamped 1..=120) for a terminal result or a review ticket; a {\"type\":\"pending\"} result is normal — call await_subagent again with the same handle to keep waiting instead of polling list_subagents. (3) If await_subagent returns a review ticket, resolve it with resolve_subagent_review exactly once. (4) list_subagents shows live assignments plus unconsumed terminal outcomes. (5) cancel_subagent stops one handle. Finish your own answer only after every spawned handle is terminal, every review resolved or escalated, and every result incorporated; finished children cannot be reused — spawn a new bounded task instead.";
 
 pub fn subagent_tool_definitions() -> Value {
     json!([
         {
             "name":"spawn_subagent",
-            "description":"Spawn a one-shot downstream subagent for a bounded task and return its handle once the session started. Startup failures are returned immediately as errors.",
+            "description":"Spawn a one-shot downstream subagent for a bounded exploration, codebase research, multi-file search, verification, or implementation task and return its handle once the session started. Multiple independent read-only exploration subagents may run concurrently. Startup failures are returned immediately as errors.",
             "inputSchema":{
                 "type":"object",
                 "properties":{

@@ -14,7 +14,7 @@ use crate::orchestration::projection::{
 use crate::orchestration::root_turn::{PreparedRoot, run_root};
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::registry::{ActiveOrchestration, Registry};
-use crate::session::Session;
+use crate::session::{PromptSteering, Session};
 
 pub const MAX_TURN_EVENTS: usize = 32768;
 const MAX_ESSENTIAL_OVERFLOW_EVENTS: usize = 512;
@@ -236,7 +236,7 @@ impl OrchestrationSession {
             truncation_notice_sent: false,
         };
         let mut output_error = None::<anyhow::Error>;
-        let cycle = run_root(lead, prepared, root_scope, sender);
+        let cycle = run_root(lead, prepared, root_scope, sender, None);
         tokio::pin!(cycle);
         loop {
             tokio::select! {
@@ -287,7 +287,7 @@ impl OrchestrationSession {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn run_turn_to_store(
+    pub(crate) async fn run_turn_to_store(
         &mut self,
         lead: &mut Session,
         config: OrchestrationConfig<'_>,
@@ -296,6 +296,7 @@ impl OrchestrationSession {
         logical_session_id: uuid::Uuid,
         broker: DecisionBroker,
         cancellation: CancellationToken,
+        steering: Option<&mut PromptSteering>,
     ) -> anyhow::Result<()> {
         validate_config(config)?;
         let (tx, mut receiver) = tokio::sync::mpsc::channel(PROJECTION_CHANNEL_CAPACITY);
@@ -315,7 +316,7 @@ impl OrchestrationSession {
             truncation_notice_sent: false,
         };
         let mut write_failure = None::<anyhow::Error>;
-        let cycle = run_root(lead, prepared, &root_scope, sender);
+        let cycle = run_root(lead, prepared, &root_scope, sender, steering);
         tokio::pin!(cycle);
         loop {
             tokio::select! {

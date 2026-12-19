@@ -207,7 +207,7 @@ impl LocalEventStore {
         };
         let mut rows = connection
             .query(
-                "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND kind = 'prompt_submitted' AND seq <= ?2 ORDER BY seq DESC LIMIT 16",
+                "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND kind = 'prompt_submitted' AND seq <= ?2 ORDER BY seq DESC",
                 turso::params![key, completion_seq],
             )
             .await?;
@@ -220,10 +220,13 @@ impl LocalEventStore {
             }
             let event: Event = serde_json::from_str(&payload)
                 .map_err(|_| anyhow!("stored prompt submission is invalid"))?;
-            let Event::PromptSubmitted { turn_id, .. } = event else {
+            let Event::PromptSubmitted {
+                turn_id, steered, ..
+            } = event
+            else {
                 continue;
             };
-            if completion_turn.is_none() || turn_id == completion_turn {
+            if !steered && (completion_turn.is_none() || turn_id == completion_turn) {
                 return Ok(seq);
             }
         }

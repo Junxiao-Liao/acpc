@@ -38,6 +38,10 @@ pub enum Event {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn_id: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_turn_id: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        steered: bool,
     },
     AgentUpdate {
         update: Value,
@@ -104,4 +108,8 @@ pub fn merge_subagent_event(previous: SessionEvent, mut latest: SessionEvent) ->
         *latest_update = Value::Object(merged);
     }
     latest
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }

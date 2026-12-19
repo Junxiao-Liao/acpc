@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use acpc_core::{Harness, RegistryAgentCandidate, RegistryResolution};
-use acpc_protocol::capabilities::SessionModel;
+use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 
 use crate::tui_app::command_line::{
     derive_id_from_command, format_cmd_line, non_empty, split_tokens,
@@ -23,6 +23,10 @@ pub struct HarnessForm {
     pub error: String,
     pub probe_status: Option<Result<String, String>>,
     pub probed_models: Vec<SessionModel>,
+    pub probed_effort_options: Vec<SessionConfigChoice>,
+    pub probed_current_effort: Option<String>,
+    pub probed_effort_model: Option<String>,
+    pub default_effort: Option<String>,
     pub hint: String,
 }
 
@@ -42,6 +46,10 @@ impl HarnessForm {
             error: String::new(),
             probe_status: None,
             probed_models: Vec::new(),
+            probed_effort_options: Vec::new(),
+            probed_current_effort: None,
+            probed_effort_model: None,
+            default_effort: None,
             hint: String::new(),
         }
     }
@@ -77,11 +85,20 @@ impl HarnessForm {
             error: String::new(),
             probe_status: None,
             probed_models: Vec::new(),
+            probed_effort_options: Vec::new(),
+            probed_current_effort: None,
+            probed_effort_model: None,
+            default_effort: None,
             hint,
         }
     }
 
-    pub fn from_existing(id: &str, harness: &Harness, cached_models: Vec<SessionModel>) -> Self {
+    pub fn from_existing(
+        id: &str,
+        harness: &Harness,
+        cached_models: Vec<SessionModel>,
+        default_effort: Option<String>,
+    ) -> Self {
         let env = harness
             .env
             .iter()
@@ -108,6 +125,10 @@ impl HarnessForm {
             error: String::new(),
             probe_status: None,
             probed_models: cached_models,
+            probed_effort_options: Vec::new(),
+            probed_current_effort: None,
+            probed_effort_model: None,
+            default_effort,
             hint: String::new(),
         }
     }

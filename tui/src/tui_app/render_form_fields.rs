@@ -7,8 +7,11 @@ use ratatui::widgets::Paragraph;
 use crate::tui_app::form_state::{FormFieldKind, FormState};
 use crate::tui_app::theme::{
     err_style, row_focus_bg, surface_bg, text_faint_color, text_strong_style, user_color,
+    warn_style,
 };
-use crate::tui_app::ui_chrome::{HitMap, HitTarget, render_dock_chrome, styled_field_row};
+use crate::tui_app::ui_chrome::{
+    HitMap, HitTarget, render_dock_chrome, render_dock_footer, styled_field_row,
+};
 
 pub(crate) fn render_raw_json_dock(
     frame: &mut Frame<'_>,
@@ -16,13 +19,15 @@ pub(crate) fn render_raw_json_dock(
     form: &FormState,
     hit_map: &mut HitMap,
 ) {
-    let desired = (6 + usize::from(!form.error.is_empty())) as u16;
+    let desired = (6
+        + usize::from(!form.error.is_empty())
+        + usize::from(form.confirm_cancel || form.resolving)) as u16;
     let inner = render_dock_chrome(
         frame,
         area,
         desired,
         "ACP Structured Form",
-        "Enter submit · Ctrl+F hide · Ctrl+D decline · Esc cancel",
+        "Ctrl+F hide",
         hit_map,
     );
     let w = inner.width as usize;
@@ -36,20 +41,33 @@ pub(crate) fn render_raw_json_dock(
             err_style(),
         )));
     }
+    if form.confirm_cancel {
+        header.push(Line::from(Span::styled(
+            "  Cancel form? Enter/Y cancel · Esc/N keep editing",
+            warn_style().add_modifier(Modifier::BOLD),
+        )));
+    } else if form.resolving {
+        header.push(Line::from(Span::styled(
+            "  Resolving…",
+            Style::default().fg(text_faint_color()),
+        )));
+    }
     header.push(Line::raw(""));
     let header_h = header.len() as u16;
+    let content_height = inner.height.saturating_sub(1);
     frame.render_widget(
         Paragraph::new(header),
-        Rect::new(inner.x, inner.y, inner.width, inner.height.min(header_h)),
+        Rect::new(inner.x, inner.y, inner.width, content_height.min(header_h)),
     );
-    if inner.height <= header_h {
+    if content_height <= header_h {
+        render_dock_footer(frame, inner, form_footer(form));
         return;
     }
     let list_area = Rect::new(
         inner.x,
         inner.y + header_h,
         inner.width,
-        inner.height - header_h,
+        content_height - header_h,
     );
     let mut spans = vec![Span::raw("  ")];
     spans.extend(form.raw_json.render_spans(
@@ -66,6 +84,7 @@ pub(crate) fn render_raw_json_dock(
     if cursor_x < inner.x.saturating_add(inner.width) {
         frame.set_cursor_position((cursor_x, list_area.y));
     }
+    render_dock_footer(frame, inner, form_footer(form));
 }
 
 pub(crate) fn render_compact_fields_dock(
@@ -74,13 +93,16 @@ pub(crate) fn render_compact_fields_dock(
     form: &FormState,
     hit_map: &mut HitMap,
 ) {
-    let desired = (form.fields.len().clamp(3, 10) + 6 + usize::from(!form.error.is_empty())) as u16;
+    let desired = (form.fields.len().clamp(3, 10)
+        + 6
+        + usize::from(!form.error.is_empty())
+        + usize::from(form.confirm_cancel || form.resolving)) as u16;
     let inner = render_dock_chrome(
         frame,
         area,
         desired,
         "ACP v2 Structured Form",
-        "Enter submit · Ctrl+F hide · Ctrl+D decline · Esc cancel",
+        "Ctrl+F hide",
         hit_map,
     );
     let w = inner.width as usize;
@@ -100,20 +122,33 @@ pub(crate) fn render_compact_fields_dock(
             err_style(),
         )));
     }
+    if form.confirm_cancel {
+        header.push(Line::from(Span::styled(
+            "  Cancel form? Enter/Y cancel · Esc/N keep editing",
+            warn_style().add_modifier(Modifier::BOLD),
+        )));
+    } else if form.resolving {
+        header.push(Line::from(Span::styled(
+            "  Resolving…",
+            Style::default().fg(text_faint_color()),
+        )));
+    }
     header.push(Line::raw(""));
     let header_h = header.len() as u16;
+    let content_height = inner.height.saturating_sub(1);
     frame.render_widget(
         Paragraph::new(header),
-        Rect::new(inner.x, inner.y, inner.width, inner.height.min(header_h)),
+        Rect::new(inner.x, inner.y, inner.width, content_height.min(header_h)),
     );
-    if inner.height <= header_h {
+    if content_height <= header_h {
+        render_dock_footer(frame, inner, form_footer(form));
         return;
     }
     let list_area = Rect::new(
         inner.x,
         inner.y + header_h,
         inner.width,
-        inner.height - header_h,
+        content_height - header_h,
     );
     let view_h = list_area.height as usize;
     let max_scroll = form.fields.len().saturating_sub(view_h);
@@ -209,5 +244,14 @@ pub(crate) fn render_compact_fields_dock(
                 frame.set_cursor_position((cursor_x, row));
             }
         }
+    }
+    render_dock_footer(frame, inner, form_footer(form));
+}
+
+fn form_footer(form: &FormState) -> &'static str {
+    if form.confirm_cancel {
+        "Enter/Y cancel · Esc/N keep editing · Ctrl+F hide"
+    } else {
+        "Enter submit · Ctrl+D decline · Ctrl+F hide · Esc cancel"
     }
 }

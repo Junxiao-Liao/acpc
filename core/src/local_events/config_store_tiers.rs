@@ -6,6 +6,34 @@ use super::config_store::{TierPreferenceValues, nullable_text};
 use super::database::{LocalEventStore, now_ms};
 
 impl LocalEventStore {
+    pub async fn list_all_model_efforts(
+        &self,
+    ) -> anyhow::Result<
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+    > {
+        let guard = self.config_read_connection().await?;
+        let connection = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("database connection unavailable"))?;
+        let mut rows = connection
+            .query(
+                "SELECT harness_id, model_id, thought_level FROM harness_model_effort ORDER BY harness_id ASC, model_id ASC",
+                (),
+            )
+            .await?;
+        let mut by_harness = std::collections::BTreeMap::new();
+        while let Some(row) = rows.next().await? {
+            let harness_id: String = row.get(0)?;
+            let model_id: String = row.get(1)?;
+            let thought_level: String = row.get(2)?;
+            by_harness
+                .entry(harness_id)
+                .or_insert_with(std::collections::BTreeMap::new)
+                .insert(model_id, thought_level);
+        }
+        Ok(by_harness)
+    }
+
     pub async fn get_model_effort(
         &self,
         harness_id: &str,
@@ -250,6 +278,21 @@ impl LocalEventStore {
                             updated_at_ms = excluded.updated_at_ms",
                         turso::params![
                             tier.as_str().to_owned(),
+                            harness_id.to_owned(),
+                            model.to_owned(),
+                            level.to_owned(),
+                            timestamp
+                        ],
+                    )
+                    .await?;
+                transaction
+                    .execute(
+                        "INSERT INTO harness_model_effort (harness_id, model_id, thought_level, updated_at_ms)
+                         VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT(harness_id, model_id) DO UPDATE SET
+                            thought_level = excluded.thought_level,
+                            updated_at_ms = excluded.updated_at_ms",
+                        turso::params![
                             harness_id.to_owned(),
                             model.to_owned(),
                             level.to_owned(),

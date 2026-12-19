@@ -4,6 +4,10 @@ use acpc_protocol::elicitation::ElicitationCard;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::approvals::elicitation_companions::{
+    is_companion_field, matching_companion, non_empty_string,
+};
+
 const MAX_PROPERTIES: usize = 64;
 const MAX_OPTIONS: usize = 32;
 const MAX_RESPONSE_BYTES: usize = 32 * 1024;
@@ -42,24 +46,24 @@ pub(crate) struct ValidatedForm {
     fields: Vec<FormField>,
 }
 
-struct FormField {
-    name: String,
-    kind: FieldKind,
-    required: bool,
-    title: Option<String>,
-    description: Option<String>,
-    choices: Vec<Choice>,
-    default: Option<Value>,
-    string_minimum: Option<usize>,
-    string_maximum: Option<usize>,
-    number_minimum: Option<f64>,
-    number_maximum: Option<f64>,
-    items_minimum: Option<usize>,
-    items_maximum: Option<usize>,
+pub(super) struct FormField {
+    pub(super) name: String,
+    pub(super) kind: FieldKind,
+    pub(super) required: bool,
+    pub(super) title: Option<String>,
+    pub(super) description: Option<String>,
+    pub(super) choices: Vec<Choice>,
+    pub(super) default: Option<Value>,
+    pub(super) string_minimum: Option<usize>,
+    pub(super) string_maximum: Option<usize>,
+    pub(super) number_minimum: Option<f64>,
+    pub(super) number_maximum: Option<f64>,
+    pub(super) items_minimum: Option<usize>,
+    pub(super) items_maximum: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum FieldKind {
+pub(super) enum FieldKind {
     String,
     Integer,
     Number,
@@ -67,18 +71,10 @@ enum FieldKind {
     Array,
 }
 
-struct Choice {
+pub(super) struct Choice {
     value: String,
     title: String,
     description: Option<String>,
-}
-
-fn note_companion(base: &str) -> String {
-    if base == "answer" {
-        "note".to_owned()
-    } else {
-        format!("{base}_note")
-    }
 }
 
 impl ValidatedForm {
@@ -188,12 +184,13 @@ impl ValidatedForm {
     ) -> Vec<acpc_protocol::elicitation::QuestionAnswerSummary> {
         let mut summaries = Vec::new();
         for field in &self.fields {
-            let note_key = note_companion(&field.name);
-            let note = content
-                .get(&note_key)
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .filter(|text| !text.trim().is_empty())
+            if is_companion_field(&self.fields, &field.name) {
+                continue;
+            }
+            let other_text = matching_companion(&self.fields, &field.name, true)
+                .and_then(|companion| non_empty_string(content, &companion.name));
+            let note = matching_companion(&self.fields, &field.name, false)
+                .and_then(|companion| non_empty_string(content, &companion.name))
                 .or_else(|| {
                     notes.and_then(|notes| {
                         notes
@@ -202,20 +199,33 @@ impl ValidatedForm {
                             .map(|entry| entry.note.clone())
                     })
                 });
-            if content.get(&note_key).is_some() && !content.contains_key(&field.name) {
-                continue;
-            }
-            let Some(value) = content.get(&field.name) else {
-                continue;
+            let choice_label = |value: &str| {
+                field
+                    .choices
+                    .iter()
+                    .find(|choice| choice.value == value)
+                    .map(|choice| choice.title.clone())
+                    .unwrap_or_else(|| value.to_owned())
             };
-            let answer = match value {
-                Value::String(text) => text.clone(),
+            let base_answer = content.get(&field.name).map(|value| match value {
+                Value::String(text) => choice_label(text),
                 Value::Array(items) => items
                     .iter()
                     .filter_map(Value::as_str)
+                    .map(choice_label)
                     .collect::<Vec<_>>()
                     .join(", "),
                 other => serde_json::to_string(other).unwrap_or_default(),
+            });
+            let answer = match (base_answer, other_text) {
+                (Some(base), Some(other)) if base.trim().is_empty() => Some(other),
+                (Some(base), Some(other)) => Some(format!("{base}, {other}")),
+                (Some(base), None) => Some(base),
+                (None, Some(other)) => Some(other),
+                (None, None) => None,
+            };
+            let Some(answer) = answer else {
+                continue;
             };
             summaries.push(acpc_protocol::elicitation::QuestionAnswerSummary {
                 question: field.title.clone().unwrap_or_else(|| field.name.clone()),
@@ -246,7 +256,13 @@ impl ValidatedForm {
             match content.get(&field.name) {
                 None => {
                     if field.required {
-                        return false;
+                        let satisfied_by_other = !field.choices.is_empty()
+                            && matching_companion(&self.fields, &field.name, true).is_some_and(
+                                |companion| non_empty_string(content, &companion.name).is_some(),
+                            );
+                        if !satisfied_by_other {
+                            return false;
+                        }
                     }
                 }
                 Some(Value::Null) => return false,
@@ -557,7 +573,7 @@ fn sanitize_bounded(text: &str, limit: usize) -> String {
 fn valid_field_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
-        && name.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'.' || byte == b'-'
-        })
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
 }

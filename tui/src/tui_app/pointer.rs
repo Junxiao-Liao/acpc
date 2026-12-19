@@ -48,7 +48,7 @@ pub fn handle_mouse(
             let max_scroll = metrics
                 .total_lines
                 .saturating_sub(metrics.transcript_area.height as usize);
-            let near_top = state.scroll_from_bottom >= max_scroll.saturating_sub(2);
+            let near_top = state.transcript_top(metrics) <= 2;
             if zone == ScrollZone::Transcript
                 && max_scroll > 0
                 && near_top
@@ -324,14 +324,7 @@ fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics:
     };
     match zone {
         ScrollZone::Transcript => {
-            state.scroll_from_bottom = if delta < 0 {
-                state
-                    .scroll_from_bottom
-                    .saturating_add((-delta) as usize)
-                    .min(max_scroll)
-            } else {
-                state.scroll_from_bottom.saturating_sub(delta as usize)
-            };
+            state.scroll_transcript_by(metrics, delta);
         }
         ScrollZone::Workers => state.workers_scroll = apply(state.workers_scroll),
         ScrollZone::SetupLeft => {
@@ -368,7 +361,10 @@ fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics:
 fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_offset: usize) {
     let clamped = offset.min(max_offset);
     match zone {
-        ScrollZone::Transcript => state.scroll_from_bottom = max_offset.saturating_sub(clamped),
+        ScrollZone::Transcript => {
+            state.scroll_top = clamped;
+            state.follow_tail = clamped >= max_offset;
+        }
         ScrollZone::Workers => state.workers_scroll = clamped,
         ScrollZone::SetupLeft => {
             if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {

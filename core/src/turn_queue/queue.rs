@@ -92,6 +92,72 @@ impl TurnQueue {
         Ok(id)
     }
 
+    pub(crate) async fn waiting_texts(&self) -> Vec<String> {
+        self.state
+            .lock()
+            .await
+            .waiting
+            .iter()
+            .map(|turn| turn.text.clone())
+            .collect()
+    }
+
+    pub(crate) async fn waiting_front(&self) -> Option<QueuedTurn> {
+        self.state.lock().await.waiting.front().cloned()
+    }
+
+    pub(crate) async fn promote_waiting_front(
+        &self,
+        active_id: Uuid,
+        expected_text: &str,
+    ) -> anyhow::Result<bool> {
+        let _mutation = self.mutation.lock().await;
+        let next = {
+            let state = self.state.lock().await;
+            if !state
+                .active
+                .as_ref()
+                .is_some_and(|active| active.id == active_id)
+            {
+                return Ok(false);
+            }
+            let Some(next) = state.waiting.front().cloned() else {
+                return Ok(false);
+            };
+            if next.text != expected_text {
+                return Ok(false);
+            }
+            next
+        };
+        let committed = self
+            .store
+            .append(
+                self.session_id,
+                Event::PromptSubmitted {
+                    text: next.text.clone(),
+                    turn_id: Some(active_id),
+                    source_turn_id: Some(next.id),
+                    steered: true,
+                },
+            )
+            .await?;
+        let mut state = self.state.lock().await;
+        if !state
+            .active
+            .as_ref()
+            .is_some_and(|active| active.id == active_id)
+            || state
+                .waiting
+                .front()
+                .is_none_or(|front| front.id != next.id)
+        {
+            return Ok(false);
+        }
+        state.waiting.pop_front();
+        let _ = self.events.send(committed);
+        Ok(true)
+    }
+
     pub async fn begin_next(&self) -> anyhow::Result<Option<QueuedTurn>> {
         let _mutation = self.mutation.lock().await;
         let next = {
@@ -111,6 +177,8 @@ impl TurnQueue {
                 Event::PromptSubmitted {
                     text: next.text.clone(),
                     turn_id: Some(next.id),
+                    source_turn_id: Some(next.id),
+                    steered: false,
                 },
             )
             .await?;

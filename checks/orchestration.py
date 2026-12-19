@@ -342,6 +342,10 @@ def surface_initialize(config):
 def mcp_surface_probes(config):
     initialized = surface_initialize(config)
     instructions = ((initialized.get("result") or {}).get("instructions")) or ""
+    tools_list = surface_call(config, "tools/list")
+    tools = ((tools_list.get("result") or {}).get("tools")) or []
+    spawn_tool = next((tool for tool in tools if tool.get("name") == "spawn_subagent"), {})
+    spawn_description = spawn_tool.get("description") or ""
     null_args = surface_call(config, "tools/call", {"name": "list_subagents"})
     null_result = null_args.get("result") or {}
     null_content = null_result.get("content") or []
@@ -356,6 +360,9 @@ def mcp_surface_probes(config):
     record({
         "kind": "mcp_surface",
         "instructions_len": len(instructions),
+        "instructions": instructions,
+        "spawn_description": spawn_description,
+        "tools_list_error": tools_list.get("error"),
         "null_args_error": bool(null_result.get("isError")) or "error" in null_args and null_text == "",
         "null_args_text": null_text,
         "null_args_rpc_error": null_args.get("error"),
@@ -1285,8 +1292,11 @@ def mcp_case(channel="mcp_http"):
         assert_no_diagnostics(rows)
         lead_new = next(row for row in rows if row.get("role") == "lead" and row.get("kind") == "new")
         params = lead_new["params"]
-        if "spawn_subagent" not in lead_new.get("systemText", ""):
+        lead_system = lead_new.get("systemText", "")
+        if "spawn_subagent" not in lead_system:
             raise AssertionError("delegation system prompt missing")
+        if "codebase exploration" not in lead_system or "parallel" not in lead_system:
+            raise AssertionError(f"lead system prompt missing exploration-first parallel guidance: {lead_system}")
         servers = params.get("mcpServers")
         if not isinstance(servers, list) or len(servers) != 1 or servers[0].get("type") != ("http" if channel == "mcp_http" else "stdio"):
             raise AssertionError(f"MCP server config mismatch: {servers}")
@@ -1351,6 +1361,12 @@ def mcp_case(channel="mcp_http"):
         surface = next((row for row in rows if row.get("kind") == "mcp_surface"), None)
         if not surface or surface.get("instructions_len", 0) < 40:
             raise AssertionError(f"MCP initialize instructions missing: {surface}")
+        instructions = surface.get("instructions", "")
+        if "codebase exploration" not in instructions or "parallel" not in instructions:
+            raise AssertionError(f"MCP instructions missing exploration-first parallel delegation guidance: {surface}")
+        spawn_description = surface.get("spawn_description", "")
+        if "exploration" not in spawn_description or "multi-file search" not in spawn_description or "concurrently" not in spawn_description:
+            raise AssertionError(f"spawn_subagent description missing exploration/parallel guidance: {surface}")
         if surface.get("null_args_rpc_error") or surface.get("null_args_error"):
             raise AssertionError(f"list_subagents with omitted arguments failed: {surface}")
         if surface.get("explicit_null_error") or surface.get("explicit_null_is_error"):
@@ -1387,8 +1403,11 @@ def ipc_case():
         lead_new = next(row for row in rows if row.get("role") == "lead" and row.get("kind") == "new")
         if lead_new["params"].get("mcpServers") != []:
             raise AssertionError("v1 No-MCP lead omitted the required empty mcpServers list")
-        if "acpc-worker" not in lead_new.get("systemText", ""):
+        ipc_system = lead_new.get("systemText", "")
+        if "acpc-worker" not in ipc_system:
             raise AssertionError("IPC delegation instructions missing")
+        if "codebase exploration" not in ipc_system or "parallel" not in ipc_system:
+            raise AssertionError(f"IPC system prompt missing exploration-first parallel guidance: {ipc_system}")
         permission = next((row for row in rows if row.get("kind") == "permission_response"), None)
         if not permission or permission.get("selected") != "allow":
             raise AssertionError(f"delegation permission was not auto-approved: {rows}")

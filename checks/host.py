@@ -520,10 +520,6 @@ def host_case_inner(temporary):
             decision_id = permission["card"]["decision_id"]
             decision_url = session_base + "/permissions/" + decision_id
 
-            status, second_turn = http_request("POST", session_base + "/prompts", token, {"text": "second prompt"})
-            assert status == 202, (status, second_turn)
-            assert first_turn["turn_id"] != second_turn["turn_id"]
-
             status, busy_switch = http_request("POST", session_base + "/switch", token, {"harness": "switch-target"})
             assert status == 409, (status, busy_switch)
 
@@ -547,6 +543,20 @@ def host_case_inner(temporary):
             assert all(outcome is not None and outcome[0] == 200 for outcome in outcomes), outcomes
             statuses = sorted((outcome[1]["status"] for outcome in outcomes), reverse=True)
             assert statuses == ["resolved", "already_resolved"], outcomes
+
+            def first_finished(events):
+                return any(
+                    event["data"]["kind"] == "prompt_finished" and event["data"].get("turn_id") == first_turn["turn_id"]
+                    for event in events
+                )
+
+            first_completion = read_sse_until(stream, first_finished, "first prompt completion", 15)
+            stream_events.extend(first_completion)
+            assert_contiguous_sse(stream_events, 1)
+
+            status, second_turn = http_request("POST", session_base + "/prompts", token, {"text": "second prompt"})
+            assert status == 202, (status, second_turn)
+            assert first_turn["turn_id"] != second_turn["turn_id"]
 
             def second_finished(events):
                 return any(
@@ -642,7 +652,7 @@ def host_case_inner(temporary):
             submitted = next(index for index, event in enumerate(all_events) if event["kind"] == "prompt_submitted" and event.get("turn_id") == first_turn["turn_id"])
             second_queued = next(index for index, event in enumerate(all_events) if event["kind"] == "prompt_queued" and event["turn_id"] == second_turn["turn_id"])
             resolved = next(index for index, event in enumerate(all_events) if event["kind"] == "permission_resolved")
-            assert submitted < second_queued < resolved, all_events
+            assert submitted < resolved < second_queued, all_events
 
             live_cursor = page[-1]["seq"]
             with open_websocket(websocket_base + "?after_seq=" + str(live_cursor), token) as websocket:

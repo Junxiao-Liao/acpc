@@ -37,11 +37,10 @@ pub(crate) fn parse_config_option(item: &Value) -> Option<SessionConfigOption> {
         if let Some(raw_options) = item.get("options").and_then(Value::as_array) {
             collect_config_choices(raw_options, None, &mut choices);
         }
-        let current_value = current
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
-            .or_else(|| choices.first().map(|choice| choice.value.clone()))?;
+        let current_value = match current {
+            Some(Value::String(value)) => value.clone(),
+            _ => choices.first().map(|choice| choice.value.clone())?,
+        };
         SessionConfigOptionKind::Select {
             current_value,
             options: choices,

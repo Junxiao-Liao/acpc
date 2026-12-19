@@ -128,7 +128,11 @@ fn render_transcript(
     let total_lines = cache.lines.len();
     let viewport_h = content_area.height as usize;
     let max_scroll = total_lines.saturating_sub(viewport_h);
-    let start_line = max_scroll.saturating_sub(state.scroll_from_bottom);
+    let start_line = if state.follow_tail {
+        max_scroll
+    } else {
+        state.scroll_top.min(max_scroll)
+    };
     let end_line = (start_line + viewport_h).min(total_lines);
 
     for (offset, line) in cache.lines[start_line..end_line].iter().enumerate() {
