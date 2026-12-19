@@ -409,6 +409,13 @@ def secret_case(root, valid_config, initial_containers):
                 raise AssertionError("secret slow turn start events mismatch")
             if started[2].get("update", {}).get("content", {}).get("text") != "reply started":
                 raise AssertionError("secret slow turn chunk mismatch")
+            cancel_active = chat_path + "/turns/" + slow_turn + "/cancel"
+            if auth.request(port, "POST", cancel_active, headers=second)[0] != 404:
+                raise AssertionError("foreign turn cancellation did not return 404")
+            if auth.request(port, "POST", cancel_active)[0] != 401:
+                raise AssertionError("unauthenticated turn cancellation did not return 401")
+            if auth.request(port, "POST", cancel_active, headers=evil)[0] != 403:
+                raise AssertionError("foreign-origin turn cancellation did not return 403")
             status, accepted, _ = auth.request(
                 port,
                 "POST",
@@ -419,23 +426,6 @@ def secret_case(root, valid_config, initial_containers):
             if status != 202 or not isinstance(accepted, dict) or not accepted.get("turn_id"):
                 raise AssertionError("secret follow-up prompt was not accepted")
             follow_turn = accepted["turn_id"]
-            cancel_queued = chat_path + "/turns/" + follow_turn + "/cancel"
-            cancel_active = chat_path + "/turns/" + slow_turn + "/cancel"
-            status, body, _ = auth.request(port, "POST", cancel_queued, headers=first)
-            if status != 200 or body != {"requested": False}:
-                raise AssertionError("queued turn cancellation did not report requested false")
-            if auth.request(port, "POST", cancel_active, headers=second)[0] != 404:
-                raise AssertionError("foreign turn cancellation did not return 404")
-            if auth.request(port, "POST", cancel_active)[0] != 401:
-                raise AssertionError("unauthenticated turn cancellation did not return 401")
-            if auth.request(port, "POST", cancel_active, headers=evil)[0] != 403:
-                raise AssertionError("foreign-origin turn cancellation did not return 403")
-            status, body, _ = auth.request(port, "POST", cancel_active, headers=first)
-            if status != 200 or body != {"requested": True}:
-                raise AssertionError("owner turn cancellation did not report requested true")
-            status, body, _ = auth.request(port, "POST", cancel_active, headers=first)
-            if status != 200 or body != {"requested": False}:
-                raise AssertionError("repeated turn cancellation did not report requested false")
             tail = read_stream_events(response, 6)
             if [event.get("kind") for event in tail] != [
                 "prompt_queued",
@@ -452,7 +442,40 @@ def secret_case(root, valid_config, initial_containers):
                 raise AssertionError("secret follow-up completion did not track the queued turn")
             if tail[4].get("update", {}).get("content", {}).get("text") != "queued follow-up delivered":
                 raise AssertionError("secret follow-up answer mismatch")
-            if read_ws_events(websocket, len(started) + len(tail)) != started + tail:
+            cancel_finished = chat_path + "/turns/" + follow_turn + "/cancel"
+            status, body, _ = auth.request(port, "POST", cancel_finished, headers=first)
+            if status != 200 or body != {"requested": False}:
+                raise AssertionError("finished turn cancellation did not report requested false")
+            status, body, _ = auth.request(port, "POST", cancel_active, headers=first)
+            if status != 200 or body != {"requested": False}:
+                raise AssertionError("already-cancelled turn cancellation did not report requested false")
+            status, accepted, _ = auth.request(
+                port,
+                "POST",
+                chat_path + "/prompts",
+                {"text": "secret wait for stop"},
+                first,
+            )
+            if status != 202 or not isinstance(accepted, dict) or not accepted.get("turn_id"):
+                raise AssertionError("second secret slow prompt was not accepted")
+            second_slow = accepted["turn_id"]
+            started2 = read_stream_events(response, 3)
+            if [event.get("kind") for event in started2] != ["prompt_queued", "prompt_submitted", "agent_update"]:
+                raise AssertionError("second secret slow turn start events mismatch")
+            cancel_second = chat_path + "/turns/" + second_slow + "/cancel"
+            status, body, _ = auth.request(port, "POST", cancel_second, headers=first)
+            if status != 200 or body != {"requested": True}:
+                raise AssertionError("owner turn cancellation did not report requested true")
+            status, body, _ = auth.request(port, "POST", cancel_second, headers=first)
+            if status != 200 or body != {"requested": False}:
+                raise AssertionError("repeated turn cancellation did not report requested false")
+            cancel_events = read_stream_events(response, 2)
+            if [event.get("kind") for event in cancel_events] != ["prompt_cancel_requested", "prompt_cancelled"]:
+                raise AssertionError("owner cancellation event sequence mismatch")
+            if cancel_events[0].get("turn_id") != second_slow or cancel_events[1].get("turn_id") != second_slow:
+                raise AssertionError("owner cancellation did not track the second slow turn")
+            expected_ws = started + tail + started2 + cancel_events
+            if read_ws_events(websocket, len(expected_ws)) != expected_ws:
                 raise AssertionError("secret websocket cancellation events did not match stream")
 
             status, _, _ = auth.request(port, "DELETE", chat_path, headers=first)

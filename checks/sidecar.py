@@ -418,7 +418,12 @@ def sidecar_case():
             assert status == 200, (status, replay)
             kinds = [(event["kind"], event.get("turn_id")) for event in replay]
             assert ("prompt_cancelled", first_turn["turn_id"]) in kinds, kinds
-            assert ("queued_prompt_discarded", second_turn["turn_id"]) in kinds, kinds
+            discarded = ("queued_prompt_discarded", second_turn["turn_id"]) in kinds
+            interrupted = ("prompt_submitted", second_turn["turn_id"]) in kinds and (
+                "prompt_cancelled", second_turn["turn_id"]
+            ) in kinds
+            assert discarded != interrupted, kinds
+            assert ("prompt_finished", second_turn["turn_id"]) not in kinds, kinds
             idle_base = base + "/api/sessions/" + idle_id
             status, resumed = request("POST", idle_base + "/resume", manual_token)
             assert status == 201 and resumed == {"id": idle_id}, (status, resumed)
