@@ -199,20 +199,11 @@ impl ValidatedForm {
                             .map(|entry| entry.note.clone())
                     })
                 });
-            let choice_label = |value: &str| {
-                field
-                    .choices
-                    .iter()
-                    .find(|choice| choice.value == value)
-                    .map(|choice| choice.title.clone())
-                    .unwrap_or_else(|| value.to_owned())
-            };
             let base_answer = content.get(&field.name).map(|value| match value {
-                Value::String(text) => choice_label(text),
+                Value::String(text) => text.clone(),
                 Value::Array(items) => items
                     .iter()
                     .filter_map(Value::as_str)
-                    .map(choice_label)
                     .collect::<Vec<_>>()
                     .join(", "),
                 other => serde_json::to_string(other).unwrap_or_default(),
