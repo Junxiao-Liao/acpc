@@ -1753,11 +1753,15 @@ def check_conversation_commands(cwd, data_dir):
             f"tree overlay missing turn rows:\n{screen()}"
         )
 
+        Path(cwd).joinpath("rewind-marker.txt").write_text("untouched", encoding="utf-8")
         os.write(fd, b"\x1b[H")
         pump(0.2)
         os.write(fd, b"\r")
         wait_screen(screen, pump, "Forked into session")
         pump(0.8)
+        assert Path(cwd).joinpath("rewind-marker.txt").read_text(encoding="utf-8") == "untouched", (
+            "rewind modified workspace files"
+        )
         assert "turn one" in screen(), (
             f"rewound transcript missing the turn-1 prefix:\n{screen()}"
         )
