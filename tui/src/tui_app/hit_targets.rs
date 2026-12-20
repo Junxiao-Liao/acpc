@@ -190,6 +190,17 @@ impl HitMap {
             .map(|(_, zone)| *zone)
     }
 
+    pub fn overlay_selection_at(&self, col: u16, row: u16) -> Option<Rect> {
+        self.scroll_zones
+            .iter()
+            .rev()
+            .find(|(rect, zone)| {
+                !matches!(zone, ScrollZone::Transcript | ScrollZone::Workers)
+                    && rect_contains(*rect, col, row)
+            })
+            .map(|(rect, _)| *rect)
+    }
+
     pub fn scrollbar_at(&self, col: u16, row: u16) -> Option<(ScrollZone, ScrollbarMetrics)> {
         self.scrollbars
             .iter()

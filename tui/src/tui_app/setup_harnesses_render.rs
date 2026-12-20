@@ -100,6 +100,7 @@ fn render_configured_pane(
     hit_map: &mut HitMap,
 ) {
     let focused = setup.active_pane == HarnessPane::Configured;
+    hit_map.push_scroll_zone(area, ScrollZone::SetupLeft);
     render_pane_header(
         frame,
         Rect::new(area.x, area.y, area.width, 1),
@@ -266,6 +267,7 @@ fn render_registry_pane(
     hit_map: &mut HitMap,
 ) {
     let focused = setup.active_pane == HarnessPane::Registry;
+    hit_map.push_scroll_zone(area, ScrollZone::SetupRight);
     let title = match setup.registry_synced_at_ms {
         Some(_) => format!("ACP Registry ({})", setup.registry_agents.len()),
         None => "ACP Registry".to_owned(),

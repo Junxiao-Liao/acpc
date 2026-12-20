@@ -1,3 +1,4 @@
+import base64
 import fcntl
 import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -176,6 +177,7 @@ def mock_agent():
                     "agentCapabilities": {
                         "loadSession": True,
                         "sessionCapabilities": {"systemPrompt": True},
+                        "mcpCapabilities": {"stdio": False, "http": False},
                         **({"_meta": meta} if meta else {}),
                     },
                 }
@@ -1852,6 +1854,45 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
     assert "48;2;248;246;239" in reopen_raw, "persisted light theme was not active on first repaint"
 
 
+
+def check_setup_split_mouse_selection(cwd, data_dir):
+    def interact(fd, pump, text, screen):
+        pump(0.8)
+        os.write(fd, b"/setup\r")
+        wait_screen(screen, pump, "+ Add harness")
+        lines = screen().splitlines()
+        header = next(
+            (row, line)
+            for row, line in enumerate(lines)
+            if "Configured" in line and "ACP Registry" in line and "│" in line
+        )
+        divider_col = header[1].index("│") + 1
+        add_row = next(
+            row + 1 for row, line in enumerate(lines) if "+ Add harness" in line
+        )
+        add_col = lines[add_row - 1].index("+ Add harness") + 1
+        mouse_drag_rows(fd, add_col, add_row, divider_col + 14, add_row + 3)
+        pump(0.6)
+        payloads = re.findall(r"\x1b\]52;c;([A-Za-z0-9+/=]+)\x07", text())
+        assert payloads, f"setup split drag produced no OSC52 copy:\n{screen()}"
+        copied = base64.b64decode(payloads[-1]).decode("utf-8", errors="replace")
+        assert "+ Add harness" in copied and "Sync" in copied, (
+            f"setup split copy missing configured pane rows: {copied!r}\n{screen()}"
+        )
+        assert "Not synced" not in copied and "Filter (/)" not in copied and "│" not in copied, (
+            f"setup split copy leaked the divider or right pane: {copied!r}\n{screen()}"
+        )
+        exit_tui(fd, pump)
+
+    code, out, raw, _final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        include_raw=True,
+        with_screen=True,
+    )
+    assert code == 0, f"setup split selection TUI exited with {code}: {out[-500:]}"
+
+
 def check_setup_model_picker_per_model_effort(cwd, data_dir):
     def interact(fd, pump, _text, screen):
         pump(0.8)
@@ -3043,6 +3084,26 @@ def main():
         mock_login()
         return
 
+    if len(sys.argv) > 2 and sys.argv[1] == "--check":
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            workspace = base / "work"
+            workspace.mkdir()
+            if sys.argv[2] == "setup-split":
+                seed_harness(
+                    acpc_binary(),
+                    base / "data-setup-split",
+                    "main",
+                    sys.executable,
+                    args=[str(SCRIPT), "--mock-agent"],
+                    env={"ACPC_PTY_ROLE": "single"},
+                    default=True,
+                )
+                check_setup_split_mouse_selection(workspace, base / "data-setup-split")
+                print("setup split PTY check passed")
+                return
+            raise SystemExit(f"unknown PTY check: {sys.argv[2]}")
+
     with tempfile.TemporaryDirectory() as temp:
         base = Path(temp)
         workspace = base / "work"
@@ -3218,6 +3279,7 @@ def main():
         check_fullscreen_zero_arg_and_fusion(workspace, base / "data-pty")
         check_a4_keyboard_effort_theme_mouse(workspace, base / "data-a4")
         check_setup_model_picker_per_model_effort(workspace, base / "data-setup-picker")
+        check_setup_split_mouse_selection(workspace, base / "data-pty")
         check_a4_structured_form(workspace, base / "data-a4-form")
         check_interactive_ux_upgrades(workspace, base / "data-ux")
         check_question_form_acceptance(workspace, base / "data-ux")

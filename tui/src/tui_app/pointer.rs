@@ -177,6 +177,22 @@ fn pointer_drag(
 }
 
 fn selection_bounds(col: u16, row: u16, metrics: &RenderMetrics) -> ratatui::layout::Rect {
+    if let Some(region) = metrics.hit_map.overlay_selection_at(col, row) {
+        let zone = metrics.hit_map.scroll_zone_at(col, row);
+        let scrollbar = zone.and_then(|zone| metrics.hit_map.scrollbar_for_zone(zone));
+        if let Some(scrollbar) = scrollbar
+            && scrollbar.track_rect.x >= region.x
+            && scrollbar.track_rect.x < region.right()
+        {
+            return ratatui::layout::Rect::new(
+                region.x,
+                region.y,
+                scrollbar.track_rect.x.saturating_sub(region.x),
+                region.height,
+            );
+        }
+        return region;
+    }
     let inside = |rect: ratatui::layout::Rect| {
         rect.width > 0
             && rect.height > 0
