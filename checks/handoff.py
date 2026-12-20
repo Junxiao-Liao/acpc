@@ -290,9 +290,13 @@ def assert_orchestrated_positive():
     if completed.returncode != 0:
         raise AssertionError(f"orchestrated switch failed: {completed.stderr}")
     worker_prompts = [row for row in records if row["role"] == "worker" and row["kind"] == "prompt"]
-    if len(worker_prompts) != 1 or not worker_prompts[0]["text"].endswith("\nUser task:\nalpha-task"):
+    worker_text = worker_prompts[0]["text"] if worker_prompts else ""
+    if len(worker_prompts) != 1 or not worker_text.startswith("<delegation_instructions>\nYou are a bounded worker.") or not worker_text.endswith("<user_task>\nalpha-task\n</user_task>"):
         raise AssertionError(f"worker delegation mismatch: {records}")
     source_prompts = [row for row in records if row["role"] == "source" and row["kind"] == "prompt"]
+    first_source = source_prompts[0]["text"] if source_prompts else ""
+    if not first_source.startswith("<delegation_instructions>\nYou are the lead.") or not first_source.endswith("<user_task>\nhello\n</user_task>") or first_source.count("<delegation_instructions>") != 1:
+        raise AssertionError(f"lead fallback wrapper mismatch: {first_source}")
     result_prompts = [row for row in source_prompts if "ACPC SUBAGENT OPERATION RESULTS:" in row["text"]]
     if len(source_prompts) < 3 or not result_prompts or not any("orchestrated worker report" in row["text"] for row in result_prompts):
         raise AssertionError(f"fallback result prompt mismatch: {source_prompts}")

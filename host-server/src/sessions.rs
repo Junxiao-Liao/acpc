@@ -92,16 +92,11 @@ async fn create_session_inner(
         })?;
     let orchestration = settings.active_orchestration();
     let opened = match orchestration.as_ref() {
-        Some(active) => open_delegated_connection(
-            harness,
-            &workspace,
-            active,
-            OrchestrationTier::Lead,
-            true,
-            false,
-        )
-        .await
-        .map(|(connection, delegation)| (connection, Some(delegation))),
+        Some(active) => {
+            open_delegated_connection(harness, &workspace, active, OrchestrationTier::Lead, true)
+                .await
+                .map(|(connection, delegation)| (connection, Some(delegation)))
+        }
         None => {
             let open = async {
                 let transport = connect(harness, &workspace).await?;

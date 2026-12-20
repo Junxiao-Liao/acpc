@@ -29,7 +29,6 @@ pub async fn resume_logical_session(
                 active,
                 OrchestrationTier::Lead,
                 forms,
-                true,
             )
             .await?;
             (connection, Some(delegation))

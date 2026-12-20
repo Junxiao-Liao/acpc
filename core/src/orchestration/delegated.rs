@@ -15,9 +15,8 @@ pub async fn open_delegated_connection(
     active: &ActiveOrchestration,
     tier: OrchestrationTier,
     forms: bool,
-    resumed: bool,
 ) -> anyhow::Result<(NativeConnection, SessionDelegation)> {
-    let control = SubagentControl::new(resumed);
+    let control = SubagentControl::new();
     let redaction_control = control.clone();
     let result = open_inner(control, harness, local_cwd, active, tier, forms).await;
     result.map_err(|error| {

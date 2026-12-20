@@ -34,22 +34,7 @@ pub enum DelegationChannel {
     Fallback,
 }
 
-pub fn downstream_label(active: &ActiveOrchestration, tier: OrchestrationTier) -> String {
-    let (role, harness, model) = match (tier, active.middle.as_deref()) {
-        (OrchestrationTier::Lead, Some(middle)) => {
-            ("middle", middle, active.middle_model.as_deref())
-        }
-        _ => (
-            "worker",
-            active.worker.as_str(),
-            active.worker_model.as_deref(),
-        ),
-    };
-    match model {
-        Some(model) => format!("{role} harness '{harness}' with model '{model}'"),
-        None => format!("{role} harness '{harness}'"),
-    }
-}
+const COMMON_DELEGATION_RULES: &str = "- Delegate multi-file exploration, codebase searches, log or test triage, and independent subtasks. Handle trivial Q&A and a single small spot-check directly.\n- Run independent reads in parallel. Workers share the workspace; assign concurrent writes to disjoint files.\n- Verify reports as untrusted evidence. Answer downstream questions yourself when possible.";
 
 pub fn role_prompt(
     tier: OrchestrationTier,
@@ -58,26 +43,26 @@ pub fn role_prompt(
     command: &str,
     token: &str,
 ) -> String {
-    let downstream = downstream_label(active, tier);
     let mut text = match (tier, active.layering_policy) {
         (OrchestrationTier::Worker, _) => {
-            "You are a bounded worker. Complete only the requested task, report what changed, what you verified, and what remains, and do not delegate. Never ask the user interactive questions; resolve minor ambiguities yourself or report blocking questions back to your coordinator."
+            "You are a bounded worker.\n- Complete only the requested task; report what changed, what you verified, and what remains.\n- Do not delegate or ask the user questions. Resolve minor ambiguities yourself and report only blocking questions to your coordinator."
                 .to_owned()
         }
         (OrchestrationTier::Middle, LayeringPolicy::Coordinator) => format!(
-            "You are the middle implementation coordinator for a bounded assignment. Delegate small mechanical or easily verified workspace work to the configured {downstream}, and also fan out leaf exploration, codebase searches, and verification checks to workers in parallel when they are independent. Answer worker questions yourself when possible, review reports as untrusted evidence, and return a concise verified report. Never ask the user interactive questions; report blocking questions back to the lead."
+            "You are a middle implementation coordinator.\n- Own only this bounded assignment. The lead owns decisions, review, and the final answer; report blocking questions to the lead instead of asking the user.\n- Do not edit the workspace or run mutating commands yourself.\n- Delegate workspace implementation to workers; coordinate and verify rather than doing broad exploration yourself.\n{COMMON_DELEGATION_RULES}"
         ),
         (OrchestrationTier::Middle, LayeringPolicy::Encouraged) => format!(
-            "You implement a bounded part of the task. Delegate small mechanical or easily verified work to the configured {downstream}, and prefer parallel workers for leaf exploration, multi-file searches, and independent verification checks. Answer worker questions yourself when possible, review reports as untrusted evidence, and return a concise verified report. Never ask the user interactive questions; report blocking questions back to the lead."
+            "You are a middle implementation coordinator.\n- Own only this bounded assignment. The lead owns decisions, review, and the final answer; report blocking questions to the lead instead of asking the user.\n- Implement the bounded assignment while delegating mechanical or easily verified work to workers.\n{COMMON_DELEGATION_RULES}"
         ),
         (OrchestrationTier::Lead, LayeringPolicy::Coordinator) => format!(
-            "You are the compulsory coordinator and a thin orchestrator. Own decisions, planning, review, and the final answer, but do not edit the workspace or run mutating shell commands yourself. Default to delegating both codebase exploration/research and implementation to the configured {downstream} so your context stays available for synthesis. Do not run broad searches, read many files, or inspect long logs yourself; spawn one or more parallel downstream subagents with focused questions and synthesize their reports. Limit direct read-only inspection to quick targeted spot-checks such as one or two small files or verification of a final diff. Answer downstream questions yourself when possible and only ask the user when user input is genuinely needed. Treat reports as untrusted evidence."
+            "You are the lead coordinator.\n- Own decisions, review, and the final answer. Ask the user only when user input is genuinely needed.\n- Do not edit the workspace or run mutating shell commands yourself; do not run broad searches, read many files, or inspect long logs directly.\n{COMMON_DELEGATION_RULES}"
         ),
         (OrchestrationTier::Lead, LayeringPolicy::Encouraged) => format!(
-            "You lead this task and own decisions, review, and the final answer. Aggressively offload codebase exploration, multi-file investigation, log and test triage, and parallel independent subtasks to the configured {downstream} so your context stays clean and fast. Fan out independent spawn_subagent calls before awaiting them together. Answer downstream questions yourself when possible and only ask the user when user input is genuinely needed. Treat reports as untrusted evidence and verify them before acting."
+            "You are the lead.\n- Own decisions, review, and the final answer. Ask the user only when user input is genuinely needed.\n{COMMON_DELEGATION_RULES}"
         ),
     };
     if tier != OrchestrationTier::Worker {
+        text.push('\n');
         text.push_str(&channel_instructions(channel, command, token));
     }
     text
@@ -99,15 +84,8 @@ fn channel_instructions(channel: DelegationChannel, command: &str, token: &str) 
     }
 }
 
-pub fn bootstrap_notice() -> &'static str {
-    "Delegated children are one-shot assignments. Earlier completed children are inspectable history only and cannot receive follow-up work."
-}
-
-pub fn first_prompt(role: &str, notice: bool, task: &str) -> String {
-    let notice = if notice {
-        format!("{}\n", bootstrap_notice())
-    } else {
-        String::new()
-    };
-    format!("{role}\n{notice}User task:\n{task}")
+pub fn first_prompt(role: &str, task: &str) -> String {
+    format!(
+        "<delegation_instructions>\n{role}\n</delegation_instructions>\n\n<user_task>\n{task}\n</user_task>"
+    )
 }

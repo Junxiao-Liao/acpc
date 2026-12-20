@@ -37,15 +37,9 @@ impl ChildSession {
     ) -> anyhow::Result<Self> {
         let harness = config.registry.harness(harness_id)?.clone();
         let wire_cwd = harness.wire_cwd(&config.local_cwd)?.to_owned();
-        let (connection, delegation) = open_delegated_connection(
-            &harness,
-            &config.local_cwd,
-            &config.active,
-            tier,
-            true,
-            false,
-        )
-        .await?;
+        let (connection, delegation) =
+            open_delegated_connection(&harness, &config.local_cwd, &config.active, tier, true)
+                .await?;
         let control = delegation.control();
         let mut native = connection
             .new_session_with_delegation(&wire_cwd, delegation)
@@ -134,7 +128,7 @@ impl ChildSession {
             return task.to_owned();
         }
         self.bootstrapped = true;
-        format!("{}\nUser task:\n{}", self.instructions, task)
+        crate::orchestration::policy::first_prompt(&self.instructions, task)
     }
 
     pub async fn shutdown(mut self) {

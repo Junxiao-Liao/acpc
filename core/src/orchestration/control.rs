@@ -219,7 +219,6 @@ pub(crate) struct ControlState {
     pub active: Option<ActiveContext>,
     pub assignments: BTreeMap<String, AssignmentEntry>,
     pub next_spawn_seq: u64,
-    pub resume_notice_pending: bool,
     pub shutting_down: bool,
     pub policy_watcher_epoch: u64,
 }

@@ -124,6 +124,7 @@ async fn run_root_turn(
             generation,
             &mut join_progress,
             &sender.cancellation,
+            fallback_enabled,
         )
         .await?
         {

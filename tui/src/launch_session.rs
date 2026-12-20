@@ -154,7 +154,6 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
                 active,
                 OrchestrationTier::Lead,
                 input.forms,
-                input.import_native.is_some(),
             )
             .await?;
             (connection, Some(delegation))
@@ -279,7 +278,6 @@ pub async fn fork_launch(
                 active,
                 OrchestrationTier::Lead,
                 input.forms,
-                false,
             )
             .await?;
             (connection, Some(delegation))

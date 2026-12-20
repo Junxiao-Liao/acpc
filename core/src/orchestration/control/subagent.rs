@@ -5,7 +5,7 @@ impl SubagentControl {
         Arc::ptr_eq(&self.owner, &other.owner)
     }
 
-    pub(crate) fn new(resume_notice: bool) -> Self {
+    pub(crate) fn new() -> Self {
         let endpoint = IpcEndpoint::new();
         Self {
             owner: Arc::new(ControlOwner {
@@ -15,7 +15,6 @@ impl SubagentControl {
                         active: None,
                         assignments: BTreeMap::new(),
                         next_spawn_seq: 0,
-                        resume_notice_pending: resume_notice,
                         shutting_down: false,
                         policy_watcher_epoch: 0,
                     }),
@@ -139,15 +138,6 @@ impl SubagentControl {
             .shared
             .take_join_snapshot(scope, generation)
             .await
-    }
-
-    pub(crate) async fn take_resume_notice(&self) -> bool {
-        let mut state = self.owner.shared.state.lock().await;
-        if state.resume_notice_pending {
-            state.resume_notice_pending = false;
-            return true;
-        }
-        false
     }
 
     pub(crate) async fn shutdown_children(&self) {

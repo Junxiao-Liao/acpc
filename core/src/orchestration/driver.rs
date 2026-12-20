@@ -380,9 +380,7 @@ impl OrchestrationSession {
             active: config.active.clone(),
             approval_mode: config.approval_mode.map(str::to_owned),
         };
-        let notice = control.take_resume_notice().await;
-        let (prompt, bootstrap_attempt) =
-            self.root_prompt(lead, &control, config.active, text, notice);
+        let (prompt, bootstrap_attempt) = self.root_prompt(lead, &control, config.active, text);
         let fallback_enabled = lead
             .delegation
             .as_ref()
@@ -409,7 +407,7 @@ impl OrchestrationSession {
             return Ok(control);
         }
         if self.control.is_none() {
-            self.control = Some(SubagentControl::new(true));
+            self.control = Some(SubagentControl::new());
         }
         match &self.control {
             Some(control) => Ok(control.clone()),
@@ -423,21 +421,9 @@ impl OrchestrationSession {
         control: &SubagentControl,
         active: &ActiveOrchestration,
         text: &str,
-        notice: bool,
     ) -> (String, bool) {
         if self.root_bootstrapped {
-            return (
-                if notice {
-                    format!(
-                        "{}\nUser task:\n{}",
-                        crate::orchestration::policy::bootstrap_notice(),
-                        text
-                    )
-                } else {
-                    text.to_owned()
-                },
-                false,
-            );
+            return (text.to_owned(), false);
         }
         self.root_bootstrapped = true;
         let instructions = match lead.delegation.as_ref() {
@@ -452,17 +438,9 @@ impl OrchestrationSession {
             ),
         };
         let prompt = if instructions.is_empty() {
-            if notice {
-                format!(
-                    "{}\nUser task:\n{}",
-                    crate::orchestration::policy::bootstrap_notice(),
-                    text
-                )
-            } else {
-                text.to_owned()
-            }
+            text.to_owned()
         } else {
-            first_prompt(&instructions, notice, text)
+            first_prompt(&instructions, text)
         };
         (prompt, true)
     }

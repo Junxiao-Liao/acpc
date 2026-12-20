@@ -82,8 +82,8 @@ jobs:
           vendor=$(mktemp -d "$RUNNER_TEMP/lh-release.XXXXXXXX")
           archive=lh-slim-x86_64-unknown-linux-gnu.tar.gz
           curl --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' \
-            "https://github.com/Junxiao-Liao/lh/releases/download/0.3.1/$archive" --output "$vendor/$archive"
-          printf '%s  %s\n' a196895baf2811c472ae31a879624b7d4bf0eb0a08bfd474d7826db56e52ce3d "$vendor/$archive" | sha256sum --check
+            "https://github.com/Junxiao-Liao/lh/releases/download/0.4.0/$archive" --output "$vendor/$archive"
+          printf '%s  %s\n' 6765e7b6a3439344ec9bc2445850610524aeab2743c64d8bfe34dcd261f6c03b "$vendor/$archive" | sha256sum --check
           tar -xzf "$vendor/$archive" -C "$vendor" lh
           sudo --non-interactive unshare --net -- bash -eu -c '
             ip link set lo up
@@ -137,7 +137,7 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/turns.py
       - if: matrix.os == 'ubuntu-latest'
-        run: python checks/orchestration.py
+        run: ACPC_LH_BIN="$RELEASED_LH" python checks/orchestration.py
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/diagnostics.py
       - if: matrix.os == 'ubuntu-latest'

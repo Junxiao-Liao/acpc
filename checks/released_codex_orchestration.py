@@ -7,8 +7,8 @@ LEAF_TASK = "released nested task"
 LEAF_REPORT = "released leaf report"
 MIDDLE_REPORT = "released middle report"
 WORKER_ROLE = "You are a bounded worker"
-MIDDLE_ROLE = "You implement a bounded part"
-LEAD_ROLE = "You lead this task"
+MIDDLE_ROLE = "You are a middle implementation coordinator."
+LEAD_ROLE = "You are the lead."
 JOIN_MARKER = "ACPC SUBAGENT JOIN"
 
 HANDLE_PATTERN = re.compile(
@@ -35,9 +35,9 @@ def decide(full_text, last_kind, last_text, tier, channel):
         return ("error", f"unexpected tool output: {last_text[:160]}")
     if JOIN_MARKER in last_text:
         return ("error", f"unexpected join nudge in scripted flow: {last_text[:160]}")
-    if WORKER_ROLE in last_text:
+    if WORKER_ROLE in full_text:
         return ("text", LEAF_REPORT)
-    if MIDDLE_ROLE in last_text:
+    if MIDDLE_ROLE in full_text:
         if channel == "mcp":
             return ("spawn", "leaf", LEAF_TASK)
         token = TOKEN_PATTERN.search(full_text)
@@ -45,7 +45,7 @@ def decide(full_text, last_kind, last_text, tier, channel):
             return ("error", "middle prompt without helper token")
         import shlex
         return ("bash", f"acpc-worker spawn {token.group(1)} leaf {shlex.quote(LEAF_TASK)}")
-    if LEAD_ROLE in last_text:
+    if LEAD_ROLE in full_text:
         return ("spawn", "coordinator", MIDDLE_TASK)
     return ("error", f"unrecognized request: {last_text[:160]}")
 

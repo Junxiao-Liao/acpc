@@ -75,15 +75,9 @@ pub(crate) async fn stage_switch(
     let wire_cwd = target.wire_cwd(local_cwd)?.to_owned();
     let (connection, delegation) = match orchestration.as_ref() {
         Some(active) => {
-            let (connection, delegation) = open_delegated_connection(
-                target,
-                local_cwd,
-                active,
-                OrchestrationTier::Lead,
-                true,
-                true,
-            )
-            .await?;
+            let (connection, delegation) =
+                open_delegated_connection(target, local_cwd, active, OrchestrationTier::Lead, true)
+                    .await?;
             (connection, Some(delegation))
         }
         None => {
@@ -146,7 +140,9 @@ pub(crate) async fn stage_switch(
             .delegation
             .as_ref()
             .filter(|delegation| delegation.bootstrap_pending)
-            .map(|delegation| format!("{}\nUser task:\n{}", delegation.instructions, handoff))
+            .map(|delegation| {
+                crate::orchestration::policy::first_prompt(&delegation.instructions, &handoff)
+            })
             .unwrap_or_else(|| handoff.clone());
         let result = {
             let prompt: Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> = Box::pin(

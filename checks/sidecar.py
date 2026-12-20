@@ -74,8 +74,8 @@ def record(row):
 
 
 def payload_task(text):
-    if "User task:\n" in text:
-        return text.rsplit("User task:\n", 1)[1].strip()
+    if "<user_task>" in text and "</user_task>" in text:
+        return text.split("<user_task>", 1)[1].split("</user_task>", 1)[0].strip()
     try:
         line = text.strip().splitlines()[-1]
         return json.loads(line).get("task", "")

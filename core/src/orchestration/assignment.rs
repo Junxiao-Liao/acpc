@@ -503,6 +503,7 @@ pub(super) async fn run_child_prompt(
                 generation,
                 &mut join_progress,
                 &cancellation,
+                child.fallback_enabled,
             )
             .await?
             {
