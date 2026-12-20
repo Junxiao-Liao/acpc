@@ -341,10 +341,32 @@ fn is_delegation_command(actual: &str, command: &str, token: &str) -> bool {
     if actual[expected.len() + 1] != token {
         return false;
     }
+    let args = &actual[expected.len() + 2..];
     match action {
-        "spawn" | "send" | "resolve" | "resolve_review" => actual.len() == expected.len() + 4,
-        "await" | "cancel" => actual.len() == expected.len() + 3,
-        "list" => actual.len() == expected.len() + 2,
+        "spawn" => matches!(args.len(), 1 | 2),
+        "cancel" => args.len() == 1,
+        "resolve" => args.len() == 2,
+        "await" => {
+            if args
+                .iter()
+                .filter(|arg| arg.as_str() == "--timeout")
+                .count()
+                > 1
+            {
+                return false;
+            }
+            let timeout_at = args.iter().position(|arg| arg == "--timeout");
+            match timeout_at {
+                Some(index) => {
+                    index > 0
+                        && index + 2 == args.len()
+                        && args[index + 1]
+                            .parse::<u64>()
+                            .is_ok_and(|timeout| (1..=120).contains(&timeout))
+                }
+                None => !args.is_empty(),
+            }
+        }
         _ => false,
     }
 }

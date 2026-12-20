@@ -1,7 +1,7 @@
 use acpc_protocol::orchestration::ReviewResponse;
 use serde_json::Value;
 
-use crate::orchestration::control::WorkerInvocation;
+use crate::orchestration::control::{WorkerInvocation, await_handles};
 
 pub enum SubagentToolCall {
     Valid(WorkerInvocation),
@@ -29,6 +29,26 @@ impl Arguments<'_> {
                 .as_str()
                 .map(|text| Some(text.to_owned()))
                 .ok_or_else(|| format!("{} key '{}' must be a string", self.name, key)),
+        }
+    }
+
+    fn string_array(&self, key: &str) -> Result<Option<Vec<String>>, String> {
+        match self.values.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Array(items)) => {
+                let mut values = Vec::with_capacity(items.len());
+                for item in items {
+                    let Some(text) = item.as_str() else {
+                        return Err(format!(
+                            "{} key '{}' must contain only strings",
+                            self.name, key
+                        ));
+                    };
+                    values.push(text.to_owned());
+                }
+                Ok(Some(values))
+            }
+            Some(_) => Err(format!("{} key '{}' must be an array", self.name, key)),
         }
     }
 
@@ -60,15 +80,12 @@ impl Arguments<'_> {
 fn timeout_seconds(arguments: &Arguments) -> Result<Option<u64>, String> {
     match arguments.values.get("timeout_seconds") {
         None | Some(Value::Null) => Ok(None),
-        Some(value) => {
-            let raw = value
-                .as_u64()
-                .or_else(|| value.as_f64().map(|float| float as u64))
-                .ok_or_else(|| {
-                    format!("{} key 'timeout_seconds' must be a number", arguments.name)
-                })?;
-            Ok(Some(raw.clamp(1, 120)))
-        }
+        Some(value) => value.as_u64().map(Some).ok_or_else(|| {
+            format!(
+                "{} key 'timeout_seconds' must be an integer",
+                arguments.name
+            )
+        }),
     }
 }
 
@@ -90,12 +107,7 @@ pub fn subagent_tool_call(params: &Value) -> SubagentToolCall {
     let arguments = Arguments { name, values };
     let known = matches!(
         name,
-        "spawn_subagent"
-            | "send_subagent"
-            | "list_subagents"
-            | "await_subagent"
-            | "cancel_subagent"
-            | "resolve_subagent_review"
+        "spawn_subagent" | "await_subagent" | "cancel_subagent" | "resolve_subagent_review"
     );
     if !known {
         let bounded = name
@@ -113,26 +125,20 @@ pub fn subagent_tool_call(params: &Value) -> SubagentToolCall {
 
 fn parse_invocation(arguments: &Arguments) -> Result<WorkerInvocation, String> {
     match arguments.name {
-        "spawn_subagent" | "send_subagent" => {
+        "spawn_subagent" => {
             arguments.validate_keys(&["worker", "task"])?;
-            let worker = arguments.required_string("worker")?;
+            let worker = arguments.string("worker")?;
             let task = arguments.required_string("task")?;
-            if arguments.name == "spawn_subagent" {
-                Ok(WorkerInvocation::Spawn { worker, task })
-            } else {
-                Ok(WorkerInvocation::Send { worker, task })
-            }
-        }
-        "list_subagents" => {
-            arguments.validate_keys(&[])?;
-            Ok(WorkerInvocation::List)
+            Ok(WorkerInvocation::Spawn { worker, task })
         }
         "await_subagent" => {
-            arguments.validate_keys(&["handle", "timeout_seconds"])?;
-            let handle = arguments.required_string("handle")?;
+            arguments.validate_keys(&["handle", "handles", "timeout_seconds"])?;
+            let handle = arguments.string("handle")?;
+            let handles = arguments.string_array("handles")?;
             let timeout_seconds = timeout_seconds(arguments)?;
+            let handles = await_handles(handle, handles, timeout_seconds)?;
             Ok(WorkerInvocation::Await {
-                handle,
+                handles,
                 timeout_seconds,
             })
         }

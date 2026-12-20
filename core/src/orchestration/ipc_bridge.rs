@@ -124,23 +124,17 @@ pub(crate) fn invocation_request(invocation: &WorkerInvocation, token: &str) -> 
     match invocation {
         WorkerInvocation::Spawn { worker, task } => {
             request["action"] = json!("spawn");
-            request["worker"] = json!(worker);
+            if let Some(worker) = worker {
+                request["worker"] = json!(worker);
+            }
             request["task"] = json!(task);
-        }
-        WorkerInvocation::Send { worker, task } => {
-            request["action"] = json!("send");
-            request["worker"] = json!(worker);
-            request["task"] = json!(task);
-        }
-        WorkerInvocation::List => {
-            request["action"] = json!("list");
         }
         WorkerInvocation::Await {
-            handle,
+            handles,
             timeout_seconds,
         } => {
             request["action"] = json!("await");
-            request["handle"] = json!(handle);
+            request["handles"] = json!(handles);
             if let Some(timeout_seconds) = timeout_seconds {
                 request["timeout_seconds"] = json!(timeout_seconds);
             }
@@ -221,48 +215,78 @@ async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<S
         .unwrap_or_default();
     let string = |key: &str| request.get(key).and_then(Value::as_str).map(str::to_owned);
     let invocation = match action {
-        "spawn" => match (string("worker"), string("task")) {
-            (Some(worker), Some(task)) => Some(WorkerInvocation::Spawn { worker, task }),
-            _ => None,
+        "spawn" => match string("task") {
+            Some(task) => Ok(WorkerInvocation::Spawn {
+                worker: string("worker"),
+                task,
+            }),
+            None => Err("spawn requires a task".to_owned()),
         },
-        "send" => match (string("worker"), string("task")) {
-            (Some(worker), Some(task)) => Some(WorkerInvocation::Send { worker, task }),
-            _ => None,
+        "await" => {
+            let handles = match request.get("handles") {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::Array(items)) => items
+                    .iter()
+                    .map(|item| {
+                        item.as_str()
+                            .map(str::to_owned)
+                            .ok_or_else(|| "handles must contain only strings".to_owned())
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .map(Some),
+                Some(_) => Err("handles must be an array".to_owned()),
+            };
+            let timeout_seconds = match request.get("timeout_seconds") {
+                None | Some(Value::Null) => Ok(None),
+                Some(value) => value
+                    .as_u64()
+                    .map(Some)
+                    .ok_or_else(|| "timeout_seconds must be an integer".to_owned()),
+            };
+            match (handles, timeout_seconds) {
+                (Ok(handles), Ok(timeout_seconds)) => crate::orchestration::control::await_handles(
+                    string("handle"),
+                    handles,
+                    timeout_seconds,
+                )
+                .map(|handles| WorkerInvocation::Await {
+                    handles,
+                    timeout_seconds,
+                }),
+                (Err(error), _) | (_, Err(error)) => Err(error),
+            }
+        }
+        "cancel" => match string("handle") {
+            Some(handle) => Ok(WorkerInvocation::Cancel { handle }),
+            None => Err("cancel requires a handle".to_owned()),
         },
-        "list" => Some(WorkerInvocation::List),
-        "await" => string("handle").map(|handle| WorkerInvocation::Await {
-            handle,
-            timeout_seconds: request
-                .get("timeout_seconds")
-                .and_then(Value::as_u64)
-                .map(|value| value.clamp(1, 120)),
-        }),
-        "cancel" => string("handle").map(|handle| WorkerInvocation::Cancel { handle }),
         "resolve_review" => match (string("ticket"), request.get("response").cloned()) {
             (Some(ticket), Some(encoded)) => {
                 match serde_json::from_value::<acpc_protocol::orchestration::ReviewResponse>(
                     encoded,
                 ) {
-                    Ok(response) => Some(WorkerInvocation::ResolveReview { ticket, response }),
-                    Err(_) => None,
+                    Ok(response) => Ok(WorkerInvocation::ResolveReview { ticket, response }),
+                    Err(_) => Err("resolve_review response must be typed JSON".to_owned()),
                 }
             }
-            _ => None,
+            _ => Err("resolve_review requires a ticket and response".to_owned()),
         },
-        _ => None,
+        _ => Err("invalid subagent action; use spawn, await, resolve_review, or cancel".to_owned()),
     };
-    let Some(invocation) = invocation else {
-        crate::diagnostics::log_error(
-            "ipc_bridge",
-            "invalid_action",
-            format!("subagent IPC action '{action}' was malformed or unsupported"),
-            crate::diagnostics::LogFields::new().details(json!({
-                "action": action,
-            })),
-        );
-        return Err(
-            "invalid subagent action; use spawn, list, await, resolve_review, or cancel".to_owned(),
-        );
+    let invocation = match invocation {
+        Ok(invocation) => invocation,
+        Err(error) => {
+            crate::diagnostics::log_error(
+                "ipc_bridge",
+                "invalid_action",
+                format!("subagent IPC action '{action}' was malformed or unsupported"),
+                crate::diagnostics::LogFields::new().details(json!({
+                    "action": action,
+                    "error": error,
+                })),
+            );
+            return Err(error);
+        }
     };
     shared.invoke(invocation).await
 }

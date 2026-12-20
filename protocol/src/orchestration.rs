@@ -54,12 +54,12 @@ pub struct DispatchBatch {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DispatchAction {
     Spawn {
-        worker: String,
+        worker: Option<String>,
         task: String,
     },
-    List,
     Await {
-        handle: String,
+        handle: Option<String>,
+        handles: Option<Vec<String>>,
         #[serde(default)]
         timeout_seconds: Option<u64>,
     },
@@ -69,10 +69,6 @@ pub enum DispatchAction {
     },
     Cancel {
         handle: String,
-    },
-    Send {
-        worker: String,
-        task: String,
     },
 }
 
@@ -175,15 +171,6 @@ pub struct SubagentReview {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SubagentOutcomeSummary {
-    pub handle: String,
-    pub worker: String,
-    pub status: AssignmentOutcomeStatus,
-    pub summary: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SubagentOperationOutput {
     Spawned {
@@ -191,22 +178,17 @@ pub enum SubagentOperationOutput {
         worker: String,
         state: AssignmentLifecycle,
     },
-    Workers {
-        workers: Vec<SubagentDescriptor>,
-        unconsumed_outcomes: Vec<SubagentOutcomeSummary>,
-    },
-    Pending {
-        handle: String,
-        worker: String,
-        state: AssignmentLifecycle,
-        elapsed_ms: u64,
-        hint: String,
-    },
+    Pending(PendingWait),
     Outcome {
         outcome: SubagentOutcome,
     },
     Review {
         review: SubagentReview,
+    },
+    Batch {
+        outcomes: Vec<SubagentOutcome>,
+        reviews: Vec<SubagentReview>,
+        pending: Vec<String>,
     },
     ReviewResolved {
         ticket: String,
@@ -215,6 +197,22 @@ pub enum SubagentOperationOutput {
         handle: String,
         worker: String,
         already_requested: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum PendingWait {
+    Single {
+        handle: String,
+        worker: String,
+        state: AssignmentLifecycle,
+        elapsed_ms: u64,
+        hint: String,
+    },
+    Batch {
+        pending: Vec<String>,
+        elapsed_ms: u64,
     },
 }
 
@@ -237,14 +235,41 @@ fn validate_batch(batch: &DispatchBatch) -> anyhow::Result<()> {
     );
     for action in &batch.actions {
         match action {
-            DispatchAction::Spawn { worker, task } | DispatchAction::Send { worker, task } => {
-                ensure!(valid_identifier(worker), "invalid orchestration directives");
+            DispatchAction::Spawn { worker, task } => {
+                if let Some(worker) = worker.as_deref().filter(|value| !value.trim().is_empty()) {
+                    ensure!(valid_identifier(worker), "invalid orchestration directives");
+                }
                 ensure!(
                     !task.trim().is_empty() && task.len() <= 16384,
                     "invalid orchestration directives"
                 );
             }
-            DispatchAction::Await { handle, .. } | DispatchAction::Cancel { handle } => {
+            DispatchAction::Await {
+                handle,
+                handles,
+                timeout_seconds,
+            } => {
+                let mut count = 0usize;
+                if let Some(handle) = handle {
+                    ensure!(valid_identifier(handle), "invalid orchestration directives");
+                    count += 1;
+                }
+                if let Some(handles) = handles {
+                    ensure!(!handles.is_empty(), "invalid orchestration directives");
+                    for handle in handles {
+                        ensure!(valid_identifier(handle), "invalid orchestration directives");
+                        count += 1;
+                    }
+                }
+                ensure!(count > 0, "invalid orchestration directives");
+                if let Some(timeout) = timeout_seconds {
+                    ensure!(
+                        (1..=120).contains(timeout),
+                        "invalid orchestration directives"
+                    );
+                }
+            }
+            DispatchAction::Cancel { handle } => {
                 ensure!(valid_identifier(handle), "invalid orchestration directives");
             }
             DispatchAction::ResolveReview { ticket, response } => {
@@ -256,7 +281,6 @@ fn validate_batch(batch: &DispatchBatch) -> anyhow::Result<()> {
                     );
                 }
             }
-            DispatchAction::List => {}
         }
     }
     Ok(())

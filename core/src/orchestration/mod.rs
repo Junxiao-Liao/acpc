@@ -27,7 +27,7 @@ mod worker_names;
 
 pub use answer::AnswerCollector;
 pub(crate) use answer::redact_update;
-pub use control::{SessionDelegation, WorkerInvocation};
+pub use control::{SessionDelegation, WorkerInvocation, await_handles};
 pub use delegated::{invoke_subagent_once, open_delegated_connection};
 pub use driver::{
     MAX_TURN_EVENTS, OrchestrationConfig, OrchestrationSession, consumer_subscription_warning,

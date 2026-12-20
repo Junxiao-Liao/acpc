@@ -1,5 +1,5 @@
 use acpc_core::orchestration::{
-    MCP_PROTOCOL_VERSIONS, SubagentToolCall, WorkerInvocation, invoke_subagent_once,
+    MCP_PROTOCOL_VERSIONS, SubagentToolCall, WorkerInvocation, await_handles, invoke_subagent_once,
     subagent_tool_call, subagent_tool_definitions,
 };
 use anyhow::{anyhow, bail};
@@ -23,14 +23,13 @@ fn initialize_diagnostics() {
 pub async fn run_worker(
     action: &str,
     token: &str,
-    worker: &str,
+    subject: &str,
     task: &[String],
 ) -> anyhow::Result<()> {
     initialize_diagnostics();
-    if token.is_empty() || (action != "list" && worker.is_empty()) {
-        bail!(
-            "usage: acpc _worker <spawn|list|await|resolve|cancel> <token> [worker|handle|ticket] [task|response-json]"
-        );
+    let usage = "usage: acpc _worker <spawn|await|resolve|cancel> <token> [label] [quoted-task] | <handle>... [--timeout <seconds>] | <ticket> <response-json>";
+    if token.is_empty() {
+        bail!(usage);
     }
     let expected = std::env::var("ACPC_SUBAGENT_TOKEN")
         .map_err(|_| anyhow!("ACPC_SUBAGENT_TOKEN is not configured"))?;
@@ -39,36 +38,61 @@ pub async fn run_worker(
     }
     let endpoint = std::env::var("ACPC_SUBAGENT_SOCK")
         .map_err(|_| anyhow!("ACPC_SUBAGENT_SOCK is not configured"))?;
-    let task = task.join(" ");
     let invocation = match action {
-        "spawn" if !task.is_empty() => WorkerInvocation::Spawn {
-            worker: worker.to_owned(),
-            task,
+        "spawn" => {
+            if subject.is_empty() {
+                bail!(usage);
+            }
+            let (worker, task) = if task.is_empty() {
+                (None, subject.to_owned())
+            } else if task.len() == 1 {
+                (Some(subject.to_owned()), task[0].clone())
+            } else {
+                bail!(usage);
+            };
+            if task.trim().is_empty() {
+                bail!(usage);
+            }
+            WorkerInvocation::Spawn { worker, task }
+        }
+        "await" => {
+            let mut handles = Vec::new();
+            if !subject.is_empty() {
+                handles.push(subject.to_owned());
+            }
+            handles.extend(task.iter().cloned());
+            let mut timeout_seconds = None;
+            if handles.len() >= 2 && handles[handles.len() - 2] == "--timeout" {
+                let raw = handles.pop().unwrap_or_default();
+                handles.pop();
+                timeout_seconds = Some(
+                    raw.parse::<u64>()
+                        .map_err(|_| anyhow!("timeout seconds must be an integer"))?,
+                );
+            }
+            if handles.iter().any(|value| value == "--timeout") || handles.is_empty() {
+                bail!(usage);
+            }
+            let handles = await_handles(None, Some(handles), timeout_seconds)
+                .map_err(|error| anyhow!(error))?;
+            WorkerInvocation::Await {
+                handles,
+                timeout_seconds,
+            }
+        }
+        "cancel" if !subject.is_empty() && task.is_empty() => WorkerInvocation::Cancel {
+            handle: subject.to_owned(),
         },
-        "send" if !task.is_empty() => WorkerInvocation::Send {
-            worker: worker.to_owned(),
-            task,
-        },
-        "list" if worker.is_empty() && task.is_empty() => WorkerInvocation::List,
-        "await" if task.is_empty() => WorkerInvocation::Await {
-            handle: worker.to_owned(),
-            timeout_seconds: None,
-        },
-        "cancel" if task.is_empty() => WorkerInvocation::Cancel {
-            handle: worker.to_owned(),
-        },
-        "resolve" | "resolve_review" if !task.is_empty() => {
+        "resolve" if !subject.is_empty() && task.len() == 1 => {
             let response =
-                serde_json::from_str::<acpc_protocol::orchestration::ReviewResponse>(&task)
+                serde_json::from_str::<acpc_protocol::orchestration::ReviewResponse>(&task[0])
                     .map_err(|_| anyhow!("review response must be typed JSON"))?;
             WorkerInvocation::ResolveReview {
-                ticket: worker.to_owned(),
+                ticket: subject.to_owned(),
                 response,
             }
         }
-        _ => bail!(
-            "usage: acpc _worker <spawn|list|await|resolve|cancel> <token> [worker|handle|ticket] [task|response-json]"
-        ),
+        _ => bail!(usage),
     };
     match invoke_subagent_once(&endpoint, &invocation).await {
         Ok(result) => {

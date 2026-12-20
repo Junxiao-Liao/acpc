@@ -78,55 +78,23 @@ pub fn role_prompt(
         ),
     };
     if tier != OrchestrationTier::Worker {
-        text.push_str(&delegation_instructions(channel, command, token));
+        text.push_str(&channel_instructions(channel, command, token));
     }
     text
 }
 
-fn operations_sentence(
-    spawn: &str,
-    list: &str,
-    await_tool: &str,
-    resolve: &str,
-    cancel: &str,
-) -> String {
-    format!(
-        " Delegated work is one assignment per child. {spawn} returns a typed handle once the downstream session started, or an immediate error when the downstream harness cannot start; {list} shows your live assignments and unconsumed terminal outcomes; {await_tool} waits up to about 90 seconds for one terminal result or review ticket and may return a pending status — call it again with the same handle to keep waiting instead of polling {list}; {resolve} answers a ticket without starting new work; {cancel} stops one handle. Completed children cannot be reused; spawn a new bounded task instead. Join every descendant before your final answer."
-    )
-}
-
-pub fn delegation_instructions(channel: DelegationChannel, command: &str, token: &str) -> String {
-    let exploration = " Prefer delegation for codebase exploration, multi-file reads or searches, independent research, and verification; launch independent assignments in parallel before awaiting them.";
+fn channel_instructions(channel: DelegationChannel, command: &str, token: &str) -> String {
     match channel {
         DelegationChannel::Mcp => {
-            let operations = operations_sentence(
-                "spawn_subagent",
-                "list_subagents",
-                "await_subagent",
-                "resolve_subagent_review",
-                "cancel_subagent",
-            );
-            format!(
-                " Use the spawn_subagent, list_subagents, await_subagent, resolve_subagent_review, and cancel_subagent tools for delegation.{operations}{exploration}"
-            )
+            "- Use the acpc-subagents tools for delegation in this session: spawn_subagent, await_subagent, resolve_subagent_review, and cancel_subagent.\n- spawn_subagent returns a live one-shot handle or an immediate startup error; if startup fails, continue directly within your authority.\n- await_subagent accepts one handle or multiple handles. Re-await pending handles, resolve each review exactly once, and join all children before finishing; completed children cannot be reused or sent follow-up work."
+                .to_owned()
         }
-        DelegationChannel::Ipc => {
-            let operations = operations_sentence("spawn", "list", "await", "resolve", "cancel");
-            let mut text = format!(
-                " Delegate through the local helper command, quoting each task as one shell argument: `{command} spawn {token} <worker> <task>`, `{command} list {token}`, `{command} await {token} <handle>`, `{command} resolve {token} <ticket> <response-json>`, or `{command} cancel {token} <handle>`.{operations}"
-            );
-            text.push_str(exploration);
-            text.push_str(
-                " If shell commands are unavailable, emit one fenced ```acpc-delegate JSON block instead, shaped like {\"actions\":[{\"action\":\"spawn\",\"worker\":\"sample\",\"task\":\"bounded task\"}]}. Valid actions are spawn, list, await, resolve_review, and cancel.",
-            );
-            text
-        }
+        DelegationChannel::Ipc => format!(
+            "- Delegate through the shell helper, quoting each task and response JSON as one argument: `{command} spawn {token} <task>` or `{command} spawn {token} <label> <task>`; `{command} await {token} <handle>... [--timeout <seconds>]`; `{command} resolve {token} <ticket> <response-json>`; `{command} cancel {token} <handle>`.\n- Re-await pending handles, resolve each review exactly once, and join all children before finishing; completed children cannot be reused or sent follow-up work.\n- If shell commands are unavailable, emit one fenced ```acpc-delegate JSON block, e.g. {{\"actions\":[{{\"action\":\"spawn\",\"task\":\"bounded task\"}}]}}. Valid actions are spawn, await, resolve_review, and cancel."
+        ),
         DelegationChannel::Fallback => {
-            let operations =
-                operations_sentence("spawn", "list", "await", "resolve_review", "cancel");
-            format!(
-                " If delegation is needed, emit one fenced block exactly like ```acpc-delegate followed by JSON {{\"actions\":[{{\"action\":\"spawn\",\"worker\":\"sample\",\"task\":\"bounded task\"}}]}}. Valid actions are spawn, list, await, resolve_review, and cancel. Otherwise answer normally.{operations}{exploration}"
-            )
+            "- To delegate, emit one fenced ```acpc-delegate JSON block shaped like {\"actions\":[{\"action\":\"spawn\",\"task\":\"bounded task\"}]}. Valid actions are spawn, await, resolve_review, and cancel; worker is optional on spawn.\n- Await accepts handle or handles and optional timeout_seconds. Re-await pending handles, resolve each review exactly once, and join all children before finishing; completed children cannot be reused or sent follow-up work."
+                .to_owned()
         }
     }
 }

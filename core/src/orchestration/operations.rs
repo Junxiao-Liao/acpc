@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use acpc_protocol::orchestration::{AssignmentLifecycle, ReviewResponse, SubagentOperationOutput};
+use acpc_protocol::orchestration::{
+    AssignmentLifecycle, PendingWait, ReviewResponse, SubagentOperationOutput,
+};
 use uuid::Uuid;
 
 use crate::approvals::broker::ApprovalOpening;
@@ -38,7 +40,7 @@ fn owned_entry<'a>(
 pub(super) async fn spawn_subagent(
     shared: Arc<ControlShared>,
     active: ActiveContext,
-    requested_worker: String,
+    requested_worker: Option<String>,
     task: String,
 ) -> Result<String, String> {
     if active.sender.cancellation.is_cancelled() {
@@ -51,11 +53,10 @@ pub(super) async fn spawn_subagent(
     if task.len() > 16384 {
         return Err("spawn_subagent task exceeds the 16384 byte limit".to_owned());
     }
-    let worker = normalize_worker(&requested_worker);
     let projection_id = Uuid::new_v4().to_string();
     let assignment_token = active.sender.cancellation.child_token();
     let launch = crate::orchestration::assignment::resolve_downstream_assignment(&active).await;
-    let spawn_seq = {
+    let spawn_allocation = {
         let mut state = shared.state.lock().await;
         if state.active.as_ref().is_none_or(|current| {
             current.generation != active.generation || current.scope != active.scope
@@ -94,6 +95,11 @@ pub(super) async fn spawn_subagent(
         }
         state.next_spawn_seq += 1;
         let spawn_seq = state.next_spawn_seq;
+        let worker = requested_worker
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .map(normalize_worker)
+            .unwrap_or_else(|| format!("worker-{spawn_seq}"));
         state.assignments.insert(
             projection_id.clone(),
             AssignmentEntry {
@@ -109,8 +115,9 @@ pub(super) async fn spawn_subagent(
                 reviews: Default::default(),
             },
         );
-        spawn_seq
+        (spawn_seq, worker)
     };
+    let (spawn_seq, worker) = spawn_allocation;
     let started = std::time::Instant::now();
     let opening = crate::orchestration::assignment::open_assignment(
         Arc::clone(&shared),
@@ -199,86 +206,82 @@ pub(super) async fn spawn_subagent(
     })
 }
 
-pub(super) async fn list_subagents(
-    shared: Arc<ControlShared>,
-    active: ActiveContext,
-) -> Result<String, String> {
-    let state = shared.state.lock().await;
-    let workers = state
-        .assignments
-        .values()
-        .filter(|entry| {
-            entry.parent_scope == active.scope
-                && entry.generation == active.generation
-                && entry.live()
-        })
-        .map(AssignmentEntry::descriptor)
-        .collect();
-    let unconsumed_outcomes = state
-        .assignments
-        .values()
-        .filter(|entry| {
-            entry.parent_scope == active.scope
-                && entry.generation == active.generation
-                && entry.outcome.is_some()
-                && !entry.outcome_consumed
-        })
-        .filter_map(|entry| {
-            entry.outcome.as_ref().map(|outcome| {
-                acpc_protocol::orchestration::SubagentOutcomeSummary {
-                    handle: outcome.handle.clone(),
-                    worker: outcome.worker.clone(),
-                    status: outcome.status,
-                    summary: outcome.report.chars().take(400).collect(),
-                }
-            })
-        })
-        .collect();
-    output(SubagentOperationOutput::Workers {
-        workers,
-        unconsumed_outcomes,
-    })
-}
-
 pub(super) async fn await_subagent(
     shared: Arc<ControlShared>,
     active: ActiveContext,
-    handle: String,
+    handles: Vec<String>,
     timeout_seconds: Option<u64>,
 ) -> Result<String, String> {
-    let wait = timeout_seconds.unwrap_or(90).clamp(1, 120);
+    let wait = timeout_seconds.unwrap_or(90);
     let started = std::time::Instant::now();
     let deadline = started + std::time::Duration::from_secs(wait);
+    let single = handles.len() == 1;
     loop {
         let notified = shared.state_changed.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
         let ready = {
             let mut state = shared.state.lock().await;
-            let Some(index) = state
-                .assignments
-                .get(&handle)
-                .filter(|entry| {
-                    entry.parent_scope == active.scope && entry.generation == active.generation
-                })
-                .map(|entry| entry.handle.clone())
-            else {
-                return Err("unknown or inaccessible subagent handle".to_owned());
-            };
-            let entry = state
-                .assignments
-                .get_mut(&index)
-                .unwrap_or_else(|| unreachable!("assignment key reloaded"));
-            if let Some(review) = entry.reviews.values().next() {
-                let view = review.view();
-                Some(output(SubagentOperationOutput::Review { review: view }))
-            } else if let Some(outcome) = entry.outcome.clone() {
-                if entry.outcome_consumed {
-                    Some(Err(format!(
+            for handle in &handles {
+                let Some(entry) = owned_entry(&state, &active, handle) else {
+                    return Err(format!(
+                        "unknown or inaccessible subagent handle '{handle}'"
+                    ));
+                };
+                if entry.outcome.is_some() && entry.outcome_consumed {
+                    return Err(format!(
                         "subagent result for handle '{handle}' was already consumed"
-                    )))
-                } else {
+                    ));
+                }
+            }
+            let mut outcomes = Vec::new();
+            let mut reviews = Vec::new();
+            let mut pending = Vec::new();
+            for handle in &handles {
+                let entry = state
+                    .assignments
+                    .get(handle)
+                    .unwrap_or_else(|| unreachable!("assignment validated before collection"));
+                let mut ready_handle = false;
+                for review in entry.reviews.values() {
+                    ready_handle = true;
+                    reviews.push(review.view());
+                }
+                if let Some(outcome) = entry.outcome.clone()
+                    && !entry.outcome_consumed
+                {
+                    ready_handle = true;
+                    outcomes.push(outcome);
+                }
+                if !ready_handle {
+                    pending.push(handle.clone());
+                }
+            }
+            if single {
+                let handle = handles[0].clone();
+                if let Some(review) = reviews.into_iter().next() {
+                    Some(output(SubagentOperationOutput::Review { review }))
+                } else if let Some(outcome) = outcomes.into_iter().next() {
+                    let entry = state
+                        .assignments
+                        .get_mut(&handle)
+                        .unwrap_or_else(|| unreachable!("assignment validated before consume"));
                     entry.outcome_consumed = true;
                     Some(output(SubagentOperationOutput::Outcome { outcome }))
+                } else {
+                    None
                 }
+            } else if !outcomes.is_empty() || !reviews.is_empty() {
+                for outcome in &outcomes {
+                    if let Some(entry) = state.assignments.get_mut(&outcome.handle) {
+                        entry.outcome_consumed = true;
+                    }
+                }
+                Some(output(SubagentOperationOutput::Batch {
+                    outcomes,
+                    reviews,
+                    pending,
+                }))
             } else {
                 None
             }
@@ -286,31 +289,38 @@ pub(super) async fn await_subagent(
         if let Some(result) = ready {
             return result;
         }
-        drop(ready);
         let now = std::time::Instant::now();
         if now >= deadline {
-            let (worker, state) = {
-                let state = shared.state.lock().await;
-                state
-                    .assignments
-                    .get(&handle)
-                    .map(|entry| (entry.worker.clone(), entry.state))
-                    .unwrap_or_else(|| ("unknown".to_owned(), AssignmentLifecycle::Running))
-            };
-            return output(SubagentOperationOutput::Pending {
-                handle,
-                worker,
-                state,
-                elapsed_ms: started.elapsed().as_millis() as u64,
-                hint: "Worker is still running. Call await_subagent again with this handle to keep waiting.".to_owned(),
-            });
+            if single {
+                let handle = handles[0].clone();
+                let (worker, state) = {
+                    let state = shared.state.lock().await;
+                    state
+                        .assignments
+                        .get(&handle)
+                        .map(|entry| (entry.worker.clone(), entry.state))
+                        .unwrap_or_else(|| ("unknown".to_owned(), AssignmentLifecycle::Running))
+                };
+                return output(SubagentOperationOutput::Pending(PendingWait::Single {
+                    handle,
+                    worker,
+                    state,
+                    elapsed_ms: started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+                    hint: "Worker is still running. Await this handle again to keep waiting."
+                        .to_owned(),
+                }));
+            }
+            return output(SubagentOperationOutput::Pending(PendingWait::Batch {
+                pending: handles.clone(),
+                elapsed_ms: started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+            }));
         }
         tokio::select! {
             _ = active.sender.cancellation.cancelled() => {
                 return Err("orchestration turn cancelled".to_owned());
             }
             _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {}
-            _ = notified => {}
+            _ = notified.as_mut() => {}
         }
     }
 }
@@ -339,6 +349,9 @@ pub(super) async fn cancel_subagent(
     };
     shared.notify_changed();
     loop {
+        let notified = shared.state_changed.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
         let done = {
             let state = shared.state.lock().await;
             state
@@ -353,12 +366,11 @@ pub(super) async fn cancel_subagent(
                 already_requested,
             });
         }
-        let notified = shared.state_changed.notified();
         tokio::select! {
             _ = active.sender.cancellation.cancelled() => {
                 return Err("orchestration turn cancelled".to_owned());
             }
-            _ = notified => {}
+            _ = notified.as_mut() => {}
         }
     }
 }
@@ -592,14 +604,12 @@ pub(super) async fn invoke_batch(
     let mut outcomes = Vec::new();
     for action in actions {
         let label = match &action {
-            WorkerInvocation::Spawn { worker, .. } | WorkerInvocation::Send { worker, .. } => {
-                format!("worker:{worker}")
+            WorkerInvocation::Spawn { worker, .. } => {
+                format!("worker:{}", worker.as_deref().unwrap_or("auto"))
             }
-            WorkerInvocation::Await { handle, .. } | WorkerInvocation::Cancel { handle } => {
-                format!("handle:{handle}")
-            }
+            WorkerInvocation::Await { handles, .. } => format!("handles:{}", handles.join(",")),
+            WorkerInvocation::Cancel { handle } => format!("handle:{handle}"),
             WorkerInvocation::ResolveReview { ticket, .. } => format!("ticket:{ticket}"),
-            WorkerInvocation::List => "list".to_owned(),
         };
         match shared.invoke(action).await {
             Ok(text) => outcomes.push((label, text, true)),

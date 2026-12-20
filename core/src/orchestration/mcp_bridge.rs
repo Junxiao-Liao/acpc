@@ -16,66 +16,65 @@ pub(crate) struct McpEndpoint {
     pub url: String,
 }
 
-pub const SUBAGENT_SERVER_INSTRUCTIONS: &str = "acpc subagent orchestration: prefer spawning parallel one-shot subagents for codebase exploration, multi-file reads or searches, independent research, and verification instead of filling your own context with raw search output; launch independent spawns before calling await_subagent. (1) spawn_subagent returns a live handle immediately after the downstream session started; 'worker' is only a short display slug (a-z, 0-9, -, max 32 chars) for UI tracking — do NOT pass harness or model names because the downstream harness and model are pre-configured by acpc per tier. (2) await_subagent waits up to timeout_seconds (default 90, clamped 1..=120) for a terminal result or a review ticket; a {\"type\":\"pending\"} result is normal — call await_subagent again with the same handle to keep waiting instead of polling list_subagents. (3) If await_subagent returns a review ticket, resolve it with resolve_subagent_review exactly once. (4) list_subagents shows live assignments plus unconsumed terminal outcomes. (5) cancel_subagent stops one handle. Finish your own answer only after every spawned handle is terminal, every review resolved or escalated, and every result incorporated; finished children cannot be reused — spawn a new bounded task instead.";
+pub const SUBAGENT_SERVER_INSTRUCTIONS: &str = "Delegation tools for this session: spawn_subagent, await_subagent, resolve_subagent_review, cancel_subagent.
+Handles are one-shot. Re-await pending handles and join all children before finishing.";
 
 pub fn subagent_tool_definitions() -> Value {
     json!([
         {
             "name":"spawn_subagent",
-            "description":"Spawn a one-shot downstream subagent for a bounded exploration, codebase research, multi-file search, verification, or implementation task and return its handle once the session started. Multiple independent read-only exploration subagents may run concurrently. Startup failures are returned immediately as errors.",
+            "description":"Spawn a one-shot downstream worker for a bounded task and return its live handle once startup succeeds.",
             "inputSchema":{
                 "type":"object",
                 "properties":{
-                    "worker":{"type":"string","description":"Short display slug (a-z, 0-9, -, max 32 chars) for UI tracking; do NOT pass harness or model names — downstream harness/model are pre-configured by acpc."},
+                    "worker":{"type":"string","description":"Optional short display slug (a-z, 0-9, -, max 32 chars) for UI tracking."},
                     "task":{"type":"string","description":"Bounded independently checkable task with explicit inputs and expected result (max 16384 bytes)."}
                 },
-                "required":["worker","task"],
+                "required":["task"],
                 "additionalProperties":false
             }
         },
         {
-            "name":"list_subagents",
-            "description":"List this parent's live starting, running, reviewing or closing subagent assignments, plus terminal outcomes not yet consumed by await_subagent.",
-            "inputSchema":{"type":"object","properties":{},"additionalProperties":false}
-        },
-        {
             "name":"await_subagent",
-            "description":"Wait up to timeout_seconds (default 90) for one owned assignment handle and return its terminal result or a review ticket. A pending result means the worker is still running — call await_subagent again with the same handle to keep waiting.",
+            "description":"Wait for terminal results or review tickets for one or more owned handles, returning ready items first or pending handles after the timeout.",
             "inputSchema":{
                 "type":"object",
                 "properties":{
-                    "handle":{"type":"string","description":"Opaque assignment handle returned by spawn"},
-                    "timeout_seconds":{"type":"integer","minimum":1,"maximum":120,"description":"Maximum seconds to wait before returning a pending result (default 90, clamped to 1..=120)."}
+                    "handle":{"type":"string","minLength":1,"description":"Opaque assignment handle returned by spawn."},
+                    "handles":{"type":"array","minItems":1,"items":{"type":"string","minLength":1},"description":"Multiple opaque assignment handles returned by spawn."},
+                    "timeout_seconds":{"type":"integer","minimum":1,"maximum":120,"default":90,"description":"Maximum seconds to wait before returning pending handles."}
                 },
-                "required":["handle"],
+                "anyOf":[{"required":["handle"]},{"required":["handles"]}],
                 "additionalProperties":false
             }
         },
         {
             "name":"resolve_subagent_review",
-            "description":"Resolve or escalate one owned review ticket without starting a second assignment.",
+            "description":"Resolve or escalate one owned review ticket exactly once.",
             "inputSchema":{
                 "type":"object",
                 "properties":{
-                    "ticket":{"type":"string","description":"Opaque review ticket returned by await"},
+                    "ticket":{"type":"string","description":"Opaque review ticket returned by await."},
                     "response":{
-                        "type":"object",
                         "oneOf":[
                             {
+                                "type":"object",
                                 "properties":{
-                                    "decision":{"type":"string","enum":["answer"]},
+                                    "decision":{"const":"answer"},
                                     "content":{"type":"object"}
                                 },
-                                "required":["decision","content"]
+                                "required":["decision","content"],
+                                "additionalProperties":false
                             },
                             {
+                                "type":"object",
                                 "properties":{
                                     "decision":{"type":"string","enum":["allow_once","deny","escalate","cancel"]}
                                 },
-                                "required":["decision"]
+                                "required":["decision"],
+                                "additionalProperties":false
                             }
-                        ],
-                        "additionalProperties":false
+                        ]
                     }
                 },
                 "required":["ticket","response"],
@@ -87,7 +86,7 @@ pub fn subagent_tool_definitions() -> Value {
             "description":"Cancel one owned assignment handle and wait for its cleanup.",
             "inputSchema":{
                 "type":"object",
-                "properties":{"handle":{"type":"string","description":"Opaque assignment handle returned by spawn"}},
+                "properties":{"handle":{"type":"string","description":"Opaque assignment handle returned by spawn."}},
                 "required":["handle"],
                 "additionalProperties":false
             }

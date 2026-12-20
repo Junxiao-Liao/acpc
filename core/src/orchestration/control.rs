@@ -66,12 +66,11 @@ pub(crate) struct AssignmentLaunch {
 #[derive(Clone)]
 pub enum WorkerInvocation {
     Spawn {
-        worker: String,
+        worker: Option<String>,
         task: String,
     },
-    List,
     Await {
-        handle: String,
+        handles: Vec<String>,
         timeout_seconds: Option<u64>,
     },
     ResolveReview {
@@ -81,10 +80,48 @@ pub enum WorkerInvocation {
     Cancel {
         handle: String,
     },
-    Send {
-        worker: String,
-        task: String,
-    },
+}
+
+pub fn await_handles(
+    handle: Option<String>,
+    handles: Option<Vec<String>>,
+    timeout_seconds: Option<u64>,
+) -> Result<Vec<String>, String> {
+    if let Some(timeout) = timeout_seconds
+        && !(1..=120).contains(&timeout)
+    {
+        return Err("timeout_seconds must be an integer from 1 through 120".to_owned());
+    }
+    if handles.as_ref().is_some_and(Vec::is_empty) {
+        return Err("handles must not be an empty array".to_owned());
+    }
+    let mut merged = Vec::new();
+    if let Some(handle) = handle {
+        merged.push(handle);
+    }
+    if let Some(handles) = handles {
+        merged.extend(handles);
+    }
+    if merged.is_empty() {
+        return Err("await_subagent requires handle or handles".to_owned());
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut unique = Vec::new();
+    for handle in merged {
+        if !valid_handle(&handle) {
+            return Err(
+                "subagent handle must be nonempty text without control characters".to_owned(),
+            );
+        }
+        if seen.insert(handle.clone()) {
+            unique.push(handle);
+        }
+    }
+    Ok(unique)
+}
+
+fn valid_handle(handle: &str) -> bool {
+    !handle.trim().is_empty() && handle.len() <= 128 && !handle.chars().any(char::is_control)
 }
 
 pub(crate) enum ReviewExpectation {
@@ -219,8 +256,6 @@ impl ControlShared {
         Box::pin(async move {
             let operation = match &invocation {
                 WorkerInvocation::Spawn { .. } => "spawn_subagent",
-                WorkerInvocation::Send { .. } => "send_subagent",
-                WorkerInvocation::List => "list_subagents",
                 WorkerInvocation::Await { .. } => "await_subagent",
                 WorkerInvocation::ResolveReview { .. } => "resolve_subagent_review",
                 WorkerInvocation::Cancel { .. } => "cancel_subagent",
@@ -247,15 +282,17 @@ impl ControlShared {
                 WorkerInvocation::Spawn { worker, task } => {
                     operations::spawn_subagent(Arc::clone(&shared), active, worker, task).await
                 }
-                WorkerInvocation::List => {
-                    operations::list_subagents(Arc::clone(&shared), active).await
-                }
                 WorkerInvocation::Await {
-                    handle,
+                    handles,
                     timeout_seconds,
                 } => {
-                    operations::await_subagent(Arc::clone(&shared), active, handle, timeout_seconds)
-                        .await
+                    operations::await_subagent(
+                        Arc::clone(&shared),
+                        active,
+                        handles,
+                        timeout_seconds,
+                    )
+                    .await
                 }
                 WorkerInvocation::ResolveReview { ticket, response } => {
                     operations::resolve_subagent_review(
@@ -269,10 +306,6 @@ impl ControlShared {
                 WorkerInvocation::Cancel { handle } => {
                     operations::cancel_subagent(Arc::clone(&shared), active, handle).await
                 }
-                WorkerInvocation::Send { .. } => Err(
-                    "send_subagent is retired: spawn a new bounded task and await its handle"
-                        .to_owned(),
-                ),
             };
             if let Err(error) = result.as_ref() {
                 crate::diagnostics::log(
