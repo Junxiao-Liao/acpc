@@ -138,7 +138,7 @@ def fixture():
         record({"role": role, "kind": "rx", "method": method})
         params = message.get("params") or {}
         if method == "initialize":
-            write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "sidecar-fixture", "version": "0"}, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {}}}})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "sidecar-fixture", "version": "0"}, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {}, "mcpCapabilities": {"stdio": False, "http": False}}}})
         elif method == "session/new":
             cwd = params.get("cwd")
             if cwd:

@@ -539,12 +539,10 @@ pub(crate) async fn configure_session_delegation(
     version: Version,
     active: &ActiveOrchestration,
     tier: OrchestrationTier,
-    ipc_injected: bool,
 ) -> anyhow::Result<SessionDelegation> {
     let mut channel = DelegationChannel::Fallback;
     let mut servers = Vec::new();
     let delegates = tier != OrchestrationTier::Worker;
-    let ipc_started = delegates && control.start_ipc().await.is_ok();
     if delegates
         && capabilities.mcp_http
         && let Ok(url) = control.start_mcp_http().await
@@ -553,12 +551,12 @@ pub(crate) async fn configure_session_delegation(
         channel = DelegationChannel::Mcp;
     } else if delegates
         && capabilities.mcp_stdio
-        && ipc_started
+        && control.start_ipc().await.is_ok()
         && let Some(config) = stdio_server_config(version, &control)
     {
         servers.push(config);
         channel = DelegationChannel::Mcp;
-    } else if ipc_injected && ipc_started {
+    } else if delegates && control.start_ipc().await.is_ok() {
         channel = DelegationChannel::Ipc;
     }
     let command = if channel == DelegationChannel::Ipc {

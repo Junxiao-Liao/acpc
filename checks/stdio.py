@@ -108,7 +108,7 @@ def mock_harness():
                 }
             else:
                 session_capabilities = {}
-                agent_capabilities = {"sessionCapabilities": session_capabilities}
+                agent_capabilities = {"sessionCapabilities": session_capabilities, "mcpCapabilities": {"stdio": False, "http": False}}
                 if behavior == "native_import":
                     session_capabilities["list"] = {}
                 if behavior == "native_import" or behavior.startswith("logical_resume"):

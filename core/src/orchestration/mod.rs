@@ -33,7 +33,6 @@ pub use driver::{
     MAX_TURN_EVENTS, OrchestrationConfig, OrchestrationSession, consumer_subscription_warning,
     orchestrate_turn,
 };
-pub(crate) use ipc_bridge::fallback_command as ipc_fallback_command;
 pub use mcp_bridge::{
     MCP_PROTOCOL_VERSIONS, SUBAGENT_SERVER_INSTRUCTIONS, subagent_tool_definitions,
 };

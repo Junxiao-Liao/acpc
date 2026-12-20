@@ -447,7 +447,7 @@ impl OrchestrationSession {
                 OrchestrationTier::Lead,
                 active,
                 DelegationChannel::Fallback,
-                &control.command_hint(),
+                "",
                 control.token(),
             ),
         };

@@ -19,19 +19,12 @@ pub(crate) fn delegation_permission_reply(
     let policy = LeadPermissionPolicy {
         coordinator: delegation.tier == OrchestrationTier::Lead
             && delegation.layering_policy == LayeringPolicy::Coordinator,
-        delegation_commands: if delegation.tier == OrchestrationTier::Worker {
-            Vec::new()
+        delegation_commands: if delegation.tier != OrchestrationTier::Worker
+            && delegation.channel == crate::orchestration::policy::DelegationChannel::Ipc
+        {
+            vec![delegation.control.command_hint()]
         } else {
-            let mut commands = vec![delegation.control.command_hint()];
-            for fallback in [
-                crate::orchestration::ipc_fallback_command(),
-                "acpc _worker".to_owned(),
-            ] {
-                if !commands.contains(&fallback) {
-                    commands.push(fallback);
-                }
-            }
-            commands
+            Vec::new()
         },
         delegation_token: (delegation.tier != OrchestrationTier::Worker)
             .then(|| delegation.control.token().to_owned()),

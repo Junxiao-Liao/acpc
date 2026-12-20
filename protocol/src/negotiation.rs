@@ -118,10 +118,8 @@ pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {
                     "additionalDirectories",
                 ),
                 subagents: optional_capability(session_capabilities, "subagents"),
-                mcp_http: optional_capability(mcp, "http"),
-                mcp_stdio: optional_capability(mcp, "stdio")
-                    || (mcp.is_some_and(Value::is_object)
-                        && mcp.and_then(|value| value.get("stdio")) != Some(&Value::Bool(false))),
+                mcp_http: mcp.and_then(|value| value.get("http")) == Some(&Value::Bool(true)),
+                mcp_stdio: mcp.and_then(|value| value.get("stdio")) != Some(&Value::Bool(false)),
                 mid_turn_steer: meta_flag(object, "acpc/midTurnInput"),
                 mid_turn_prompts: meta_flag(object, "cognition.ai/midTurnPrompts"),
             },

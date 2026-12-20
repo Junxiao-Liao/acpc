@@ -50,7 +50,7 @@ def mock():
             result = {
                 "protocolVersion": 1,
                 "agentInfo": {"name": "diag", "version": "0"},
-                "agentCapabilities": {"sessionCapabilities": {}},
+                "agentCapabilities": {"sessionCapabilities": {}, "mcpCapabilities": {"stdio": False, "http": False}},
             }
             write({"jsonrpc": "2.0", "id": request_id, "result": result})
         elif method == "session/new":

@@ -19,7 +19,7 @@ pub async fn open_delegated_connection(
 ) -> anyhow::Result<(NativeConnection, SessionDelegation)> {
     let control = SubagentControl::new(resumed);
     let redaction_control = control.clone();
-    let result = open_inner(control, harness, local_cwd, active, tier, forms, resumed).await;
+    let result = open_inner(control, harness, local_cwd, active, tier, forms).await;
     result.map_err(|error| {
         let secrets = vec![
             redaction_control.token().to_owned(),
@@ -36,9 +36,7 @@ async fn open_inner(
     active: &ActiveOrchestration,
     tier: OrchestrationTier,
     forms: bool,
-    _resumed: bool,
 ) -> anyhow::Result<(NativeConnection, SessionDelegation)> {
-    let ipc_injected = tier != OrchestrationTier::Worker && control.start_ipc().await.is_ok();
     let mut stripped = harness.clone();
     stripped
         .env
@@ -46,25 +44,14 @@ async fn open_inner(
     stripped
         .env
         .remove(crate::orchestration::ipc_bridge::SOCKET_ENV);
-    let injected = if tier != OrchestrationTier::Worker && ipc_injected {
-        inject_harness_env(
-            &stripped,
-            &control.endpoint(),
-            control.token(),
-            control.shim().as_ref(),
-        )
-    } else {
-        stripped
-    };
-    let transport = connect(&injected, local_cwd).await?;
+    let transport = connect(&stripped, local_cwd).await?;
     let connection = NativeConnection::open_with_forms(Peer::new(transport), forms).await?;
     let delegation = match configure_session_delegation(
-        control,
+        control.clone(),
         connection.capabilities(),
         connection.version(),
         active,
         tier,
-        ipc_injected,
     )
     .await
     {
@@ -74,6 +61,18 @@ async fn open_inner(
             return Err(error);
         }
     };
+    if delegation.channel != crate::orchestration::policy::DelegationChannel::Ipc {
+        return Ok((connection, delegation));
+    }
+    connection.shutdown().await;
+    let injected = inject_harness_env(
+        &stripped,
+        &control.endpoint(),
+        control.token(),
+        control.shim().as_ref(),
+    );
+    let transport = connect(&injected, local_cwd).await?;
+    let connection = NativeConnection::open_with_forms(Peer::new(transport), forms).await?;
     Ok((connection, delegation))
 }
 

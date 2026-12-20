@@ -62,7 +62,7 @@ def mock():
             if version == 2:
                 result = {"protocolVersion": 2, "info": {"name": "turns", "version": "0"}, "capabilities": {"session": {}}}
             else:
-                result = {"protocolVersion": 1, "agentInfo": {"name": "turns", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}}}
+                result = {"protocolVersion": 1, "agentInfo": {"name": "turns", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}, "mcpCapabilities": {"stdio": False, "http": False}}}
             write({"jsonrpc": "2.0", "id": request_id, "result": result})
         elif method == "session/new":
             write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": "turn-session"}})

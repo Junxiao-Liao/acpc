@@ -77,7 +77,7 @@ while True:
             require((params.get("capabilities") or {}).get("elicitation") == {"form": {}})
             write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 2, "info": {"name": "hosted-form-fixture", "version": "0"}, "capabilities": {"session": {}}}})
         else:
-            write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "hosted-runtime-fixture", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}}}})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "hosted-runtime-fixture", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}, "mcpCapabilities": {"stdio": False, "http": False}}}})
     elif method == "session/new":
         require(params.get("cwd") == "/workspace")
         write({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": "hosted-runtime-fixture"}})

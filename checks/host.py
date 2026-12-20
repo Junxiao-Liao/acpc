@@ -115,7 +115,7 @@ def mock():
         method = message.get("method")
         request_id = message.get("id")
         if method == "initialize":
-            write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "host-fixture", "version": "0"}, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {}}}})
+            write({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "host-fixture", "version": "0"}, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {}, "mcpCapabilities": {"stdio": False, "http": False}}}})
         elif method == "session/new":
             params = message.get("params") or {}
             log_entry({"kind": "session_new", "workspace": params.get("cwd")})

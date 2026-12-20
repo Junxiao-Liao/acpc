@@ -122,7 +122,7 @@ def mock():
             if version == 2:
                 result = {"protocolVersion": 2, "info": {"name": "approvals", "version": "0"}, "capabilities": {"session": {}}}
             else:
-                result = {"protocolVersion": 1, "agentInfo": {"name": "approvals", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}}}
+                result = {"protocolVersion": 1, "agentInfo": {"name": "approvals", "version": "0"}, "agentCapabilities": {"sessionCapabilities": {}, "mcpCapabilities": {"stdio": False, "http": False}}}
             write({"jsonrpc": "2.0", "id": request_id, "result": result})
         elif method == "session/new":
             servers = (message.get("params") or {}).get("mcpServers")

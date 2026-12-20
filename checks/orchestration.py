@@ -104,6 +104,12 @@ def system_text(params):
     return ""
 
 
+def is_stdio_config(config):
+    return config.get("type") == "stdio" or bool(config.get("command"))
+
+
+
+
 def mcp_request(config, payload, token_override=None, extra_headers=None):
     if config.get("type") != "http":
         raise RuntimeError("fixture only implements HTTP MCP")
@@ -138,7 +144,7 @@ def mcp_initialize(config):
 
 
 def mcp_tool(config, name, arguments):
-    if config.get("type") == "stdio":
+    if is_stdio_config(config):
         return stdio_mcp_tool(config, name, arguments)
     initialized = mcp_initialize(config)
     if "error" in initialized:
@@ -299,14 +305,14 @@ def wait_for_file(path, timeout=8):
 
 
 def surface_call(config, method, params=None):
-    if config.get("type") == "stdio":
+    if is_stdio_config(config):
         return stdio_mcp_call(config, method, params)
     return mcp_call(config, method, params)
 
 
 def surface_initialize(config):
     params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fixture", "version": "0"}}
-    if config.get("type") == "stdio":
+    if is_stdio_config(config):
         env = os.environ.copy()
         for item in config.get("env", []):
             env[item["name"]] = item["value"]
@@ -721,20 +727,22 @@ def hold_if_needed(task, sync):
 
 
 def initialize_result(role, version, channel):
-    system = {} if channel != "none" or role in ("lead", "middle") else {}
+    system = {}
     if version == 2:
         session = {"systemPrompt": system}
         if channel == "mcp_http":
             session["mcp"] = {"http": True}
-        elif channel == "mcp_stdio":
+        elif channel in ("mcp_stdio", "mcp_stdio_null"):
             session["mcp"] = {"stdio": True}
         return {"protocolVersion": 2, "info": {"name": role, "version": "0"}, "capabilities": {"session": session}}
     session_capabilities = {"systemPrompt": system}
     capabilities = {"sessionCapabilities": session_capabilities, "loadSession": True}
     if channel == "mcp_http":
-        capabilities["mcpCapabilities"] = {"http": True}
-    elif channel == "mcp_stdio":
-        capabilities["mcpCapabilities"] = {"stdio": True}
+        capabilities["mcpCapabilities"] = {"http": True, "stdio": False}
+    elif channel == "mcp_stdio_null":
+        capabilities["mcpCapabilities"] = None
+    elif channel != "mcp_stdio":
+        capabilities["mcpCapabilities"] = {"stdio": False, "http": False}
     return {"protocolVersion": 1, "agentInfo": {"name": role, "version": "0"}, "agentCapabilities": capabilities}
 
 
@@ -755,11 +763,17 @@ def mock_loop():
     sync.mkdir(parents=True, exist_ok=True)
     session = role + "-" + INSTANCE
     prompt_count = 0
+    initialize_count = 0
     system_prompt = ""
     mcp_server = None
     pending = None
     review_handle = ""
-    record({"kind": "start", "delegationTokenPresent": bool(os.environ.get("ACPC_SUBAGENT_TOKEN"))})
+    record({
+        "kind": "start",
+        "delegationTokenPresent": bool(os.environ.get("ACPC_SUBAGENT_TOKEN")),
+        "delegationSocketPresent": bool(os.environ.get("ACPC_SUBAGENT_SOCK")),
+        "delegationShimPathPresent": "acpc-worker-bin-" in os.environ.get("PATH", ""),
+    })
     open_delay = float(os.environ.get("ACPC_ORCH_OPEN_DELAY", "0"))
     if open_delay > 0:
         time.sleep(open_delay)
@@ -792,6 +806,8 @@ def mock_loop():
             pending = None
             continue
         if method == "initialize":
+            initialize_count += 1
+            record({"kind": "initialize", "count": initialize_count, "params": params})
             write({"jsonrpc": "2.0", "id": request_id, "result": initialize_result(role, version, channel)})
         elif method == "session/new":
             system_prompt = system_text(params)
@@ -1282,24 +1298,52 @@ def assert_standard_projection(events, expected_stdout):
         raise AssertionError(f"alpha frozen completion projection missing: {events}")
 
 
-def mcp_case(channel="mcp_http"):
+def mcp_case(channel="mcp_http", lead_version=2):
     with tempfile.TemporaryDirectory() as temporary:
-        completed, rows, events, _ = run_case(Path(temporary), "standard", {"lead": 2, "worker": 1}, channel)
+        completed, rows, events, _ = run_case(Path(temporary), "standard", {"lead": lead_version, "worker": 1}, channel)
         if completed.returncode != 0:
             raise AssertionError(f"MCP orchestration failed: {completed.stderr}")
         if completed.stdout != "final plain answer":
             raise AssertionError(f"MCP stdout mismatch: {completed.stdout!r}")
         assert_no_diagnostics(rows)
         lead_new = next(row for row in rows if row.get("role") == "lead" and row.get("kind") == "new")
+        lead_prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
+        if len(lead_prompts) != 1 or lead_prompts[0].get("text") != "root task":
+            raise AssertionError(f"MCP lead user prompt was not clean: {lead_prompts}")
         params = lead_new["params"]
         lead_system = lead_new.get("systemText", "")
         if "spawn_subagent" not in lead_system:
             raise AssertionError("delegation system prompt missing")
         if "codebase exploration" not in lead_system or "parallel" not in lead_system:
             raise AssertionError(f"lead system prompt missing exploration-first parallel guidance: {lead_system}")
+        lead_initializes = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "initialize"]
+        if len(lead_initializes) != 1:
+            raise AssertionError(f"MCP lead connection restarted unexpectedly: {lead_initializes}")
+        starts = [row for row in rows if row.get("kind") == "start"]
+        for row in starts:
+            if row.get("delegationTokenPresent") or row.get("delegationSocketPresent") or row.get("delegationShimPathPresent"):
+                raise AssertionError(f"MCP harness environment leaked delegation transport state: {row}")
         servers = params.get("mcpServers")
-        if not isinstance(servers, list) or len(servers) != 1 or servers[0].get("type") != ("http" if channel == "mcp_http" else "stdio"):
+        if not isinstance(servers, list) or len(servers) != 1:
             raise AssertionError(f"MCP server config mismatch: {servers}")
+        if channel == "mcp_http" and servers[0].get("type") != "http":
+            raise AssertionError(f"HTTP MCP server config mismatch: {servers}")
+        if channel != "mcp_http":
+            expected_type = None if lead_version == 1 else "stdio"
+            if servers[0].get("type") != expected_type:
+                raise AssertionError(f"stdio MCP server config mismatch for v{lead_version}: {servers}")
+        if channel == "mcp_http":
+            if servers[0].get("env"):
+                raise AssertionError(f"HTTP MCP config unexpectedly carries environment: {servers[0]}")
+        else:
+            command = servers[0].get("command", "")
+            if not os.path.isabs(command) or servers[0].get("args") != ["_mcp"]:
+                raise AssertionError(f"stdio MCP command mismatch: {servers[0]}")
+            env = {item.get("name"): item.get("value") for item in servers[0].get("env") or []}
+            if not env.get("ACPC_SUBAGENT_SOCK") or not env.get("ACPC_SUBAGENT_TOKEN"):
+                raise AssertionError(f"stdio MCP config missing scoped socket/token env: {servers[0]}")
+            if "PATH" in env or "acpc-worker-bin" in json.dumps(servers[0]):
+                raise AssertionError(f"stdio MCP config leaked shim or PATH state: {servers[0]}")
         worker_new = next(row for row in rows if row.get("role") == "worker" and row.get("kind") == "new")
         if worker_new["params"].get("mcpServers") != []:
             raise AssertionError("v1 worker tier omitted the required empty mcpServers list")
@@ -1354,7 +1398,7 @@ def mcp_case(channel="mcp_http"):
         after_listed = typed_operation(operations["after_text"]).get("workers") or []
         if operations["after_error"] or after_listed:
             raise AssertionError(f"terminal workers were not evicted from the live list: {operations}")
-        if channel == "mcp_stdio" and (not operations["stdio_finished"] or operations["stdio_spawn_error"] or operations["stdio_cancel_error"]):
+        if channel != "mcp_http" and (not operations["stdio_finished"] or operations["stdio_spawn_error"] or operations["stdio_cancel_error"]):
             raise AssertionError(f"stdio cancellation mismatch: {operations}")
         if not operations["beta_ready"] or not operations["beta_finished"]:
             raise AssertionError(f"running cancellation did not finish: {operations}")
@@ -1395,12 +1439,27 @@ def ipc_case():
         if re.search(r"[0-9a-f]{64}", json.dumps(events) + completed.stdout + completed.stderr):
             raise AssertionError("raw delegation credential reached canonical output")
         starts = [row for row in rows if row.get("kind") == "start"]
-        if not any(row.get("role") == "lead" and row.get("delegationTokenPresent") for row in starts):
-            raise AssertionError(f"lead delegation environment missing: {starts}")
-        if any(row.get("role") == "worker" and row.get("delegationTokenPresent") for row in starts):
+        lead_starts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "start"]
+        clean = [row for row in lead_starts if not row.get("delegationTokenPresent") and not row.get("delegationSocketPresent") and not row.get("delegationShimPathPresent")]
+        injected = [row for row in lead_starts if row.get("delegationTokenPresent") and row.get("delegationSocketPresent") and row.get("delegationShimPathPresent")]
+        if len(lead_starts) != 2 or len(clean) != 1 or len(injected) != 1:
+            raise AssertionError(f"lead IPC clean/injected restart environments mismatch: {starts}")
+        if any(row.get("role") == "worker" and (row.get("delegationTokenPresent") or row.get("delegationSocketPresent") or row.get("delegationShimPathPresent")) for row in starts):
             raise AssertionError(f"leaf worker received delegation credentials: {starts}")
         assert_no_diagnostics(rows)
-        lead_new = next(row for row in rows if row.get("role") == "lead" and row.get("kind") == "new")
+        lead_initializes = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "initialize"]
+        if len(lead_initializes) != 2:
+            raise AssertionError(f"IPC lead did not restart exactly once with injected helper environment: {lead_initializes}")
+        worker_initializes = [row for row in rows if row.get("role") == "worker" and row.get("kind") == "initialize"]
+        if len(worker_initializes) != len([row for row in rows if row.get("role") == "worker" and row.get("kind") == "new"]):
+            raise AssertionError(f"worker connections restarted unexpectedly: {worker_initializes}")
+        lead_news = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "new"]
+        if len(lead_news) != 1:
+            raise AssertionError(f"IPC clean probe created a session before environment reinjection: {lead_news}")
+        lead_new = lead_news[0]
+        lead_prompts = [row for row in rows if row.get("role") == "lead" and row.get("kind") == "prompt"]
+        if len(lead_prompts) != 1 or lead_prompts[0].get("text") != "root task":
+            raise AssertionError(f"IPC lead user prompt was not clean: {lead_prompts}")
         if lead_new["params"].get("mcpServers") != []:
             raise AssertionError("v1 No-MCP lead omitted the required empty mcpServers list")
         ipc_system = lead_new.get("systemText", "")
@@ -1973,7 +2032,9 @@ def main():
         mock()
         return
     mcp_case()
-    mcp_case("mcp_stdio")
+    mcp_case("mcp_stdio", 2)
+    mcp_case("mcp_stdio", 1)
+    mcp_case("mcp_stdio_null", 1)
     delegation_shapes_case()
     bounded_await_case()
     worker_crash_case()

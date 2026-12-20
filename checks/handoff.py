@@ -62,7 +62,7 @@ def mock():
                     result["capabilities"]["session"]["additionalDirectories"] = {}
             else:
                 session_capabilities = {"additionalDirectories": {}} if role == "fallback" else {}
-                result = {"protocolVersion": 1, "agentInfo": {"name": role, "version": "0"}, "agentCapabilities": {"sessionCapabilities": session_capabilities}}
+                result = {"protocolVersion": 1, "agentInfo": {"name": role, "version": "0"}, "agentCapabilities": {"sessionCapabilities": session_capabilities, "mcpCapabilities": {"stdio": False, "http": False}}}
             write({"jsonrpc": "2.0", "id": request_id, "result": result})
         elif method == "session/new":
             record({"role": role, "kind": "new", "params": params})
