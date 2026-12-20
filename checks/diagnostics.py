@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve()
 SCRIPT = ROOT
@@ -38,6 +39,13 @@ def mock():
         sys.stderr.write("diagnostic startup failure detail\n")
         sys.stderr.write("authorization bearer diagtoksecret987654321\n")
         sys.stderr.flush()
+        os._exit(1)
+    if behavior == "close_output_crash":
+        sys.stderr.write("diagnostic startup failure detail\n")
+        sys.stderr.write("authorization bearer diagtoksecret987654321\n")
+        sys.stderr.flush()
+        os.close(1)
+        time.sleep(5)
         os._exit(1)
     while True:
         message = read()
@@ -124,11 +132,11 @@ def clean_case(root):
     print("D1 clean run produces zero log files: ok")
 
 
-def crash_case(root):
-    workspace = root / "workspace-crash"
+def crash_case(root, behavior="crash", suffix="crash", success="D2 crash stderr captured into failure report and errors.jsonl: ok"):
+    workspace = root / f"workspace-{suffix}"
     workspace.mkdir()
-    data = root / "data-crash"
-    seed_mock(data, "crash")
+    data = root / f"data-{suffix}"
+    seed_mock(data, behavior)
     completed = run_prompt(data, workspace)
     if completed.returncode == 0:
         raise AssertionError(f"crashing harness unexpectedly succeeded: {completed.stdout}")
@@ -149,7 +157,16 @@ def crash_case(root):
         raise AssertionError(f"bearer token leaked into errors.jsonl: {rendered!r}")
     if not any(entry.get("level") == "error" and entry.get("component") for entry in entries):
         raise AssertionError(f"structured error entries missing: {entries}")
-    print("D2 crash stderr captured into failure report and errors.jsonl: ok")
+    print(success)
+
+
+def output_close_crash_case(root):
+    crash_case(
+        root,
+        behavior="close_output_crash",
+        suffix="output-close-crash",
+        success="D2 output-close harness crash captured into errors.jsonl: ok",
+    )
 
 
 def rpc_error_case(root):
@@ -319,6 +336,7 @@ def main():
         root = Path(temporary)
         clean_case(root)
         crash_case(root)
+        output_close_crash_case(root)
         rpc_error_case(root)
         trace_case(root)
         delegation_trace_case(root)

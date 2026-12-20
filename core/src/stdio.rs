@@ -125,6 +125,32 @@ struct Supervision {
     drain: tokio::task::JoinHandle<()>,
 }
 
+enum SupervisionEnd {
+    Reader(anyhow::Result<()>),
+    Writer(anyhow::Result<()>),
+    OwnerClosed,
+}
+
+impl SupervisionEnd {
+    fn failed(&self) -> bool {
+        match self {
+            Self::Reader(result) | Self::Writer(result) => result.is_err(),
+            Self::OwnerClosed => false,
+        }
+    }
+
+    fn output_closed(&self) -> bool {
+        matches!(self, Self::Reader(Ok(())))
+    }
+
+    fn into_error(self) -> Option<anyhow::Error> {
+        match self {
+            Self::Reader(Err(error)) | Self::Writer(Err(error)) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 async fn supervise_process(parts: Supervision) {
     let Supervision {
         mut child,
@@ -136,26 +162,32 @@ async fn supervise_process(parts: Supervision) {
         command_label,
         drain,
     } = parts;
-    let result = {
+    let end = {
         let reader = read_frames(stdout, &incoming, &stderr_capture);
         let writer = write_frames(stdin, outgoing);
         tokio::pin!(reader, writer);
         tokio::select! {
-            result = &mut reader => result,
-            result = &mut writer => result,
-            _ = incoming.closed() => Ok(()),
+            result = &mut reader => SupervisionEnd::Reader(result),
+            result = &mut writer => SupervisionEnd::Writer(result),
+            _ = incoming.closed() => SupervisionEnd::OwnerClosed,
         }
     };
-    let failed = result.is_err();
-    if let Err(error) = result {
+    let failed = end.failed();
+    let output_closed = end.output_closed();
+    if let Some(error) = end.into_error() {
         let _ = incoming.send(Err(error)).await;
     }
     let exited_before_kill = child.try_wait().ok().flatten();
     let _ = child.start_kill();
     let status = child.wait().await.ok();
-    let code = status.and_then(|status| status.code());
-    if failed || exited_before_kill.is_some() {
-        stderr_capture.note_exit(code);
+    let spontaneous_status = if output_closed || failed {
+        exited_before_kill.or(status)
+    } else {
+        exited_before_kill
+    };
+    let exit_code = spontaneous_status.and_then(|status| status.code());
+    if failed || spontaneous_status.is_some() {
+        stderr_capture.note_exit(exit_code);
     }
     if tokio::time::timeout(std::time::Duration::from_secs(2), drain)
         .await
@@ -163,20 +195,22 @@ async fn supervise_process(parts: Supervision) {
     {
         stderr_capture.push_line("[stderr capture timed out before process pipe closed]");
     }
-    if let Some(exited) = exited_before_kill
-        && exited.code().is_some_and(|code| code != 0)
-    {
+    let exited_with_error = exit_code.is_some_and(|code| code != 0);
+    let closed_output_without_clean_exit = output_closed && exit_code != Some(0);
+    if exited_with_error || closed_output_without_clean_exit {
         let tail = stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES);
+        let message = exit_code.map_or_else(
+            || format!("harness process {command_label} closed its output before shutdown"),
+            |code| format!("harness process {command_label} exited with code {code}"),
+        );
         log_error(
             "harness",
             "unexpected_exit",
-            format!(
-                "harness process {command_label} exited with code {}",
-                exited.code().unwrap_or(-1)
-            ),
+            message,
             LogFields::new().details(serde_json::json!({
                 "command": command_label,
-                "exit_code": exited.code(),
+                "exit_code": exit_code,
+                "output_closed": output_closed,
                 "stderr_tail": tail,
             })),
         );
