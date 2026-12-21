@@ -13,8 +13,8 @@ This is a monorepo of:
 ## Core features
 
 - **Zero-config, config-only ACP client**: no hardcoded harnesses; sync the official ACP Registry (local `PATH` first, explicit consent for `npx`/`uvx`) or add any custom local ACP command with ACP v2 preferred and v1 fallback
-- **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model/effort preferences, live worker inspection, and hybrid delegation (native ACP MCP, shell IPC, or bounded text fallback). The four delegation operations are spawn, await, resolve review, and cancel; spawning returns a live one-shot handle, single or multi-handle await returns ready outcomes/reviews or pending handles, and parents join every child before finishing, with resources released at completion
-- **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` import, and semantic handoff across harnesses (`/switch`)
+- **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model/effort preferences, live worker inspection, and hybrid delegation (`Flexible` or `Coordinator` policy over native ACP MCP, shell IPC, or bounded text fallback). The four delegation operations are spawn, await, resolve review, and cancel; spawning returns a live one-shot handle, single or multi-handle await returns ready outcomes/reviews or pending handles, and parents join every child before finishing, with resources released at completion
+- **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` resume, and semantic handoff across harnesses (`/switch`)
 - **Live remote control & hosted Web PWA**: optional cloud Chats/Projects with sandboxed previews and Web Push, ephemeral Secret Chats, and live-bridged local Agentic Works excluded from cloud persistence
 - **Single [Rust](https://www.rust-lang.org/) core**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/), [Axum](https://github.com/tokio-rs/axum), [React](https://react.dev/), and [Electron](https://www.electronjs.org/)
 
@@ -58,7 +58,7 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | Command | Description |
 |---|---|
 | `/setup`, `/harnesses`, `/config` | Manage harnesses (ACP Registry sync or custom), tiers, and default models |
-| `/tiers`, `/tier`, `/fusion` | Configure 1/2/3-tier orchestration harnesses and per-tier model overrides |
+| `/tiers`, `/tier`, `/fusion` | Configure 1/2/3-tier orchestration harnesses and per-tier model overrides; tiers and models edit one in-memory draft behind a single explicit save |
 | `/model [tier] [query]` | Fuzzy-search and select a model; in multi-tier setups a tier chooser scopes the selection (tier preferences apply to the next assignment) |
 | `/effort [tier] [level]` | Set model reasoning effort; tier-qualified in multi-tier setups, with Left/Right stepping inside pickers |
 | `/switch [harness]` | Switch the active harness mid-session with semantic handoff |
@@ -74,14 +74,16 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/theme [name]` | Switch the terminal color theme |
 | `/help` | Show commands and keybindings |
 
+In the composer, typing `@` at the start or after whitespace completes workspace files (`.gitignore`-aware, no content expansion), large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls prompts persisted across restarts. The workers pane follows topology: always visible in multi-tier orchestration, hidden in solo mode.
+
 ## CLI commands
 
 | Command | Purpose |
 |---|---|
 | `acpc [<prompt>]` | Start the interactive TUI (or first-run setup), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
 | `acpc -c` / `acpc -r [uuid]` | Continue the latest workspace session, or pick / resume a logical session by UUID |
-| `acpc --worker <id> [--middle <id>]` | Run with 2-tier or 3-tier orchestration (`--allow-automated-workers`, `--layering-policy`) |
-| `acpc --list-native` / `--import-native <id>` | List native harness sessions as JSONL or import one into local history |
+| `acpc --worker <id> [--middle <id>]` | Run with 2-tier or 3-tier orchestration (`--allow-automated-workers`, `--delegation-policy`) |
+| `acpc --list-native` | List native harness sessions as JSONL |
 | `acpc --replay <uuid> [--after-seq <n>]` | Print canonical stored session events as JSONL |
 | `acpc --bridge-host <url>` / `--remote-host <url>` | Bridge a live local session to a hosted server, or open hosted cloud Projects/Chats (`--bridge-token`) |
 | `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Manage ACP Registry and custom local harnesses |
