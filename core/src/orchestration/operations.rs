@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use acpc_protocol::orchestration::{
-    AssignmentLifecycle, PendingWait, ReviewResponse, SubagentOperationOutput,
+    AssignmentLifecycle, ReviewResponse, SubagentOperationOutput,
 };
 use uuid::Uuid;
 
@@ -40,7 +40,7 @@ fn owned_entry<'a>(
 pub(super) async fn spawn_subagent(
     shared: Arc<ControlShared>,
     active: ActiveContext,
-    requested_worker: Option<String>,
+    requested_label: Option<String>,
     task: String,
 ) -> Result<String, String> {
     if active.sender.cancellation.is_cancelled() {
@@ -95,7 +95,7 @@ pub(super) async fn spawn_subagent(
         }
         state.next_spawn_seq += 1;
         let spawn_seq = state.next_spawn_seq;
-        let worker = requested_worker
+        let worker = requested_label
             .as_deref()
             .filter(|value| !value.trim().is_empty())
             .map(normalize_worker)
@@ -112,6 +112,7 @@ pub(super) async fn spawn_subagent(
                 cancel_requested: false,
                 outcome: None,
                 outcome_consumed: false,
+                outcome_joined: false,
                 reviews: Default::default(),
             },
         );
@@ -201,7 +202,7 @@ pub(super) async fn spawn_subagent(
     shared.notify_changed();
     output(SubagentOperationOutput::Spawned {
         handle: projection_id,
-        worker,
+        label: worker,
         state: AssignmentLifecycle::Running,
     })
 }
@@ -212,76 +213,101 @@ pub(super) async fn await_subagent(
     handles: Vec<String>,
     timeout_seconds: Option<u64>,
 ) -> Result<String, String> {
-    let wait = timeout_seconds.unwrap_or(90);
+    let wait = timeout_seconds.unwrap_or(120);
     let started = std::time::Instant::now();
     let deadline = started + std::time::Duration::from_secs(wait);
-    let single = handles.len() == 1;
+    let mut unique = Vec::new();
+    for handle in handles {
+        if !unique.contains(&handle) {
+            unique.push(handle);
+        }
+    }
+    let handles = unique;
+    let mut errors = Vec::new();
+    let mut valid = Vec::new();
+    {
+        let state = shared.state.lock().await;
+        for handle in &handles {
+            match owned_entry(&state, &active, handle) {
+                None => errors.push(acpc_protocol::orchestration::AwaitHandleError {
+                    handle: handle.clone(),
+                    message: "unknown or inaccessible subagent handle".to_owned(),
+                }),
+                Some(entry) if entry.outcome.is_some() && entry.outcome_consumed => {
+                    let message = if entry.outcome_joined {
+                        "subagent result was already delivered in the join summary; use that outcome directly"
+                    } else {
+                        "subagent result was already consumed"
+                    };
+                    errors.push(acpc_protocol::orchestration::AwaitHandleError {
+                        handle: handle.clone(),
+                        message: message.to_owned(),
+                    });
+                }
+                Some(_) => valid.push(handle.clone()),
+            }
+        }
+    }
+    if valid.is_empty() {
+        let detail = errors
+            .iter()
+            .map(|error| format!("{}: {}", error.handle, error.message))
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(format!(
+            "await_subagent cannot wait on any supplied handle: {detail}"
+        ));
+    }
     loop {
         let notified = shared.state_changed.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
         let ready = {
             let mut state = shared.state.lock().await;
-            for handle in &handles {
-                let Some(entry) = owned_entry(&state, &active, handle) else {
-                    return Err(format!(
-                        "unknown or inaccessible subagent handle '{handle}'"
-                    ));
-                };
-                if entry.outcome.is_some() && entry.outcome_consumed {
-                    return Err(format!(
-                        "subagent result for handle '{handle}' was already consumed"
-                    ));
-                }
-            }
             let mut outcomes = Vec::new();
             let mut reviews = Vec::new();
             let mut pending = Vec::new();
-            for handle in &handles {
-                let entry = state
-                    .assignments
-                    .get(handle)
-                    .unwrap_or_else(|| unreachable!("assignment validated before collection"));
-                let mut ready_handle = false;
+            let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+            for handle in &valid {
+                let Some(entry) = state.assignments.get(handle) else {
+                    continue;
+                };
+                let mut handle_ready = false;
                 for review in entry.reviews.values() {
-                    ready_handle = true;
+                    handle_ready = true;
                     reviews.push(review.view());
                 }
                 if let Some(outcome) = entry.outcome.clone()
                     && !entry.outcome_consumed
                 {
-                    ready_handle = true;
+                    handle_ready = true;
                     outcomes.push(outcome);
                 }
-                if !ready_handle {
-                    pending.push(handle.clone());
+                if !handle_ready {
+                    pending.push(acpc_protocol::orchestration::PendingHandle {
+                        handle: handle.clone(),
+                        label: entry.worker.clone(),
+                        state: entry.state,
+                        elapsed_ms,
+                    });
                 }
             }
-            if single {
-                let handle = handles[0].clone();
-                if let Some(review) = reviews.into_iter().next() {
-                    Some(output(SubagentOperationOutput::Review { review }))
-                } else if let Some(outcome) = outcomes.into_iter().next() {
-                    let entry = state
-                        .assignments
-                        .get_mut(&handle)
-                        .unwrap_or_else(|| unreachable!("assignment validated before consume"));
-                    entry.outcome_consumed = true;
-                    Some(output(SubagentOperationOutput::Outcome { outcome }))
-                } else {
-                    None
-                }
-            } else if !outcomes.is_empty() || !reviews.is_empty() {
+            if !outcomes.is_empty() || !reviews.is_empty() {
                 for outcome in &outcomes {
                     if let Some(entry) = state.assignments.get_mut(&outcome.handle) {
                         entry.outcome_consumed = true;
                     }
                 }
-                Some(output(SubagentOperationOutput::Batch {
+                let result = acpc_protocol::orchestration::AwaitResult {
                     outcomes,
                     reviews,
                     pending,
-                }))
+                    errors: errors.clone(),
+                };
+                Some(
+                    serde_json::to_string(&result)
+                        .map_err(|_| "failed to encode subagent result".to_owned()),
+                )
             } else {
                 None
             }
@@ -291,29 +317,32 @@ pub(super) async fn await_subagent(
         }
         let now = std::time::Instant::now();
         if now >= deadline {
-            if single {
-                let handle = handles[0].clone();
-                let (worker, state) = {
-                    let state = shared.state.lock().await;
-                    state
+            let state = shared.state.lock().await;
+            let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+            let pending = valid
+                .iter()
+                .map(|handle| {
+                    let (label, lifecycle) = state
                         .assignments
-                        .get(&handle)
+                        .get(handle)
                         .map(|entry| (entry.worker.clone(), entry.state))
-                        .unwrap_or_else(|| ("unknown".to_owned(), AssignmentLifecycle::Running))
-                };
-                return output(SubagentOperationOutput::Pending(PendingWait::Single {
-                    handle,
-                    worker,
-                    state,
-                    elapsed_ms: started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
-                    hint: "Worker is still running. Await this handle again to keep waiting."
-                        .to_owned(),
-                }));
-            }
-            return output(SubagentOperationOutput::Pending(PendingWait::Batch {
-                pending: handles.clone(),
-                elapsed_ms: started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
-            }));
+                        .unwrap_or_else(|| ("unknown".to_owned(), AssignmentLifecycle::Running));
+                    acpc_protocol::orchestration::PendingHandle {
+                        handle: handle.clone(),
+                        label,
+                        state: lifecycle,
+                        elapsed_ms,
+                    }
+                })
+                .collect();
+            let result = acpc_protocol::orchestration::AwaitResult {
+                outcomes: Vec::new(),
+                reviews: Vec::new(),
+                pending,
+                errors: errors.clone(),
+            };
+            return serde_json::to_string(&result)
+                .map_err(|_| "failed to encode subagent result".to_owned());
         }
         tokio::select! {
             _ = active.sender.cancellation.cancelled() => {
@@ -362,7 +391,7 @@ pub(super) async fn cancel_subagent(
         if done {
             return output(SubagentOperationOutput::Cancelled {
                 handle,
-                worker,
+                label: worker,
                 already_requested,
             });
         }
@@ -438,9 +467,11 @@ pub(super) async fn resolve_subagent_review(
                 restore_review(&shared, &active, handle, review).await;
                 return Err("question answer must be a JSON object".to_owned());
             };
-            if !crate::orchestration::control::validate_review_content(schema, &content) {
+            if let Some(error) = schema.content_error(&content) {
                 restore_review(&shared, &active, handle, review).await;
-                return Err("question answer does not satisfy the requested form".to_owned());
+                return Err(format!(
+                    "question answer does not satisfy the requested form: {error}"
+                ));
             }
             decision_reply(review.rpc_id.clone(), "accept", Some(content))
         }
@@ -597,6 +628,29 @@ pub(crate) async fn escalate_review_to_user(
     Ok(())
 }
 
+pub(crate) fn timeout_only_results(
+    all_awaits: bool,
+    results: &[(String, String, bool)],
+) -> bool {
+    all_awaits
+        && !results.is_empty()
+        && results.iter().all(|(_, text, ok)| {
+            if !ok {
+                return false;
+            }
+            let Ok(parsed) = serde_json::from_str::<serde_json::Value>(text) else {
+                return false;
+            };
+            let empty = |key: &str| {
+                parsed
+                    .get(key)
+                    .and_then(serde_json::Value::as_array)
+                    .is_none_or(|items| items.is_empty())
+            };
+            empty("outcomes") && empty("reviews") && empty("errors")
+        })
+}
+
 pub(super) async fn invoke_batch(
     shared: Arc<ControlShared>,
     actions: Vec<WorkerInvocation>,
@@ -604,8 +658,8 @@ pub(super) async fn invoke_batch(
     let mut outcomes = Vec::new();
     for action in actions {
         let label = match &action {
-            WorkerInvocation::Spawn { worker, .. } => {
-                format!("worker:{}", worker.as_deref().unwrap_or("auto"))
+            WorkerInvocation::Spawn { label, .. } => {
+                format!("worker:{}", label.as_deref().unwrap_or("auto"))
             }
             WorkerInvocation::Await { handles, .. } => format!("handles:{}", handles.join(",")),
             WorkerInvocation::Cancel { handle } => format!("handle:{handle}"),

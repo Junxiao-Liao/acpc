@@ -42,10 +42,8 @@ async fn main() -> anyhow::Result<()> {
     }
     if raw_args.first().is_some_and(|arg| arg == "_worker") {
         let action = raw_args.get(1).map(String::as_str).unwrap_or("");
-        let token = raw_args.get(2).map(String::as_str).unwrap_or("");
-        let worker = raw_args.get(3).map(String::as_str).unwrap_or("");
-        let task = raw_args.get(4..).unwrap_or(&[]);
-        return worker_cli::run_worker(action, token, worker, task).await;
+        let args = raw_args.get(2..).unwrap_or(&[]);
+        return worker_cli::run_worker(action, args).await;
     }
     let args = Arguments::parse();
     let bridge_token = args

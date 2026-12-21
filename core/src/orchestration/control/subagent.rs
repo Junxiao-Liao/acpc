@@ -220,13 +220,6 @@ pub(crate) fn stdio_server_config(version: Version, control: &SubagentControl) -
     Some(config)
 }
 
-pub(crate) fn validate_review_content(
-    schema: &ValidatedForm,
-    content: &Map<String, Value>,
-) -> bool {
-    schema.valid_content(content)
-}
-
 pub(crate) fn random_token() -> String {
     format!(
         "{}{}",

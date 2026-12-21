@@ -20,77 +20,121 @@ fn initialize_diagnostics() {
     }
 }
 
-pub async fn run_worker(
-    action: &str,
-    token: &str,
-    subject: &str,
-    task: &[String],
-) -> anyhow::Result<()> {
+pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
     initialize_diagnostics();
-    let usage = "usage: acpc _worker <spawn|await|resolve|cancel> <token> [label] [quoted-task] | <handle>... [--timeout <seconds>] | <ticket> <response-json>";
-    if token.is_empty() {
-        bail!(usage);
-    }
-    let expected = std::env::var("ACPC_SUBAGENT_TOKEN")
-        .map_err(|_| anyhow!("ACPC_SUBAGENT_TOKEN is not configured"))?;
-    if token != expected {
-        bail!("invalid subagent token");
+    let usage = "usage: acpc-worker spawn [--label <slug>] [--stdin] [task] | await <handle>... [--timeout <seconds>] | resolve_review [--stdin] <ticket> [response-json] | cancel <handle>";
+    if std::env::var("ACPC_SUBAGENT_TOKEN").is_err() {
+        bail!("ACPC_SUBAGENT_TOKEN is not configured");
     }
     let endpoint = std::env::var("ACPC_SUBAGENT_SOCK")
         .map_err(|_| anyhow!("ACPC_SUBAGENT_SOCK is not configured"))?;
+
+    let mut positional = Vec::new();
+    let mut label = None;
+    let mut use_stdin = false;
+    let mut timeout_seconds = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--label" => {
+                let Some(value) = args.get(index + 1) else {
+                    bail!(usage);
+                };
+                label = Some(value.clone());
+                index += 2;
+            }
+            "--stdin" => {
+                use_stdin = true;
+                index += 1;
+            }
+            "--timeout" => {
+                let Some(value) = args.get(index + 1) else {
+                    bail!(usage);
+                };
+                timeout_seconds = Some(
+                    value
+                        .parse::<u64>()
+                        .map_err(|_| anyhow!("timeout seconds must be an integer"))?,
+                );
+                index += 2;
+            }
+            _ => {
+                positional.push(args[index].clone());
+                index += 1;
+            }
+        }
+    }
+
+    let read_stdin = || -> anyhow::Result<String> {
+        let mut buffer = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut buffer)?;
+        Ok(buffer.trim_end().to_owned())
+    };
+
     let invocation = match action {
         "spawn" => {
-            if subject.is_empty() {
+            if timeout_seconds.is_some() {
                 bail!(usage);
             }
-            let (worker, task) = if task.is_empty() {
-                (None, subject.to_owned())
-            } else if task.len() == 1 {
-                (Some(subject.to_owned()), task[0].clone())
-            } else {
+            if label.as_deref().is_some_and(|value| value.trim().is_empty()) {
                 bail!(usage);
+            }
+            let task = if use_stdin {
+                if !positional.is_empty() {
+                    bail!(usage);
+                }
+                read_stdin()?
+            } else {
+                if positional.len() != 1 {
+                    bail!(usage);
+                }
+                positional.remove(0)
             };
             if task.trim().is_empty() {
                 bail!(usage);
             }
-            WorkerInvocation::Spawn { worker, task }
+            WorkerInvocation::Spawn { label, task }
         }
         "await" => {
-            let mut handles = Vec::new();
-            if !subject.is_empty() {
-                handles.push(subject.to_owned());
-            }
-            handles.extend(task.iter().cloned());
-            let mut timeout_seconds = None;
-            if handles.len() >= 2 && handles[handles.len() - 2] == "--timeout" {
-                let raw = handles.pop().unwrap_or_default();
-                handles.pop();
-                timeout_seconds = Some(
-                    raw.parse::<u64>()
-                        .map_err(|_| anyhow!("timeout seconds must be an integer"))?,
-                );
-            }
-            if handles.iter().any(|value| value == "--timeout") || handles.is_empty() {
+            if use_stdin || label.is_some() || positional.is_empty() {
                 bail!(usage);
             }
-            let handles = await_handles(None, Some(handles), timeout_seconds)
+            let handles = await_handles(None, Some(positional), timeout_seconds)
                 .map_err(|error| anyhow!(error))?;
             WorkerInvocation::Await {
                 handles,
                 timeout_seconds,
             }
         }
-        "cancel" if !subject.is_empty() && task.is_empty() => WorkerInvocation::Cancel {
-            handle: subject.to_owned(),
-        },
-        "resolve" if !subject.is_empty() && task.len() == 1 => {
-            let response =
-                serde_json::from_str::<acpc_protocol::orchestration::ReviewResponse>(&task[0])
-                    .map_err(|_| anyhow!("review response must be typed JSON"))?;
-            WorkerInvocation::ResolveReview {
-                ticket: subject.to_owned(),
-                response,
+        "cancel" => {
+            if use_stdin || label.is_some() || timeout_seconds.is_some() || positional.len() != 1 {
+                bail!(usage);
             }
+            WorkerInvocation::Cancel {
+                handle: positional.remove(0),
+            }
+        }
+        "resolve_review" | "resolve" => {
+            if label.is_some() || timeout_seconds.is_some() {
+                bail!(usage);
+            }
+            let (ticket, raw) = if use_stdin {
+                if positional.len() != 1 {
+                    bail!(usage);
+                }
+                (positional.remove(0), read_stdin()?)
+            } else {
+                if positional.len() != 2 {
+                    bail!(usage);
+                }
+                let ticket = positional.remove(0);
+                let raw = positional.remove(0);
+                (ticket, raw)
+            };
+            let response =
+                serde_json::from_str::<acpc_protocol::orchestration::ReviewResponse>(&raw)
+                    .map_err(|_| anyhow!("review response must be typed JSON"))?;
+            WorkerInvocation::ResolveReview { ticket, response }
         }
         _ => bail!(usage),
     };

@@ -380,7 +380,7 @@ impl OrchestrationSession {
             active: config.active.clone(),
             approval_mode: config.approval_mode.map(str::to_owned),
         };
-        let (prompt, bootstrap_attempt) = self.root_prompt(lead, &control, config.active, text);
+        let (prompt, bootstrap_attempt) = self.root_prompt(lead, config.active, text);
         let fallback_enabled = lead
             .delegation
             .as_ref()
@@ -418,7 +418,6 @@ impl OrchestrationSession {
     fn root_prompt(
         &mut self,
         lead: &Session,
-        control: &SubagentControl,
         active: &ActiveOrchestration,
         text: &str,
     ) -> (String, bool) {
@@ -434,7 +433,6 @@ impl OrchestrationSession {
                 active,
                 DelegationChannel::Fallback,
                 "",
-                control.token(),
             ),
         };
         let prompt = if instructions.is_empty() {

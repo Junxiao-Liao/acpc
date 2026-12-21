@@ -43,8 +43,8 @@ pub fn parse_fallback(text: &str) -> FallbackDirective {
             let mut invocations = Vec::new();
             for action in batch.actions {
                 let invocation = match action {
-                    DispatchAction::Spawn { worker, task } => {
-                        WorkerInvocation::Spawn { worker, task }
+                    DispatchAction::Spawn { label, task } => {
+                        WorkerInvocation::Spawn { label, task }
                     }
                     DispatchAction::Await {
                         handle,

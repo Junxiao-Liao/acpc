@@ -126,10 +126,13 @@ pub fn subagent_tool_call(params: &Value) -> SubagentToolCall {
 fn parse_invocation(arguments: &Arguments) -> Result<WorkerInvocation, String> {
     match arguments.name {
         "spawn_subagent" => {
-            arguments.validate_keys(&["worker", "task"])?;
-            let worker = arguments.string("worker")?;
+            arguments.validate_keys(&["label", "worker", "task"])?;
+            let label = match arguments.string("label")? {
+                Some(label) => Some(label),
+                None => arguments.string("worker")?,
+            };
             let task = arguments.required_string("task")?;
-            Ok(WorkerInvocation::Spawn { worker, task })
+            Ok(WorkerInvocation::Spawn { label, task })
         }
         "await_subagent" => {
             arguments.validate_keys(&["handle", "handles", "timeout_seconds"])?;

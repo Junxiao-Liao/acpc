@@ -122,10 +122,10 @@ pub(crate) async fn invoke_once(
 pub(crate) fn invocation_request(invocation: &WorkerInvocation, token: &str) -> Value {
     let mut request = json!({"token":token});
     match invocation {
-        WorkerInvocation::Spawn { worker, task } => {
+        WorkerInvocation::Spawn { label, task } => {
             request["action"] = json!("spawn");
-            if let Some(worker) = worker {
-                request["worker"] = json!(worker);
+            if let Some(label) = label {
+                request["label"] = json!(label);
             }
             request["task"] = json!(task);
         }
@@ -217,7 +217,7 @@ async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<S
     let invocation = match action {
         "spawn" => match string("task") {
             Some(task) => Ok(WorkerInvocation::Spawn {
-                worker: string("worker"),
+                label: string("label").or_else(|| string("worker")),
                 task,
             }),
             None => Err("spawn requires a task".to_owned()),

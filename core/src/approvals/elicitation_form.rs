@@ -43,6 +43,7 @@ pub struct FormChoiceView {
 
 pub(crate) struct ValidatedForm {
     pub message: String,
+    pub schema: Value,
     fields: Vec<FormField>,
 }
 
@@ -132,7 +133,11 @@ impl ValidatedForm {
         }) {
             return Err(());
         }
-        Ok(Self { message, fields })
+        Ok(Self {
+            message,
+            schema: schema.clone(),
+            fields,
+        })
     }
 
     pub(crate) fn view(&self, card: ElicitationCard) -> FormView {
@@ -228,11 +233,16 @@ impl ValidatedForm {
     }
 
     pub(crate) fn valid_content(&self, content: &Map<String, Value>) -> bool {
-        let Ok(serialized) = serde_json::to_vec(content) else {
-            return false;
-        };
+        self.content_error(content).is_none()
+    }
+
+    pub(crate) fn content_error(&self, content: &Map<String, Value>) -> Option<String> {
+        let serialized = serde_json::to_vec(content).ok()?;
         if serialized.len() > MAX_RESPONSE_BYTES {
-            return false;
+            return Some(format!(
+                "answer exceeds the {} byte response limit",
+                MAX_RESPONSE_BYTES
+            ));
         }
         for key in content.keys() {
             if !self
@@ -240,7 +250,15 @@ impl ValidatedForm {
                 .iter()
                 .any(|field| field.name.as_str() == key.as_str())
             {
-                return false;
+                let known = self
+                    .fields
+                    .iter()
+                    .map(|field| field.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Some(format!(
+                    "unknown field '{key}' (expected fields: {known})"
+                ));
             }
         }
         for field in &self.fields {
@@ -252,16 +270,27 @@ impl ValidatedForm {
                                 |companion| non_empty_string(content, &companion.name).is_some(),
                             );
                         if !satisfied_by_other {
-                            return false;
+                            return Some(format!(
+                                "missing required field '{}'",
+                                field.name
+                            ));
                         }
                     }
                 }
-                Some(Value::Null) => return false,
-                Some(value) if !field.valid_value(value) => return false,
+                Some(Value::Null) => {
+                    return Some(format!("field '{}' must not be null", field.name));
+                }
+                Some(value) if !field.valid_value(value) => {
+                    return Some(format!(
+                        "field '{}' is invalid (expected {})",
+                        field.name,
+                        field.expectation()
+                    ));
+                }
                 Some(_) => {}
             }
         }
-        true
+        None
     }
 }
 
@@ -278,6 +307,23 @@ impl FieldKind {
 }
 
 impl FormField {
+    fn expectation(&self) -> String {
+        let kind = self.kind.name();
+        if self.choices.is_empty() {
+            return kind.to_owned();
+        }
+        let options = self
+            .choices
+            .iter()
+            .map(|choice| choice.value.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        match self.kind {
+            FieldKind::Array => format!("{kind} of: {options}"),
+            _ => format!("{kind}, one of: {options}"),
+        }
+    }
+
     fn valid_value(&self, value: &Value) -> bool {
         match self.kind {
             FieldKind::String => {

@@ -6,7 +6,7 @@ use acpc_protocol::negotiation::{Capabilities, Version};
 use acpc_protocol::orchestration::{
     AssignmentLifecycle, ReviewResponse, SubagentDescriptor, SubagentOutcome, SubagentReview,
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use tokio::sync::{Mutex, Notify, oneshot};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -31,7 +31,7 @@ use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry};
 mod review_router;
 mod subagent;
 
-pub(crate) use subagent::{delegation_bootstrap, validate_review_content};
+pub(crate) use subagent::delegation_bootstrap;
 use subagent::{http_server_config, stdio_server_config};
 
 pub(crate) const MAX_CHILDREN: usize = 8;
@@ -66,7 +66,7 @@ pub(crate) struct AssignmentLaunch {
 #[derive(Clone)]
 pub enum WorkerInvocation {
     Spawn {
-        worker: Option<String>,
+        label: Option<String>,
         task: String,
     },
     Await {
@@ -88,9 +88,9 @@ pub fn await_handles(
     timeout_seconds: Option<u64>,
 ) -> Result<Vec<String>, String> {
     if let Some(timeout) = timeout_seconds
-        && !(1..=120).contains(&timeout)
+        && !(1..=300).contains(&timeout)
     {
-        return Err("timeout_seconds must be an integer from 1 through 120".to_owned());
+        return Err("timeout_seconds must be an integer from 1 through 300".to_owned());
     }
     if handles.as_ref().is_some_and(Vec::is_empty) {
         return Err("handles must not be an empty array".to_owned());
@@ -157,15 +157,34 @@ pub(crate) struct AssignmentReview {
 
 impl AssignmentReview {
     pub fn view(&self) -> SubagentReview {
+        let mut allowed_decisions = Vec::new();
+        let mut answer_schema = None;
+        match &self.expectation {
+            ReviewExpectation::Permission { allow_once, .. } => {
+                if allow_once.is_some() {
+                    allowed_decisions.push("allow_once".to_owned());
+                }
+                allowed_decisions.push("deny".to_owned());
+            }
+            ReviewExpectation::Form { schema } => {
+                allowed_decisions.push("answer".to_owned());
+                allowed_decisions.push("deny".to_owned());
+                answer_schema = Some(schema.schema.clone());
+            }
+        }
+        allowed_decisions.push("escalate".to_owned());
+        allowed_decisions.push("cancel".to_owned());
         SubagentReview {
             ticket: self.ticket.clone(),
             handle: self.origin_handle.clone(),
-            worker: self.origin_worker.clone(),
+            label: self.origin_worker.clone(),
             kind: self.kind,
             actor: self.actor.clone(),
             title: self.title.clone(),
             detail: self.detail.clone(),
             revision: self.revision,
+            allowed_decisions,
+            answer_schema,
         }
     }
 }
@@ -180,6 +199,7 @@ pub(crate) struct AssignmentEntry {
     pub cancel_requested: bool,
     pub outcome: Option<SubagentOutcome>,
     pub outcome_consumed: bool,
+    pub outcome_joined: bool,
     pub reviews: BTreeMap<String, AssignmentReview>,
 }
 
@@ -196,7 +216,7 @@ impl AssignmentEntry {
     pub fn descriptor(&self) -> SubagentDescriptor {
         SubagentDescriptor {
             handle: self.handle.clone(),
-            worker: self.worker.clone(),
+            label: self.worker.clone(),
             state: self.state,
         }
     }
@@ -278,8 +298,8 @@ impl ControlShared {
                 return Err("worker tiers cannot delegate further".to_owned());
             }
             let result = match invocation {
-                WorkerInvocation::Spawn { worker, task } => {
-                    operations::spawn_subagent(Arc::clone(&shared), active, worker, task).await
+                WorkerInvocation::Spawn { label, task } => {
+                    operations::spawn_subagent(Arc::clone(&shared), active, label, task).await
                 }
                 WorkerInvocation::Await {
                     handles,
@@ -441,6 +461,7 @@ impl ControlShared {
                 && let Some(outcome) = entry.outcome.clone()
             {
                 entry.outcome_consumed = true;
+                entry.outcome_joined = true;
                 snapshot.results.push(outcome);
             }
             snapshot
@@ -596,7 +617,7 @@ pub(crate) async fn configure_session_delegation(
     } else {
         String::new()
     };
-    let instructions = role_prompt(tier, active, channel, &command, control.token());
+    let instructions = role_prompt(tier, active, channel, &command);
     let prompt = capabilities.system_prompt.then(|| instructions.clone());
     let bootstrap_pending = prompt.is_none();
     Ok(SessionDelegation {

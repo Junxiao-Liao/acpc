@@ -54,7 +54,8 @@ pub struct DispatchBatch {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DispatchAction {
     Spawn {
-        worker: Option<String>,
+        #[serde(alias = "worker")]
+        label: Option<String>,
         task: String,
     },
     Await {
@@ -136,7 +137,7 @@ pub enum AssignmentOutcomeStatus {
 #[serde(deny_unknown_fields)]
 pub struct SubagentDescriptor {
     pub handle: String,
-    pub worker: String,
+    pub label: String,
     pub state: AssignmentLifecycle,
 }
 
@@ -144,7 +145,7 @@ pub struct SubagentDescriptor {
 #[serde(deny_unknown_fields)]
 pub struct SubagentOutcome {
     pub handle: String,
-    pub worker: String,
+    pub label: String,
     pub status: AssignmentOutcomeStatus,
     pub report: String,
     pub elapsed_ms: u64,
@@ -162,12 +163,15 @@ pub enum SubagentReviewKind {
 pub struct SubagentReview {
     pub ticket: String,
     pub handle: String,
-    pub worker: String,
+    pub label: String,
     pub kind: SubagentReviewKind,
     pub actor: String,
     pub title: String,
     pub detail: String,
     pub revision: u64,
+    pub allowed_decisions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_schema: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -175,45 +179,43 @@ pub struct SubagentReview {
 pub enum SubagentOperationOutput {
     Spawned {
         handle: String,
-        worker: String,
+        label: String,
         state: AssignmentLifecycle,
-    },
-    Pending(PendingWait),
-    Outcome {
-        outcome: SubagentOutcome,
-    },
-    Review {
-        review: SubagentReview,
-    },
-    Batch {
-        outcomes: Vec<SubagentOutcome>,
-        reviews: Vec<SubagentReview>,
-        pending: Vec<String>,
     },
     ReviewResolved {
         ticket: String,
     },
     Cancelled {
         handle: String,
-        worker: String,
+        label: String,
         already_requested: bool,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub enum PendingWait {
-    Single {
-        handle: String,
-        worker: String,
-        state: AssignmentLifecycle,
-        elapsed_ms: u64,
-        hint: String,
-    },
-    Batch {
-        pending: Vec<String>,
-        elapsed_ms: u64,
-    },
+#[serde(deny_unknown_fields)]
+pub struct AwaitResult {
+    pub outcomes: Vec<SubagentOutcome>,
+    pub reviews: Vec<SubagentReview>,
+    pub pending: Vec<PendingHandle>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<AwaitHandleError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PendingHandle {
+    pub handle: String,
+    pub label: String,
+    pub state: AssignmentLifecycle,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AwaitHandleError {
+    pub handle: String,
+    pub message: String,
 }
 
 pub fn parse_directives(text: &str) -> anyhow::Result<LeadOutput> {
@@ -235,9 +237,9 @@ fn validate_batch(batch: &DispatchBatch) -> anyhow::Result<()> {
     );
     for action in &batch.actions {
         match action {
-            DispatchAction::Spawn { worker, task } => {
-                if let Some(worker) = worker.as_deref().filter(|value| !value.trim().is_empty()) {
-                    ensure!(valid_identifier(worker), "invalid orchestration directives");
+            DispatchAction::Spawn { label, task } => {
+                if let Some(label) = label.as_deref().filter(|value| !value.trim().is_empty()) {
+                    ensure!(valid_identifier(label), "invalid orchestration directives");
                 }
                 ensure!(
                     !task.trim().is_empty() && task.len() <= 16384,
@@ -264,7 +266,7 @@ fn validate_batch(batch: &DispatchBatch) -> anyhow::Result<()> {
                 ensure!(count > 0, "invalid orchestration directives");
                 if let Some(timeout) = timeout_seconds {
                     ensure!(
-                        (1..=120).contains(timeout),
+                        (1..=300).contains(timeout),
                         "invalid orchestration directives"
                     );
                 }

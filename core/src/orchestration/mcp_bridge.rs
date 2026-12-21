@@ -16,8 +16,8 @@ pub(crate) struct McpEndpoint {
     pub url: String,
 }
 
-pub const SUBAGENT_SERVER_INSTRUCTIONS: &str = "Delegation tools for this session: spawn_subagent, await_subagent, resolve_subagent_review, cancel_subagent.
-Handles are one-shot. Re-await pending handles and join all children before finishing.";
+pub const SUBAGENT_SERVER_INSTRUCTIONS: &str =
+    "Delegation tools for this session: spawn_subagent, await_subagent, resolve_subagent_review, cancel_subagent.";
 
 pub fn subagent_tool_definitions() -> Value {
     json!([
@@ -27,7 +27,7 @@ pub fn subagent_tool_definitions() -> Value {
             "inputSchema":{
                 "type":"object",
                 "properties":{
-                    "worker":{"type":"string","description":"Optional short display slug (a-z, 0-9, -, max 32 chars) for UI tracking."},
+                    "label":{"type":"string","description":"Optional short display slug (a-z, 0-9, -, max 32 chars) shown in the UI."},
                     "task":{"type":"string","description":"Bounded independently checkable task with explicit inputs and expected result (max 16384 bytes)."}
                 },
                 "required":["task"],
@@ -42,7 +42,7 @@ pub fn subagent_tool_definitions() -> Value {
                 "properties":{
                     "handle":{"type":"string","minLength":1,"description":"Opaque assignment handle returned by spawn."},
                     "handles":{"type":"array","minItems":1,"items":{"type":"string","minLength":1},"description":"Multiple opaque assignment handles returned by spawn."},
-                    "timeout_seconds":{"type":"integer","minimum":1,"maximum":120,"default":90,"description":"Maximum seconds to wait before returning pending handles."}
+                    "timeout_seconds":{"type":"integer","minimum":1,"maximum":300,"default":120,"description":"Maximum seconds to wait before returning pending handles."}
                 },
                 "anyOf":[{"required":["handle"]},{"required":["handles"]}],
                 "additionalProperties":false
@@ -50,7 +50,7 @@ pub fn subagent_tool_definitions() -> Value {
         },
         {
             "name":"resolve_subagent_review",
-            "description":"Resolve or escalate one owned review ticket exactly once.",
+            "description":"Resolve or escalate one owned review ticket exactly once. Check the ticket's allowed_decisions first: for decision='answer', pass content matching the ticket's answer_schema; omit content for allow_once/deny/escalate/cancel.",
             "inputSchema":{
                 "type":"object",
                 "properties":{

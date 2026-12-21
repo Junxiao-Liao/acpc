@@ -22,12 +22,12 @@ pub fn permission_policy_action(
     policy: &LeadPermissionPolicy,
 ) -> PermissionPolicyAction {
     let subject = permission_subject(params, version);
-    if let Some(token) = policy.delegation_token.as_deref() {
+    if policy.delegation_token.is_some() {
         if let Some(actual) = subject.command_text()
             && policy
                 .delegation_commands
                 .iter()
-                .any(|command| is_delegation_command(&actual, command, token))
+                .any(|command| is_delegation_command(&actual, command))
         {
             return PermissionPolicyAction::Allow;
         }
@@ -321,7 +321,7 @@ fn advertised_tool_names() -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn is_delegation_command(actual: &str, command: &str, token: &str) -> bool {
+fn is_delegation_command(actual: &str, command: &str) -> bool {
     if actual
         .chars()
         .any(|ch| matches!(ch, ';' | '&' | '|' | '`' | '$' | '<' | '>' | '\n' | '\r'))
@@ -338,33 +338,61 @@ fn is_delegation_command(actual: &str, command: &str, token: &str) -> bool {
         return false;
     }
     let action = actual[expected.len()].as_str();
-    if actual[expected.len() + 1] != token {
-        return false;
+    let args = &actual[expected.len() + 1..];
+    fn flags<'a>(args: &'a [String], allowed: &[&str]) -> Option<Vec<&'a str>> {
+        let mut index = 0;
+        let mut positional = Vec::new();
+        while index < args.len() {
+            match args[index].as_str() {
+                "--label" if allowed.contains(&"--label") && index + 1 < args.len() => index += 2,
+                "--stdin" if allowed.contains(&"--stdin") => index += 1,
+                "--timeout" if allowed.contains(&"--timeout") && index + 1 < args.len() => {
+                    index += 2
+                }
+                other if other.starts_with("--") => return None,
+                _ => {
+                    positional.push(args[index].as_str());
+                    index += 1;
+                }
+            }
+        }
+        Some(positional)
     }
-    let args = &actual[expected.len() + 2..];
     match action {
-        "spawn" => matches!(args.len(), 1 | 2),
-        "cancel" => args.len() == 1,
-        "resolve" => args.len() == 2,
+        "spawn" => {
+            let Some(positional) = flags(args, &["--label", "--stdin"]) else {
+                return false;
+            };
+            matches!(positional.len(), 0 | 1)
+                && !args.is_empty()
+                && (positional.len() == 1 || args.iter().any(|arg| arg == "--stdin"))
+        }
+        "cancel" => {
+            let Some(positional) = flags(args, &[]) else {
+                return false;
+            };
+            positional.len() == 1
+        }
+        "resolve_review" | "resolve" => {
+            let Some(positional) = flags(args, &["--stdin"]) else {
+                return false;
+            };
+            let expects_stdin = args.iter().any(|arg| arg == "--stdin");
+            positional.len() == usize::from(expects_stdin) + 1
+        }
         "await" => {
-            if args
-                .iter()
-                .filter(|arg| arg.as_str() == "--timeout")
-                .count()
-                > 1
-            {
+            let Some(positional) = flags(args, &["--timeout"]) else {
+                return false;
+            };
+            if positional.is_empty() {
                 return false;
             }
-            let timeout_at = args.iter().position(|arg| arg == "--timeout");
-            match timeout_at {
-                Some(index) => {
-                    index > 0
-                        && index + 2 == args.len()
-                        && args[index + 1]
-                            .parse::<u64>()
-                            .is_ok_and(|timeout| (1..=120).contains(&timeout))
-                }
-                None => !args.is_empty(),
+            match args.iter().position(|arg| arg == "--timeout") {
+                Some(index) => args
+                    .get(index + 1)
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .is_some_and(|timeout| (1..=300).contains(&timeout)),
+                None => true,
             }
         }
         _ => false,
