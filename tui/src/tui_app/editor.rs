@@ -1,7 +1,7 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use unicode_width::UnicodeWidthChar;
 
+use crate::tui_app::selection::cell_width;
 use crate::tui_app::theme::{
     EMPTY_GUTTER, FOCUS_GUTTER, accent_style, text_color, text_faint_color,
 };
@@ -324,10 +324,7 @@ impl ComposerEditor {
                     };
                     if let Some(local_col) = in_chunk {
                         cursor_vrow = visual_rows.len();
-                        let col_w: usize = chunk[..local_col]
-                            .iter()
-                            .map(|c| editor_char_width(*c))
-                            .sum();
+                        let col_w: usize = chunk[..local_col].iter().map(|c| cell_width(*c)).sum();
                         cursor_vcol = 2 + col_w;
                     }
                 }
@@ -418,7 +415,7 @@ impl ComposerEditor {
         let mut used = 0usize;
         let mut char_col = 0usize;
         for ch in chunk {
-            let ch_w = editor_char_width(*ch);
+            let ch_w = cell_width(*ch);
             if used + ch_w / 2 >= target_width {
                 break;
             }
@@ -497,20 +494,12 @@ fn byte_index_at_char_col(line: &str, col: usize) -> usize {
         .unwrap_or(line.len())
 }
 
-fn editor_char_width(ch: char) -> usize {
-    match ch {
-        '\t' => 4,
-        c if c.is_control() => 0,
-        c => c.width().unwrap_or(0),
-    }
-}
-
 fn wrap_chars(text: &str, max_width: usize) -> Vec<Vec<char>> {
     let mut rows = Vec::new();
     let mut current = Vec::new();
     let mut width = 0usize;
     for ch in text.chars() {
-        let cw = editor_char_width(ch);
+        let cw = cell_width(ch);
         if !current.is_empty() && cw > 0 && width + cw > max_width {
             rows.push(std::mem::take(&mut current));
             width = 0;
