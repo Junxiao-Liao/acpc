@@ -6,10 +6,52 @@ use crate::tui_app::theme::{
     EMPTY_GUTTER, FOCUS_GUTTER, accent_style, text_color, text_faint_color,
 };
 
+const MAX_INLINE_PASTE_LINES: usize = 10;
+const MAX_INLINE_PASTE_CHARS: usize = 1000;
+
+#[derive(Clone, Debug, Default)]
+pub struct PasteChips {
+    next_id: usize,
+    entries: Vec<(String, String)>,
+}
+
+impl PasteChips {
+    pub fn should_collapse(text: &str) -> bool {
+        text.lines().count() > MAX_INLINE_PASTE_LINES
+            || text.chars().count() > MAX_INLINE_PASTE_CHARS
+    }
+
+    pub fn register(&mut self, text: &str) -> String {
+        self.next_id += 1;
+        let line_count = text.lines().count();
+        let token = if line_count > 1 {
+            format!("[Pasted #{} · {} lines]", self.next_id, line_count)
+        } else {
+            format!("[Pasted #{} · {} chars]", self.next_id, text.chars().count())
+        };
+        self.entries.push((token.clone(), text.to_owned()));
+        token
+    }
+
+    pub fn expand(&self, text: &str) -> String {
+        let mut expanded = text.to_owned();
+        for (token, content) in &self.entries {
+            expanded = expanded.replace(token, content);
+        }
+        expanded
+    }
+
+    pub fn clear(&mut self) {
+        self.next_id = 0;
+        self.entries.clear();
+    }
+}
+
 #[derive(Default, Clone)]
 pub struct ComposerEditor {
     text: String,
     cursor: usize,
+    chips: PasteChips,
 }
 
 pub struct RenderedComposer {
@@ -35,10 +77,11 @@ impl ComposerEditor {
     pub fn clear(&mut self) {
         self.text.clear();
         self.cursor = 0;
+        self.chips.clear();
     }
 
     pub fn take_trimmed(&mut self) -> String {
-        let value = self.text.trim().to_owned();
+        let value = self.chips.expand(&self.text).trim().to_owned();
         self.clear();
         value
     }
@@ -50,6 +93,12 @@ impl ComposerEditor {
 
     pub fn insert_str(&mut self, value: &str) {
         let normalized = value.replace("\r\n", "\n").replace('\r', "\n");
+        if PasteChips::should_collapse(&normalized) {
+            let token = self.chips.register(&normalized);
+            self.text.insert_str(self.cursor, &token);
+            self.cursor += token.len();
+            return;
+        }
         self.text.insert_str(self.cursor, &normalized);
         self.cursor += normalized.len();
     }
