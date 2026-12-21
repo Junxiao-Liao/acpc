@@ -1369,6 +1369,16 @@ def seed_harnesses(data, log, sync, scenario, versions, channel):
         )
 
 
+def seed_approval_mode(data, mode):
+    import sqlite3
+    connection = sqlite3.connect(str(Path(data) / "acpc.db"))
+    try:
+        connection.execute("UPDATE local_settings SET approval_mode = ? WHERE id = 1", (mode,))
+        connection.commit()
+    finally:
+        connection.close()
+
+
 def logical_session_id(stderr):
     for line in stderr.splitlines():
         if line.startswith("Session: "):
@@ -2032,13 +2042,13 @@ def worker_review_case():
         sync.mkdir()
         data = root / "data"
         seed_harnesses(data, log, sync, "worker_review", {"lead": 1, "worker": 1}, "fallback")
+        seed_approval_mode(data, "auto")
         command = [
             str(executable()), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data),
             "--worker", "worker", "--allow-automated-workers",
         ]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         try:
-            send_line(process, "/mode auto")
             send_line(process, "root task")
             deadline = time.monotonic() + 20
             resolved = False
@@ -2457,13 +2467,13 @@ def worker_question_case():
         sync.mkdir()
         data = root / "data"
         seed_harnesses(data, log, sync, "worker_question", {"lead": 1, "worker": 1}, "fallback")
+        seed_approval_mode(data, "auto")
         command = [
             str(executable()), "--harness", "lead", "--cwd", str(workspace), "--data-dir", str(data),
             "--worker", "worker", "--allow-automated-workers",
         ]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         try:
-            send_line(process, "/mode auto")
             send_line(process, "root task")
             deadline = time.monotonic() + 20
             resolved = False

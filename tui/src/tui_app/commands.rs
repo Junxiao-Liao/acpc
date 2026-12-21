@@ -18,10 +18,6 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         description: "Select model",
     },
     SlashCommand {
-        name: "/mode",
-        description: "Change approval/execution mode (Shift+Tab)",
-    },
-    SlashCommand {
         name: "/effort",
         description: "Change model effort",
     },

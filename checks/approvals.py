@@ -203,6 +203,16 @@ def seed_approval_db(data, log, behavior, version, gate=None):
     )
 
 
+def seed_approval_mode(data, mode):
+    import sqlite3
+    connection = sqlite3.connect(str(Path(data) / "acpc.db"))
+    try:
+        connection.execute("UPDATE local_settings SET approval_mode = ? WHERE id = 1", (mode,))
+        connection.commit()
+    finally:
+        connection.close()
+
+
 def replay_events(data, completed):
     session_id = None
     for line in completed.stderr.splitlines():
@@ -253,11 +263,10 @@ def positive(version):
         log = root / "fixture.log"
         data = root / "data"
         seed_approval_db(data, log, "positive", version)
+        seed_approval_mode(data, "auto")
         command = [str(executable()), "--harness", "approval", "--cwd", str(workspace), "--data-dir", str(data)]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         captured_stderr = bytearray()
-        send_line(process, "/mode auto")
-        read_stderr_until(process.stderr.fileno(), captured_stderr, b"Mode: auto", 1)
         send_line(process, "hello")
         read_stderr_until(process.stderr.fileno(), captured_stderr, b"Approval: Update notes", 1)
         send_line(process, "/always-this-session")
@@ -302,68 +311,6 @@ def positive(version):
             raise AssertionError(f"permission cards mismatch: {cards}")
 
 
-def downgrade_clears_grants():
-    with tempfile.TemporaryDirectory() as temporary:
-        root = Path(temporary)
-        workspace = root / "workspace"
-        workspace.mkdir()
-        log = root / "fixture.log"
-        data = root / "data"
-        seed_approval_db(data, log, "downgrade", 1)
-        command = [str(executable()), "--harness", "approval", "--cwd", str(workspace), "--data-dir", str(data)]
-        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
-        captured_stderr = bytearray()
-        send_line(process, "/mode auto")
-        read_stderr_until(process.stderr.fileno(), captured_stderr, b"Mode: auto", 1)
-        send_line(process, "hello")
-        read_stderr_until(process.stderr.fileno(), captured_stderr, b"Approval: Update notes", 1)
-        send_line(process, "/always-this-session")
-        deadline = time.monotonic() + 10
-        while b"Mode: manual" not in bytes(captured_stderr):
-            if time.monotonic() > deadline:
-                raise AssertionError(f"mode downgrade never applied; stderr={bytes(captured_stderr)!r}")
-            send_line(process, "/mode manual")
-            time.sleep(0.4)
-            ready, _, _ = select.select([process.stderr.fileno()], [], [], 0.3)
-            while ready:
-                chunk = os.read(process.stderr.fileno(), 4096)
-                if not chunk:
-                    break
-                captured_stderr.extend(chunk)
-                ready, _, _ = select.select([process.stderr.fileno()], [], [], 0.1)
-        send_line(process, "again")
-        read_stderr_until(process.stderr.fileno(), captured_stderr, b"Approval: Update notes", 2)
-        send_line(process, "/approve")
-        send_line(process, "/quit")
-        process.stdin.close()
-        try:
-            process.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            raise AssertionError("downgrade approval CLI timed out")
-        stderr = read_stderr_to_eof(process.stderr.fileno(), captured_stderr)
-        stdout = process.stdout.read().decode("utf-8")
-        class Completed:
-            pass
-        completed = Completed()
-        completed.returncode = process.returncode
-        completed.stdout = stdout
-        completed.stderr = stderr
-        if completed.returncode != 0:
-            raise AssertionError(f"downgrade approval CLI failed: {completed.stderr}")
-        if completed.stdout != "stage donefinished":
-            raise AssertionError(f"downgrade stdout mismatch: {completed.stdout!r}")
-        if completed.stderr.count("Approval: Update notes") != 2:
-            raise AssertionError(f"downgrade rendered approval count mismatch: {completed.stderr}")
-        if log.exists() and log.read_text(encoding="utf-8"):
-            raise AssertionError(log.read_text(encoding="utf-8"))
-        events = replay_events(data, completed)
-        permission_events = [event for event in events if event.get("kind") in ("permission_requested", "permission_resolved")]
-        decisions = [event.get("decision") for event in permission_events if event.get("kind") == "permission_resolved"]
-        if decisions != ["always_this_session", "approve"]:
-            raise AssertionError(f"downgrade decisions mismatch: {decisions}; events={permission_events}")
-
-
 def negative():
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -406,7 +353,6 @@ def main():
         return
     for version in (1, 2):
         positive(version)
-    downgrade_clears_grants()
     negative()
 
 

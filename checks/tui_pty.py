@@ -3076,6 +3076,67 @@ def check_bare_command_autodetect(cwd, data_dir, bin_dir):
     )
 
 
+def check_mode_downgrade_clears_grants(workspace, data_dir):
+    connection = sqlite3.connect(str(data_dir / "acpc.db"))
+    try:
+        connection.execute("UPDATE local_settings SET approval_mode = 'auto' WHERE id = 1")
+        connection.commit()
+    finally:
+        connection.close()
+
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        wait_screen(screen, pump, "mode:Auto", timeout=6.0)
+        os.write(fd, b"hello\r")
+        wait_screen(screen, pump, "Update notes", timeout=8.0)
+        pump(0.3)
+        os.write(fd, b"a")
+        wait_screen(screen, pump, "stage done", timeout=8.0)
+        os.write(fd, b"\x1b[Z")
+        wait_screen(screen, pump, "mode:Bypass", timeout=6.0)
+        os.write(fd, b"\x1b[Z")
+        wait_screen(screen, pump, "mode:Manual", timeout=6.0)
+        os.write(fd, b"again\r")
+        wait_screen(screen, pump, "Update notes", timeout=8.0)
+        pump(0.3)
+        os.write(fd, b"y")
+        wait_screen(screen, pump, "stage done", timeout=8.0)
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
+        [
+            str(acpc_binary()),
+            "--cwd",
+            str(workspace),
+            "--data-dir",
+            str(data_dir),
+            "--harness",
+            "approval",
+        ],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"downgrade PTY exited with {code}: {out[-500:]}"
+    connection = sqlite3.connect(str(data_dir / "acpc.db"))
+    try:
+        session_rows = connection.execute("SELECT logical_session_id FROM sessions").fetchall()
+    finally:
+        connection.close()
+    assert len(session_rows) == 1, f"downgrade session rows mismatch: {session_rows}"
+    replay = subprocess.run(
+        [str(acpc_binary()), "--data-dir", str(data_dir), "--replay", session_rows[0][0]],
+        capture_output=True, text=True, timeout=15,
+    )
+    assert replay.returncode == 0, f"downgrade replay failed: {replay.stderr}"
+    events = [json.loads(line) for line in replay.stdout.splitlines() if line.strip()]
+    decisions = [
+        event.get("decision")
+        for event in events
+        if event.get("kind") == "permission_resolved"
+    ]
+    assert decisions == ["always_this_session", "approve"], f"downgrade decisions mismatch: {decisions}; events={events}"
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--mock-agent":
         mock_agent()
@@ -3304,6 +3365,17 @@ def main():
         check_a5_failure_status(workspace, base / "data-a5-fail")
         check_a5_anchor_cap_and_failure_priority(workspace, base / "data-a5-batch")
         check_a5_worker_approval_origin(workspace, base / "data-a5-approval")
+        downgrade_data = base / "data-downgrade"
+        seed_harness(
+            acpc_binary(),
+            downgrade_data,
+            "approval",
+            sys.executable,
+            args=[str(ROOT / "checks" / "approvals.py"), "--mock"],
+            env={"ACPC_APPROVAL_BEHAVIOR": "downgrade", "ACPC_APPROVAL_VERSION": "1"},
+            default=True,
+        )
+        check_mode_downgrade_clears_grants(workspace, downgrade_data)
         check_plain_features(workspace, base / "data-plain")
         check_interactive_orchestration_with_worker_model(workspace, base / "data-orch")
         print("tui_pty checks passed")

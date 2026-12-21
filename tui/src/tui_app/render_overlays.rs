@@ -144,7 +144,6 @@ fn render_help_screen(
         ),
         kv("/tiers  /fusion", "Configure 1/2/3-tier harnesses"),
         kv("/model [query]", "Select model (per tier in multi-tier)"),
-        kv("/mode [id]", "Change approval/execution mode"),
         kv(
             "/effort [level]",
             "Select effort level (per tier in multi-tier)",

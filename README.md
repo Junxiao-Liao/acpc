@@ -60,7 +60,6 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/setup`, `/harnesses`, `/config` | Manage harnesses (ACP Registry sync or custom), tiers, and default models |
 | `/tiers`, `/tier`, `/fusion` | Configure 1/2/3-tier orchestration harnesses and per-tier model overrides |
 | `/model [tier] [query]` | Fuzzy-search and select a model; in multi-tier setups a tier chooser scopes the selection (tier preferences apply to the next assignment) |
-| `/mode [id]` | Change the approval policy (Manual, Allow Edits, Auto, Bypass, or harness-native modes; `Shift+Tab` to cycle) |
 | `/effort [tier] [level]` | Set model reasoning effort; tier-qualified in multi-tier setups, with Left/Right stepping inside pickers |
 | `/switch [harness]` | Switch the active harness mid-session with semantic handoff |
 | `/import <session>` | Import a native harness session into local `acpc` history |
@@ -111,7 +110,7 @@ One-shot runs (`-p`/`--prompt` or a positional prompt) have no terminal for a hu
 
 Denials are printed to stderr as they happen. After 20 denials in one run the run aborts (non-zero exit) so agents cannot burn tokens retrying a boundary the operator did not grant. Forms and free-form questions still require a human and are always cancelled.
 
-Interactive sessions are unaffected: the TUI and plain terminal keep the `/mode` approval policy ladder (Manual, Allow Edits, Auto, Bypass) with per-session "always" grants. As a hardening measure, commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
+Interactive sessions are unaffected: the TUI and plain terminal keep the approval policy ladder (Manual, Allow Edits, Auto, Bypass; cycled with `Shift+Tab` or the status-bar mode badge) with per-session "always" grants. As a hardening measure, commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
 
 ## Diagnostics
 
