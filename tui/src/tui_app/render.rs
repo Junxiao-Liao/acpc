@@ -143,7 +143,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         let placeholder = if state.harness.is_empty() {
             "Run /setup to configure a harness"
         } else if !state.session_connected {
-            "Type a message to connect, or /connect"
+            "Type a message to start the session"
         } else if state.active_turn.is_some() {
             "Type to queue a follow-up (Esc cancels)"
         } else {
@@ -407,11 +407,6 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
                 Rect::new(x, area.y, message_w as u16, 1),
                 HitTarget::ToastDismiss,
             );
-        } else if offline_message {
-            hit_map.push_target(
-                Rect::new(x, area.y, message_w as u16, 1),
-                HitTarget::StatusConnect,
-            );
         }
         x = x.saturating_add(message_w as u16);
         used += message_w;
@@ -447,11 +442,7 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
         items.push((format!("{} queued", state.queued_count), warn_color(), None));
     }
     if !state.session_connected && !offline_message {
-        items.push((
-            "[offline]".to_owned(),
-            warn_color(),
-            Some(HitTarget::StatusConnect),
-        ));
+        items.push(("[offline]".to_owned(), warn_color(), None));
     }
     if state.workers_pane_visible() {
         items.push((

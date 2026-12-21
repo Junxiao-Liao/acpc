@@ -54,9 +54,6 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     if text == "/login" {
         return UiAction::StartLogin;
     }
-    if text == "/connect" || text == "/live" {
-        return UiAction::Connect;
-    }
     if text == "/new" || text == "/clear" {
         return UiAction::NewSession;
     }

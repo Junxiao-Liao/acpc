@@ -156,7 +156,6 @@ fn render_help_screen(
         kv("/export [path]", "Export transcript as Markdown"),
         kv("/login", "Run harness login"),
         kv("/bridge", "Connect or disconnect remote bridge"),
-        kv("/connect", "Connect the current session"),
         Line::raw(""),
         section_line("Keys"),
         kv("Enter / Shift+Enter", "Send / newline"),

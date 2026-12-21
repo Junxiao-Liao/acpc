@@ -35,7 +35,6 @@ pub struct FusionApply {
 pub enum UiAction {
     None,
     SubmitPrompt(String),
-    Connect,
     OpenSessionHistory(Uuid),
     ForkSession {
         up_to_seq: Option<i64>,

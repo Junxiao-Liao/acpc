@@ -331,7 +331,7 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 Ok(page) => {
                     crate::tui_app::history_view::apply_latest_page(state, page);
                     state.set_toast(
-                        "Viewing saved history; /connect resumes it or type to connect and send.",
+                        "Viewing saved history; type to resume the session and send.",
                         ToastKind::Info,
                     );
                 }
@@ -394,7 +394,7 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 (Some(target), _) => format!("Switched to {target}."),
                 (None, true) => format!("Tiers: {}", state.tier_summary()),
                 (None, false) => format!(
-                    "Tiers: {} · connect on first send or /connect",
+                    "Tiers: {}",
                     state.tier_summary()
                 ),
             };

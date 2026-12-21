@@ -7,8 +7,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    accent_style, ok_color, surface_bg, text_faint_color, text_muted_style, text_strong_style,
-    tool_color, warn_color,
+    accent_style, surface_bg, text_faint_color, text_muted_style, text_strong_style, tool_color,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
@@ -64,21 +63,6 @@ pub(super) fn render_welcome(
         Line::from(vec![
             Span::styled("  Workspace ", Style::default().fg(text_faint_color())),
             Span::styled(cwd, text_muted_style()),
-        ]),
-        Line::from(vec![
-            Span::styled("  State     ", Style::default().fg(text_faint_color())),
-            Span::styled(
-                if state.session_connected {
-                    "connected"
-                } else {
-                    "disconnected — launches on first send"
-                },
-                Style::default().fg(if state.session_connected {
-                    ok_color()
-                } else {
-                    warn_color()
-                }),
-            ),
         ]),
         Line::raw(""),
         Line::from(quick_spans),

@@ -6,10 +6,6 @@ pub struct SlashCommand {
 
 pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
-        name: "/connect",
-        description: "Connect the current session",
-    },
-    SlashCommand {
         name: "/setup",
         description: "Harnesses, tiers, and models",
     },

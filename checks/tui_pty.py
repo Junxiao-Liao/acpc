@@ -1521,7 +1521,6 @@ def check_lazy_launch_and_failed_draft(cwd, data_dir, fail_data_dir, temp_base):
     assert code == 0, f"lazy launch TUI exited with {code}: {out[-500:]}"
     assert marker.exists(), "first prompt did not launch the harness process"
     assert "echo(model-alpha):lazylaunchdraft" in "".join(out.split()), f"deferred prompt was not sent: {out[-600:]}"
-    assert "disconnected" in out, f"disconnected startup state missing: {out[-500:]}"
 
     def failed_interact(fd, pump, text):
         pump(0.8)

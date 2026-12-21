@@ -77,7 +77,6 @@ pub fn dispatch_click(
             state.overlay = Some(Overlay::Help { scroll: 0 });
             UiAction::None
         }
-        HitTarget::StatusConnect => UiAction::Connect,
         HitTarget::StatusForm => UiAction::OpenFormOverlay,
         HitTarget::NewSession => {
             state.overlay = None;

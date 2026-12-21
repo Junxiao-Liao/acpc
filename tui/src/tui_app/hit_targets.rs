@@ -11,7 +11,6 @@ pub enum HitTarget {
     StatusMode,
     StatusWorkers,
     StatusHelp,
-    StatusConnect,
     StatusForm,
     StatusScrollBottom,
     WelcomeAction(&'static str),

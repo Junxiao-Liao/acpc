@@ -64,28 +64,6 @@ pub async fn apply_idle_action(
                 state.set_toast("Configure a harness first.", ToastKind::Info);
             }
         }
-        UiAction::Connect => {
-            let finished = match active.as_ref() {
-                Some(live) => live.live.is_finished().await,
-                None => false,
-            };
-            if active.is_some() && !finished {
-                state.set_toast("Session is already connected.", ToastKind::Info);
-            } else {
-                if finished {
-                    if let Some(old) = active.take() {
-                        old.shutdown().await;
-                    }
-                    if let Some(old_bridge) = bridge.take() {
-                        old_bridge.cancel.cancel();
-                        state.bridge_active = false;
-                    }
-                }
-                if !spawn_connect_current(store, local_cwd, state, sess_tx, None) {
-                    state.set_toast("Configure a harness first.", ToastKind::Info);
-                }
-            }
-        }
         UiAction::ResolvePermission(id, decision) => {
             if let Some(live) = active.as_ref() {
                 let _ = live.live.broker().resolve(id, decision).await;
