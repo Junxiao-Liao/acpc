@@ -1,3 +1,5 @@
+rust_i18n::i18n!("locales");
+
 mod parent_pipe;
 
 use std::future::IntoFuture;

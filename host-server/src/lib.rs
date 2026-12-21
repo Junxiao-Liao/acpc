@@ -1,3 +1,5 @@
+rust_i18n::i18n!("locales");
+
 mod auth;
 pub(crate) mod cloud_catalog;
 mod event_cursor;
