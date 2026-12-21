@@ -10,6 +10,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::{Router, routing};
 use futures_util::{SinkExt, StreamExt};
+#[cfg(target_os = "linux")]
+use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -17,6 +19,9 @@ use uuid::Uuid;
 
 use super::history::BridgeEventRejection;
 use super::store::BridgedRegistration;
+#[cfg(target_os = "linux")]
+use super::strings::FALLBACK_HOSTED_WORK_TITLE;
+use super::strings::{HOSTED_WORKS_RUNTIME_UNAVAILABLE, PROMPT_MUST_NOT_BE_EMPTY};
 use crate::ApiError;
 use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value};
@@ -24,6 +29,7 @@ use crate::hosted_auth::{self, HostedAuth};
 use crate::hosted_stream::{self, StreamAccess};
 #[cfg(target_os = "linux")]
 use crate::mutation::commit;
+use crate::strings::{ENCODING_FAILED, INVALID_REPLAY_CURSOR};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -204,11 +210,11 @@ fn encode_work_summary(
     summary: &acpc_protocol::remote_work::RemoteWorkSummary,
 ) -> Result<Value, ApiError> {
     let mut encoded = serde_json::to_value(summary)
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?;
     let (choices, native) = summary.controls.effective_mode_choices();
     if let Some(controls) = encoded.get_mut("controls") {
         controls["mode_choices"] = serde_json::to_value(&choices)
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?;
         controls["mode_choices_native"] = json!(native);
     }
     Ok(encoded)
@@ -237,13 +243,13 @@ async fn create_hosted_work(
     let body = json_body(body)?;
     let title = body
         .title
-        .unwrap_or_else(|| "Hosted Agentic Work".to_owned());
+        .unwrap_or_else(|| t!(FALLBACK_HOSTED_WORK_TITLE).into_owned());
     let runtime = auth
         .runtime
         .as_ref()
         .ok_or(ApiError(
             StatusCode::NOT_FOUND,
-            "hosted works runtime unavailable",
+            HOSTED_WORKS_RUNTIME_UNAVAILABLE,
         ))?
         .clone();
     let push = auth.web_push.clone();
@@ -254,7 +260,7 @@ async fn create_hosted_work(
         StatusCode::CREATED,
         Json(
             serde_json::to_value(created)
-                .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?,
+                .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?,
         ),
     ))
 }
@@ -269,7 +275,7 @@ async fn create_hosted_work(
     let _ = json_body(body)?.title;
     Err(ApiError(
         StatusCode::NOT_FOUND,
-        "hosted works runtime unavailable",
+        HOSTED_WORKS_RUNTIME_UNAVAILABLE,
     ))
 }
 
@@ -294,11 +300,11 @@ async fn work_events(
     let id = path_value(id)?;
     let after_seq = query_value(query)?.after_seq.unwrap_or(0);
     if after_seq < 0 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid replay cursor"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_REPLAY_CURSOR));
     }
     let events = auth.remote_works.replay(&owner, id, after_seq).await?;
     Ok(Json(serde_json::to_value(events).map_err(|_| {
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED)
     })?))
 }
 
@@ -311,7 +317,7 @@ async fn work_snapshot(
     let id = path_value(id)?;
     let snapshot = auth.remote_works.snapshot(&owner, id).await?;
     let encoded = serde_json::to_value(&snapshot)
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?;
     Ok(Json(encoded))
 }
 
@@ -373,10 +379,7 @@ async fn submit_prompt(
     let id = path_value(id)?;
     let body = json_body(body)?;
     if body.text.trim().is_empty() {
-        return Err(ApiError(
-            StatusCode::BAD_REQUEST,
-            "prompt must not be empty",
-        ));
+        return Err(ApiError(StatusCode::BAD_REQUEST, PROMPT_MUST_NOT_BE_EMPTY));
     }
     let reply = auth
         .remote_works
@@ -517,6 +520,6 @@ async fn search_models(
     let summary = auth.remote_works.summary(&owner, id).await?;
     let result = summary.controls.search_models(&q);
     Ok(Json(serde_json::to_value(result).map_err(|_| {
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED)
     })?))
 }
