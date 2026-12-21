@@ -6,6 +6,7 @@ use acpc_protocol::negotiation::{Negotiated, Version};
 use acpc_protocol::rpc::{self, RpcMessage};
 use anyhow::{anyhow, ensure};
 use futures_util::stream::{FuturesUnordered, StreamExt};
+use rust_i18n::t;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
@@ -19,6 +20,13 @@ use crate::orchestration::control::{SessionDelegation, SubagentControl};
 use crate::peer::{Peer, reject_agent_request};
 use crate::session_delegation::{delegation_permission_reply, redacted_delegation_params};
 use crate::turn_queue::TurnOutcome;
+use strings::{
+    AGENT_PROMPT_ERROR, AGENT_REFUSED_PROMPT, AGENT_STOPPED_WITH_ERROR,
+    CANCELLED_PROMPT_UNFINISHED, PROMPT_CANCEL_SEND_TIMED_OUT, PROMPT_CANCEL_TIMED_OUT,
+    PROMPT_CANCELLED, PROMPT_EMPTY, PROMPT_FAILED, UNSUPPORTED_CLIENT_RPC,
+};
+
+mod strings;
 
 #[derive(Debug)]
 pub(crate) enum SteerOutcome {
@@ -140,8 +148,8 @@ impl Session {
             .await?;
         match outcome {
             TurnOutcome::Finished => Ok(()),
-            TurnOutcome::Cancelled => Err(anyhow!("prompt cancelled")),
-            TurnOutcome::Failed => Err(anyhow!("prompt failed")),
+            TurnOutcome::Cancelled => Err(anyhow!(t!(PROMPT_CANCELLED).to_string())),
+            TurnOutcome::Failed => Err(anyhow!(t!(PROMPT_FAILED).to_string())),
         }
     }
 
@@ -178,7 +186,7 @@ impl Session {
         mut steer_rx: Option<&mut mpsc::UnboundedReceiver<String>>,
         steer_tx: Option<mpsc::UnboundedSender<SteerOutcome>>,
     ) -> anyhow::Result<TurnOutcome> {
-        ensure!(!text.is_empty(), "prompt must not be empty");
+        ensure!(!text.is_empty(), t!(PROMPT_EMPTY).to_string());
         let version = self.negotiated.version;
         let mut pending_replies = FuturesUnordered::new();
         let primary = async {
@@ -255,12 +263,14 @@ impl Session {
                         match timeout_at(deadline, self.peer.send(cancel)).await {
                             Ok(Ok(())) => {}
                             Ok(Err(error)) => return Err(error),
-                            Err(_) => return Err(anyhow!("prompt cancellation send timed out")),
+                            Err(_) => {
+                                return Err(anyhow!(t!(PROMPT_CANCEL_SEND_TIMED_OUT).to_string()));
+                            }
                         }
                         if let Some(broker) = broker {
                             timeout_at(deadline, broker.cancel_pending())
                                 .await
-                                .map_err(|_| anyhow!("prompt cancellation timed out"))??;
+                                .map_err(|_| anyhow!(t!(PROMPT_CANCEL_TIMED_OUT).to_string()))??;
                         }
                         continue;
                     }
@@ -269,7 +279,7 @@ impl Session {
                             sleep_until(deadline).await;
                         }
                     }, if cancel_deadline.is_some() => {
-                        return Err(anyhow!("cancelled prompt did not finish"));
+                        return Err(anyhow!(t!(CANCELLED_PROMPT_UNFINISHED).to_string()));
                     }
                 };
                 match message {
@@ -325,8 +335,12 @@ impl Session {
                             if version == Version::V1 {
                                 return match result.get("stopReason").and_then(Value::as_str) {
                                     Some("cancelled") => Ok(TurnOutcome::Cancelled),
-                                    Some("error") => Err(anyhow!("agent stopped with error")),
-                                    Some("refusal") => Err(anyhow!("agent refused prompt")),
+                                    Some("error") => {
+                                        Err(anyhow!(t!(AGENT_STOPPED_WITH_ERROR).to_string()))
+                                    }
+                                    Some("refusal") => {
+                                        Err(anyhow!(t!(AGENT_REFUSED_PROMPT).to_string()))
+                                    }
                                     _ => Ok(TurnOutcome::Finished),
                                 };
                             }
@@ -409,7 +423,7 @@ impl Session {
                             if method != "session/request_permission" {
                                 let _ = on_update(json!({
                                     "sessionUpdate": "session_notice",
-                                    "message": format!("Unsupported client RPC '{method}' rejected (acpc relies on harness-native tools)"),
+                                    "message": t!(UNSUPPORTED_CLIENT_RPC, method = method.as_str()).to_string(),
                                 }))
                                 .await;
                             }
@@ -455,7 +469,7 @@ impl Session {
                                     if update.get("stopReason").and_then(Value::as_str)
                                         == Some("error") =>
                                 {
-                                    return Err(anyhow!("agent reported prompt error"));
+                                    return Err(anyhow!(t!(AGENT_PROMPT_ERROR).to_string()));
                                 }
                                 Some("idle") if prompt_evidence => {
                                     match update.get("stopReason").and_then(Value::as_str) {
