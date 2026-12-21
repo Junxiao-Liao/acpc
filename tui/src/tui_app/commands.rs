@@ -38,10 +38,6 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         description: "Switch active harness",
     },
     SlashCommand {
-        name: "/import",
-        description: "Import a native harness session",
-    },
-    SlashCommand {
         name: "/resume",
         description: "Resume a previous session",
     },

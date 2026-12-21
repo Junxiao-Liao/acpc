@@ -36,7 +36,6 @@ pub enum UiAction {
     None,
     SubmitPrompt(String),
     Connect,
-    ImportNative(String),
     OpenSessionHistory(Uuid),
     ForkSession {
         up_to_seq: Option<i64>,

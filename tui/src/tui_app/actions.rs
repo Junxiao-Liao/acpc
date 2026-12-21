@@ -57,14 +57,8 @@ pub async fn apply_idle_action(
             } else if state.pending_op_blocks_launch() {
                 state.queued_launch_prompts.push(text);
                 state.set_toast("Prompt queued until the session connects.", ToastKind::Info);
-            } else if !spawn_connect_current(
-                store,
-                local_cwd,
-                state,
-                sess_tx,
-                Some(text.clone()),
-                None,
-            ) {
+            } else if !spawn_connect_current(store, local_cwd, state, sess_tx, Some(text.clone()))
+            {
                 state.editor.set_text(text);
                 open_setup_step(store, bg_tx, state, true, SetupStep::Harnesses, None);
                 state.set_toast("Configure a harness first.", ToastKind::Info);
@@ -87,16 +81,9 @@ pub async fn apply_idle_action(
                         state.bridge_active = false;
                     }
                 }
-                if !spawn_connect_current(store, local_cwd, state, sess_tx, None, None) {
+                if !spawn_connect_current(store, local_cwd, state, sess_tx, None) {
                     state.set_toast("Configure a harness first.", ToastKind::Info);
                 }
-            }
-        }
-        UiAction::ImportNative(native) => {
-            if history_actions::replace_with_disconnected_import(active, bridge, state).await
-                && !spawn_connect_current(store, local_cwd, state, sess_tx, None, Some(native))
-            {
-                state.set_toast("Configure a harness first.", ToastKind::Info);
             }
         }
         UiAction::ResolvePermission(id, decision) => {

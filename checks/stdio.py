@@ -516,29 +516,6 @@ def validate_replay(replay, replay_after, session_id):
     return events
 
 
-def validate_native_import_replay(replay, session_id):
-    if replay.returncode != 0:
-        raise AssertionError(f"native import replay failed: rc={replay.returncode}\nstderr={replay.stderr}")
-    events = replay_events(replay)
-    if [event.get("seq") for event in events] != list(range(1, len(events) + 1)):
-        raise AssertionError(f"native import sequence mismatch: {events}")
-    if not events or any(event.get("logical_session_id") != session_id for event in events):
-        raise AssertionError("native import logical session id mismatch")
-    if len(events) < 4:
-        raise AssertionError(f"native import replay is too short: {events}")
-    if events[1].get("kind") != "harness_bound" or events[1].get("native_session_id") != "native-import":
-        raise AssertionError(f"native import binding mismatch: {events[1]}")
-    if events[2].get("kind") != "agent_update":
-        raise AssertionError(f"imported history was not recorded before prompting: {events[2]}")
-    if (events[2].get("update", {}).get("content") or {}).get("text") != "older answer":
-        raise AssertionError(f"imported history mismatch: {events[2]}")
-    if events[3].get("kind") != "prompt_submitted" or events[3].get("text") != "hello":
-        raise AssertionError(f"native import prompt order mismatch: {events[3]}")
-    if events[-1].get("kind") != "prompt_finished":
-        raise AssertionError(f"native import did not finish cleanly: {events[-1]}")
-    return events
-
-
 def validate_native_list(completed, fixture_log, data_dir_existed, harness_closed):
     if completed.returncode != 0:
         raise AssertionError(f"native list failed: rc={completed.returncode}\nstderr={completed.stderr}")
@@ -732,27 +709,6 @@ def main():
             version, "native_import", ["--list-native"]
         )
         validate_native_list(completed, fixture_log, data_dir_existed, harness_closed)
-
-        completed, fixture_log, replay, _, data_dir_existed, harness_closed = run_cli(
-            version,
-            "native_import",
-            ["--import-native", "native-import", "--prompt", "hello"],
-        )
-        if completed.returncode != 0:
-            raise AssertionError(
-                f"native import failed for v{version}: rc={completed.returncode}\n"
-                f"stderr={completed.stderr}\nfixture={fixture_log}"
-            )
-        if completed.stdout != "echo hello":
-            raise AssertionError(f"native import stdout mismatch for v{version}: {completed.stdout!r}")
-        if fixture_log:
-            raise AssertionError(f"native import fixture diagnostic was not empty: {fixture_log}")
-        if not data_dir_existed or not harness_closed:
-            raise AssertionError("native import did not use local storage or close its harness")
-        session_id = session_id_from_stderr(completed.stderr)
-        if session_id is None or replay is None:
-            raise AssertionError("native import did not produce a replayable logical session")
-        validate_native_import_replay(replay, session_id)
 
     completed, fixture_log, _, _, data_dir_existed, harness_closed = run_cli(
         1, "normal", ["--list-native"]

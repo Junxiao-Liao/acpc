@@ -15,11 +15,9 @@ pub fn spawn_connect_current(
     state: &mut TuiState,
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
     initial_prompt: Option<String>,
-    import_native: Option<String>,
 ) -> bool {
     let model_id = None;
-    if import_native.is_none()
-        && let Some(id) = state.logical_session_id
+    if let Some(id) = state.logical_session_id
     {
         let (op_id, cancel) =
             state.start_pending_op(PendingOpKind::ConnectingSession, "Connecting session...");
@@ -50,7 +48,6 @@ pub fn spawn_connect_current(
             local_cwd: local_cwd.to_path_buf(),
             harness_id: Some(target.clone()),
             model_id,
-            import_native,
             orchestration: state.orchestration.clone(),
             notice: format!("Connected to '{target}'."),
             initial_prompt,

@@ -13,8 +13,6 @@ use crate::session_delegation::redacted_delegation_error;
 
 const MAX_LIST_PAGES: usize = 64;
 const MAX_LIST_SESSIONS: usize = 4096;
-const MAX_REPLAY_BYTES: usize = 16 * 1024 * 1024;
-const MAX_REPLAY_RECORDS: usize = 4096;
 
 pub struct NativeConnection {
     peer: Peer,
@@ -231,7 +229,6 @@ impl NativeConnection {
         &self,
         wire_cwd: &str,
         native_id: &str,
-        replay: bool,
         mcp_servers: Vec<Value>,
         system_prompt: Option<&str>,
     ) -> anyhow::Result<(&'static str, Value)> {
@@ -242,12 +239,7 @@ impl NativeConnection {
         let version = self.negotiated.version;
         let capabilities = self.negotiated.capabilities;
         let (method, mut params) = if version == Version::V2 && capabilities.resume {
-            let params = if replay {
-                json!({"replayFrom":{"type":"start"}})
-            } else {
-                json!({})
-            };
-            ("session/resume", params)
+            ("session/resume", json!({}))
         } else if version == Version::V1 && capabilities.load {
             ("session/load", json!({}))
         } else if version == Version::V1 && capabilities.resume {
@@ -265,134 +257,6 @@ impl NativeConnection {
                 json!({"mode":"append","content":[{"type":"text","text":system_prompt}]});
         }
         Ok((method, params))
-    }
-
-    pub async fn import_session(
-        self,
-        wire_cwd: &str,
-        native_id: &str,
-    ) -> anyhow::Result<(Session, Vec<Value>)> {
-        self.import_session_maybe_delegated(wire_cwd, native_id, None)
-            .await
-    }
-
-    pub async fn import_session_with_delegation(
-        self,
-        wire_cwd: &str,
-        native_id: &str,
-        delegation: SessionDelegation,
-    ) -> anyhow::Result<(Session, Vec<Value>)> {
-        self.import_session_maybe_delegated(wire_cwd, native_id, Some(delegation))
-            .await
-    }
-
-    async fn import_session_maybe_delegated(
-        self,
-        wire_cwd: &str,
-        native_id: &str,
-        delegation: Option<SessionDelegation>,
-    ) -> anyhow::Result<(Session, Vec<Value>)> {
-        let mcp_servers = delegation
-            .as_ref()
-            .map(|delegation| delegation.mcp_servers.clone())
-            .unwrap_or_default();
-        let system_prompt = delegation
-            .as_ref()
-            .and_then(|delegation| delegation.system_prompt.clone());
-        let request = match self.attachment_request(
-            wire_cwd,
-            native_id,
-            true,
-            mcp_servers,
-            system_prompt.as_deref(),
-        ) {
-            Ok(request) => request,
-            Err(error) => {
-                self.shutdown().await;
-                return Err(error);
-            }
-        };
-        let (method, params) = request;
-        let Self {
-            mut peer,
-            negotiated,
-            forms,
-        } = self;
-        let mut replayed_updates = Vec::new();
-        let mut control_updates = Vec::new();
-        let mut replayed_bytes = 0usize;
-        let result = peer
-            .call_with_updates(method, params, |update_method, update_params| {
-                if update_method != "session/update"
-                    || update_params.get("sessionId").and_then(Value::as_str) != Some(native_id)
-                {
-                    return Ok(());
-                }
-                let Some(update) = update_params
-                    .get("update")
-                    .filter(|value| value.is_object())
-                else {
-                    return Ok(());
-                };
-                let kind = update
-                    .get("sessionUpdate")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                if matches!(
-                    kind,
-                    "available_commands_update"
-                        | "current_model_update"
-                        | "current_mode_update"
-                        | "config_option_update"
-                ) {
-                    control_updates.push(update.clone());
-                    return Ok(());
-                }
-                if !matches!(
-                    kind,
-                    "user_message_chunk"
-                        | "agent_message_chunk"
-                        | "agent_thought_chunk"
-                        | "tool_call"
-                        | "tool_call_update"
-                        | "plan"
-                        | "plan_update"
-                        | "user_message"
-                        | "agent_message"
-                ) {
-                    return Ok(());
-                }
-                let serialized = serde_json::to_string(update)
-                    .map_err(|_| anyhow!("invalid native session replay update"))?;
-                replayed_bytes = replayed_bytes
-                    .checked_add(serialized.len())
-                    .ok_or_else(|| {
-                        anyhow!("native session replay exceeds the local import limit")
-                    })?;
-                if replayed_bytes > MAX_REPLAY_BYTES || replayed_updates.len() >= MAX_REPLAY_RECORDS
-                {
-                    bail!("native session replay exceeds the local import limit");
-                }
-                replayed_updates.push(update.clone());
-                Ok(())
-            })
-            .await;
-        match result {
-            Ok(response) => {
-                peer.bind_trace_session(native_id);
-                let mut session = Session::new(peer, negotiated, native_id.to_owned(), forms)
-                    .with_controls(&response)
-                    .with_control_updates(&control_updates);
-                if let Some(delegation) = delegation {
-                    session.attach_delegation(delegation);
-                }
-                Ok((session, replayed_updates))
-            }
-            Err(error) => {
-                peer.shutdown().await;
-                Err(redacted_delegation_error(delegation.as_ref(), error))
-            }
-        }
     }
 
     pub async fn resume_session(self, wire_cwd: &str, native_id: &str) -> anyhow::Result<Session> {
@@ -426,7 +290,6 @@ impl NativeConnection {
         let request = match self.attachment_request(
             wire_cwd,
             native_id,
-            false,
             mcp_servers,
             system_prompt.as_deref(),
         ) {

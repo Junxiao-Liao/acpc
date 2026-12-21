@@ -112,7 +112,6 @@ pub struct AppLaunch {
     pub local_cwd: PathBuf,
     pub harness_override: Option<String>,
     pub model_override: Option<String>,
-    pub import_native: Option<String>,
     pub resume_id: Option<Uuid>,
     pub open_resume_picker: bool,
     pub orchestration_override: Option<ActiveOrchestration>,
@@ -130,7 +129,6 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         local_cwd,
         harness_override,
         model_override,
-        import_native,
         resume_id,
         open_resume_picker,
         orchestration_override,
@@ -225,7 +223,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             cancel,
             sess_tx.clone(),
         );
-    } else if import_native.is_some() || pending_bridge.is_some() {
+    } else if pending_bridge.is_some() {
         let target_label = state.harness.clone();
         let (op_id, cancel) = state.start_pending_op(
             PendingOpKind::ConnectingSession,
@@ -239,7 +237,6 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                 harness_id: harness_override
                     .or_else(|| (!state.harness.is_empty()).then_some(state.harness.clone())),
                 model_id: model_override.or_else(|| state.controls.current_model.clone()),
-                import_native,
                 orchestration: initial_orch.clone(),
                 notice: format!("Connected to '{target_label}'."),
                 initial_prompt: None,

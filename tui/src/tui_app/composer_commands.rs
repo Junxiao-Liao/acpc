@@ -62,17 +62,6 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     if text == "/connect" || text == "/live" {
         return UiAction::Connect;
     }
-    if text == "/import" {
-        state.editor.set_text("/import ".to_owned());
-        return UiAction::None;
-    }
-    if let Some(native) = text.strip_prefix("/import ") {
-        let native = native.trim();
-        if !native.is_empty() {
-            return UiAction::ImportNative(native.to_owned());
-        }
-        return UiAction::None;
-    }
     if text == "/new" || text == "/clear" {
         return UiAction::NewSession;
     }

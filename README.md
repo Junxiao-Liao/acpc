@@ -62,7 +62,6 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/model [tier] [query]` | Fuzzy-search and select a model; in multi-tier setups a tier chooser scopes the selection (tier preferences apply to the next assignment) |
 | `/effort [tier] [level]` | Set model reasoning effort; tier-qualified in multi-tier setups, with Left/Right stepping inside pickers |
 | `/switch [harness]` | Switch the active harness mid-session with semantic handoff |
-| `/import <session>` | Import a native harness session into local `acpc` history |
 | `/resume`, `/sessions` | Open the session picker and resume a previous session |
 | `/new`, `/clear` | Start a new session |
 | `/research [depth] [topic]` | Run a structured research pass |

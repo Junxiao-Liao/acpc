@@ -22,7 +22,6 @@ pub struct LaunchInput<'a> {
     pub cwd: Option<&'a Path>,
     pub harness_id: Option<&'a str>,
     pub model_id: Option<&'a str>,
-    pub import_native: Option<&'a str>,
     pub resume: Option<Uuid>,
     pub forms: bool,
     pub orchestration: Option<&'a ActiveOrchestration>,
@@ -166,8 +165,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
             )
         }
     };
-    let (mut session, imported_updates) =
-        select_session(connection, &wire_cwd, input.import_native, delegation).await?;
+    let mut session = select_session(connection, &wire_cwd, delegation).await?;
     if !session.controls().models.is_empty() {
         let _ = input
             .store
@@ -228,17 +226,12 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         session.shutdown().await;
         return Err(error);
     }
-    let mut events = vec![Event::HarnessBound {
+    let events = vec![Event::HarnessBound {
         harness_id: harness_id.to_owned(),
         native_session_id: session.native_id.clone(),
         cwd: Some(wire_cwd),
         model_id: active_model,
     }];
-    events.extend(
-        imported_updates
-            .into_iter()
-            .map(|update| Event::AgentUpdate { update }),
-    );
     if let Err(error) = input.store.append_batch(logical_session_id, events).await {
         session.shutdown().await;
         return Err(error);

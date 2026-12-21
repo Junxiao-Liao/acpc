@@ -149,7 +149,6 @@ fn render_help_screen(
             "Select effort level (per tier in multi-tier)",
         ),
         kv("/theme [name]", "Switch terminal color theme"),
-        kv("/import [session]", "Import a native harness session"),
         kv("/switch [harness]", "Switch active harness"),
         kv("/resume  /sessions", "Resume a previous session"),
         kv("/new  /clear", "Start a new session"),

@@ -1697,13 +1697,6 @@ def exit_tui(fd, pump):
 def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
     def interact(fd, pump, _text, screen):
         pump(0.8)
-        os.write(fd, b"/import")
-        pump(0.1)
-        os.write(fd, b"\r")
-        pump(0.2)
-        os.write(fd, b"\x15")
-        pump(0.2)
-        assert "/import" not in screen(), f"/import autocomplete submitted instead of inserting a prefix:\n{screen()}"
         os.write(fd, b"hello a4\r")
         wait_screen(screen, pump, "echo(model-alpha): hello a4")
         os.write(fd, b"markdown test\r")

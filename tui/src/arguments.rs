@@ -116,22 +116,15 @@ pub struct Arguments {
 
     #[arg(
         long,
-        conflicts_with_all = ["replay", "prompt", "positional_prompt", "import_native", "resume", "continue_latest", "remote_host"],
+        conflicts_with_all = ["replay", "prompt", "positional_prompt", "resume", "continue_latest", "remote_host"],
         help = "List native sessions as JSONL without opening local history"
     )]
     pub list_native: bool,
 
     #[arg(
-        long,
-        conflicts_with_all = ["replay", "resume", "continue_latest", "remote_host"],
-        help = "Import a listed native session into local acpc event history"
-    )]
-    pub import_native: Option<String>,
-
-    #[arg(
         short = 'c',
         long = "continue",
-        conflicts_with_all = ["replay", "list_native", "import_native", "resume", "remote_host"],
+        conflicts_with_all = ["replay", "list_native", "resume", "remote_host"],
         help = "Continue the most recent session for the current workspace"
     )]
     pub continue_latest: bool,
@@ -141,7 +134,7 @@ pub struct Arguments {
         long = "resume",
         num_args = 0..=1,
         default_missing_value = "pick",
-        conflicts_with_all = ["replay", "list_native", "import_native", "remote_host"],
+        conflicts_with_all = ["replay", "list_native", "remote_host"],
         help = "Resume a logical session by UUID, or pick interactively when omitted"
     )]
     pub resume: Option<String>,

@@ -36,20 +36,6 @@ pub async fn replace_with_saved_history(
     spawn_load_history(op_id, store.clone(), id, bg_tx.clone());
 }
 
-pub async fn replace_with_disconnected_import(
-    active: &mut Option<ActiveSession>,
-    bridge: &mut Option<LiveBridge>,
-    state: &mut TuiState,
-) -> bool {
-    if busy_active(active).await {
-        busy_toast(state);
-        return false;
-    }
-    shutdown_replacement(active, bridge, state).await;
-    clear_to_disconnected_draft(state);
-    true
-}
-
 pub async fn replace_with_disconnected_new(
     active: &mut Option<ActiveSession>,
     bridge: &mut Option<LiveBridge>,
