@@ -1,6 +1,7 @@
 mod redact;
 mod ring;
 mod sink;
+mod strings;
 mod wire;
 
 use std::path::PathBuf;

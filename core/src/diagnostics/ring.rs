@@ -1,7 +1,10 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+use rust_i18n::t;
+
 use super::redact::redact_secrets;
+use super::strings::{PROCESS_EXITED_WITH_CODE, PROCESS_EXITED_WITHOUT_STATUS};
 
 pub const RING_MAX_BYTES: usize = 32 * 1024;
 pub const RING_MAX_LINES: usize = 100;
@@ -60,8 +63,8 @@ impl StderrCapture {
 
     pub fn note_exit(&self, status: Option<i32>) {
         let line = match status {
-            Some(code) => format!("[process exited with code {code}]"),
-            None => "[process exited without a status code]".to_owned(),
+            Some(code) => t!(PROCESS_EXITED_WITH_CODE, code = code).to_string(),
+            None => t!(PROCESS_EXITED_WITHOUT_STATUS).to_string(),
         };
         if let Ok(mut guard) = self.inner.lock() {
             guard.push(line);
