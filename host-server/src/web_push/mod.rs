@@ -1,4 +1,5 @@
 mod crypto;
+mod strings;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use axum::extract::{Json, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Router, routing};
 use reqwest::Client;
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -19,6 +21,10 @@ use crate::extract::json_body;
 use crate::hosted_auth::{self, HostedAuth};
 
 use self::crypto::{VapidKeys, encrypt_aes128gcm};
+use self::strings::{
+    INVALID_PUSH_ENDPOINT, INVALID_PUSH_SUBSCRIPTION_KEYS, INVALID_VAPID_SUBJECT,
+    MISSING_VAPID_PRIVATE_KEY_ENV, WEB_PUSH_UNAVAILABLE,
+};
 
 const MAX_SUBSCRIPTIONS_PER_OWNER: usize = 16;
 
@@ -64,10 +70,10 @@ impl WebPushService {
     pub(crate) fn from_config(config: &VapidConfig) -> anyhow::Result<Self> {
         ensure!(
             config.subject.starts_with("mailto:") || config.subject.starts_with("https://"),
-            "invalid VAPID subject"
+            t!(INVALID_VAPID_SUBJECT).to_string()
         );
         let private_raw = std::env::var(&config.private_key_env)
-            .map_err(|_| anyhow::anyhow!("missing VAPID private key environment variable"))?;
+            .map_err(|_| anyhow::anyhow!(t!(MISSING_VAPID_PRIVATE_KEY_ENV).to_string()))?;
         let keys = VapidKeys::load(
             config.public_key.clone(),
             &private_raw,
@@ -96,7 +102,7 @@ impl WebPushService {
     ) -> Result<(), ApiError> {
         self.validate_endpoint(&subscription.endpoint)?;
         encrypt_aes128gcm(b"probe", &subscription.keys.p256dh, &subscription.keys.auth)
-            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid push subscription keys"))?;
+            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, INVALID_PUSH_SUBSCRIPTION_KEYS))?;
         let mut all = self.subscriptions.lock().await;
         let list = all.entry(owner.to_owned()).or_default();
         if let Some(existing) = list
@@ -178,13 +184,13 @@ impl WebPushService {
 
     fn validate_endpoint(&self, endpoint: &str) -> Result<(), ApiError> {
         let url = reqwest::Url::parse(endpoint)
-            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid push endpoint"))?;
+            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, INVALID_PUSH_ENDPOINT))?;
         let allowed_scheme = url.scheme() == "https"
             || (self.allow_loopback_endpoints
                 && url.scheme() == "http"
                 && url.host_str() == Some("127.0.0.1"));
         if !allowed_scheme || !url.username().is_empty() || url.password().is_some() {
-            return Err(ApiError(StatusCode::BAD_REQUEST, "invalid push endpoint"));
+            return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_PUSH_ENDPOINT));
         }
         Ok(())
     }
@@ -207,7 +213,7 @@ async fn vapid_key(
     let push = auth
         .web_push
         .as_ref()
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "web push unavailable"))?;
+        .ok_or(ApiError(StatusCode::NOT_FOUND, WEB_PUSH_UNAVAILABLE))?;
     Ok(Json(json!({"public_key": push.public_key()})))
 }
 
@@ -220,7 +226,7 @@ async fn subscribe(
     let push = auth
         .web_push
         .as_ref()
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "web push unavailable"))?;
+        .ok_or(ApiError(StatusCode::NOT_FOUND, WEB_PUSH_UNAVAILABLE))?;
     let subscription = json_body(body)?;
     push.subscribe(&owner, subscription).await?;
     Ok(StatusCode::CREATED)
@@ -235,7 +241,7 @@ async fn unsubscribe(
     let push = auth
         .web_push
         .as_ref()
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "web push unavailable"))?;
+        .ok_or(ApiError(StatusCode::NOT_FOUND, WEB_PUSH_UNAVAILABLE))?;
     let body = json_body(body)?;
     push.unsubscribe(&owner, &body.endpoint).await;
     Ok(StatusCode::NO_CONTENT)
