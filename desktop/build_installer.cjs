@@ -1,6 +1,7 @@
 const path = require('node:path')
 const { existsSync } = require('node:fs')
 const builder = require('electron-builder')
+const { STRINGS } = require('./strings.cjs')
 
 const binaryName = process.platform === 'win32' ? 'acpc-host.exe' : 'acpc-host'
 const binary = process.env.ACPC_HOST_BINARY
@@ -9,8 +10,8 @@ const binary = process.env.ACPC_HOST_BINARY
 const localUi = path.join(__dirname, '..', 'web', 'local-dist')
 const licenseFile = path.join(__dirname, '..', 'LICENSE')
 
-if (!existsSync(binary)) throw new Error(`build the release host first: missing ${binary}`)
-if (!existsSync(localUi)) throw new Error('build the local UI first: cd web && npm run build:desktop')
+if (!existsSync(binary)) throw new Error(STRINGS.build.releaseHostRequired(binary))
+if (!existsSync(localUi)) throw new Error(STRINGS.build.localUiRequired)
 
 const targetPlatform =
   process.platform === 'darwin'

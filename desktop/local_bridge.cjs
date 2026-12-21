@@ -1,9 +1,10 @@
 const { remoteOrigin } = require('./remote_origin.cjs')
+const { STRINGS } = require('./strings.cjs')
 
 function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, token, onClose }) {
   const origin = remoteOrigin(hostOrigin)
-  if (origin === null) throw new Error('Bridge host must be an HTTPS origin.')
-  if (typeof token !== 'string' || token.trim().length < 8) throw new Error('A valid bearer token is required.')
+  if (origin === null) throw new Error(STRINGS.bridge.hostMustBeHttps)
+  if (typeof token !== 'string' || token.trim().length < 8) throw new Error(STRINGS.bridge.bearerTokenRequired)
 
   const wsUrl = origin.replace(/^https:/, 'wss:') + '/api/remote-works/connect'
   let closed = false
@@ -83,7 +84,7 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
       sendJson({
         type: 'register',
         id: sessionId,
-        title: title || `Desktop ${harness || 'local'}`,
+        title: title || STRINGS.bridge.fallbackTitle(harness),
         harness: harness || 'local',
         cwd: cwd || '.',
         controls,
@@ -143,7 +144,7 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
           payload: reply.data ?? {},
         })
       } catch {
-        sendJson({ type: 'response', request_id: reqId, ok: false, payload: { error: 'sidecar request failed' } })
+        sendJson({ type: 'response', request_id: reqId, ok: false, payload: { error: STRINGS.bridge.requestFailed } })
       }
     })()
   })

@@ -2,6 +2,7 @@ const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { app } = require('electron')
+const { STRINGS } = require('./strings.cjs')
 
 function scopedPath(origin, email) {
   const digest = crypto.createHash('sha256').update(`${origin}\n${email}`).digest('hex')
@@ -71,7 +72,7 @@ function createCloudCache(remoteSession, origin) {
       credentials: 'include',
       redirect: 'manual',
     })
-    if (redirected(response)) throw new Error('unexpected redirect')
+    if (redirected(response)) throw new Error(STRINGS.cloudCache.unexpectedRedirect)
     if (!response.ok) return { status: response.status, data: null }
     return { status: response.status, data: await response.json() }
   }

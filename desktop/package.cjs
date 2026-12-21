@@ -1,11 +1,12 @@
 const path = require('node:path')
 const { existsSync } = require('node:fs')
 const { packager } = require('@electron/packager')
+const { STRINGS } = require('./strings.cjs')
 
 const binary = path.join(__dirname, '..', 'target', 'debug', process.platform === 'win32' ? 'acpc-host.exe' : 'acpc-host')
 const localUi = path.join(__dirname, '..', 'web', 'local-dist')
-if (!existsSync(binary)) throw new Error('build the host first: cargo build --locked -p acpc-host-server')
-if (!existsSync(localUi)) throw new Error('build the local UI first: cd web && npm run build:desktop')
+if (!existsSync(binary)) throw new Error(STRINGS.build.hostRequired)
+if (!existsSync(localUi)) throw new Error(STRINGS.build.localUiRequired)
 
 packager({
   dir: __dirname,
@@ -19,7 +20,7 @@ packager({
   ignore: /^\/(?:checks|dist|release-dist|node_modules|test-results|playwright-report|package-lock\.json|package\.cjs|build_installer\.cjs|playwright\.config\.cjs)(?:\/|$)/,
   extraResource: [path.join(__dirname, '..', 'LICENSE'), binary, localUi],
 }).then((outputs) => {
-  if (outputs.length !== 1) throw new Error('expected one native package')
+  if (outputs.length !== 1) throw new Error(STRINGS.build.oneNativePackageExpected)
   console.log(outputs[0])
 }).catch((error) => {
   console.error(error)

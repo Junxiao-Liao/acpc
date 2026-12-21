@@ -4,34 +4,34 @@
     <meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>acpc Desktop</title>
+    <title></title>
     <link rel="stylesheet" href="launcher.css">
     <script src="launcher.js" defer></script>
   </head>
   <body>
     <main>
-      <p class="wordmark">acpc</p>
+      <p class="wordmark" data-copy="wordmark"></p>
       <section>
-        <h1>Open local workspace</h1>
-        <p>Uses the shared local Turso database with your acpc TUI harnesses, Fusion settings, and sessions.</p>
+        <h1 data-copy="openLocalWorkspace"></h1>
+        <p data-copy="localDescription"></p>
         <div class="local-picker">
-          <button type="button" class="quiet" id="local-path-workspace">Workspace folder</button>
-          <p class="local-path" id="local-path-workspace-value">Default home folder</p>
+          <button type="button" class="quiet" id="local-path-workspace" data-copy="workspaceFolder"></button>
+          <p class="local-path" id="local-path-workspace-value" data-copy="defaultHomeFolder"></p>
         </div>
         <div class="local-picker">
-          <button type="button" class="quiet" id="local-path-data">Custom data folder (optional)</button>
-          <p class="local-path" id="local-path-data-value">Shared default Turso DB</p>
+          <button type="button" class="quiet" id="local-path-data" data-copy="customDataFolder"></button>
+          <p class="local-path" id="local-path-data-value" data-copy="sharedDefaultData"></p>
         </div>
-        <button type="button" id="open-local">Open local workspace</button>
+        <button type="button" id="open-local" data-copy="openLocalWorkspace"></button>
         <p role="alert" id="local-status"></p>
       </section>
       <section>
-        <h1>Connect to a host</h1>
-        <p>Open your hosted Chats, Projects, and remote-control Works over HTTPS.</p>
+        <h1 data-copy="connectToHost"></h1>
+        <p data-copy="hostedDescription"></p>
         <form id="remote-form">
-          <label for="server">Hosted server</label>
-          <input id="server" type="url" placeholder="https://acpc.example.com" autocomplete="off" spellcheck="false" required>
-          <button type="submit">Connect</button>
+          <label for="server" data-copy="hostedServer"></label>
+          <input id="server" type="url" data-copy-placeholder="serverPlaceholder" autocomplete="off" spellcheck="false" required>
+          <button type="submit" data-copy="connect"></button>
           <p role="status"></p>
         </form>
       </section>

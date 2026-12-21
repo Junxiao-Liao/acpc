@@ -5,6 +5,7 @@ const { remoteOrigin } = require('./remote_origin.cjs')
 const { createRemoteWindow } = require('./remote_window.cjs')
 const { installLocalMode } = require('./local_mode.cjs')
 const { registerLocalScheme } = require('./local_assets.cjs')
+const { STRINGS } = require('./strings.cjs')
 
 registerLocalScheme()
 
@@ -41,11 +42,16 @@ app.on('before-quit', (event) => {
 })
 app.on('window-all-closed', () => { app.quit() })
 
+ipcMain.handle('launcher-strings', (event) => {
+  if (launcherForEvent(event) === null) return null
+  return STRINGS.launcher
+})
+
 ipcMain.handle('open-hosted-acpc', async (event, value) => {
-  if (launcherForEvent(event) === null) return 'This window cannot open a server.'
-  if (remote !== null) return 'A hosted window is already open.'
+  if (launcherForEvent(event) === null) return STRINGS.hostedWindow.windowCannotOpenServer
+  if (remote !== null) return STRINGS.hostedWindow.alreadyOpen
   const origin = remoteOrigin(value)
-  if (origin === null) return 'Enter an HTTPS server origin, without a path or credentials.'
+  if (origin === null) return STRINGS.hostedWindow.invalidOrigin
   const window = createRemoteWindow(origin)
   remote = window
   window.on('closed', () => {
@@ -54,13 +60,13 @@ ipcMain.handle('open-hosted-acpc', async (event, value) => {
   })
   try {
     await window.loadURL(origin)
-    if (quitting || window.isDestroyed()) return 'The hosted window closed.'
+    if (quitting || window.isDestroyed()) return STRINGS.hostedWindow.windowClosed
     window.show()
     if (launcher !== null && !launcher.isDestroyed()) launcher.hide()
     return null
   } catch {
     if (!window.isDestroyed()) window.destroy()
-    return 'Could not open the server. Check its address and HTTPS certificate.'
+    return STRINGS.hostedWindow.openFailed
   }
 })
 

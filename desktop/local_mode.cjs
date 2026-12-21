@@ -5,12 +5,7 @@ const { PAGE, serveLocalAssets } = require('./local_assets.cjs')
 const { launchSidecar } = require('./local_sidecar.cjs')
 const { localRequest } = require('./local_requests.cjs')
 const { openLocalBridge } = require('./local_bridge.cjs')
-
-const FAILURE = 'Could not open local mode. Check the workspace and desktop build.'
-const TITLES = {
-  data: 'Choose optional acpc data folder',
-  workspace: 'Choose workspace folder',
-}
+const { STRINGS } = require('./strings.cjs')
 
 function installLocalMode(launcherForEvent) {
   const selected = { data: null, workspace: app.getPath('home') }
@@ -46,7 +41,7 @@ function installLocalMode(launcherForEvent) {
     const owner = launcherForEvent(event)
     if (!owner || !(key === 'data' || key === 'workspace')) return null
     const result = await dialog.showOpenDialog(owner, {
-      title: TITLES[key],
+      title: STRINGS.localMode.chooserTitles[key],
       properties: ['openDirectory'],
     })
     if (result.canceled || !launcherForEvent(event)) return null
@@ -59,12 +54,12 @@ function installLocalMode(launcherForEvent) {
     try {
       sidecar = await launchSidecar(paths, signal)
     } catch {
-      return FAILURE
+      return STRINGS.localMode.openFailed
     }
     let window = null
     let releaseAssets = null
     try {
-      if (signal.aborted) throw new Error('local startup aborted')
+      if (signal.aborted) throw new Error(STRINGS.localMode.startupAborted)
       const localSession = session.fromPartition(`acpc-local-${randomUUID()}`, { cache: false })
       releaseAssets = serveLocalAssets(localSession)
       localSession.setPermissionCheckHandler(() => false)
@@ -104,7 +99,7 @@ function installLocalMode(launcherForEvent) {
         )
       })
       await window.loadURL(PAGE)
-      if (signal.aborted || closing || window.isDestroyed()) throw new Error('local startup aborted')
+      if (signal.aborted || closing || window.isDestroyed()) throw new Error(STRINGS.localMode.startupAborted)
       window.show()
       return null
     } catch {
@@ -114,14 +109,14 @@ function installLocalMode(launcherForEvent) {
         releaseAssets = null
       }
       await sidecar.close()
-      return FAILURE
+      return STRINGS.localMode.openFailed
     }
   }
 
   ipcMain.handle('open-local-acpc', async (event) => {
-    if (!launcherForEvent(event)) return 'This window cannot open local mode.'
-    if (closing || pending !== null || local !== null) return 'Local mode is already open or opening.'
-    if (!selected.workspace) return 'Choose a workspace folder first.'
+    if (!launcherForEvent(event)) return STRINGS.localMode.windowCannotOpen
+    if (closing || pending !== null || local !== null) return STRINGS.localMode.alreadyOpen
+    if (!selected.workspace) return STRINGS.localMode.chooseWorkspaceFirst
     const paths = { data: selected.data, workspace: selected.workspace }
     const controller = new AbortController()
     startup = controller
@@ -133,14 +128,14 @@ function installLocalMode(launcherForEvent) {
   })
 
   ipcMain.handle('local-acpc-request', async (event, action, args) => {
-    if (!isLocalWindowEvent(event)) return { status: 403, data: null, error: 'Forbidden.' }
+    if (!isLocalWindowEvent(event)) return { status: 403, data: null, error: STRINGS.localMode.forbidden }
     const entry = local
     const built = localRequest(action, args)
-    if (built === null) return { status: 400, data: null, error: 'Invalid request.' }
+    if (built === null) return { status: 400, data: null, error: STRINGS.localMode.invalidRequest }
     try {
       return await entry.sidecar.request(built[0], built[1], built[2], built[3])
     } catch (error) {
-      const detail = error instanceof Error ? error.message : 'Local host unreachable.'
+      const detail = error instanceof Error ? error.message : STRINGS.localMode.localHostUnreachable
       return { status: 503, data: null, error: detail }
     }
   })
@@ -195,10 +190,10 @@ function installLocalMode(launcherForEvent) {
   })
 
   ipcMain.handle('local-acpc-bridge-connect', async (event, payload) => {
-    if (!isLocalWindowEvent(event)) return { ok: false, error: 'Forbidden.' }
-    if (!payload || typeof payload !== 'object') return { ok: false, error: 'Invalid bridge request.' }
+    if (!isLocalWindowEvent(event)) return { ok: false, error: STRINGS.localMode.forbidden }
+    if (!payload || typeof payload !== 'object') return { ok: false, error: STRINGS.localMode.invalidBridgeRequest }
     const { sessionId, harness, hostOrigin, token } = payload
-    if (typeof sessionId !== 'string') return { ok: false, error: 'Invalid session.' }
+    if (typeof sessionId !== 'string') return { ok: false, error: STRINGS.localMode.invalidSession }
     if (bridges.has(sessionId)) {
       bridges.get(sessionId).close()
       bridges.delete(sessionId)
@@ -207,7 +202,7 @@ function installLocalMode(launcherForEvent) {
       const bridge = openLocalBridge({
         sidecar: local.sidecar,
         sessionId,
-        title: `Desktop ${harness || sessionId.slice(0, 8)}`,
+        title: STRINGS.localMode.bridgeTitle(harness || sessionId.slice(0, 8)),
         harness,
         cwd: local.workspace,
         hostOrigin,
@@ -219,7 +214,7 @@ function installLocalMode(launcherForEvent) {
       bridges.set(sessionId, bridge)
       return { ok: true, error: null }
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : 'Could not open remote bridge.' }
+      return { ok: false, error: error instanceof Error ? error.message : STRINGS.localMode.openRemoteBridgeFailed }
     }
   })
 

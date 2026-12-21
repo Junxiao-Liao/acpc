@@ -3,6 +3,7 @@ const path = require('node:path')
 const { randomBytes } = require('node:crypto')
 const { spawn } = require('node:child_process')
 const { app } = require('electron')
+const { STRINGS } = require('./strings.cjs')
 
 const NAME = process.platform === 'win32' ? 'acpc-host.exe' : 'acpc-host'
 const MAX_ERROR_BYTES = 4096
@@ -17,14 +18,14 @@ function readiness(child, signal, exited) {
   return new Promise((resolve, reject) => {
     let buffer = ''
     let settled = false
-    const timeout = setTimeout(() => finish(reject, new Error('host startup timed out')), 15_000)
-    const onAbort = () => finish(reject, new Error('host startup aborted'))
-    const onExit = () => finish(reject, new Error('host exited before readiness'))
+    const timeout = setTimeout(() => finish(reject, new Error(STRINGS.sidecar.startupTimedOut)), 15_000)
+    const onAbort = () => finish(reject, new Error(STRINGS.sidecar.startupAborted))
+    const onExit = () => finish(reject, new Error(STRINGS.sidecar.exitedBeforeReadiness))
     const onData = (chunk) => {
       if (settled) return
       buffer += chunk.toString('ascii')
       if (buffer.length > 128) {
-        finish(reject, new Error('unexpected host startup output'))
+        finish(reject, new Error(STRINGS.sidecar.unexpectedStartupOutput))
         return
       }
       const newline = buffer.indexOf('\n')
@@ -32,12 +33,12 @@ function readiness(child, signal, exited) {
       const line = buffer.slice(0, newline + 1)
       const match = /^Listening: http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\r?\n$/.exec(line)
       if (!match) {
-        finish(reject, new Error('unexpected host startup output'))
+        finish(reject, new Error(STRINGS.sidecar.unexpectedStartupOutput))
         return
       }
       const port = Number(match[1])
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        finish(reject, new Error('unexpected host startup output'))
+        finish(reject, new Error(STRINGS.sidecar.unexpectedStartupOutput))
         return
       }
       finish(resolve, 'http://127.0.0.1:' + String(port))
@@ -108,13 +109,13 @@ async function launchSidecar(paths, signal) {
     await close()
     const tail = stderrTail.trim()
     if (tail !== '' && !String(error && error.message).includes(tail)) {
-      error.message = String(error && error.message ? error.message : error) + '\nhost stderr tail:\n' + tail
+      error.message = String(error && error.message ? error.message : error) + STRINGS.sidecar.stderrTailSeparator + tail
     }
     throw error
   }
   if (signal?.aborted) {
     await close()
-    throw new Error('host startup aborted')
+    throw new Error(STRINGS.sidecar.startupAborted)
   }
 
   const request = (method, pathname, body, timeoutMs = 20_000) => new Promise((resolve, reject) => {
