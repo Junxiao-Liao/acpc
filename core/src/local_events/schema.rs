@@ -1,25 +1,34 @@
-CREATE TABLE IF NOT EXISTS sessions (
+use crate::db::{LegacyColumn, MigrationPlan};
+
+pub(crate) const SCHEMA_VERSION: i64 = 1;
+
+const CREATE_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS sessions (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
     cwd TEXT NOT NULL,
-    created_at_ms INTEGER NOT NULL
-);
+    created_at_ms INTEGER NOT NULL,
+    parent_session_id TEXT,
+    fork_seq INTEGER,
+    title TEXT
+)";
 
-CREATE TABLE IF NOT EXISTS session_events (
+const CREATE_SESSION_EVENTS: &str = "CREATE TABLE IF NOT EXISTS session_events (
     logical_session_id TEXT NOT NULL,
     seq INTEGER NOT NULL CHECK (seq > 0),
     kind TEXT NOT NULL,
     payload TEXT NOT NULL,
     PRIMARY KEY (logical_session_id, seq),
     FOREIGN KEY (logical_session_id) REFERENCES sessions (logical_session_id) ON DELETE CASCADE
-);
+)";
 
-CREATE INDEX IF NOT EXISTS session_events_session_kind_seq
-ON session_events (logical_session_id, kind, seq DESC);
+const CREATE_SESSION_EVENTS_INDEX: &str =
+    "CREATE INDEX IF NOT EXISTS session_events_session_kind_seq
+ON session_events (logical_session_id, kind, seq DESC)";
 
-CREATE INDEX IF NOT EXISTS sessions_created_idx
-ON sessions (created_at_ms DESC, logical_session_id DESC);
+const CREATE_SESSIONS_CREATED_INDEX: &str = "CREATE INDEX IF NOT EXISTS sessions_created_idx
+ON sessions (created_at_ms DESC, logical_session_id DESC)";
 
-CREATE TABLE IF NOT EXISTS session_history_checkpoints (
+const CREATE_SESSION_HISTORY_CHECKPOINTS: &str =
+    "CREATE TABLE IF NOT EXISTS session_history_checkpoints (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
     version INTEGER NOT NULL,
     floor INTEGER NOT NULL CHECK (floor > 0),
@@ -29,9 +38,9 @@ CREATE TABLE IF NOT EXISTS session_history_checkpoints (
     checksum TEXT NOT NULL,
     updated_at_ms INTEGER NOT NULL,
     FOREIGN KEY (logical_session_id) REFERENCES sessions (logical_session_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS harnesses (
+const CREATE_HARNESSES: &str = "CREATE TABLE IF NOT EXISTS harnesses (
     harness_id TEXT PRIMARY KEY NOT NULL,
     command TEXT NOT NULL,
     consumer_subscription INTEGER NOT NULL DEFAULT 0,
@@ -39,9 +48,9 @@ CREATE TABLE IF NOT EXISTS harnesses (
     default_model TEXT,
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL
-);
+)";
 
-CREATE TABLE IF NOT EXISTS harness_models (
+const CREATE_HARNESS_MODELS: &str = "CREATE TABLE IF NOT EXISTS harness_models (
     harness_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     model_id TEXT NOT NULL,
@@ -49,9 +58,9 @@ CREATE TABLE IF NOT EXISTS harness_models (
     description TEXT,
     PRIMARY KEY (harness_id, model_id),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS harness_effort_options (
+const CREATE_HARNESS_EFFORT_OPTIONS: &str = "CREATE TABLE IF NOT EXISTS harness_effort_options (
     harness_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     option_value TEXT NOT NULL,
@@ -61,9 +70,10 @@ CREATE TABLE IF NOT EXISTS harness_effort_options (
     PRIMARY KEY (harness_id, position),
     UNIQUE (harness_id, option_value),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS harness_model_effort_options (
+const CREATE_HARNESS_MODEL_EFFORT_OPTIONS: &str =
+    "CREATE TABLE IF NOT EXISTS harness_model_effort_options (
     harness_id TEXT NOT NULL,
     model_id TEXT NOT NULL,
     position INTEGER NOT NULL,
@@ -74,35 +84,36 @@ CREATE TABLE IF NOT EXISTS harness_model_effort_options (
     PRIMARY KEY (harness_id, model_id, position),
     UNIQUE (harness_id, model_id, option_value),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS harness_model_effort_probes (
+const CREATE_HARNESS_MODEL_EFFORT_PROBES: &str =
+    "CREATE TABLE IF NOT EXISTS harness_model_effort_probes (
     harness_id TEXT NOT NULL,
     model_id TEXT NOT NULL,
     probed_at_ms INTEGER NOT NULL,
     PRIMARY KEY (harness_id, model_id),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS harness_model_effort (
+const CREATE_HARNESS_MODEL_EFFORT: &str = "CREATE TABLE IF NOT EXISTS harness_model_effort (
     harness_id TEXT NOT NULL,
     model_id TEXT NOT NULL,
     thought_level TEXT NOT NULL,
     updated_at_ms INTEGER NOT NULL,
     PRIMARY KEY (harness_id, model_id),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS tier_model_preferences (
+const CREATE_TIER_MODEL_PREFERENCES: &str = "CREATE TABLE IF NOT EXISTS tier_model_preferences (
     tier TEXT NOT NULL CHECK (tier IN ('lead', 'middle', 'worker')),
     harness_id TEXT NOT NULL,
     model_id TEXT NOT NULL,
     updated_at_ms INTEGER NOT NULL,
     PRIMARY KEY (tier, harness_id),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS tier_model_effort (
+const CREATE_TIER_MODEL_EFFORT: &str = "CREATE TABLE IF NOT EXISTS tier_model_effort (
     tier TEXT NOT NULL CHECK (tier IN ('lead', 'middle', 'worker')),
     harness_id TEXT NOT NULL,
     model_id TEXT NOT NULL,
@@ -110,33 +121,33 @@ CREATE TABLE IF NOT EXISTS tier_model_effort (
     updated_at_ms INTEGER NOT NULL,
     PRIMARY KEY (tier, harness_id, model_id),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS harness_args (
+const CREATE_HARNESS_ARGS: &str = "CREATE TABLE IF NOT EXISTS harness_args (
     harness_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     value TEXT NOT NULL,
     PRIMARY KEY (harness_id, position),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS harness_env (
+const CREATE_HARNESS_ENV: &str = "CREATE TABLE IF NOT EXISTS harness_env (
     harness_id TEXT NOT NULL,
     env_key TEXT NOT NULL,
     env_value TEXT NOT NULL,
     PRIMARY KEY (harness_id, env_key),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS harness_login_args (
+const CREATE_HARNESS_LOGIN_ARGS: &str = "CREATE TABLE IF NOT EXISTS harness_login_args (
     harness_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     value TEXT NOT NULL,
     PRIMARY KEY (harness_id, position),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS local_settings (
+const CREATE_LOCAL_SETTINGS: &str = "CREATE TABLE IF NOT EXISTS local_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     tier_mode TEXT NOT NULL DEFAULT 'solo',
     lead_harness_id TEXT,
@@ -157,14 +168,14 @@ CREATE TABLE IF NOT EXISTS local_settings (
     FOREIGN KEY (middle_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
     FOREIGN KEY (worker_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
     FOREIGN KEY (handoff_summarize_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL
-);
+)";
 
-CREATE TABLE IF NOT EXISTS additional_directories (
+const CREATE_ADDITIONAL_DIRECTORIES: &str = "CREATE TABLE IF NOT EXISTS additional_directories (
     position INTEGER PRIMARY KEY NOT NULL,
     path TEXT NOT NULL UNIQUE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS fusion_profiles (
+const CREATE_FUSION_PROFILES: &str = "CREATE TABLE IF NOT EXISTS fusion_profiles (
     profile_name TEXT PRIMARY KEY NOT NULL,
     tier_mode TEXT NOT NULL,
     lead_harness_id TEXT NOT NULL,
@@ -177,9 +188,9 @@ CREATE TABLE IF NOT EXISTS fusion_profiles (
     FOREIGN KEY (lead_harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE,
     FOREIGN KEY (middle_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
     FOREIGN KEY (worker_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL
-);
+)";
 
-CREATE TABLE IF NOT EXISTS acp_registry_agents (
+const CREATE_ACP_REGISTRY_AGENTS: &str = "CREATE TABLE IF NOT EXISTS acp_registry_agents (
     agent_id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL,
     version TEXT NOT NULL,
@@ -190,22 +201,108 @@ CREATE TABLE IF NOT EXISTS acp_registry_agents (
     npx_package TEXT,
     uvx_package TEXT,
     synced_at_ms INTEGER NOT NULL
-);
+)";
 
-CREATE TABLE IF NOT EXISTS acp_registry_agent_args (
+const CREATE_ACP_REGISTRY_AGENT_ARGS: &str = "CREATE TABLE IF NOT EXISTS acp_registry_agent_args (
     agent_id TEXT NOT NULL,
     distribution_kind TEXT NOT NULL,
     position INTEGER NOT NULL,
     value TEXT NOT NULL,
     PRIMARY KEY (agent_id, distribution_kind, position),
     FOREIGN KEY (agent_id) REFERENCES acp_registry_agents (agent_id) ON DELETE CASCADE
-);
+)";
 
-CREATE TABLE IF NOT EXISTS prompt_history (
+const CREATE_PROMPT_HISTORY: &str = "CREATE TABLE IF NOT EXISTS prompt_history (
     cwd TEXT NOT NULL,
     prompt TEXT NOT NULL,
     created_at_ms INTEGER NOT NULL
-);
+)";
 
-CREATE INDEX IF NOT EXISTS prompt_history_cwd_idx
-ON prompt_history (cwd, created_at_ms DESC);
+const CREATE_PROMPT_HISTORY_INDEX: &str = "CREATE INDEX IF NOT EXISTS prompt_history_cwd_idx
+ON prompt_history (cwd, created_at_ms DESC)";
+
+const FRESH_DDL: &[&str] = &[
+    CREATE_SESSIONS,
+    CREATE_SESSION_EVENTS,
+    CREATE_SESSION_EVENTS_INDEX,
+    CREATE_SESSIONS_CREATED_INDEX,
+    CREATE_SESSION_HISTORY_CHECKPOINTS,
+    CREATE_HARNESSES,
+    CREATE_HARNESS_MODELS,
+    CREATE_HARNESS_EFFORT_OPTIONS,
+    CREATE_HARNESS_MODEL_EFFORT_OPTIONS,
+    CREATE_HARNESS_MODEL_EFFORT_PROBES,
+    CREATE_HARNESS_MODEL_EFFORT,
+    CREATE_TIER_MODEL_PREFERENCES,
+    CREATE_TIER_MODEL_EFFORT,
+    CREATE_HARNESS_ARGS,
+    CREATE_HARNESS_ENV,
+    CREATE_HARNESS_LOGIN_ARGS,
+    CREATE_LOCAL_SETTINGS,
+    CREATE_ADDITIONAL_DIRECTORIES,
+    CREATE_FUSION_PROFILES,
+    CREATE_ACP_REGISTRY_AGENTS,
+    CREATE_ACP_REGISTRY_AGENT_ARGS,
+    CREATE_PROMPT_HISTORY,
+    CREATE_PROMPT_HISTORY_INDEX,
+];
+
+const LEGACY_COLUMNS: &[LegacyColumn] = &[
+    LegacyColumn {
+        table: "harnesses",
+        column: "default_model",
+        alteration: "ALTER TABLE harnesses ADD COLUMN default_model TEXT",
+    },
+    LegacyColumn {
+        table: "local_settings",
+        column: "layering_policy",
+        alteration: "ALTER TABLE local_settings ADD COLUMN layering_policy TEXT NOT NULL DEFAULT 'flexible'",
+    },
+    LegacyColumn {
+        table: "fusion_profiles",
+        column: "layering_policy",
+        alteration: "ALTER TABLE fusion_profiles ADD COLUMN layering_policy TEXT NOT NULL DEFAULT 'flexible'",
+    },
+    LegacyColumn {
+        table: "local_settings",
+        column: "theme",
+        alteration: "ALTER TABLE local_settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'auto'",
+    },
+    LegacyColumn {
+        table: "local_settings",
+        column: "approval_mode",
+        alteration: "ALTER TABLE local_settings ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'manual'",
+    },
+    LegacyColumn {
+        table: "sessions",
+        column: "parent_session_id",
+        alteration: "ALTER TABLE sessions ADD COLUMN parent_session_id TEXT",
+    },
+    LegacyColumn {
+        table: "sessions",
+        column: "fork_seq",
+        alteration: "ALTER TABLE sessions ADD COLUMN fork_seq INTEGER",
+    },
+    LegacyColumn {
+        table: "sessions",
+        column: "title",
+        alteration: "ALTER TABLE sessions ADD COLUMN title TEXT",
+    },
+    LegacyColumn {
+        table: "local_settings",
+        column: "bridge_origin",
+        alteration: "ALTER TABLE local_settings ADD COLUMN bridge_origin TEXT",
+    },
+    LegacyColumn {
+        table: "local_settings",
+        column: "bridge_enabled",
+        alteration: "ALTER TABLE local_settings ADD COLUMN bridge_enabled INTEGER NOT NULL DEFAULT 0",
+    },
+];
+
+pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
+    version: SCHEMA_VERSION,
+    label: "acpc.db",
+    fresh_ddl: FRESH_DDL,
+    legacy_columns: LEGACY_COLUMNS,
+};

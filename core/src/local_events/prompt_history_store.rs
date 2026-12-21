@@ -1,6 +1,5 @@
-use anyhow::anyhow;
-
 use super::database::{LocalEventStore, now_ms};
+use super::orm;
 
 impl LocalEventStore {
     pub async fn load_prompt_history(
@@ -8,20 +7,17 @@ impl LocalEventStore {
         cwd: &str,
         limit: usize,
     ) -> anyhow::Result<Vec<String>> {
-        let guard = self.config_read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
-        let mut rows = connection
-            .query(
-                "SELECT prompt FROM prompt_history WHERE cwd = ?1 ORDER BY created_at_ms DESC, rowid DESC LIMIT ?2",
-                turso::params![cwd.to_owned(), limit as i64],
-            )
-            .await?;
-        let mut prompts = Vec::new();
-        while let Some(row) = rows.next().await? {
-            prompts.push(row.get::<String>(0)?);
-        }
+        let mut db = self.db();
+        let rows =
+            orm::PromptHistoryRow::filter(orm::PromptHistoryRow::fields().cwd().eq(cwd.to_owned()))
+                .order_by((
+                    orm::PromptHistoryRow::fields().created_at_ms().desc(),
+                    orm::PromptHistoryRow::fields().rowid().desc(),
+                ))
+                .limit(limit)
+                .exec(&mut db)
+                .await?;
+        let mut prompts: Vec<String> = rows.into_iter().map(|row| row.prompt).collect();
         prompts.reverse();
         Ok(prompts)
     }
@@ -32,31 +28,33 @@ impl LocalEventStore {
             return Ok(());
         }
         let _guard = self.writer.lock().await;
-        let connection = self.connection().await?;
-        let mut rows = connection
-            .query(
-                "SELECT prompt FROM prompt_history WHERE cwd = ?1 ORDER BY created_at_ms DESC, rowid DESC LIMIT 1",
-                turso::params![cwd.to_owned()],
-            )
-            .await?;
-        if let Some(row) = rows.next().await? {
-            let last: String = row.get(0)?;
-            if last == prompt {
-                return Ok(());
-            }
+        let mut db = self.db();
+        let latest =
+            orm::PromptHistoryRow::filter(orm::PromptHistoryRow::fields().cwd().eq(cwd.to_owned()))
+                .order_by((
+                    orm::PromptHistoryRow::fields().created_at_ms().desc(),
+                    orm::PromptHistoryRow::fields().rowid().desc(),
+                ))
+                .first()
+                .exec(&mut db)
+                .await?;
+        if let Some(row) = latest
+            && row.prompt == prompt
+        {
+            return Ok(());
         }
-        connection
-            .execute(
-                "INSERT INTO prompt_history (cwd, prompt, created_at_ms) VALUES (?1, ?2, ?3)",
-                turso::params![cwd.to_owned(), prompt.to_owned(), now_ms()?],
-            )
+        orm::PromptHistoryRow::create()
+            .cwd(cwd.to_owned())
+            .prompt(prompt.to_owned())
+            .created_at_ms(now_ms()?)
+            .exec(&mut db)
             .await?;
-        connection
-            .execute(
-                "DELETE FROM prompt_history WHERE cwd = ?1 AND rowid NOT IN (SELECT rowid FROM prompt_history WHERE cwd = ?1 ORDER BY created_at_ms DESC, rowid DESC LIMIT 200)",
-                turso::params![cwd.to_owned()],
-            )
-            .await?;
+        toasty::sql::statement(
+            "DELETE FROM prompt_history WHERE cwd = ?1 AND rowid NOT IN (SELECT rowid FROM prompt_history WHERE cwd = ?1 ORDER BY created_at_ms DESC, rowid DESC LIMIT 200)",
+        )
+        .bind(cwd)
+        .exec(&mut db)
+        .await?;
         Ok(())
     }
 }

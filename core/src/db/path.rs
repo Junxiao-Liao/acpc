@@ -31,21 +31,21 @@ pub fn create_private_file(path: &Path) -> anyhow::Result<()> {
 }
 
 #[cfg(unix)]
-fn restrict_dir_mode(builder: &mut DirBuilder) {
+pub fn restrict_dir_mode(builder: &mut DirBuilder) {
     use std::os::unix::fs::DirBuilderExt;
 
     builder.mode(0o700);
 }
 
 #[cfg(not(unix))]
-fn restrict_dir_mode(_: &mut DirBuilder) {}
+pub fn restrict_dir_mode(_: &mut DirBuilder) {}
 
 #[cfg(unix)]
-fn restrict_file_mode(options: &mut OpenOptions) {
+pub fn restrict_file_mode(options: &mut OpenOptions) {
     use std::os::unix::fs::OpenOptionsExt;
 
     options.mode(0o600);
 }
 
 #[cfg(not(unix))]
-fn restrict_file_mode(_: &mut OpenOptions) {}
+pub fn restrict_file_mode(_: &mut OpenOptions) {}

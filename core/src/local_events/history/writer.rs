@@ -106,14 +106,14 @@ pub(crate) fn event_batch_size() -> usize {
 }
 
 pub(crate) fn spawn_writer(
-    database: turso::Database,
+    db: toasty::Db,
     writer_lock: Arc<Mutex<()>>,
     shared: Arc<WriteShared>,
     changes: watch::Sender<()>,
 ) -> mpsc::Sender<Write> {
     let (sender, receiver) = mpsc::channel(CHANNEL_CAPACITY);
     tokio::spawn(async move {
-        let _ = run_writer(database, writer_lock, shared, changes, receiver).await;
+        let _ = run_writer(db, writer_lock, shared, changes, receiver).await;
     });
     sender
 }
@@ -127,15 +127,13 @@ struct StagedText {
 }
 
 async fn run_writer(
-    database: turso::Database,
+    db: toasty::Db,
     writer_lock: Arc<Mutex<()>>,
     shared: Arc<WriteShared>,
     changes: watch::Sender<()>,
     mut receiver: mpsc::Receiver<Write>,
 ) -> anyhow::Result<()> {
-    let mut connection = database.connect()?;
-    connection.busy_timeout(Duration::from_secs(5))?;
-    connection.execute_batch("PRAGMA foreign_keys = ON").await?;
+    let mut db = db;
     let trace = std::env::var_os("ACPC_BATCH_TRACE").map(std::path::PathBuf::from);
     let mut staged: Option<StagedText> = None;
     loop {
@@ -150,7 +148,7 @@ async fn run_writer(
                     let current = staged.take();
                     if let Some(current) = current {
                         let _ = flush_text(
-                            &mut connection,
+                            &mut db,
                             &writer_lock,
                             &shared,
                             &changes,
@@ -168,7 +166,7 @@ async fn run_writer(
         let Some(write) = incoming else {
             if let Some(current) = staged.take() {
                 let _ = flush_text(
-                    &mut connection,
+                    &mut db,
                     &writer_lock,
                     &shared,
                     &changes,
@@ -198,7 +196,7 @@ async fn run_writer(
                 };
                 if replace && let Some(current) = staged.take() {
                     let _ = flush_text(
-                        &mut connection,
+                        &mut db,
                         &writer_lock,
                         &shared,
                         &changes,
@@ -222,7 +220,7 @@ async fn run_writer(
                             && let Some(current) = staged.take()
                         {
                             let _ = flush_text(
-                                &mut connection,
+                                &mut db,
                                 &writer_lock,
                                 &shared,
                                 &changes,
@@ -244,7 +242,7 @@ async fn run_writer(
                             && let Some(current) = staged.take()
                         {
                             let _ = flush_text(
-                                &mut connection,
+                                &mut db,
                                 &writer_lock,
                                 &shared,
                                 &changes,
@@ -261,7 +259,7 @@ async fn run_writer(
                 if let Some(current) = staged.take() {
                     let text_session = current.logical_session_id;
                     if let Err(error) = flush_text(
-                        &mut connection,
+                        &mut db,
                         &writer_lock,
                         &shared,
                         &changes,
@@ -280,15 +278,8 @@ async fn run_writer(
                         if let Some(message) = shared.poison_error(id).await {
                             Err(anyhow!(message))
                         } else {
-                            commit_events(
-                                &mut connection,
-                                &writer_lock,
-                                &shared,
-                                &changes,
-                                id,
-                                events,
-                            )
-                            .await
+                            commit_events(&mut db, &writer_lock, &shared, &changes, id, events)
+                                .await
                         }
                     }
                 };
@@ -299,7 +290,7 @@ async fn run_writer(
 }
 
 async fn flush_text(
-    connection: &mut turso::Connection,
+    db: &mut toasty::Db,
     writer_lock: &Arc<Mutex<()>>,
     shared: &Arc<WriteShared>,
     changes: &watch::Sender<()>,
@@ -313,7 +304,7 @@ async fn flush_text(
     let enqueued = staged.enqueued.clone();
     let logical_session_id = staged.logical_session_id;
     let committed = commit_events(
-        connection,
+        db,
         writer_lock,
         shared,
         changes,
@@ -338,7 +329,7 @@ async fn flush_text(
 }
 
 async fn commit_events(
-    connection: &mut turso::Connection,
+    db: &mut toasty::Db,
     writer_lock: &Arc<Mutex<()>>,
     shared: &Arc<WriteShared>,
     _changes: &watch::Sender<()>,
@@ -346,7 +337,7 @@ async fn commit_events(
     events: Vec<Event>,
 ) -> anyhow::Result<Vec<SessionEvent>> {
     let _guard = writer_lock.lock().await;
-    let result = append_batch_tx(connection, logical_session_id, events).await;
+    let result = append_batch_tx(db, logical_session_id, events).await;
     drop(_guard);
     match result {
         Ok(committed) => {

@@ -6,10 +6,10 @@ mod database;
 mod harness_models_store;
 mod history;
 pub mod lineage;
-mod migrations;
-mod path;
+mod orm;
 mod prompt_history_store;
 mod registry_cache_store;
+mod schema;
 mod session_lease;
 
 pub use binding::StoredBinding;

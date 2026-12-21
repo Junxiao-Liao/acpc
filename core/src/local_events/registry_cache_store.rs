@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
-use anyhow::anyhow;
-
-use super::database::{LocalEventStore, now_ms};
+use super::config_store::nullable_text;
+use super::database::{LocalEventStore, immediate_transaction, now_ms};
+use super::orm;
 use crate::acp_registry::CachedRegistryAgent;
 
 impl LocalEventStore {
@@ -11,75 +11,56 @@ impl LocalEventStore {
         agents: Vec<CachedRegistryAgent>,
     ) -> anyhow::Result<i64> {
         let _guard = self.writer.lock().await;
-        let connection = self.connection().await?;
-        let synced_at_ms = replace_registry_cache_tx(connection, agents).await?;
+        let mut db = self.db();
+        let synced_at_ms = replace_registry_cache_tx(&mut db, agents).await?;
         self.changes.send_replace(());
         Ok(synced_at_ms)
     }
 
     pub async fn list_registry_cache(&self) -> anyhow::Result<Vec<CachedRegistryAgent>> {
-        let guard = self.config_read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
+        let mut db = self.db();
         let mut by_id = BTreeMap::new();
-        let mut rows = connection
-            .query(
-                "SELECT agent_id, name, version, description, repository, website,
-                        binary_cmd, npx_package, uvx_package, synced_at_ms
-                 FROM acp_registry_agents ORDER BY agent_id ASC",
-                (),
-            )
+        let rows = orm::AcpRegistryAgentRow::all()
+            .order_by(orm::AcpRegistryAgentRow::fields().agent_id().asc())
+            .exec(&mut db)
             .await?;
-        while let Some(row) = rows.next().await? {
-            let id: String = row.get(0)?;
-            let name: String = row.get(1)?;
-            let version: String = row.get(2)?;
-            let description: String = row.get(3)?;
-            let repository = optional_text(&row, 4)?;
-            let website = optional_text(&row, 5)?;
-            let binary_cmd = optional_text(&row, 6)?;
-            let npx_package = optional_text(&row, 7)?;
-            let uvx_package = optional_text(&row, 8)?;
-            let synced_at_ms: i64 = row.get(9)?;
+        for row in rows {
             by_id.insert(
-                id.clone(),
+                row.agent_id.clone(),
                 CachedRegistryAgent {
-                    id,
-                    name,
-                    version,
-                    description,
-                    repository,
-                    website,
-                    binary_cmd,
+                    id: row.agent_id,
+                    name: row.name,
+                    version: row.version,
+                    description: row.description,
+                    repository: row.repository,
+                    website: row.website,
+                    binary_cmd: row.binary_cmd,
                     binary_args: Vec::new(),
-                    npx_package,
+                    npx_package: row.npx_package,
                     npx_args: Vec::new(),
-                    uvx_package,
+                    uvx_package: row.uvx_package,
                     uvx_args: Vec::new(),
-                    synced_at_ms,
+                    synced_at_ms: row.synced_at_ms,
                 },
             );
         }
-        drop(rows);
 
-        let mut arg_rows = connection
-            .query(
-                "SELECT agent_id, distribution_kind, value
-                 FROM acp_registry_agent_args
-                 ORDER BY agent_id ASC, distribution_kind ASC, position ASC",
-                (),
-            )
+        let arg_rows = orm::AcpRegistryAgentArgRow::all()
+            .order_by((
+                orm::AcpRegistryAgentArgRow::fields().agent_id().asc(),
+                orm::AcpRegistryAgentArgRow::fields()
+                    .distribution_kind()
+                    .asc(),
+                orm::AcpRegistryAgentArgRow::fields().position().asc(),
+            ))
+            .exec(&mut db)
             .await?;
-        while let Some(row) = arg_rows.next().await? {
-            let id: String = row.get(0)?;
-            let kind: String = row.get(1)?;
-            let value: String = row.get(2)?;
-            if let Some(agent) = by_id.get_mut(&id) {
-                match kind.as_str() {
-                    "binary" => agent.binary_args.push(value),
-                    "npx" => agent.npx_args.push(value),
-                    "uvx" => agent.uvx_args.push(value),
+        for row in arg_rows {
+            if let Some(agent) = by_id.get_mut(&row.agent_id) {
+                match row.distribution_kind.as_str() {
+                    "binary" => agent.binary_args.push(row.value),
+                    "npx" => agent.npx_args.push(row.value),
+                    "uvx" => agent.uvx_args.push(row.value),
                     _ => {}
                 }
             }
@@ -88,80 +69,51 @@ impl LocalEventStore {
     }
 }
 
-fn optional_text(row: &turso::Row, index: usize) -> anyhow::Result<Option<String>> {
-    match row.get_value(index)? {
-        turso::Value::Null => Ok(None),
-        turso::Value::Text(value) => Ok(Some(value)),
-        _ => Err(anyhow!("unexpected non-text column value")),
-    }
-}
-
-fn nullable_text(value: Option<&str>) -> turso::Value {
-    match value.map(str::trim).filter(|text| !text.is_empty()) {
-        Some(text) => turso::Value::Text(text.to_owned()),
-        None => turso::Value::Null,
-    }
-}
-
-fn replace_registry_cache_tx(
-    mut connection: turso::Connection,
+async fn replace_registry_cache_tx(
+    db: &mut toasty::Db,
     agents: Vec<CachedRegistryAgent>,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<i64>> + Send>> {
-    Box::pin(async move {
-        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
-        let transaction = connection.transaction().await?;
-        let synced_at_ms = now_ms()?;
-        transaction
-            .execute("DELETE FROM acp_registry_agents", ())
+) -> anyhow::Result<i64> {
+    let mut transaction = immediate_transaction(db).await?;
+    let synced_at_ms = now_ms()?;
+    orm::AcpRegistryAgentRow::all()
+        .delete()
+        .exec(&mut transaction)
+        .await?;
+    for agent in agents {
+        orm::AcpRegistryAgentRow::create()
+            .agent_id(agent.id.clone())
+            .name(agent.name)
+            .version(agent.version)
+            .description(agent.description)
+            .repository(nullable_text(agent.repository.as_deref()))
+            .website(nullable_text(agent.website.as_deref()))
+            .binary_cmd(nullable_text(agent.binary_cmd.as_deref()))
+            .npx_package(nullable_text(agent.npx_package.as_deref()))
+            .uvx_package(nullable_text(agent.uvx_package.as_deref()))
+            .synced_at_ms(synced_at_ms)
+            .exec(&mut transaction)
             .await?;
-        for agent in agents {
-            transaction
-                .execute(
-                    "INSERT INTO acp_registry_agents (
-                        agent_id, name, version, description, repository, website,
-                        binary_cmd, npx_package, uvx_package, synced_at_ms
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                    turso::params![
-                        agent.id.clone(),
-                        agent.name,
-                        agent.version,
-                        agent.description,
-                        nullable_text(agent.repository.as_deref()),
-                        nullable_text(agent.website.as_deref()),
-                        nullable_text(agent.binary_cmd.as_deref()),
-                        nullable_text(agent.npx_package.as_deref()),
-                        nullable_text(agent.uvx_package.as_deref()),
-                        synced_at_ms
-                    ],
-                )
-                .await?;
-            insert_args(&transaction, &agent.id, "binary", &agent.binary_args).await?;
-            insert_args(&transaction, &agent.id, "npx", &agent.npx_args).await?;
-            insert_args(&transaction, &agent.id, "uvx", &agent.uvx_args).await?;
-        }
-        transaction.commit().await?;
-        Ok(synced_at_ms)
-    })
+        insert_args(&mut transaction, &agent.id, "binary", &agent.binary_args).await?;
+        insert_args(&mut transaction, &agent.id, "npx", &agent.npx_args).await?;
+        insert_args(&mut transaction, &agent.id, "uvx", &agent.uvx_args).await?;
+    }
+    transaction.commit().await?;
+    Ok(synced_at_ms)
 }
 
 async fn insert_args(
-    transaction: &turso::Connection,
+    transaction: &mut toasty::Transaction<'_>,
     agent_id: &str,
     kind: &str,
     args: &[String],
 ) -> anyhow::Result<()> {
     for (index, value) in args.iter().enumerate() {
-        transaction
-            .execute(
-                "INSERT INTO acp_registry_agent_args (agent_id, distribution_kind, position, value)
-                 VALUES (?1, ?2, ?3, ?4)",
-                turso::params![
-                    agent_id.to_owned(),
-                    kind.to_owned(),
-                    index as i64,
-                    value.clone()
-                ],
-            )
+        orm::AcpRegistryAgentArgRow::create()
+            .agent_id(agent_id.to_owned())
+            .distribution_kind(kind.to_owned())
+            .position(index as i64)
+            .value(value.clone())
+            .exec(transaction)
             .await?;
     }
     Ok(())

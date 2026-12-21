@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use uuid::Uuid;
 
-use super::path::restrict_modes;
+use crate::db::{restrict_dir_mode, restrict_file_mode};
 
 pub struct SessionLease {
     _lock: std::fs::File,
@@ -32,7 +32,8 @@ pub(super) fn try_claim(
     builder.recursive(true);
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
-    restrict_modes(&mut builder, &mut options);
+    restrict_dir_mode(&mut builder);
+    restrict_file_mode(&mut options);
     builder.create(&directory)?;
     let file = options.open(directory.join(id.to_string()))?;
     match file.try_lock() {
