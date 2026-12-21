@@ -3,6 +3,7 @@ mod delivery;
 mod routes;
 mod smtp;
 mod state;
+mod strings;
 mod token;
 
 use std::collections::BTreeSet;

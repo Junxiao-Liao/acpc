@@ -1,10 +1,14 @@
 use std::path::Path;
 use std::time::Duration;
 
+use rust_i18n::t;
 use serde_json::json;
 
 use super::config::DeliveryConfig;
 use super::smtp;
+use super::strings::{
+    DELIVERY_FAILED, INVALID_DELIVERY_CONFIGURATION, SIGN_IN_BODY, SIGN_IN_SUBJECT,
+};
 
 pub(crate) struct OtpDelivery {
     pub email: String,
@@ -55,11 +59,8 @@ pub(crate) async fn build(config: &DeliveryConfig, config_dir: &Path) -> anyhow:
 
 impl Delivery {
     pub(crate) async fn send(&self, sender: &str, delivery: &OtpDelivery) -> anyhow::Result<()> {
-        let subject = "ACPC sign-in code";
-        let text = format!(
-            "Your ACPC sign-in code is {}.\n\nIt expires in five minutes.",
-            delivery.code
-        );
+        let subject = t!(SIGN_IN_SUBJECT).into_owned();
+        let text = t!(SIGN_IN_BODY, code = delivery.code).into_owned();
         match self {
             Self::Resend { client, api_key } => {
                 let body = json!({
@@ -75,7 +76,10 @@ impl Delivery {
                     .body(serde_json::to_string(&body)?)
                     .send()
                     .await?;
-                anyhow::ensure!(response.status().is_success(), "delivery failed");
+                anyhow::ensure!(
+                    response.status().is_success(),
+                    t!(DELIVERY_FAILED).to_string()
+                );
                 Ok(())
             }
             Self::Brevo { client, api_key } => {
@@ -92,11 +96,14 @@ impl Delivery {
                     .body(serde_json::to_string(&body)?)
                     .send()
                     .await?;
-                anyhow::ensure!(response.status().is_success(), "delivery failed");
+                anyhow::ensure!(
+                    response.status().is_success(),
+                    t!(DELIVERY_FAILED).to_string()
+                );
                 Ok(())
             }
             Self::Smtp(transport) => {
-                smtp::send(transport, sender, &delivery.email, subject, &text).await
+                smtp::send(transport, sender, &delivery.email, &subject, &text).await
             }
         }
     }
@@ -111,7 +118,10 @@ fn fixed_client() -> anyhow::Result<reqwest::Client> {
 
 fn read_secret(environment_name: &str) -> anyhow::Result<String> {
     let value = std::env::var(environment_name)
-        .map_err(|_| anyhow::anyhow!("invalid delivery configuration"))?;
-    anyhow::ensure!(!value.is_empty(), "invalid delivery configuration");
+        .map_err(|_| anyhow::anyhow!(t!(INVALID_DELIVERY_CONFIGURATION).to_string()))?;
+    anyhow::ensure!(
+        !value.is_empty(),
+        t!(INVALID_DELIVERY_CONFIGURATION).to_string()
+    );
     Ok(value)
 }

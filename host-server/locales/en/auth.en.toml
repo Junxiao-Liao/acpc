@@ -1,1 +1,12 @@
 _version = 1
+
+"auth.invalid_configuration" = "invalid auth configuration"
+"auth.invalid_allowlist" = "invalid auth allowlist"
+"auth.invalid_public_origin" = "invalid public origin"
+"auth.invalid_sender" = "invalid auth sender"
+"auth.invalid_signing_key" = "invalid signing key"
+"auth.invalid_delivery_configuration" = "invalid delivery configuration"
+"auth.invalid_smtp_configuration" = "invalid SMTP configuration"
+"auth.invalid_smtp_ca_certificate" = "invalid SMTP CA certificate"
+"auth.delivery_failed" = "delivery failed"
+"auth.response_encoding_failed" = "response encoding failed"
