@@ -31,16 +31,25 @@ pub struct BridgeCommand {
     pub reply: mpsc::Sender<BridgeClientMessage>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BridgeStatus {
+    Connected,
+    Reconnecting,
+    AuthFailed,
+}
+
 pub struct LiveBridge {
     pub commands: mpsc::Receiver<BridgeCommand>,
     pub cancel: CancellationToken,
+    pub status: tokio::sync::watch::Receiver<BridgeStatus>,
 }
 
-pub async fn start_bridge(
-    registration: BridgeRegistration,
-    store: LocalEventStore,
-) -> anyhow::Result<LiveBridge> {
-    let origin = validate_origin(&registration.host_origin)?;
+type WsStream = tokio_tungstenite::WebSocketStream<
+    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+>;
+
+fn connect_request(host_origin: &str, bearer_token: &str) -> anyhow::Result<impl IntoClientRequest> {
+    let origin = validate_origin(host_origin)?;
     let ws_url = if let Some(rest) = origin.strip_prefix("https://") {
         format!("wss://{rest}/api/remote-works/connect")
     } else if let Some(rest) = origin.strip_prefix("http://") {
@@ -49,113 +58,212 @@ pub async fn start_bridge(
         return Err(anyhow!("unsupported bridge host scheme"));
     };
     let mut request = ws_url.into_client_request()?;
-    let bearer = format!("Bearer {}", registration.bearer_token.trim());
+    let bearer = format!("Bearer {}", bearer_token.trim());
     request.headers_mut().insert(
         "Authorization",
         HeaderValue::from_str(&bearer).map_err(|_| anyhow!("invalid bridge token header"))?,
     );
-    let (stream, _) = connect_async(request).await?;
-    let (mut sink, mut source) = stream.split();
+    Ok(request)
+}
+
+fn is_auth_failure(error: &tokio_tungstenite::tungstenite::Error) -> bool {
+    use tokio_tungstenite::tungstenite::Error;
+    match error {
+        Error::Http(response) => {
+            let status = response.status().as_u16();
+            status == 401 || status == 403
+        }
+        _ => false,
+    }
+}
+
+async fn register_stream(
+    stream: &mut WsStream,
+    registration: &BridgeRegistration,
+) -> anyhow::Result<()> {
+    use futures_util::SinkExt;
     let register = BridgeClientMessage::Register {
         id: registration.logical_session_id,
-        title: registration.title,
-        harness: registration.harness,
-        cwd: registration.cwd,
-        controls: registration.controls,
+        title: registration.title.clone(),
+        harness: registration.harness.clone(),
+        cwd: registration.cwd.clone(),
+        controls: registration.controls.clone(),
         capabilities: vec!["set_mode".to_owned(), "tiered_controls".to_owned()],
     };
-    sink.send(Message::Text(serde_json::to_string(&register)?.into()))
+    stream
+        .send(Message::Text(serde_json::to_string(&register)?.into()))
         .await?;
+    Ok(())
+}
+
+pub async fn start_bridge(
+    registration: BridgeRegistration,
+    store: LocalEventStore,
+) -> anyhow::Result<LiveBridge> {
+    let request = connect_request(&registration.host_origin, &registration.bearer_token)?;
+    let (mut stream, _) = connect_async(request).await?;
+    register_stream(&mut stream, &registration).await?;
     let (cmd_tx, cmd_rx) = mpsc::channel(32);
     let (out_tx, mut out_rx) = mpsc::channel::<BridgeClientMessage>(64);
+    let (status_tx, status_rx) = tokio::sync::watch::channel(BridgeStatus::Connected);
     let cancel = CancellationToken::new();
     let task_cancel = cancel.clone();
+    let task_registration = BridgeRegistration {
+        controls: registration.controls.clone(),
+        title: registration.title.clone(),
+        harness: registration.harness.clone(),
+        cwd: registration.cwd.clone(),
+        host_origin: registration.host_origin.clone(),
+        bearer_token: registration.bearer_token.clone(),
+        logical_session_id: registration.logical_session_id,
+    };
     let session_id = registration.logical_session_id;
     tokio::spawn(async move {
-        let mut subscription = match store.subscribe(session_id, 0).await {
-            Ok(subscription) => subscription,
-            Err(_) => {
-                let _ = send_bounded(&mut sink, Message::Close(None)).await;
-                return;
+        let mut stream = stream;
+        let mut delay = Duration::from_secs(1);
+        'outer: loop {
+            let connected = serve_connection(
+                &mut stream,
+                &store,
+                session_id,
+                &cmd_tx,
+                &out_tx,
+                &mut out_rx,
+                &task_cancel,
+            )
+            .await;
+            if task_cancel.is_cancelled() {
+                break;
             }
-        };
-        let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
-        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            tokio::select! {
-                _ = task_cancel.cancelled() => {
-                    let _ = send_bounded(&mut sink, Message::Close(None)).await;
-                    break;
-                }
-                Some(message) = out_rx.recv() => {
-                    let sent = match serde_json::to_string(&message) {
-                        Ok(text) => send_bounded(&mut sink, Message::Text(text.into())).await,
-                        Err(_) => false,
+            if connected {
+                let _ = status_tx.send(BridgeStatus::Reconnecting);
+                loop {
+                    let retry = tokio::select! {
+                        _ = task_cancel.cancelled() => break 'outer,
+                        _ = tokio::time::sleep(delay) => connect_async(
+                            match connect_request(&task_registration.host_origin, &task_registration.bearer_token) {
+                                Ok(request) => request,
+                                Err(_) => break 'outer,
+                            }
+                        ).await,
                     };
-                    if !sent {
-                        break;
-                    }
-                }
-                batch = subscription.next_batch() => {
-                    let Ok(batch) = batch else {
-                        break;
-                    };
-                    let mut sent = true;
-                    for event in batch.iter() {
-                        let packet = BridgeClientMessage::Event { event: event.clone() };
-                        sent = match serde_json::to_string(&packet) {
-                            Ok(text) => send_bounded(&mut sink, Message::Text(text.into())).await,
-                            Err(_) => false,
-                        };
-                        if !sent {
-                            break;
-                        }
-                    }
-                    if !sent {
-                        break;
-                    }
-                }
-                _ = heartbeat.tick() => {
-                    let sent = match serde_json::to_string(&BridgeClientMessage::Heartbeat) {
-                        Ok(text) => send_bounded(&mut sink, Message::Text(text.into())).await,
-                        Err(_) => false,
-                    };
-                    if !sent {
-                        break;
-                    }
-                }
-                incoming = source.next() => {
-                    match incoming {
-                        Some(Ok(Message::Text(text))) => {
-                            if let Ok(message) = serde_json::from_str::<BridgeServerMessage>(&text) {
-                                if matches!(message, BridgeServerMessage::Close) {
-                                    break;
-                                }
-                                if matches!(message, BridgeServerMessage::Registered { .. }) {
-                                    continue;
-                                }
-                                let _ = cmd_tx.send(BridgeCommand {
-                                    message,
-                                    reply: out_tx.clone(),
-                                }).await;
+                    match retry {
+                        Ok((mut fresh, _)) => {
+                            if register_stream(&mut fresh, &task_registration).await.is_ok() {
+                                stream = fresh;
+                                delay = Duration::from_secs(1);
+                                let _ = status_tx.send(BridgeStatus::Connected);
+                                continue 'outer;
                             }
                         }
-                        Some(Ok(Message::Ping(payload))) => {
-                            if !send_bounded(&mut sink, Message::Pong(payload)).await {
-                                break;
-                            }
+                        Err(error) if is_auth_failure(&error) => {
+                            let _ = status_tx.send(BridgeStatus::AuthFailed);
+                            break 'outer;
                         }
-                        Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
-                        _ => {}
+                        Err(_) => {}
                     }
+                    delay = (delay * 2).min(Duration::from_secs(15));
                 }
             }
+            break;
         }
     });
     Ok(LiveBridge {
         commands: cmd_rx,
         cancel,
+        status: status_rx,
     })
+}
+
+async fn serve_connection(
+    stream: &mut WsStream,
+    store: &LocalEventStore,
+    session_id: Uuid,
+    cmd_tx: &mpsc::Sender<BridgeCommand>,
+    out_tx: &mpsc::Sender<BridgeClientMessage>,
+    out_rx: &mut mpsc::Receiver<BridgeClientMessage>,
+    task_cancel: &CancellationToken,
+) -> bool {
+    let (mut sink, mut source) = stream.split();
+    let mut subscription = match store.subscribe(session_id, 0).await {
+        Ok(subscription) => subscription,
+        Err(_) => {
+            let _ = send_bounded(&mut sink, Message::Close(None)).await;
+            return false;
+        }
+    };
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = task_cancel.cancelled() => {
+                let _ = send_bounded(&mut sink, Message::Close(None)).await;
+                return false;
+            }
+            Some(message) = out_rx.recv() => {
+                let sent = match serde_json::to_string(&message) {
+                    Ok(text) => send_bounded(&mut sink, Message::Text(text.into())).await,
+                    Err(_) => false,
+                };
+                if !sent {
+                    return true;
+                }
+            }
+            batch = subscription.next_batch() => {
+                let Ok(batch) = batch else {
+                    return true;
+                };
+                let mut sent = true;
+                for event in batch.iter() {
+                    let packet = BridgeClientMessage::Event { event: event.clone() };
+                    sent = match serde_json::to_string(&packet) {
+                        Ok(text) => send_bounded(&mut sink, Message::Text(text.into())).await,
+                        Err(_) => false,
+                    };
+                    if !sent {
+                        break;
+                    }
+                }
+                if !sent {
+                    return true;
+                }
+            }
+            _ = heartbeat.tick() => {
+                let sent = match serde_json::to_string(&BridgeClientMessage::Heartbeat) {
+                    Ok(text) => send_bounded(&mut sink, Message::Text(text.into())).await,
+                    Err(_) => false,
+                };
+                if !sent {
+                    return true;
+                }
+            }
+            incoming = source.next() => {
+                match incoming {
+                    Some(Ok(Message::Text(text))) => {
+                        if let Ok(message) = serde_json::from_str::<BridgeServerMessage>(&text) {
+                            if matches!(message, BridgeServerMessage::Close) {
+                                return false;
+                            }
+                            if matches!(message, BridgeServerMessage::Registered { .. }) {
+                                continue;
+                            }
+                            let _ = cmd_tx.send(BridgeCommand {
+                                message,
+                                reply: out_tx.clone(),
+                            }).await;
+                        }
+                    }
+                    Some(Ok(Message::Ping(payload))) => {
+                        if !send_bounded(&mut sink, Message::Pong(payload)).await {
+                            return true;
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return true,
+                    _ => {}
+                }
+            }
+        }
+    }
 }
 
 pub async fn reply_bridge(

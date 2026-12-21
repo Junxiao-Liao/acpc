@@ -529,13 +529,63 @@ impl SetupScreen {
     }
 }
 
+pub const BRIDGE_TOKEN_MASK: &str = "••••••••";
+
 #[derive(Clone)]
 pub struct BridgeOverlay {
     pub origin: TextInput,
     pub token: TextInput,
     pub focused: usize,
+    pub enabled: bool,
     pub connected: bool,
+    pub has_saved_token: bool,
     pub error: String,
+}
+
+impl BridgeOverlay {
+    pub fn slot_count(&self) -> usize {
+        if self.enabled || self.has_saved_token {
+            4
+        } else {
+            3
+        }
+    }
+
+    pub fn primary_label(&self) -> &'static str {
+        if self.enabled {
+            "Save & Reconnect"
+        } else {
+            "Enable & Connect"
+        }
+    }
+
+    pub fn secondary_label(&self) -> &'static str {
+        if self.enabled {
+            "Disable Bridge"
+        } else {
+            "Clear saved"
+        }
+    }
+
+    pub fn resolved_token(&self) -> Option<String> {
+        let value = self.token.value().trim();
+        if value == BRIDGE_TOKEN_MASK {
+            None
+        } else {
+            Some(value.to_owned())
+        }
+    }
+
+    pub fn inputs_valid(&self) -> bool {
+        if self.origin.value().trim().is_empty() {
+            return false;
+        }
+        let token = self.token.value().trim();
+        if token.is_empty() {
+            return false;
+        }
+        token != BRIDGE_TOKEN_MASK || self.has_saved_token
+    }
 }
 
 pub fn session_matches(item: &LocalSessionSummary, query: &str) -> bool {

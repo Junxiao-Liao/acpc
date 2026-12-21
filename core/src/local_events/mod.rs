@@ -1,4 +1,5 @@
 mod binding;
+mod bridge_token;
 mod config_store;
 mod config_store_tiers;
 mod database;

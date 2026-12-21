@@ -119,11 +119,13 @@ pub enum UiAction {
     NewSession,
     StartLogin,
     OpenFormOverlay,
-    ConnectBridge {
+    EnableBridge {
         origin: String,
-        token: String,
+        token: Option<String>,
     },
-    DisconnectBridge,
+    DisableBridge,
+    ClearBridge,
+    OpenBridgeOverlay,
     Quit,
 }
 

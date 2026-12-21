@@ -58,7 +58,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     },
     SlashCommand {
         name: "/bridge",
-        description: "Connect or disconnect remote bridge",
+        description: "Configure persistent remote bridge",
         completes_on_enter: false,
     },
     SlashCommand {

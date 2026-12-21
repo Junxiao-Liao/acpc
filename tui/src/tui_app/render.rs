@@ -455,6 +455,10 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
     }
     if state.bridge_active {
         items.push(("bridge".to_owned(), ok_color(), None));
+    } else if state.bridge_reconnecting {
+        items.push(("bridge: reconnecting".to_owned(), warn_color(), None));
+    } else if state.bridge_auth_failed {
+        items.push(("bridge: auth failed".to_owned(), err_color(), None));
     }
     if !state.usage_summary.is_empty() {
         items.push((state.usage_summary.clone(), text_muted_color(), None));

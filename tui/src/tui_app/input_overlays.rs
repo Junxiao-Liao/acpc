@@ -481,13 +481,14 @@ pub fn handle_overlay_key(
 }
 
 fn handle_bridge_key(ov: &mut BridgeOverlay, key: KeyEvent, keep_overlay: &mut bool) -> UiAction {
+    let slots = ov.slot_count();
     match key.code {
         KeyCode::Tab | KeyCode::Down => {
-            ov.focused = (ov.focused + 1) % 3;
+            ov.focused = (ov.focused + 1) % slots;
             UiAction::None
         }
         KeyCode::BackTab | KeyCode::Up => {
-            ov.focused = (ov.focused + 2) % 3;
+            ov.focused = (ov.focused + slots - 1) % slots;
             UiAction::None
         }
         KeyCode::Enter => {
@@ -495,18 +496,22 @@ fn handle_bridge_key(ov: &mut BridgeOverlay, key: KeyEvent, keep_overlay: &mut b
                 ov.focused += 1;
                 return UiAction::None;
             }
-            if ov.connected {
+            if ov.focused == 3 {
                 *keep_overlay = false;
-                return UiAction::DisconnectBridge;
+                return if ov.enabled {
+                    UiAction::DisableBridge
+                } else {
+                    UiAction::ClearBridge
+                };
             }
-            if ov.origin.value().trim().is_empty() || ov.token.value().trim().is_empty() {
+            if !ov.inputs_valid() {
                 ov.error = "Host URL and JWT token are required.".to_owned();
                 return UiAction::None;
             }
             *keep_overlay = false;
-            UiAction::ConnectBridge {
+            UiAction::EnableBridge {
                 origin: ov.origin.value().trim().to_owned(),
-                token: ov.token.value().trim().to_owned(),
+                token: ov.resolved_token(),
             }
         }
         _ => {

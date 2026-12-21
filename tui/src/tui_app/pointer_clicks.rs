@@ -447,18 +447,25 @@ pub fn dispatch_click(
         }
         HitTarget::BridgeSubmit => {
             if let Some(Overlay::Bridge(ov)) = state.overlay.take() {
-                if ov.connected {
-                    return UiAction::DisconnectBridge;
-                }
-                if ov.origin.value().trim().is_empty() || ov.token.value().trim().is_empty() {
+                if !ov.inputs_valid() {
                     let mut ov = ov;
                     ov.error = "Host URL and JWT token are required.".to_owned();
                     state.overlay = Some(Overlay::Bridge(ov));
                     return UiAction::None;
                 }
-                return UiAction::ConnectBridge {
+                return UiAction::EnableBridge {
                     origin: ov.origin.value().trim().to_owned(),
-                    token: ov.token.value().trim().to_owned(),
+                    token: ov.resolved_token(),
+                };
+            }
+            UiAction::None
+        }
+        HitTarget::BridgeSecondary => {
+            if let Some(Overlay::Bridge(ov)) = state.overlay.take() {
+                return if ov.enabled {
+                    UiAction::DisableBridge
+                } else {
+                    UiAction::ClearBridge
                 };
             }
             UiAction::None

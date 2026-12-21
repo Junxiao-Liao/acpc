@@ -56,6 +56,20 @@ pub(super) async fn ensure_schema_compatibility(
         "title",
         "ALTER TABLE sessions ADD COLUMN title TEXT",
     )
+    .await?;
+    ensure_table_column(
+        connection,
+        "local_settings",
+        "bridge_origin",
+        "ALTER TABLE local_settings ADD COLUMN bridge_origin TEXT",
+    )
+    .await?;
+    ensure_table_column(
+        connection,
+        "local_settings",
+        "bridge_enabled",
+        "ALTER TABLE local_settings ADD COLUMN bridge_enabled INTEGER NOT NULL DEFAULT 0",
+    )
     .await
 }
 

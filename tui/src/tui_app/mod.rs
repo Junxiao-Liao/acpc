@@ -218,7 +218,16 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     let (bg_tx, mut bg_rx) = mpsc::unbounded_channel::<BgResult>();
     let (sess_tx, mut sess_rx) = mpsc::unbounded_channel::<SessionBgResult>();
     let mut active: Option<ActiveSession> = None;
-    let mut pending_bridge = bridge_host.zip(bridge_token);
+    let cli_bridge = bridge_host.zip(bridge_token);
+    let saved_bridge = if cli_bridge.is_none()
+        && snapshot.settings.bridge_enabled
+        && let Some(origin) = snapshot.settings.bridge_origin.clone()
+    {
+        store.load_bridge_token().await.ok().flatten().map(|token| (origin, token))
+    } else {
+        None
+    };
+    let mut bridge_config = cli_bridge.or(saved_bridge);
 
     state.cached_setup = Some(snapshot.clone());
     spawn_load_sessions(store.clone(), bg_tx.clone());
@@ -256,7 +265,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             cancel,
             sess_tx.clone(),
         );
-    } else if pending_bridge.is_some() {
+    } else if bridge_config.is_some() {
         let target_label = state.harness.clone();
         let (op_id, cancel) = state.start_pending_op(
             PendingOpKind::ConnectingSession,
@@ -369,6 +378,18 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             dirty = false;
             force_full_redraw = false;
         }
+        if let Some(live) = bridge.as_ref() {
+            use crate::remote_bridge::BridgeStatus;
+            let status = *live.status.borrow();
+            state.bridge_reconnecting = matches!(status, BridgeStatus::Reconnecting);
+            state.bridge_auth_failed = matches!(status, BridgeStatus::AuthFailed);
+            if state.bridge_auth_failed {
+                state.bridge_active = false;
+            }
+        } else {
+            state.bridge_reconnecting = false;
+            state.bridge_auth_failed = false;
+        }
         tokio::select! {
             _ = scheduler.next_wakeup(&state, login_attempt.is_some()) => {
                 state.tick = state.tick.wrapping_add(1);
@@ -418,7 +439,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                     sess_res,
                     &mut active,
                     &mut bridge,
-                    &mut pending_bridge,
+                    &bridge_config,
                     &store,
                     &local_cwd,
                     &bg_tx,
@@ -457,6 +478,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                             &store,
                             &local_cwd,
                             &mut bridge,
+                            &mut bridge_config,
                             &mut login_attempt,
                             &bg_tx,
                             &sess_tx,

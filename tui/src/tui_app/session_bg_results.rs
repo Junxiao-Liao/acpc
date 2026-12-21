@@ -15,7 +15,7 @@ pub async fn apply_session_bg_result(
     result: SessionBgResult,
     active: &mut Option<ActiveSession>,
     bridge: &mut Option<LiveBridge>,
-    pending_bridge: &mut Option<(String, String)>,
+    bridge_config: &Option<(String, String)>,
     store: &LocalEventStore,
     local_cwd: &Path,
     bg_tx: &mpsc::UnboundedSender<BgResult>,
@@ -75,13 +75,21 @@ pub async fn apply_session_bg_result(
                             break;
                         }
                     }
-                    if let Some((host, token)) = pending_bridge.take()
-                        && let Ok(opened) =
-                            open_bridge(&started, store, local_cwd, &state.harness, host, token)
-                                .await
-                    {
-                        state.bridge_active = true;
-                        *bridge = Some(opened);
+                    if let Some((host, token)) = bridge_config.clone() {
+                        match open_bridge(&started, store, local_cwd, &state.harness, host, token)
+                            .await
+                        {
+                            Ok(opened) => {
+                                state.bridge_active = true;
+                                *bridge = Some(opened);
+                            }
+                            Err(error) => {
+                                state.set_toast(
+                                    format!("Bridge attach failed: {error}"),
+                                    ToastKind::Error,
+                                );
+                            }
+                        }
                     }
                     *active = Some(started);
                     state.overlay = None;

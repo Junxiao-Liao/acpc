@@ -166,6 +166,10 @@ pub struct LocalSettings {
     pub approval_mode: String,
     pub handoff: Option<HandoffPolicy>,
     pub additional_directories: Vec<String>,
+    #[serde(default)]
+    pub bridge_origin: Option<String>,
+    #[serde(default)]
+    pub bridge_enabled: bool,
 }
 
 impl Default for LocalSettings {
@@ -184,6 +188,8 @@ impl Default for LocalSettings {
             approval_mode: default_approval_mode(),
             handoff: None,
             additional_directories: Vec::new(),
+            bridge_origin: None,
+            bridge_enabled: false,
         }
     }
 }

@@ -50,6 +50,7 @@ pub enum HitTarget {
     PickerAction(&'static str),
     BridgeField(usize),
     BridgeSubmit,
+    BridgeSecondary,
     NewSession,
     CloseOverlay,
 }

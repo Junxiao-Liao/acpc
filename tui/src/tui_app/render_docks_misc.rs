@@ -13,6 +13,7 @@ use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
     accent_color, accent_style, err_style, ok_color, ok_style, row_focus_bg, surface_bg,
     text_color, text_faint_color, text_muted_color, text_muted_style, text_strong_style,
+    warn_color,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, button_span, full_row, render_dock_chrome, render_scrollbar,
@@ -253,6 +254,7 @@ pub(crate) fn render_bridge_dock(
         9,
         "Remote-Control Bridge",
         "Tab move · Enter submit · Esc close",
+
         hit_map,
     );
     let w = inner.width as usize;
@@ -262,11 +264,15 @@ pub(crate) fn render_bridge_dock(
         Span::styled(
             if ov.connected {
                 "Connected"
+            } else if ov.enabled {
+                "Enabled"
             } else {
-                "Disconnected"
+                "Disabled"
             },
             Style::default().fg(if ov.connected {
                 ok_color()
+            } else if ov.enabled {
+                warn_color()
             } else {
                 text_faint_color()
             }),
@@ -306,8 +312,17 @@ pub(crate) fn render_bridge_dock(
         w,
         "JWT Token",
         14,
-        ov.token
-            .render_spans(ov.focused == 1, "paste bearer JWT", true, field_w, bg1),
+        ov.token.render_spans(
+            ov.focused == 1,
+            if ov.has_saved_token {
+                "saved token kept when unchanged"
+            } else {
+                "paste bearer JWT"
+            },
+            true,
+            field_w,
+            bg1,
+        ),
         "",
     ));
     hit_map.push_target(
@@ -315,18 +330,24 @@ pub(crate) fn render_bridge_dock(
         HitTarget::BridgeField(1),
     );
     lines.push(Line::raw(""));
-    let label = if ov.connected {
-        "Disconnect Bridge"
-    } else {
-        "Connect Bridge"
-    };
-    let btn = button_span(label, ov.focused == 2, accent_color());
+    let btn = button_span(ov.primary_label(), ov.focused == 2, accent_color());
     let bw = btn.content.as_ref().width() as u16;
     hit_map.push_target(
         Rect::new(inner.x + 2, inner.y + 4, bw, 1),
         HitTarget::BridgeSubmit,
     );
-    lines.push(Line::from(vec![Span::raw("  "), btn]));
+    let mut button_row = vec![Span::raw("  "), btn];
+    if ov.slot_count() > 3 {
+        let secondary = button_span(ov.secondary_label(), ov.focused == 3, warn_color());
+        let sw = secondary.content.as_ref().width() as u16;
+        hit_map.push_target(
+            Rect::new(inner.x + 4 + bw, inner.y + 4, sw, 1),
+            HitTarget::BridgeSecondary,
+        );
+        button_row.push(Span::raw("  "));
+        button_row.push(secondary);
+    }
+    lines.push(Line::from(button_row));
     if !ov.error.is_empty() {
         lines.push(Line::from(Span::styled(
             format!("  × {}", ov.error),

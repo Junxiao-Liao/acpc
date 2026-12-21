@@ -33,6 +33,7 @@ pub async fn apply_idle_action(
     store: &LocalEventStore,
     local_cwd: &Path,
     bridge: &mut Option<LiveBridge>,
+    bridge_config: &mut Option<(String, String)>,
     login_attempt: &mut Option<HarnessLoginAttempt>,
     bg_tx: &mpsc::UnboundedSender<BgResult>,
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
@@ -512,7 +513,68 @@ pub async fn apply_idle_action(
                 Err(error) => state.set_toast(format!("Login failed: {error}"), ToastKind::Error),
             }
         }
-        UiAction::ConnectBridge { origin, token } => {
+        UiAction::OpenBridgeOverlay => {
+            let settings = store
+                .load_settings()
+                .await
+                .unwrap_or_else(|_| Default::default());
+            let has_saved_token = store
+                .load_bridge_token()
+                .await
+                .ok()
+                .flatten()
+                .is_some()
+                || bridge_config.is_some();
+            let active_origin = bridge_config
+                .as_ref()
+                .map(|(host, _)| host.clone())
+                .or(settings.bridge_origin.clone());
+            let mut overlay = crate::tui_app::overlay_state::BridgeOverlay {
+                origin: Default::default(),
+                token: Default::default(),
+                focused: 0,
+                enabled: settings.bridge_enabled,
+                connected: state.bridge_active,
+                has_saved_token,
+                error: String::new(),
+            };
+            if let Some(origin) = active_origin {
+                overlay.origin.set_value(origin);
+            }
+            if has_saved_token {
+                overlay
+                    .token
+                    .set_value(crate::tui_app::overlay_state::BRIDGE_TOKEN_MASK.to_owned());
+            }
+            state.overlay = Some(Overlay::Bridge(overlay));
+        }
+        UiAction::EnableBridge { origin, token } => {
+            let token = match token {
+                Some(token) if !token.is_empty() => Some(token),
+                _ => match bridge_config.as_ref().map(|(_, saved)| saved.clone()) {
+                    Some(saved) => Some(saved),
+                    None => store.load_bridge_token().await.ok().flatten(),
+                },
+            };
+            let Some(token) = token else {
+                state.set_toast("Bridge token missing.", ToastKind::Error);
+                return;
+            };
+            let mut settings = store
+                .load_settings()
+                .await
+                .unwrap_or_else(|_| Default::default());
+            settings.bridge_origin = Some(origin.clone());
+            settings.bridge_enabled = true;
+            if let Err(error) = store.save_settings(&settings).await {
+                state.set_toast(format!("Bridge settings save failed: {error}"), ToastKind::Error);
+                return;
+            }
+            if let Err(error) = store.save_bridge_token(&token).await {
+                state.set_toast(format!("Bridge token save failed: {error}"), ToastKind::Error);
+                return;
+            }
+            *bridge_config = Some((origin.clone(), token.clone()));
             if let Some(live) = active.as_ref() {
                 if let Some(old) = bridge.take() {
                     old.cancel.cancel();
@@ -528,14 +590,52 @@ pub async fn apply_idle_action(
                         state.set_toast(format!("Bridge failed: {error}"), ToastKind::Error);
                     }
                 }
+            } else {
+                state.bridge_active = false;
+                if spawn_connect_current(store, local_cwd, state, sess_tx, None) {
+                    state.set_toast(
+                        "Bridge enabled; connecting the session...",
+                        ToastKind::Success,
+                    );
+                } else {
+                    state.set_toast(
+                        "Bridge enabled; it attaches once a session starts.",
+                        ToastKind::Info,
+                    );
+                }
             }
         }
-        UiAction::DisconnectBridge => {
+        UiAction::DisableBridge => {
+            let mut settings = store
+                .load_settings()
+                .await
+                .unwrap_or_else(|_| Default::default());
+            settings.bridge_enabled = false;
+            if let Err(error) = store.save_settings(&settings).await {
+                state.set_toast(format!("Bridge settings save failed: {error}"), ToastKind::Error);
+            }
+            *bridge_config = None;
             if let Some(old) = bridge.take() {
                 old.cancel.cancel();
             }
             state.bridge_active = false;
-            state.set_toast("Remote-control bridge disconnected.", ToastKind::Info);
+            state.set_toast("Remote-control bridge disabled.", ToastKind::Info);
+        }
+        UiAction::ClearBridge => {
+            let mut settings = store
+                .load_settings()
+                .await
+                .unwrap_or_else(|_| Default::default());
+            settings.bridge_enabled = false;
+            settings.bridge_origin = None;
+            let _ = store.save_settings(&settings).await;
+            let _ = store.clear_bridge_token().await;
+            *bridge_config = None;
+            if let Some(old) = bridge.take() {
+                old.cancel.cancel();
+            }
+            state.bridge_active = false;
+            state.set_toast("Saved bridge credentials cleared.", ToastKind::Info);
         }
     }
 }

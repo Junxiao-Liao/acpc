@@ -217,7 +217,8 @@ impl LocalEventStore {
             .query(
                 "SELECT tier_mode, lead_harness_id, lead_model_id, middle_harness_id, middle_model_id,
                         worker_harness_id, worker_model_id, allow_automated_workers, layering_policy,
-                        theme, approval_mode, handoff_summarize_harness_id, handoff_minimum_events
+                        theme, approval_mode, handoff_summarize_harness_id, handoff_minimum_events,
+                        bridge_origin, bridge_enabled
                  FROM local_settings WHERE id = 1",
                 (),
             )
@@ -240,6 +241,8 @@ impl LocalEventStore {
             let approval_mode = optional_text(&row, 10)?.unwrap_or_else(|| "manual".to_owned());
             let handoff_harness = optional_text(&row, 11)?;
             let handoff_min: i64 = row.get(12)?;
+            let bridge_origin = optional_text(&row, 13)?;
+            let bridge_flag: i64 = row.get(14)?;
             let handoff = handoff_harness.map(|summarize_with| HandoffPolicy {
                 summarize_with,
                 minimum_events: u64::try_from(handoff_min).unwrap_or(0),
@@ -258,6 +261,8 @@ impl LocalEventStore {
                 approval_mode,
                 handoff,
                 additional_directories: Vec::new(),
+                bridge_origin,
+                bridge_enabled: bridge_flag != 0,
             }
         } else {
             LocalSettings::default()
@@ -535,8 +540,9 @@ fn save_settings_tx(
                     middle_harness_id, middle_model_id,
                     worker_harness_id, worker_model_id,
                     allow_automated_workers, layering_policy, theme, approval_mode,
-                    handoff_summarize_harness_id, handoff_minimum_events
-                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                    handoff_summarize_harness_id, handoff_minimum_events,
+                    bridge_origin, bridge_enabled
+                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                  ON CONFLICT(id) DO UPDATE SET
                     tier_mode = excluded.tier_mode,
                     lead_harness_id = excluded.lead_harness_id,
@@ -550,7 +556,9 @@ fn save_settings_tx(
                     theme = excluded.theme,
                     approval_mode = excluded.approval_mode,
                     handoff_summarize_harness_id = excluded.handoff_summarize_harness_id,
-                    handoff_minimum_events = excluded.handoff_minimum_events",
+                    handoff_minimum_events = excluded.handoff_minimum_events,
+                    bridge_origin = excluded.bridge_origin,
+                    bridge_enabled = excluded.bridge_enabled",
                 turso::params![
                     settings.tier_mode.as_str().to_owned(),
                     nullable_text(settings.lead_harness.as_deref()),
@@ -564,7 +572,9 @@ fn save_settings_tx(
                     settings.theme.trim().to_owned(),
                     settings.approval_mode.trim().to_owned(),
                     nullable_text(handoff_harness),
-                    handoff_min
+                    handoff_min,
+                    nullable_text(settings.bridge_origin.as_deref()),
+                    i64::from(settings.bridge_enabled)
                 ],
             )
             .await?;

@@ -151,6 +151,8 @@ CREATE TABLE IF NOT EXISTS local_settings (
     approval_mode TEXT NOT NULL DEFAULT 'manual',
     handoff_summarize_harness_id TEXT,
     handoff_minimum_events INTEGER NOT NULL DEFAULT 0,
+    bridge_origin TEXT,
+    bridge_enabled INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (lead_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
     FOREIGN KEY (middle_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
     FOREIGN KEY (worker_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,

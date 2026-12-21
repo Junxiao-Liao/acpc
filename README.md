@@ -66,7 +66,7 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/new`, `/clear` | Start a new session |
 | `/login` | Run the configured login command for the active harness |
 | `/detail` | Toggle concise/full transcript detail in `--plain` (`/detail concise|full`); in the TUI, `Ctrl+O` toggles detail |
-| `/bridge` | Connect or disconnect the remote-control bridge to a hosted server |
+| `/bridge` | Configure the persistent remote-control bridge (saved host/token, auto-attach & reconnect) |
 | `/copy [last\|code\|all]` | Copy the last assistant message, last code block, or full transcript to the clipboard |
 | `/tree`, `/rewind` | Browse conversation turns and branches; rewind conversation-only to an earlier turn or fork from it |
 | `/fork` | Fork the conversation into a new independent session seeded with the verbatim transcript prefix |

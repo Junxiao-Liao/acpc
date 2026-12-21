@@ -1,8 +1,7 @@
 
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{BridgeOverlay, Overlay, SetupStep};
+use crate::tui_app::overlay_state::{Overlay, SetupStep};
 use crate::tui_app::state::{ToastKind, TuiState};
-use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::ThemeId;
 
 pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
@@ -112,14 +111,7 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
         return UiAction::None;
     }
     if text == "/bridge" {
-        state.overlay = Some(Overlay::Bridge(BridgeOverlay {
-            origin: TextInput::default(),
-            token: TextInput::default(),
-            focused: 0,
-            connected: state.bridge_active,
-            error: String::new(),
-        }));
-        return UiAction::None;
+        return UiAction::OpenBridgeOverlay;
     }
     if text == "/switch" {
         return UiAction::OpenSwitchOverlay;
