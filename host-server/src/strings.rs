@@ -68,3 +68,4 @@ pub(crate) const LOGIN_ATTEMPT_NOT_FOUND: &str = "api.login_attempt_not_found";
 pub(crate) const READ_ONLY_STREAM: &str = "api.read_only_stream";
 pub(crate) const PONG_TIMEOUT: &str = "api.pong_timeout";
 pub(crate) const PUSH_REVIEW_BODY: &str = "cloud.push_review_body";
+pub(crate) const HOSTED_STREAM_LIMIT_REACHED: &str = "cloud.hosted_stream_limit_reached";

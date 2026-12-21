@@ -73,3 +73,4 @@ _version = 1
 "cloud.invalid_push_subscription_keys" = "invalid push subscription keys"
 "cloud.invalid_push_endpoint" = "invalid push endpoint"
 "cloud.web_push_unavailable" = "web push unavailable"
+"cloud.hosted_stream_limit_reached" = "hosted stream limit reached"
