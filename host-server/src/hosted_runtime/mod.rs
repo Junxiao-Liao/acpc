@@ -2,6 +2,7 @@ mod command;
 mod config;
 mod probe;
 mod runtime;
+mod strings;
 #[cfg(feature = "cloud-catalog")]
 mod workspace;
 

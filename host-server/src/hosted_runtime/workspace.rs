@@ -4,9 +4,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::ensure;
 use axum::http::StatusCode;
+use rust_i18n::t;
 use uuid::Uuid;
 
 use crate::ApiError;
+use crate::hosted_runtime::strings::{
+    INVALID_WORKSPACE_ROOT, WORKSPACE_BUSY, WORKSPACE_UNAVAILABLE,
+};
 
 pub(super) async fn validate_root(root: &Path) -> anyhow::Result<()> {
     let metadata = tokio::fs::symlink_metadata(root).await?;
@@ -19,7 +23,7 @@ pub(super) async fn validate_root(root: &Path) -> anyhow::Result<()> {
             && root.to_str().is_some_and(|text| !text
                 .chars()
                 .any(|c| c == ',' || c == ':' || c == '\\' || c.is_control())),
-        "invalid hosted workspace root"
+        t!(INVALID_WORKSPACE_ROOT).to_string()
     );
     Ok(())
 }
@@ -55,7 +59,7 @@ fn open(root: &Path, chat: Uuid) -> Result<WorkspaceLease, ApiError> {
     match file.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
-            return Err(ApiError(StatusCode::CONFLICT, "hosted chat workspace busy"));
+            return Err(ApiError(StatusCode::CONFLICT, WORKSPACE_BUSY));
         }
         Err(TryLockError::Error(_)) => return Err(unavailable()),
     }
@@ -79,8 +83,5 @@ fn open(root: &Path, chat: Uuid) -> Result<WorkspaceLease, ApiError> {
 }
 
 fn unavailable() -> ApiError {
-    ApiError(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "hosted chat workspace unavailable",
-    )
+    ApiError(StatusCode::SERVICE_UNAVAILABLE, WORKSPACE_UNAVAILABLE)
 }

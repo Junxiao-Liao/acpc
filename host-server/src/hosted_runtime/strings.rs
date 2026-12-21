@@ -1,0 +1,15 @@
+pub(super) const INVALID_CONFIGURATION: &str = "cloud.invalid_hosted_runtime_configuration";
+#[cfg(feature = "cloud-catalog")]
+pub(super) const NO_DEFAULT_TARGET: &str = "cloud.hosted_runtime_no_default_target";
+#[cfg(feature = "cloud-catalog")]
+pub(super) const TARGET_UNAVAILABLE: &str = "cloud.hosted_runtime_target_unavailable";
+pub(super) const ROOTLESS_PODMAN_UNAVAILABLE: &str = "cloud.rootless_podman_unavailable";
+pub(super) const LAUNCH_FAILED: &str = "cloud.hosted_runtime_launch_failed";
+pub(super) const ACP_INITIALIZATION_FAILED: &str = "cloud.hosted_runtime_acp_initialization_failed";
+pub(super) const ACP_SESSION_FAILED: &str = "cloud.hosted_runtime_acp_session_failed";
+#[cfg(feature = "cloud-catalog")]
+pub(super) const INVALID_WORKSPACE_ROOT: &str = "cloud.invalid_hosted_workspace_root";
+#[cfg(feature = "cloud-catalog")]
+pub(super) const WORKSPACE_BUSY: &str = "cloud.hosted_chat_workspace_busy";
+#[cfg(feature = "cloud-catalog")]
+pub(super) const WORKSPACE_UNAVAILABLE: &str = "cloud.hosted_chat_workspace_unavailable";

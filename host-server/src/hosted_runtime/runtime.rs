@@ -2,6 +2,7 @@ use std::path::Path;
 
 use acpc_core::{NativeConnection, Peer, Session, connect_process};
 use anyhow::anyhow;
+use rust_i18n::t;
 #[cfg(feature = "cloud-catalog")]
 use uuid::Uuid;
 
@@ -11,6 +12,9 @@ use crate::hosted_runtime::command::ContainerCommands;
 #[cfg(feature = "cloud-catalog")]
 use crate::hosted_runtime::config::Target;
 use crate::hosted_runtime::config::{self, RuntimeConfig};
+use crate::hosted_runtime::strings::{
+    ACP_INITIALIZATION_FAILED, ACP_SESSION_FAILED, LAUNCH_FAILED,
+};
 #[cfg(feature = "cloud-catalog")]
 use crate::hosted_runtime::workspace::WorkspaceLease;
 
@@ -86,12 +90,12 @@ impl HostedRuntime {
 
 async fn start_container(commands: ContainerCommands, forms: bool) -> anyhow::Result<Session> {
     let transport = connect_process(commands.launch(), commands.remove())
-        .map_err(|_| anyhow!("hosted runtime launch failed"))?;
+        .map_err(|_| anyhow!(t!(LAUNCH_FAILED).to_string()))?;
     let connection = NativeConnection::open_with_forms(Peer::new(transport), forms)
         .await
-        .map_err(|_| anyhow!("hosted runtime ACP initialization failed"))?;
+        .map_err(|_| anyhow!(t!(ACP_INITIALIZATION_FAILED).to_string()))?;
     connection
         .new_session("/workspace")
         .await
-        .map_err(|_| anyhow!("hosted runtime ACP session failed"))
+        .map_err(|_| anyhow!(t!(ACP_SESSION_FAILED).to_string()))
 }

@@ -2,8 +2,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, ensure};
+use rust_i18n::t;
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
+
+use super::strings::INVALID_CONFIGURATION;
+#[cfg(feature = "cloud-catalog")]
+use super::strings::{NO_DEFAULT_TARGET, TARGET_UNAVAILABLE};
 
 const CONFIG_LIMIT: u64 = 64 * 1024;
 const ARGS_LIMIT: usize = 32 * 1024;
@@ -46,26 +51,26 @@ pub(crate) struct ModelBudget {
 pub(super) async fn read(path: &Path) -> anyhow::Result<RuntimeConfig> {
     let file = tokio::fs::File::open(path)
         .await
-        .map_err(|_| anyhow!("invalid hosted runtime configuration"))?;
+        .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?;
     let metadata = file
         .metadata()
         .await
-        .map_err(|_| anyhow!("invalid hosted runtime configuration"))?;
+        .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?;
     ensure!(
         metadata.is_file() && metadata.len() <= CONFIG_LIMIT,
-        "invalid hosted runtime configuration"
+        t!(INVALID_CONFIGURATION).to_string()
     );
     let mut bytes = Vec::new();
     file.take(CONFIG_LIMIT + 1)
         .read_to_end(&mut bytes)
         .await
-        .map_err(|_| anyhow!("invalid hosted runtime configuration"))?;
+        .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?;
     ensure!(
         bytes.len() as u64 <= CONFIG_LIMIT,
-        "invalid hosted runtime configuration"
+        t!(INVALID_CONFIGURATION).to_string()
     );
     let mut config: RuntimeConfig = serde_json::from_slice(&bytes)
-        .map_err(|_| anyhow!("invalid hosted runtime configuration"))?;
+        .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?;
     validate(&mut config).await?;
     Ok(config)
 }
@@ -78,12 +83,12 @@ impl RuntimeConfig {
             None => self
                 .default_target
                 .as_deref()
-                .ok_or_else(|| anyhow!("hosted runtime has no default target"))?,
+                .ok_or_else(|| anyhow!(t!(NO_DEFAULT_TARGET).to_string()))?,
         };
         self.targets
             .get_key_value(name)
             .map(|(name, target)| (name.as_str(), target))
-            .ok_or_else(|| anyhow!("hosted runtime target is unavailable"))
+            .ok_or_else(|| anyhow!(t!(TARGET_UNAVAILABLE).to_string()))
     }
 
     #[cfg(feature = "cloud-catalog")]
@@ -116,17 +121,17 @@ impl RuntimeConfig {
 async fn validate(config: &mut RuntimeConfig) -> anyhow::Result<()> {
     ensure!(
         config.podman.is_absolute(),
-        "invalid hosted runtime configuration"
+        t!(INVALID_CONFIGURATION).to_string()
     );
     config.podman = tokio::fs::canonicalize(&config.podman)
         .await
-        .map_err(|_| anyhow!("invalid hosted runtime configuration"))?;
+        .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?;
     ensure!(
         tokio::fs::metadata(&config.podman)
             .await
-            .map_err(|_| anyhow!("invalid hosted runtime configuration"))?
+            .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?
             .is_file(),
-        "invalid hosted runtime configuration"
+        t!(INVALID_CONFIGURATION).to_string()
     );
     validate_image(&config.image)?;
     validate_command(&config.command)?;
@@ -134,14 +139,14 @@ async fn validate(config: &mut RuntimeConfig) -> anyhow::Result<()> {
     for (name, target) in &config.targets {
         ensure!(
             !name.trim().is_empty() && name.len() <= 120 && !name.chars().any(char::is_control),
-            "invalid hosted runtime configuration"
+            t!(INVALID_CONFIGURATION).to_string()
         );
         validate_image(&target.image)?;
         validate_command(&target.command)?;
         validate_args(&target.args)?;
         ensure!(
             target.models.contains_key(&target.default_model),
-            "invalid hosted runtime configuration"
+            t!(INVALID_CONFIGURATION).to_string()
         );
         for (model, budget) in &target.models {
             ensure!(
@@ -150,14 +155,14 @@ async fn validate(config: &mut RuntimeConfig) -> anyhow::Result<()> {
                     && !model.chars().any(char::is_control)
                     && budget.context_tokens > budget.reserve_tokens
                     && matches!(budget.tokenizer.as_str(), "cl100k_base" | "o200k_base"),
-                "invalid hosted runtime configuration"
+                t!(INVALID_CONFIGURATION).to_string()
             );
         }
     }
     if let Some(default) = &config.default_target {
         ensure!(
             config.targets.contains_key(default),
-            "invalid hosted runtime configuration"
+            t!(INVALID_CONFIGURATION).to_string()
         );
     }
     #[cfg(feature = "cloud-catalog")]
@@ -169,14 +174,14 @@ async fn validate(config: &mut RuntimeConfig) -> anyhow::Result<()> {
 
 fn validate_image(image: &str) -> anyhow::Result<()> {
     let Some(digest) = image.strip_prefix("sha256:") else {
-        return Err(anyhow!("invalid hosted runtime configuration"));
+        return Err(anyhow!(t!(INVALID_CONFIGURATION).to_string()));
     };
     ensure!(
         digest.len() == 64
             && digest
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
-        "invalid hosted runtime configuration"
+        t!(INVALID_CONFIGURATION).to_string()
     );
     Ok(())
 }
@@ -188,7 +193,7 @@ fn validate_command(command: &str) -> anyhow::Result<()> {
             && !command.ends_with('/')
             && path.file_name().is_some()
             && !command.chars().any(char::is_control),
-        "invalid hosted runtime configuration"
+        t!(INVALID_CONFIGURATION).to_string()
     );
     Ok(())
 }
@@ -203,7 +208,7 @@ fn validate_args(args: &[String]) -> anyhow::Result<()> {
     });
     ensure!(
         total.is_some_and(|total| total <= ARGS_LIMIT),
-        "invalid hosted runtime configuration"
+        t!(INVALID_CONFIGURATION).to_string()
     );
     Ok(())
 }
