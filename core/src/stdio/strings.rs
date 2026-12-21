@@ -1,0 +1,13 @@
+pub(super) const SPAWN_FAILED: &str = "stdio.spawn_failed";
+pub(super) const STDIN_UNAVAILABLE: &str = "stdio.stdin_unavailable";
+pub(super) const STDOUT_UNAVAILABLE: &str = "stdio.stdout_unavailable";
+pub(super) const STDERR_UNAVAILABLE: &str = "stdio.stderr_unavailable";
+pub(super) const STDERR_CAPTURE_TIMED_OUT: &str = "stdio.stderr_capture_timed_out";
+pub(super) const PROCESS_OUTPUT_CLOSED: &str = "stdio.process_output_closed";
+pub(super) const PROCESS_EXITED: &str = "stdio.process_exited";
+pub(super) const SERIALIZE_OUTGOING_FAILED: &str = "stdio.serialize_outgoing_failed";
+pub(super) const OUTGOING_FRAME_LIMIT: &str = "stdio.outgoing_frame_limit";
+pub(super) const WRITE_INPUT_FAILED: &str = "stdio.write_input_failed";
+pub(super) const INVALID_OUTPUT_FRAME: &str = "stdio.invalid_output_frame";
+pub(super) const OUTPUT_FRAME_LIMIT: &str = "stdio.output_frame_limit";
+pub(super) const MALFORMED_JSON: &str = "stdio.malformed_json";

@@ -5,6 +5,7 @@ use std::process::Stdio;
 
 use anyhow::{Context, anyhow, ensure};
 use futures_util::{SinkExt, StreamExt};
+use rust_i18n::t;
 use serde_json::Value;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
@@ -13,6 +14,13 @@ use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 use crate::diagnostics::{LogFields, StderrCapture, log_error};
 use crate::transport::{CHANNEL_CAPACITY, MAX_FRAME_BYTES, WireTransport};
+use strings::{
+    INVALID_OUTPUT_FRAME, MALFORMED_JSON, OUTGOING_FRAME_LIMIT, OUTPUT_FRAME_LIMIT, PROCESS_EXITED,
+    PROCESS_OUTPUT_CLOSED, SERIALIZE_OUTGOING_FAILED, SPAWN_FAILED, STDERR_CAPTURE_TIMED_OUT,
+    STDERR_UNAVAILABLE, STDIN_UNAVAILABLE, STDOUT_UNAVAILABLE, WRITE_INPUT_FAILED,
+};
+
+mod strings;
 
 const SCRUBBED_ENVIRONMENT: &[&str] = &[
     "ACPC_BRIDGE_TOKEN",
@@ -48,19 +56,19 @@ pub fn connect_process(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     let command_label = format!("{program:?}", program = process.as_std().get_program());
-    let mut child = process.spawn().context("failed to spawn harness process")?;
+    let mut child = process.spawn().context(t!(SPAWN_FAILED).to_string())?;
     let stdin = child
         .stdin
         .take()
-        .ok_or_else(|| anyhow!("harness stdin was unavailable"))?;
+        .ok_or_else(|| anyhow!(t!(STDIN_UNAVAILABLE).to_string()))?;
     let stdout = child
         .stdout
         .take()
-        .ok_or_else(|| anyhow!("harness stdout was unavailable"))?;
+        .ok_or_else(|| anyhow!(t!(STDOUT_UNAVAILABLE).to_string()))?;
     let stderr = child
         .stderr
         .take()
-        .ok_or_else(|| anyhow!("harness stderr was unavailable"))?;
+        .ok_or_else(|| anyhow!(t!(STDERR_UNAVAILABLE).to_string()))?;
     let stderr_capture = StderrCapture::new();
     let drain = tokio::spawn(drain_stderr(stderr, stderr_capture.clone()));
     let (outgoing_sender, outgoing_receiver) = mpsc::channel(CHANNEL_CAPACITY);
@@ -193,15 +201,28 @@ async fn supervise_process(parts: Supervision) {
         .await
         .is_err()
     {
-        stderr_capture.push_line("[stderr capture timed out before process pipe closed]");
+        stderr_capture.push_line(&t!(STDERR_CAPTURE_TIMED_OUT));
     }
     let exited_with_error = exit_code.is_some_and(|code| code != 0);
     let closed_output_without_clean_exit = output_closed && exit_code != Some(0);
     if exited_with_error || closed_output_without_clean_exit {
         let tail = stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES);
         let message = exit_code.map_or_else(
-            || format!("harness process {command_label} closed its output before shutdown"),
-            |code| format!("harness process {command_label} exited with code {code}"),
+            || {
+                t!(
+                    PROCESS_OUTPUT_CLOSED,
+                    command_label = command_label.as_str()
+                )
+                .to_string()
+            },
+            |code| {
+                t!(
+                    PROCESS_EXITED,
+                    command_label = command_label.as_str(),
+                    code = code
+                )
+                .to_string()
+            },
         );
         log_error(
             "harness",
@@ -225,14 +246,14 @@ async fn write_frames(
     let mut frames = FramedWrite::new(stdin, codec);
     while let Some(value) = outgoing.recv().await {
         let line = serde_json::to_string(&value)
-            .map_err(|_| anyhow!("failed to serialize outgoing message"))?;
+            .map_err(|_| anyhow!(t!(SERIALIZE_OUTGOING_FAILED).to_string()))?;
         if line.len() > MAX_FRAME_BYTES {
-            anyhow::bail!("outgoing message exceeds the frame limit");
+            anyhow::bail!(t!(OUTGOING_FRAME_LIMIT).to_string());
         }
         frames
             .send(line)
             .await
-            .map_err(|error| anyhow!("failed to write harness input: {error}"))?;
+            .map_err(|error| anyhow!(t!(WRITE_INPUT_FAILED, error = error).to_string()))?;
     }
     Ok(())
 }
@@ -245,25 +266,26 @@ async fn read_frames(
     let codec = LinesCodec::new_with_max_length(MAX_FRAME_BYTES);
     let mut frames = FramedRead::new(stdout, codec);
     while let Some(frame) = frames.next().await {
-        let line = frame.map_err(|_| anyhow!("invalid harness output frame"))?;
+        let line = frame.map_err(|_| anyhow!(t!(INVALID_OUTPUT_FRAME).to_string()))?;
         ensure!(
             line.len() <= MAX_FRAME_BYTES,
-            "harness output exceeded the frame limit"
+            t!(OUTPUT_FRAME_LIMIT).to_string()
         );
         let message = match serde_json::from_str::<Value>(&line) {
             Ok(message) => message,
             Err(_) => {
                 let preview: String = line.chars().take(200).collect();
+                let message = t!(MALFORMED_JSON).to_string();
                 log_error(
                     "acp",
                     "malformed_frame",
-                    "harness emitted malformed JSON",
+                    message.clone(),
                     LogFields::new().details(serde_json::json!({
                         "preview": preview,
                         "stderr_tail": stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES),
                     })),
                 );
-                return Err(anyhow!("harness emitted malformed JSON"));
+                return Err(anyhow!(message));
             }
         };
         if incoming.send(Ok(message)).await.is_err() {
