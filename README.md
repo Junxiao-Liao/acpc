@@ -78,7 +78,6 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/cancel` | Cancel the active turn |
 | `/theme [name]` | Switch the terminal color theme |
 | `/help` | Show commands and keybindings |
-| `/quit`, `/exit` | Exit `acpc` |
 
 ## CLI commands
 

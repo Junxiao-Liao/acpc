@@ -93,10 +93,6 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         name: "/help",
         description: "Commands and keybindings",
     },
-    SlashCommand {
-        name: "/quit",
-        description: "Exit",
-    },
 ];
 
 pub fn match_slash_commands(input: &str) -> Vec<&'static SlashCommand> {

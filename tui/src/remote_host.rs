@@ -35,7 +35,7 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
     };
     println!("Connected to {origin}");
     println!(
-        "Commands: /projects, /chats, /new-project <title>, /new-chat <title>, /open <chat-id>, /quit"
+        "Commands: /projects, /chats, /new-project <title>, /new-chat <title>, /open <chat-id> (close stdin to exit)"
     );
     let mut active_chat: Option<(Uuid, i64)> = None;
     let stdin = io::stdin();
@@ -44,9 +44,6 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
-        }
-        if trimmed == "/quit" {
-            break;
         }
         if trimmed == "/projects" {
             let items: Vec<ProjectItem> =

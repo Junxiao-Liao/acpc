@@ -172,7 +172,7 @@ async fn handle_input_line(
     if line.trim().is_empty() {
         return Ok(());
     }
-    if line == "/quit" || line.starts_with("/switch ") {
+    if line.starts_with("/switch ") {
         *deferred = Some(line.to_owned());
         return Ok(());
     }
@@ -257,7 +257,7 @@ async fn handle_input_line(
     }
     if line.starts_with('/') {
         eprintln!(
-            "Use plain text for a prompt, /cancel-turn, /answer <JSON object>, /decline, /switch <harness>, or /quit."
+            "Use plain text for a prompt, /cancel-turn, /answer <JSON object>, /decline, or /switch <harness>."
         );
         return Ok(());
     }

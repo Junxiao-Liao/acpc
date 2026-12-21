@@ -90,7 +90,7 @@ def trial(acpc, codex, lh, harness, number, root, server):
             assert request_ready.wait(30), server.errors
             active = sample_window(child.pid)
             release_reply.set()
-            stdout, stderr = child.communicate(b"/quit\n", timeout=30)
+            stdout, stderr = child.communicate(b"", timeout=30)
             assert child.returncode == 0 and stdout == reply.encode(), (stdout, stderr, server.errors)
         finally:
             release_reply.set()

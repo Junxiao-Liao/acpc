@@ -8,9 +8,6 @@ use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::ThemeId;
 
 pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
-    if text == "/quit" || text == "/exit" {
-        return UiAction::Quit;
-    }
     if text == "/help" {
         state.overlay = Some(Overlay::Help { scroll: 0 });
         return UiAction::None;

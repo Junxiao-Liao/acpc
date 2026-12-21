@@ -2002,7 +2002,6 @@ def approval_origin_case():
             send_line(process, "root task")
             read_stderr_until(process.stderr.fileno(), captured_stderr, b"Approval: Worker write")
             send_line(process, "/approve")
-            send_line(process, "/quit")
             process.stdin.close()
             process.wait(timeout=30)
         except BaseException:
@@ -2059,7 +2058,6 @@ def worker_review_case():
                 if process.poll() is not None:
                     break
                 time.sleep(0.05)
-            send_line(process, "/quit")
             process.stdin.close()
             process.wait(timeout=30)
         except BaseException:
@@ -2484,7 +2482,6 @@ def worker_question_case():
                 if process.poll() is not None:
                     break
                 time.sleep(0.05)
-            send_line(process, "/quit")
             process.stdin.close()
             process.wait(timeout=30)
         except BaseException:

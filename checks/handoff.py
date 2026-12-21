@@ -195,10 +195,10 @@ def run_case(secondary, summarizer=None, orchestrated=False):
         data = root / "data"
         seed_handoff_db(data, log, secondary, summarizer, orchestrated)
         command = [str(executable()), "--harness", "source", "--cwd", str(workspace), "--data-dir", str(data)]
-        input_text = "hello\n/switch secondary\ncontinue\n/quit\n"
+        input_text = "hello\n/switch secondary\ncontinue\n"
         if orchestrated:
             command.extend(["--worker", "worker", "--allow-automated-workers"])
-            input_text = "hello\n/switch secondary\n/quit\n"
+            input_text = "hello\n/switch secondary\n"
         completed = subprocess.run(command, input=input_text, capture_output=True, text=True, timeout=30)
         records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
         session_id = None

@@ -144,7 +144,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             state.overlay = None;
             state.last_ctrl_c = Some(Instant::now());
             state.set_toast(
-                "Press Ctrl+C again to exit (or type /quit).",
+                "Press Ctrl+C again to exit.",
                 ToastKind::Info,
             );
             return UiAction::None;
@@ -168,7 +168,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         }
         state.last_ctrl_c = Some(now);
         state.set_toast(
-            "Press Ctrl+C again to exit (or type /quit).",
+            "Press Ctrl+C again to exit.",
             ToastKind::Info,
         );
         return UiAction::None;

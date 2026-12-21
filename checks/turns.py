@@ -205,7 +205,7 @@ def cancel_case(version):
         process.stdin.write("first\n")
         process.stdin.flush()
         wait_for_marker(marker)
-        process.stdin.write("second\n/cancel-turn\n/quit\n")
+        process.stdin.write("second\n/cancel-turn\n")
         process.stdin.close()
         try:
             process.wait(timeout=15)

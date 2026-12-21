@@ -228,9 +228,6 @@ pub async fn run_plain_or_oneshot(
             continue;
         }
         if let Some(command) = deferred.take() {
-            if command == "/quit" {
-                break Ok(());
-            }
             let previous_harness = context.current_harness.clone();
             handle_switch(
                 session,
@@ -276,9 +273,6 @@ pub async fn run_plain_or_oneshot(
             IdleInput::Line(Some(line)) => {
                 if line.trim().is_empty() {
                     continue;
-                }
-                if line == "/quit" || line == "/exit" {
-                    break Ok(());
                 }
                 if line.starts_with("/switch ") {
                     let previous_harness = context.current_harness.clone();
@@ -379,7 +373,7 @@ pub async fn run_plain_or_oneshot(
                 }
                 if line.starts_with('/') {
                     eprintln!(
-                        "Use plain text for a prompt, /cancel-turn, /switch <harness>, /model [query], /effort [level], /detail [concise|full], /workers, /export [path], /research [depth] <topic>, /login, or /quit."
+                        "Use plain text for a prompt, /cancel-turn, /switch <harness>, /model [query], /effort [level], /detail [concise|full], /workers, /export [path], /research [depth] <topic>, or /login."
                     );
                     continue;
                 }

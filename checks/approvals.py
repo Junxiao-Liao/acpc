@@ -272,7 +272,6 @@ def positive(version):
         send_line(process, "/always-this-session")
         read_stderr_until(process.stderr.fileno(), captured_stderr, b"Approval: Update notes", 2)
         send_line(process, "/deny")
-        send_line(process, "/quit")
         process.stdin.close()
         try:
             process.wait(timeout=15)
