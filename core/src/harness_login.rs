@@ -5,11 +5,19 @@ use std::time::Duration;
 
 use acpc_protocol::capabilities::{HarnessLoginConfig, HarnessLoginStatus};
 use anyhow::{anyhow, ensure};
+use rust_i18n::t;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::RwLock;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
+
+use strings::{
+    LOGIN_CANCELLED, LOGIN_COMMAND_EMPTY, LOGIN_COMPLETED, LOGIN_EXITED_WITH_ERROR,
+    LOGIN_PROCESS_FAILED, LOGIN_PROCESS_START_FAILED, LOGIN_TIMED_OUT, LOGIN_WAITING,
+};
+
+mod strings;
 
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_LINE_BYTES: usize = 512;
@@ -25,7 +33,10 @@ impl HarnessLoginAttempt {
         config: &HarnessLoginConfig,
         env: &BTreeMap<String, String>,
     ) -> anyhow::Result<Self> {
-        ensure!(!config.command.trim().is_empty(), "login command is empty");
+        ensure!(
+            !config.command.trim().is_empty(),
+            t!(LOGIN_COMMAND_EMPTY).to_string()
+        );
         let mut command = Command::new(&config.command);
         command
             .args(&config.args)
@@ -38,7 +49,7 @@ impl HarnessLoginAttempt {
         }
         let mut child = command
             .spawn()
-            .map_err(|_| anyhow!("failed to start harness login process"))?;
+            .map_err(|_| anyhow!(t!(LOGIN_PROCESS_START_FAILED).to_string()))?;
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let status = Arc::new(RwLock::new(HarnessLoginStatus::Pending));
@@ -50,14 +61,14 @@ impl HarnessLoginAttempt {
             let mut stderr_reader = stderr.map(|pipe| BufReader::new(pipe).lines());
             let mut seen_url = None::<String>;
             let mut seen_code = None::<String>;
-            let mut last_message = String::from("Waiting for harness login.");
+            let mut last_message = t!(LOGIN_WAITING).to_string();
             let outcome = timeout(LOGIN_TIMEOUT, async {
                 loop {
                     tokio::select! {
                         _ = task_cancel.cancelled() => {
                             let _ = child.kill().await;
                             return HarnessLoginStatus::Failed {
-                                message: "Harness login cancelled.".to_owned(),
+                                message: t!(LOGIN_CANCELLED).to_string(),
                             };
                         }
                         line = next_line(&mut stdout_reader), if stdout_reader.is_some() => {
@@ -91,13 +102,13 @@ impl HarnessLoginAttempt {
                         exit = child.wait() => {
                             return match exit {
                                 Ok(code) if code.success() => HarnessLoginStatus::Succeeded {
-                                    message: "Harness login completed.".to_owned(),
+                                    message: t!(LOGIN_COMPLETED).to_string(),
                                 },
                                 Ok(_) => HarnessLoginStatus::Failed {
-                                    message: "Harness login exited with an error.".to_owned(),
+                                    message: t!(LOGIN_EXITED_WITH_ERROR).to_string(),
                                 },
                                 Err(_) => HarnessLoginStatus::Failed {
-                                    message: "Harness login process failed.".to_owned(),
+                                    message: t!(LOGIN_PROCESS_FAILED).to_string(),
                                 },
                             };
                         }
@@ -110,7 +121,7 @@ impl HarnessLoginAttempt {
                 Err(_) => {
                     let _ = child.kill().await;
                     HarnessLoginStatus::Failed {
-                        message: "Harness login timed out.".to_owned(),
+                        message: t!(LOGIN_TIMED_OUT).to_string(),
                     }
                 }
             };

@@ -3,7 +3,15 @@ use std::path::{Path, PathBuf};
 
 use acpc_protocol::capabilities::HarnessLoginConfig;
 use anyhow::{anyhow, ensure};
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
+
+use strings::{
+    HARNESS_ID_CHARACTERS, HARNESS_ID_LENGTH, HARNESS_NOT_REGISTERED, NO_LOCAL_STATE_DIRECTORY,
+    PROFILE_NAME_CHARACTERS, PROFILE_NAME_LENGTH, SESSION_CWD_NOT_UTF8,
+};
+
+mod strings;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Registry {
@@ -16,7 +24,7 @@ impl Registry {
     pub fn harness(&self, id: &str) -> anyhow::Result<&Harness> {
         self.harnesses
             .get(id)
-            .ok_or_else(|| anyhow!("harness '{id}' is not registered"))
+            .ok_or_else(|| anyhow!(t!(HARNESS_NOT_REGISTERED, id = id).to_string()))
     }
 }
 
@@ -46,7 +54,7 @@ impl Harness {
     pub fn wire_cwd<'a>(&self, local_cwd: &'a Path) -> anyhow::Result<&'a str> {
         local_cwd
             .to_str()
-            .ok_or_else(|| anyhow!("session cwd is not valid UTF-8"))
+            .ok_or_else(|| anyhow!(t!(SESSION_CWD_NOT_UTF8).to_string()))
     }
 
     pub fn login(&self) -> Option<&HarnessLoginConfig> {
@@ -284,13 +292,13 @@ pub fn validate_harness_id(id: &str) -> anyhow::Result<()> {
     let trimmed = id.trim();
     ensure!(
         !trimmed.is_empty() && trimmed.len() <= 120,
-        "harness id must be 1 to 120 characters"
+        t!(HARNESS_ID_LENGTH).to_string()
     );
     ensure!(
         trimmed
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-')),
-        "harness id may only contain ASCII letters, digits, '.', '_', or '-'"
+        t!(HARNESS_ID_CHARACTERS).to_string()
     );
     Ok(())
 }
@@ -299,13 +307,13 @@ pub fn validate_profile_name(name: &str) -> anyhow::Result<()> {
     let trimmed = name.trim();
     ensure!(
         !trimmed.is_empty() && trimmed.len() <= 64,
-        "profile name must be 1 to 64 characters"
+        t!(PROFILE_NAME_LENGTH).to_string()
     );
     ensure!(
         trimmed
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | ' ')),
-        "profile name contains unsupported characters"
+        t!(PROFILE_NAME_CHARACTERS).to_string()
     );
     Ok(())
 }
@@ -314,5 +322,5 @@ pub fn default_data_dir() -> anyhow::Result<PathBuf> {
     dirs::state_dir()
         .or_else(dirs::data_local_dir)
         .map(|dir| dir.join("acpc"))
-        .ok_or_else(|| anyhow!("no local state directory is available"))
+        .ok_or_else(|| anyhow!(t!(NO_LOCAL_STATE_DIRECTORY).to_string()))
 }
