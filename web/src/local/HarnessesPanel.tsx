@@ -14,6 +14,7 @@ import {
   deriveHarnessId,
   formatCommandLine,
 } from './harnessFormHelpers'
+import { STRINGS } from '../strings'
 
 type Props = {
   harnesses: Harness[]
@@ -96,19 +97,19 @@ export function HarnessesPanel({
       Object.keys(item.env).length > 0 || item.login !== null || item.consumer_subscription,
     )
     setProbeStatus('')
-    setStatus(`Editing "${item.id}".`)
+    setStatus(STRINGS.settings.harnesses.editing(item.id))
   }
 
   const syncOfficialRegistry = async () => {
     if (api === undefined || busy) return
     setBusyAction('sync')
-    setStatus('Syncing official ACP Registry...')
+    setStatus(STRINGS.settings.harnesses.syncingRegistry)
     try {
       const reply = requireData(requireSuccess(await api.syncRegistry()))
       setCatalog(reply)
-      setStatus(`Synced ${reply.agents.length} agent(s) from the official ACP Registry.`)
+      setStatus(STRINGS.settings.harnesses.syncedRegistry(reply.agents.length))
     } catch (error) {
-      setStatus(errorMessage(error, 'Could not reach the official ACP Registry.'))
+      setStatus(errorMessage(error, STRINGS.errors.local.reachRegistry))
     } finally {
       setBusyAction(null)
     }
@@ -129,9 +130,9 @@ export function HarnessesPanel({
       requireSuccess(await api.saveHarness(agentId, payload))
       await onChanged()
       setPendingConsent(null)
-      setStatus(`Added "${agentId}". Use Test & Probe to discover its models, or proceed to Tiers/Models.`)
+      setStatus(STRINGS.settings.harnesses.addedAgent(agentId))
     } catch (error) {
-      setStatus(errorMessage(error, `Could not add ${agentId}.`))
+      setStatus(errorMessage(error, STRINGS.settings.harnesses.addFailed(agentId)))
     } finally {
       setBusyAction(null)
     }
@@ -165,13 +166,13 @@ export function HarnessesPanel({
     setConsumerSub(false)
     setShowAdvanced(true)
     const link = agent.website ?? agent.repository
-    setStatus(link ? `Prefilled "${agent.id}". Install guide: ${link}` : `Prefilled "${agent.id}".`)
+    setStatus(link ? STRINGS.settings.harnesses.prefilledWithGuide(agent.id, link) : STRINGS.settings.harnesses.prefilled(agent.id))
   }
 
   const probeConfigured = async (item: Harness) => {
     if (api === undefined || busy) return
     setBusyAction(`probe:${item.id}`)
-    setStatus(`Probing "${item.id}" & discovering models...`)
+    setStatus(STRINGS.settings.harnesses.probingHarness(item.id))
     try {
       const reply = requireData(
         requireSuccess(
@@ -191,12 +192,12 @@ export function HarnessesPanel({
       if (reply.ok) {
         await onChanged()
         const modelCount = reply.models?.length ?? 0
-        setStatus(`Probe "${item.id}": OK · ${reply.summary} (${modelCount} model(s) cached)`)
+        setStatus(STRINGS.settings.harnesses.probeConfiguredSuccess(item.id, reply.summary, modelCount))
       } else {
-        setStatus(`Probe "${item.id}" failed: ${reply.error}`)
+        setStatus(STRINGS.settings.harnesses.probeFailedWithError(item.id, reply.error))
       }
     } catch (error) {
-      setStatus(errorMessage(error, `Probe "${item.id}" failed.`))
+      setStatus(errorMessage(error, STRINGS.settings.harnesses.probeFailed(item.id)))
     } finally {
       setBusyAction(null)
     }
@@ -217,7 +218,7 @@ export function HarnessesPanel({
       return
     }
     setBusyAction('probe-form')
-    setProbeStatus('Testing ACP handshake & discovering models...')
+    setProbeStatus(STRINGS.settings.harnesses.testingHandshake)
     try {
       const targetId = editingId ?? undefined
       const reply = requireData(requireSuccess(await api.probeHarness(built.input, targetId)))
@@ -232,12 +233,12 @@ export function HarnessesPanel({
           }
         }
         if (targetId) await onChanged()
-        setProbeStatus(`OK · ${reply.summary}`)
+        setProbeStatus(STRINGS.settings.harnesses.probeOk(reply.summary))
       } else {
-        setProbeStatus(`Failed: ${reply.error}`)
+        setProbeStatus(STRINGS.settings.harnesses.probeStatusFailed(reply.error))
       }
     } catch (error) {
-      setProbeStatus(errorMessage(error, 'ACP handshake request failed.'))
+      setProbeStatus(errorMessage(error, STRINGS.settings.harnesses.handshakeFailed))
     } finally {
       setBusyAction(null)
     }
@@ -250,9 +251,9 @@ export function HarnessesPanel({
       requireSuccess(await api.deleteHarness(targetId))
       if (editingId === targetId) resetForm()
       await onChanged()
-      setStatus(`Removed "${targetId}".`)
+      setStatus(STRINGS.settings.harnesses.removed(targetId))
     } catch (error) {
-      setStatus(errorMessage(error, `Could not remove ${targetId}.`))
+      setStatus(errorMessage(error, STRINGS.settings.harnesses.removeFailed(targetId)))
     } finally {
       setBusyAction(null)
     }
@@ -297,9 +298,9 @@ export function HarnessesPanel({
       }
       await onChanged()
       resetForm()
-      setStatus(`Saved harness "${built.id}".`)
+      setStatus(STRINGS.settings.harnesses.savedHarness(built.id))
     } catch (error) {
-      setStatus(errorMessage(error, 'Could not save harness. Check ID characters and command.'))
+      setStatus(errorMessage(error, STRINGS.errors.local.saveHarness))
     } finally {
       setBusyAction(null)
     }
@@ -323,22 +324,22 @@ export function HarnessesPanel({
       : harnesses.find((h) => h.id === editingId)?.models ?? []
 
   return (
-    <section className="create-panel" aria-label="Local ACP Harnesses">
+    <section className="create-panel" aria-label={STRINGS.settings.harnesses.ariaLabel}>
       <div className="panel-header-row">
-        <strong>Step 1 · Local ACP Harnesses</strong>
+        <strong>{STRINGS.settings.harnesses.step}</strong>
         <div className="secret-tools">
           {onNextStep && harnesses.length > 0 && (
             <button type="button" className="quiet-button" onClick={onNextStep}>
-              Next: Tiers &amp; Models →
+              {STRINGS.settings.harnesses.nextTiersModels}
             </button>
           )}
           {onStartSession && harnesses.length > 0 && (
             <button type="button" disabled={busy} onClick={onStartSession}>
-              ▶ Start Session
+              {STRINGS.works.localWorkspace.startSession}
             </button>
           )}
           <button type="button" className="quiet-button" onClick={onClose}>
-            Close
+            {STRINGS.common.actions.close}
           </button>
         </div>
       </div>
@@ -351,12 +352,12 @@ export function HarnessesPanel({
                 <strong>{item.id}</strong>{' '}
                 <code>{formatCommandLine(item.command, item.args)}</code>{' '}
                 <span className="badge-inline">
-                  {item.default_model ? `model: ${item.default_model}` : 'agent default'}
+                  {item.default_model ? STRINGS.settings.harnesses.modelBadge(item.default_model) : STRINGS.settings.harnesses.agentDefault}
                 </span>
                 {item.models && item.models.length > 0 && (
-                  <span className="muted-inline"> · {item.models.length} models</span>
+                  <span className="muted-inline">{STRINGS.settings.harnesses.modelCountSuffix(item.models.length)}</span>
                 )}
-                {item.consumer_subscription && <span className="muted-inline"> · consumer-sub</span>}
+                {item.consumer_subscription && <span className="muted-inline">{STRINGS.settings.harnesses.consumerSub}</span>}
               </span>
               <span className="secret-tools">
                 <button
@@ -365,7 +366,7 @@ export function HarnessesPanel({
                   disabled={busy}
                   onClick={() => void probeConfigured(item)}
                 >
-                  {busyAction === `probe:${item.id}` ? 'Probing...' : 'Test & Probe'}
+                  {busyAction === `probe:${item.id}` ? STRINGS.settings.harnesses.probing : STRINGS.settings.harnesses.testProbe}
                 </button>
                 <button
                   type="button"
@@ -373,7 +374,7 @@ export function HarnessesPanel({
                   disabled={busy}
                   onClick={() => loadForEdit(item)}
                 >
-                  Edit
+                  {STRINGS.common.actions.edit}
                 </button>
                 <button
                   type="button"
@@ -381,7 +382,7 @@ export function HarnessesPanel({
                   disabled={busy}
                   onClick={() => void removeHarness(item.id)}
                 >
-                  Remove
+                  {STRINGS.common.actions.remove}
                 </button>
               </span>
             </li>
@@ -391,24 +392,24 @@ export function HarnessesPanel({
 
       <form className="create-form" onSubmit={(event) => void saveForm(event)}>
         <div className="panel-header-row">
-          <strong>{editingId ? `Edit Harness "${editingId}"` : 'Add Custom ACP Harness'}</strong>
+          <strong>{editingId ? STRINGS.settings.harnesses.editHarnessTitle(editingId) : STRINGS.settings.harnesses.addCustom}</strong>
           {editingId && (
             <button type="button" className="quiet-button" disabled={busy} onClick={resetForm}>
-              Cancel edit
+              {STRINGS.settings.harnesses.cancelEdit}
             </button>
           )}
         </div>
         <label htmlFor="harness-cmd">
-          Command {derivedId !== '' && <span className="muted-inline">→ id: {derivedId}</span>}
+          {STRINGS.settings.harnesses.command} {derivedId !== '' && <span className="muted-inline">{STRINGS.settings.harnesses.derivedId(derivedId)}</span>}
         </label>
         <input
           id="harness-cmd"
           value={commandLine}
-          placeholder="e.g. lh, codex-acp (bare commands auto-probe `<cmd> acp`)"
+          placeholder={STRINGS.settings.harnesses.commandPlaceholder}
           onChange={(e) => setCommandLine(e.currentTarget.value)}
           required
         />
-        <label htmlFor="harness-model">Default model (optional)</label>
+        <label htmlFor="harness-model">{STRINGS.settings.harnesses.defaultModelOptional}</label>
         <div className="model-field-row">
           <input
             id="harness-model"
@@ -416,20 +417,20 @@ export function HarnessesPanel({
             value={defaultModel}
             placeholder={
               formModelOptions.length > 0
-                ? `Pick from ${formModelOptions.length} discovered model(s) or type ID...`
-                : 'Leave blank for agent default (or click Test & Discover)'
+                ? STRINGS.settings.harnesses.discoveredModelsPlaceholder(formModelOptions.length)
+                : STRINGS.settings.harnesses.defaultModelPlaceholder
             }
             onChange={(e) => setDefaultModel(e.currentTarget.value)}
           />
           <datalist id="harness-form-models">
             {formModelOptions.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name !== m.id ? `${m.name} (${m.id})` : m.id}
+                {m.name !== m.id ? STRINGS.settings.fusion.modelDisplayName(m.name, m.id) : m.id}
               </option>
             ))}
           </datalist>
           <button type="button" className="quiet-button" disabled={busy} onClick={() => void probeForm()}>
-            {busyAction === 'probe-form' ? 'Probing...' : 'Test & Discover'}
+            {busyAction === 'probe-form' ? STRINGS.settings.harnesses.probing : STRINGS.settings.harnesses.testDiscover}
           </button>
         </div>
 
@@ -438,30 +439,30 @@ export function HarnessesPanel({
           open={showAdvanced}
           onToggle={(e) => setShowAdvanced(e.currentTarget.open)}
         >
-          <summary>Advanced options (Harness ID, Env, Login, Consumer sub)</summary>
+          <summary>{STRINGS.settings.harnesses.advancedOptions}</summary>
           <div className="create-form">
-            <label htmlFor="harness-id">Harness ID override (auto-derived when blank)</label>
+            <label htmlFor="harness-id">{STRINGS.settings.harnesses.harnessIdOverride}</label>
             <input
               id="harness-id"
               value={idOverride}
-              placeholder={derivedId || 'e.g. lh, codex, claude'}
+              placeholder={derivedId || STRINGS.settings.harnesses.harnessIdPlaceholder}
               onChange={(e) => setIdOverride(e.currentTarget.value)}
             />
             <label htmlFor="harness-env">
-              Environment (KEY=VALUE per line or comma-separated — replaces inherited env when set)
+              {STRINGS.settings.harnesses.environmentLabel}
             </label>
             <textarea
               id="harness-env"
               rows={2}
               value={envText}
-              placeholder="Optional: API_KEY=..."
+              placeholder={STRINGS.settings.harnesses.environmentPlaceholder}
               onChange={(e) => setEnvText(e.currentTarget.value)}
             />
-            <label htmlFor="harness-login">Login command (optional)</label>
+            <label htmlFor="harness-login">{STRINGS.settings.harnesses.loginCommand}</label>
             <input
               id="harness-login"
               value={loginText}
-              placeholder="e.g. claude login"
+              placeholder={STRINGS.settings.harnesses.loginCommandPlaceholder}
               onChange={(e) => setLoginText(e.currentTarget.value)}
             />
             <label>
@@ -470,7 +471,7 @@ export function HarnessesPanel({
                 checked={consumerSub}
                 onChange={(e) => setConsumerSub(e.currentTarget.checked)}
               />{' '}
-              Consumer subscription (shows ToS notice when assigned to automated workers)
+              {STRINGS.settings.harnesses.consumerSubscription}
             </label>
           </div>
         </details>
@@ -478,10 +479,10 @@ export function HarnessesPanel({
         <div className="secret-tools">
           <button type="submit" disabled={busy}>
             {busyAction === 'save-form'
-              ? 'Saving...'
+              ? STRINGS.settings.harnesses.saving
               : editingId
-                ? 'Update harness'
-                : 'Save harness'}
+                ? STRINGS.settings.harnesses.updateHarness
+                : STRINGS.settings.harnesses.saveHarness}
           </button>
         </div>
         {probeStatus !== '' && (
@@ -494,11 +495,9 @@ export function HarnessesPanel({
       <div className="nav-group">
         <div className="panel-header-row">
           <span className="muted-block">
-            Official ACP Registry (
             {catalog.synced_at_ms !== null
-              ? `${catalog.agents.length} cached · local PATH first`
-              : 'not synced · zero automatic fetches'}
-            )
+              ? STRINGS.settings.harnesses.registrySummarySynced(catalog.agents.length)
+              : STRINGS.settings.harnesses.registrySummaryUnsynced}
           </span>
           <button
             type="button"
@@ -507,28 +506,26 @@ export function HarnessesPanel({
             onClick={() => void syncOfficialRegistry()}
           >
             {busyAction === 'sync'
-              ? 'Syncing...'
+              ? STRINGS.settings.harnesses.syncing
               : catalog.synced_at_ms !== null
-                ? 'Refresh ACP Registry'
-                : 'Sync ACP Registry'}
+                ? STRINGS.settings.harnesses.refreshRegistry
+                : STRINGS.settings.harnesses.syncRegistry}
           </button>
         </div>
         {catalog.agents.length > 0 && (
           <input
-            aria-label="Filter ACP Registry"
+            aria-label={STRINGS.settings.harnesses.filterRegistry}
             value={filter}
-            placeholder={`Search ${catalog.agents.length} synced agents by name, ID, or description...`}
+            placeholder={STRINGS.settings.harnesses.searchSyncedAgentsPlaceholder(catalog.agents.length)}
             onChange={(e) => setFilter(e.currentTarget.value)}
           />
         )}
         {pendingConsent !== null && (
           <div className="nav-group" role="alert">
             <p className="muted-block">
-              <strong>Confirm {pendingConsent.runner} runner consent:</strong> {pendingConsent.id} (
-              {pendingConsent.name}) is not on local PATH and will run{' '}
+              <strong>{STRINGS.settings.harnesses.runnerConsentTitle(pendingConsent.runner)}</strong> {STRINGS.settings.harnesses.runnerConsentBody(pendingConsent.id, pendingConsent.name)}
               <code>{formatCommandLine(pendingConsent.command, pendingConsent.args)}</code>.
-              {!pendingConsent.runnerAvailable &&
-                ` Warning: ${pendingConsent.runner} was not detected on PATH.`}
+              {!pendingConsent.runnerAvailable && STRINGS.settings.harnesses.runnerPathWarning(pendingConsent.runner)}
             </p>
             <div className="secret-tools">
               <button
@@ -542,7 +539,7 @@ export function HarnessesPanel({
                   )
                 }
               >
-                Confirm &amp; Add
+                {STRINGS.settings.harnesses.confirmAndAdd}
               </button>
               <button
                 type="button"
@@ -550,27 +547,27 @@ export function HarnessesPanel({
                 disabled={busy}
                 onClick={() => setPendingConsent(null)}
               >
-                Cancel
+                {STRINGS.common.actions.cancel}
               </button>
             </div>
           </div>
         )}
         {registryItems.length > 0 && (
-          <div className="registry-list" role="list" aria-label="ACP Registry agents">
+          <div className="registry-list" role="list" aria-label={STRINGS.settings.harnesses.registryAgents}>
             {registryItems.map((agent) => {
               const badge =
                 agent.resolution.kind === 'local_binary'
-                  ? 'PATH'
+                  ? STRINGS.settings.harnesses.pathBadge
                   : agent.resolution.kind === 'package_runner'
-                    ? `${agent.resolution.runner} · consent`
-                    : 'manual'
+                    ? STRINGS.settings.harnesses.runnerBadge(agent.resolution.runner)
+                    : STRINGS.settings.harnesses.manualBadge
               return (
                 <div key={agent.id} className="registry-card" role="listitem">
                   <div>
                     <strong>{agent.name}</strong>{' '}
                     <code className="muted-inline">{agent.id}</code>{' '}
                     <span className="badge-inline">{badge}</span>
-                    {agent.version && <span className="muted-inline"> v{agent.version}</span>}
+                    {agent.version && <span className="muted-inline">{STRINGS.settings.harnesses.versionSuffix(agent.version)}</span>}
                     {agent.description && <p className="muted-block">{agent.description}</p>}
                   </div>
                   <button
@@ -579,7 +576,7 @@ export function HarnessesPanel({
                     disabled={busy}
                     onClick={() => handleRegistryPick(agent)}
                   >
-                    {agent.resolution.kind === 'unavailable' ? 'Prefill' : '+ Add'}
+                    {agent.resolution.kind === 'unavailable' ? STRINGS.settings.harnesses.prefill : STRINGS.settings.harnesses.add}
                   </button>
                 </div>
               )

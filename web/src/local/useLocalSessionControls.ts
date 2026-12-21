@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { controlsWithMode, controlsWithThoughtLevel } from '../hosted/modelEffort'
 import type { ModelSearchResult, SessionControls } from '../hosted/types'
 import { replyError } from './api'
+import { STRINGS } from '../strings'
 
 export function useLocalSessionControls(
   id: string,
@@ -37,12 +38,12 @@ export function useLocalSessionControls(
     async (query: string): Promise<ModelSearchResult> => {
       const api = window.acpcLocal
       if (api === undefined || !active) {
-        return { guidance: 'Resume the session to search models.', matches: [], total_available: 0 }
+        return { guidance: STRINGS.works.controls.resumeToSearchModels, matches: [], total_available: 0 }
       }
       const reply = await api.searchModels(id, query)
       if (reply.status === 200 && reply.data !== null) return reply.data
       return {
-        guidance: replyError(reply, 'Model catalog unavailable.'),
+        guidance: replyError(reply, STRINGS.errors.modelCatalogUnavailable),
         matches: [],
         total_available: 0,
       }
@@ -61,10 +62,10 @@ export function useLocalSessionControls(
           const refreshed = await api.controls(id)
           if (refreshed.status === 200 && refreshed.data !== null) setControls(refreshed.data)
           else setControls((current) => current === undefined ? current : { ...current, current_model: modelId })
-          setNotice(`Model changed to ${modelId}.`)
+          setNotice(STRINGS.works.controls.modelChanged(modelId))
           return true
         } else {
-          setNotice(replyError(reply, 'Could not change model.'))
+          setNotice(replyError(reply, STRINGS.errors.local.changeModel))
         }
       } finally {
         setBusy(false)
@@ -85,9 +86,9 @@ export function useLocalSessionControls(
           const refreshed = await api.controls(id)
           if (refreshed.status === 200 && refreshed.data !== null) setControls(refreshed.data)
           else setControls((current) => current === undefined ? current : controlsWithThoughtLevel(current, thoughtLevel))
-          setNotice(`Effort changed to ${thoughtLevel}.`)
+          setNotice(STRINGS.works.controls.effortChanged(thoughtLevel))
         } else {
-          setNotice(replyError(reply, 'Could not change effort.'))
+          setNotice(replyError(reply, STRINGS.errors.local.changeEffort))
         }
       } finally {
         setBusy(false)
@@ -109,9 +110,9 @@ export function useLocalSessionControls(
           const refreshed = await api.controls(id)
           if (refreshed.status === 200 && refreshed.data !== null) setControls(refreshed.data)
           else setControls((current) => current === undefined ? current : controlsWithMode(current, resolved))
-          setNotice(`Mode changed to ${resolved}.`)
+          setNotice(STRINGS.works.controls.modeChanged(resolved))
         } else {
-          setNotice(replyError(reply, 'Could not change mode.'))
+          setNotice(replyError(reply, STRINGS.errors.local.changeMode))
         }
       } finally {
         setBusy(false)

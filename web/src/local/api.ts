@@ -1,5 +1,6 @@
 import type { FormDecision, FormView } from '../hosted/formProjection'
 import type { PermissionDecision, PermissionStatus } from '../hosted/permissions'
+import { STRINGS } from '../strings'
 import type {
   ModelSearchResult,
   SessionControls,
@@ -209,14 +210,14 @@ export function errorMessage(error: unknown, fallback: string): string {
 
 export function requireSuccess<T>(reply: Reply<T>): Reply<T> {
   if (reply.status < 200 || reply.status >= 300) {
-    throw new Error(replyError(reply, 'The local host did not accept the request.'))
+    throw new Error(replyError(reply, STRINGS.errors.local.hostRejected))
   }
   return reply
 }
 
 export function requireData<T>(reply: Reply<T>): T {
   if (reply.data === null) {
-    throw new Error(replyError(reply, 'The local host did not answer as expected.'))
+    throw new Error(replyError(reply, STRINGS.errors.local.hostMalformed))
   }
   return reply.data
 }

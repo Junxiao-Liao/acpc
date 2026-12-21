@@ -1,4 +1,5 @@
 import type { HarnessInput } from './api'
+import { STRINGS } from '../strings'
 
 export function splitCommandLine(text: string): string[] {
   const out: string[] = []
@@ -77,11 +78,11 @@ export function buildHarnessFromForm(fields: {
 }): { ok: true; id: string; input: HarnessInput } | { ok: false; error: string } {
   const tokens = splitCommandLine(fields.commandLine)
   if (tokens.length === 0) {
-    return { ok: false, error: 'Command is required (e.g. `lh` or `codex-acp`).' }
+    return { ok: false, error: STRINGS.settings.harnesses.commandRequired }
   }
   const id = fields.idOverride.trim() || deriveHarnessId(fields.commandLine)
   if (id === '') {
-    return { ok: false, error: 'Could not derive a Harness ID. Set one under Advanced options.' }
+    return { ok: false, error: STRINGS.errors.local.deriveHarnessId }
   }
   const env: Record<string, string> = {}
   const entries = fields.envText
@@ -91,7 +92,7 @@ export function buildHarnessFromForm(fields: {
   for (const pair of entries) {
     const eq = pair.indexOf('=')
     if (eq <= 0) {
-      return { ok: false, error: `Invalid env entry "${pair}". Use KEY=VALUE.` }
+      return { ok: false, error: STRINGS.settings.harnesses.invalidEnvEntry(pair) }
     }
     env[pair.slice(0, eq).trim()] = pair.slice(eq + 1).trim()
   }

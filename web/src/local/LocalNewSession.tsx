@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Composer } from '../features/conversation/Composer'
 import { clearDraftIfUnchanged, draftKey, getDraft, moveDraft, useDraft, writeDraft } from '../features/conversation/useDraft'
 import { errorMessage, requireData, requireSuccess } from './api'
+import { STRINGS } from '../strings'
 
 export function LocalNewSession({
   harness,
@@ -41,7 +42,7 @@ export function LocalNewSession({
       created = requireData(requireSuccess(await api.create(harness)))
       if (!mountedRef.current) return false
     } catch (error) {
-      setNotice(errorMessage(error, 'Could not start the session. The draft is preserved.'))
+      setNotice(errorMessage(error, STRINGS.errors.local.startSessionDraftPreserved))
       setSending(false)
       return false
     }
@@ -69,24 +70,24 @@ export function LocalNewSession({
     try {
       const reply = await api.prompt(created.id, original)
       if (reply.status !== 202) {
-        return finish(false, errorMessage(reply, 'The session started, but the first message was not accepted. It is preserved in that session.'))
+        return finish(false, errorMessage(reply, STRINGS.works.localNewSession.firstMessageRejected))
       }
     } catch {
-      return finish(false, 'The session started, but the first message outcome is uncertain. Verify it before retrying.')
+      return finish(false, STRINGS.works.localNewSession.firstMessageUncertain)
     }
     return finish(true, null)
   }
 
   return (
-    <section className="conversation new-local-session" aria-label="New local session">
+    <section className="conversation new-local-session" aria-label={STRINGS.works.localNewSession.ariaLabel}>
       <header className="conversation-header">
         <div className="conversation-title-group">
-          <h2>New local session</h2>
-          <span className="destination-label">Local on this device · {harness}</span>
+          <h2>{STRINGS.works.localNewSession.title}</h2>
+          <span className="destination-label">{STRINGS.works.localNewSession.origin(harness)}</span>
         </div>
       </header>
       <div className="new-chat-copy">
-        <p>Type the first message. The harness starts only when you send it, or use Connect on a saved session.</p>
+        <p>{STRINGS.works.localNewSession.explanation}</p>
       </div>
       {notice !== '' && <p role="status" className="conversation-notice">{notice}</p>}
       <Composer
@@ -94,7 +95,7 @@ export function LocalNewSession({
         setDraft={setDraft}
         sending={sending}
         disabled={busy || harness === ''}
-        placeholder="Start a local session…"
+        placeholder={STRINGS.works.localNewSession.placeholder}
         onSend={send}
       />
     </section>

@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 
 import type { Harness, DelegationPolicy, LocalSettings, TierMode } from './api'
 import { errorMessage, requireData, requireSuccess } from './api'
+import { STRINGS } from '../strings'
 
 type Props = {
   harnesses: Harness[]
@@ -71,7 +72,7 @@ export function FusionPanel({
   const harnessById = (id: string) => harnesses.find((h) => h.id === id)
   const inheritedPlaceholder = (id: string) => {
     const def = harnessById(id)?.default_model
-    return def ? `↳ inherits ${def}` : 'agent default'
+    return def ? STRINGS.settings.fusion.inherits(def) : STRINGS.settings.fusion.agentDefault
   }
 
   const consumerFlagged = harnesses
@@ -86,7 +87,7 @@ export function FusionPanel({
   const probeHarnessModels = async (item: Harness) => {
     if (api === undefined || busy) return
     setBusyAction(`probe:${item.id}`)
-    setStatus(`Probing models for "${item.id}"...`)
+    setStatus(STRINGS.settings.fusion.probingModels(item.id))
     try {
       const reply = requireData(
         requireSuccess(
@@ -105,12 +106,12 @@ export function FusionPanel({
       )
       if (reply.ok) {
         await onSaved()
-        setStatus(`Discovered ${reply.models?.length ?? 0} model(s) for "${item.id}".`)
+        setStatus(STRINGS.settings.fusion.discoveredModels(reply.models?.length ?? 0, item.id))
       } else {
-        setStatus(`Probe "${item.id}" failed: ${reply.error}`)
+        setStatus(STRINGS.settings.fusion.probeFailedWithError(item.id, reply.error))
       }
     } catch (error) {
-      setStatus(errorMessage(error, `Probe "${item.id}" failed.`))
+      setStatus(errorMessage(error, STRINGS.settings.fusion.probeFailed(item.id)))
     } finally {
       setBusyAction(null)
     }
@@ -132,9 +133,9 @@ export function FusionPanel({
         }),
       )
       await onSaved()
-      setStatus(`Default model for "${item.id}" set to ${nextModel ?? 'agent default'}.`)
+      setStatus(STRINGS.settings.fusion.defaultModelSaved(item.id, nextModel ?? STRINGS.settings.fusion.agentDefault))
     } catch (error) {
-      setStatus(errorMessage(error, `Could not update model for "${item.id}".`))
+      setStatus(errorMessage(error, STRINGS.settings.fusion.updateModelFailed(item.id)))
     } finally {
       setBusyAction(null)
     }
@@ -159,9 +160,9 @@ export function FusionPanel({
       }
       requireSuccess(await api.saveSettings(next))
       await onSaved()
-      setStatus('Saved tier settings.')
+      setStatus(STRINGS.settings.fusion.savedTierSettings)
     } catch (error) {
-      setStatus(errorMessage(error, 'Could not save tier settings.'))
+      setStatus(errorMessage(error, STRINGS.errors.local.saveTierSettings))
     } finally {
       setBusyAction(null)
     }
@@ -180,7 +181,7 @@ export function FusionPanel({
     return (
       <>
         <label htmlFor={inputId}>
-          {label} ({harnessId || 'none'})
+          {STRINGS.settings.fusion.tierModelLabel(label, harnessId)}
         </label>
         <div className="model-field-row">
           <input
@@ -193,7 +194,7 @@ export function FusionPanel({
           <datalist id={listId}>
             {models.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name !== m.id ? `${m.name} (${m.id})` : m.id}
+                {m.name !== m.id ? STRINGS.settings.fusion.modelDisplayName(m.name, m.id) : m.id}
               </option>
             ))}
           </datalist>
@@ -204,7 +205,7 @@ export function FusionPanel({
               disabled={busy}
               onClick={() => void probeHarnessModels(h)}
             >
-              {busyAction === `probe:${h.id}` ? 'Probing...' : `Probe (${models.length})`}
+              {busyAction === `probe:${h.id}` ? STRINGS.settings.fusion.probing : STRINGS.settings.fusion.probeButton(models.length)}
             </button>
           )}
         </div>
@@ -213,7 +214,7 @@ export function FusionPanel({
   }
 
   return (
-    <section className="create-panel" aria-label="Tiers and Model Configuration">
+    <section className="create-panel" aria-label={STRINGS.settings.fusion.ariaLabel}>
       <div className="panel-header-row">
         <div className="secret-tools">
           <button
@@ -221,34 +222,34 @@ export function FusionPanel({
             className={tab === 'tiers' ? undefined : 'quiet-button'}
             onClick={() => setTab('tiers')}
           >
-            Step 2 · Tiers
+            {STRINGS.settings.fusion.stepTiers}
           </button>
           <button
             type="button"
             className={tab === 'models' ? undefined : 'quiet-button'}
             onClick={() => setTab('models')}
           >
-            Step 3 · Models
+            {STRINGS.settings.fusion.stepModels}
           </button>
         </div>
         <div className="secret-tools">
           {onStartSession && harnesses.length > 0 && (
             <button type="button" disabled={busy} onClick={onStartSession}>
-              ▶ Start Session
+              {STRINGS.works.localWorkspace.startSession}
             </button>
           )}
           <button type="button" className="quiet-button" onClick={onClose}>
-            Close
+            {STRINGS.common.actions.close}
           </button>
         </div>
       </div>
 
       {harnesses.length === 0 ? (
-        <p className="muted-block">Configure at least one local harness in Step 1 first.</p>
+        <p className="muted-block">{STRINGS.settings.fusion.configureHarnessFirst}</p>
       ) : tab === 'models' ? (
         <div className="nav-group">
           <p className="muted-block">
-            Set a default model for each configured harness. Tier overrides below inherit these defaults when blank.
+            {STRINGS.settings.fusion.defaultsIntro}
           </p>
           <ul className="nav-list">
             {harnesses.map((item) => {
@@ -258,13 +259,13 @@ export function FusionPanel({
                 <li key={item.id} className="model-field-row">
                   <strong>{item.id}</strong>
                   <input
-                    aria-label={`Default model for ${item.id}`}
+                    aria-label={STRINGS.settings.fusion.defaultModelAria(item.id)}
                     list={listId}
                     value={harnessDraftModels[item.id] ?? ''}
                     placeholder={
                       models.length > 0
-                        ? `Choose from ${models.length} cached model(s)...`
-                        : 'agent default'
+                        ? STRINGS.settings.fusion.cachedModelsPlaceholder(models.length)
+                        : STRINGS.settings.fusion.agentDefault
                     }
                     onChange={(e) =>
                       setHarnessDraftModels((prev) => ({
@@ -276,7 +277,7 @@ export function FusionPanel({
                   <datalist id={listId}>
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name !== m.id ? `${m.name} (${m.id})` : m.id}
+                        {m.name !== m.id ? STRINGS.settings.fusion.modelDisplayName(m.name, m.id) : m.id}
                       </option>
                     ))}
                   </datalist>
@@ -286,14 +287,14 @@ export function FusionPanel({
                     disabled={busy}
                     onClick={() => void probeHarnessModels(item)}
                   >
-                    {busyAction === `probe:${item.id}` ? 'Probing...' : `Probe (${models.length})`}
+                    {busyAction === `probe:${item.id}` ? STRINGS.settings.fusion.probing : STRINGS.settings.fusion.probeButton(models.length)}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void saveHarnessDefaultModel(item)}
                   >
-                    {busyAction === `model:${item.id}` ? 'Saving...' : 'Save'}
+                    {busyAction === `model:${item.id}` ? STRINGS.settings.fusion.saving : STRINGS.common.actions.save}
                   </button>
                 </li>
               )
@@ -302,7 +303,7 @@ export function FusionPanel({
         </div>
       ) : (
         <form className="create-form" onSubmit={(event) => void save(event)}>
-          <div className="secret-tools" role="group" aria-label="Tier mode">
+          <div className="secret-tools" role="group" aria-label={STRINGS.settings.fusion.tierMode}>
             {(['solo', 'two_tier', 'three_tier'] as const).map((mode) => (
               <button
                 key={mode}
@@ -311,23 +312,23 @@ export function FusionPanel({
                 onClick={() => setTierMode(mode)}
               >
                 {mode === 'solo'
-                  ? '1-tier'
+                  ? STRINGS.common.tiers.solo
                   : mode === 'two_tier'
-                    ? '2-tier'
-                    : '3-tier'}
+                    ? STRINGS.common.tiers.two
+                    : STRINGS.common.tiers.three}
               </button>
             ))}
           </div>
 
-          <div className="delegation-policy-field" role="group" aria-label="Delegation policy">
-            <span className="effort-label">Delegation policy</span>
+          <div className="delegation-policy-field" role="group" aria-label={STRINGS.settings.fusion.delegationPolicy}>
+            <span className="effort-label">{STRINGS.settings.fusion.delegationPolicy}</span>
             <button
               type="button"
               className={delegationPolicy === 'flexible' ? undefined : 'quiet-button'}
               aria-pressed={delegationPolicy === 'flexible'}
               onClick={() => setDelegationPolicy('flexible')}
             >
-              Flexible
+              {STRINGS.settings.fusion.flexible}
             </button>
             <button
               type="button"
@@ -335,14 +336,14 @@ export function FusionPanel({
               aria-pressed={delegationPolicy === 'coordinator'}
               onClick={() => setDelegationPolicy('coordinator')}
             >
-              Coordinator
+              {STRINGS.settings.fusion.coordinator}
             </button>
           </div>
           <p className="muted-block">
-            Flexible lets the lead implement directly when that is simpler and delegate otherwise. Coordinator keeps mutating implementation work with workers while the lead owns review and final answers.
+            {STRINGS.settings.fusion.delegationDescription}
           </p>
 
-          <label htmlFor="fusion-lead">Lead harness</label>
+          <label htmlFor="fusion-lead">{STRINGS.settings.fusion.leadHarness}</label>
           <select
             id="fusion-lead"
             value={leadHarness}
@@ -354,11 +355,11 @@ export function FusionPanel({
               </option>
             ))}
           </select>
-          {renderModelInput('fusion-lead-model', 'Lead model override', leadHarness, leadModel, setLeadModel)}
+          {renderModelInput('fusion-lead-model', STRINGS.settings.fusion.leadModelOverride, leadHarness, leadModel, setLeadModel)}
 
           {tierMode === 'three_tier' && (
             <>
-              <label htmlFor="fusion-middle">Middle harness</label>
+              <label htmlFor="fusion-middle">{STRINGS.settings.fusion.middleHarness}</label>
               <select
                 id="fusion-middle"
                 value={middleHarness}
@@ -372,7 +373,7 @@ export function FusionPanel({
               </select>
               {renderModelInput(
                 'fusion-middle-model',
-                'Middle model override',
+                STRINGS.settings.fusion.middleModelOverride,
                 middleHarness,
                 middleModel,
                 setMiddleModel,
@@ -382,7 +383,7 @@ export function FusionPanel({
 
           {tierMode !== 'solo' && (
             <>
-              <label htmlFor="fusion-worker">Worker harness</label>
+              <label htmlFor="fusion-worker">{STRINGS.settings.fusion.workerHarness}</label>
               <select
                 id="fusion-worker"
                 value={workerHarness}
@@ -396,22 +397,21 @@ export function FusionPanel({
               </select>
               {renderModelInput(
                 'fusion-worker-model',
-                'Worker model override',
+                STRINGS.settings.fusion.workerModelOverride,
                 workerHarness,
                 workerModel,
                 setWorkerModel,
               )}
               {consumerFlagged.length > 0 && (
                 <p className="catalog-notice" role="status">
-                  Note: [{consumerFlagged.join(', ')}] marked consumer-subscription; check provider
-                  Terms of Service for automated workers.
+                  {STRINGS.settings.fusion.consumerSubscriptionNote(consumerFlagged.join(', '))}
                 </p>
               )}
             </>
           )}
 
           <button type="submit" disabled={busy}>
-            {busyAction === 'save-tiers' ? 'Saving...' : 'Save'}
+            {busyAction === 'save-tiers' ? STRINGS.settings.fusion.saving : STRINGS.common.actions.save}
           </button>
         </form>
       )}

@@ -14,6 +14,7 @@ import { FusionPanel } from './FusionPanel'
 import { HarnessesPanel } from './HarnessesPanel'
 import { LocalConversation } from './LocalConversation'
 import { LocalNewSession } from './LocalNewSession'
+import { STRINGS } from '../strings'
 
 type ActivePanel = 'none' | 'harnesses' | 'tiers' | 'models'
 
@@ -90,7 +91,7 @@ export function LocalWorkspace() {
       }
       setNotice('')
     } catch (error) {
-      setNotice(errorMessage(error, 'Could not load the local catalog.'))
+      setNotice(errorMessage(error, STRINGS.errors.local.catalogLoadFailed))
     }
   }, [api])
 
@@ -118,14 +119,14 @@ export function LocalWorkspace() {
       setSelectedId(item.id)
       setAttentionChooserOpen(false)
       setNavCollapsed(true)
-    } else setNotice('That request is no longer pending or was resolved elsewhere.')
+    } else setNotice(STRINGS.works.localWorkspace.requestNoLongerPending)
   }, [refreshAttention, sessions])
 
   const openAttentionList = useCallback(async () => {
     const items = await refreshAttention()
     const reachable = items.filter((entry) => typeof entry.id === 'string' && sessions?.some((session) => session.id === entry.id))
     if (reachable.length === 0) {
-      setNotice('There are no pending requests.')
+      setNotice(STRINGS.works.localWorkspace.noPendingRequests)
     } else if (reachable.length === 1) {
       void openAttention(reachable[0].decision_id)
     } else {
@@ -183,8 +184,8 @@ export function LocalWorkspace() {
     setSettings(next)
     setSavingTheme(true)
     void api.saveSettings(next).then((reply) => {
-      if (reply.status < 200 || reply.status >= 300) setNotice(reply.error ?? 'Could not save the theme preference.')
-    }).catch(() => setNotice('Could not save the theme preference.')).finally(() => setSavingTheme(false))
+      if (reply.status < 200 || reply.status >= 300) setNotice(reply.error ?? STRINGS.errors.local.saveThemePreference)
+    }).catch(() => setNotice(STRINGS.errors.local.saveThemePreference)).finally(() => setSavingTheme(false))
   }, [api, settings, savingTheme])
 
   const mutate = async (label: string, action: () => Promise<void>) => {
@@ -198,7 +199,7 @@ export function LocalWorkspace() {
   }
 
   const create = () =>
-    mutate(`Starting session with ${harness}...`, async () => {
+    mutate(STRINGS.works.localWorkspace.startingSession(harness), async () => {
       if (api === undefined || harness === '') return
       try {
         const created = requireData(requireSuccess(await api.create(harness)))
@@ -208,19 +209,19 @@ export function LocalWorkspace() {
         setPanel('none')
         await refresh()
       } catch (error) {
-        setNotice(errorMessage(error, 'Could not start the session.'))
+        setNotice(errorMessage(error, STRINGS.errors.local.startSession))
       }
     })
 
   const startLogin = () =>
-    mutate(`Starting login for ${harness}...`, async () => {
+    mutate(STRINGS.works.localWorkspace.startingLogin(harness), async () => {
       if (api === undefined || harness === '') return
       stopLoginPoll()
       const targetHarness = harness
       try {
         const reply = await api.startLogin(targetHarness)
         if (reply.status === 404) {
-          setNotice(`No login command is configured for ${targetHarness}.`)
+          setNotice(STRINGS.works.localWorkspace.noLoginConfigured(targetHarness))
           return
         }
         const started = requireData(requireSuccess(reply))
@@ -249,20 +250,20 @@ export function LocalWorkspace() {
         }
         state.timer = setTimeout(() => void step(), 1000)
       } catch (error) {
-        setNotice(errorMessage(error, 'Could not start harness login.'))
+        setNotice(errorMessage(error, STRINGS.errors.local.startHarnessLogin))
       }
     })
 
   const resume = async (id: string): Promise<boolean> => {
     if (api === undefined || busy) return false
-    setBusyLabel(`Resuming session ${id.slice(0, 8)}...`)
+    setBusyLabel(STRINGS.works.localWorkspace.resumingSession(id.slice(0, 8)))
     try {
       requireSuccess(await api.resume(id))
       setActiveIds((current) => new Set(current).add(id))
       setNotice('')
       return true
     } catch (error) {
-      setNotice(errorMessage(error, 'Could not resume the session.'))
+      setNotice(errorMessage(error, STRINGS.errors.local.resumeSession))
       return false
     } finally {
       setBusyLabel(null)
@@ -270,7 +271,7 @@ export function LocalWorkspace() {
   }
 
   const release = (id: string) =>
-    mutate(`Stopping session ${id.slice(0, 8)}...`, async () => {
+    mutate(STRINGS.works.localWorkspace.stoppingSession(id.slice(0, 8)), async () => {
       if (api === undefined) return
       try {
         requireSuccess(await api.release(id))
@@ -281,20 +282,20 @@ export function LocalWorkspace() {
         })
         setNotice('')
       } catch (error) {
-        setNotice(errorMessage(error, 'Could not stop the session.'))
+        setNotice(errorMessage(error, STRINGS.errors.local.stopSession))
       }
     })
 
   if (api === undefined) {
-    return <p className="empty-state">Local mode is unavailable in this window.</p>
+    return <p className="empty-state">{STRINGS.works.localWorkspace.unavailable}</p>
   }
 
   const tierBadge =
     settings?.tier_mode === 'three_tier'
-      ? '3-tier'
+      ? STRINGS.common.tiers.three
       : settings?.tier_mode === 'two_tier'
-        ? '2-tier'
-        : '1-tier'
+        ? STRINGS.common.tiers.two
+        : STRINGS.common.tiers.solo
 
   const showStepper = panel !== 'none' || (harnesses !== null && harnesses.length === 0)
 
@@ -305,7 +306,7 @@ export function LocalWorkspace() {
         className="nav-toggle"
         aria-expanded={!navCollapsed}
         aria-controls="local-sidebar"
-        aria-label="Conversations"
+        aria-label={STRINGS.common.labels.conversations}
         onClick={() => setNavCollapsed((current) => !current)}
       >
         <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
@@ -314,8 +315,8 @@ export function LocalWorkspace() {
       </button>
       <header className="topbar">
         <div className="topbar-brand">
-          <span className="brand-mark">acpc</span>
-          <span>Local</span>
+          <span className="brand-mark">{STRINGS.common.brand}</span>
+          <span>{STRINGS.works.localWorkspace.local}</span>
           <span className="work-chip">{tierBadge}</span>
           {busyLabel && <span className="muted-inline">{busyLabel}</span>}
         </div>
@@ -327,29 +328,29 @@ export function LocalWorkspace() {
             disabled={attentionCount === 0}
             onClick={() => void openAttentionList()}
           >
-            Needs attention{attentionCount > 0 ? ` (${attentionCount})` : ''}
+            {STRINGS.works.localWorkspace.needsAttentionCount(attentionCount)}
           </button>
-          <MoreMenu label="Advanced setup">
+          <MoreMenu label={STRINGS.works.localWorkspace.advancedSetup}>
             <button
               type="button"
               className={panel === 'harnesses' ? undefined : 'quiet-button'}
               onClick={() => setPanel((current) => (current === 'harnesses' ? 'none' : 'harnesses'))}
             >
-              Harnesses
+              {STRINGS.works.localWorkspace.harnesses}
             </button>
             <button
               type="button"
               className={panel === 'tiers' ? undefined : 'quiet-button'}
               onClick={() => setPanel((current) => (current === 'tiers' ? 'none' : 'tiers'))}
             >
-              Tiers
+              {STRINGS.works.localWorkspace.tiers}
             </button>
             <button
               type="button"
               className={panel === 'models' ? undefined : 'quiet-button'}
               onClick={() => setPanel((current) => (current === 'models' ? 'none' : 'models'))}
             >
-              Models
+              {STRINGS.works.localWorkspace.models}
             </button>
             <button
               type="button"
@@ -357,19 +358,19 @@ export function LocalWorkspace() {
               disabled={busy || harness === ''}
               onClick={() => void startLogin()}
             >
-              Harness login
+              {STRINGS.works.localWorkspace.harnessLogin}
             </button>
           </MoreMenu>
         </div>
       </header>
       {showStepper && (
-        <nav className="setup-stepper" aria-label="Setup steps">
+        <nav className="setup-stepper" aria-label={STRINGS.works.localWorkspace.setupSteps}>
           <button
             type="button"
             className={panel === 'harnesses' ? undefined : 'quiet-button'}
             onClick={() => setPanel('harnesses')}
           >
-            1 · Harnesses ({harnesses?.length ?? 0})
+            {STRINGS.works.localWorkspace.harnessesStep(harnesses?.length ?? 0)}
           </button>
           <button
             type="button"
@@ -377,7 +378,7 @@ export function LocalWorkspace() {
             disabled={(harnesses?.length ?? 0) === 0}
             onClick={() => setPanel('tiers')}
           >
-            2 · Tiers ({tierBadge})
+            {STRINGS.works.localWorkspace.tiersStep(tierBadge)}
           </button>
           <button
             type="button"
@@ -385,11 +386,11 @@ export function LocalWorkspace() {
             disabled={(harnesses?.length ?? 0) === 0}
             onClick={() => setPanel('models')}
           >
-            3 · Models
+            {STRINGS.works.localWorkspace.modelsStep}
           </button>
           {(harnesses?.length ?? 0) > 0 && (
             <button type="button" disabled={busy || harness === ''} onClick={() => void create()}>
-              ▶ Start Session
+              {STRINGS.works.localWorkspace.startSession}
             </button>
           )}
         </nav>
@@ -414,9 +415,9 @@ export function LocalWorkspace() {
         />
       )}
       {loginStatus !== null && (
-        <section className="create-panel" aria-label="Harness login status">
+        <section className="create-panel" aria-label={STRINGS.works.localWorkspace.loginStatus}>
           <div className="panel-header-row">
-            <strong>Harness login ({harness})</strong>
+            <strong>{STRINGS.works.localWorkspace.loginTitle(harness)}</strong>
             <button
               type="button"
               className="quiet-button"
@@ -425,20 +426,20 @@ export function LocalWorkspace() {
                 setLoginStatus(null)
               }}
             >
-              Close
+              {STRINGS.common.actions.close}
             </button>
           </div>
-          {loginStatus.state === 'pending' && <p>Starting login flow...</p>}
+          {loginStatus.state === 'pending' && <p>{STRINGS.works.localWorkspace.startingLoginFlow}</p>}
           {loginStatus.state === 'awaiting_user' && (
             <div>
               {loginStatus.url && (
                 <p>
-                  URL: <code>{loginStatus.url}</code>
+                  {STRINGS.works.localWorkspace.url} <code>{loginStatus.url}</code>
                 </p>
               )}
               {loginStatus.code && (
                 <p>
-                  Code: <strong>{loginStatus.code}</strong>
+                  {STRINGS.works.localWorkspace.code} <strong>{loginStatus.code}</strong>
                 </p>
               )}
               <p className="muted-block">{loginStatus.message}</p>
@@ -455,10 +456,10 @@ export function LocalWorkspace() {
         </p>
       )}
       {attentionChooserOpen && attentionItems.length > 1 && (
-        <section className="attention-chooser" aria-label="Pending requests">
+        <section className="attention-chooser" aria-label={STRINGS.works.localWorkspace.pendingRequests}>
           <div className="panel-header-row">
-            <strong>Choose a request</strong>
-            <button type="button" className="quiet-button" onClick={() => setAttentionChooserOpen(false)}>Close</button>
+            <strong>{STRINGS.works.localWorkspace.chooseRequest}</strong>
+            <button type="button" className="quiet-button" onClick={() => setAttentionChooserOpen(false)}>{STRINGS.common.actions.close}</button>
           </div>
           {attentionItems.map((item) => {
             const session = sessions?.find((entry) => entry.id === item.id)
@@ -470,7 +471,7 @@ export function LocalWorkspace() {
                 className="attention-choice"
                 onClick={() => void openAttention(item.decision_id)}
               >
-                {session.title ?? session.id.slice(0, 8)} · local · {item.type}
+                {STRINGS.works.localWorkspace.attentionChoice(session.title ?? session.id.slice(0, 8), item.type)}
               </button>
             )
           })}
@@ -479,7 +480,7 @@ export function LocalWorkspace() {
       <div className="workspace-body">
         <aside id="local-sidebar" className={navCollapsed ? 'sidebar sidebar-collapsed' : 'sidebar'}>
           <div className="nav-group">
-            <label htmlFor="harness">Harness</label>
+            <label htmlFor="harness">{STRINGS.works.localWorkspace.harness}</label>
             <select
               id="harness"
               value={harness}
@@ -489,7 +490,7 @@ export function LocalWorkspace() {
               {(harnesses ?? []).map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.id}
-                  {item.default_model ? ` (${item.default_model})` : ''}
+                  {item.default_model ? STRINGS.works.localWorkspace.harnessModelSuffix(item.default_model) : ''}
                 </option>
               ))}
             </select>
@@ -498,7 +499,7 @@ export function LocalWorkspace() {
               setSelectedId(null)
               setNavCollapsed(true)
             }}>
-              New chat
+              {STRINGS.works.localWorkspace.newChat}
             </button>
             <button
               type="button"
@@ -506,18 +507,18 @@ export function LocalWorkspace() {
               disabled={busy}
               onClick={() => void refresh()}
             >
-              Refresh sessions
+              {STRINGS.works.localWorkspace.refreshSessions}
             </button>
             <button type="button" className="quiet-button" disabled={attentionCount === 0} onClick={() => void openAttentionList()}>
-              Needs attention{attentionCount > 0 ? ` (${attentionCount})` : ''}
+              {STRINGS.works.localWorkspace.needsAttentionCount(attentionCount)}
             </button>
           </div>
-          <label htmlFor="session-search">Search sessions</label>
+          <label htmlFor="session-search">{STRINGS.works.localWorkspace.searchSessions}</label>
           <input
             id="session-search"
             type="search"
             value={sessionQuery}
-            placeholder="Title, folder, or harness"
+            placeholder={STRINGS.works.localWorkspace.searchPlaceholder}
             onChange={(event) => setSessionQuery(event.currentTarget.value)}
           />
           <ul className="nav-list">
@@ -532,7 +533,7 @@ export function LocalWorkspace() {
                   <button
                     type="button"
                     className="nav-chat"
-                    aria-label={'Saved session ' + item.id}
+                    aria-label={STRINGS.works.localWorkspace.savedSessionAria(item.id)}
                     aria-current={selectedId === item.id ? 'true' : undefined}
                     onClick={() => {
                       setAttentionFocus(null)
@@ -540,8 +541,8 @@ export function LocalWorkspace() {
                       setNavCollapsed(true)
                     }}
                   >
-                    {live && <span className="session-dot" aria-label="active" />}
-                    {item.title ?? item.id.slice(0, 8)} {item.cwd}{item.harness ? ` · ${item.harness}` : ''}
+                    {live && <span className="session-dot" aria-label={STRINGS.works.localWorkspace.active} />}
+                    {STRINGS.works.localWorkspace.sessionLabel(item.title ?? item.id.slice(0, 8), item.cwd, item.harness)}
                   </button>
                 </li>
               )
@@ -565,7 +566,7 @@ export function LocalWorkspace() {
               />
             ) : (
               <p className="empty-state">
-                Add a harness command or choose one from the registry in Advanced setup.
+                {STRINGS.works.localWorkspace.emptyHarnesses}
               </p>
             )
           ) : (

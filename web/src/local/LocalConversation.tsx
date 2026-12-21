@@ -26,6 +26,7 @@ import { useLocalEvents } from './useLocalEvents'
 import { LocalFormPrompt } from './LocalFormPrompt'
 import { useLocalSessionControls } from './useLocalSessionControls'
 import { liveControlValues, modeControl, thoughtLevelControl } from '../hosted/modelEffort'
+import { STRINGS } from '../strings'
 
 const scrollPositions = new Map<string, number>()
 const focusWanted = new Map<string, boolean>()
@@ -206,13 +207,13 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
     for (const card of approvals) {
       if (!notifiedIds.current.has(card.id)) {
         notifiedIds.current.add(card.id)
-        if (!document.hasFocus()) void api.notify('Approval needed in acpc', 'Open acpc to review this request.')
+        if (!document.hasFocus()) void api.notify(STRINGS.works.localConversation.approvalNotificationTitle, STRINGS.works.localConversation.notificationBody)
       }
     }
     for (const form of forms) {
       if (!notifiedIds.current.has(form.id)) {
         notifiedIds.current.add(form.id)
-        if (!document.hasFocus()) void api.notify('Form input needed in acpc', 'Open acpc to review this request.')
+        if (!document.hasFocus()) void api.notify(STRINGS.works.localConversation.formNotificationTitle, STRINGS.works.localConversation.notificationBody)
       }
     }
   }, [active, approvals, forms])
@@ -224,10 +225,10 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
     setSending(true)
     try {
       if (!active) {
-        setNotice('Resuming the saved session before sending…')
+        setNotice(STRINGS.works.localConversation.resumingBeforeSend)
         const resumed = await onResume()
         if (!resumed) {
-          setNotice('Could not resume the saved session. A new session was not substituted; the draft is preserved.')
+          setNotice(STRINGS.errors.local.resumeSavedSessionDraftPreserved)
           return false
         }
       }
@@ -237,10 +238,10 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
         setNotice('')
         return true
       }
-      setNotice(replyError(reply, 'Could not send the message. Try again.'))
+      setNotice(replyError(reply, STRINGS.errors.local.sendMessage))
       return false
     } catch {
-      setNotice('Could not send the message. Try again.')
+      setNotice(STRINGS.errors.local.sendMessage)
       return false
     } finally {
       setSending(false)
@@ -254,10 +255,10 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
       try {
         const reply = await api.resolvePermission(id, decisionId, decision)
         if (reply.status >= 200 && reply.status < 300) return true
-        setNotice(replyError(reply, 'Could not record the approval decision.'))
+        setNotice(replyError(reply, STRINGS.errors.local.recordApprovalDecision))
         return false
       } catch {
-        setNotice('Could not record the approval decision.')
+        setNotice(STRINGS.errors.local.recordApprovalDecision)
         return false
       }
     },
@@ -282,20 +283,20 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
     const api = window.acpcLocal
     if (api === undefined || !active || switchTarget === '' || actionBusy) return
     setActionBusy(true)
-    setNotice(`Switching harness to ${switchTarget}...`)
+    setNotice(STRINGS.works.localConversation.switchingHarness(switchTarget))
     try {
       const reply = await api.switchHarness(id, switchTarget)
       if (reply.status >= 200 && reply.status < 300) {
-        setNotice(`Switched harness to ${switchTarget}.`)
+        setNotice(STRINGS.works.localConversation.switchedHarness(switchTarget))
         setSwitchTarget('')
         await refreshControls()
       } else {
         setNotice(
-          replyError(reply, 'Could not switch harness while turns are running or target is invalid.'),
+          replyError(reply, STRINGS.errors.local.switchHarnessTurnOrTarget),
         )
       }
     } catch {
-      setNotice('Could not switch harness.')
+      setNotice(STRINGS.errors.local.switchHarness)
     } finally {
       setActionBusy(false)
     }
@@ -317,9 +318,9 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
         setBridged(true)
         setShowBridge(false)
         setBridgeToken('')
-        setNotice('Live remote-control bridge connected.')
+        setNotice(STRINGS.works.localConversation.bridgeConnected)
       } else {
-        setNotice(result.error ?? 'Could not connect remote bridge.')
+        setNotice(result.error ?? STRINGS.errors.local.connectRemoteBridge)
       }
     } finally {
       setActionBusy(false)
@@ -333,7 +334,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
     try {
       await api.bridgeDisconnect(id)
       setBridged(false)
-      setNotice('Remote-control bridge disconnected.')
+      setNotice(STRINGS.works.localConversation.bridgeDisconnected)
     } finally {
       setActionBusy(false)
     }
@@ -360,14 +361,14 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
     <div className="inline-control">
       <select
         className="quiet-button mode-select"
-        aria-label="Execution mode"
+        aria-label={STRINGS.works.localConversation.executionMode}
         value={controlModeOptions.some((option) => option.value === currentMode) ? currentMode : (controlModeOptions[0]?.value ?? '')}
         disabled={actionBusy || busy || controlsBusy}
         onChange={(event) => void selectMode(event.currentTarget.value)}
       >
         {controlModeOptions.map((option) => (
           <option key={option.value} value={option.value}>
-            Mode: {option.name}
+            {STRINGS.chat.conversation.modeLabel(option.name)}
           </option>
         ))}
       </select>
@@ -385,7 +386,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
 
   const attention = (
     <>
-      {bridged && <span className="work-chip">Bridge live</span>}
+      {bridged && <span className="work-chip">{STRINGS.works.localConversation.bridgeLive}</span>}
       <UsageBadge events={liveEvents} logicalId={id} />
     </>
   )
@@ -394,12 +395,12 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
       {active && harnesses.length > 1 && (
         <>
           <select
-            aria-label="Switch harness"
+            aria-label={STRINGS.works.localConversation.switchHarness}
             value={switchTarget}
             disabled={actionBusy || busy}
             onChange={(event) => setSwitchTarget(event.currentTarget.value)}
           >
-            <option value="">Switch harness...</option>
+            <option value="">{STRINGS.works.localConversation.switchHarnessEllipsis}</option>
             {harnesses.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.id}
@@ -412,12 +413,12 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
             disabled={actionBusy || busy || switchTarget === ''}
             onClick={() => void switchHarness()}
           >
-            Switch
+            {STRINGS.works.localConversation.switch}
           </button>
         </>
       )}
       <button type="button" className="quiet-button" onClick={() => setShowDetails((value) => !value)}>
-        Details
+        {STRINGS.works.localConversation.details}
       </button>
       {active &&
         (bridged ? (
@@ -427,7 +428,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
             disabled={actionBusy || busy}
             onClick={() => void disconnectBridge()}
           >
-            Disconnect bridge
+            {STRINGS.works.localConversation.disconnectBridge}
           </button>
         ) : (
           <button
@@ -436,16 +437,16 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
             disabled={actionBusy || busy}
             onClick={() => setShowBridge((v) => !v)}
           >
-            Remote bridge
+            {STRINGS.works.localConversation.remoteBridge}
           </button>
         ))}
       {active ? (
         <button type="button" className="quiet-button" disabled={busy} onClick={onRelease}>
-          Stop session
+          {STRINGS.works.localConversation.stopSession}
         </button>
       ) : (
         <button type="button" className="quiet-button" disabled={busy} onClick={onResume}>
-          Connect
+          {STRINGS.works.localConversation.connect}
         </button>
       )}
     </>
@@ -453,18 +454,18 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
   const footer = (
     <>
       {showBridge && active && (
-        <section className="create-panel" aria-label="Connect remote bridge">
+        <section className="create-panel" aria-label={STRINGS.works.localConversation.connectRemoteBridge}>
           <form className="create-form" onSubmit={(event) => void connectBridge(event)}>
-            <label htmlFor="bridge-host">Hosted server origin (HTTPS)</label>
+            <label htmlFor="bridge-host">{STRINGS.works.localConversation.hostedServerOrigin}</label>
             <input
               id="bridge-host"
               type="url"
               value={bridgeHost}
-              placeholder="https://acpc.example.com"
+              placeholder={STRINGS.works.localConversation.hostedServerOriginPlaceholder}
               onChange={(event) => setBridgeHost(event.currentTarget.value)}
               required
             />
-            <label htmlFor="bridge-token">Native JWT</label>
+            <label htmlFor="bridge-token">{STRINGS.works.localConversation.nativeJwt}</label>
             <input
               id="bridge-token"
               type="password"
@@ -473,7 +474,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
               required
             />
             <button type="submit" disabled={actionBusy}>
-              Attach live work
+              {STRINGS.works.localConversation.attachLiveWork}
             </button>
           </form>
         </section>
@@ -483,17 +484,17 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
           ...forms.map((form) => ({
             id: form.id,
             title: form.message,
-            origin: 'Local on this device',
+            origin: STRINGS.works.localConversation.localOnThisDevice,
             scope: title ?? id.slice(0, 8),
-            details: 'Typed form input',
+            details: STRINGS.works.localConversation.typedFormInput,
             body: <LocalFormPrompt sessionId={id} pending={form} key={form.id} />,
           })),
           ...approvals.map((card) => ({
             id: card.id,
             title: card.title,
-            origin: card.origin ?? 'Local on this device',
+            origin: card.origin ?? STRINGS.works.localConversation.localOnThisDevice,
             scope: title ?? id.slice(0, 8),
-            details: 'Permission request',
+            details: STRINGS.works.localConversation.permissionRequest,
             body: <PermissionPrompt key={card.id} card={card} decide={decidePermission} />,
           })),
         ]}
@@ -503,7 +504,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
       {active && <SecretTurnControls turns={turns} stop={stopTurn} />}
       {failed && (
         <p role="status" className="conversation-notice">
-          Lost contact with the local host. Retrying.
+          {STRINGS.works.localConversation.reconnecting}
         </p>
       )}
       {notice !== '' && (
@@ -518,7 +519,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
         control={modelControl}
         sending={sending}
         disabled={busy}
-        placeholder={active ? 'Message…' : 'Type to resume and send…'}
+        placeholder={active ? STRINGS.works.localConversation.messagePlaceholder : STRINGS.works.localConversation.resumePlaceholder}
         onSend={() => {
           stickRef.current = true
           return send()
@@ -531,7 +532,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
     <>
     <ReadingPane
       title={title ?? id.slice(0, 8)}
-      label="Local on this device"
+      label={STRINGS.works.localConversation.localOnThisDevice}
       attention={attention}
       actions={actions}
       scrollRef={scrollRef}
@@ -551,7 +552,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
             prependHeightRef.current = scrollRef.current?.scrollHeight ?? null
             loadOlder()
           }}>
-            {loadingOlder ? 'Loading older history...' : 'Load older history'}
+            {loadingOlder ? STRINGS.chat.history.loadingOlder : STRINGS.chat.history.loadOlder}
           </button>
         </p>
       )}
@@ -567,7 +568,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
             setShowJump(false)
           }}
         >
-          {atLatest ? "Jump to latest" : "Return to latest"}
+          {atLatest ? STRINGS.chat.history.jumpToLatest : STRINGS.chat.history.returnToLatest}
         </button>
       )}
     </ReadingPane>
