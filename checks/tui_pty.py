@@ -2646,6 +2646,177 @@ def check_module05_acceptance(cwd, data_dir):
     assert code == 0, f"module05 acceptance TUI exited with {code}: {out[-500:]}"
 
 
+class BridgeServer:
+    def __init__(self):
+        self.registrations = []
+        self.active = 0
+        self.lock = threading.Lock()
+        self.server = None
+        self.port = 0
+
+    def start(self):
+        from websockets.sync.server import serve
+        self.server = serve(self.handle, "127.0.0.1", 0)
+        self.port = self.server.socket.getsockname()[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def handle(self, connection):
+        request = connection.request
+        path = request.path if request is not None else ""
+        auth = ""
+        if request is not None:
+            auth = request.headers.get("Authorization", "")
+        with self.lock:
+            self.active += 1
+        try:
+            for message in connection:
+                try:
+                    data = json.loads(message)
+                except ValueError:
+                    continue
+                if data.get("type") == "register":
+                    with self.lock:
+                        self.registrations.append({"id": data.get("id"), "auth": auth, "path": path})
+                    connection.send(json.dumps({"type": "registered", "work_id": str(uuid.uuid4())}))
+        except Exception:
+            pass
+        finally:
+            with self.lock:
+                self.active -= 1
+
+    def count(self):
+        with self.lock:
+            return len(self.registrations)
+
+    def registration_ids(self):
+        with self.lock:
+            return [row["id"] for row in self.registrations]
+
+    def active_count(self):
+        with self.lock:
+            return self.active
+
+    def stop(self):
+        if self.server is not None:
+            self.server.shutdown()
+
+
+def wait_bridge_registration(server, pump, count, timeout=10.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        pump(0.2)
+        if server.count() >= count:
+            return True
+    return False
+
+
+def check_persistent_bridge(cwd, data_dir):
+    server = BridgeServer()
+    server.start()
+    origin = f"http://127.0.0.1:{server.port}"
+    token = "pty-bridge-token"
+    try:
+        def interact_enable(fd, pump, text):
+            pump(0.8)
+            os.write(fd, b"/bridge\r")
+            pump(0.5)
+            os.write(fd, origin.encode())
+            pump(0.2)
+            os.write(fd, b"\t")
+            pump(0.2)
+            os.write(fd, token.encode())
+            pump(0.2)
+            os.write(fd, b"\t")
+            pump(0.3)
+            os.write(fd, b"\r")
+            if not wait_bridge_registration(server, pump, 1):
+                raise AssertionError(f"bridge did not register after Enable & Connect:\n{text()[-400:]}")
+            exit_tui(fd, pump)
+
+        code, out = run_pty(
+            [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+            interact_enable,
+        )
+        assert code == 0, f"bridge enable TUI exited with {code}: {out[-400:]}"
+        assert server.count() == 1, f"unexpected registrations: {server.registrations}"
+        first = server.registrations[0]
+        assert first["auth"] == f"Bearer {token}", f"bridge auth header wrong: {first}"
+        assert first["path"] == "/api/remote-works/connect", f"bridge connect path wrong: {first}"
+        first_id = first["id"]
+
+        connection = sqlite3.connect(data_dir / "acpc.db")
+        row = connection.execute("SELECT bridge_origin, bridge_enabled FROM local_settings WHERE id = 1").fetchone()
+        connection.close()
+        assert row and row[0] == origin and row[1] == 1, f"bridge settings not persisted: {row}"
+        token_path = data_dir / "bridge_token"
+        assert token_path.exists(), "bridge token file missing after enable"
+        mode = stat.S_IMODE(token_path.stat().st_mode)
+        assert mode == 0o600, f"bridge token file permissions {oct(mode)} != 0o600"
+        assert token in token_path.read_text(encoding="utf-8"), "bridge token file content mismatch"
+
+        def interact_lifecycle(fd, pump, text):
+            if not wait_bridge_registration(server, pump, 2):
+                raise AssertionError("bridge did not auto-attach on startup")
+            startup_id = server.registration_ids()[1]
+            os.write(fd, b"/new\r")
+            if not wait_bridge_registration(server, pump, 3):
+                raise AssertionError("bridge did not attach to the /new session")
+            ids = server.registration_ids()
+            assert ids[2] != startup_id, f"/new attach reused the prior session: {ids}"
+            new_id = ids[2]
+            pump(0.4)
+            os.write(fd, b"/resume\r")
+            pump(0.6)
+            os.write(fd, b"\x1b[B")
+            pump(0.2)
+            os.write(fd, b"\r")
+            if not wait_bridge_registration(server, pump, 4):
+                raise AssertionError("bridge did not reattach after /resume")
+            ids = server.registration_ids()
+            assert ids[3] != new_id, f"/resume attach kept the /new session: {ids}"
+            assert ids[3] in (first_id, startup_id), f"/resume attach registered an unexpected session: {ids}"
+            pump(0.3)
+            os.write(fd, b"/bridge\r")
+            pump(0.5)
+            os.write(fd, b"\x1b[A")
+            pump(0.2)
+            os.write(fd, b"\r")
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                pump(0.2)
+                if server.active_count() == 0:
+                    break
+            if server.active_count() != 0:
+                raise AssertionError("bridge websocket still connected after Disable Bridge")
+            exit_tui(fd, pump)
+
+        code, out = run_pty(
+            [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+            interact_lifecycle,
+        )
+        assert code == 0, f"bridge lifecycle TUI exited with {code}: {out[-400:]}"
+        assert server.count() == 4, f"unexpected registration sequence: {server.registration_ids()}"
+
+        connection = sqlite3.connect(data_dir / "acpc.db")
+        row = connection.execute("SELECT bridge_enabled FROM local_settings WHERE id = 1").fetchone()
+        connection.close()
+        assert row and row[0] == 0, f"bridge_enabled not cleared after disable: {row}"
+
+        def interact_disabled(fd, pump, text):
+            pump(3.0)
+            exit_tui(fd, pump)
+
+        before = server.count()
+        code, out = run_pty(
+            [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+            interact_disabled,
+        )
+        assert code == 0, f"disabled bridge TUI exited with {code}: {out[-400:]}"
+        assert server.count() == before, "bridge auto-attached even though disabled"
+    finally:
+        server.stop()
+
+
 def check_plain_features(cwd, data_dir):
     proc = subprocess.run(
         [
@@ -3417,6 +3588,16 @@ def main():
             default=True,
         )
         check_mode_downgrade_clears_grants(workspace, downgrade_data)
+        seed_harness(
+            acpc_binary(),
+            base / "data-bridge",
+            "main",
+            sys.executable,
+            args=[str(SCRIPT), "--mock-agent"],
+            env={"ACPC_PTY_ROLE": "single"},
+            default=True,
+        )
+        check_persistent_bridge(workspace, base / "data-bridge")
         check_plain_features(workspace, base / "data-plain")
         check_interactive_orchestration_with_worker_model(workspace, base / "data-orch")
         print("tui_pty checks passed")
