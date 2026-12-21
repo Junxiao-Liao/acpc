@@ -45,3 +45,23 @@ _version = 1
 "turn_queue.turn_not_active" = "turn is not active"
 
 "session_delegation.operation_failed" = "delegated session operation failed"
+
+"live_session.action_model" = "model"
+"live_session.action_thought_level" = "thought level"
+"live_session.action_mode" = "mode"
+"live_session.session_cannot_accept_prompts" = "session cannot accept prompts"
+"live_session.session_not_local" = "session is not local"
+"live_session.session_cannot_switch" = "session cannot switch harnesses"
+"live_session.session_active_or_queued" = "session has active or queued prompts"
+"live_session.session_closed_during_switch" = "session closed during switch"
+"live_session.session_cannot_change_action" = "session cannot change %{action}"
+"live_session.session_closed_during_action_update" = "session closed during %{action} update"
+"live_session.invalid_orchestration_settings" = "invalid orchestration settings"
+"live_session.orchestration_session_unavailable" = "orchestration session unavailable"
+"live_session.history_write_failed" = "session history write failed"
+"live_session.history_writer_closed" = "session history writer closed"
+"live_session.steering_channel_closed" = "steering channel closed"
+"live_session.invalid_switch_source_target" = "invalid harness switch source or target"
+"live_session.switch_timed_out" = "harness switch timed out"
+
+"logical_resume.workspace_binding_mismatch" = "registered harness workspace does not match stored binding"
