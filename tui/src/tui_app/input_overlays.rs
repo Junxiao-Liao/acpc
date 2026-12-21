@@ -5,7 +5,6 @@ use crate::tui_app::form_input::{handle_form_esc, handle_form_key};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::model_picker_input::handle_model_picker_key;
 use crate::tui_app::overlay_state::{BridgeOverlay, Overlay, SetupStep, session_matches};
-use crate::tui_app::render_overlays::HELP_LINE_COUNT;
 use crate::tui_app::render_worker_inspector::worker_inspector_line_count;
 use crate::tui_app::setup_input::handle_setup_key;
 use crate::tui_app::state::{RenderMetrics, TuiState};
@@ -101,11 +100,11 @@ pub fn handle_overlay_key(
                 _ => UiAction::None,
             },
             Overlay::Help { scroll } => match key.code {
-                KeyCode::Up | KeyCode::Char('k') => {
+                KeyCode::Up => {
                     *scroll = scroll.saturating_sub(1);
                     UiAction::None
                 }
-                KeyCode::Down | KeyCode::Char('j') => {
+                KeyCode::Down => {
                     *scroll = scroll.saturating_add(1);
                     UiAction::None
                 }
@@ -122,8 +121,9 @@ pub fn handle_overlay_key(
                     UiAction::None
                 }
                 KeyCode::End => {
+                    let total = crate::tui_app::render_overlays::help_lines().len();
                     let view = usize::from(metrics.screen_area.height.saturating_sub(4)).max(1);
-                    *scroll = HELP_LINE_COUNT.saturating_sub(view);
+                    *scroll = total.saturating_sub(view);
                     UiAction::None
                 }
                 KeyCode::Enter => {
@@ -152,14 +152,14 @@ pub fn handle_overlay_key(
                 scroll,
                 ..
             } => match key.code {
-                KeyCode::Up | KeyCode::Char('k') => {
+                KeyCode::Up => {
                     *selected = selected.saturating_sub(1);
                     if *selected < *scroll {
                         *scroll = *selected;
                     }
                     UiAction::None
                 }
-                KeyCode::Down | KeyCode::Char('j') => {
+                KeyCode::Down => {
                     if *selected + 1 < modes.len() {
                         *selected += 1;
                     }
@@ -209,14 +209,14 @@ pub fn handle_overlay_key(
                 selected,
                 scroll,
             } => match key.code {
-                KeyCode::Up | KeyCode::Char('k') => {
+                KeyCode::Up => {
                     *selected = selected.saturating_sub(1);
                     if *selected < *scroll {
                         *scroll = *selected;
                     }
                     UiAction::None
                 }
-                KeyCode::Down | KeyCode::Char('j') => {
+                KeyCode::Down => {
                     if *selected + 1 < rows.len() {
                         *selected += 1;
                     }
@@ -262,14 +262,14 @@ pub fn handle_overlay_key(
                 selected,
                 scroll,
             } => match key.code {
-                KeyCode::Up | KeyCode::Char('k') | KeyCode::Left => {
+                KeyCode::Up | KeyCode::Left => {
                     *selected = selected.saturating_sub(1);
                     if *selected < *scroll {
                         *scroll = *selected;
                     }
                     UiAction::None
                 }
-                KeyCode::Down | KeyCode::Char('j') | KeyCode::Right => {
+                KeyCode::Down | KeyCode::Right => {
                     if *selected + 1 < options.len() {
                         *selected += 1;
                     }
@@ -303,14 +303,14 @@ pub fn handle_overlay_key(
                 selected,
                 scroll,
             } => match key.code {
-                KeyCode::Up | KeyCode::Char('k') => {
+                KeyCode::Up => {
                     *selected = selected.saturating_sub(1);
                     if *selected < *scroll {
                         *scroll = *selected;
                     }
                     UiAction::None
                 }
-                KeyCode::Down | KeyCode::Char('j') => {
+                KeyCode::Down => {
                     if *selected + 1 < harnesses.len() {
                         *selected += 1;
                     }
@@ -440,11 +440,11 @@ pub fn handle_overlay_key(
                 crate::tui_app::tree_overlay::handle_tree_key(tree, key, &mut keep_overlay)
             }
             Overlay::WorkerInspector { worker, scroll } => match key.code {
-                KeyCode::Up | KeyCode::Char('k') => {
+                KeyCode::Up => {
                     *scroll = scroll.saturating_sub(1);
                     UiAction::None
                 }
-                KeyCode::Down | KeyCode::Char('j') => {
+                KeyCode::Down => {
                     *scroll = scroll.saturating_add(1);
                     UiAction::None
                 }

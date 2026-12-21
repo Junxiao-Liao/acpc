@@ -13,14 +13,14 @@ pub(crate) fn handle_tiers_step_key(setup: &mut SetupScreen, key: KeyEvent) -> U
     let names: Vec<String> = setup.configured.iter().map(|(id, _)| id.clone()).collect();
     if let Some(mut dd) = setup.tier_dropdown {
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') => {
+            KeyCode::Up => {
                 dd.selected = dd.selected.saturating_sub(1);
                 if dd.selected < dd.scroll {
                     dd.scroll = dd.selected;
                 }
                 setup.tier_dropdown = Some(dd);
             }
-            KeyCode::Down | KeyCode::Char('j') => {
+            KeyCode::Down => {
                 if dd.selected + 1 < names.len() {
                     dd.selected += 1;
                 }
@@ -49,11 +49,11 @@ pub(crate) fn handle_tiers_step_key(setup: &mut SetupScreen, key: KeyEvent) -> U
     let count = rows.len();
     let focused = rows[setup.tier_focused.min(count.saturating_sub(1))];
     match key.code {
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Up => {
             setup.tier_focused = (setup.tier_focused + count - 1) % count;
             UiAction::None
         }
-        KeyCode::Down | KeyCode::Char('j') => {
+        KeyCode::Down => {
             setup.tier_focused = (setup.tier_focused + 1) % count;
             UiAction::None
         }

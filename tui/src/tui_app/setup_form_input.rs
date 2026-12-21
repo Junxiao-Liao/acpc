@@ -220,14 +220,14 @@ pub fn handle_models_step_key(
         return UiAction::None;
     }
     match key.code {
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Up => {
             setup.model_selected = setup.model_selected.saturating_sub(1);
             if setup.model_selected < setup.model_scroll {
                 setup.model_scroll = setup.model_selected;
             }
             UiAction::None
         }
-        KeyCode::Down | KeyCode::Char('j') => {
+        KeyCode::Down => {
             move_model_selection(setup, 1, total);
             UiAction::None
         }

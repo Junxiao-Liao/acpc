@@ -183,24 +183,6 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         return UiAction::None;
     }
 
-    if key.modifiers.contains(KeyModifiers::ALT)
-        && let Some(card) = state.pending_permissions.first()
-    {
-        if state.approval_in_grace() {
-            return UiAction::None;
-        }
-        let decision = match key.code {
-            KeyCode::Char('a') => Some(PermissionDecision::Approve),
-            KeyCode::Char('d') => Some(PermissionDecision::Deny),
-            KeyCode::Char('s') => Some(PermissionDecision::AlwaysThisSession),
-            KeyCode::Char('c') => Some(PermissionDecision::Cancel),
-            _ => None,
-        };
-        if let Some(decision) = decision {
-            return UiAction::ResolvePermission(card.decision_id, decision);
-        }
-    }
-
     if !state.pending_permissions.is_empty() && state.editor.is_empty() {
         if state.approval_in_grace() {
             return UiAction::None;
@@ -252,7 +234,6 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
 
     if key.modifiers.contains(KeyModifiers::CONTROL) {
         return match key.code {
-            KeyCode::Char('p') => UiAction::OpenSetup(SetupStep::Tiers),
             KeyCode::Char('o') => {
                 state.full_detail = !state.full_detail;
                 state.bump_transcript();
@@ -267,26 +248,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 );
                 UiAction::None
             }
-            KeyCode::Char('k') => {
-                if state.editor.is_empty() {
-                    UiAction::OpenModelPicker(String::new())
-                } else {
-                    state.editor.delete_to_line_end();
-                    UiAction::None
-                }
-            }
-            KeyCode::Char('r') => UiAction::OpenSessionsOverlay,
             KeyCode::Char('f') => UiAction::OpenFormOverlay,
-            KeyCode::Char('x') => UiAction::CancelTurn,
-            KeyCode::Char('w') => {
-                if state.editor.is_empty() {
-                    state.toggle_workers_focus();
-                } else {
-                    state.editor.delete_word_back();
-                    state.slash_selected = 0;
-                }
-                UiAction::None
-            }
             KeyCode::Left => {
                 state.editor.move_word_left();
                 UiAction::None
@@ -295,19 +257,11 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 state.editor.move_word_right();
                 UiAction::None
             }
-            KeyCode::Up => {
-                state.editor.move_up();
-                UiAction::None
-            }
-            KeyCode::Down => {
-                state.editor.move_down();
-                UiAction::None
-            }
-            KeyCode::Home | KeyCode::Char('a') => {
+            KeyCode::Home => {
                 state.editor.move_line_start();
                 UiAction::None
             }
-            KeyCode::End | KeyCode::Char('e') => {
+            KeyCode::End => {
                 state.editor.move_line_end();
                 UiAction::None
             }
@@ -321,15 +275,6 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 state.slash_selected = 0;
                 UiAction::None
             }
-            KeyCode::Char('u') => {
-                state.editor.delete_to_line_start();
-                state.slash_selected = 0;
-                UiAction::None
-            }
-            KeyCode::Char('j') => {
-                state.editor.insert_char('\n');
-                UiAction::None
-            }
             _ => UiAction::None,
         };
     }
@@ -340,11 +285,11 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 state.toggle_workers_focus();
                 UiAction::None
             }
-            KeyCode::Char('b') | KeyCode::Left => {
+            KeyCode::Left => {
                 state.editor.move_word_left();
                 UiAction::None
             }
-            KeyCode::Char('f') | KeyCode::Right => {
+            KeyCode::Right => {
                 state.editor.move_word_right();
                 UiAction::None
             }
@@ -353,7 +298,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 state.slash_selected = 0;
                 UiAction::None
             }
-            KeyCode::Delete | KeyCode::Char('d') => {
+            KeyCode::Delete => {
                 state.editor.delete_word_forward();
                 state.slash_selected = 0;
                 UiAction::None

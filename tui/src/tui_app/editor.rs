@@ -167,27 +167,6 @@ impl ComposerEditor {
         }
     }
 
-    pub fn delete_to_line_start(&mut self) {
-        let start = self.text[..self.cursor]
-            .rfind('\n')
-            .map(|idx| idx + 1)
-            .unwrap_or(0);
-        if start < self.cursor {
-            self.text.drain(start..self.cursor);
-            self.cursor = start;
-        }
-    }
-
-    pub fn delete_to_line_end(&mut self) {
-        let end = self.text[self.cursor..]
-            .find('\n')
-            .map(|idx| self.cursor + idx)
-            .unwrap_or(self.text.len());
-        if self.cursor < end {
-            self.text.drain(self.cursor..end);
-        }
-    }
-
     pub fn is_on_first_line(&self) -> bool {
         !self.text[..self.cursor].contains('\n')
     }

@@ -435,7 +435,7 @@ fn handle_harnesses_step_key(
             UiAction::None
         }
         KeyCode::Char('s') => UiAction::SyncRegistry,
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Up => {
             match setup.active_pane {
                 HarnessPane::Configured => {
                     setup.left_selected = setup.left_selected.saturating_sub(1);
@@ -452,7 +452,7 @@ fn handle_harnesses_step_key(
             }
             UiAction::None
         }
-        KeyCode::Down | KeyCode::Char('j') => {
+        KeyCode::Down => {
             move_harness_selection(setup, 1);
             UiAction::None
         }

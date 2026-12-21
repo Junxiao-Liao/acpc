@@ -56,11 +56,11 @@ impl TextInput {
                     self.move_word_right();
                     true
                 }
-                KeyCode::Home | KeyCode::Char('a') => {
+                KeyCode::Home => {
                     self.cursor = 0;
                     true
                 }
-                KeyCode::End | KeyCode::Char('e') => {
+                KeyCode::End => {
                     self.cursor = self.text.len();
                     true
                 }
@@ -71,11 +71,7 @@ impl TextInput {
                     }
                     true
                 }
-                KeyCode::Char('k') => {
-                    self.text.truncate(self.cursor);
-                    true
-                }
-                KeyCode::Backspace | KeyCode::Char('w') => {
+                KeyCode::Backspace => {
                     self.delete_word_back();
                     true
                 }
@@ -88,11 +84,11 @@ impl TextInput {
         }
         if key.modifiers.contains(KeyModifiers::ALT) {
             return match key.code {
-                KeyCode::Left | KeyCode::Char('b') => {
+                KeyCode::Left => {
                     self.move_word_left();
                     true
                 }
-                KeyCode::Right | KeyCode::Char('f') => {
+                KeyCode::Right => {
                     self.move_word_right();
                     true
                 }
@@ -100,7 +96,7 @@ impl TextInput {
                     self.delete_word_back();
                     true
                 }
-                KeyCode::Delete | KeyCode::Char('d') => {
+                KeyCode::Delete => {
                     self.delete_word_forward();
                     true
                 }

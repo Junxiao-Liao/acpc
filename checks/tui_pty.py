@@ -2262,7 +2262,7 @@ def check_mid_turn_steering(cwd, data_dir):
             prompt = f"replay filler {index}"
             os.write(fd, prompt.encode() + b"\r")
             wait_screen(screen, pump, f"echo(model-alpha): {prompt}", timeout=3.0)
-        os.write(fd, b"\x12")
+        os.write(fd, b"/resume\r")
         wait_screen(screen, pump, "Enter resume")
         pump(0.3)
         os.write(fd, b"\r")
@@ -2577,7 +2577,7 @@ def check_module05_acceptance(cwd, data_dir):
         assert "Bee question?" in screen(), (
             f"Q&A summary missing from transcript after submit:\n{screen()}"
         )
-        os.write(fd, b"\x12")
+        os.write(fd, b"/resume\r")
         wait_screen(screen, pump, "Enter resume")
         pump(0.3)
         os.write(fd, b"\r")
@@ -2704,7 +2704,7 @@ def check_a5_worker_tree_ui(cwd, data_dir):
             f"workers pane auto-hid despite topology visibility:\n{screen()}"
         )
 
-        os.write(fd, b"\x17")
+        os.write(fd, b"\x1bw")
         wait_screen(screen, pump, "Workers · focused")
         os.write(fd, b"\r")
         wait_screen(screen, pump, "Live activity")
@@ -2776,7 +2776,7 @@ def check_a5_worker_tree_ui(cwd, data_dir):
 
     def replay_interact(fd, pump, _text, screen):
         wait_screen(screen, pump, "Worker · helper", timeout=6.0)
-        os.write(fd, b"\x17")
+        os.write(fd, b"\x1bw")
         wait_screen(screen, pump, "Workers · focused")
         assert "Worker · hel" in screen(), f"replayed worker row missing:\n{screen()}"
         os.write(fd, b"\r")
@@ -2820,7 +2820,7 @@ def check_a5_failure_status(workspace, data_dir):
         assert not any("✓ Worker · hel" in line for line in lines), (
             f"failed worker rendered as done:\n{screen()}"
         )
-        os.write(fd, b"\x17")
+        os.write(fd, b"\x1bw")
         wait_screen(screen, pump, "Workers · focused")
         os.write(fd, b"\r")
         wait_screen(screen, pump, "orchestration answer was empty")
@@ -2961,7 +2961,7 @@ def check_a5_three_tier_and_narrow_strip(cwd, data_dir):
         wait_screen(screen, pump, "128/1000", timeout=9.0)
         lines = screen().splitlines()
 
-        os.write(fd, b"\x17")
+        os.write(fd, b"\x1bw")
         wait_screen(screen, pump, "Workers · focused")
         os.write(fd, b"\r")
         wait_screen(screen, pump, "middle/model-alpha/medium")

@@ -23,7 +23,6 @@ use crate::tui_app::theme::{
     SPINNER, accent_color, accent_style, err_color, ok_color, row_focus_bg, text_faint_color,
     text_muted_color, text_muted_style, text_strong_style, tool_color, warn_style,
 };
-pub const HELP_LINE_COUNT: usize = 33;
 
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, button_span, full_row, render_dock_chrome, render_screen_chrome,
@@ -105,33 +104,8 @@ pub fn render_overlay(
     }
 }
 
-fn render_help_screen(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &TuiState,
-    scroll: usize,
-    hit_map: &mut HitMap,
-) {
-    let hints = [
-        ("↑↓/Wheel", "scroll", None),
-        ("Esc", "close", Some(HitTarget::CloseOverlay)),
-    ];
-    let right_spans = if let Some(toast) = &state.toast {
-        let color = match toast.kind {
-            ToastKind::Info => tool_color(),
-            ToastKind::Success => ok_color(),
-            ToastKind::Error => err_color(),
-        };
-        vec![Span::styled(
-            format!("{} ", toast.message),
-            Style::default().fg(color),
-        )]
-    } else {
-        vec![Span::styled("Esc close ", text_muted_style())]
-    };
-    let body = render_screen_chrome(frame, area, &["acpc", "Help"], right_spans, &hints, hit_map);
-    hit_map.push_scroll_zone(body, ScrollZone::OverlayList);
-    let lines = vec![
+pub fn help_lines() -> Vec<Line<'static>> {
+    vec![
         section_line("Commands"),
         kv(
             "/setup  /harnesses",
@@ -158,22 +132,41 @@ fn render_help_screen(
         kv("/bridge", "Connect or disconnect remote bridge"),
         Line::raw(""),
         section_line("Keys"),
-        kv("Enter / Shift+Enter", "Send / newline"),
-        kv("Shift+Tab", "Cycle approval/execution mode"),
-        kv("Ctrl+O", "Toggle full detail"),
-        kv("Ctrl+P", "Tiers"),
-        kv("Ctrl+K", "Models / delete to line end"),
-        kv("Ctrl+R", "Sessions"),
-        kv("Ctrl+W / Alt+W", "Focus workers pane"),
-        kv("Worker rows", "↑↓ select · Enter inspect"),
-        kv("Ctrl+F", "Open pending input form"),
-        kv("Ctrl+X", "Cancel active turn"),
-        kv("Esc", "Cancel op / close overlay / cancel turn"),
-        kv(
-            "Ctrl+C",
-            "Copy selection / cancel / clear / double-press quit",
-        ),
+        kv("Shift+Tab", "Cycle approval mode"),
+        kv("Ctrl+O", "Toggle concise/full transcript"),
+        kv("Esc", "Cancel active turn / close modal"),
+        kv("Ctrl+C", "Cancel / clear / press twice to quit"),
+        kv("PageUp / PageDown", "Scroll transcript"),
+        kv("Alt+W", "Focus workers pane (multi-tier)"),    ]
+}
+
+fn render_help_screen(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &TuiState,
+    scroll: usize,
+    hit_map: &mut HitMap,
+) {
+    let hints = [
+        ("↑↓/Wheel", "scroll", None),
+        ("Esc", "close", Some(HitTarget::CloseOverlay)),
     ];
+    let right_spans = if let Some(toast) = &state.toast {
+        let color = match toast.kind {
+            ToastKind::Info => tool_color(),
+            ToastKind::Success => ok_color(),
+            ToastKind::Error => err_color(),
+        };
+        vec![Span::styled(
+            format!("{} ", toast.message),
+            Style::default().fg(color),
+        )]
+    } else {
+        vec![Span::styled("Esc close ", text_muted_style())]
+    };
+    let body = render_screen_chrome(frame, area, &["acpc", "Help"], right_spans, &hints, hit_map);
+    hit_map.push_scroll_zone(body, ScrollZone::OverlayList);
+    let lines = help_lines();
     let total = lines.len();
     let view_h = body.height as usize;
     let max_scroll = total.saturating_sub(view_h);
