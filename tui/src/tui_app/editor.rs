@@ -27,7 +27,11 @@ impl PasteChips {
         let token = if line_count > 1 {
             format!("[Pasted #{} · {} lines]", self.next_id, line_count)
         } else {
-            format!("[Pasted #{} · {} chars]", self.next_id, text.chars().count())
+            format!(
+                "[Pasted #{} · {} chars]",
+                self.next_id,
+                text.chars().count()
+            )
         };
         self.entries.push((token.clone(), text.to_owned()));
         token

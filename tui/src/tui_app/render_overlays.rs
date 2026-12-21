@@ -12,8 +12,7 @@ use crate::tui_app::render_docks::{
     render_effort_picker_dock, render_mode_picker_dock, render_switch_dock, render_tier_picker_dock,
 };
 use crate::tui_app::render_docks_misc::{
-    render_bridge_dock, render_first_run_dock, render_login_dock,
-    render_sessions_dock,
+    render_bridge_dock, render_first_run_dock, render_login_dock, render_sessions_dock,
 };
 use crate::tui_app::render_form_dock::render_form_dock;
 use crate::tui_app::render_worker_inspector::render_worker_inspector;
@@ -137,7 +136,8 @@ pub fn help_lines() -> Vec<Line<'static>> {
         kv("Esc", "Cancel active turn / close modal"),
         kv("Ctrl+C", "Cancel / clear / press twice to quit"),
         kv("PageUp / PageDown", "Scroll transcript"),
-        kv("Alt+W", "Focus workers pane (multi-tier)"),    ]
+        kv("Alt+W", "Focus workers pane (multi-tier)"),
+    ]
 }
 
 fn render_help_screen(

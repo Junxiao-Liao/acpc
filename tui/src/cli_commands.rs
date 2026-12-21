@@ -339,8 +339,8 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
                 settings.allow_automated_workers = allow;
             }
             if let Some(value) = delegation_policy {
-                settings.delegation_policy =
-                    acpc_core::DelegationPolicy::parse(&value).ok_or_else(|| {
+                settings.delegation_policy = acpc_core::DelegationPolicy::parse(&value)
+                    .ok_or_else(|| {
                         anyhow!("invalid delegation policy '{value}'; use flexible or coordinator")
                     })?;
             }

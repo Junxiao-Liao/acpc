@@ -3,6 +3,7 @@ mod background;
 mod background_fusion;
 mod bg_results;
 mod bridge;
+mod bridge_actions;
 mod clipboard;
 mod command_line;
 mod commands;
@@ -39,6 +40,7 @@ mod render_form_dock;
 mod render_form_fields;
 mod render_form_question_parts;
 mod render_overlays;
+mod render_popups;
 mod render_transcript;
 mod render_welcome;
 mod render_worker_inspector;
@@ -51,12 +53,14 @@ mod setup_harnesses_render;
 mod setup_input;
 mod setup_models_render;
 mod setup_render;
+mod setup_screen_logic;
 mod setup_steps_render;
 mod setup_tiers_input;
 mod setup_tiers_render;
 mod state;
 mod state_events;
 mod state_updates;
+mod terminal_events;
 mod terminal_guard;
 mod text_input;
 mod text_sanitize;
@@ -81,8 +85,7 @@ use std::time::Duration;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::{ActiveOrchestration, EventSubscription, LocalEventStore};
 use acpc_protocol::events::{Event, SessionEvent};
-use crossterm::event::{self, Event as TermEvent};
-use futures_util::StreamExt;
+use crossterm::event::Event as TermEvent;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -105,6 +108,9 @@ use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, StartSessionRequest, spawn_start_session,
 };
 use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::terminal_events::{
+    next_terminal_event, push_coalesced, spawn_terminal_event_reader,
+};
 use crate::tui_app::terminal_guard::{TerminalGuard, create_terminal, draw_synchronized};
 use crate::tui_app::theme::{ThemeId, set_active_theme};
 
@@ -223,7 +229,12 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         && snapshot.settings.bridge_enabled
         && let Some(origin) = snapshot.settings.bridge_origin.clone()
     {
-        store.load_bridge_token().await.ok().flatten().map(|token| (origin, token))
+        store
+            .load_bridge_token()
+            .await
+            .ok()
+            .flatten()
+            .map(|token| (origin, token))
     } else {
         None
     };
@@ -535,64 +546,6 @@ pub(super) fn drain_and_coalesce_events(
         push_coalesced(&mut batch, next);
     }
     batch
-}
-
-fn push_coalesced(batch: &mut Vec<TermEvent>, ev: TermEvent) {
-    if let Some(last) = batch.last_mut() {
-        match (last, &ev) {
-            (TermEvent::Resize(_, _), TermEvent::Resize(_, _)) => {
-                *batch.last_mut().unwrap() = ev;
-                return;
-            }
-            (TermEvent::Mouse(prev), TermEvent::Mouse(next))
-                if matches!(
-                    (prev.kind, next.kind),
-                    (
-                        crossterm::event::MouseEventKind::Moved,
-                        crossterm::event::MouseEventKind::Moved
-                    ) | (
-                        crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left),
-                        crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left)
-                    )
-                ) =>
-            {
-                *prev = *next;
-                return;
-            }
-            _ => {}
-        }
-    }
-    batch.push(ev);
-}
-
-async fn next_terminal_event(events: &mut mpsc::Receiver<TermEvent>) -> TermEvent {
-    match events.recv().await {
-        Some(event) => event,
-        None => std::future::pending::<TermEvent>().await,
-    }
-}
-
-fn spawn_terminal_event_reader(tx: mpsc::Sender<TermEvent>, cancel: CancellationToken) {
-    tokio::spawn(async move {
-        let mut events = event::EventStream::new();
-        loop {
-            tokio::select! {
-                _ = cancel.cancelled() => break,
-                next = events.next() => {
-                    match next {
-                        Some(Ok(event)) => {
-                            if tx.send(event).await.is_err() {
-                                break;
-                            }
-                        }
-                        Some(Err(_)) => tokio::task::yield_now().await,
-                        None => break,
-                    }
-                }
-            }
-        }
-        drop(events);
-    });
 }
 
 async fn poll_login(attempt: &mut Option<HarnessLoginAttempt>, state: &mut TuiState) -> bool {

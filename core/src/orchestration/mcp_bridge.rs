@@ -16,8 +16,7 @@ pub(crate) struct McpEndpoint {
     pub url: String,
 }
 
-pub const SUBAGENT_SERVER_INSTRUCTIONS: &str =
-    "Delegation tools for this session: spawn_subagent, await_subagent, resolve_subagent_review, cancel_subagent.";
+pub const SUBAGENT_SERVER_INSTRUCTIONS: &str = "Delegation tools for this session: spawn_subagent, await_subagent, resolve_subagent_review, cancel_subagent.";
 
 pub fn subagent_tool_definitions() -> Value {
     json!([

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::tui_app::setup_tiers_input::open_tier_dropdown;
-use acpc_core::{Harness, DelegationPolicy, TierMode};
+use acpc_core::{DelegationPolicy, Harness, TierMode};
 
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessPane, Overlay, SetupStep, TierRow};

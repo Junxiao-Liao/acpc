@@ -47,10 +47,7 @@ pub async fn replace_with_disconnected_new(
     }
     shutdown_replacement(active, bridge, state).await;
     clear_to_disconnected_draft(state);
-    state.set_toast(
-        "New local conversation.",
-        ToastKind::Info,
-    );
+    state.set_toast("New local conversation.", ToastKind::Info);
     true
 }
 

@@ -494,8 +494,7 @@ pub(super) async fn run_child_prompt(
                         )
                         .await;
                         if !crate::orchestration::operations::timeout_only_results(
-                            all_awaits,
-                            &results,
+                            all_awaits, &results,
                         ) {
                             round += 1;
                             anyhow::ensure!(

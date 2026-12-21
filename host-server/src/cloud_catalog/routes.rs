@@ -10,8 +10,8 @@ use uuid::Uuid;
 use super::page::{self, PageQuery};
 use super::records::{
     ChatEffortInput, ChatInput, ChatRecord, ChatSwitchInput, ProjectFileInput, ProjectFileRecord,
-    ProjectInput, ProjectRecord, ProjectUpdateInput, valid_file_name,
-    valid_optional_identifier, valid_title,
+    ProjectInput, ProjectRecord, ProjectUpdateInput, valid_file_name, valid_optional_identifier,
+    valid_title,
 };
 use super::store::CloudCatalog;
 use crate::ApiError;

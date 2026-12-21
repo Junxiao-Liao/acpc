@@ -451,4 +451,3 @@ fn is_subsequence(needle: &str, haystack: &str) -> bool {
     }
     false
 }
-

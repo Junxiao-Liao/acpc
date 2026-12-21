@@ -235,7 +235,12 @@ fn render_step_strip(frame: &mut Frame<'_>, area: Rect, setup: &SetupScreen, hit
         spans.push(Span::styled(cta_label, cta_style));
         if can_start {
             hit_map.push_target(
-                Rect::new(area.x + area.width.saturating_sub(cta_w + 1), area.y, cta_w, 1),
+                Rect::new(
+                    area.x + area.width.saturating_sub(cta_w + 1),
+                    area.y,
+                    cta_w,
+                    1,
+                ),
                 HitTarget::SetupStartSession,
             );
         }

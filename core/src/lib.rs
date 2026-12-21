@@ -40,7 +40,7 @@ pub use model_effort::{
 pub use native_connection::NativeConnection;
 pub use peer::Peer;
 pub use registry::{
-    ActiveOrchestration, FusionProfile, HandoffPolicy, Harness, DelegationPolicy, LocalSettings,
+    ActiveOrchestration, DelegationPolicy, FusionProfile, HandoffPolicy, Harness, LocalSettings,
     Registry, TierMode, default_data_dir, validate_harness_id, validate_profile_name,
 };
 pub use session::Session;

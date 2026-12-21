@@ -17,6 +17,7 @@ pub(crate) mod permission;
 pub(crate) mod policy;
 mod projection;
 mod redaction;
+mod review_escalation;
 mod root_turn;
 mod shell_syntax;
 mod stream_filter;

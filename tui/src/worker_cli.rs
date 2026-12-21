@@ -76,7 +76,10 @@ pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
             if timeout_seconds.is_some() {
                 bail!(usage);
             }
-            if label.as_deref().is_some_and(|value| value.trim().is_empty()) {
+            if label
+                .as_deref()
+                .is_some_and(|value| value.trim().is_empty())
+            {
                 bail!(usage);
             }
             let task = if use_stdin {

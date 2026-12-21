@@ -1,7 +1,7 @@
 use crate::tui_app::input_clipboard::{copy_active_selection, hotkey_to_decision};
 use std::time::{Duration, Instant};
 
-use acpc_core::{Harness, DelegationPolicy, TierMode};
+use acpc_core::{DelegationPolicy, Harness, TierMode};
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::elicitation::FormDecision;
@@ -144,10 +144,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
             state.overlay = None;
             state.last_ctrl_c = Some(Instant::now());
-            state.set_toast(
-                "Press Ctrl+C again to exit.",
-                ToastKind::Info,
-            );
+            state.set_toast("Press Ctrl+C again to exit.", ToastKind::Info);
             return UiAction::None;
         }
         if state.active_turn.is_some() {
@@ -168,10 +165,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             return UiAction::Quit;
         }
         state.last_ctrl_c = Some(now);
-        state.set_toast(
-            "Press Ctrl+C again to exit.",
-            ToastKind::Info,
-        );
+        state.set_toast("Press Ctrl+C again to exit.", ToastKind::Info);
         return UiAction::None;
     }
     state.last_ctrl_c = None;
@@ -405,9 +399,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             state.editor.cursor(),
         );
         if let Some(token) = token {
-            if state.file_popup_dismissed.as_ref()
-                != Some(&(token.start, token.query.clone()))
-            {
+            if state.file_popup_dismissed.as_ref() != Some(&(token.start, token.query.clone())) {
                 state.file_popup_dismissed = None;
             }
             if state.file_popup_dismissed.is_none()
@@ -418,8 +410,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 if !candidates.is_empty() {
                     match key.code {
                         KeyCode::Up => {
-                            state.file_popup_selected =
-                                state.file_popup_selected.saturating_sub(1);
+                            state.file_popup_selected = state.file_popup_selected.saturating_sub(1);
                             return UiAction::None;
                         }
                         KeyCode::Down => {
@@ -429,8 +420,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                             return UiAction::None;
                         }
                         KeyCode::Esc => {
-                            state.file_popup_dismissed =
-                                Some((token.start, token.query.clone()));
+                            state.file_popup_dismissed = Some((token.start, token.query.clone()));
                             return UiAction::None;
                         }
                         KeyCode::Enter | KeyCode::Tab if key.modifiers.is_empty() => {

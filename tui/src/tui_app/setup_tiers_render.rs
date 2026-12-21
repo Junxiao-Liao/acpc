@@ -343,7 +343,6 @@ pub fn render_tiers_step(
     frame.render_widget(Paragraph::new(visible), inner);
 }
 
-
 fn tier_dropdown_view(total: usize, selected: usize, stored_scroll: usize) -> (usize, usize) {
     let max_visible = 6usize.min(total);
     let max_scroll = total.saturating_sub(max_visible);

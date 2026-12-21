@@ -256,9 +256,7 @@ impl ValidatedForm {
                     .map(|field| field.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                return Some(format!(
-                    "unknown field '{key}' (expected fields: {known})"
-                ));
+                return Some(format!("unknown field '{key}' (expected fields: {known})"));
             }
         }
         for field in &self.fields {
@@ -270,10 +268,7 @@ impl ValidatedForm {
                                 |companion| non_empty_string(content, &companion.name).is_some(),
                             );
                         if !satisfied_by_other {
-                            return Some(format!(
-                                "missing required field '{}'",
-                                field.name
-                            ));
+                            return Some(format!("missing required field '{}'", field.name));
                         }
                     }
                 }

@@ -44,11 +44,13 @@ pub struct LiveBridge {
     pub status: tokio::sync::watch::Receiver<BridgeStatus>,
 }
 
-type WsStream = tokio_tungstenite::WebSocketStream<
-    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
->;
+type WsStream =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-fn connect_request(host_origin: &str, bearer_token: &str) -> anyhow::Result<impl IntoClientRequest> {
+fn connect_request(
+    host_origin: &str,
+    bearer_token: &str,
+) -> anyhow::Result<impl IntoClientRequest> {
     let origin = validate_origin(host_origin)?;
     let ws_url = if let Some(rest) = origin.strip_prefix("https://") {
         format!("wss://{rest}/api/remote-works/connect")
@@ -149,7 +151,10 @@ pub async fn start_bridge(
                     };
                     match retry {
                         Ok((mut fresh, _)) => {
-                            if register_stream(&mut fresh, &task_registration).await.is_ok() {
+                            if register_stream(&mut fresh, &task_registration)
+                                .await
+                                .is_ok()
+                            {
                                 stream = fresh;
                                 delay = Duration::from_secs(1);
                                 let _ = status_tx.send(BridgeStatus::Connected);

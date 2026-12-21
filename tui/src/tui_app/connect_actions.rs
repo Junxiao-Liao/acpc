@@ -17,8 +17,7 @@ pub fn spawn_connect_current(
     initial_prompt: Option<String>,
 ) -> bool {
     let model_id = None;
-    if let Some(id) = state.logical_session_id
-    {
+    if let Some(id) = state.logical_session_id {
         let (op_id, cancel) =
             state.start_pending_op(PendingOpKind::ConnectingSession, "Connecting session...");
         spawn_resume_session(
