@@ -13,6 +13,11 @@ use crate::event_cursor::EventsQuery;
 use crate::extract::{json_body, path_value, query_value, replay_error};
 use crate::mutation::commit;
 use crate::sessions::live_session;
+use crate::strings::{
+    CANCELLATION_RECORDING_FAILED, DECISION_RECORDING_FAILED, EVENT_REPLAY_FAILED,
+    FORM_UNAVAILABLE, HISTORY_LOAD_FAILED, INVALID_HISTORY_CURSOR, INVALID_REPLAY_CURSOR,
+    PROMPT_NOT_ACCEPTED, UNKNOWN_SESSION,
+};
 use crate::{ApiError, HostState};
 
 pub(crate) async fn attention(State(state): State<HostState>) -> Json<Value> {
@@ -63,7 +68,7 @@ pub(crate) async fn submit_prompt(
         let turn_id = session
             .submit(body.text)
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, "prompt not accepted"))?;
+            .map_err(|_| ApiError(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED))?;
         Ok((StatusCode::ACCEPTED, Json(json!({"turn_id":turn_id}))))
     })
     .await
@@ -79,7 +84,7 @@ pub(crate) async fn cancel_turn(
         let requested = session.cancel(turn_id).await.map_err(|_| {
             ApiError(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "cancellation recording failed",
+                CANCELLATION_RECORDING_FAILED,
             )
         })?;
         Ok(Json(json!({"requested":requested})))
@@ -110,12 +115,7 @@ pub(crate) async fn resolve_permission(
             .broker()
             .resolve(decision_id, body.decision)
             .await
-            .map_err(|_| {
-                ApiError(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "decision recording failed",
-                )
-            })?;
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, DECISION_RECORDING_FAILED))?;
         Ok(Json(json!({"status":status})))
     })
     .await
@@ -131,7 +131,7 @@ pub(crate) async fn get_form(
         .broker()
         .form(decision_id)
         .await
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "form unavailable"))?;
+        .ok_or(ApiError(StatusCode::NOT_FOUND, FORM_UNAVAILABLE))?;
     Ok(Json(json!(form)))
 }
 
@@ -148,12 +148,7 @@ pub(crate) async fn resolve_form(
             .broker()
             .resolve_form(decision_id, decision)
             .await
-            .map_err(|_| {
-                ApiError(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "decision recording failed",
-                )
-            })?;
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, DECISION_RECORDING_FAILED))?;
         Ok(Json(json!({"status":status})))
     })
     .await
@@ -173,21 +168,21 @@ pub(crate) async fn history(
     let id = path_value(id)?;
     let query = query_value(query)?;
     if query.before.is_some_and(|before| before < 1) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid history cursor"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_HISTORY_CURSOR));
     }
     if !state
         .store
         .exists(id)
         .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "history load failed"))?
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, HISTORY_LOAD_FAILED))?
     {
-        return Err(ApiError(StatusCode::NOT_FOUND, "unknown session"));
+        return Err(ApiError(StatusCode::NOT_FOUND, UNKNOWN_SESSION));
     }
     let page = state
         .store
         .history_page(id, query.before)
         .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "history load failed"))?;
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, HISTORY_LOAD_FAILED))?;
     Ok(Json(json!(page)))
 }
 
@@ -200,15 +195,15 @@ pub(crate) async fn events(
     let query = query_value(query)?;
     let after_seq = query.after_seq.unwrap_or(0);
     if after_seq < 0 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid replay cursor"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_REPLAY_CURSOR));
     }
     if !state
         .store
         .exists(id)
         .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "event replay failed"))?
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, EVENT_REPLAY_FAILED))?
     {
-        return Err(ApiError(StatusCode::NOT_FOUND, "unknown session"));
+        return Err(ApiError(StatusCode::NOT_FOUND, UNKNOWN_SESSION));
     }
     let events = state
         .store

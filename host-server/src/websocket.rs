@@ -8,11 +8,13 @@ use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use futures_util::{Stream, StreamExt, stream};
+use rust_i18n::t;
 use tokio::time::{Instant, timeout};
 use uuid::Uuid;
 
 use crate::event_cursor::{EventCursor, EventsQuery, parse_cursor};
 use crate::extract::{path_value, query_value};
+use crate::strings::{PONG_TIMEOUT, READ_ONLY_STREAM};
 use crate::{ApiError, HostState};
 
 pub(crate) async fn stream_events(
@@ -53,7 +55,7 @@ pub(crate) async fn send_events(
                     Some(Ok(message)) if nonempty_application_message(&message) => {
                         let frame = CloseFrame {
                             code: close_code::POLICY,
-                            reason: Utf8Bytes::from_static("read-only stream"),
+                            reason: Utf8Bytes::from(t!(READ_ONLY_STREAM).into_owned()),
                         };
                         let _ = send_bounded(&mut socket, Message::Close(Some(frame))).await;
                         return;
@@ -85,7 +87,7 @@ pub(crate) async fn send_events(
                 if awaiting_pong {
                     let frame = CloseFrame {
                         code: close_code::ERROR,
-                        reason: Utf8Bytes::from_static("pong timeout"),
+                        reason: Utf8Bytes::from(t!(PONG_TIMEOUT).into_owned()),
                     };
                     let _ = send_bounded(&mut socket, Message::Close(Some(frame))).await;
                     return;

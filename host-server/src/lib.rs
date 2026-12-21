@@ -21,6 +21,7 @@ mod routes;
 mod secret_chats;
 mod sessions;
 mod stream;
+mod strings;
 mod switch_session;
 mod web_push;
 mod websocket;
@@ -78,7 +79,8 @@ pub struct ApiError(pub StatusCode, pub &'static str);
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, self.1).into_response()
+        let Self(status, text) = self;
+        (status, localized_text(text)).into_response()
     }
 }
 
@@ -86,14 +88,20 @@ pub struct DetailedError(pub StatusCode, pub String);
 
 impl DetailedError {
     pub fn message(status: StatusCode, text: impl Into<String>) -> Self {
-        Self(status, text.into())
+        Self(status, localized_text(&text.into()))
     }
 }
 
 impl From<ApiError> for DetailedError {
     fn from(error: ApiError) -> Self {
-        Self(error.0, error.1.to_owned())
+        Self(error.0, localized_text(error.1))
     }
+}
+
+fn localized_text(text: &str) -> String {
+    crate::_rust_i18n_try_translate(&rust_i18n::locale(), text)
+        .map(|text| text.into_owned())
+        .unwrap_or_else(|| text.to_owned())
 }
 
 impl IntoResponse for DetailedError {
