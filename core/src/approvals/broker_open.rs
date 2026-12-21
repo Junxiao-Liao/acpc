@@ -2,10 +2,12 @@ use acpc_protocol::approval_mode::ApprovalPolicy;
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::elicitation::ElicitationCard;
 use acpc_protocol::events::Event;
+use rust_i18n::t;
 use serde_json::Value;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
+use super::strings::LEAD_ACTOR;
 pub(crate) use crate::approvals::broker_state::ApprovalOpening;
 use crate::approvals::broker_state::{
     PENDING_LIMIT, PendingDecision, PendingForm, duplicate_rpc, next_sequence, pending_count,
@@ -112,7 +114,7 @@ impl DecisionBroker {
         {
             let actor = request.card.origin.clone().unwrap_or_else(|| {
                 if self.scope == self.logical_session_id {
-                    "Lead".to_owned()
+                    t!(LEAD_ACTOR).to_string()
                 } else {
                     self.scope.to_string()
                 }
@@ -363,7 +365,7 @@ impl DecisionBroker {
         if let Some(router) = self.review_router.clone() {
             let actor = self.origin.clone().unwrap_or_else(|| {
                 if self.scope == self.logical_session_id {
-                    "Lead".to_owned()
+                    t!(LEAD_ACTOR).to_string()
                 } else {
                     self.scope.to_string()
                 }

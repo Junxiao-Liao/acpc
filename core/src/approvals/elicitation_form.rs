@@ -1,9 +1,13 @@
 use std::collections::HashSet;
 
 use acpc_protocol::elicitation::ElicitationCard;
+use rust_i18n::t;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::strings::{
+    ANSWER_RESPONSE_LIMIT, FIELD_INVALID, FIELD_NOT_NULL, MISSING_REQUIRED_FIELD, UNKNOWN_FIELD,
+};
 use crate::approvals::elicitation_companions::{
     is_companion_field, matching_companion, non_empty_string,
 };
@@ -239,10 +243,7 @@ impl ValidatedForm {
     pub(crate) fn content_error(&self, content: &Map<String, Value>) -> Option<String> {
         let serialized = serde_json::to_vec(content).ok()?;
         if serialized.len() > MAX_RESPONSE_BYTES {
-            return Some(format!(
-                "answer exceeds the {} byte response limit",
-                MAX_RESPONSE_BYTES
-            ));
+            return Some(t!(ANSWER_RESPONSE_LIMIT, max = MAX_RESPONSE_BYTES).to_string());
         }
         for key in content.keys() {
             if !self
@@ -256,7 +257,7 @@ impl ValidatedForm {
                     .map(|field| field.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                return Some(format!("unknown field '{key}' (expected fields: {known})"));
+                return Some(t!(UNKNOWN_FIELD, key = key.as_str(), known = known).to_string());
             }
         }
         for field in &self.fields {
@@ -268,19 +269,24 @@ impl ValidatedForm {
                                 |companion| non_empty_string(content, &companion.name).is_some(),
                             );
                         if !satisfied_by_other {
-                            return Some(format!("missing required field '{}'", field.name));
+                            return Some(
+                                t!(MISSING_REQUIRED_FIELD, field = field.name.as_str()).to_string(),
+                            );
                         }
                     }
                 }
                 Some(Value::Null) => {
-                    return Some(format!("field '{}' must not be null", field.name));
+                    return Some(t!(FIELD_NOT_NULL, field = field.name.as_str()).to_string());
                 }
                 Some(value) if !field.valid_value(value) => {
-                    return Some(format!(
-                        "field '{}' is invalid (expected {})",
-                        field.name,
-                        field.expectation()
-                    ));
+                    return Some(
+                        t!(
+                            FIELD_INVALID,
+                            field = field.name.as_str(),
+                            expectation = field.expectation()
+                        )
+                        .to_string(),
+                    );
                 }
                 Some(_) => {}
             }
