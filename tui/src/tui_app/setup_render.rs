@@ -6,9 +6,7 @@ use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::overlay_state::{SetupScreen, SetupStep};
-use crate::tui_app::setup_harnesses_render::render_harnesses_step;
 use crate::tui_app::setup_models_render::render_models_step;
-use crate::tui_app::setup_steps_render::{render_consent_view, render_harness_form_view};
 use crate::tui_app::setup_tiers_render::render_tiers_step;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{
@@ -87,21 +85,12 @@ pub fn render_setup_screen(
         );
     }
 
-    if let Some(consent) = &setup.pending_consent {
-        render_consent_view(frame, sections[2], consent, hit_map);
-    } else if let Some(form) = &setup.form {
-        render_harness_form_view(frame, sections[2], state, form, hit_map);
-    } else {
-        match setup.step {
-            SetupStep::Harnesses => {
-                render_harnesses_step(frame, sections[2], state, setup, hit_map);
-            }
-            SetupStep::Tiers => {
-                render_tiers_step(frame, sections[2], state, setup, hit_map);
-            }
-            SetupStep::Models => {
-                render_models_step(frame, sections[2], state, setup, hit_map);
-            }
+    match setup.step {
+        SetupStep::Tiers => {
+            render_tiers_step(frame, sections[2], state, setup, hit_map);
+        }
+        SetupStep::Models => {
+            render_models_step(frame, sections[2], state, setup, hit_map);
         }
     }
 
@@ -122,25 +111,11 @@ pub fn render_setup_screen(
 }
 
 fn build_setup_hints(setup: &SetupScreen) -> Vec<(&'static str, &'static str, Option<HitTarget>)> {
-    if setup.pending_consent.is_some() {
-        return vec![
-            ("Enter/y", "confirm", Some(HitTarget::SetupConsentConfirm)),
-            ("Esc/n", "cancel", Some(HitTarget::SetupConsentCancel)),
-        ];
-    }
-    if setup.form.is_some() {
-        return vec![
-            ("↑↓", "move", None),
-            ("←→", "cursor/button", None),
-            ("Enter", "next/save", Some(HitTarget::FormSaveButton)),
-            ("Esc", "cancel", Some(HitTarget::FormCancelButton)),
-        ];
-    }
     vec![
         (
             "Tab",
             "tabs",
-            Some(HitTarget::SetupStep((setup.step.index() + 1) % 3)),
+            Some(HitTarget::SetupStep((setup.step.index() + 1) % 2)),
         ),
         ("↑↓", "move", None),
         ("←→", "pane/value", None),

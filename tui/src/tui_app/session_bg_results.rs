@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 use crate::remote_bridge::LiveBridge;
 use crate::tui_app::background::{BgResult, spawn_reload_setup};
 use crate::tui_app::bridge::open_bridge;
-use crate::tui_app::overlay_state::{Overlay, SetupScreen, SetupStep};
+use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, finalize_active};
 use crate::tui_app::state::{ToastKind, TuiState};
 
@@ -102,17 +102,14 @@ pub async fn apply_session_bg_result(
                     state.set_toast(format!("Launch failed: {error}"), ToastKind::Error);
                     if active.is_none() && state.harness.is_empty() {
                         let snapshot = state.cached_setup.clone().unwrap_or_default();
-                        let mut setup = SetupScreen::from_snapshot(
-                            snapshot,
-                            true,
-                            SetupStep::Harnesses,
-                            "",
-                            None,
-                        );
-                        setup.loading = true;
-                        setup.status = format!("Launch failed: {error}");
-                        setup.status_is_error = true;
-                        state.overlay = Some(Overlay::Setup(Box::new(setup)));
+                        let mut connect =
+                            crate::tui_app::connect_state::ConnectScreen::from_snapshot(
+                                snapshot, true,
+                            );
+                        connect.loading = true;
+                        connect.status = format!("Launch failed: {error}");
+                        connect.status_is_error = true;
+                        state.overlay = Some(Overlay::Connect(Box::new(connect)));
                         spawn_reload_setup(None, store.clone(), bg_tx.clone());
                     }
                 }

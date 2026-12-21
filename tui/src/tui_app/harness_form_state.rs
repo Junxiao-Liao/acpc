@@ -110,7 +110,7 @@ impl HarnessForm {
             .as_ref()
             .map(|cfg| format_cmd_line(&cfg.command, &cfg.args))
             .unwrap_or_default();
-        let has_advanced = !env.is_empty() || !login.is_empty() || harness.consumer_subscription;
+        let has_advanced = !env.is_empty() || harness.consumer_subscription;
         Self {
             original_id: Some(id.to_owned()),
             command_line: TextInput::new(format_cmd_line(&harness.command, &harness.args)),
@@ -144,12 +144,12 @@ impl HarnessForm {
         let mut slots = vec![
             HarnessFormSlot::CommandLine,
             HarnessFormSlot::DefaultModel,
+            HarnessFormSlot::Login,
             HarnessFormSlot::ToggleAdvanced,
         ];
         if self.show_advanced {
             slots.push(HarnessFormSlot::IdOverride);
             slots.push(HarnessFormSlot::Env);
-            slots.push(HarnessFormSlot::Login);
             slots.push(HarnessFormSlot::ConsumerSub);
         }
         slots.push(HarnessFormSlot::Probe);

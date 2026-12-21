@@ -26,7 +26,6 @@ pub enum PendingOpKind {
     DeletingHarness,
     UpdatingHarnessModel,
     ApplyingFusion,
-    LoadingModels,
     ConnectingSession,
     ResumingSession,
     SwitchingHarness,
@@ -41,7 +40,6 @@ impl PendingOpKind {
                 | Self::ProbingHarness(_)
                 | Self::SavingHarness
                 | Self::ApplyingFusion
-                | Self::LoadingModels
         )
     }
 
@@ -113,11 +111,6 @@ pub enum BgResult {
         model_id: Option<String>,
         snapshot: SetupSnapshot,
         error: Option<String>,
-    },
-    HarnessModelsLoaded {
-        op_id: u64,
-        harness_id: String,
-        outcome: Result<Vec<SessionModel>, String>,
     },
     FusionApplied {
         op_id: u64,
@@ -458,25 +451,6 @@ pub fn spawn_set_harness_default_model(
             model_id,
             snapshot,
             error,
-        });
-    });
-}
-
-pub fn spawn_load_harness_models(
-    op_id: u64,
-    store: LocalEventStore,
-    harness_id: String,
-    tx: mpsc::UnboundedSender<BgResult>,
-) {
-    tokio::spawn(async move {
-        let outcome = store
-            .list_harness_models(&harness_id)
-            .await
-            .map_err(|error| error.to_string());
-        let _ = tx.send(BgResult::HarnessModelsLoaded {
-            op_id,
-            harness_id,
-            outcome,
         });
     });
 }

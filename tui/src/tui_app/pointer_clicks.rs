@@ -28,6 +28,29 @@ pub fn dispatch_click(
             state, target, is_double, metrics, col,
         );
     }
+    if crate::tui_app::pointer_connect_clicks::is_connect_target(&target) {
+        return crate::tui_app::pointer_connect_clicks::dispatch_connect_click(
+            state, target, is_double, metrics, col,
+        );
+    }
+    if matches!(state.overlay, Some(Overlay::Connect(_)))
+        && matches!(
+            target,
+            HitTarget::FormField(_)
+                | HitTarget::FormToggleAdvanced
+                | HitTarget::FormProbeButton
+                | HitTarget::FormSaveButton
+                | HitTarget::FormCancelButton
+        )
+        && let Some(action) = crate::tui_app::pointer_connect_clicks::dispatch_connect_form_click(
+            state,
+            target.clone(),
+            metrics,
+            col,
+        )
+    {
+        return action;
+    }
     match target {
         HitTarget::Composer => {
             state.workers_focused = false;
@@ -45,15 +68,15 @@ pub fn dispatch_click(
             UiAction::None
         }
         HitTarget::CloseOverlay => {
-            if let Some(Overlay::Setup(setup)) = &state.overlay
-                && setup.first_run
-                && setup.configured.is_empty()
+            if let Some(Overlay::Connect(connect)) = &state.overlay
+                && connect.first_run
+                && connect.configured.is_empty()
             {
                 return UiAction::Quit;
             }
             if let Some(Overlay::ModelPicker(mut picker)) = state.overlay.take() {
-                if let Some(setup) = picker.return_to_setup.take() {
-                    state.overlay = Some(Overlay::Setup(setup));
+                if let Some(return_overlay) = picker.return_overlay.take() {
+                    state.overlay = Some(*return_overlay);
                 }
                 return UiAction::None;
             }
@@ -64,7 +87,7 @@ pub fn dispatch_click(
             UiAction::None
         }
         HitTarget::StatusFusion => UiAction::OpenSetup(SetupStep::Tiers),
-        HitTarget::StatusHarnesses => UiAction::OpenSetup(SetupStep::Harnesses),
+        HitTarget::StatusHarnesses => UiAction::OpenConnect,
         HitTarget::StatusModel => UiAction::OpenModelPicker(String::new()),
         HitTarget::StatusMode => UiAction::OpenModePicker,
         HitTarget::StatusWorkers => {
@@ -133,11 +156,6 @@ pub fn dispatch_click(
             UiAction::None
         }
         HitTarget::PickerRow(idx) => match state.overlay.take() {
-            Some(Overlay::FirstRun { .. }) => match idx {
-                0 => UiAction::OpenQuickCommand,
-                1 => UiAction::OpenQuickRegistry,
-                _ => UiAction::OpenSetup(SetupStep::Harnesses),
-            },
             Some(Overlay::ModelPicker(mut picker)) => {
                 let was_sel = picker.selected == idx;
                 picker.selected = idx;
@@ -146,8 +164,8 @@ pub fn dispatch_click(
                     if let Some(chosen) = resolve_picker_selection(&picker) {
                         let action =
                             apply_model_picker_choice(&mut picker, chosen, false, &mut keep);
-                        if !keep && let Some(setup) = picker.return_to_setup.take() {
-                            state.overlay = Some(Overlay::Setup(setup));
+                        if !keep && let Some(return_overlay) = picker.return_overlay.take() {
+                            state.overlay = Some(*return_overlay);
                         }
                         return action;
                     }
@@ -172,86 +190,6 @@ pub fn dispatch_click(
                     modes,
                     native,
                     selected: next_selected,
-                    scroll,
-                });
-                UiAction::None
-            }
-            Some(Overlay::TierPicker {
-                command,
-                rows,
-                selected,
-                scroll,
-            }) => {
-                if (selected == idx || is_double)
-                    && let Some(row) = rows.get(idx)
-                {
-                    let tier = row.tier;
-                    return match &command {
-                        crate::tui_app::overlay_state::TierCommand::Model { query } => {
-                            UiAction::OpenTierModelPicker {
-                                tier,
-                                query: query.clone(),
-                            }
-                        }
-                        crate::tui_app::overlay_state::TierCommand::Effort { level } => {
-                            UiAction::OpenTierEffortPicker {
-                                tier,
-                                typed: level.clone(),
-                            }
-                        }
-                    };
-                }
-                let next_selected = idx.min(rows.len().saturating_sub(1));
-                state.overlay = Some(Overlay::TierPicker {
-                    command,
-                    rows,
-                    selected: next_selected,
-                    scroll,
-                });
-                UiAction::None
-            }
-            Some(Overlay::EffortPicker {
-                tier,
-                harness_id,
-                model_id,
-                options,
-                selected,
-                scroll,
-            }) => {
-                if (selected == idx || is_double)
-                    && let Some(choice) = options.get(idx)
-                {
-                    return UiAction::SetTierEffort {
-                        tier,
-                        harness_id: harness_id.clone(),
-                        model_id: model_id.clone(),
-                        level: choice.value.clone(),
-                    };
-                }
-                let next_selected = idx.min(options.len().saturating_sub(1));
-                state.overlay = Some(Overlay::EffortPicker {
-                    tier,
-                    harness_id,
-                    model_id,
-                    options,
-                    selected: next_selected,
-                    scroll,
-                });
-                UiAction::None
-            }
-            Some(Overlay::SwitchHarness {
-                harnesses,
-                selected,
-                scroll,
-            }) => {
-                if (selected == idx || is_double)
-                    && let Some(target) = harnesses.get(idx)
-                {
-                    return UiAction::SwitchHarness(target.clone());
-                }
-                state.overlay = Some(Overlay::SwitchHarness {
-                    harnesses,
-                    selected: idx,
                     scroll,
                 });
                 UiAction::None
@@ -330,8 +268,8 @@ pub fn dispatch_click(
                 {
                     let mut keep = true;
                     let action = apply_model_picker_choice(&mut picker, chosen, true, &mut keep);
-                    if !keep && let Some(setup) = picker.return_to_setup.take() {
-                        state.overlay = Some(Overlay::Setup(setup));
+                    if !keep && let Some(return_overlay) = picker.return_overlay.take() {
+                        state.overlay = Some(*return_overlay);
                     }
                     return action;
                 }
@@ -374,6 +312,46 @@ pub fn dispatch_click(
                         rect.width.saturating_sub(20) as usize,
                         col.saturating_sub(rect.x + 16) as usize,
                     );
+                }
+            }
+            UiAction::None
+        }
+        HitTarget::FormField(idx) => {
+            if let Some(Overlay::Form(form)) = state.overlay.as_mut()
+                && idx < form.fields.len()
+            {
+                form.selected = idx;
+                if let Some(rect) = metrics.hit_map.rect_for_target(&HitTarget::FormField(idx)) {
+                    let width = rect.width.saturating_sub(24).max(8) as usize;
+                    let cursor_col = col.saturating_sub(rect.x + 20) as usize;
+                    if let Some(field) = form.fields.get_mut(idx) {
+                        match &mut field.kind {
+                            crate::tui_app::form_state::FormFieldKind::Text(input)
+                            | crate::tui_app::form_state::FormFieldKind::Number {
+                                text: input,
+                                ..
+                            } => input.move_cursor_to_visual_col(width, cursor_col),
+                            crate::tui_app::form_state::FormFieldKind::Boolean(value) => {
+                                *value = !*value;
+                            }
+                            crate::tui_app::form_state::FormFieldKind::Enum {
+                                options,
+                                selected,
+                            } if !options.is_empty() => {
+                                *selected = (*selected + 1) % options.len();
+                            }
+                            crate::tui_app::form_state::FormFieldKind::MultiSelect {
+                                checked,
+                                cursor,
+                                ..
+                            } => {
+                                if let Some(slot) = checked.get_mut(*cursor) {
+                                    *slot = !*slot;
+                                }
+                            }
+                            crate::tui_app::form_state::FormFieldKind::Enum { .. } => {}
+                        }
+                    }
                 }
             }
             UiAction::None

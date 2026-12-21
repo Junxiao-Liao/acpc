@@ -35,12 +35,6 @@ pub fn apply_model_picker_choice(
                 }
             }
         }
-        ModelPickerTarget::SessionTier(tier) => UiAction::SelectTierModel {
-            tier,
-            harness_id: picker.harness_id.clone(),
-            model_id: chosen_id,
-            effort: selected_effort(picker),
-        },
         ModelPickerTarget::HarnessDefault { .. } => UiAction::SetHarnessDefaultModel {
             id: picker.harness_id.clone(),
             model_id: Some(chosen_id),
@@ -48,7 +42,10 @@ pub fn apply_model_picker_choice(
         },
         ModelPickerTarget::SetupTierLead => {
             let effort = selected_effort(picker);
-            if let Some(setup) = picker.return_to_setup.as_mut() {
+            if let Some(return_overlay) = picker.return_overlay.as_mut()
+                && let crate::tui_app::overlay_state::Overlay::Setup(setup) =
+                    return_overlay.as_mut()
+            {
                 setup.lead_model = chosen_id;
                 if let Some(effort) = effort {
                     setup.lead_effort = effort;
@@ -58,7 +55,10 @@ pub fn apply_model_picker_choice(
         }
         ModelPickerTarget::SetupTierMiddle => {
             let effort = selected_effort(picker);
-            if let Some(setup) = picker.return_to_setup.as_mut() {
+            if let Some(return_overlay) = picker.return_overlay.as_mut()
+                && let crate::tui_app::overlay_state::Overlay::Setup(setup) =
+                    return_overlay.as_mut()
+            {
                 setup.middle_model = chosen_id;
                 if let Some(effort) = effort {
                     setup.middle_effort = effort;
@@ -68,7 +68,10 @@ pub fn apply_model_picker_choice(
         }
         ModelPickerTarget::SetupTierWorker => {
             let effort = selected_effort(picker);
-            if let Some(setup) = picker.return_to_setup.as_mut() {
+            if let Some(return_overlay) = picker.return_overlay.as_mut()
+                && let crate::tui_app::overlay_state::Overlay::Setup(setup) =
+                    return_overlay.as_mut()
+            {
                 setup.worker_model = chosen_id;
                 if let Some(effort) = effort {
                     setup.worker_effort = effort;
@@ -78,8 +81,10 @@ pub fn apply_model_picker_choice(
         }
         ModelPickerTarget::FormDefaultModel => {
             let effort = selected_effort(picker);
-            if let Some(setup) = picker.return_to_setup.as_mut()
-                && let Some(form) = setup.form.as_mut()
+            if let Some(return_overlay) = picker.return_overlay.as_mut()
+                && let crate::tui_app::overlay_state::Overlay::Connect(connect) =
+                    return_overlay.as_mut()
+                && let Some(form) = connect.form.as_mut()
             {
                 form.default_model.set_value(chosen_id);
                 form.default_effort = effort;

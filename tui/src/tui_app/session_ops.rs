@@ -480,7 +480,7 @@ pub fn build_active_model_picker(
         scroll: 0,
         allow_save_default: !state.harness.is_empty(),
         target: ModelPickerTarget::ActiveSession,
-        return_to_setup: None,
+        return_overlay: None,
     };
     picker.sync_effort_to_highlighted();
     (picker, needs_load)

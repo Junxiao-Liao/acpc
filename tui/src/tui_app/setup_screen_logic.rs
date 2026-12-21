@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{DelegationPolicy, LocalSettings, RegistryAgentCandidate, TierMode};
+use acpc_core::{DelegationPolicy, LocalSettings, TierMode};
 use acpc_protocol::orchestration::Tier;
 
 use crate::tui_app::background::SetupSnapshot;
-use crate::tui_app::overlay_state::{HarnessPane, SetupScreen, SetupStep, TierDraft, TierRow};
-use crate::tui_app::text_input::TextInput;
+use crate::tui_app::overlay_state::{SetupScreen, SetupStep, TierDraft, TierRow};
 
 impl SetupScreen {
     pub fn from_snapshot(
@@ -25,18 +24,6 @@ impl SetupScreen {
             harness_model_effort_options: BTreeMap::new(),
             harness_model_efforts: BTreeMap::new(),
             harness_current_effort: BTreeMap::new(),
-            registry_agents: Vec::new(),
-            registry_synced_at_ms: None,
-            active_pane: HarnessPane::Configured,
-            left_selected: 0,
-            left_scroll: 0,
-            right_selected: 0,
-            right_scroll: 0,
-            filter: TextInput::default(),
-            filtering: false,
-            form: None,
-            pending_consent: None,
-            pending_delete: None,
             tier_mode: TierMode::Solo,
             delegation_policy: DelegationPolicy::Flexible,
             lead_harness: String::new(),
@@ -81,8 +68,6 @@ impl SetupScreen {
         self.harness_model_effort_options = snapshot.harness_model_effort_options;
         self.harness_model_efforts = snapshot.harness_model_efforts;
         self.harness_current_effort = snapshot.harness_current_effort;
-        self.registry_agents = snapshot.catalog.agents;
-        self.registry_synced_at_ms = snapshot.catalog.synced_at_ms;
         let names: Vec<String> = self.configured.iter().map(|(id, _)| id.clone()).collect();
         let fallback = names.first().cloned().unwrap_or_default();
         let tier_preferences = snapshot.tier_preferences;
@@ -188,10 +173,6 @@ impl SetupScreen {
     }
 
     pub fn clamp_selections(&mut self) {
-        let left_total = 2 + self.configured.len();
-        self.left_selected = self.left_selected.min(left_total.saturating_sub(1));
-        let reg_len = self.filtered_registry().len();
-        self.right_selected = self.right_selected.min(reg_len.saturating_sub(1));
         let tier_rows = self.tier_rows();
         self.tier_focused = self.tier_focused.min(tier_rows.len().saturating_sub(1));
         let model_len = self.model_rows_count();
@@ -205,20 +186,6 @@ impl SetupScreen {
                 self.tier_dropdown = Some(dd);
             }
         }
-    }
-
-    pub fn filtered_registry(&self) -> Vec<&RegistryAgentCandidate> {
-        let query = self.filter.value().trim().to_ascii_lowercase();
-        self.registry_agents
-            .iter()
-            .filter(|agent| !self.configured.iter().any(|(id, _)| id == &agent.id))
-            .filter(|agent| {
-                query.is_empty()
-                    || agent.id.to_ascii_lowercase().contains(&query)
-                    || agent.name.to_ascii_lowercase().contains(&query)
-                    || agent.description.to_ascii_lowercase().contains(&query)
-            })
-            .collect()
     }
 
     pub fn tier_rows(&self) -> Vec<TierRow> {

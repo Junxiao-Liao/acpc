@@ -49,8 +49,8 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
             path: (!arg.is_empty()).then(|| arg.to_owned()),
         };
     }
-    if text == "/login" {
-        return UiAction::StartLogin;
+    if text == "/connect" || text == "/harnesses" || text == "/login" {
+        return UiAction::OpenConnect;
     }
     if text == "/new" || text == "/clear" {
         return UiAction::NewSession;
@@ -58,34 +58,15 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     if text == "/resume" || text == "/sessions" {
         return UiAction::OpenSessionsOverlay;
     }
-    if text == "/harnesses" || text == "/config" || text == "/setup" {
-        return UiAction::OpenSetup(SetupStep::Harnesses);
-    }
-    if text == "/tiers" || text == "/tier" || text == "/fusion" {
+    if text == "/tiers"
+        || text == "/tier"
+        || text == "/fusion"
+        || text == "/model"
+        || text.starts_with("/model ")
+        || text == "/effort"
+        || text.starts_with("/effort ")
+    {
         return UiAction::OpenSetup(SetupStep::Tiers);
-    }
-    if text == "/model" {
-        return crate::tui_app::preference_actions::open_tier_or_model_picker(state, String::new());
-    }
-    if let Some(query) = text.strip_prefix("/model ") {
-        let query = query.trim();
-        if query.eq_ignore_ascii_case("tiers") || query.eq_ignore_ascii_case("fusion") {
-            return UiAction::OpenSetup(SetupStep::Tiers);
-        }
-        return crate::tui_app::preference_actions::open_tier_or_model_picker(
-            state,
-            query.to_owned(),
-        );
-    }
-    if text == "/effort" {
-        return crate::tui_app::preference_actions::open_tier_or_effort_picker(state, None);
-    }
-    if let Some(level) = text.strip_prefix("/effort ") {
-        let level = level.trim();
-        return crate::tui_app::preference_actions::open_tier_or_effort_picker(
-            state,
-            (!level.is_empty()).then(|| level.to_owned()),
-        );
     }
     if text == "/theme" {
         state.set_toast(
@@ -111,16 +92,6 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     }
     if text == "/bridge" {
         return UiAction::OpenBridgeOverlay;
-    }
-    if text == "/switch" {
-        return UiAction::OpenSwitchOverlay;
-    }
-    if let Some(target) = text.strip_prefix("/switch ") {
-        let target = target.trim();
-        if !target.is_empty() {
-            return UiAction::SwitchHarness(target.to_owned());
-        }
-        return UiAction::OpenSwitchOverlay;
     }
     state.scroll_transcript_bottom();
     UiAction::SubmitPrompt(text.to_owned())

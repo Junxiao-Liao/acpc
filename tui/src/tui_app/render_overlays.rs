@@ -8,12 +8,8 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
-use crate::tui_app::render_docks::{
-    render_effort_picker_dock, render_mode_picker_dock, render_switch_dock, render_tier_picker_dock,
-};
-use crate::tui_app::render_docks_misc::{
-    render_bridge_dock, render_first_run_dock, render_login_dock, render_sessions_dock,
-};
+use crate::tui_app::render_docks::render_mode_picker_dock;
+use crate::tui_app::render_docks_misc::{render_bridge_dock, render_sessions_dock};
 use crate::tui_app::render_form_dock::render_form_dock;
 use crate::tui_app::render_worker_inspector::render_worker_inspector;
 use crate::tui_app::setup_render::render_setup_screen;
@@ -36,7 +32,9 @@ pub fn render_overlay(
     hit_map: &mut HitMap,
 ) {
     match overlay {
-        Overlay::FirstRun { selected } => render_first_run_dock(frame, area, *selected, hit_map),
+        Overlay::Connect(connect) => crate::tui_app::connect_render::render_connect_screen(
+            frame, area, state, connect, hit_map,
+        ),
         Overlay::Setup(setup) => render_setup_screen(frame, area, state, setup, hit_map),
         Overlay::Help { scroll } => render_help_screen(frame, area, state, *scroll, hit_map),
         Overlay::ModelPicker(picker) => {
@@ -50,11 +48,6 @@ pub fn render_overlay(
         } => render_mode_picker_dock(
             frame, area, state, modes, *native, *selected, *scroll, hit_map,
         ),
-        Overlay::SwitchHarness {
-            harnesses,
-            selected,
-            scroll,
-        } => render_switch_dock(frame, area, state, harnesses, *selected, *scroll, hit_map),
         Overlay::Sessions {
             sessions,
             selected,
@@ -63,9 +56,6 @@ pub fn render_overlay(
         } => render_sessions_dock(
             frame, area, state, sessions, *selected, *scroll, query, hit_map,
         ),
-        Overlay::Login { harness, status } => {
-            render_login_dock(frame, area, harness, status, hit_map)
-        }
         Overlay::Bridge(ov) => render_bridge_dock(frame, area, ov, hit_map),
         Overlay::Form(form) => render_form_dock(frame, area, form, hit_map),
         Overlay::WorkerInspector { worker, scroll } => {
@@ -74,50 +64,15 @@ pub fn render_overlay(
         Overlay::Tree(tree) => {
             crate::tui_app::tree_overlay::render_tree_overlay(frame, area, tree, hit_map)
         }
-        Overlay::TierPicker {
-            command,
-            rows,
-            selected,
-            scroll,
-        } => {
-            let label = match command {
-                crate::tui_app::overlay_state::TierCommand::Model { .. } => {
-                    "Select tier for model".to_owned()
-                }
-                crate::tui_app::overlay_state::TierCommand::Effort { .. } => {
-                    "Select tier for effort".to_owned()
-                }
-            };
-            render_tier_picker_dock(frame, area, rows, &label, *selected, *scroll, hit_map)
-        }
-        Overlay::EffortPicker {
-            tier,
-            harness_id,
-            options,
-            selected,
-            scroll,
-            ..
-        } => render_effort_picker_dock(
-            frame, area, *tier, harness_id, options, *selected, *scroll, hit_map,
-        ),
     }
 }
 
 pub fn help_lines() -> Vec<Line<'static>> {
     vec![
         section_line("Commands"),
-        kv(
-            "/setup  /harnesses",
-            "Configure harnesses, tiers, and models",
-        ),
-        kv("/tiers  /fusion", "Configure 1/2/3-tier harnesses"),
-        kv("/model [query]", "Select model (per tier in multi-tier)"),
-        kv(
-            "/effort [level]",
-            "Select effort level (per tier in multi-tier)",
-        ),
+        kv("/connect  /harnesses", "Configure and log in harnesses"),
+        kv("/tiers  /fusion", "Configure tier topology and models"),
         kv("/theme [name]", "Switch terminal color theme"),
-        kv("/switch [harness]", "Switch active harness"),
         kv("/resume  /sessions", "Resume a previous session"),
         kv("/new  /clear", "Start a new session"),
         kv(
@@ -127,7 +82,6 @@ pub fn help_lines() -> Vec<Line<'static>> {
         kv("/tree  /rewind", "Browse turns and branches"),
         kv("/fork", "Fork conversation into a new session"),
         kv("/export [path]", "Export transcript as Markdown"),
-        kv("/login", "Run harness login"),
         kv("/bridge", "Connect or disconnect remote bridge"),
         Line::raw(""),
         section_line("Keys"),
@@ -202,9 +156,6 @@ fn render_model_picker_dock(
     );
     let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
     let loading_label = match state.pending_op_kind() {
-        Some(PendingOpKind::LoadingModels) if picker.loading => {
-            Some(format!("{spin} Loading models..."))
-        }
         Some(PendingOpKind::ProbingHarness(label)) => Some(format!("{spin} Probing '{label}'...")),
         _ if picker.loading => Some(format!("{spin} Loading models...")),
         _ => None,

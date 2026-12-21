@@ -20,14 +20,14 @@ pub enum HitTarget {
     TreeRow(usize),
     ToastDismiss,
     SetupStep(usize),
+    ConnectAddCustom,
+    ConnectSyncRegistry,
+    ConnectFilterInput,
+    ConnectConfiguredRow(usize),
+    ConnectRegistryRow(usize),
+    ConnectConsentConfirm,
+    ConnectConsentCancel,
     SetupStartSession,
-    SetupAddCustom,
-    SetupSyncRegistry,
-    SetupFilterInput,
-    SetupConfiguredRow(usize),
-    SetupRegistryRow(usize),
-    SetupConsentConfirm,
-    SetupConsentCancel,
     FormField(usize),
     FormTab(usize),
     FormOption(usize),
@@ -58,8 +58,8 @@ pub enum HitTarget {
 pub enum ScrollZone {
     Transcript,
     Workers,
-    SetupLeft,
-    SetupRight,
+    ConnectLeft,
+    ConnectRight,
     SetupModels,
     OverlayList,
 }
@@ -67,7 +67,7 @@ pub enum ScrollZone {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DividerId {
     MainWorkers,
-    SetupSplit,
+    ConnectSplit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

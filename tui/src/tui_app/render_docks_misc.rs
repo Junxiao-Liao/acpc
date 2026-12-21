@@ -1,19 +1,17 @@
-use acpc_protocol::capabilities::HarnessLoginStatus;
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
+use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::overlay_state::{BridgeOverlay, session_matches};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
-    accent_color, accent_style, err_style, ok_color, ok_style, row_focus_bg, surface_bg,
-    text_color, text_faint_color, text_muted_color, text_muted_style, text_strong_style,
-    warn_color,
+    accent_color, err_style, ok_color, row_focus_bg, surface_bg, text_color, text_faint_color,
+    text_muted_color, text_muted_style, warn_color,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, button_span, full_row, render_dock_chrome, render_scrollbar,
@@ -138,111 +136,6 @@ pub(crate) fn render_sessions_dock(
     ) {
         hit_map.push_scrollbar(ScrollZone::OverlayList, sb);
     }
-}
-
-pub(crate) fn render_first_run_dock(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    selected: usize,
-    hit_map: &mut HitMap,
-) {
-    let inner = render_dock_chrome(
-        frame,
-        area,
-        9,
-        "Quick Start",
-        "Enter choose · c/r/a paths · Esc close",
-        hit_map,
-    );
-    let rows = [
-        (
-            "Harness command",
-            "— Recommended when you know the binary or runner command",
-        ),
-        ("ACP Registry", "— Browse the catalog and install a harness"),
-        ("Advanced setup", "— Full harness, tier, and model setup"),
-    ];
-    for (index, (title, detail)) in rows.iter().enumerate() {
-        let row = full_row(
-            index == selected,
-            inner.width.saturating_sub(1) as usize,
-            title,
-            detail,
-            text_color(),
-            text_muted_color(),
-        );
-        frame.render_widget(
-            Paragraph::new(row),
-            Rect::new(
-                inner.x,
-                inner.y + index as u16,
-                inner.width.saturating_sub(1),
-                1,
-            ),
-        );
-        hit_map.push_target(
-            Rect::new(
-                inner.x,
-                inner.y + index as u16,
-                inner.width.saturating_sub(1),
-                1,
-            ),
-            HitTarget::PickerRow(index),
-        );
-    }
-}
-
-pub(crate) fn render_login_dock(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    harness: &str,
-    status: &HarnessLoginStatus,
-    hit_map: &mut HitMap,
-) {
-    let inner = render_dock_chrome(
-        frame,
-        area,
-        9,
-        &format!("Harness Login · {harness}"),
-        "Esc close",
-        hit_map,
-    );
-    let mut lines = Vec::new();
-    match status {
-        HarnessLoginStatus::Pending => lines.push(Line::raw("  Starting login flow...")),
-        HarnessLoginStatus::AwaitingUser { url, code, message } => {
-            if let Some(url) = url {
-                lines.push(Line::from(vec![
-                    Span::styled("  URL:   ", accent_style()),
-                    Span::styled(url.clone(), text_strong_style()),
-                ]));
-            }
-            if let Some(code) = code {
-                lines.push(Line::from(vec![
-                    Span::styled("  Code:  ", ok_style()),
-                    Span::styled(code.clone(), Style::default().add_modifier(Modifier::BOLD)),
-                ]));
-            }
-            lines.push(Line::raw(""));
-            lines.push(Line::from(Span::styled(
-                format!("  {message}"),
-                text_muted_style(),
-            )));
-        }
-        HarnessLoginStatus::Succeeded { message } => {
-            lines.push(Line::from(Span::styled(
-                format!("  ✓ {message}"),
-                ok_style(),
-            )));
-        }
-        HarnessLoginStatus::Failed { message } => {
-            lines.push(Line::from(Span::styled(
-                format!("  × {message}"),
-                err_style(),
-            )));
-        }
-    }
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
 pub(crate) fn render_bridge_dock(

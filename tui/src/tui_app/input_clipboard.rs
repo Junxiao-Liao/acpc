@@ -9,8 +9,8 @@ use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
     if let Some(overlay) = &mut state.overlay {
         match overlay {
-            Overlay::Setup(setup) => {
-                if let Some(form) = setup.form.as_mut() {
+            Overlay::Connect(connect) => {
+                if let Some(form) = connect.form.as_mut() {
                     match form.focused_slot() {
                         HarnessFormSlot::CommandLine => form.command_line.insert_str(text),
                         HarnessFormSlot::DefaultModel => form.default_model.insert_str(text),
@@ -22,8 +22,8 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
                         HarnessFormSlot::Login => form.login.insert_str(text),
                         _ => {}
                     }
-                } else if setup.filtering {
-                    setup.filter.insert_str(text);
+                } else if connect.filtering {
+                    connect.filter.insert_str(text);
                 }
             }
             Overlay::ModelPicker(picker) => {

@@ -119,7 +119,7 @@ pub struct TuiState {
     pub workers_scroll: usize,
     pub usage_summary: String,
     pub workers_split_pct: u16,
-    pub setup_split_pct: u16,
+    pub connect_split_pct: u16,
     pub active_turn: Option<Uuid>,
     pub turn_started_at: Option<Instant>,
     pub tick: u64,
@@ -191,7 +191,7 @@ impl TuiState {
             workers_scroll: 0,
             usage_summary: String::new(),
             workers_split_pct: 70,
-            setup_split_pct: 48,
+            connect_split_pct: 48,
             active_turn: None,
             turn_started_at: None,
             tick: 0,
@@ -347,12 +347,11 @@ impl TuiState {
     }
 
     pub fn cancel_pending_op(&mut self) -> bool {
-        if self.pending_op.as_ref().is_some_and(|op| {
-            matches!(
-                op.kind,
-                PendingOpKind::LoadingSetup | PendingOpKind::LoadingModels
-            )
-        }) {
+        if self
+            .pending_op
+            .as_ref()
+            .is_some_and(|op| matches!(op.kind, PendingOpKind::LoadingSetup))
+        {
             return false;
         }
         if let Some(op) = self.pending_op.take() {

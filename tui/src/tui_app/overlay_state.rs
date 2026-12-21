@@ -1,11 +1,8 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{DelegationPolicy, Harness, RegistryAgentCandidate, TierMode};
-use acpc_protocol::capabilities::{
-    HarnessLoginStatus, SessionConfigChoice, SessionModel, filter_models,
-};
+use acpc_core::{DelegationPolicy, Harness, TierMode};
+use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel, filter_models};
 use acpc_protocol::local_sessions::LocalSessionSummary;
-use acpc_protocol::orchestration::Tier;
 
 pub use crate::tui_app::command_line::{format_cmd_line, non_empty};
 use crate::tui_app::form_state::FormState;
@@ -14,13 +11,12 @@ use crate::tui_app::worker_tree::WorkerKey;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SetupStep {
-    Harnesses = 0,
-    Tiers = 1,
-    Models = 2,
+    Tiers = 0,
+    Models = 1,
 }
 
 impl SetupStep {
-    pub const ALL: &'static [SetupStep] = &[Self::Harnesses, Self::Tiers, Self::Models];
+    pub const ALL: &'static [SetupStep] = &[Self::Tiers, Self::Models];
 
     pub fn index(self) -> usize {
         self as usize
@@ -28,25 +24,17 @@ impl SetupStep {
 
     pub fn from_index(index: usize) -> Self {
         match index {
-            1 => Self::Tiers,
-            2 => Self::Models,
-            _ => Self::Harnesses,
+            1 => Self::Models,
+            _ => Self::Tiers,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Harnesses => "1 Harnesses",
-            Self::Tiers => "2 Tiers",
-            Self::Models => "3 Models",
+            Self::Tiers => "1 Tiers",
+            Self::Models => "2 Models",
         }
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HarnessPane {
-    Configured,
-    Registry,
 }
 
 pub use crate::tui_app::harness_form_state::{HarnessForm, HarnessFormSlot, RunnerConsent};
@@ -54,26 +42,11 @@ pub use crate::tui_app::harness_form_state::{HarnessForm, HarnessFormSlot, Runne
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ModelPickerTarget {
     ActiveSession,
-    SessionTier(Tier),
     HarnessDefault { harness_id_index: usize },
     SetupTierLead,
     SetupTierMiddle,
     SetupTierWorker,
     FormDefaultModel,
-}
-
-#[derive(Clone, Debug)]
-pub enum TierCommand {
-    Model { query: String },
-    Effort { level: Option<String> },
-}
-
-#[derive(Clone, Debug)]
-pub struct TierTargetRow {
-    pub tier: Tier,
-    pub harness_id: String,
-    pub model_id: Option<String>,
-    pub effort: Option<String>,
 }
 
 #[derive(Clone)]
@@ -94,7 +67,7 @@ pub struct ModelPickerState {
     pub scroll: usize,
     pub allow_save_default: bool,
     pub target: ModelPickerTarget,
-    pub return_to_setup: Option<Box<SetupScreen>>,
+    pub return_overlay: Option<Box<Overlay>>,
 }
 
 impl ModelPickerState {
@@ -188,18 +161,6 @@ pub struct SetupScreen {
     pub harness_model_effort_options: BTreeMap<String, BTreeMap<String, Vec<SessionConfigChoice>>>,
     pub harness_model_efforts: BTreeMap<String, BTreeMap<String, String>>,
     pub harness_current_effort: BTreeMap<String, String>,
-    pub registry_agents: Vec<RegistryAgentCandidate>,
-    pub registry_synced_at_ms: Option<i64>,
-    pub active_pane: HarnessPane,
-    pub left_selected: usize,
-    pub left_scroll: usize,
-    pub right_selected: usize,
-    pub right_scroll: usize,
-    pub filter: TextInput,
-    pub filtering: bool,
-    pub form: Option<Box<HarnessForm>>,
-    pub pending_consent: Option<Box<RunnerConsent>>,
-    pub pending_delete: Option<String>,
     pub tier_mode: TierMode,
     pub delegation_policy: DelegationPolicy,
     pub lead_harness: String,
@@ -331,23 +292,17 @@ pub fn session_matches(item: &LocalSessionSummary, query: &str) -> bool {
             .contains(&query)
 }
 
+#[derive(Clone)]
 pub enum Overlay {
-    FirstRun {
-        selected: usize,
-    },
     Help {
         scroll: usize,
     },
+    Connect(Box<crate::tui_app::connect_state::ConnectScreen>),
     Setup(Box<SetupScreen>),
     ModelPicker(Box<ModelPickerState>),
     ModePicker {
         modes: Vec<SessionConfigChoice>,
         native: bool,
-        selected: usize,
-        scroll: usize,
-    },
-    SwitchHarness {
-        harnesses: Vec<String>,
         selected: usize,
         scroll: usize,
     },
@@ -357,10 +312,6 @@ pub enum Overlay {
         scroll: usize,
         query: TextInput,
     },
-    Login {
-        harness: String,
-        status: HarnessLoginStatus,
-    },
     Bridge(BridgeOverlay),
     Form(FormState),
     WorkerInspector {
@@ -368,18 +319,4 @@ pub enum Overlay {
         scroll: usize,
     },
     Tree(Box<crate::tui_app::tree_overlay::TreeState>),
-    TierPicker {
-        command: TierCommand,
-        rows: Vec<TierTargetRow>,
-        selected: usize,
-        scroll: usize,
-    },
-    EffortPicker {
-        tier: Tier,
-        harness_id: String,
-        model_id: Option<String>,
-        options: Vec<SessionConfigChoice>,
-        selected: usize,
-        scroll: usize,
-    },
 }
