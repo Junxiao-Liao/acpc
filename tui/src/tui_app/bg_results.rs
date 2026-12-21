@@ -6,6 +6,13 @@ use crate::tui_app::state::{ToastKind, TuiState};
 
 pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
     match result {
+        BgResult::FileIndexLoaded { outcome } => {
+            state.file_index_loading = false;
+            if let Ok(entries) = outcome {
+                state.file_index = Some(std::sync::Arc::new(entries));
+                state.file_index_loaded_at = Some(std::time::Instant::now());
+            }
+        }
         BgResult::RegistrySynced { op_id, outcome } => {
             if !state.finish_pending_op(op_id) {
                 return;

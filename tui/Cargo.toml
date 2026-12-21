@@ -12,6 +12,7 @@ crossterm.workspace = true
 dirs.workspace = true
 futures-util.workspace = true
 hex.workspace = true
+ignore.workspace = true
 ratatui.workspace = true
 reqwest.workspace = true
 serde.workspace = true

@@ -75,6 +75,9 @@ pub struct SetupSnapshot {
 }
 
 pub enum BgResult {
+    FileIndexLoaded {
+        outcome: Result<Vec<String>, String>,
+    },
     RegistrySynced {
         op_id: u64,
         outcome: Result<(RegistryCatalogSnapshot, SetupSnapshot), String>,
@@ -522,5 +525,16 @@ pub fn spawn_load_history(
             session_id,
             outcome,
         });
+    });
+}
+
+pub fn spawn_file_index_scan(root: PathBuf, tx: mpsc::UnboundedSender<BgResult>) {
+    tokio::spawn(async move {
+        let outcome = tokio::task::spawn_blocking(move || {
+            crate::tui_app::file_completion::scan_workspace(&root, 5000)
+        })
+        .await
+        .map_err(|error| error.to_string());
+        let _ = tx.send(BgResult::FileIndexLoaded { outcome });
     });
 }

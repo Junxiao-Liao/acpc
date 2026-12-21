@@ -65,6 +65,14 @@ impl ComposerEditor {
         &self.text
     }
 
+    pub fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    pub fn set_cursor(&mut self, cursor: usize) {
+        self.cursor = cursor.min(self.text.len());
+    }
+
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }

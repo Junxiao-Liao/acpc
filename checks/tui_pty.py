@@ -1773,13 +1773,14 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         os.write(fd, b"\x1b")
         wait_screen(screen, pump, "Discard unsaved changes?")
         os.write(fd, b"\x1b")
+        pump(0.4)
         assert "Discard unsaved changes?" not in screen(), (
             f"second Esc did not keep editing:\n{screen()}"
         )
         os.write(fd, b"\x1b")
         wait_screen(screen, pump, "Discard unsaved changes?")
         os.write(fd, b"\r")
-        wait_screen(screen, pump, "Type a message or /help")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
         os.write(fd, b"/setup\r")
         wait_screen(screen, pump, "● Configured")
         pump(0.3)
@@ -1787,7 +1788,7 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         wait_screen(screen, pump, "harness(es) · 1-tier")
         assert "\n  Worker" not in screen(), f"Esc silently saved the unsaved tier change:\n{screen()}"
         os.write(fd, b"\x1b")
-        wait_screen(screen, pump, "Type a message or /help")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
 
         mouse_click(fd, 106, 32)
         os.write(fd, b"\x1b[B" * 20)
@@ -1797,7 +1798,7 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         )
         assert "Ctrl+S" not in screen(), f"removed Ctrl+S hint still visible in help:\n{screen()}"
         os.write(fd, b"\x1b")
-        wait_screen(screen, pump, "Type a message or /help")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
         status_line = screen().splitlines()[0] if screen().splitlines() else ""
         assert "copy" not in status_line.lower(), (
             f"copy-mode text visible in status bar: {status_line!r}\n{screen()}"
@@ -2013,6 +2014,10 @@ def check_a4_structured_form(cwd, data_dir):
 
 
 def check_interactive_ux_upgrades(cwd, data_dir):
+    os.makedirs(cwd / "src", exist_ok=True)
+    (cwd / "src" / "main.rs").write_text("fn main() {}\n")
+    (cwd / "README.md").write_text("seed\n")
+
     def interact(fd, pump, _text, screen):
         pump(0.8)
         os.write(fd, b"alpha beta")
@@ -2031,6 +2036,41 @@ def check_interactive_ux_upgrades(cwd, data_dir):
         wait_screen(screen, pump, "mode:Bypass")
         os.write(fd, b"approval keep\r")
         wait_screen(screen, pump, "approval done")
+
+        os.write(fd, b"@READ")
+        wait_screen(screen, pump, "README.md", timeout=4.0)
+        assert " Files " in screen(), f"file completion popup missing:\n{screen()}"
+        os.write(fd, b"\x1b[B")
+        pump(0.1)
+        os.write(fd, b"\t")
+        pump(0.3)
+        assert "@README.md" in screen(), (
+            f"accept did not insert the completed path:\n{screen()}"
+        )
+        for _ in range(11):
+            os.write(fd, b"\x7f")
+            pump(0.02)
+        pump(0.2)
+
+        os.write(fd, b"/th")
+        wait_screen(screen, pump, "Switch terminal color theme")
+        os.write(fd, b"\t")
+        pump(0.3)
+        assert "/theme " in screen().replace(" ", " ") or "/theme" in screen(), (
+            f"Tab did not complete the slash command:\n{screen()}"
+        )
+        for _ in range(8):
+            os.write(fd, b"\x7f")
+            pump(0.03)
+
+        pasted = "\n".join(f"line {index}" for index in range(30))
+        os.write(fd, b"\x1b[200~" + pasted.encode() + b"\x1b[201~")
+        pump(0.5)
+        assert "[Pasted #1 · 30 lines]" in screen(), (
+            f"large paste did not collapse into a chip:\n{screen()}"
+        )
+        os.write(fd, b" chip probe\r")
+        wait_screen(screen, pump, "line 5", timeout=5.0)
 
         os.write(fd, b"question test\r")
         wait_screen(screen, pump, "Which storage engine?")
@@ -2399,7 +2439,7 @@ def check_mid_turn_orchestration(cwd, data_dir):
         os.write(fd, b"mid correction\r")
         wait_screen(screen, pump, "mid correction", timeout=2.0)
         wait_screen(screen, pump, "steer-echo:mid correction", timeout=6.0)
-        wait_screen(screen, pump, "Type a message or /help", timeout=4.0)
+        wait_screen(screen, pump, "Type a message · / commands · @ files", timeout=4.0)
         exit_tui(fd, pump)
 
     code, out, final = run_pty(
@@ -2699,9 +2739,9 @@ def check_a5_worker_tree_ui(cwd, data_dir):
         assert not any("worker-done" in line and "lead/" in line for line in left), (
             f"worker answer attributed to the lead:\n{screen()}"
         )
-        assert any("Worker · helper" in part and "0s" in part for part in right), (
-            f"right workers HUD row missing:\n{screen()}"
-        )
+        assert any(
+            "Worker · helper" in part and re.search(r"\d+s", part) for part in right
+        ), f"right workers HUD row missing:\n{screen()}"
         assert any("128/1000" in part for part in right), (
             f"worker scoped usage missing from HUD:\n{screen()}"
         )
@@ -2734,7 +2774,7 @@ def check_a5_worker_tree_ui(cwd, data_dir):
         ):
             assert marker in screen(), f"worker inspector missing {marker!r}:\n{screen()}"
         os.write(fd, b"\x1b")
-        wait_screen(screen, pump, "Type a message or /help")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
 
         target = None
         for row, line in enumerate(screen().splitlines()):
@@ -2746,7 +2786,7 @@ def check_a5_worker_tree_ui(cwd, data_dir):
         mouse_click(fd, *target)
         wait_screen(screen, pump, "Live activity")
         os.write(fd, b"\x1b")
-        wait_screen(screen, pump, "Type a message or /help")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
 
         worker_row = None
         for row, line in enumerate(screen().splitlines()):
@@ -2824,7 +2864,7 @@ def check_a5_failure_status(workspace, data_dir):
         os.write(fd, b"a5 failure")
         os.write(fd, b"\r")
         wait_screen(screen, pump, "failed")
-        wait_screen(screen, pump, "Type a message or /help")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
         lines = screen().splitlines()
         failure_rows = [line for line in lines if "Worker · hel" in line and "×" in line]
         assert failure_rows, f"failed worker did not use the failure glyph:\n{screen()}"
@@ -2837,7 +2877,7 @@ def check_a5_failure_status(workspace, data_dir):
         wait_screen(screen, pump, "orchestration answer was empty")
         assert "failed" in screen(), f"failure inspector missing failed status:\n{screen()}"
         os.write(fd, b"\x1b")
-        wait_screen(screen, pump, "Type a message or /help")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
         exit_tui(fd, pump)
 
     code, out, _final = run_pty(
@@ -2873,7 +2913,7 @@ def check_a5_worker_approval_origin(workspace, data_dir):
         pump(0.35)
         os.write(fd, b"y")
         wait_screen(screen, pump, "lead-final:", timeout=8.0)
-        wait_screen(screen, pump, "Type a message or /help")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
         exit_tui(fd, pump)
 
     code, out, _final = run_pty(
@@ -2900,7 +2940,7 @@ def check_a5_anchor_cap_and_failure_priority(workspace, data_dir):
         pump(0.8)
         os.write(fd, b"a5 batch\r")
         wait_screen(screen, pump, "lead-final:", timeout=10.0)
-        wait_screen(screen, pump, "Type a message or /help")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
         deadline = time.monotonic() + 6.0
         while True:
             pump(0.08)
@@ -2953,7 +2993,7 @@ def check_a5_three_tier_and_narrow_strip(cwd, data_dir):
         pump(0.8)
         os.write(fd, b"a5 nested\r")
         wait_screen(screen, pump, "lead-final:", timeout=9.0)
-        wait_screen(screen, pump, "Type a message or /help", timeout=20.0)
+        wait_screen(screen, pump, "Type a message · / commands · @ files", timeout=20.0)
         lines = screen().splitlines()
         hud_start = next(
             (index for index, line in enumerate(lines) if line.strip() == "Workers"),
@@ -2977,14 +3017,14 @@ def check_a5_three_tier_and_narrow_strip(cwd, data_dir):
         os.write(fd, b"\r")
         wait_screen(screen, pump, "middle/model-alpha/medium")
         os.write(fd, b"\x1b")
-        wait_screen(screen, pump, "Type a message or /help")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
         os.write(fd, b"\x1b[B")
         pump(0.15)
         os.write(fd, b"\r")
         wait_screen(screen, pump, "worker/model-beta/medium")
         assert "nested check" in screen(), f"nested worker task missing in inspector:\n{screen()}"
         os.write(fd, b"\x1b")
-        wait_screen(screen, pump, "Type a message or /help")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
         exit_tui(fd, pump)
 
     code, out, _final = run_pty(

@@ -397,6 +397,66 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         }
     }
 
+    {
+        let token = crate::tui_app::file_completion::at_token_at_cursor(
+            state.editor.text(),
+            state.editor.cursor(),
+        );
+        if let Some(token) = token {
+            if state.file_popup_dismissed.as_ref()
+                != Some(&(token.start, token.query.clone()))
+            {
+                state.file_popup_dismissed = None;
+            }
+            if state.file_popup_dismissed.is_none()
+                && let Some(index) = state.file_index.clone()
+            {
+                let candidates =
+                    crate::tui_app::file_completion::match_files(&token.query, &index, 8);
+                if !candidates.is_empty() {
+                    match key.code {
+                        KeyCode::Up => {
+                            state.file_popup_selected =
+                                state.file_popup_selected.saturating_sub(1);
+                            return UiAction::None;
+                        }
+                        KeyCode::Down => {
+                            if state.file_popup_selected + 1 < candidates.len() {
+                                state.file_popup_selected += 1;
+                            }
+                            return UiAction::None;
+                        }
+                        KeyCode::Esc => {
+                            state.file_popup_dismissed =
+                                Some((token.start, token.query.clone()));
+                            return UiAction::None;
+                        }
+                        KeyCode::Enter | KeyCode::Tab if key.modifiers.is_empty() => {
+                            let idx = state.file_popup_selected.min(candidates.len() - 1);
+                            let path = candidates[idx].path.clone();
+                            if let Some((text, cursor)) =
+                                crate::tui_app::file_completion::accept_completion(
+                                    state.editor.text(),
+                                    state.editor.cursor(),
+                                    &path,
+                                )
+                            {
+                                state.editor.set_text(text);
+                                state.editor.set_cursor(cursor);
+                            }
+                            state.file_popup_selected = 0;
+                            return UiAction::None;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        } else {
+            state.file_popup_dismissed = None;
+            state.file_popup_selected = 0;
+        }
+    }
+
     match key.code {
         KeyCode::BackTab => UiAction::CycleMode,
         KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => UiAction::CycleMode,

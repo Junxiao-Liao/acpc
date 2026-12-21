@@ -10,6 +10,7 @@ mod composer_commands;
 mod connect_actions;
 mod conversation_actions;
 mod editor;
+mod file_completion;
 mod form_actions;
 mod form_build;
 mod form_input;
@@ -80,7 +81,7 @@ use std::time::Duration;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::{ActiveOrchestration, EventSubscription, LocalEventStore};
 use acpc_protocol::events::{Event, SessionEvent};
-use crossterm::event::{self, Event as TermEvent, KeyCode, KeyModifiers};
+use crossterm::event::{self, Event as TermEvent};
 use futures_util::StreamExt;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc};
@@ -121,6 +122,32 @@ pub struct AppLaunch {
 
 pub fn should_use_fullscreen(plain: bool) -> bool {
     !plain && io::stdin().is_terminal() && io::stdout().is_terminal()
+}
+
+fn maybe_scan_file_index(
+    state: &mut TuiState,
+    local_cwd: &std::path::Path,
+    bg_tx: &mpsc::UnboundedSender<BgResult>,
+) {
+    if state.overlay.is_some() || state.file_index_loading {
+        return;
+    }
+    let token = crate::tui_app::file_completion::at_token_at_cursor(
+        state.editor.text(),
+        state.editor.cursor(),
+    );
+    if token.is_none() {
+        return;
+    }
+    let stale = state
+        .file_index_loaded_at
+        .map(|loaded| loaded.elapsed().as_secs() > 30)
+        .unwrap_or(true);
+    if !stale {
+        return;
+    }
+    state.file_index_loading = true;
+    crate::tui_app::background::spawn_file_index_scan(local_cwd.to_path_buf(), bg_tx.clone());
 }
 
 pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
@@ -418,17 +445,11 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                         TermEvent::Key(key)
                             if key.kind != crossterm::event::KeyEventKind::Release =>
                         {
-                            if key.code == KeyCode::Char('l')
-                                && key.modifiers == KeyModifiers::CONTROL
-                            {
-                                force_full_redraw = true;
-                                (UiAction::None, true)
-                            } else {
-                                (handle_key(&mut state, key, &last_metrics), true)
-                            }
+                            (handle_key(&mut state, key, &last_metrics), true)
                         }
                         _ => (UiAction::None, false),
                     };
+                    maybe_scan_file_index(&mut state, &local_cwd, &bg_tx);
                     if !matches!(action, UiAction::None) {
                         apply_idle_action(
                             action,
