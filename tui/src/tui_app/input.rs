@@ -375,17 +375,23 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
             KeyCode::Enter => {
                 let idx = state.slash_selected.min(slash_matches.len() - 1);
-                let chosen = slash_matches[idx].name;
+                let chosen = slash_matches[idx];
+                if chosen.completes_on_enter {
+                    state.editor.set_text(format!("{} ", chosen.name));
+                    state.slash_selected = 0;
+                    return UiAction::None;
+                }
+                let name = chosen.name;
                 state.editor.clear();
                 state.slash_selected = 0;
-                return dispatch_composer_line(state, chosen);
+                return dispatch_composer_line(state, name);
             }
             KeyCode::Tab if key.modifiers.is_empty() => {
                 let idx = state.slash_selected.min(slash_matches.len() - 1);
                 let chosen = slash_matches[idx].name;
-                state.editor.clear();
+                state.editor.set_text(format!("{chosen} "));
                 state.slash_selected = 0;
-                return dispatch_composer_line(state, chosen);
+                return UiAction::None;
             }
             _ => {}
         }
