@@ -28,6 +28,7 @@ import type { Conversation as Selection } from './types'
 import { UsageBadge } from './UsageBadge'
 import { useConversation } from './useConversation'
 import { useHosted } from './store'
+import { STRINGS } from '../strings'
 
 const scrollPositions = new Map<string, number>()
 const focusWanted = new Map<string, boolean>()
@@ -201,21 +202,21 @@ export function Conversation({
   }
 
   const label = selection.kind === 'cloud'
-    ? 'Saved on host'
+    ? STRINGS.chat.conversation.savedOnHost
     : selection.kind === 'secret'
-      ? 'Secret · memory only'
+      ? STRINGS.chat.conversation.secretMemoryOnly
       : selection.origin === 'local'
-        ? 'Local on this device'
-        : 'Live work'
+        ? STRINGS.chat.conversation.localOnThisDevice
+        : STRINGS.chat.conversation.liveWork
   const attention = (
     <>
       {selection.kind === 'work' && (
         <span className="work-chip">
-          {selection.origin === 'local' ? 'Remote local work' : 'Hosted work'}
-          {selection.harness ? ` · ${selection.harness}` : ''}
+          {selection.origin === 'local' ? STRINGS.chat.conversation.remoteLocalWork : STRINGS.chat.conversation.hostedWork}
+          {selection.harness ? STRINGS.common.separators.middleDotSuffix(selection.harness) : ''}
         </span>
       )}
-      {attentionCount > 0 && <span className="nav-badge">Needs attention {attentionCount}</span>}
+      {attentionCount > 0 && <span className="nav-badge">{STRINGS.chat.conversation.needsAttention(attentionCount)}</span>}
       <UsageBadge events={view.liveEvents} logicalId={selection.id} />
     </>
   )
@@ -224,7 +225,7 @@ export function Conversation({
       {supportsMode && controlModeOptions.length > 0 && (
         <select
           className="quiet-button mode-select"
-          aria-label="Execution mode"
+          aria-label={STRINGS.works.localConversation.executionMode}
           value={controlModeOptions.some((option) => option.value === currentMode) ? currentMode : (controlModeOptions[0]?.value ?? '')}
           disabled={!view.ready}
           onChange={(event) => {
@@ -236,7 +237,7 @@ export function Conversation({
         >
           {controlModeOptions.map((option) => (
             <option key={option.value} value={option.value}>
-              Mode: {option.name}
+              {STRINGS.chat.conversation.modeLabel(option.name)}
             </option>
           ))}
         </select>
@@ -263,12 +264,12 @@ export function Conversation({
     <>
       {canSwitch && !view.closed && (
         <button type="button" className="quiet-button" onClick={() => setShowSwitch((v) => !v)}>
-          Switch harness
+          {STRINGS.works.localConversation.switchHarness}
         </button>
       )}
       {!view.closed && (
         <button type="button" className="quiet-button" onClick={() => setShowDetails((value) => !value)}>
-          Details
+          {STRINGS.works.localConversation.details}
         </button>
       )}
       {selection.kind === 'cloud' && !view.closed && (
@@ -284,21 +285,21 @@ export function Conversation({
       {selection.kind === 'secret' && (
         <>
           <span className="memory-chip">
-            Memory only{expiresAt !== null ? ` · expires ${new Date(expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+            {expiresAt !== null ? STRINGS.chat.conversation.memoryOnlyExpiry(new Date(expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : STRINGS.chat.conversation.memoryOnly}
           </span>
           <button type="button" className="quiet-button" onClick={() => void view.closeChat()} disabled={view.closing}>
-            Close Secret Chat
+            {STRINGS.chat.conversation.closeSecretChat}
           </button>
-          <span className="menu-note">Closing discards the memory-only Secret session.</span>
+          <span className="menu-note">{STRINGS.chat.conversation.closeSecretNotice}</span>
         </>
       )}
       {selection.kind === 'work' && (
         <>
           <button type="button" className="quiet-button" onClick={() => void view.closeChat()} disabled={view.closing}>
-            Detach work
+            {STRINGS.chat.conversation.detachWork}
           </button>
           <span className="menu-note">
-            {selection.origin === 'local' ? 'Detaching closes this live view; the local session continues on this device.' : 'Closing hosted work stops its hosted session.'}
+            {selection.origin === 'local' ? STRINGS.chat.conversation.detachNotice : STRINGS.chat.conversation.closeHostedWorkNotice}
           </span>
         </>
       )}
@@ -307,19 +308,19 @@ export function Conversation({
   const footer = (
     <>
       {showSwitch && canSwitch && !view.closed && (
-        <section className="create-panel" aria-label="Switch harness">
+        <section className="create-panel" aria-label={STRINGS.works.localConversation.switchHarness}>
           <form className="create-form" onSubmit={(event) => void submitSwitch(event)}>
-            <label htmlFor="switch-harness-name">Target harness</label>
+            <label htmlFor="switch-harness-name">{STRINGS.chat.conversation.targetHarness}</label>
             <input
               id="switch-harness-name"
               type="text"
               maxLength={120}
               value={targetHarness}
-              placeholder="e.g. lh or codex"
+              placeholder={STRINGS.chat.conversation.targetHarnessPlaceholder}
               onChange={(event) => setTargetHarness(event.currentTarget.value)}
               required
             />
-            <button type="submit">Switch harness</button>
+            <button type="submit">{STRINGS.works.localConversation.switchHarness}</button>
           </form>
         </section>
       )}
@@ -328,17 +329,17 @@ export function Conversation({
           ...forms.map((form) => ({
             id: form.id,
             title: form.message,
-            origin: selection.kind === 'secret' ? 'Secret chat' : 'Work',
+            origin: selection.kind === 'secret' ? STRINGS.chat.conversation.secretChat : STRINGS.chat.conversation.work,
             scope: selection.title,
-            details: 'Typed form input',
+            details: STRINGS.chat.forms.typedFormInput,
             body: <SecretFormPrompt chatId={selection.id} pending={form} kind={selection.kind === 'work' ? 'work' : 'secret'} key={form.id} />,
           })),
           ...approvals.map((card) => ({
             id: card.id,
             title: card.title,
-            origin: card.origin ?? (selection.kind === 'work' ? (selection.origin === 'local' ? 'Local work' : 'Hosted work') : 'Secret chat'),
+            origin: card.origin ?? (selection.kind === 'work' ? (selection.origin === 'local' ? STRINGS.chat.conversation.localWork : STRINGS.chat.conversation.hostedWork) : STRINGS.chat.conversation.secretChat),
             scope: selection.title,
-            details: 'Permission request',
+            details: STRINGS.chat.permission.permissionRequest,
             body: <PermissionPrompt key={card.id} card={card} decide={view.decidePermission} />,
           })),
         ]}
@@ -348,7 +349,7 @@ export function Conversation({
       {interactive && (
         <SecretTurnControls turns={turns} stop={view.stopTurn} />
       )}
-      {view.earlierHistoryUnavailable && <p className="conversation-notice">Earlier history unavailable.</p>}
+      {view.earlierHistoryUnavailable && <p className="conversation-notice">{STRINGS.chat.conversation.earlierHistoryUnavailable}</p>}
       {view.notice !== null && <p role="status" className="conversation-notice">{view.notice}</p>}
       <CrewStrip rows={workerRows} onOpenWorker={openWorker} />
       <Composer
@@ -357,7 +358,7 @@ export function Conversation({
         control={modelControl}
         sending={view.sending}
         disabled={view.closed || !view.ready}
-        placeholder="Message…"
+        placeholder={STRINGS.works.localConversation.messagePlaceholder}
         onSend={async () => {
           const original = draft
           const text = original.trim()
@@ -401,15 +402,15 @@ export function Conversation({
               view.loadOlder()
             }}
           >
-            Load older history
+            {STRINGS.chat.history.loadOlder}
           </button>
         </div>
       )}
       <Transcript events={view.events} rows={view.rows} workers={workers} onOpenWorker={openWorker} onPreview={openArtifact} />
       {view.preview !== null && view.preview.status !== 'idle' && view.preview.status !== 'saved' && (
-        <section className="provisional-preview" aria-label="Unsaved reply preview">
+        <section className="provisional-preview" aria-label={STRINGS.chat.conversation.unsavedReplyPreview}>
           <div className="row-meta">
-            Unsaved · {view.preview.status === 'starting' ? 'Starting' : view.preview.status === 'compacting' ? 'Compacting' : view.preview.status === 'saving' ? 'Saving' : view.preview.status === 'failed' ? 'Failed' : view.preview.status === 'unknown' ? 'Unknown outcome' : 'Generating'}
+            {STRINGS.chat.conversation.unsavedPrefix} {STRINGS.chat.conversation.attemptStatus(view.preview.status)}
           </div>
           {typeof view.preview.text === 'string' && view.preview.text !== '' && <Markdown source={view.preview.text} />}
         </section>
@@ -425,7 +426,7 @@ export function Conversation({
             setShowJump(false)
           }}
         >
-          {view.atLatest ? "Jump to latest" : "Return to latest"}
+          {view.atLatest ? STRINGS.chat.history.jumpToLatest : STRINGS.chat.history.returnToLatest}
         </button>
       )}
     </ReadingPane>

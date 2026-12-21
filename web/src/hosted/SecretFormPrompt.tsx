@@ -6,6 +6,7 @@ import { SecretFormField } from './SecretFormField'
 import { formContent } from './formProjection'
 import type { FormDecision, FormField, FormRequest } from './formProjection'
 import { useHosted } from './store'
+import { STRINGS } from '../strings'
 
 export function SecretFormPrompt({ chatId, pending, kind = 'secret' }: { chatId: string; pending: FormRequest; kind?: 'secret' | 'work' }) {
   const setIdentity = useHosted((state) => state.setIdentity)
@@ -29,7 +30,7 @@ export function SecretFormPrompt({ chatId, pending, kind = 'secret' }: { chatId:
       .then(({ card, fields: loaded }) => {
         if (controller.signal.aborted) return
         if (card.decision_id === pending.id) setFields(loaded)
-        else setNotice('Could not load this form.')
+        else setNotice(STRINGS.chat.forms.loadFailed)
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
@@ -39,9 +40,9 @@ export function SecretFormPrompt({ chatId, pending, kind = 'secret' }: { chatId:
         }
         if (error instanceof HostedError && error.status === 404) {
           setUnavailable(true)
-          setNotice('This form is no longer available.')
+          setNotice(STRINGS.chat.forms.unavailable)
         } else {
-          setNotice('Could not load this form.')
+          setNotice(STRINGS.chat.forms.loadFailed)
         }
       })
     return () => {
@@ -69,9 +70,9 @@ export function SecretFormPrompt({ chatId, pending, kind = 'secret' }: { chatId:
         setBusy(false)
         if (status === 'unknown') {
           setUnavailable(true)
-          setNotice('This form is no longer available.')
+          setNotice(STRINGS.chat.forms.unavailable)
         } else {
-          setNotice('Check the form fields and try again.')
+          setNotice(STRINGS.chat.forms.checkFields)
         }
       } catch (error) {
         if (signal.aborted) return
@@ -81,9 +82,9 @@ export function SecretFormPrompt({ chatId, pending, kind = 'secret' }: { chatId:
           setIdentity(null)
         } else if (error instanceof HostedError && error.status === 404) {
           setUnavailable(true)
-          setNotice('This form is no longer available.')
+          setNotice(STRINGS.chat.forms.unavailable)
         } else {
-          setNotice('Could not submit the form.')
+          setNotice(STRINGS.chat.forms.submitFailed)
         }
       }
     },
@@ -95,7 +96,7 @@ export function SecretFormPrompt({ chatId, pending, kind = 'secret' }: { chatId:
     if (fields === null) return
     const content = formContent(fields, new FormData(event.currentTarget))
     if (content === null) {
-      setNotice('Check the form fields and try again.')
+      setNotice(STRINGS.chat.forms.checkFields)
       return
     }
     void decide({ action: 'accept', content })
@@ -103,17 +104,17 @@ export function SecretFormPrompt({ chatId, pending, kind = 'secret' }: { chatId:
 
   return (
     <article className="permission-prompt secret-form">
-      <p className="secret-form-hint">Do not enter credentials or secrets.</p>
+      <p className="secret-form-hint">{STRINGS.chat.forms.credentialWarning}</p>
       {!awaitingConfirmation && (unavailable || (fields === null && notice !== null)) ? (
         <div className="permission-options">
           <button type="button" className="quiet-button" onClick={() => setReload((current) => current + 1)}>
-            Reload form
+            {STRINGS.chat.forms.reloadForm}
           </button>
         </div>
       ) : awaitingConfirmation ? (
-        <p role="status">Waiting for confirmation.</p>
+        <p role="status">{STRINGS.chat.forms.waitingConfirmation}</p>
       ) : fields === null ? (
-        notice === null ? <p className="loading-state" role="status">Loading form.</p> : null
+        notice === null ? <p className="loading-state" role="status">{STRINGS.chat.forms.loading}</p> : null
       ) : (
         <form autoComplete="off" onSubmit={submit}>
           <fieldset className="secret-form-fields" disabled={busy}>
@@ -121,12 +122,12 @@ export function SecretFormPrompt({ chatId, pending, kind = 'secret' }: { chatId:
               <SecretFormField key={field.name} field={field} />
             ))}
             <div className="permission-options">
-              <button type="submit">Submit answers</button>
+              <button type="submit">{STRINGS.chat.forms.submitAnswers}</button>
               <button type="button" className="quiet-button" onClick={() => void decide({ action: 'decline' })}>
-                Decline form
+                {STRINGS.chat.forms.declineForm}
               </button>
               <button type="button" className="quiet-button" onClick={() => void decide({ action: 'cancel' })}>
-                Cancel form
+                {STRINGS.chat.forms.cancelForm}
               </button>
             </div>
           </fieldset>

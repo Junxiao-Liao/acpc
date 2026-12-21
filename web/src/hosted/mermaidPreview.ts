@@ -1,3 +1,5 @@
+import { STRINGS } from '../strings'
+
 function escapeXml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -70,7 +72,7 @@ function renderFlowchart(lines: string[], horizontal: boolean): string | null {
 
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,
-    `<title>Mermaid diagram</title>`,
+    `<title>${STRINGS.chat.artifacts.mermaidDiagramTitle}</title>`,
   ]
   for (const edge of edges) {
     const a = positions.get(edge.from)
@@ -132,7 +134,7 @@ function renderSequence(lines: string[]): string | null {
 
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,
-    `<title>Mermaid sequence diagram</title>`,
+    `<title>${STRINGS.chat.artifacts.mermaidSequenceDiagramTitle}</title>`,
   ]
   for (const name of participants) {
     const cx = colX(name)

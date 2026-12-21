@@ -1,8 +1,10 @@
 import { activityKey, formatActor, identifier, modelFromUpdate, record, rootOrchestrationUpdate, updateActivity } from './activityProjection'
 import type { Activity } from './activityProjection'
 import type { SessionEvent } from './types'
+import { STRINGS } from '../strings'
 
-export type Bubble = { id: number; kind: 'message'; role: 'You' | 'Agent'; text: string; actor?: string }
+type TranscriptRole = typeof STRINGS.chat.transcript.you | typeof STRINGS.chat.transcript.agent
+export type Bubble = { id: number; kind: 'message'; role: TranscriptRole; text: string; actor?: string }
 export type TranscriptItem = Bubble | Activity
 
 function textBlock(value: unknown): string | null {
@@ -33,7 +35,7 @@ export function projectTranscript(events: SessionEvent[]): TranscriptItem[] {
         activities.clear()
       }
       if (event.kind === 'prompt_submitted' && typeof event.text === 'string') {
-        rows.push({ id: event.seq, kind: 'message', role: 'You', text: event.text })
+        rows.push({ id: event.seq, kind: 'message', role: STRINGS.chat.transcript.you, text: event.text })
       }
       continue
     }
@@ -74,7 +76,7 @@ export function projectTranscript(events: SessionEvent[]): TranscriptItem[] {
     if (fragment === null) continue
     let bubble = id === null ? anonymous : messages.get(id)
     if (bubble === undefined) {
-      bubble = { id: event.seq, kind: 'message', role: 'Agent', text: '', ...(actor !== undefined ? { actor } : {}) }
+      bubble = { id: event.seq, kind: 'message', role: STRINGS.chat.transcript.agent, text: '', ...(actor !== undefined ? { actor } : {}) }
       rows.push(bubble)
       if (id === null) anonymous = bubble
       else messages.set(id, bubble)
@@ -82,5 +84,5 @@ export function projectTranscript(events: SessionEvent[]): TranscriptItem[] {
     if (id !== null) anonymous = undefined
     bubble.text = full ? fragment : bubble.text + fragment
   }
-  return rows.filter((row) => row.kind !== 'message' || row.role === 'You' || row.text !== '')
+  return rows.filter((row) => row.kind !== 'message' || row.role === STRINGS.chat.transcript.you || row.text !== '')
 }

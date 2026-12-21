@@ -5,6 +5,7 @@ import { draftKey, getDraft, moveDraft, useDraft } from '../features/conversatio
 import { createChat, fetchAttempt, submitCloud, HostedError } from './api'
 import type { AttemptPreview, Project } from './types'
 import { useHosted } from './store'
+import { STRINGS } from '../strings'
 
 export function NewChatComposer({
   identity,
@@ -17,7 +18,7 @@ export function NewChatComposer({
 }) {
   const draftId = draftKey(identity, 'cloud', 'new')
   const [draft, setDraft] = useDraft(draftId)
-  const [title, setTitle] = useState('Saved chat')
+  const [title, setTitle] = useState<string>(STRINGS.works.newChat.defaultTitle)
   const [titleEdited, setTitleEdited] = useState(false)
   const [projectId, setProjectId] = useState('')
   const [sending, setSending] = useState(false)
@@ -33,7 +34,7 @@ export function NewChatComposer({
   useEffect(() => {
     if (!titleEdited) {
       const derived = draft.trim().split(/\s+/).filter(Boolean).slice(0, 7).join(' ').slice(0, 80)
-      setTitle(derived === '' ? 'Saved chat' : derived)
+      setTitle(derived === '' ? STRINGS.works.newChat.defaultTitle : derived)
     }
   }, [draft, titleEdited])
 
@@ -124,7 +125,7 @@ export function NewChatComposer({
         creatingRef.current = true
         try {
           if (createIdRef.current === null) createIdRef.current = crypto.randomUUID()
-          const requestedTitle = titleEdited ? title.trim() : text.split(/\s+/).slice(0, 7).join(' ').slice(0, 80) || 'Saved chat'
+          const requestedTitle = titleEdited ? title.trim() : text.split(/\s+/).slice(0, 7).join(' ').slice(0, 80) || STRINGS.works.newChat.defaultTitle
           const chat = await createChat(requestedTitle, projectId === '' ? null : projectId, createIdRef.current, signal)
           if (signal.aborted) return false
           created = { id: chat.id, requestId: crypto.randomUUID(), text, title: chat.title ?? requestedTitle }
@@ -154,19 +155,19 @@ export function NewChatComposer({
         }
         if (outcome === 'failed') {
           createdRef.current = { ...created, requestId: crypto.randomUUID() }
-          setNotice('The first turn failed before it was saved. Edit or send the preserved draft again.')
-        } else if (outcome === 'unknown') setNotice('The first send outcome is unknown. Open the created chat and verify it before trying again; no automatic replay was attempted.')
-        else setNotice('The first send outcome is uncertain. Open the created chat and verify it before trying again; the draft is preserved.')
+          setNotice(STRINGS.works.newChat.firstTurnFailed)
+        } else if (outcome === 'unknown') setNotice(STRINGS.works.newChat.firstSendUnknown)
+        else setNotice(STRINGS.works.newChat.firstSendUncertain)
         return false
       }
       if (error instanceof HostedError) {
         if (error.status === 401) setIdentity(null)
-        else if (error.status === 413) setNotice('The first message exceeds the configured model capacity. Shorten it, then try again.')
-        else if (error.status === 503) setNotice('Hosted runtime unavailable. Check the host capacity configuration.')
-        else if (error.status === 409) setNotice('The first reply is already being saved. Open the chat to verify it before retrying.')
-        else setNotice('Could not create or send the saved chat. The draft is preserved; retry will reuse the created chat when available.')
+        else if (error.status === 413) setNotice(STRINGS.works.newChat.firstMessageTooLarge)
+        else if (error.status === 503) setNotice(STRINGS.errors.hosted.runtimeUnavailable)
+        else if (error.status === 409) setNotice(STRINGS.works.newChat.firstReplySaving)
+        else setNotice(STRINGS.errors.hosted.createOrSendSavedChat)
       } else {
-        setNotice('The outcome is uncertain. Retry only after checking whether the chat was created; the draft is preserved.')
+        setNotice(STRINGS.works.newChat.creationOutcomeUncertain)
       }
       return false
     } finally {
@@ -175,14 +176,14 @@ export function NewChatComposer({
   }
 
   return (
-    <section className="new-chat-desk" aria-label="New saved chat">
+    <section className="new-chat-desk" aria-label={STRINGS.works.newChat.ariaLabel}>
       <div className="new-chat-heading">
         <div>
-          <h1>New saved chat</h1>
-          <p className="muted-block">Saved on this host. The chat is created once when you send the first message.</p>
+          <h1>{STRINGS.works.newChat.title}</h1>
+          <p className="muted-block">{STRINGS.works.newChat.explanation}</p>
         </div>
         <div className="new-chat-fields">
-          <label htmlFor="new-chat-title">Title</label>
+          <label htmlFor="new-chat-title">{STRINGS.works.newChat.titleLabel}</label>
           <input
             id="new-chat-title"
             value={title}
@@ -192,9 +193,9 @@ export function NewChatComposer({
               setTitleEdited(true)
             }}
           />
-          <label htmlFor="new-chat-project">Project</label>
+          <label htmlFor="new-chat-project">{STRINGS.works.newChat.projectLabel}</label>
           <select id="new-chat-project" value={projectId} onChange={(event) => setProjectId(event.currentTarget.value)}>
-            <option value="">No project</option>
+            <option value="">{STRINGS.works.newChat.noProject}</option>
             {projects.map((project) => (
               <option key={project.id} value={project.id}>{project.title}</option>
             ))}
@@ -203,10 +204,10 @@ export function NewChatComposer({
       </div>
       <div className="new-chat-spacer">
         {firstPreview === null || firstPreview.text == null || firstPreview.text === '' ? (
-          <p className="transcript-empty">Write the first note. It will be saved as a hosted chat.</p>
+          <p className="transcript-empty">{STRINGS.works.newChat.readyBody}</p>
         ) : (
-          <section className="provisional-preview" aria-label="Unsaved first reply preview">
-            <p className="provisional-label">Unsaved · {firstPreview.status === 'starting' ? 'Starting' : firstPreview.status === 'compacting' ? 'Compacting' : firstPreview.status === 'saving' ? 'Saving' : 'Generating'}</p>
+          <section className="provisional-preview" aria-label={STRINGS.works.newChat.unsavedPreview}>
+            <p className="provisional-label">{STRINGS.works.newChat.unsavedPrefix} {STRINGS.works.newChat.firstAttemptStatus(firstPreview.status)}</p>
             <p>{firstPreview.text}</p>
           </section>
         )}
@@ -223,7 +224,7 @@ export function NewChatComposer({
         onSend={send}
         disabled={false}
         sending={sending}
-        placeholder="Start a saved chat…"
+        placeholder={STRINGS.works.newChat.placeholder}
       />
     </section>
   )

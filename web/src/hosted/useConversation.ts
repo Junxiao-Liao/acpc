@@ -16,6 +16,7 @@ import { urgentEvent, validBridgeSnapshot, validHistoryPage, validSessionEvent }
 import { createTimeline, projectionEvents } from '../features/conversation/timeline'
 import type { TimelineRow } from '../features/conversation/timeline'
 import type { AttemptPreview, BridgeSnapshot, Conversation, ModelSearchResult, SessionControls, SessionEvent } from './types'
+import { STRINGS } from '../strings'
 
 export type ConversationView = {
   events: SessionEvent[]
@@ -212,7 +213,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
       setClosed(true)
       setReady(false)
       readyRef.current = false
-      setNotice(kind === 'work' ? 'Remote work disconnected.' : 'Secret chat closed.')
+      setNotice(kind === 'work' ? STRINGS.errors.hosted.remoteWorkDisconnected : STRINGS.chat.conversation.secretChatClosed)
     }
 
     const failHistory = (message: string) => {
@@ -234,13 +235,13 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
         if (error instanceof HostedError && (error.status === 404 || error.status === 410)) {
           markClosed()
         } else {
-          failHistory('Could not verify the remote work history.')
+          failHistory(STRINGS.errors.hosted.verifyRemoteHistory)
         }
         return false
       }
       if (!alive() || closedRef.current) return false
       if (!validBridgeSnapshot(snapshot, id) || snapshot.head < cursorRef.current) {
-        failHistory('Could not verify the remote work history.')
+        failHistory(STRINGS.errors.hosted.verifyRemoteHistory)
         return false
       }
       const opened = timeline.open({
@@ -253,7 +254,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
         events: snapshot.events,
       })
       if (!opened) {
-        failHistory('Could not verify the remote work history.')
+        failHistory(STRINGS.errors.hosted.verifyRemoteHistory)
         return false
       }
       syncTimeline()
@@ -297,11 +298,11 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
             const page = await fetchCloudHistory(id, undefined, controller.signal)
             if (!alive() || closedRef.current) return
             if (!validHistoryPage(page, id)) {
-              failHistory('Could not verify the conversation history.')
+              failHistory(STRINGS.errors.hosted.verifyConversationHistory)
               return
             }
             if (!timeline.open(page)) {
-              failHistory('Could not verify the conversation history.')
+              failHistory(STRINGS.errors.hosted.verifyConversationHistory)
               return
             }
             syncTimeline()
@@ -315,7 +316,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
                 setIdentity(null)
                 return
               }
-              setNotice((current) => (current === null || current === 'Reconnecting' ? 'Reconnecting' : current))
+              setNotice((current) => (current === null || current === STRINGS.chat.conversation.reconnecting ? STRINGS.chat.conversation.reconnecting : current))
               retryTimer = window.setTimeout(() => {
                 retryTimer = null
                 if (alive()) void attach()
@@ -348,11 +349,11 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
               if (kind === 'secret' || kind === 'work') {
                 markClosed()
               } else {
-                setNotice('Conversation unavailable.')
+                setNotice(STRINGS.chat.conversation.conversationUnavailable)
               }
               return
             }
-            setNotice((current) => (current === null || current === 'Reconnecting' ? 'Reconnecting' : current))
+            setNotice((current) => (current === null || current === STRINGS.chat.conversation.reconnecting ? STRINGS.chat.conversation.reconnecting : current))
             retryTimer = window.setTimeout(() => {
               retryTimer = null
               if (alive()) void attach()
@@ -361,7 +362,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
           }
           if (!alive() || closedRef.current) return
           if (!Array.isArray(page)) {
-            failHistory('Could not read the conversation.')
+            failHistory(STRINGS.errors.hosted.readConversation)
             return
           }
           const before = cursorRef.current
@@ -369,12 +370,12 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
           if (gap) {
             if (await recoverSnapshot()) continue
             if (closedRef.current) return
-            failHistory('Could not verify the conversation history.')
+            failHistory(STRINGS.errors.hosted.verifyConversationHistory)
             return
           }
           if (page.length === 0) break
           if (before === cursorRef.current) {
-            failHistory('Conversation history stopped advancing.')
+            failHistory(STRINGS.chat.conversation.historyStoppedAdvancing)
             return
           }
         }
@@ -437,11 +438,11 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
       })
       stream.onopen = () => {
         if (!alive()) return
-        setNotice((current) => (current === 'Reconnecting' ? null : current))
+        setNotice((current) => (current === STRINGS.chat.conversation.reconnecting ? null : current))
       }
       stream.onerror = () => {
         if (!alive() || streamRef.current !== stream) return
-        setNotice((current) => (current === null || current === 'Reconnecting' ? 'Reconnecting' : current))
+        setNotice((current) => (current === null || current === STRINGS.chat.conversation.reconnecting ? STRINGS.chat.conversation.reconnecting : current))
         probe()
         if (stream.readyState === EventSource.CLOSED) {
           if (streamRef.current === stream) streamRef.current = null
@@ -478,11 +479,11 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
         const page = await fetchCloudHistory(id, before, signal)
         if (signal.aborted) return
         if (!validHistoryPage(page, id) || page.before !== before || page.head !== before - 1) {
-          setNotice('Could not verify older conversation history.')
+          setNotice(STRINGS.errors.hosted.verifyOlderConversationHistory)
           return
         }
         if (!timeline.prepend(page)) {
-          setNotice('Could not verify older conversation history.')
+          setNotice(STRINGS.errors.hosted.verifyOlderConversationHistory)
           return
         }
         syncTimeline()
@@ -491,7 +492,7 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
       } catch (error) {
         if (signal.aborted) return
         if (error instanceof HostedError && error.status === 401) setIdentity(null)
-        else setNotice('Could not load older history.')
+        else setNotice(STRINGS.errors.hosted.loadOlderHistory)
       } finally {
         if (!signal.aborted) setLoadingOlder(false)
       }

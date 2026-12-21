@@ -30,6 +30,7 @@ import { useHosted } from './store'
 import type { AttemptPreview, Conversation, ModelSearchResult, SessionEvent } from './types'
 import { urgentEvent, validSessionEvent } from './conversationValidation'
 import type { createTimeline } from '../features/conversation/timeline'
+import { STRINGS } from '../strings'
 
 type Ref<T> = { current: T }
 
@@ -123,17 +124,17 @@ export function useConversationActions({
               setPreview(null)
               return true
             }
-            setNotice('The reply was saved, but the latest history could not be verified. Reload the conversation before retrying.')
+            setNotice(STRINGS.errors.hosted.verifySavedReply)
             return false
           }
           if (state.status === 'failed') {
             setPreview(state)
-            setNotice('The turn failed before it was saved. Edit or send the preserved draft again.')
+            setNotice(STRINGS.errors.hosted.turnFailedBeforeSaved)
             return false
           }
           if (state.status === 'unknown') {
             setPreview(state)
-            setNotice('The send outcome is unknown. Reload the conversation and verify the latest reply before trying again.')
+            setNotice(STRINGS.errors.hosted.sendOutcomeUnknown)
             return false
           }
           setPreview(state)
@@ -142,7 +143,7 @@ export function useConversationActions({
         }
         await new Promise((resolve) => window.setTimeout(resolve, 500))
       }
-      setNotice('The send outcome is uncertain. Reload the conversation and verify the latest reply before trying again.')
+      setNotice(STRINGS.errors.hosted.sendOutcomeUncertain)
       return false
     },
     [appendBatch, id],
@@ -182,13 +183,13 @@ export function useConversationActions({
         }
         if (error instanceof HostedError) {
           if (error.status === 401) setIdentity(null)
-          else if (error.status === 409 && kind !== 'cloud') setNotice('Another turn is running or the conversation changed. Wait for the latest reply, then try again.')
-          else if (error.status === 409) setNotice((current) => current ?? 'Another turn is running or the conversation changed. Wait for the latest reply, then try again.')
-          else if (error.status === 413) setNotice('The message or saved context exceeds the configured model capacity. Shorten it, then try again.')
-          else if (error.status === 503) setNotice('Hosted runtime unavailable. Check the host capacity configuration.')
-          else if (!(error.status >= 500 && kind === 'cloud')) setNotice('Send failed. The draft is preserved.')
+          else if (error.status === 409 && kind !== 'cloud') setNotice(STRINGS.errors.hosted.turnRunningOrChanged)
+          else if (error.status === 409) setNotice((current) => current ?? STRINGS.errors.hosted.turnRunningOrChanged)
+          else if (error.status === 413) setNotice(STRINGS.errors.hosted.messageExceedsCapacity)
+          else if (error.status === 503) setNotice(STRINGS.errors.hosted.runtimeUnavailable)
+          else if (!(error.status >= 500 && kind === 'cloud')) setNotice(STRINGS.errors.hosted.sendFailedDraftPreserved)
         } else if (kind !== 'cloud') {
-          setNotice('Send failed. The draft is preserved.')
+          setNotice(STRINGS.errors.hosted.sendFailedDraftPreserved)
         }
         return false
       } finally {
@@ -214,7 +215,7 @@ export function useConversationActions({
       } else if (error instanceof HostedError && error.status === 401) {
         setIdentity(null)
       } else {
-        setNotice('Close failed.')
+        setNotice(STRINGS.errors.hosted.closeFailed)
       }
     } finally {
       if (!signal.aborted) setClosing(false)
@@ -232,13 +233,13 @@ export function useConversationActions({
             : await resolveSecretPermission(id, decisionId, decision, signal)
         if (signal.aborted) return false
         if (status === 'resolved' || status === 'already_resolved') return true
-        setNotice(status === 'unknown' ? 'This approval is no longer available.' : 'This approval option was not accepted.')
+        setNotice(status === 'unknown' ? STRINGS.errors.hosted.approvalUnavailable : STRINGS.errors.hosted.approvalOptionRejected)
         return false
       } catch (error) {
         if (signal.aborted) return false
         if (error instanceof HostedError && error.status === 401) setIdentity(null)
         else if (error instanceof HostedError && error.status === 404 && useHosted.getState().active?.id === id) onClosed(id)
-        else setNotice('Could not send the approval decision.')
+        else setNotice(STRINGS.errors.hosted.sendApprovalDecision)
         return false
       }
     },
@@ -256,12 +257,12 @@ export function useConversationActions({
             : await cancelSecretTurn(id, turnId, signal)
         if (signal.aborted) return false
         if (requested === true) return true
-        setNotice('No stop was recorded for this reply.')
+        setNotice(STRINGS.errors.hosted.noStopRecorded)
       } catch (error) {
         if (signal.aborted) return false
         if (error instanceof HostedError && error.status === 401) setIdentity(null)
         else if (error instanceof HostedError && error.status === 404 && useHosted.getState().active?.id === id) onClosed(id)
-        else setNotice('Could not stop the reply.')
+        else setNotice(STRINGS.errors.hosted.stopReply)
       }
       return false
     },
@@ -274,17 +275,17 @@ export function useConversationActions({
       if (signal === undefined || signal.aborted || closed) return false
       try {
         if (kind === 'cloud') {
-          setNotice('Cloud harness switching is unavailable.')
+          setNotice(STRINGS.errors.hosted.cloudHarnessSwitchingUnavailable)
           return false
         }
         if (kind === 'work') {
           await switchWorkHarness(id, harness, signal)
-          setNotice(`Switched harness to ${harness}.`)
+          setNotice(STRINGS.chat.conversation.switchedHarness(harness))
           return true
         }
         return false
       } catch {
-        if (!signal.aborted) setNotice('Could not switch harness right now.')
+        if (!signal.aborted) setNotice(STRINGS.errors.hosted.switchHarnessNow)
         return false
       }
     },
@@ -297,14 +298,14 @@ export function useConversationActions({
       if (signal === undefined || signal.aborted || closed || kind !== 'cloud' || sendingRef.current || previewStatus === 'starting' || previewStatus === 'compacting' || previewStatus === 'generating' || previewStatus === 'saving') return false
       try {
         await switchCloudChat(id, harness, model, signal)
-        if (!signal.aborted) setNotice(`Saved chat target switched to ${harness} / ${model}.`)
+        if (!signal.aborted) setNotice(STRINGS.chat.conversation.savedTargetSwitched(harness, model))
         return !signal.aborted
       } catch (error) {
         if (signal.aborted) return false
         if (error instanceof HostedError && error.status === 401) setIdentity(null)
-        else if (error instanceof HostedError && error.status === 409) setNotice('Could not switch while another turn is running or the requested target is unavailable.')
-        else if (error instanceof HostedError && error.status === 413) setNotice('Hosted chat capacity is not configured for that target.')
-        else setNotice('Could not switch the saved chat target. The previous target remains selected.')
+        else if (error instanceof HostedError && error.status === 409) setNotice(STRINGS.errors.hosted.switchHarnessTurnOrTarget)
+        else if (error instanceof HostedError && error.status === 413) setNotice(STRINGS.errors.hosted.switchTargetCapacity)
+        else setNotice(STRINGS.errors.hosted.switchSavedChatTarget)
         return false
       }
     },
@@ -318,7 +319,7 @@ export function useConversationActions({
       if (kind === 'work') return searchWorkModels(id, query, signal)
       if (kind === 'secret') return searchSecretModels(id, query, signal)
       return {
-        guidance: 'No models reported for this session.',
+        guidance: STRINGS.errors.hosted.noModelsReported,
         matches: [],
         total_available: 0,
       }
@@ -333,10 +334,10 @@ export function useConversationActions({
       try {
         if (kind === 'secret') await setSecretModel(id, modelId, signal)
         else await setWorkModel(id, modelId, signal)
-        setNotice(`Model switched to ${modelId}.`)
+        setNotice(STRINGS.chat.conversation.modelSwitched(modelId))
         return true
       } catch {
-        if (!signal.aborted) setNotice('Could not change model right now.')
+        if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeModelNow)
         return false
       }
     },
@@ -350,10 +351,10 @@ export function useConversationActions({
       try {
         if (kind === 'secret') await setSecretEffort(id, thoughtLevel, signal)
         else await setWorkEffort(id, thoughtLevel, signal)
-        setNotice(`Effort switched to ${thoughtLevel}.`)
+        setNotice(STRINGS.chat.conversation.effortSwitched(thoughtLevel))
         return true
       } catch {
-        if (!signal.aborted) setNotice('Could not change effort right now.')
+        if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeEffortNow)
         return false
       }
     },
@@ -367,10 +368,10 @@ export function useConversationActions({
       try {
         if (kind === 'secret') await setSecretMode(id, modeId, signal)
         else await setWorkMode(id, modeId, signal)
-        setNotice(`Execution mode switched to ${modeId}.`)
+        setNotice(STRINGS.chat.conversation.executionModeSwitched(modeId))
         return true
       } catch {
-        if (!signal.aborted) setNotice('Could not change execution mode right now.')
+        if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeExecutionModeNow)
         return false
       }
     },

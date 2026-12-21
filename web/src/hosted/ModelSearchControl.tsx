@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { ModelSearchResult, SessionConfigChoice } from './types'
+import { STRINGS } from '../strings'
 
 type Props = {
   currentModel?: string
@@ -42,7 +43,7 @@ export function ModelSearchControl({
         })
         .catch(() => {
           if (active) {
-            setResult({ guidance: 'Model catalog unavailable.', matches: [], total_available: 0 })
+            setResult({ guidance: STRINGS.errors.modelCatalogUnavailable, matches: [], total_available: 0 })
           }
         })
         .finally(() => {
@@ -108,7 +109,7 @@ export function ModelSearchControl({
     void chooseEffort(effortOptions[next].value)
   }
 
-  const trigger = `Model: ${currentModel ?? 'default'}${currentEffort !== undefined ? ` · ${currentEffort}` : ''}`
+  const trigger = STRINGS.chat.modelSearch.triggerLabel(currentModel, currentEffort)
 
   return (
     <div ref={rootRef} className="inline-control" data-menu-keep>
@@ -127,7 +128,7 @@ export function ModelSearchControl({
         <div
           className="popover-panel model-effort-popover"
           role="dialog"
-          aria-label="Choose model and effort"
+          aria-label={STRINGS.chat.modelSearch.chooseModelAndEffort}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.preventDefault()
@@ -154,7 +155,7 @@ export function ModelSearchControl({
             }
           }}
         >
-          <label htmlFor="model-search-input">Search models</label>
+          <label htmlFor="model-search-input">{STRINGS.chat.modelSearch.searchModels}</label>
           <input
             id="model-search-input"
             type="search"
@@ -164,7 +165,7 @@ export function ModelSearchControl({
             aria-controls="model-search-results"
             aria-activedescendant={matches[selectedIndex] === undefined ? undefined : `model-search-option-${selectedIndex}`}
             value={query}
-            placeholder="Filter available models by name or ID..."
+            placeholder={STRINGS.chat.modelSearch.filterPlaceholder}
             onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key === 'ArrowRight' && event.currentTarget.selectionStart === event.currentTarget.value.length) {
@@ -179,8 +180,8 @@ export function ModelSearchControl({
             autoFocus
           />
           {effortOptions.length > 0 && (
-            <div className="effort-control" role="group" aria-label="Thought effort">
-              <span className="effort-label">Effort</span>
+            <div className="effort-control" role="group" aria-label={STRINGS.chat.modelSearch.thoughtEffort}>
+              <span className="effort-label">{STRINGS.chat.modelSearch.effort}</span>
               {effortOptions.map((option) => (
                 <button
                   key={option.value}
@@ -196,13 +197,13 @@ export function ModelSearchControl({
               ))}
             </div>
           )}
-          {loading && <p className="popover-hint loading-state">Loading models...</p>}
+          {loading && <p className="popover-hint loading-state">{STRINGS.chat.modelSearch.loadingModels}</p>}
           {!loading && result?.guidance && <p className="popover-hint">{result.guidance}</p>}
           {!loading && query.trim() !== '' && result !== null && result.matches.length === 0 && (
-            <p className="popover-hint">No matching models.</p>
+            <p className="popover-hint">{STRINGS.chat.modelSearch.noMatchingModels}</p>
           )}
           {matches.length > 0 && (
-            <ul className="popover-list" id="model-search-results" role="listbox" aria-label="Matching models">
+            <ul className="popover-list" id="model-search-results" role="listbox" aria-label={STRINGS.chat.modelSearch.matchingModels}>
               {matches.map((model, index) => {
                 const isCurrent = currentModel === model.id
                 return (

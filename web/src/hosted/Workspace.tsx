@@ -22,6 +22,7 @@ import type { AttentionItem, Conversation as ConversationSelection, Project, Rem
 import { useCatalog } from './useCatalog'
 import { subscribeLiveChanges } from './liveChanges'
 import { draftKey, purgeDrafts } from '../features/conversation/useDraft'
+import { STRINGS } from '../strings'
 
 function initiallyCollapsed(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 850px)').matches
@@ -79,7 +80,7 @@ export function Workspace() {
         return items
       }
     } catch {
-      if (!signal?.aborted) setCatalogNotice((current) => current ?? 'Live work status is stale.')
+      if (!signal?.aborted) setCatalogNotice((current) => current ?? STRINGS.works.hostedWorkspace.liveWorkStatusStale)
     }
     return []
   }, [lifetime, select, setCatalogNotice])
@@ -163,7 +164,7 @@ export function Workspace() {
       setIdentity(null)
       return
     }
-    if (error instanceof HostedError && error.status === 404) setCatalogNotice('Feature unavailable on this host.')
+    if (error instanceof HostedError && error.status === 404) setCatalogNotice(STRINGS.works.hostedWorkspace.featureUnavailable)
     else setCatalogNotice(fallback)
   }
 
@@ -181,7 +182,7 @@ export function Workspace() {
       if (error instanceof HostedError && error.status === 401) {
         purgeDrafts(`${identity?.email ?? "hosted"}\n`)
         setIdentity(null)
-      } else setCatalogNotice('Could not sign out. Try again.')
+      } else setCatalogNotice(STRINGS.errors.hosted.signOut)
     } finally {
       if (!signal?.aborted) setSigningOut(false)
     }
@@ -211,7 +212,7 @@ export function Workspace() {
       setProjectModel('')
       await reload()
     } catch (error) {
-      actionFailure(error, 'Could not create the project.', signal)
+      actionFailure(error, STRINGS.errors.hosted.createProject, signal)
     } finally {
       endPending()
     }
@@ -223,11 +224,11 @@ export function Workspace() {
     try {
       const created = await createSecret(signal)
       if (signal.aborted) return
-      const conversation = { kind: 'secret' as const, id: created.id, title: 'Secret chat', expires_at_ms: created.expires_at_ms }
+      const conversation = { kind: 'secret' as const, id: created.id, title: STRINGS.works.hostedWorkspace.secretChat, expires_at_ms: created.expires_at_ms }
       setSecret(conversation)
       select(conversation)
     } catch (error) {
-      actionFailure(error, 'Could not create the secret chat.', signal)
+      actionFailure(error, STRINGS.errors.hosted.createSecretChat, signal)
     } finally {
       endPending()
     }
@@ -237,7 +238,7 @@ export function Workspace() {
     const signal = lifetime.current?.signal
     if (signal === undefined || signal.aborted || !beginPending()) return
     try {
-      const created = await createHostedWork('Hosted Agentic Work', signal)
+      const created = await createHostedWork(STRINGS.works.hostedWorkspace.hostedAgenticWork, signal)
       if (signal.aborted) return
       await refreshWorks()
       select({
@@ -251,7 +252,7 @@ export function Workspace() {
         bridge_capabilities: created.bridge_capabilities,
       })
     } catch (error) {
-      actionFailure(error, 'Could not start a hosted work.', signal)
+      actionFailure(error, STRINGS.errors.hosted.startHostedWork, signal)
     } finally {
       endPending()
     }
@@ -264,14 +265,14 @@ export function Workspace() {
       if (pushEnabled) {
         await unsubscribePush(signal)
         setPushEnabled(false)
-        setCatalogNotice('Push alerts disabled.')
+        setCatalogNotice(STRINGS.works.hostedWorkspace.pushAlertsDisabled)
       } else {
         const subscribed = await subscribePush(signal)
         setPushEnabled(subscribed)
-        setCatalogNotice(subscribed ? 'Push alerts enabled for pending approvals.' : 'Notification permission was not granted.')
+        setCatalogNotice(subscribed ? STRINGS.works.hostedWorkspace.pushAlertsEnabled : STRINGS.works.hostedWorkspace.notificationPermissionDenied)
       }
     } catch {
-      setCatalogNotice('Could not update push notifications.')
+      setCatalogNotice(STRINGS.errors.hosted.updatePushNotifications)
     } finally {
       endPending()
     }
@@ -279,10 +280,10 @@ export function Workspace() {
 
   const attentionLabel = useCallback((item: AttentionItem): string => {
     let sessionTitle = item.id.slice(0, 8)
-    if (item.kind === 'cloud') sessionTitle = chats?.find((chat) => chat.id === item.id)?.title ?? `Saved chat ${sessionTitle}`
-    else if (item.kind === 'work') sessionTitle = works.find((work) => work.id === item.id)?.title ?? `Work ${sessionTitle}`
-    else if (item.kind === 'secret') sessionTitle = secret?.id === item.id ? secret.title : 'Secret chat'
-    return `${sessionTitle} · ${item.kind} · ${item.type}`
+    if (item.kind === 'cloud') sessionTitle = chats?.find((chat) => chat.id === item.id)?.title ?? STRINGS.works.hostedWorkspace.savedChatFallback(sessionTitle)
+    else if (item.kind === 'work') sessionTitle = works.find((work) => work.id === item.id)?.title ?? STRINGS.works.hostedWorkspace.workFallback(sessionTitle)
+    else if (item.kind === 'secret') sessionTitle = secret?.id === item.id ? secret.title : STRINGS.works.hostedWorkspace.secretChat
+    return STRINGS.works.hostedWorkspace.attentionLabel(sessionTitle, item.kind, item.type)
   }, [chats, secret, works])
 
   const openAttentionList = useCallback(async () => {
@@ -290,7 +291,7 @@ export function Workspace() {
     const valid = await attentionApi.refresh()
     if (signal?.aborted) return
     if (valid.length === 0) {
-      setCatalogNotice('There are no pending requests.')
+      setCatalogNotice(STRINGS.works.hostedWorkspace.noPendingRequests)
       return
     }
     if (valid.length === 1) {
@@ -308,11 +309,11 @@ export function Workspace() {
       ? valid[0]
       : valid.find((entry) => entry.decision_id === decisionId)
     if (item === undefined) {
-      setCatalogNotice('That request is no longer pending or was resolved elsewhere.')
+      setCatalogNotice(STRINGS.works.hostedWorkspace.requestNoLongerPending)
       return
     }
     if (typeof item.expires_at_ms === 'number' && item.expires_at_ms <= Date.now()) {
-      setCatalogNotice('That Secret chat request has expired.')
+      setCatalogNotice(STRINGS.works.hostedWorkspace.secretRequestExpired)
       return
     }
     let conversation: ConversationSelection | null = null
@@ -333,14 +334,14 @@ export function Workspace() {
         }
       }
     } else if (item.kind === 'secret') {
-      conversation = { kind: 'secret', id: item.id, title: 'Secret chat' }
-      setSecret({ kind: 'secret', id: item.id, title: 'Secret chat' })
+      conversation = { kind: 'secret', id: item.id, title: STRINGS.works.hostedWorkspace.secretChat }
+      setSecret({ kind: 'secret', id: item.id, title: STRINGS.works.hostedWorkspace.secretChat })
     } else {
       const chat = chats?.find((entry) => entry.id === item.id)
-      conversation = { kind: 'cloud', id: item.id, title: chat?.title ?? 'Saved chat' }
+      conversation = { kind: 'cloud', id: item.id, title: chat?.title ?? STRINGS.works.hostedWorkspace.savedChat }
     }
     if (conversation === null) {
-      setCatalogNotice('The session for that request is no longer reachable.')
+      setCatalogNotice(STRINGS.works.hostedWorkspace.sessionUnreachable)
       return
     }
     setAttentionFocus({ conversationId: conversation.id, decisionId: item.decision_id })
@@ -357,23 +358,23 @@ export function Workspace() {
 
   const moreActions = (
     <details className="more-actions">
-      <summary>More actions</summary>
+      <summary>{STRINGS.works.hostedWorkspace.moreActions}</summary>
       <button type="button" className="quiet-button" disabled={pending} onClick={() => setPanel(panel === 'project' ? null : 'project')}>
-        New project
+        {STRINGS.works.hostedWorkspace.newProject}
       </button>
       <button type="button" className="quiet-button" disabled={pending} onClick={() => void startHostedWork()}>
-        New Hosted Work
+        {STRINGS.works.hostedWorkspace.newHostedWork}
       </button>
       <button type="button" className="quiet-button" disabled={pending || secret !== null} onClick={() => void startSecret()}>
-        New Secret Chat
+        {STRINGS.works.hostedWorkspace.newSecretChat}
       </button>
       {pushAvailable && (
         <button type="button" className="quiet-button" disabled={pending} onClick={() => void togglePush()}>
-          {pushEnabled ? 'Disable alerts' : 'Enable alerts'}
+          {pushEnabled ? STRINGS.works.hostedWorkspace.disableAlerts : STRINGS.works.hostedWorkspace.enableAlerts}
         </button>
       )}
       <button type="button" className="quiet-button" onClick={() => void reload()}>
-        Refresh catalog
+        {STRINGS.works.hostedWorkspace.refreshCatalog}
       </button>
     </details>
   )
@@ -381,11 +382,11 @@ export function Workspace() {
   return (
     <div className="workspace">
       {panel === 'project' && (
-        <section className="create-panel" aria-label="New project">
+        <section className="create-panel" aria-label={STRINGS.works.hostedWorkspace.newProject}>
           <form onSubmit={submitProject} className="create-form">
-            <label htmlFor="project-title">Project title</label>
+            <label htmlFor="project-title">{STRINGS.works.hostedWorkspace.projectTitle}</label>
             <input id="project-title" name="title" type="text" maxLength={200} required />
-            <label htmlFor="project-instructions">Instructions</label>
+            <label htmlFor="project-instructions">{STRINGS.works.hostedWorkspace.instructions}</label>
             <textarea id="project-instructions" name="instructions" rows={3} maxLength={3000} />
             <TargetCatalogFields
               idPrefix="project-default"
@@ -397,7 +398,7 @@ export function Workspace() {
                 setProjectModel(model)
               }}
             />
-            <button type="submit" disabled={pending}>Create project</button>
+            <button type="submit" disabled={pending}>{STRINGS.works.hostedWorkspace.createProject}</button>
           </form>
         </section>
       )}
@@ -407,10 +408,10 @@ export function Workspace() {
         </p>
       )}
       {attentionChooserOpen && attentionApi.items.length > 1 && (
-        <section className="attention-chooser" aria-label="Pending requests">
+        <section className="attention-chooser" aria-label={STRINGS.works.hostedWorkspace.pendingRequests}>
           <div className="panel-header-row">
-            <strong>Choose a request</strong>
-            <button type="button" className="quiet-button" onClick={() => setAttentionChooserOpen(false)}>Close</button>
+            <strong>{STRINGS.works.hostedWorkspace.chooseRequest}</strong>
+            <button type="button" className="quiet-button" onClick={() => setAttentionChooserOpen(false)}>{STRINGS.common.actions.close}</button>
           </div>
           {attentionApi.items.map((item) => (
             <button

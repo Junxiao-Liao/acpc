@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { fetchChatTargets, HostedError } from './api'
 import type { TargetsResponse } from './types'
+import { STRINGS } from '../strings'
 
 export function CloudTargetControl({
   chatId,
@@ -35,7 +36,7 @@ export function CloudTargetControl({
       },
       (error: unknown) => {
         if (controller.signal.aborted) return
-        setNotice(error instanceof HostedError && error.status === 404 ? 'Hosted targets are unavailable on this host.' : 'Could not load hosted targets.')
+        setNotice(error instanceof HostedError && error.status === 404 ? STRINGS.errors.hosted.hostedTargetsUnavailable : STRINGS.errors.hosted.hostedTargetsLoadFailed)
       },
     )
     return () => controller.abort()
@@ -50,19 +51,19 @@ export function CloudTargetControl({
   return (
     <span className="target-control" data-menu-keep>
       <button type="button" className="quiet-button" onClick={() => setOpen((value) => !value)}>
-        Model: {targets?.model ?? 'saved default'}
+        {STRINGS.settings.targets.triggerLabel(targets?.model)}
       </button>
       {open && (
-        <section className="target-popover" aria-label="Saved chat target">
+        <section className="target-popover" aria-label={STRINGS.settings.targets.savedChatTarget}>
           {notice !== '' && <p role="status" className="muted-block">{notice}</p>}
           {targets !== null && (
             <>
               <p className="muted-block">
-                Effective {targets.harness ?? 'default'} / {targets.model ?? 'default'} · {targets.source === 'chat' ? 'chat preference' : targets.source === 'project' ? 'project default' : 'host default'}
+                {STRINGS.settings.targets.effectiveTarget(targets.harness, targets.model, targets.source === 'chat' ? STRINGS.settings.targets.chatPreference : targets.source === 'project' ? STRINGS.settings.targets.projectDefault : STRINGS.settings.targets.hostDefault)}
               </p>
-              <label htmlFor="target-harness-search">Search harnesses</label>
+              <label htmlFor="target-harness-search">{STRINGS.settings.targets.searchHarnesses}</label>
               <input id="target-harness-search" value={harnessQuery} onChange={(event) => setHarnessQuery(event.currentTarget.value)} />
-              <label htmlFor="target-harness">Harness</label>
+              <label htmlFor="target-harness">{STRINGS.settings.targets.harness}</label>
               <select
                 id="target-harness"
                 value={harness}
@@ -78,9 +79,9 @@ export function CloudTargetControl({
                   <option key={target.harness} value={target.harness}>{target.harness}</option>
                 ))}
               </select>
-              <label htmlFor="target-model-search">Search models</label>
+              <label htmlFor="target-model-search">{STRINGS.settings.targets.searchModels}</label>
               <input id="target-model-search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
-              <div className="target-model-list" role="group" aria-label="Target models">
+              <div className="target-model-list" role="group" aria-label={STRINGS.settings.targets.targetModels}>
                 {models.map((item) => (
                   <button
                     key={item}
@@ -96,15 +97,15 @@ export function CloudTargetControl({
                   </button>
                 ))}
               </div>
-              {changed && <p className="muted-block">Pending selection: {harness || 'host default'} / {model || 'target default'} — not saved yet.</p>}
+              {changed && <p className="muted-block">{STRINGS.settings.targets.pendingTargetSelection(harness, model)}</p>}
               {changed && !confirming && (
                 <button type="button" disabled={!idle || busy || model === ''} onClick={() => setConfirming(true)}>
-                  Review target switch
+                  {STRINGS.settings.targets.reviewTargetSwitch}
                 </button>
               )}
               {changed && confirming && (
                 <div className="inline-control">
-                  <span className="muted-inline">Switching is lossy for harness-private state.</span>
+                  <span className="muted-inline">{STRINGS.settings.targets.switchingLossy}</span>
                   <button
                     type="button"
                     disabled={busy}
@@ -124,11 +125,11 @@ export function CloudTargetControl({
                       })
                     }}
                   >
-                    Confirm switch
+                    {STRINGS.settings.targets.confirmSwitch}
                   </button>
                 </div>
               )}
-              {!idle && changed && <p className="muted-block">Wait for the current turn to finish before switching.</p>}
+              {!idle && changed && <p className="muted-block">{STRINGS.settings.targets.waitForTurn}</p>}
             </>
           )}
         </section>

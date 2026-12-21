@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { fetchChatTargets, setCloudEffort } from './api'
+import { STRINGS } from '../strings'
 
 export function CloudEffortControl({ chatId, refreshKey }: { chatId: string; refreshKey?: unknown }) {
   const [options, setOptions] = useState<Array<{ value: string; name: string }>>([])
@@ -24,8 +25,8 @@ export function CloudEffortControl({ chatId, refreshKey }: { chatId: string; ref
   return (
     <select
       className="quiet-button mode-select"
-      aria-label="Reasoning effort"
-      title="Applies from the next reply"
+      aria-label={STRINGS.settings.effort.reasoningEffort}
+      title={STRINGS.settings.effort.appliesNextReply}
       value={options.some((option) => option.value === current) ? current : ''}
       disabled={busy}
       onChange={(event) => {
@@ -41,10 +42,10 @@ export function CloudEffortControl({ chatId, refreshKey }: { chatId: string; ref
         )
       }}
     >
-      {current === '' && <option value="" disabled>Effort: default</option>}
+      {current === '' && <option value="" disabled>{STRINGS.settings.effort.defaultLabel}</option>}
       {options.map((option) => (
         <option key={option.value} value={option.value}>
-          Effort: {option.name}
+          {STRINGS.settings.effort.label(option.name)}
         </option>
       ))}
     </select>

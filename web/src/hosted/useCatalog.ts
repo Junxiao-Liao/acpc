@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { catalogCursor, catalogPage, session, HostedError } from './api'
 import type { Chat, Identity, Project } from './types'
+import { STRINGS } from '../strings'
 
 function mergeById<T extends { id: string }>(current: T[] | null, page: T[]): T[] {
   const merged = new Map<string, T>()
@@ -83,7 +84,7 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
             setIdentity(null)
             return
           }
-          setCatalogNotice(error instanceof HostedError && error.status === 404 ? 'Hosted catalog unavailable.' : 'Could not load the catalog.')
+          setCatalogNotice(error instanceof HostedError && error.status === 404 ? STRINGS.errors.hosted.catalogUnavailable : STRINGS.errors.hosted.catalogLoadFailed)
         }
       }
     }
@@ -143,7 +144,7 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
       setHasMoreProjects(projectMore.current)
       if (page.length > 0) projectCursor.current = catalogCursor(page[page.length - 1])
     } catch (error) {
-      if (!authFailure(error)) setCatalogNotice('Could not load more projects.')
+      if (!authFailure(error)) setCatalogNotice(STRINGS.errors.hosted.loadMoreProjects)
     }
   }, [authFailure])
 
@@ -159,7 +160,7 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
       setHasMoreChats(chatMore.current)
       if (page.length > 0) chatCursor.current = catalogCursor(page[page.length - 1])
     } catch (error) {
-      if (!authFailure(error)) setCatalogNotice('Could not load more chats.')
+      if (!authFailure(error)) setCatalogNotice(STRINGS.errors.hosted.loadMoreChats)
     }
   }, [authFailure])
 
@@ -175,7 +176,7 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
       projectChatCursors.current.set(projectId, page.length === 0 ? null : catalogCursor(page[page.length - 1]))
       setProjectChatMore((current) => ({ ...current, [projectId]: page.length === 50 }))
     } catch (error) {
-      if (!authFailure(error)) setCatalogNotice('Could not load project chats.')
+      if (!authFailure(error)) setCatalogNotice(STRINGS.errors.hosted.loadProjectChats)
     }
   }, [authFailure])
 

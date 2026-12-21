@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 
 import type { ActiveTurn, SecretTurns } from './turnProjection'
+import { STRINGS } from '../strings'
 
 function StopTurn({ turn, stop }: { turn: ActiveTurn; stop: (id: string) => Promise<boolean> }) {
   const locked = useRef(false)
@@ -16,7 +17,7 @@ function StopTurn({ turn, stop }: { turn: ActiveTurn; stop: (id: string) => Prom
   }
   return (
     <button type="button" className="quiet-button" disabled={busy || turn.stopping} onClick={() => void requestStop()}>
-      {turn.stopping ? 'Stop requested' : 'Stop reply'}
+      {turn.stopping ? STRINGS.chat.turnControls.stopRequested : STRINGS.chat.turnControls.stopReply}
     </button>
   )
 }
@@ -24,15 +25,15 @@ function StopTurn({ turn, stop }: { turn: ActiveTurn; stop: (id: string) => Prom
 export function SecretTurnControls({ turns, stop }: { turns: SecretTurns; stop: (id: string) => Promise<boolean> }) {
   if (turns.active === null && turns.waiting === 0 && !turns.cancelled) return null
   return (
-    <section className="secret-turns" aria-label="Secret Chat turns">
+    <section className="secret-turns" aria-label={STRINGS.chat.turnControls.ariaLabel}>
       <div role="status" className="secret-turn-status">
-        {turns.active !== null && <span>{turns.active.stopping ? 'Stopping reply' : 'Reply in progress'}</span>}
+        {turns.active !== null && <span>{turns.active.stopping ? STRINGS.chat.turnControls.stoppingReply : STRINGS.chat.turnControls.replyInProgress}</span>}
         {turns.waiting > 0 && (
           <span>
-            {turns.waiting} {turns.waiting === 1 ? 'prompt' : 'prompts'} queued
+            {STRINGS.chat.turnControls.queuedPrompts(turns.waiting)}
           </span>
         )}
-        {turns.cancelled && <span>{turns.active === null ? 'Reply cancelled' : 'Previous reply cancelled'}</span>}
+        {turns.cancelled && <span>{turns.active === null ? STRINGS.chat.turnControls.replyCancelled : STRINGS.chat.turnControls.previousReplyCancelled}</span>}
       </div>
       {turns.active !== null && <StopTurn key={turns.active.id} turn={turns.active} stop={stop} />}
     </section>

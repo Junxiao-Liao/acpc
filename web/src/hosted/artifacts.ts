@@ -1,3 +1,5 @@
+import { STRINGS } from '../strings'
+
 export type Artifact = {
   id: string
   label: string
@@ -11,16 +13,16 @@ const MAX_BODY_BYTES = 64 * 1024
 const MAX_ARTIFACTS = 12
 
 function languageLabel(language: string): string {
-  if (language === 'html') return 'HTML'
-  if (language === 'svg') return 'SVG'
-  if (language === 'javascript' || language === 'js') return 'JavaScript'
-  if (language === 'ts' || language === 'typescript') return 'TypeScript'
-  if (language === 'mermaid') return 'Mermaid'
-  if (language === 'csv') return 'CSV table'
-  if (language === 'json') return 'JSON'
-  if (language === 'md' || language === 'markdown') return 'Markdown'
-  if (language === '') return 'Code'
-  return `${language} code`
+  if (language === 'html') return STRINGS.chat.artifacts.languages.html
+  if (language === 'svg') return STRINGS.chat.artifacts.languages.svg
+  if (language === 'javascript' || language === 'js') return STRINGS.chat.artifacts.languages.javascript
+  if (language === 'ts' || language === 'typescript') return STRINGS.chat.artifacts.languages.typescript
+  if (language === 'mermaid') return STRINGS.chat.artifacts.languages.mermaid
+  if (language === 'csv') return STRINGS.chat.artifacts.languages.csv
+  if (language === 'json') return STRINGS.chat.artifacts.languages.json
+  if (language === 'md' || language === 'markdown') return STRINGS.chat.artifacts.languages.markdown
+  if (language === '') return STRINGS.chat.artifacts.languages.code
+  return STRINGS.chat.artifacts.languageCode(language)
 }
 
 function kindOf(language: string): Artifact['kind'] {
@@ -69,7 +71,7 @@ export function extractArtifacts(bubbleId: number, text: string): Artifact[] {
     const ordinal = artifacts.length + 1
     artifacts.push({
       id: `${bubbleId}-${ordinal}`,
-      label: `${languageLabel(language)} ${ordinal}`,
+      label: STRINGS.chat.artifacts.label(languageLabel(language), ordinal),
       body,
       kind: kindOf(language),
     })

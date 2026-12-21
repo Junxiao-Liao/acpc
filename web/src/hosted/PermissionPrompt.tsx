@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 
 import type { PermissionCard, PermissionDecision } from './permissions'
+import { STRINGS } from '../strings'
 
 export function PermissionPrompt({
   card,
@@ -25,21 +26,21 @@ export function PermissionPrompt({
       <div className="permission-options">
         {card.canApprove && (
           <button type="button" disabled={busy} onClick={() => void select('approve')}>
-            Approve once
+            {STRINGS.chat.permission.approveOnce}
           </button>
         )}
         {card.canDeny && (
           <button type="button" className="quiet-button" disabled={busy} onClick={() => void select('deny')}>
-            Deny
+            {STRINGS.chat.permission.deny}
           </button>
         )}
         {card.canAlways && (
           <button type="button" className="quiet-button" disabled={busy} onClick={() => void select('always_this_session')}>
-            Always this session
+            {STRINGS.chat.permission.alwaysThisSession}
           </button>
         )}
         <button type="button" className="quiet-button" disabled={busy} onClick={() => void select('cancel')}>
-          Cancel request
+          {STRINGS.chat.permission.cancelRequest}
         </button>
       </div>
     </article>

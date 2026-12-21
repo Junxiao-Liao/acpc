@@ -5,6 +5,7 @@ import { SignIn } from './hosted/SignIn'
 import { useHosted } from './hosted/store'
 import { Workspace } from './hosted/Workspace'
 import { purgeDrafts } from './features/conversation/useDraft'
+import { STRINGS } from './strings'
 
 export default function App() {
   const identity = useHosted((state) => state.identity)
@@ -65,7 +66,7 @@ export default function App() {
   if (!checked) {
     return (
       <main className="auth-shell">
-        <p className="brand-mark">acpc</p>
+        <p className="brand-mark">{STRINGS.common.brand}</p>
       </main>
     )
   }
@@ -73,10 +74,10 @@ export default function App() {
     return (
       <main className="auth-shell">
         <div className="auth-card">
-          <p className="brand-mark">acpc</p>
-          <p role="alert">Could not reach the hosted service.</p>
+          <p className="brand-mark">{STRINGS.common.brand}</p>
+          <p role="alert">{STRINGS.auth.errors.hostedServiceUnreachable}</p>
           <button type="button" onClick={() => { setChecked(false); setFailed(false); setAttempt(attempt + 1) }}>
-            Retry
+            {STRINGS.common.actions.retry}
           </button>
         </div>
       </main>

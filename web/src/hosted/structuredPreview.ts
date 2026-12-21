@@ -1,3 +1,5 @@
+import { STRINGS } from '../strings'
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -41,7 +43,7 @@ export function renderCsvHtml(source: string): string {
     .map((line) => line.trim())
     .filter((line) => line !== '')
     .slice(0, 200)
-  if (lines.length === 0) return '<p>Empty CSV.</p>'
+  if (lines.length === 0) return STRINGS.chat.artifacts.emptyCsvHtml
   const rows = lines.map(parseCsvRow)
   const header = rows[0]
   const body = rows.slice(1)
@@ -65,7 +67,7 @@ function renderJsonNode(value: unknown, label: string | null, depth: number): st
     return `<p>${prefix}<code>${escapeHtml(JSON.stringify(value))}</code></p>`
   }
   if (Array.isArray(value)) {
-    const summary = label === null ? `Array (${value.length})` : `${label} (${value.length})`
+    const summary = label === null ? STRINGS.chat.artifacts.arraySummary(value.length) : STRINGS.chat.artifacts.labeledSummary(label, value.length)
     const items = value
       .slice(0, 100)
       .map((entry, idx) => `<li>${renderJsonNode(entry, `[${idx}]`, depth + 1)}</li>`)
@@ -73,7 +75,7 @@ function renderJsonNode(value: unknown, label: string | null, depth: number): st
     return `<details open><summary>${escapeHtml(summary)}</summary><ul>${items}</ul></details>`
   }
   const entries = Object.entries(value as Record<string, unknown>).slice(0, 100)
-  const summary = label === null ? `Object (${entries.length})` : `${label} (${entries.length})`
+  const summary = label === null ? STRINGS.chat.artifacts.objectSummary(entries.length) : STRINGS.chat.artifacts.labeledSummary(label, entries.length)
   const items = entries.map(([key, entry]) => `<li>${renderJsonNode(entry, key, depth + 1)}</li>`).join('')
   return `<details open><summary>${escapeHtml(summary)}</summary><ul>${items}</ul></details>`
 }

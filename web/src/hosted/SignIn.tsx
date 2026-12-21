@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 
 import { requestCode, verifyCode, HostedError } from './api'
 import { useHosted } from './store'
+import { STRINGS } from '../strings'
 
 export function SignIn() {
   const setIdentity = useHosted((state) => state.setIdentity)
@@ -22,7 +23,7 @@ export function SignIn() {
       setCode('')
       setStage('code')
     } catch {
-      setError('Could not send the code.')
+      setError(STRINGS.auth.errors.sendCode)
     } finally {
       setPending(false)
     }
@@ -39,8 +40,8 @@ export function SignIn() {
       setIdentity(identity)
     } catch (failure) {
       setCode('')
-      if (failure instanceof HostedError && failure.status === 401) setError('Invalid or expired code.')
-      else setError('Could not verify the code.')
+      if (failure instanceof HostedError && failure.status === 401) setError(STRINGS.auth.errors.invalidOrExpiredCode)
+      else setError(STRINGS.auth.errors.verifyCode)
     } finally {
       setPending(false)
     }
@@ -55,11 +56,11 @@ export function SignIn() {
   return (
     <main className="auth-shell">
       <div className="auth-card">
-        <p className="brand-mark">acpc</p>
-        <p className="brand-note">Sign in</p>
+        <p className="brand-mark">{STRINGS.common.brand}</p>
+        <p className="brand-note">{STRINGS.auth.signIn}</p>
         {stage === 'email' ? (
           <form onSubmit={sendCode} className="auth-form">
-            <label htmlFor="signin-email">Email address</label>
+            <label htmlFor="signin-email">{STRINGS.auth.emailAddress}</label>
             <input
               id="signin-email"
               type="email"
@@ -69,12 +70,12 @@ export function SignIn() {
               onChange={(event) => setEmail(event.target.value)}
             />
             <button type="submit" disabled={pending}>
-              Send code
+              {STRINGS.auth.sendCode}
             </button>
           </form>
         ) : (
           <form onSubmit={verify} className="auth-form">
-            <label htmlFor="signin-code">Verification code</label>
+            <label htmlFor="signin-code">{STRINGS.auth.verificationCode}</label>
             <input
               id="signin-code"
               type="text"
@@ -87,13 +88,13 @@ export function SignIn() {
             />
             <div className="auth-actions">
               <button type="submit" disabled={pending}>
-                Verify code
+                {STRINGS.auth.verifyCode}
               </button>
               <button type="button" className="quiet-button" onClick={(event) => void sendCode(event)} disabled={pending}>
-                Resend code
+                {STRINGS.auth.resendCode}
               </button>
               <button type="button" className="quiet-button" onClick={startOver} disabled={pending}>
-                Change email
+                {STRINGS.auth.changeEmail}
               </button>
             </div>
           </form>

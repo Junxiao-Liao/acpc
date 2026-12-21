@@ -6,6 +6,7 @@ import type { Bubble } from './transcriptProjection'
 import { projectTranscript } from './transcriptProjection'
 import { TranscriptActivity } from './TranscriptActivity'
 import type { SessionEvent } from './types'
+import { STRINGS } from '../strings'
 
 function AgentBubble({ bubble, onPreview }: { bubble: Bubble; onPreview: (artifact: Artifact) => void }) {
   const artifacts = useMemo(() => extractArtifacts(bubble.id, bubble.text), [bubble.id, bubble.text])
@@ -17,7 +18,7 @@ function AgentBubble({ bubble, onPreview }: { bubble: Bubble; onPreview: (artifa
         <div className="artifact-actions">
           {artifacts.map((artifact) => (
             <button key={artifact.id} type="button" className="quiet-button artifact-button" onClick={() => onPreview(artifact)}>
-              Preview {artifact.label}
+              {STRINGS.chat.transcript.previewLabel(artifact.label)}
             </button>
           ))}
         </div>
@@ -29,14 +30,14 @@ function AgentBubble({ bubble, onPreview }: { bubble: Bubble; onPreview: (artifa
 export function Transcript({ events, onPreview }: { events: SessionEvent[]; onPreview: (artifact: Artifact) => void }) {
   const items = projectTranscript(events)
   if (items.length === 0) {
-    return <div className="transcript-empty">No notes yet. Start the conversation below.</div>
+    return <div className="transcript-empty">{STRINGS.chat.transcript.empty}</div>
   }
   return (
-    <ol className="transcript" aria-label="Transcript">
+    <ol className="transcript" aria-label={STRINGS.chat.transcript.label}>
       {items.map((item) =>
         item.kind !== 'message' ? (
           <TranscriptActivity key={item.id} activity={item} />
-        ) : item.role === 'Agent' ? (
+        ) : item.role === STRINGS.chat.transcript.agent ? (
           <AgentBubble key={item.id} bubble={item} onPreview={onPreview} />
         ) : (
           <li key={item.id} className="bubble bubble-you">

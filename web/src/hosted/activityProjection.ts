@@ -1,3 +1,5 @@
+import { STRINGS } from '../strings'
+
 export type Activity = {
   id: number
   kind: 'tool' | 'worker'
@@ -12,7 +14,7 @@ export type Activity = {
 export function formatActor(harness?: string | null, model?: string | null): string | undefined {
   const cleanHarness = typeof harness === 'string' && harness.trim() !== '' ? harness.trim() : undefined
   const cleanModel = typeof model === 'string' && model.trim() !== '' ? model.trim() : undefined
-  if (cleanHarness !== undefined && cleanModel !== undefined) return `${cleanHarness}/${cleanModel}`
+  if (cleanHarness !== undefined && cleanModel !== undefined) return STRINGS.chat.workers.actor(cleanHarness, cleanModel)
   return cleanHarness ?? cleanModel
 }
 
@@ -72,19 +74,19 @@ function toolStatus(value: unknown): [string, Activity['tone']] {
   switch (value) {
     case null:
     case 'pending':
-      return ['Pending', 'neutral']
+      return [STRINGS.common.status.pending, 'neutral']
     case 'in_progress':
-      return ['Running', 'active']
+      return [STRINGS.common.status.running, 'active']
     case 'paused':
-      return ['Paused', 'active']
+      return [STRINGS.common.status.paused, 'active']
     case 'completed':
-      return ['Completed', 'neutral']
+      return [STRINGS.common.status.completed, 'neutral']
     case 'failed':
-      return ['Failed', 'failed']
+      return [STRINGS.common.status.failed, 'failed']
     case 'cancelled':
-      return ['Cancelled', 'neutral']
+      return [STRINGS.common.status.cancelled, 'neutral']
     default:
-      return ['Status unavailable', 'neutral']
+      return [STRINGS.common.status.unavailable, 'neutral']
   }
 }
 
@@ -92,19 +94,19 @@ function workerStatus(update: Record<string, unknown>): [string, Activity['tone'
   const state = record(update.state)
   const stateName = typeof state?.state === 'string' ? state.state : typeof update.status === 'string' ? update.status : undefined
   const stopReason = typeof state?.stopReason === 'string' ? state.stopReason : typeof update.stopReason === 'string' ? update.stopReason : undefined
-  if (stateName === 'running') return ['Running', 'active']
-  if (stateName === 'waiting' || stateName === 'pending' || stateName === 'queued') return ['Waiting', 'active']
+  if (stateName === 'running') return [STRINGS.common.status.running, 'active']
+  if (stateName === 'waiting' || stateName === 'pending' || stateName === 'queued') return [STRINGS.common.status.waiting, 'active']
   switch (stopReason) {
     case 'cancelled':
-      return ['Cancelled', 'cancelled']
+      return [STRINGS.common.status.cancelled, 'cancelled']
     case 'end_turn':
     case 'completed':
     case 'done':
-      return ['Done', 'neutral']
+      return [STRINGS.common.status.done, 'neutral']
     case undefined:
-      return stateName === 'idle' ? ['Done', 'neutral'] : ['Status unavailable', 'neutral']
+      return stateName === 'idle' ? [STRINGS.common.status.done, 'neutral'] : [STRINGS.common.status.unavailable, 'neutral']
     default:
-      return ['Failed', 'failed']
+      return [STRINGS.common.status.failed, 'failed']
   }
 }
 

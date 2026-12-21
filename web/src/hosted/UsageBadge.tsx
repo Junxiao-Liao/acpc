@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 
 import { record } from './activityProjection'
 import type { SessionEvent } from './types'
+import { STRINGS } from '../strings'
 
 type UsageCost = { amount: number; currency: string }
 type ScopeUsage = {
@@ -21,7 +22,7 @@ type UsageSummary = {
 }
 
 function costLabel(cost: UsageCost, partial: boolean): string {
-  return `${partial ? '~' : ''}${cost.amount.toFixed(4)} ${cost.currency}`
+  return STRINGS.common.workers.costUsageLabel(partial, cost.amount.toFixed(4), cost.currency)
 }
 
 function tierRank(tier: string): number {
@@ -72,8 +73,8 @@ function projectUsage(events: SessionEvent[], logicalId?: string): UsageSummary 
   const contextText =
     root?.context !== undefined
       ? root.context.size !== undefined
-        ? `ctx ${root.context.used}/${root.context.size}`
-        : `ctx ${root.context.used}`
+        ? STRINGS.common.workers.contextUsageLabel(root.context.used, root.context.size)
+        : STRINGS.common.workers.contextUsageLabel(root.context.used)
       : null
   const costText = root?.cost !== undefined ? costLabel(root.cost, root.partialCost) : null
   const breakdown = [...scopes.values()]
@@ -83,19 +84,19 @@ function projectUsage(events: SessionEvent[], logicalId?: string): UsageSummary 
 }
 
 function scopeLabel(scope: ScopeUsage): string {
-  const tier = scope.tier === 'lead' ? 'Lead' : scope.tier === 'middle' ? 'Middle' : scope.tier === 'worker' ? 'Worker' : scope.tier
-  return scope.workerName !== undefined && scope.tier !== 'lead' ? `${tier} · ${scope.workerName}` : tier
+  const tier = STRINGS.chat.usage.tierLabel(scope.tier)
+  return scope.workerName !== undefined && scope.tier !== 'lead' ? STRINGS.chat.usage.workerScopeLabel(tier, scope.workerName) : tier
 }
 
 export function UsageBadge({ events, logicalId }: { events: SessionEvent[]; logicalId?: string }) {
   const summary = useMemo(() => projectUsage(events, logicalId), [events, logicalId])
   if (summary.contextText === null && summary.costText === null) return null
   return (
-    <div className="usage-chip" role="group" aria-label="Session usage">
-      <span className="usage-summary">{[summary.contextText, summary.costText].filter((item): item is string => item !== null).join(' · ')}</span>
+    <div className="usage-chip" role="group" aria-label={STRINGS.chat.usage.sessionUsage}>
+      <span className="usage-summary">{[summary.contextText, summary.costText].filter((item): item is string => item !== null).join(STRINGS.common.separators.middleDot)}</span>
       {summary.breakdown.length > 1 && (
         <details className="usage-details">
-          <summary>Usage by tier</summary>
+          <summary>{STRINGS.chat.usage.usageByTier}</summary>
           <span className="usage-breakdown-list">
             {summary.breakdown.map((scope) => (
               <span key={scope.scope} className="usage-breakdown-row">

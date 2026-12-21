@@ -1,4 +1,5 @@
 import type { FormDecision, FormView } from './formProjection'
+import { STRINGS } from '../strings'
 import type { PermissionDecision, PermissionStatus } from './permissions'
 import type {
   AttemptPreview,
@@ -17,7 +18,7 @@ import type {
 
 export class HostedError extends Error {
   constructor(readonly status: number) {
-    super('Hosted request failed')
+    super(STRINGS.errors.hosted.requestFailed)
   }
 }
 

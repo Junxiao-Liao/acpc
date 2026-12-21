@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 
 import type { Chat, Conversation, Project, RemoteWorkSummary } from './types'
 import { ThemeToggle } from '../features/appearance/ThemeToggle'
+import { STRINGS } from '../strings'
 
 type SidebarProps = {
   projects: Project[]
@@ -97,20 +98,20 @@ export function Sidebar({
 
   return (
     <>
-      <button type="button" className="nav-toggle" aria-label="Conversations" aria-expanded={!collapsed} onClick={onToggle}>
+      <button type="button" className="nav-toggle" aria-label={STRINGS.works.sidebar.conversations} aria-expanded={!collapsed} onClick={onToggle}>
         <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
           <path d="M4 6h14M4 11h14M4 16h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       </button>
-      <nav className={collapsed ? 'sidebar sidebar-collapsed' : 'sidebar'} aria-label="Conversations">
+      <nav className={collapsed ? 'sidebar sidebar-collapsed' : 'sidebar'} aria-label={STRINGS.works.sidebar.conversations}>
         <div className="sidebar-head">
-          <span className="brand-mark">acpc</span>
+          <span className="brand-mark">{STRINGS.common.brand}</span>
           <button type="button" className="new-chat-button" onClick={() => { onNewChat(); closeOnPhone() }}>
-            New chat
+            {STRINGS.works.sidebar.newChat}
           </button>
           {attentionCount > 0 && (
             <button type="button" className="quiet-button" onClick={() => { onOpenAttention(); closeOnPhone() }}>
-              Needs attention {attentionCount}
+              {STRINGS.works.sidebar.needsAttentionCount(attentionCount)}
             </button>
           )}
         </div>
@@ -123,16 +124,16 @@ export function Sidebar({
                 aria-expanded={expandedProjects.has(project.id)}
                 onClick={() => toggleProject(project.id)}
               >
-                {expandedProjects.has(project.id) ? 'Hide' : 'Chats'}
+                {expandedProjects.has(project.id) ? STRINGS.works.sidebar.hide : STRINGS.works.sidebar.chats}
               </button>
               <h3 className="nav-project">{project.title}</h3>
               <button
                 type="button"
                 className="nav-project-edit"
-                aria-label={`Project settings ${project.title}`}
+                aria-label={STRINGS.works.sidebar.projectSettings(project.title)}
                 onClick={() => { onInspectProject(project); closeOnPhone() }}
               >
-                Notes
+                {STRINGS.works.sidebar.notes}
               </button>
             </div>
             {expandedProjects.has(project.id) && members.length > 0 && (
@@ -142,14 +143,14 @@ export function Sidebar({
             )}
             {expandedProjects.has(project.id) && projectChatMore[project.id] === true && (
               <button type="button" className="quiet-button" onClick={() => onLoadProjectChats(project.id)}>
-                Load project chats
+                {STRINGS.works.sidebar.loadProjectChats}
               </button>
             )}
           </section>
         ))}
         {standalone.length > 0 && (
           <section className="nav-group">
-            <h3 className="nav-project">Unfiled</h3>
+            <h3 className="nav-project">{STRINGS.works.sidebar.unfiled}</h3>
             <ul className="nav-list">
               {standalone.map((chat) => chatButton({ kind: 'cloud', id: chat.id, title: chat.title }))}
             </ul>
@@ -157,17 +158,17 @@ export function Sidebar({
         )}
         {hasMoreProjects && (
           <button type="button" className="quiet-button nav-load-more" onClick={onLoadMoreProjects}>
-            Load older projects
+            {STRINGS.works.sidebar.loadOlderProjects}
           </button>
         )}
         {hasMoreChats && (
           <button type="button" className="quiet-button nav-load-more" onClick={onLoadMoreChats}>
-            {staleOlder ? 'Load older chats (older entries may be stale)' : 'Load older chats'}
+            {staleOlder ? STRINGS.works.sidebar.loadOlderChatsStale : STRINGS.works.sidebar.loadOlderChats}
           </button>
         )}
         {works.length > 0 && (
-          <section className="nav-group" aria-label="Live Agentic Works">
-            <h3 className="nav-project">Agentic Works</h3>
+          <section className="nav-group" aria-label={STRINGS.works.sidebar.liveAgenticWorks}>
+            <h3 className="nav-project">{STRINGS.works.sidebar.agenticWorks}</h3>
             <ul className="nav-list">
               {works.map((work) =>
                 chatButton(
@@ -181,7 +182,7 @@ export function Sidebar({
                     controls: work.controls,
                     bridge_capabilities: work.bridge_capabilities,
                   },
-                  work.origin === 'local' ? 'Local' : 'Hosted',
+                  work.origin === 'local' ? STRINGS.works.sidebar.local : STRINGS.works.sidebar.hosted,
                 ),
               )}
             </ul>
@@ -189,7 +190,7 @@ export function Sidebar({
         )}
         {secret !== null && (
           <section className="nav-group">
-            <h3 className="nav-project">Secret</h3>
+            <h3 className="nav-project">{STRINGS.works.sidebar.secret}</h3>
             <ul className="nav-list">{chatButton(secret)}</ul>
           </section>
         )}
@@ -197,7 +198,7 @@ export function Sidebar({
         <div className="sidebar-account">
           <ThemeToggle />
           <button type="button" className="quiet-button" onClick={onSignOut} disabled={signingOut}>
-            Sign out
+            {STRINGS.works.sidebar.signOut}
           </button>
         </div>
       </nav>

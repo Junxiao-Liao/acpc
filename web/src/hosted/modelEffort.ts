@@ -1,5 +1,6 @@
 import { record } from './activityProjection'
 import type { SessionConfigChoice, SessionControls, SessionEvent } from './types'
+import { STRINGS } from '../strings'
 
 export type ThoughtLevelControl = {
   current?: string
@@ -7,10 +8,10 @@ export type ThoughtLevelControl = {
 }
 
 export const CLIENT_MODE_OPTIONS: SessionConfigChoice[] = [
-  { value: 'manual', name: 'Ask', description: 'Prompt before tools that request permission' },
-  { value: 'allow_edits', name: 'Auto-edits', description: 'Auto-approve workspace edits; ask for commands' },
-  { value: 'auto', name: 'Auto', description: 'Automated decisions; unresolved reviews escalate' },
-  { value: 'bypass', name: 'Bypass / Yolo', description: 'Auto-approve all permission requests' },
+  { value: 'manual', name: STRINGS.settings.executionModes.manual.name, description: STRINGS.settings.executionModes.manual.description },
+  { value: 'allow_edits', name: STRINGS.settings.executionModes.allowEdits.name, description: STRINGS.settings.executionModes.allowEdits.description },
+  { value: 'auto', name: STRINGS.settings.executionModes.auto.name, description: STRINGS.settings.executionModes.auto.description },
+  { value: 'bypass', name: STRINGS.settings.executionModes.bypass.name, description: STRINGS.settings.executionModes.bypass.description },
 ]
 
 type ModeChoiceCarrier = SessionControls & { mode_choices?: SessionConfigChoice[] }

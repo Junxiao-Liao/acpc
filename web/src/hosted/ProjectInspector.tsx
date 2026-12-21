@@ -5,6 +5,7 @@ import { addProjectFile, deleteProjectFile, listProjectFiles, updateProject } fr
 import { TargetCatalogFields } from './TargetCatalogFields'
 import type { Project, ProjectFile } from './types'
 import { useSheetDismiss } from '../features/useSheetDismiss'
+import { STRINGS } from '../strings'
 
 type Props = {
   project: Project
@@ -28,7 +29,7 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
     try {
       setFiles(await listProjectFiles(project.id))
     } catch {
-      setNotice('Could not load project reference files.')
+      setNotice(STRINGS.errors.project.loadReferenceFiles)
     }
   }, [project.id])
 
@@ -49,10 +50,10 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
         default_harness: defaultHarness.trim(),
         default_model: defaultModel.trim(),
       })
-      setNotice('Project defaults saved.')
+      setNotice(STRINGS.settings.project.defaultsSaved)
       await onUpdated()
     } catch {
-      setNotice('Could not update project defaults.')
+      setNotice(STRINGS.errors.project.updateDefaults)
     } finally {
       setBusy(false)
     }
@@ -66,10 +67,10 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
       await addProjectFile(project.id, fileName.trim(), fileContent)
       setFileName('')
       setFileContent('')
-      setNotice('Reference note added.')
+      setNotice(STRINGS.settings.project.referenceNoteAdded)
       await loadFiles()
     } catch {
-      setNotice('Could not add reference file.')
+      setNotice(STRINGS.errors.project.addReferenceFile)
     } finally {
       setBusy(false)
     }
@@ -82,23 +83,23 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
       await deleteProjectFile(project.id, fileId)
       await loadFiles()
     } catch {
-      setNotice('Could not delete reference file.')
+      setNotice(STRINGS.errors.project.deleteReferenceFile)
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <section className="create-panel project-inspector" aria-label={`Project settings for ${project.title}`}>
+    <section className="create-panel project-inspector" aria-label={STRINGS.settings.project.ariaLabel(project.title)}>
       <div className="panel-header-row">
-        <strong>Project: {project.title}</strong>
+        <strong>{STRINGS.settings.project.projectTitle(project.title)}</strong>
         <button ref={closeRef} type="button" className="quiet-button" onClick={onClose}>
-          Close
+          {STRINGS.common.actions.close}
         </button>
       </div>
       {notice !== '' && <p role="status" className="catalog-notice">{notice}</p>}
       <form className="create-form" onSubmit={(event) => void saveDefaults(event)}>
-        <label htmlFor="edit-project-instructions">Instructions</label>
+        <label htmlFor="edit-project-instructions">{STRINGS.settings.project.instructions}</label>
         <textarea
           id="edit-project-instructions"
           rows={3}
@@ -116,33 +117,33 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
             setDefaultModel(nextModel)
           }}
         />
-        <button type="submit" disabled={busy}>Save project settings</button>
+        <button type="submit" disabled={busy}>{STRINGS.settings.project.saveSettings}</button>
       </form>
       <div className="project-files-section">
-        <h4>Reference files &amp; notes</h4>
+        <h4>{STRINGS.settings.project.referenceFilesAndNotes}</h4>
         {files.length > 0 && (
           <ul className="nav-list">
             {files.map((file) => (
               <li key={file.id} className="project-file-row">
                 <span>{file.name}</span>
                 <button type="button" className="quiet-button" disabled={busy} onClick={() => void removeFile(file.id)}>
-                  Remove
+                  {STRINGS.common.actions.remove}
                 </button>
               </li>
             ))}
           </ul>
         )}
         <form className="create-form" onSubmit={(event) => void addFile(event)}>
-          <label htmlFor="project-file-name">File name</label>
+          <label htmlFor="project-file-name">{STRINGS.settings.project.fileName}</label>
           <input
             id="project-file-name"
             type="text"
             maxLength={120}
             value={fileName}
-            placeholder="architecture.md"
+            placeholder={STRINGS.settings.project.fileNamePlaceholder}
             onChange={(event) => setFileName(event.currentTarget.value)}
           />
-          <label htmlFor="project-file-content">Content</label>
+          <label htmlFor="project-file-content">{STRINGS.settings.project.content}</label>
           <textarea
             id="project-file-content"
             rows={3}
@@ -151,7 +152,7 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
             onChange={(event) => setFileContent(event.currentTarget.value)}
           />
           <button type="submit" disabled={busy || fileName.trim() === '' || fileContent.trim() === ''}>
-            Add reference note
+            {STRINGS.settings.project.addReferenceNote}
           </button>
         </form>
       </div>

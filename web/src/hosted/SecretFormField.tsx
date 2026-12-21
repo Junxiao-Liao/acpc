@@ -1,6 +1,7 @@
 import { useId } from 'react'
 
 import type { FormField } from './formProjection'
+import { STRINGS } from '../strings'
 
 export function SecretFormField({ field }: { field: FormField }) {
   const id = useId()
@@ -8,13 +9,13 @@ export function SecretFormField({ field }: { field: FormField }) {
   const options =
     field.kind === 'boolean' ? (
       <>
-        <option value="true">Yes</option>
-        <option value="false">No</option>
+        <option value="true">{STRINGS.chat.forms.yes}</option>
+        <option value="false">{STRINGS.chat.forms.no}</option>
       </>
     ) : (
       field.choices.map((choice, index) => {
-        const text = choice.label || choice.value || '(empty)'
-        const detail = typeof choice.description === 'string' && choice.description.trim() !== '' ? ` — ${choice.description.trim()}` : ''
+        const text = choice.label || choice.value || STRINGS.chat.forms.emptyChoice
+        const detail = typeof choice.description === 'string' && choice.description.trim() !== '' ? STRINGS.chat.forms.choiceDescription(choice.description.trim()) : ''
         return (
           <option key={index} value={String(index)}>
             {text}{detail}
@@ -26,7 +27,7 @@ export function SecretFormField({ field }: { field: FormField }) {
     <div className="secret-form-field">
       <label htmlFor={id}>
         {label}
-        {field.required ? ' (required)' : ''}
+        {field.required ? STRINGS.chat.forms.requiredSuffix : ''}
       </label>
       {typeof field.description === 'string' && field.description.trim() !== '' && (
         <p className="field-description">{field.description}</p>
@@ -39,7 +40,7 @@ export function SecretFormField({ field }: { field: FormField }) {
           defaultValue={field.kind === 'array' ? [] : ''}
           required={field.required && field.kind !== 'array'}
         >
-          {field.kind !== 'array' && <option value="">Select an option</option>}
+          {field.kind !== 'array' && <option value="">{STRINGS.chat.forms.selectOption}</option>}
           {options}
         </select>
       ) : (

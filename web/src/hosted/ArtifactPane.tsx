@@ -3,6 +3,7 @@ import { useMemo, useRef } from 'react'
 import { artifactDocument } from './artifactDocument'
 import type { Artifact } from './artifacts'
 import { useSheetDismiss } from '../features/useSheetDismiss'
+import { STRINGS } from '../strings'
 
 export function ArtifactPane({ artifact, onClose }: { artifact: Artifact; onClose: () => void }) {
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -12,11 +13,11 @@ export function ArtifactPane({ artifact, onClose }: { artifact: Artifact; onClos
     [artifact],
   )
   return (
-    <section className="artifact-pane" aria-label="Artifact preview">
+    <section className="artifact-pane" aria-label={STRINGS.chat.artifacts.previewTitle}>
       <header className="artifact-header">
         <h3>{artifact.label}</h3>
         <button ref={closeRef} type="button" className="quiet-button" onClick={onClose}>
-          Close preview
+          {STRINGS.chat.artifacts.closePreview}
         </button>
       </header>
       {artifact.kind === 'text' ? (

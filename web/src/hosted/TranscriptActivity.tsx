@@ -4,6 +4,7 @@ import { formatActor } from './activityProjection'
 import type { Activity } from './activityProjection'
 import type { WorkerNode } from '../features/conversation/workers'
 import { latestWorkerActivity, workerElapsedLabel } from '../features/conversation/workers'
+import { STRINGS } from '../strings'
 
 function glyph(status: string): string {
   const normalized = status.toLowerCase()
@@ -37,15 +38,15 @@ export function TranscriptActivity({
   const active = worker !== undefined && (worker.status === 'running' || worker.status === 'waiting')
   const now = useActiveClock(active)
   if (activity.kind === 'worker') {
-    const title = worker?.title ?? activity.title ?? 'Worker'
+    const title = worker?.title ?? activity.title ?? STRINGS.chat.usage.workerFallback
     const tier = worker?.tier ?? 'worker'
     const detail = worker !== undefined ? latestWorkerActivity(worker) : activity.name
-    const status = worker?.status === 'done' ? 'Done' : worker?.status === 'failed' ? 'Failed' : worker?.status === 'cancelled' ? 'Cancelled' : worker?.status === 'waiting' ? 'Waiting' : worker?.status === 'running' ? 'Running' : activity.status
+    const status = worker?.status === 'done' ? STRINGS.common.status.done : worker?.status === 'failed' ? STRINGS.common.status.failed : worker?.status === 'cancelled' ? STRINGS.common.status.cancelled : worker?.status === 'waiting' ? STRINGS.common.status.waiting : worker?.status === 'running' ? STRINGS.common.status.running : activity.status
     const actor = formatActor(worker?.harness, worker?.model)
     const content = (
       <>
         <span className="worker-anchor-glyph" data-tone={worker?.status === 'cancelled' || (worker?.approvalIds.length ?? 0) > 0 ? 'cancelled' : activity.tone}>{glyph(status)}</span>
-        <span className="worker-tier-badge">{tier === 'middle' ? 'Middle' : 'Worker'}</span>
+        <span className="worker-tier-badge">{tier === 'middle' ? STRINGS.common.roles.middle : STRINGS.common.roles.worker}</span>
         <span className="activity-title">{title}</span>
         {actor !== undefined && <span className="activity-actor">{actor}</span>}
         {detail !== undefined && detail !== '' && <span className="worker-anchor-detail">{detail}</span>}
@@ -63,7 +64,7 @@ export function TranscriptActivity({
       </li>
     )
   }
-  const category = 'Tool'
+  const category = STRINGS.chat.usage.tool
   return (
     <li className="transcript-activity">
       <span className="activity-category">{category}</span>

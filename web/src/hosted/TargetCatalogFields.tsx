@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { fetchCloudTargets } from './api'
 import type { TargetsResponse } from './types'
+import { STRINGS } from '../strings'
 
 type Props = {
   idPrefix: string
@@ -22,7 +23,7 @@ export function TargetCatalogFields({ idPrefix, harness, model, disabled = false
         if (!controller.signal.aborted) setTargets(value)
       },
       () => {
-        if (!controller.signal.aborted) setNotice('Hosted target catalog unavailable.')
+        if (!controller.signal.aborted) setNotice(STRINGS.errors.hosted.targetCatalogUnavailable)
       },
     )
     return () => controller.abort()
@@ -37,7 +38,7 @@ export function TargetCatalogFields({ idPrefix, harness, model, disabled = false
   return (
     <>
       {notice !== '' && <p role="status" className="muted-block">{notice}</p>}
-      <label htmlFor={`${idPrefix}-harness`}>Default harness (optional)</label>
+      <label htmlFor={`${idPrefix}-harness`}>{STRINGS.settings.targets.defaultHarnessOptional}</label>
       <select
         id={`${idPrefix}-harness`}
         value={harness}
@@ -48,25 +49,25 @@ export function TargetCatalogFields({ idPrefix, harness, model, disabled = false
           onChange(nextHarness, nextHarness === '' ? '' : next?.default_model ?? next?.models[0] ?? '')
         }}
       >
-        <option value="">Host default</option>
+        <option value="">{STRINGS.settings.targets.hostDefaultOption}</option>
         {harnessOptions.map((item) => (
           <option key={item} value={item}>{item}</option>
         ))}
       </select>
-      <label htmlFor={`${idPrefix}-model`}>Default model (optional)</label>
+      <label htmlFor={`${idPrefix}-model`}>{STRINGS.settings.targets.defaultModelOptional}</label>
       <select
         id={`${idPrefix}-model`}
         value={model}
         disabled={disabled || targets === null || harness === ''}
         onChange={(event) => onChange(harness, event.currentTarget.value)}
       >
-        <option value="">Harness default</option>
+        <option value="">{STRINGS.settings.targets.harnessDefault}</option>
         {modelOptions.map((item) => (
           <option key={item} value={item}>{item}</option>
         ))}
       </select>
       {harness !== '' && selected !== undefined && (
-        <p className="muted-block">Catalog target: {selected.harness} · {selected.models.length} model{selected.models.length === 1 ? '' : 's'}</p>
+        <p className="muted-block">{STRINGS.settings.targets.catalogTargetCount(selected.harness, selected.models.length)}</p>
       )}
     </>
   )

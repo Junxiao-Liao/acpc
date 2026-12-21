@@ -3,6 +3,7 @@ import DOMPurify from 'dompurify'
 import { renderMarkdown } from './markdownPreview'
 import { renderMermaidSvg } from './mermaidPreview'
 import { renderCsvHtml, renderJsonHtml } from './structuredPreview'
+import { STRINGS } from '../strings'
 
 import type { Artifact } from './artifacts'
 
@@ -57,7 +58,7 @@ function sanitize(source: string, svg: boolean): string {
   if (root !== null && root.localName === 'svg' && root.namespaceURI === 'http://www.w3.org/2000/svg') {
     return template.innerHTML
   }
-  return '<p>SVG preview unavailable.</p>'
+  return STRINGS.chat.artifacts.svgUnavailableHtml
 }
 
 export function artifactDocument(artifact: Artifact): string {
@@ -75,7 +76,7 @@ export function artifactDocument(artifact: Artifact): string {
       body = sanitize(source, artifact.kind === 'svg')
     }
   } catch {
-    body = '<p>Preview unavailable.</p>'
+    body = STRINGS.chat.artifacts.previewUnavailableHtml
   }
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'"><title>Artifact preview</title></head><body>${body}</body></html>`
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'"><title>${STRINGS.chat.artifacts.previewTitle}</title></head><body>${body}</body></html>`
 }
