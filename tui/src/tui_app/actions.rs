@@ -475,7 +475,11 @@ pub async fn apply_idle_action(
             .await;
         }
         UiAction::NewSession => {
-            history_actions::replace_with_disconnected_new(active, bridge, state).await;
+            if history_actions::replace_with_disconnected_new(active, bridge, state).await
+                && bridge_config.is_some()
+            {
+                spawn_connect_current(store, local_cwd, state, sess_tx, None);
+            }
         }
         UiAction::LoadOlderHistory => {
             history_actions::load_older_history(store, state, metrics).await;
