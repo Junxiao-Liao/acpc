@@ -165,7 +165,6 @@ fn render_help_screen(
         kv("/workers", "Toggle workers pane"),
         kv("/bridge", "Connect or disconnect remote bridge"),
         kv("/connect", "Connect the current session"),
-        kv("/cancel", "Cancel active turn"),
         Line::raw(""),
         section_line("Keys"),
         kv("Enter / Shift+Enter", "Send / newline"),

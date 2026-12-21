@@ -66,10 +66,6 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         description: "Connect or disconnect remote bridge",
     },
     SlashCommand {
-        name: "/cancel",
-        description: "Cancel active turn",
-    },
-    SlashCommand {
         name: "/copy",
         description: "Copy transcript text (count/turn)",
     },

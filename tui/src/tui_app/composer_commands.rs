@@ -1,4 +1,3 @@
-use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::{ResearchDepth, format_research_command};
 
 use crate::tui_app::input::UiAction;
@@ -11,9 +10,6 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     if text == "/help" {
         state.overlay = Some(Overlay::Help { scroll: 0 });
         return UiAction::None;
-    }
-    if text == "/cancel" || text == "/cancel-turn" {
-        return UiAction::CancelTurn;
     }
     if text == "/fork" {
         return UiAction::ForkSession { up_to_seq: None };
@@ -176,18 +172,6 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
             focused: 1,
         });
         return UiAction::None;
-    }
-    if let Some(card) = state.pending_permissions.first() {
-        let decision = match text {
-            "/approve" => Some(PermissionDecision::Approve),
-            "/deny" => Some(PermissionDecision::Deny),
-            "/always-this-session" => Some(PermissionDecision::AlwaysThisSession),
-            "/cancel" => Some(PermissionDecision::Cancel),
-            _ => None,
-        };
-        if let Some(decision) = decision {
-            return UiAction::ResolvePermission(card.decision_id, decision);
-        }
     }
     state.scroll_transcript_bottom();
     UiAction::SubmitPrompt(text.to_owned())

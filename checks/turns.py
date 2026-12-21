@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import select
+import signal
 import subprocess
 import sys
 import tempfile
@@ -201,19 +202,23 @@ def cancel_case(version):
         data = root / "data"
         seed_turns_db(data, log, marker, count_path, version)
         command = [str(executable()), "--harness", "turns", "--cwd", str(workspace), "--data-dir", str(data)]
-        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        process.stdin.write("first\n")
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        captured_stderr = bytearray()
+        process.stdin.write(b"first\n")
         process.stdin.flush()
         wait_for_marker(marker)
-        process.stdin.write("second\n/cancel-turn\n")
+        process.stdin.write(b"second\n")
+        process.stdin.flush()
+        read_stderr_count(process.stderr.fileno(), captured_stderr, b"Prompt queued", 2)
+        process.send_signal(signal.SIGINT)
         process.stdin.close()
         try:
             process.wait(timeout=15)
         except subprocess.TimeoutExpired:
             process.kill()
             raise AssertionError("queued cancellation run timed out")
-        stdout = process.stdout.read()
-        stderr = process.stderr.read()
+        stdout = process.stdout.read().decode("utf-8")
+        stderr = read_stderr_to_eof(process.stderr.fileno(), captured_stderr)
         if process.returncode != 0:
             raise AssertionError(f"queued cancellation failed: rc={process.returncode}\nstderr={stderr}")
         if stdout != "second answer":
@@ -262,8 +267,28 @@ def capacity_case():
         seed_turns_db(data, log, marker, count_path, 1, "capacity")
         command = [str(executable()), "--harness", "turns", "--cwd", str(workspace), "--data-dir", str(data)]
         lines = ["queued-" + str(index) for index in range(1, 18)]
-        payload = "\n".join(lines + ["/cancel-turn"]) + "\n"
-        completed = subprocess.run(command, input="first\n" + payload, capture_output=True, text=True, timeout=30)
+        payload = "\n".join(lines) + "\n"
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        captured_stderr = bytearray()
+        process.stdin.write(("first\n" + payload).encode("utf-8"))
+        process.stdin.flush()
+        read_stderr_count(process.stderr.fileno(), captured_stderr, b"Prompt not queued:", 1)
+        process.send_signal(signal.SIGINT)
+        process.stdin.close()
+        try:
+            process.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            raise AssertionError("capacity run timed out")
+        completed_stdout = process.stdout.read().decode("utf-8")
+        completed_stderr = read_stderr_to_eof(process.stderr.fileno(), captured_stderr)
+
+        class Completed:
+            pass
+        completed = Completed()
+        completed.returncode = process.returncode
+        completed.stdout = completed_stdout
+        completed.stderr = completed_stderr
         if completed.returncode != 0:
             raise AssertionError(f"capacity run failed: {completed.stderr}")
         if "Prompt not queued: queued prompt limit reached" not in completed.stderr:

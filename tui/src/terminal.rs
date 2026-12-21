@@ -373,7 +373,7 @@ pub async fn run_plain_or_oneshot(
                 }
                 if line.starts_with('/') {
                     eprintln!(
-                        "Use plain text for a prompt, /cancel-turn, /switch <harness>, /model [query], /effort [level], /detail [concise|full], /workers, /export [path], /research [depth] <topic>, or /login."
+                        "Use plain text for a prompt, /switch <harness>, /model [query], /effort [level], /detail [concise|full], /workers, /export [path], /research [depth] <topic>, or /login."
                     );
                     continue;
                 }

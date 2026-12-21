@@ -75,7 +75,6 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/tree`, `/rewind` | Browse conversation turns and branches; rewind conversation-only to an earlier turn or fork from it |
 | `/fork` | Fork the conversation into a new independent session seeded with the verbatim transcript prefix |
 | `/export [path]` | Write the session transcript as a Markdown file in the workspace |
-| `/cancel` | Cancel the active turn |
 | `/theme [name]` | Switch the terminal color theme |
 | `/help` | Show commands and keybindings |
 

@@ -68,10 +68,14 @@ pub async fn drive_queued_turn(
         let mut displayed = None;
         let mut deferred = None::<String>;
         let mut eof = false;
+        let interrupt = tokio::signal::ctrl_c();
+        tokio::pin!(interrupt);
+        let mut interrupted = false;
         loop {
             tokio::select! {
                 result = &mut prompt => break result.map(|()| deferred),
-                _ = tokio::signal::ctrl_c() => {
+                _ = &mut interrupt, if !interrupted => {
+                    interrupted = true;
                     if queue.cancel_active(turn.id).await? {
                         eprintln!("Turn cancellation requested");
                     }
@@ -113,14 +117,7 @@ pub async fn drive_queued_turn(
                 line = lines.next_line(), if !eof && deferred.is_none() && !input_locked => {
                     match line {
                         Ok(Some(line)) => {
-                            handle_input_line(
-                                broker,
-                                queue,
-                                turn,
-                                current.as_ref(),
-                                &line,
-                                &mut deferred,
-                            )
+                            handle_input_line(broker, queue, current.as_ref(), &line, &mut deferred)
                             .await?;
                             let decisions_unavailable =
                                 eof || input_locked || deferred.is_some();
@@ -164,7 +161,6 @@ pub async fn drive_queued_turn(
 async fn handle_input_line(
     broker: &DecisionBroker,
     queue: &TurnQueue,
-    turn: &QueuedTurn,
     current: Option<&BrokerCard>,
     line: &str,
     deferred: &mut Option<String>,
@@ -174,12 +170,6 @@ async fn handle_input_line(
     }
     if line.starts_with("/switch ") {
         *deferred = Some(line.to_owned());
-        return Ok(());
-    }
-    if line == "/cancel-turn" {
-        if queue.cancel_active(turn.id).await? {
-            eprintln!("Turn cancellation requested");
-        }
         return Ok(());
     }
     if line == "/answer" || line.starts_with("/answer ") {
@@ -257,7 +247,7 @@ async fn handle_input_line(
     }
     if line.starts_with('/') {
         eprintln!(
-            "Use plain text for a prompt, /cancel-turn, /answer <JSON object>, /decline, or /switch <harness>."
+            "Use plain text for a prompt, /answer <JSON object>, /decline, or /switch <harness>."
         );
         return Ok(());
     }
