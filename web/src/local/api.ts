@@ -107,7 +107,7 @@ export type HarnessProbeReply =
     }
   | { ok: false; error: string }
 export type TierMode = 'solo' | 'two_tier' | 'three_tier'
-export type LayeringPolicy = 'encouraged' | 'coordinator'
+export type DelegationPolicy = 'flexible' | 'coordinator'
 export type HandoffPolicy = { summarize_with: string; minimum_events: number }
 export type LocalSettings = {
   tier_mode: TierMode
@@ -118,7 +118,7 @@ export type LocalSettings = {
   worker_harness: string | null
   worker_model: string | null
   allow_automated_workers: boolean
-  layering_policy?: LayeringPolicy
+  delegation_policy?: DelegationPolicy
   approval_mode?: string
   theme?: string
   handoff: HandoffPolicy | null
@@ -133,7 +133,7 @@ export type FusionProfile = {
   middle_model: string | null
   worker_harness: string | null
   worker_model: string | null
-  layering_policy?: LayeringPolicy
+  delegation_policy?: DelegationPolicy
 }
 export type SkillSummary = { name: string; description: string }
 export type PromptAccepted = { turn_id: string }

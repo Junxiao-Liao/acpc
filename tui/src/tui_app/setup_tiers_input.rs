@@ -98,7 +98,7 @@ pub(crate) fn handle_tiers_step_key(setup: &mut SetupScreen, key: KeyEvent) -> U
                 open_tier_dropdown(setup, focused);
                 UiAction::None
             }
-            TierRow::LayeringPolicy => {
+            TierRow::DelegationPolicy => {
                 step_tier_row(setup, &names, focused, 1);
                 UiAction::None
             }

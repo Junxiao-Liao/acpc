@@ -110,9 +110,9 @@ pub struct Arguments {
     #[arg(
         long,
         requires = "worker",
-        help = "Delegation layering policy: encouraged or coordinator"
+        help = "Delegation policy: flexible or coordinator"
     )]
-    pub layering_policy: Option<String>,
+    pub delegation_policy: Option<String>,
 
     #[arg(
         long,
@@ -339,8 +339,8 @@ pub enum FusionCommand {
         worker_model: Option<String>,
         #[arg(long, help = "Authorize automated downstream workers (true or false)")]
         allow_automated_workers: Option<bool>,
-        #[arg(long, help = "Delegation layering policy: encouraged or coordinator")]
-        layering_policy: Option<String>,
+        #[arg(long, help = "Delegation policy: flexible or coordinator")]
+        delegation_policy: Option<String>,
     },
 }
 

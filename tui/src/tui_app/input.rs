@@ -1,7 +1,7 @@
 use crate::tui_app::input_clipboard::{copy_active_selection, hotkey_to_decision};
 use std::time::{Duration, Instant};
 
-use acpc_core::{Harness, LayeringPolicy, TierMode};
+use acpc_core::{Harness, DelegationPolicy, TierMode};
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::elicitation::FormDecision;
@@ -27,7 +27,7 @@ pub struct FusionApply {
     pub worker_harness: Option<String>,
     pub worker_model: Option<String>,
     pub worker_effort: Option<String>,
-    pub layering_policy: LayeringPolicy,
+    pub delegation_policy: DelegationPolicy,
     pub allow_automated_workers: bool,
     pub save_default: bool,
 }

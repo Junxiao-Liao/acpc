@@ -1759,20 +1759,20 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         os.write(fd, b"\x1b[D")
         wait_screen(screen, pump, "● Configured")
         os.write(fd, b"\t")
-        wait_screen(screen, pump, "Layering")
-        assert "Encouraged" in screen() and "Coordinator" in screen(), (
-            f"layering policy toggle missing:\n{screen()}"
+        wait_screen(screen, pump, "Delegation")
+        assert "Flexible" in screen() and "Coordinator" in screen(), (
+            f"delegation policy toggle missing:\n{screen()}"
         )
         os.write(fd, b"\t")
         wait_screen(screen, pump, "Harness defaults")
         os.write(fd, b"\x1b[Z")
-        wait_screen(screen, pump, "Layering")
+        wait_screen(screen, pump, "Delegation")
         os.write(fd, b"3")
         wait_screen(screen, pump, "Harness defaults")
         os.write(fd, b"1")
         wait_screen(screen, pump, "+ Add harness")
         os.write(fd, b"2")
-        wait_screen(screen, pump, "Layering")
+        wait_screen(screen, pump, "Delegation")
         os.write(fd, b"\r")
         wait_screen(screen, pump, "Worker")
         os.write(fd, b"\x1b")

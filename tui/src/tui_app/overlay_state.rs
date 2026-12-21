@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{Harness, LayeringPolicy, LocalSettings, RegistryAgentCandidate, TierMode};
+use acpc_core::{Harness, DelegationPolicy, LocalSettings, RegistryAgentCandidate, TierMode};
 use acpc_protocol::capabilities::{
     HarnessLoginStatus, ResearchDepth, SessionConfigChoice, SessionModel, filter_models,
 };
@@ -151,7 +151,7 @@ pub enum TierRow {
     LeadHarness,
     MiddleHarness,
     WorkerHarness,
-    LayeringPolicy,
+    DelegationPolicy,
     SaveDefaults,
     ApplySession,
 }
@@ -187,7 +187,7 @@ pub struct SetupScreen {
     pub pending_consent: Option<Box<RunnerConsent>>,
     pub pending_delete: Option<String>,
     pub tier_mode: TierMode,
-    pub layering_policy: LayeringPolicy,
+    pub delegation_policy: DelegationPolicy,
     pub lead_harness: String,
     pub lead_model: String,
     pub lead_effort: String,
@@ -236,7 +236,7 @@ impl SetupScreen {
             pending_consent: None,
             pending_delete: None,
             tier_mode: TierMode::Solo,
-            layering_policy: LayeringPolicy::Encouraged,
+            delegation_policy: DelegationPolicy::Flexible,
             lead_harness: String::new(),
             lead_model: String::new(),
             lead_effort: String::new(),
@@ -285,7 +285,7 @@ impl SetupScreen {
         let settings: LocalSettings = snapshot.settings;
         if adopt_tier_values {
             self.tier_mode = settings.tier_mode;
-            self.layering_policy = settings.layering_policy;
+            self.delegation_policy = settings.delegation_policy;
             self.lead_harness =
                 if !active_harness.is_empty() && names.iter().any(|n| n == active_harness) {
                     active_harness.to_owned()
@@ -398,7 +398,7 @@ impl SetupScreen {
         if self.tier_mode != TierMode::Solo {
             rows.push(TierRow::WorkerHarness);
         }
-        rows.push(TierRow::LayeringPolicy);
+        rows.push(TierRow::DelegationPolicy);
         rows.push(TierRow::SaveDefaults);
         if !self.first_run {
             rows.push(TierRow::ApplySession);

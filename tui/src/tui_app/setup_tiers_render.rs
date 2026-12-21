@@ -1,4 +1,4 @@
-use acpc_core::{LayeringPolicy, TierMode};
+use acpc_core::{DelegationPolicy, TierMode};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -229,8 +229,8 @@ pub fn render_tiers_step(
                     }
                 }
             }
-            TierRow::LayeringPolicy => {
-                let encouraged = setup.layering_policy == LayeringPolicy::Encouraged;
+            TierRow::DelegationPolicy => {
+                let flexible = setup.delegation_policy == DelegationPolicy::Flexible;
                 let segment_style = |active: bool| {
                     if active {
                         Style::default()
@@ -244,12 +244,12 @@ pub fn render_tiers_step(
                 lines.push(styled_field_row(
                     focused,
                     w,
-                    "Layering",
+                    "Delegation",
                     16,
                     vec![
-                        Span::styled(" Encouraged ", segment_style(encouraged)),
+                        Span::styled(" Flexible ", segment_style(flexible)),
                         Span::styled(" │ ", Style::default().fg(text_muted_color()).bg(bg)),
-                        Span::styled(" Coordinator ", segment_style(!encouraged)),
+                        Span::styled(" Coordinator ", segment_style(!flexible)),
                     ],
                     if focused { "←→ switch" } else { "" },
                 ));
@@ -368,7 +368,7 @@ fn tier_focus_logical_row(setup: &SetupScreen, rows: &[TierRow]) -> usize {
                     logical += max_visible;
                 }
             }
-            TierRow::LayeringPolicy => {
+            TierRow::DelegationPolicy => {
                 if is_focused {
                     return logical;
                 }
@@ -403,7 +403,7 @@ fn tier_total_logical_rows(setup: &SetupScreen, rows: &[TierRow]) -> usize {
                     logical += 6usize.min(setup.configured.len());
                 }
             }
-            TierRow::LayeringPolicy => logical += 1,
+            TierRow::DelegationPolicy => logical += 1,
             TierRow::SaveDefaults => logical += 2,
             TierRow::ApplySession => logical += 1,
         }

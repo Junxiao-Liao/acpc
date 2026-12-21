@@ -296,7 +296,7 @@ pub async fn apply_idle_action(
                 next_settings.middle_model = apply.middle_model.clone();
                 next_settings.worker_harness = apply.worker_harness.clone();
                 next_settings.worker_model = apply.worker_model.clone();
-                next_settings.layering_policy = apply.layering_policy;
+                next_settings.delegation_policy = apply.delegation_policy;
                 next_settings.allow_automated_workers = apply.allow_automated_workers;
                 if !state.approval_mode.trim().is_empty() {
                     next_settings.approval_mode = state.approval_mode.clone();

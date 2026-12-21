@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::tui_app::setup_tiers_input::open_tier_dropdown;
-use acpc_core::{Harness, LayeringPolicy, TierMode};
+use acpc_core::{Harness, DelegationPolicy, TierMode};
 
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessPane, Overlay, SetupStep, TierRow};
@@ -306,10 +306,10 @@ pub fn dispatch_setup_click(
                                 open_tier_dropdown(setup, row);
                             }
                         }
-                        TierRow::LayeringPolicy => {
-                            setup.layering_policy = match setup.layering_policy {
-                                LayeringPolicy::Encouraged => LayeringPolicy::Coordinator,
-                                LayeringPolicy::Coordinator => LayeringPolicy::Encouraged,
+                        TierRow::DelegationPolicy => {
+                            setup.delegation_policy = match setup.delegation_policy {
+                                DelegationPolicy::Flexible => DelegationPolicy::Coordinator,
+                                DelegationPolicy::Coordinator => DelegationPolicy::Flexible,
                             };
                             setup.tier_dropdown = None;
                         }

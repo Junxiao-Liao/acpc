@@ -7,7 +7,7 @@ use crate::orchestration::permission::{
 };
 use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::redact_update;
-use crate::registry::LayeringPolicy;
+use crate::registry::DelegationPolicy;
 
 pub(crate) fn delegation_permission_reply(
     delegation: Option<&SessionDelegation>,
@@ -18,7 +18,7 @@ pub(crate) fn delegation_permission_reply(
     let delegation = delegation?;
     let policy = LeadPermissionPolicy {
         coordinator: delegation.tier == OrchestrationTier::Lead
-            && delegation.layering_policy == LayeringPolicy::Coordinator,
+            && delegation.delegation_policy == DelegationPolicy::Coordinator,
         delegation_commands: if delegation.tier != OrchestrationTier::Worker
             && delegation.channel == crate::orchestration::policy::DelegationChannel::Ipc
         {

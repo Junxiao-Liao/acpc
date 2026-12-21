@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import type { Harness, LayeringPolicy, LocalSettings, TierMode } from './api'
+import type { Harness, DelegationPolicy, LocalSettings, TierMode } from './api'
 import { errorMessage, requireData, requireSuccess } from './api'
 
 type Props = {
@@ -30,7 +30,7 @@ export function FusionPanel({
   const fallback = harnesses[0]?.id ?? ''
   const [tab, setTab] = useState<'tiers' | 'models'>(initialTab)
   const [tierMode, setTierMode] = useState<TierMode>(settings.tier_mode)
-  const [layeringPolicy, setLayeringPolicy] = useState<LayeringPolicy>(settings.layering_policy ?? 'encouraged')
+  const [delegationPolicy, setDelegationPolicy] = useState<DelegationPolicy>(settings.delegation_policy ?? 'flexible')
   const [leadHarness, setLeadHarness] = useState(settings.lead_harness ?? fallback)
   const [leadModel, setLeadModel] = useState(settings.lead_model ?? '')
   const [middleHarness, setMiddleHarness] = useState(settings.middle_harness ?? fallback)
@@ -51,7 +51,7 @@ export function FusionPanel({
     const valid = (id: string | null) =>
       id && harnesses.some((h) => h.id === id) ? id : fallback
     setTierMode(settings.tier_mode)
-    setLayeringPolicy(settings.layering_policy ?? 'encouraged')
+    setDelegationPolicy(settings.delegation_policy ?? 'flexible')
     setLeadHarness(valid(settings.lead_harness))
     setLeadModel(settings.lead_model ?? '')
     setMiddleHarness((prev) => valid(settings.middle_harness ?? prev))
@@ -148,7 +148,7 @@ export function FusionPanel({
       const next: LocalSettings = {
         ...settings,
         tier_mode: tierMode,
-        layering_policy: layeringPolicy,
+        delegation_policy: delegationPolicy,
         lead_harness: emptyToNull(leadHarness),
         lead_model: emptyToNull(leadModel),
         middle_harness: tierMode === 'three_tier' ? emptyToNull(middleHarness) : null,
@@ -319,27 +319,27 @@ export function FusionPanel({
             ))}
           </div>
 
-          <div className="layering-policy-field" role="group" aria-label="Delegation layering policy">
-            <span className="effort-label">Layering policy</span>
+          <div className="delegation-policy-field" role="group" aria-label="Delegation policy">
+            <span className="effort-label">Delegation policy</span>
             <button
               type="button"
-              className={layeringPolicy === 'encouraged' ? undefined : 'quiet-button'}
-              aria-pressed={layeringPolicy === 'encouraged'}
-              onClick={() => setLayeringPolicy('encouraged')}
+              className={delegationPolicy === 'flexible' ? undefined : 'quiet-button'}
+              aria-pressed={delegationPolicy === 'flexible'}
+              onClick={() => setDelegationPolicy('flexible')}
             >
-              Encouraged
+              Flexible
             </button>
             <button
               type="button"
-              className={layeringPolicy === 'coordinator' ? undefined : 'quiet-button'}
-              aria-pressed={layeringPolicy === 'coordinator'}
-              onClick={() => setLayeringPolicy('coordinator')}
+              className={delegationPolicy === 'coordinator' ? undefined : 'quiet-button'}
+              aria-pressed={delegationPolicy === 'coordinator'}
+              onClick={() => setDelegationPolicy('coordinator')}
             >
-              Compulsory Coordinator
+              Coordinator
             </button>
           </div>
           <p className="muted-block">
-            Encouraged lets the lead decide when to delegate. Compulsory Coordinator keeps mutating implementation work with workers while the lead owns review and final answers.
+            Flexible lets the lead implement directly when that is simpler and delegate otherwise. Coordinator keeps mutating implementation work with workers while the lead owns review and final answers.
           </p>
 
           <label htmlFor="fusion-lead">Lead harness</label>

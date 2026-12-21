@@ -124,7 +124,7 @@ async fn main() -> anyhow::Result<()> {
         args.middle,
         args.middle_model,
         args.allow_automated_workers,
-        args.layering_policy.as_deref(),
+        args.delegation_policy.as_deref(),
     )?;
 
     if prompt.is_none() && tui_app::should_use_fullscreen(args.plain) {
@@ -254,7 +254,7 @@ fn build_cli_orchestration(
     middle: Option<String>,
     middle_model: Option<String>,
     allow_automated_workers: bool,
-    layering_policy: Option<&str>,
+    delegation_policy: Option<&str>,
 ) -> anyhow::Result<Option<ActiveOrchestration>> {
     let Some(worker) = worker else {
         return Ok(None);
@@ -269,14 +269,14 @@ fn build_cli_orchestration(
         worker,
         worker_model_override: worker_model.is_some(),
         worker_model,
-        layering_policy: layering_policy
+        delegation_policy: delegation_policy
             .map(|value| {
-                acpc_core::LayeringPolicy::parse(value).ok_or_else(|| {
-                    anyhow!("invalid layering policy '{value}'; use encouraged or coordinator")
+                acpc_core::DelegationPolicy::parse(value).ok_or_else(|| {
+                    anyhow!("invalid delegation policy '{value}'; use flexible or coordinator")
                 })
             })
             .transpose()?
-            .unwrap_or(acpc_core::LayeringPolicy::Encouraged),
+            .unwrap_or(acpc_core::DelegationPolicy::Flexible),
     }))
 }
 

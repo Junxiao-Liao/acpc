@@ -227,7 +227,7 @@ pub fn build_fusion_apply(setup: &SetupScreen, save_default: bool) -> FusionAppl
         worker_effort: (setup.tier_mode != TierMode::Solo)
             .then(|| non_empty(&setup.worker_effort))
             .flatten(),
-        layering_policy: setup.layering_policy,
+        delegation_policy: setup.delegation_policy,
         allow_automated_workers: setup.tier_mode != TierMode::Solo,
         save_default,
     }

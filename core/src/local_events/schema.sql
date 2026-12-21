@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS local_settings (
     worker_harness_id TEXT,
     worker_model_id TEXT,
     allow_automated_workers INTEGER NOT NULL DEFAULT 0,
-    layering_policy TEXT NOT NULL DEFAULT 'encouraged',
+    layering_policy TEXT NOT NULL DEFAULT 'flexible',
     theme TEXT NOT NULL DEFAULT 'auto',
     approval_mode TEXT NOT NULL DEFAULT 'manual',
     handoff_summarize_harness_id TEXT,
@@ -171,7 +171,7 @@ CREATE TABLE IF NOT EXISTS fusion_profiles (
     middle_model_id TEXT,
     worker_harness_id TEXT,
     worker_model_id TEXT,
-    layering_policy TEXT NOT NULL DEFAULT 'encouraged',
+    layering_policy TEXT NOT NULL DEFAULT 'flexible',
     FOREIGN KEY (lead_harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE,
     FOREIGN KEY (middle_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
     FOREIGN KEY (worker_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL

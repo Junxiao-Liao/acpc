@@ -995,7 +995,7 @@
 }
 
 .effort-control,
-.layering-policy-field {
+.delegation-policy-field {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1009,7 +1009,7 @@
 }
 
 .effort-control button,
-.layering-policy-field button {
+.delegation-policy-field button {
   min-height: 44px;
   padding: 0.2rem 0.5rem;
 }

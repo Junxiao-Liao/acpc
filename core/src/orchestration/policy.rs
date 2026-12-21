@@ -1,4 +1,4 @@
-use crate::registry::{ActiveOrchestration, LayeringPolicy};
+use crate::registry::{ActiveOrchestration, DelegationPolicy};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrchestrationTier {
@@ -43,21 +43,21 @@ pub fn role_prompt(
     command: &str,
     token: &str,
 ) -> String {
-    let mut text = match (tier, active.layering_policy) {
+    let mut text = match (tier, active.delegation_policy) {
         (OrchestrationTier::Worker, _) => {
             "You are a bounded worker.\n- Complete only the requested task; report what changed, what you verified, and what remains.\n- Do not delegate or ask the user questions. Resolve minor ambiguities yourself and report only blocking questions to your coordinator."
                 .to_owned()
         }
-        (OrchestrationTier::Middle, LayeringPolicy::Coordinator) => format!(
+        (OrchestrationTier::Middle, DelegationPolicy::Coordinator) => format!(
             "You are a middle implementation coordinator.\n- Own only this bounded assignment. The lead owns decisions, review, and the final answer; report blocking questions to the lead instead of asking the user.\n- Do not edit the workspace or run mutating commands yourself.\n- Delegate workspace implementation to workers; coordinate and verify rather than doing broad exploration yourself.\n{COMMON_DELEGATION_RULES}"
         ),
-        (OrchestrationTier::Middle, LayeringPolicy::Encouraged) => format!(
+        (OrchestrationTier::Middle, DelegationPolicy::Flexible) => format!(
             "You are a middle implementation coordinator.\n- Own only this bounded assignment. The lead owns decisions, review, and the final answer; report blocking questions to the lead instead of asking the user.\n- Implement the bounded assignment while delegating mechanical or easily verified work to workers.\n{COMMON_DELEGATION_RULES}"
         ),
-        (OrchestrationTier::Lead, LayeringPolicy::Coordinator) => format!(
+        (OrchestrationTier::Lead, DelegationPolicy::Coordinator) => format!(
             "You are the lead coordinator.\n- Own decisions, review, and the final answer. Ask the user only when user input is genuinely needed.\n- Do not edit the workspace or run mutating shell commands yourself; do not run broad searches, read many files, or inspect long logs directly.\n{COMMON_DELEGATION_RULES}"
         ),
-        (OrchestrationTier::Lead, LayeringPolicy::Encouraged) => format!(
+        (OrchestrationTier::Lead, DelegationPolicy::Flexible) => format!(
             "You are the lead.\n- Own decisions, review, and the final answer. Ask the user only when user input is genuinely needed.\n{COMMON_DELEGATION_RULES}"
         ),
     };

@@ -509,7 +509,7 @@ pub fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestrati
                 worker,
                 worker_model: apply.worker_model.clone(),
                 worker_model_override: false,
-                layering_policy: apply.layering_policy,
+                delegation_policy: apply.delegation_policy,
             }),
         TierMode::ThreeTier => match (apply.worker_harness.clone(), apply.middle_harness.clone()) {
             (Some(worker), Some(middle)) => Some(ActiveOrchestration {
@@ -519,7 +519,7 @@ pub fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestrati
                 worker,
                 worker_model: apply.worker_model.clone(),
                 worker_model_override: false,
-                layering_policy: apply.layering_policy,
+                delegation_policy: apply.delegation_policy,
             }),
             _ => None,
         },

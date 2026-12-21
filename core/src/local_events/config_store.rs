@@ -5,7 +5,7 @@ use anyhow::{anyhow, ensure};
 
 use super::database::{LocalEventStore, now_ms};
 use crate::registry::{
-    FusionProfile, HandoffPolicy, Harness, LayeringPolicy, LocalSettings, Registry, TierMode,
+    FusionProfile, HandoffPolicy, Harness, DelegationPolicy, LocalSettings, Registry, TierMode,
     validate_harness_id, validate_profile_name,
 };
 
@@ -181,8 +181,8 @@ impl LocalEventStore {
             let worker_model = optional_text(&row, 6)?;
             let allow_flag: i64 = row.get(7)?;
             let policy_text: String = row.get(8)?;
-            let layering_policy = LayeringPolicy::parse(&policy_text)
-                .ok_or_else(|| anyhow!("stored layering policy is invalid"))?;
+            let delegation_policy = DelegationPolicy::parse(&policy_text)
+                .ok_or_else(|| anyhow!("stored delegation policy is invalid"))?;
             let theme = optional_text(&row, 9)?.unwrap_or_else(|| "auto".to_owned());
             let approval_mode = optional_text(&row, 10)?.unwrap_or_else(|| "manual".to_owned());
             let handoff_harness = optional_text(&row, 11)?;
@@ -200,7 +200,7 @@ impl LocalEventStore {
                 worker_harness,
                 worker_model,
                 allow_automated_workers: allow_flag != 0,
-                layering_policy,
+                delegation_policy,
                 theme,
                 approval_mode,
                 handoff,
@@ -260,8 +260,8 @@ impl LocalEventStore {
                 middle_model: optional_text(&row, 5)?,
                 worker_harness: optional_text(&row, 6)?,
                 worker_model: optional_text(&row, 7)?,
-                layering_policy: LayeringPolicy::parse(&row.get::<String>(8)?)
-                    .ok_or_else(|| anyhow!("stored profile layering policy is invalid"))?,
+                delegation_policy: DelegationPolicy::parse(&row.get::<String>(8)?)
+                    .ok_or_else(|| anyhow!("stored profile delegation policy is invalid"))?,
             });
         }
         Ok(profiles)
@@ -296,7 +296,7 @@ impl LocalEventStore {
                     nullable_text(profile.middle_model.as_deref()),
                     nullable_text(profile.worker_harness.as_deref()),
                     nullable_text(profile.worker_model.as_deref()),
-                    profile.layering_policy.as_str().to_owned()
+                    profile.delegation_policy.as_str().to_owned()
                 ],
             )
             .await?;
@@ -507,7 +507,7 @@ fn save_settings_tx(
                     nullable_text(settings.worker_harness.as_deref()),
                     nullable_text(settings.worker_model.as_deref()),
                     i64::from(settings.allow_automated_workers),
-                    settings.layering_policy.as_str().to_owned(),
+                    settings.delegation_policy.as_str().to_owned(),
                     settings.theme.trim().to_owned(),
                     settings.approval_mode.trim().to_owned(),
                     nullable_text(handoff_harness),

@@ -12,14 +12,14 @@ pub(super) async fn ensure_schema_compatibility(
         connection,
         "local_settings",
         "layering_policy",
-        "ALTER TABLE local_settings ADD COLUMN layering_policy TEXT NOT NULL DEFAULT 'encouraged'",
+        "ALTER TABLE local_settings ADD COLUMN layering_policy TEXT NOT NULL DEFAULT 'flexible'",
     )
     .await?;
     ensure_table_column(
         connection,
         "fusion_profiles",
         "layering_policy",
-        "ALTER TABLE fusion_profiles ADD COLUMN layering_policy TEXT NOT NULL DEFAULT 'encouraged'",
+        "ALTER TABLE fusion_profiles ADD COLUMN layering_policy TEXT NOT NULL DEFAULT 'flexible'",
     )
     .await?;
     ensure_table_column(

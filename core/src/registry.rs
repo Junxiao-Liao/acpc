@@ -122,23 +122,24 @@ impl TierMode {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum LayeringPolicy {
+pub enum DelegationPolicy {
     #[default]
-    Encouraged,
+    #[serde(alias = "encouraged")]
+    Flexible,
     Coordinator,
 }
 
-impl LayeringPolicy {
+impl DelegationPolicy {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Encouraged => "encouraged",
+            Self::Flexible => "flexible",
             Self::Coordinator => "coordinator",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "encouraged" | "encourage" => Some(Self::Encouraged),
+            "flexible" | "encouraged" | "encourage" => Some(Self::Flexible),
             "coordinator" | "compulsory_coordinator" | "compulsory-coordinator" => {
                 Some(Self::Coordinator)
             }
@@ -158,7 +159,7 @@ pub struct LocalSettings {
     pub worker_model: Option<String>,
     pub allow_automated_workers: bool,
     #[serde(default)]
-    pub layering_policy: LayeringPolicy,
+    pub delegation_policy: DelegationPolicy,
     #[serde(default = "default_theme")]
     pub theme: String,
     #[serde(default = "default_approval_mode")]
@@ -178,7 +179,7 @@ impl Default for LocalSettings {
             worker_harness: None,
             worker_model: None,
             allow_automated_workers: false,
-            layering_policy: LayeringPolicy::default(),
+            delegation_policy: DelegationPolicy::default(),
             theme: default_theme(),
             approval_mode: default_approval_mode(),
             handoff: None,
@@ -218,7 +219,7 @@ impl LocalSettings {
                     worker,
                     worker_model: self.worker_model.clone(),
                     worker_model_override: false,
-                    layering_policy: self.layering_policy,
+                    delegation_policy: self.delegation_policy,
                 })
             }
             TierMode::ThreeTier => {
@@ -231,7 +232,7 @@ impl LocalSettings {
                     worker,
                     worker_model: self.worker_model.clone(),
                     worker_model_override: false,
-                    layering_policy: self.layering_policy,
+                    delegation_policy: self.delegation_policy,
                 })
             }
         }
@@ -246,7 +247,7 @@ pub struct ActiveOrchestration {
     pub worker: String,
     pub worker_model: Option<String>,
     pub worker_model_override: bool,
-    pub layering_policy: LayeringPolicy,
+    pub delegation_policy: DelegationPolicy,
 }
 
 impl ActiveOrchestration {
@@ -270,7 +271,7 @@ pub struct FusionProfile {
     pub worker_harness: Option<String>,
     pub worker_model: Option<String>,
     #[serde(default)]
-    pub layering_policy: LayeringPolicy,
+    pub delegation_policy: DelegationPolicy,
 }
 
 pub fn validate_harness_id(id: &str) -> anyhow::Result<()> {

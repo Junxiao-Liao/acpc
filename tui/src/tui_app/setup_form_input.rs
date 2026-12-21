@@ -1,4 +1,4 @@
-use acpc_core::{LayeringPolicy, TierMode};
+use acpc_core::{DelegationPolicy, TierMode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui_app::input::UiAction;
@@ -311,10 +311,10 @@ pub fn step_tier_row(setup: &mut SetupScreen, names: &[String], row: TierRow, de
         TierRow::LeadHarness => cycle_str(names, &mut setup.lead_harness, delta),
         TierRow::MiddleHarness => cycle_str(names, &mut setup.middle_harness, delta),
         TierRow::WorkerHarness => cycle_str(names, &mut setup.worker_harness, delta),
-        TierRow::LayeringPolicy => {
-            setup.layering_policy = match setup.layering_policy {
-                LayeringPolicy::Encouraged => LayeringPolicy::Coordinator,
-                LayeringPolicy::Coordinator => LayeringPolicy::Encouraged,
+        TierRow::DelegationPolicy => {
+            setup.delegation_policy = match setup.delegation_policy {
+                DelegationPolicy::Flexible => DelegationPolicy::Coordinator,
+                DelegationPolicy::Coordinator => DelegationPolicy::Flexible,
             };
         }
         _ => {}

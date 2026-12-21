@@ -26,7 +26,7 @@ use crate::orchestration::mcp_bridge::start_http;
 use crate::orchestration::operations;
 use crate::orchestration::policy::{DelegationChannel, OrchestrationTier, role_prompt};
 use crate::orchestration::projection::ProjectionSender;
-use crate::registry::{ActiveOrchestration, LayeringPolicy, Registry};
+use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry};
 
 mod review_router;
 mod subagent;
@@ -554,7 +554,7 @@ pub struct SessionDelegation {
     pub(crate) channel: DelegationChannel,
     pub(crate) bootstrap_pending: bool,
     pub(crate) instructions: String,
-    pub(crate) layering_policy: LayeringPolicy,
+    pub(crate) delegation_policy: DelegationPolicy,
     pub(crate) system_prompt: Option<String>,
     pub(crate) mcp_servers: Vec<Value>,
 }
@@ -605,7 +605,7 @@ pub(crate) async fn configure_session_delegation(
         channel,
         bootstrap_pending,
         instructions,
-        layering_policy: active.layering_policy,
+        delegation_policy: active.delegation_policy,
         system_prompt: prompt,
         mcp_servers: servers,
     })

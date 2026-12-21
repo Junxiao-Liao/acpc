@@ -1830,7 +1830,7 @@ def coordinator_case():
             "coordinator",
             {"lead": 2, "worker": 1},
             "ipc",
-            extra_args=["--layering-policy", "coordinator"],
+            extra_args=["--delegation-policy", "coordinator"],
         )
         if completed.returncode != 0:
             raise AssertionError(f"coordinator orchestration failed: {completed.stderr}")
@@ -1855,19 +1855,19 @@ def negative_opt_in_case():
             raise AssertionError("a harness process launched before automated-worker opt-in")
 
 
-def encouraged_permission_case():
+def flexible_permission_case():
     with tempfile.TemporaryDirectory() as temporary:
-        completed, rows, events, _ = run_case(Path(temporary), "coordinator_encouraged", {"lead": 2, "worker": 1}, "ipc")
+        completed, rows, events, _ = run_case(Path(temporary), "coordinator_flexible", {"lead": 2, "worker": 1}, "ipc")
         if completed.returncode != 0:
-            raise AssertionError(f"encouraged orchestration failed: {completed.stderr}")
+            raise AssertionError(f"flexible orchestration failed: {completed.stderr}")
         assert_no_diagnostics(rows)
         responses = [row for row in rows if row.get("kind") == "permission_response"]
         mutating = next((row for row in responses if row.get("permission_kind") == "mutating"), None)
         delegation = next((row for row in responses if row.get("permission_kind") == "delegation"), None)
         if not mutating or mutating.get("selected") != "reject":
-            raise AssertionError(f"encouraged mutating permission was not posture-denied: {responses}")
+            raise AssertionError(f"flexible mutating permission was not posture-denied: {responses}")
         if not delegation or delegation.get("selected") != "allow":
-            raise AssertionError(f"encouraged delegation permission mismatch: {responses}")
+            raise AssertionError(f"flexible delegation permission mismatch: {responses}")
         requested = [event for event in events if event.get("kind") == "permission_requested"]
         resolved = [event for event in events if event.get("kind") == "permission_resolved"]
         for _ in requested:
@@ -2394,7 +2394,7 @@ def main():
     resume_case(1)
     resume_case(2)
     coordinator_case()
-    encouraged_permission_case()
+    flexible_permission_case()
     approval_origin_case()
     worker_review_case()
     negative_opt_in_case()
