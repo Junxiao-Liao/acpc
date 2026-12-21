@@ -3,7 +3,6 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget};
-use crate::tui_app::setup_input::build_fusion_apply;
 
 fn selected_effort(picker: &ModelPickerState) -> Option<String> {
     picker
@@ -54,7 +53,6 @@ pub fn apply_model_picker_choice(
                 if let Some(effort) = effort {
                     setup.lead_effort = effort;
                 }
-                return UiAction::ApplyFusion(build_fusion_apply(setup, true));
             }
             UiAction::None
         }
@@ -65,7 +63,6 @@ pub fn apply_model_picker_choice(
                 if let Some(effort) = effort {
                     setup.middle_effort = effort;
                 }
-                return UiAction::ApplyFusion(build_fusion_apply(setup, true));
             }
             UiAction::None
         }
@@ -76,7 +73,6 @@ pub fn apply_model_picker_choice(
                 if let Some(effort) = effort {
                     setup.worker_effort = effort;
                 }
-                return UiAction::ApplyFusion(build_fusion_apply(setup, true));
             }
             UiAction::None
         }

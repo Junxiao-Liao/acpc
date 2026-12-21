@@ -310,7 +310,7 @@ pub fn render_tiers_step(
                     let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
                     format!("{spin} Applying...")
                 } else {
-                    "Apply to this session".to_owned()
+                    "Save & apply to session".to_owned()
                 };
                 let btn = button_span(&label, focused, tool_color());
                 let bw = btn.content.as_ref().width() as u16;

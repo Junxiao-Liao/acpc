@@ -51,48 +51,42 @@ pub fn spawn_apply_fusion(
             if let Some(settings) = settings_to_save {
                 store.save_settings(&settings).await?;
             }
-            if apply.save_default {
+            store
+                .set_tier_preferences(
+                    Tier::Lead,
+                    &apply.lead_harness,
+                    apply.lead_model.as_deref(),
+                    apply.lead_effort.as_deref(),
+                    None,
+                )
+                .await?;
+            if let Some(harness_id) = apply.middle_harness.as_deref() {
                 store
                     .set_tier_preferences(
-                        Tier::Lead,
-                        &apply.lead_harness,
-                        apply.lead_model.as_deref(),
-                        apply.lead_effort.as_deref(),
+                        Tier::Middle,
+                        harness_id,
+                        apply.middle_model.as_deref(),
+                        apply.middle_effort.as_deref(),
                         None,
                     )
                     .await?;
-                if let Some(harness_id) = apply.middle_harness.as_deref() {
-                    store
-                        .set_tier_preferences(
-                            Tier::Middle,
-                            harness_id,
-                            apply.middle_model.as_deref(),
-                            apply.middle_effort.as_deref(),
-                            None,
-                        )
-                        .await?;
-                }
-                if let Some(harness_id) = apply.worker_harness.as_deref() {
-                    store
-                        .set_tier_preferences(
-                            Tier::Worker,
-                            harness_id,
-                            apply.worker_model.as_deref(),
-                            apply.worker_effort.as_deref(),
-                            None,
-                        )
-                        .await?;
-                }
+            }
+            if let Some(harness_id) = apply.worker_harness.as_deref() {
+                store
+                    .set_tier_preferences(
+                        Tier::Worker,
+                        harness_id,
+                        apply.worker_model.as_deref(),
+                        apply.worker_effort.as_deref(),
+                        None,
+                    )
+                    .await?;
             }
             let mut switched_to = None;
             let mut controls = None;
             let mut model_error = None;
             if let Some(live) = live {
-                if apply.save_default {
-                    live.clear_orchestration_override().await;
-                } else {
-                    live.set_orchestration_override(orchestration.clone()).await;
-                }
+                live.clear_orchestration_override().await;
                 let switching =
                     !apply.lead_harness.is_empty() && apply.lead_harness != current_harness;
                 if switching {

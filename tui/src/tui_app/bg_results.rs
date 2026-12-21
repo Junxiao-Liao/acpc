@@ -1,22 +1,8 @@
 use acpc_protocol::capabilities::filter_models;
 
 use crate::tui_app::background::{BgResult, FusionOutcome};
-use crate::tui_app::overlay_state::{Overlay, SetupStep, format_cmd_line};
+use crate::tui_app::overlay_state::{Overlay, format_cmd_line};
 use crate::tui_app::state::{ToastKind, TuiState};
-
-fn close_finished_fusion_setup(state: &mut TuiState) {
-    let should_close = matches!(
-        state.overlay.as_ref(),
-        Some(Overlay::Setup(setup))
-            if setup.step == SetupStep::Tiers
-                && setup.form.is_none()
-                && setup.pending_consent.is_none()
-                && setup.tier_dropdown.is_none()
-    );
-    if should_close {
-        state.overlay = None;
-    }
-}
 
 pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
     match result {
@@ -347,8 +333,12 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             let outcome = match outcome {
                 Ok(outcome) => outcome,
                 Err(error) => {
-                    close_finished_fusion_setup(state);
-                    state.set_toast(format!("Tier update failed: {error}"), ToastKind::Error);
+                    if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                        setup.status = format!("Tier update failed: {error}");
+                        setup.status_is_error = true;
+                    } else {
+                        state.set_toast(format!("Tier update failed: {error}"), ToastKind::Error);
+                    }
                     return;
                 }
             };
@@ -377,29 +367,43 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             if let Some(target) = switched_to.clone() {
                 state.harness = target;
                 state.clear_worker_tree();
-            } else if !has_live && !apply.lead_harness.is_empty() {
+            } else if !has_live
+                && !apply.lead_harness.is_empty()
+                && (apply.apply_to_session || !state.session_connected)
+            {
                 state.harness = apply.lead_harness.clone();
                 state.controls.current_model = apply.lead_model.clone();
             }
+            crate::tui_app::overlay_state::mark_setup_saved(state, &apply);
             if let Some(error) = model_error {
                 let message = match switched_to {
                     Some(target) => format!("Switched to {target}; model update failed: {error}"),
                     None => format!("Tier model update failed: {error}"),
                 };
-                close_finished_fusion_setup(state);
-                state.set_toast(message, ToastKind::Error);
+                if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                    setup.status = message;
+                    setup.status_is_error = true;
+                } else {
+                    state.set_toast(message, ToastKind::Error);
+                }
                 return;
             }
             let message = match (switched_to, has_live) {
                 (Some(target), _) => format!("Switched to {target}."),
-                (None, true) => format!("Tiers: {}", state.tier_summary()),
-                (None, false) => format!(
-                    "Tiers: {}",
-                    state.tier_summary()
-                ),
+                _ if !apply.apply_to_session => "Saved.".to_owned(),
+                _ => format!("Tiers: {}", state.tier_summary()),
             };
-            close_finished_fusion_setup(state);
-            state.set_toast(message, ToastKind::Success);
+            if apply.close_setup
+                && matches!(state.overlay.as_ref(), Some(Overlay::Setup(setup)) if setup.form.is_none() && setup.pending_consent.is_none())
+            {
+                state.overlay = None;
+                state.set_toast(message, ToastKind::Success);
+            } else if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
+                setup.status = message;
+                setup.status_is_error = false;
+            } else {
+                state.set_toast(message, ToastKind::Success);
+            }
         }
         BgResult::HarnessModelsLoaded {
             op_id,

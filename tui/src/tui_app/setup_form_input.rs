@@ -6,7 +6,7 @@ use crate::tui_app::overlay_state::{
     HarnessForm, HarnessFormSlot, ModelPickerState, ModelPickerTarget, SetupScreen, TierRow,
     non_empty,
 };
-use crate::tui_app::setup_input::{build_fusion_apply, open_model_picker_for_setup_row};
+use crate::tui_app::setup_input::open_model_picker_for_setup_row;
 use crate::tui_app::text_input::TextInput;
 
 pub fn handle_form_key(setup: &mut SetupScreen, key: KeyEvent) -> UiAction {
@@ -284,7 +284,7 @@ pub fn handle_models_step_key(
                 }
                 _ => {}
             }
-            UiAction::ApplyFusion(build_fusion_apply(setup, true))
+            UiAction::None
         }
         KeyCode::Enter => {
             *open_picker = open_model_picker_for_setup_row(setup, setup.model_selected);

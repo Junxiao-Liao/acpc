@@ -163,6 +163,21 @@ pub struct TierDropdown {
     pub scroll: usize,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct TierDraft {
+    pub tier_mode: TierMode,
+    pub delegation_policy: DelegationPolicy,
+    pub lead_harness: String,
+    pub lead_model: String,
+    pub lead_effort: String,
+    pub middle_harness: String,
+    pub middle_model: String,
+    pub middle_effort: String,
+    pub worker_harness: String,
+    pub worker_model: String,
+    pub worker_effort: String,
+}
+
 #[derive(Clone)]
 pub struct SetupScreen {
     pub first_run: bool,
@@ -199,10 +214,36 @@ pub struct SetupScreen {
     pub worker_effort: String,
     pub tier_focused: usize,
     pub tier_dropdown: Option<TierDropdown>,
+    pub saved_draft: Option<TierDraft>,
+    pub pending_discard: bool,
     pub model_selected: usize,
     pub model_scroll: usize,
     pub status: String,
     pub status_is_error: bool,
+}
+
+pub fn mark_setup_saved(state: &mut crate::tui_app::state::TuiState, apply: &crate::tui_app::input::FusionApply) {
+    let Some(Overlay::Setup(setup)) = state.overlay.as_mut() else {
+        return;
+    };
+    let mut baseline = setup.saved_draft.take().unwrap_or_else(|| setup.tier_draft());
+    baseline.tier_mode = apply.tier_mode;
+    baseline.delegation_policy = apply.delegation_policy;
+    baseline.lead_harness = apply.lead_harness.clone();
+    baseline.lead_model = apply.lead_model.clone().unwrap_or_default();
+    baseline.lead_effort = apply.lead_effort.clone().unwrap_or_default();
+    if apply.middle_harness.is_some() {
+        baseline.middle_harness = apply.middle_harness.clone().unwrap_or_default();
+        baseline.middle_model = apply.middle_model.clone().unwrap_or_default();
+        baseline.middle_effort = apply.middle_effort.clone().unwrap_or_default();
+    }
+    if apply.worker_harness.is_some() {
+        baseline.worker_harness = apply.worker_harness.clone().unwrap_or_default();
+        baseline.worker_model = apply.worker_model.clone().unwrap_or_default();
+        baseline.worker_effort = apply.worker_effort.clone().unwrap_or_default();
+    }
+    setup.saved_draft = Some(baseline);
+    setup.pending_discard = false;
 }
 
 impl SetupScreen {
@@ -248,6 +289,8 @@ impl SetupScreen {
             worker_effort: String::new(),
             tier_focused: 0,
             tier_dropdown: None,
+            saved_draft: None,
+            pending_discard: false,
             model_selected: 0,
             model_scroll: 0,
             status: String::new(),
@@ -286,6 +329,7 @@ impl SetupScreen {
         if adopt_tier_values {
             self.tier_mode = settings.tier_mode;
             self.delegation_policy = settings.delegation_policy;
+            self.pending_discard = false;
             self.lead_harness =
                 if !active_harness.is_empty() && names.iter().any(|n| n == active_harness) {
                     active_harness.to_owned()
@@ -353,7 +397,33 @@ impl SetupScreen {
                 self.middle_harness = self.worker_harness.clone();
             }
         }
+        if adopt_tier_values {
+            self.saved_draft = Some(self.tier_draft());
+        }
         self.clamp_selections();
+    }
+
+    pub fn tier_draft(&self) -> TierDraft {
+        TierDraft {
+            tier_mode: self.tier_mode,
+            delegation_policy: self.delegation_policy,
+            lead_harness: self.lead_harness.clone(),
+            lead_model: self.lead_model.clone(),
+            lead_effort: self.lead_effort.clone(),
+            middle_harness: self.middle_harness.clone(),
+            middle_model: self.middle_model.clone(),
+            middle_effort: self.middle_effort.clone(),
+            worker_harness: self.worker_harness.clone(),
+            worker_model: self.worker_model.clone(),
+            worker_effort: self.worker_effort.clone(),
+        }
+    }
+
+    pub fn tiers_dirty(&self) -> bool {
+        match &self.saved_draft {
+            Some(saved) => *saved != self.tier_draft(),
+            None => false,
+        }
     }
 
     pub fn clamp_selections(&mut self) {

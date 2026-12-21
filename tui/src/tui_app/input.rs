@@ -29,7 +29,8 @@ pub struct FusionApply {
     pub worker_effort: Option<String>,
     pub delegation_policy: DelegationPolicy,
     pub allow_automated_workers: bool,
-    pub save_default: bool,
+    pub apply_to_session: bool,
+    pub close_setup: bool,
 }
 
 pub enum UiAction {

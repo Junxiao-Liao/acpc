@@ -103,7 +103,9 @@ pub(crate) fn handle_tiers_step_key(setup: &mut SetupScreen, key: KeyEvent) -> U
                 UiAction::None
             }
             TierRow::SaveDefaults | TierRow::ApplySession => {
-                UiAction::ApplyFusion(build_fusion_apply(setup, focused == TierRow::SaveDefaults))
+                let mut apply = build_fusion_apply(setup);
+                apply.apply_to_session = focused == TierRow::ApplySession;
+                UiAction::ApplyFusion(apply)
             }
         },
         _ => UiAction::None,

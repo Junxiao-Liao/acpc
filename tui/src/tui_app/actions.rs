@@ -248,7 +248,7 @@ pub async fn apply_idle_action(
             }
         }
         UiAction::ApplyFusion(apply) => {
-            let settings_to_save = apply.save_default.then(|| {
+            let settings_to_save = Some({
                 let mut next_settings = state
                     .cached_setup
                     .as_ref()
@@ -269,6 +269,7 @@ pub async fn apply_idle_action(
                 next_settings
             });
             let orchestration = orchestration_from_apply(&apply);
+            let apply_to_session = apply.apply_to_session;
             let (op_id, cancel) = state.start_pending_op(
                 PendingOpKind::ApplyingFusion,
                 "Applying tier configuration...",
@@ -280,7 +281,11 @@ pub async fn apply_idle_action(
                     apply,
                     orchestration,
                     settings_to_save,
-                    live: active.as_ref().map(|live| live.live.clone()),
+                    live: if apply_to_session {
+                        active.as_ref().map(|live| live.live.clone())
+                    } else {
+                        None
+                    },
                     current_harness: state.harness.clone(),
                     current_model: state.controls.current_model.clone(),
                     local_cwd: local_cwd.to_path_buf(),

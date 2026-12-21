@@ -12,7 +12,8 @@ use crate::tui_app::setup_steps_render::{render_consent_view, render_harness_for
 use crate::tui_app::setup_tiers_render::render_tiers_step;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{
-    SPINNER, accent_style, err_color, ok_color, text_faint_color, text_muted_style, tool_color,
+    SPINNER, accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_style,
+    tool_color,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, render_screen_chrome};
 
@@ -185,22 +186,36 @@ fn render_step_strip(frame: &mut Frame<'_>, area: Rect, setup: &SetupScreen, hit
     }
 
     let can_start = !setup.configured.is_empty();
+    let dirty = !setup.first_run && setup.tiers_dirty();
     let cta_label = if setup.first_run {
         if can_start {
-            " Start Session "
+            " Start Session ".to_owned()
         } else {
-            " Add ≥1 harness to start "
+            " Add ≥1 harness to start ".to_owned()
         }
+    } else if dirty {
+        " Save & Close ".to_owned()
     } else {
-        " ✓ Done "
+        " Close ".to_owned()
     };
+    let mut trailing_w = 0u16;
+    let mut trailing: Vec<Span<'static>> = Vec::new();
+    if dirty {
+        let badge = " ● unsaved ";
+        trailing_w += badge.width() as u16;
+        trailing.push(Span::styled(
+            badge,
+            accent_style().add_modifier(Modifier::BOLD),
+        ));
+    }
     let cta_w = cta_label.width() as u16;
-    let right_x = area.x + area.width.saturating_sub(cta_w + 1);
+    trailing_w += cta_w + 1;
+    let right_x = area.x + area.width.saturating_sub(trailing_w);
     if right_x > col + 1 {
         let pad = (right_x - col) as usize;
         spans.push(Span::raw(" ".repeat(pad)));
-        spans.push(Span::styled(
-            cta_label,
+        spans.extend(trailing);
+        let cta_style = if setup.first_run {
             if can_start {
                 Style::default()
                     .fg(crate::tui_app::theme::on_accent_color())
@@ -208,11 +223,19 @@ fn render_step_strip(frame: &mut Frame<'_>, area: Rect, setup: &SetupScreen, hit
                     .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(text_faint_color())
-            },
-        ));
+            }
+        } else if dirty {
+            Style::default()
+                .fg(crate::tui_app::theme::on_accent_color())
+                .bg(accent_color())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            text_muted_style()
+        };
+        spans.push(Span::styled(cta_label, cta_style));
         if can_start {
             hit_map.push_target(
-                Rect::new(right_x, area.y, cta_w, 1),
+                Rect::new(area.x + area.width.saturating_sub(cta_w + 1), area.y, cta_w, 1),
                 HitTarget::SetupStartSession,
             );
         }

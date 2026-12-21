@@ -80,6 +80,13 @@ pub fn dispatch_setup_click(
                 if setup.first_run {
                     return start_session_from_setup(&setup);
                 }
+                if setup.tiers_dirty() {
+                    let mut apply = build_fusion_apply(&setup);
+                    apply.apply_to_session = false;
+                    apply.close_setup = true;
+                    state.overlay = Some(Overlay::Setup(setup));
+                    return UiAction::ApplyFusion(apply);
+                }
             }
             UiAction::None
         }
@@ -334,8 +341,9 @@ pub fn dispatch_setup_click(
         HitTarget::FusionAction(kind) => {
             if let Some(Overlay::Setup(mut setup)) = state.overlay.take() {
                 setup.tier_dropdown = None;
-                let save_default = kind == "save";
-                let action = UiAction::ApplyFusion(build_fusion_apply(&setup, save_default));
+                let mut apply = build_fusion_apply(&setup);
+                apply.apply_to_session = kind == "session";
+                let action = UiAction::ApplyFusion(apply);
                 state.overlay = Some(Overlay::Setup(setup));
                 return action;
             }

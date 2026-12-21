@@ -20,6 +20,25 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
         return UiAction::None;
     };
 
+    if setup.pending_discard {
+        match key.code {
+            KeyCode::Enter => {
+                return UiAction::None;
+            }
+            KeyCode::Esc => {
+                setup.pending_discard = false;
+                setup.status.clear();
+                setup.status_is_error = false;
+                state.overlay = Some(Overlay::Setup(setup));
+                return UiAction::None;
+            }
+            _ => {
+                state.overlay = Some(Overlay::Setup(setup));
+                return UiAction::None;
+            }
+        }
+    }
+
     if key.code == KeyCode::Esc {
         if setup.loading {
             return UiAction::None;
@@ -60,6 +79,13 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
         if setup.first_run && setup.configured.is_empty() {
             state.overlay = Some(Overlay::Setup(setup));
             return UiAction::Quit;
+        }
+        if setup.tiers_dirty() {
+            setup.pending_discard = true;
+            setup.status = "Discard unsaved changes? (Enter discard · Esc keep editing)".to_owned();
+            setup.status_is_error = true;
+            state.overlay = Some(Overlay::Setup(setup));
+            return UiAction::None;
         }
         return UiAction::None;
     }
@@ -203,10 +229,12 @@ pub fn handle_setup_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
 }
 
 pub fn start_session_from_setup(setup: &SetupScreen) -> UiAction {
-    UiAction::ApplyFusion(build_fusion_apply(setup, true))
+    let mut apply = build_fusion_apply(setup);
+    apply.close_setup = true;
+    UiAction::ApplyFusion(apply)
 }
 
-pub fn build_fusion_apply(setup: &SetupScreen, save_default: bool) -> FusionApply {
+pub fn build_fusion_apply(setup: &SetupScreen) -> FusionApply {
     FusionApply {
         tier_mode: setup.tier_mode,
         lead_harness: setup.lead_harness.clone(),
@@ -229,7 +257,8 @@ pub fn build_fusion_apply(setup: &SetupScreen, save_default: bool) -> FusionAppl
             .flatten(),
         delegation_policy: setup.delegation_policy,
         allow_automated_workers: setup.tier_mode != TierMode::Solo,
-        save_default,
+        apply_to_session: true,
+        close_setup: false,
     }
 }
 
