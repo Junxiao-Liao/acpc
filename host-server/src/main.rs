@@ -1,5 +1,6 @@
 rust_i18n::i18n!("locales");
 
+mod cli_strings;
 mod parent_pipe;
 
 use std::future::IntoFuture;
@@ -14,6 +15,13 @@ use acpc_host_server::hosted_auth::{self, HostedAuth};
 use acpc_host_server::{HostState, router};
 use anyhow::{anyhow, bail, ensure};
 use clap::Parser;
+use rust_i18n::t;
+
+use cli_strings::{
+    AUTH_MODE_CANNOT_COMBINE_LOCAL, HELP_LOG_FILE, HELP_SHUTDOWN_ON_STDIN_EOF, HELP_TRACE_ACP,
+    INVALID_WORKSPACE_ROOT, LOCAL_MODE_REQUIRES_WORKSPACE_ROOT, OPERATOR_TOKEN_INVALID,
+    OPERATOR_TOKEN_LINE_TOO_LONG,
+};
 use tokio::net::TcpListener;
 
 #[derive(Parser)]
@@ -25,12 +33,12 @@ struct Arguments {
     #[arg(
         long,
         value_name = "PATH",
-        help = "Write verbose structured diagnostic logs to this file (or set ACPC_LOG)"
+        help = t!(HELP_LOG_FILE).into_owned()
     )]
     log_file: Option<PathBuf>,
     #[arg(
         long,
-        help = "Trace raw redacted ACP wire frames into the acpc logs directory (or set ACPC_LOG_ACP=1)"
+        help = t!(HELP_TRACE_ACP).into_owned()
     )]
     trace_acp: bool,
     #[arg(long)]
@@ -43,7 +51,7 @@ struct Arguments {
         long,
         requires = "workspace_root",
         conflicts_with_all = ["auth_config", "check_hosted_runtime"],
-        help = "Stop the local host and its live sessions when the parent stdin pipe closes"
+        help = t!(HELP_SHUTDOWN_ON_STDIN_EOF).into_owned()
     )]
     shutdown_on_stdin_eof: bool,
     #[arg(long, requires = "auth_config")]
@@ -62,7 +70,7 @@ async fn main() -> anyhow::Result<()> {
     if let Some(auth_config) = args.auth_config {
         ensure!(
             args.data_dir.is_none() && args.workspace_root.is_none(),
-            "auth mode cannot be combined with local mode"
+            t!(AUTH_MODE_CANNOT_COMBINE_LOCAL).to_string()
         );
         let hosted = open_hosted_auth(&auth_config, args.secret_chat_runtime.as_deref()).await?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;
@@ -77,7 +85,7 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     let Some(workspace_root) = args.workspace_root else {
-        bail!("local mode requires --workspace-root");
+        bail!(t!(LOCAL_MODE_REQUIRES_WORKSPACE_ROOT).to_string());
     };
     let data_dir = match args.data_dir {
         Some(path) => path,
@@ -130,6 +138,13 @@ async fn open_hosted_auth(
     }
 }
 
+#[cfg(not(target_os = "linux"))]
+use cli_strings::HOSTED_RUNTIME_CHECKS_REQUIRE_LINUX;
+#[cfg(target_os = "linux")]
+use cli_strings::HOSTED_RUNTIME_READY;
+#[cfg(not(target_os = "linux"))]
+use cli_strings::SECRET_CHAT_HOSTING_REQUIRES_LINUX;
+
 #[cfg(target_os = "linux")]
 async fn open_secret_chat_hosting(
     path: &std::path::Path,
@@ -143,19 +158,19 @@ async fn open_secret_chat_hosting(
     _: &std::path::Path,
     _: &std::path::Path,
 ) -> anyhow::Result<HostedAuth> {
-    Err(anyhow!("secret chat hosting requires Linux"))
+    Err(anyhow!(t!(SECRET_CHAT_HOSTING_REQUIRES_LINUX).to_string()))
 }
 
 #[cfg(target_os = "linux")]
 async fn check_hosted_runtime(path: &std::path::Path) -> anyhow::Result<()> {
     acpc_host_server::hosted_runtime::check(path).await?;
-    println!("Hosted runtime ready");
+    println!("{}", t!(HOSTED_RUNTIME_READY));
     Ok(())
 }
 
 #[cfg(not(target_os = "linux"))]
 async fn check_hosted_runtime(_: &std::path::Path) -> anyhow::Result<()> {
-    Err(anyhow!("hosted runtime checks require Linux"))
+    Err(anyhow!(t!(HOSTED_RUNTIME_CHECKS_REQUIRE_LINUX).to_string()))
 }
 
 fn read_operator_token() -> anyhow::Result<String> {
@@ -170,7 +185,7 @@ fn read_operator_token() -> anyhow::Result<String> {
         }
         bytes.push(byte[0]);
         if bytes.len() > 66 {
-            bail!("operator token line exceeds the length limit");
+            bail!(t!(OPERATOR_TOKEN_LINE_TOO_LONG).to_string());
         }
         if byte[0] == b'\n' {
             break;
@@ -182,10 +197,11 @@ fn read_operator_token() -> anyhow::Result<String> {
     if bytes.last() == Some(&b'\r') {
         bytes.pop();
     }
-    let token = String::from_utf8(bytes).map_err(|_| anyhow!("operator token is invalid"))?;
+    let token =
+        String::from_utf8(bytes).map_err(|_| anyhow!(t!(OPERATOR_TOKEN_INVALID).to_string()))?;
     ensure!(
         token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()),
-        "operator token is invalid"
+        t!(OPERATOR_TOKEN_INVALID).to_string()
     );
     Ok(token)
 }
@@ -194,7 +210,7 @@ async fn canonical_directory(path: &std::path::Path) -> anyhow::Result<PathBuf> 
     let path = tokio::fs::canonicalize(path).await?;
     ensure!(
         tokio::fs::metadata(&path).await?.is_dir(),
-        "invalid workspace root"
+        t!(INVALID_WORKSPACE_ROOT).to_string()
     );
     Ok(path)
 }
