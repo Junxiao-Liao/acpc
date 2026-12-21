@@ -7,13 +7,12 @@ LEAF_TASK = "released nested task"
 LEAF_REPORT = "released leaf report"
 MIDDLE_REPORT = "released middle report"
 WORKER_ROLE = "You are a bounded worker"
-MIDDLE_ROLE = "You are a middle implementation coordinator."
-LEAD_ROLE = "You are the lead."
+MIDDLE_ROLE = "You are a middle "
+LEAD_ROLE = "You are the lead"
 JOIN_MARKER = "ACPC SUBAGENT JOIN"
 
 HANDLE_PATTERN = re.compile(
     r"handle[^0-9a-f]{0,8}([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
-TOKEN_PATTERN = re.compile(r"\bacpc-worker\s+spawn\s+([0-9a-f]{64})\s")
 
 
 def decide(full_text, last_kind, last_text, tier, channel):
@@ -24,10 +23,7 @@ def decide(full_text, last_kind, last_text, tier, channel):
                 return ("error", f"spawn output without handle: {last_text[:160]}")
             if channel == "mcp":
                 return ("await", handle.group(1))
-            token = TOKEN_PATTERN.search(full_text)
-            if token is None:
-                return ("error", "spawn output but no helper token in conversation")
-            return ("bash", f"acpc-worker await {token.group(1)} {handle.group(1)}")
+            return ("bash", f"acpc-worker await {handle.group(1)}")
         if "outcome" in last_text or "review" in last_text:
             if MIDDLE_ROLE in full_text and LEAD_ROLE not in full_text:
                 return ("text", MIDDLE_REPORT)
@@ -40,11 +36,8 @@ def decide(full_text, last_kind, last_text, tier, channel):
     if MIDDLE_ROLE in full_text:
         if channel == "mcp":
             return ("spawn", "leaf", LEAF_TASK)
-        token = TOKEN_PATTERN.search(full_text)
-        if token is None:
-            return ("error", "middle prompt without helper token")
         import shlex
-        return ("bash", f"acpc-worker spawn {token.group(1)} leaf {shlex.quote(LEAF_TASK)}")
+        return ("bash", f"acpc-worker spawn --label leaf {shlex.quote(LEAF_TASK)}")
     if LEAD_ROLE in full_text:
         return ("spawn", "coordinator", MIDDLE_TASK)
     return ("error", f"unrecognized request: {last_text[:160]}")
