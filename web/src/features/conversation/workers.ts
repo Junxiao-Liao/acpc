@@ -1,5 +1,6 @@
 import { record } from '../../hosted/activityProjection'
 import type { SessionEvent } from './types'
+import { joinParts, STRINGS } from '../../strings'
 
 const MAX_WORKER_MESSAGES = 64
 const MAX_WORKER_ACTIVITIES = 96
@@ -126,7 +127,7 @@ function emptyWorker(id: string, seq: number): WorkerNode {
     task: '',
     report: '',
     summary: '',
-    usage: { costCurrency: 'USD', partialCost: false },
+    usage: { costCurrency: STRINGS.common.workers.defaultCostCurrency, partialCost: false },
     messages: [],
     activities: [],
     approvalIds: [],
@@ -195,7 +196,7 @@ function upsertActivity(worker: WorkerNode, activity: WorkerActivityInput, repla
   if (index === -1) {
     worker.activities.push({
       ...activity,
-      title: activity.title ?? 'Activity',
+      title: activity.title ?? STRINGS.chat.workers.defaultActivityTitle,
     })
   } else {
     const previous = worker.activities[index]
@@ -228,7 +229,7 @@ function applyTool(worker: WorkerNode, update: Record<string, unknown>) {
   if (callId === undefined) return
   const existingActivity = worker.activities.find((item) => item.id === `tool:${callId}`)
   const title = typeof update.title === 'string' && update.title.trim() !== '' ? update.title : typeof update.name === 'string' ? update.name : undefined
-  const displayTitle = title ?? existingActivity?.title ?? 'Tool call'
+  const displayTitle = title ?? existingActivity?.title ?? STRINGS.chat.workers.toolCall
   const status = typeof update.status === 'string' ? update.status : undefined
   if (status === 'deleted' || update.deleted === true) {
     if (existingActivity !== undefined) {
@@ -262,7 +263,7 @@ function applyText(worker: WorkerNode, kind: 'output' | 'thought', update: Recor
     return
   }
   if (text === '') return
-  upsertActivity(worker, { id: `${kind}:${messageId}`, kind, title: kind === 'thought' ? 'Thinking' : 'Output', text }, full)
+  upsertActivity(worker, { id: `${kind}:${messageId}`, kind, title: kind === 'thought' ? STRINGS.chat.workers.thinking : STRINGS.chat.workers.output, text }, full)
 }
 
 function applyPlan(worker: WorkerNode, update: Record<string, unknown>) {
@@ -274,10 +275,10 @@ function applyPlan(worker: WorkerNode, update: Record<string, unknown>) {
       const item = record(entry)
       const content = typeof item?.content === 'string' ? item.content : ''
       const status = typeof item?.status === 'string' ? item.status : 'pending'
-      return content === '' ? '' : `${status}: ${content}`
+      return content === '' ? '' : STRINGS.chat.workers.statusContent(status, content)
     }).filter((line) => line !== '').join('\n')
   }
-  if (text !== '') upsertActivity(worker, { id: 'plan', kind: 'plan', title: 'Plan', text: bounded(text) }, true)
+  if (text !== '') upsertActivity(worker, { id: 'plan', kind: 'plan', title: STRINGS.chat.workers.plan, text: bounded(text) }, true)
 }
 
 function applyUsage(worker: WorkerNode, update: Record<string, unknown>) {
@@ -392,9 +393,9 @@ function applyPermissionEvent(workers: Map<string, WorkerNode>, event: SessionEv
   const decisionId = typeof card?.decision_id === 'string' ? card.decision_id : typeof event.decision_id === 'string' ? event.decision_id : undefined
   if (origin === '' || decisionId === undefined) return
   for (const worker of workers.values()) {
-    const tier = worker.tier === 'middle' ? 'Middle' : worker.tier === 'worker' ? 'Worker' : ''
-    const named = [worker.name, worker.id, worker.title].some((part) => part !== '' && (origin === part || origin.endsWith(` · ${part}`)))
-    const scoped = tier === '' || origin === worker.id || origin.startsWith(`${tier} ·`)
+    const tier = STRINGS.chat.workers.permissionTier(worker.tier)
+    const named = [worker.name, worker.id, worker.title].some((part) => part !== '' && (origin === part || origin.endsWith(STRINGS.chat.workers.permissionOriginSuffix(part))))
+    const scoped = tier === '' || origin === worker.id || origin.startsWith(STRINGS.chat.workers.permissionTierPrefix(tier))
     if (!named || !scoped || worker.approvalIds.includes(decisionId)) continue
     worker.approvalIds.push(decisionId)
     dirty?.add(worker.id)
@@ -569,7 +570,7 @@ export function workerActive(worker: WorkerNode): boolean {
 }
 
 export function latestWorkerActivity(worker: WorkerNode): string {
-  if (worker.approvalIds.length > 0) return 'approval required'
+  if (worker.approvalIds.length > 0) return STRINGS.chat.workers.approvalRequired
   if ((worker.status === 'failed' || worker.status === 'cancelled') && worker.summary !== '') return firstLine(worker.summary, 120)
   if (worker.currentTool !== undefined) return worker.currentTool
   for (let index = worker.activities.length - 1; index >= 0; index -= 1) {
@@ -583,19 +584,16 @@ export function latestWorkerActivity(worker: WorkerNode): string {
 export function workerElapsedLabel(worker: WorkerNode, now: number): string {
   const end = worker.endedAtMs ?? now
   const seconds = Math.max(0, Math.floor((end - worker.startedAtMs) / 1000))
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m`
-  return `${Math.floor(minutes / 60)}h`
+  return STRINGS.common.workers.elapsedLabel(seconds)
 }
 
 export function workerUsageLabel(worker: WorkerNode): string {
   const parts: string[] = []
   if (worker.usage.used !== undefined) {
-    parts.push(worker.usage.size !== undefined ? `ctx ${worker.usage.used}/${worker.usage.size}` : `ctx ${worker.usage.used}`)
+    parts.push(STRINGS.common.workers.contextUsageLabel(worker.usage.used, worker.usage.size))
   }
   if (worker.usage.costAmount !== undefined) {
-    parts.push(`${worker.usage.partialCost ? '~' : ''}${worker.usage.costAmount.toFixed(4)} ${worker.usage.costCurrency}`)
+    parts.push(STRINGS.common.workers.costUsageLabel(worker.usage.partialCost, worker.usage.costAmount.toFixed(4), worker.usage.costCurrency))
   }
-  return parts.join(' · ')
+  return joinParts(parts)
 }

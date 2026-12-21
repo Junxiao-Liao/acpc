@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import type { ThemeChoice } from './theme'
 import { applyTheme, rememberTheme, storedTheme } from './theme'
+import { STRINGS } from '../../strings'
 
 export function ThemeToggle({
   controlledChoice,
@@ -25,9 +26,9 @@ export function ThemeToggle({
   }, [choice])
   return (
     <label className="theme-toggle">
-      <span>Theme</span>
+      <span>{STRINGS.settings.theme.theme}</span>
       <select
-        aria-label="Theme"
+        aria-label={STRINGS.settings.theme.theme}
         value={choice}
         disabled={disabled}
         onChange={(event) => {
@@ -39,9 +40,9 @@ export function ThemeToggle({
           }
         }}
       >
-        <option value="auto">Auto</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
+        <option value="auto">{STRINGS.settings.theme.auto}</option>
+        <option value="light">{STRINGS.settings.theme.light}</option>
+        <option value="dark">{STRINGS.settings.theme.dark}</option>
       </select>
     </label>
   )

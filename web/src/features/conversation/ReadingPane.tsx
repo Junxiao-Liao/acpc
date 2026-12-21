@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
+import { STRINGS } from '../../strings'
 
-export function MoreMenu({ children, label = 'More' }: { children: ReactNode; label?: string }) {
+export function MoreMenu({ children, label = STRINGS.common.actions.more }: { children: ReactNode; label?: string }) {
   const ref = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
@@ -62,7 +63,7 @@ export function ReadingPane({
   onScroll?: () => void
 }) {
   return (
-    <section className="reading-pane" aria-label="Conversation">
+    <section className="reading-pane" aria-label={STRINGS.chat.conversation.conversation}>
       <header className="desk-toolbar">
         <div className="desk-title-group">
           <h1>{title}</h1>

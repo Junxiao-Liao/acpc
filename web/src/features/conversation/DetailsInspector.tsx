@@ -4,6 +4,7 @@ import { useSheetDismiss } from '../useSheetDismiss'
 import { UsageBadge } from '../../hosted/UsageBadge'
 import type { SessionEvent } from './types'
 import type { WorkerNode } from './workers'
+import { STRINGS } from '../../strings'
 
 export function DetailsInspector({
   events,
@@ -17,22 +18,22 @@ export function DetailsInspector({
   const closeRef = useRef<HTMLButtonElement>(null)
   useSheetDismiss(onClose, closeRef)
   return (
-    <section className="create-panel" aria-label="Conversation details">
+    <section className="create-panel" aria-label={STRINGS.chat.details.conversationDetails}>
       <div className="panel-header-row">
-        <strong>Workers and usage</strong>
+        <strong>{STRINGS.chat.details.workersAndUsage}</strong>
         <button ref={closeRef} type="button" className="quiet-button" onClick={onClose}>
-          Close
+          {STRINGS.common.actions.close}
         </button>
       </div>
       <UsageBadge events={events} />
       {workers.length === 0 ? (
-        <p className="muted-block">No worker activity yet.</p>
+        <p className="muted-block">{STRINGS.chat.details.noWorkerActivity}</p>
       ) : (
         <ul className="nav-list">
           {workers.map((worker) => (
             <li key={worker.id} className="muted-block">
-              <strong>{worker.title}</strong> [{worker.status}] {worker.summary}
-              {worker.effort !== undefined && <span className="muted-inline"> · {worker.effort}</span>}
+              <strong>{worker.title}</strong>{STRINGS.chat.details.statusSummary(worker.status, worker.summary)}
+              {worker.effort !== undefined && <span className="muted-inline">{STRINGS.chat.details.effortSuffix(worker.effort)}</span>}
             </li>
           ))}
         </ul>

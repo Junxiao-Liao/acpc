@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { ReactNode } from 'react'
 
+import { STRINGS } from '../../strings'
+
 export type DecisionDockItem = {
   id: string
   title: string
@@ -70,12 +72,12 @@ export function DecisionDock({
 
   if (focusMissing && !showOthers) {
     return (
-      <section className="decision-dock" aria-label="Pending decisions">
-        <h2 className="decision-title">That request is no longer pending</h2>
-        <p className="decision-details">It may have expired or been resolved elsewhere.</p>
+      <section className="decision-dock" aria-label={STRINGS.chat.decisions.pendingDecisions}>
+        <h2 className="decision-title">{STRINGS.chat.decisions.noLongerPending}</h2>
+        <p className="decision-details">{STRINGS.chat.decisions.mayHaveResolved}</p>
         {items.length > 0 && (
           <button type="button" className="quiet-button" onClick={() => setShowOthers(true)}>
-            Show other pending requests
+            {STRINGS.chat.decisions.showOtherPending}
           </button>
         )}
       </section>
@@ -86,11 +88,11 @@ export function DecisionDock({
   const currentIndex = Math.max(0, items.findIndex((item) => item.id === activeId))
   const current = items[currentIndex]
   return (
-    <section className="decision-dock" aria-label="Pending decisions" onKeyDownCapture={guardKeys}>
+    <section className="decision-dock" aria-label={STRINGS.chat.decisions.pendingDecisions} onKeyDownCapture={guardKeys}>
       <header className="decision-dock-header">
         <div>
-          <strong>Needs review {currentIndex + 1} of {items.length}</strong>
-          <span className="decision-origin">{current.origin}{current.scope !== undefined ? ` · ${current.scope}` : ''}</span>
+          <strong>{STRINGS.chat.decisions.needsReview(currentIndex + 1, items.length)}</strong>
+          <span className="decision-origin">{current.origin}{current.scope !== undefined ? STRINGS.chat.decisions.scope(current.scope) : ''}</span>
         </div>
         {items.length > 1 && (
           <button
@@ -98,7 +100,7 @@ export function DecisionDock({
             className="quiet-button"
             onClick={() => setSelectedId(items[(currentIndex + 1) % items.length].id)}
           >
-            Next
+            {STRINGS.chat.decisions.next}
           </button>
         )}
       </header>

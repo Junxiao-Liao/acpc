@@ -3,6 +3,7 @@ import { memo, useEffect, useState } from 'react'
 import { formatActor } from '../../hosted/activityProjection'
 import type { WorkerTreeRow } from './workers'
 import { latestWorkerActivity, workerActive, workerAttention, workerElapsedLabel, workerUsageLabel } from './workers'
+import { STRINGS } from '../../strings'
 
 function glyph(status: string): string {
   if (status === 'running') return '●'
@@ -17,9 +18,7 @@ function statusLabel(status: string): string {
 }
 
 function tierLabel(tier: string): string {
-  if (tier === 'middle') return 'Middle'
-  if (tier === 'worker') return 'Worker'
-  return tier.charAt(0).toUpperCase() + tier.slice(1)
+  return STRINGS.chat.crew.tierLabel(tier)
 }
 
 export const CrewStrip = memo(function CrewStrip({
@@ -40,11 +39,11 @@ export const CrewStrip = memo(function CrewStrip({
   const attentionCount = rows.filter((row) => workerAttention(row.worker)).length
   const activeCount = rows.filter((row) => workerActive(row.worker)).length
   return (
-    <section className="crew-strip" aria-label="Worker crew">
+    <section className="crew-strip" aria-label={STRINGS.chat.crew.label}>
       <div className="crew-strip-head">
-        <strong>Crew</strong>
+        <strong>{STRINGS.chat.crew.title}</strong>
         <span className="muted-inline">
-          {activeCount} active{attentionCount > 0 ? ` · ${attentionCount} need${attentionCount === 1 ? 's' : ''} attention` : ''}
+          {STRINGS.chat.crew.activeSummary(activeCount, attentionCount)}
         </span>
       </div>
       <ol className="crew-strip-list">
@@ -63,7 +62,7 @@ export const CrewStrip = memo(function CrewStrip({
                 onClick={() => onOpenWorker(worker.id)}
               >
                 <span className="crew-tree-indent" style={{ paddingInlineStart: `${row.depth * 1.1}rem` }}>
-                  {row.depth > 0 && <span className="crew-tree-branch">↳</span>}
+                  {row.depth > 0 && <span className="crew-tree-branch">{STRINGS.common.workers.treeBranch}</span>}
                   <span className="worker-anchor-glyph" data-tone={worker.status === 'cancelled' || worker.approvalIds.length > 0 ? 'cancelled' : workerAttention(worker) ? 'failed' : workerActive(worker) ? 'active' : 'neutral'}>
                     {glyph(worker.status)}
                   </span>

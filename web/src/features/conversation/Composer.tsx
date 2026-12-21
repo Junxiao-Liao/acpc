@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 
+import { STRINGS } from '../../strings'
+
 type ComposerProps = {
   draft: string
   setDraft: (value: string) => void
@@ -22,8 +24,8 @@ export function Composer({
   onSend,
   disabled,
   sending,
-  placeholder = 'Write a message',
-  label = 'Message',
+  placeholder = STRINGS.chat.composer.writeMessage,
+  label = STRINGS.chat.composer.message,
   control,
 }: ComposerProps) {
   const areaRef = useRef<HTMLTextAreaElement>(null)
@@ -67,7 +69,7 @@ export function Composer({
           disabled={disabled}
         />
         <button className="send-button" type="submit" disabled={disabled || sending || draft.trim() === ''}>
-          Send
+          {STRINGS.chat.composer.send}
         </button>
       </div>
     </form>

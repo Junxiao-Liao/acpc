@@ -11,6 +11,7 @@ import type { SessionEvent } from './types'
 import type { TimelineRow } from './timeline'
 import type { WorkerNode } from './workers'
 import { Markdown } from './Markdown'
+import { STRINGS } from '../../strings'
 
 const ActivityRow = memo(TranscriptActivity)
 
@@ -18,13 +19,13 @@ const AgentRow = memo(function AgentRow({ id, text, actor, onPreview }: { id: nu
   const artifacts = useMemo(() => extractArtifacts(id, text), [id, text])
   return (
     <li className="desk-row desk-row-agent">
-      <div className="row-meta">{actor ?? 'Agent'}</div>
+      <div className="row-meta">{actor ?? STRINGS.chat.transcript.agent}</div>
       <Markdown source={text} />
       {artifacts.length > 0 && onPreview !== undefined && (
         <div className="artifact-actions">
           {artifacts.map((artifact) => (
             <button key={artifact.id} type="button" className="quiet-button artifact-button" onClick={() => onPreview(artifact)}>
-              Preview {artifact.label}
+              {STRINGS.chat.transcript.previewLabel(artifact.label)}
             </button>
           ))}
         </div>
@@ -38,7 +39,7 @@ function HiddenWorkerAnchors({ hidden, renderItem }: { hidden: Activity[]; rende
   const [open, setOpen] = useState(false)
   return (
     <details className="worker-anchor-more" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{hidden.length} more worker{hidden.length === 1 ? '' : 's'}</summary>
+      <summary>{STRINGS.chat.transcript.hiddenWorkers(hidden.length)}</summary>
       {open && <ol className="worker-anchor-list">{hidden.map(renderItem)}</ol>}
     </details>
   )
@@ -49,14 +50,14 @@ function quietTool(activity: TranscriptItem): boolean {
 }
 
 function collapsedTool(activity: TranscriptItem): boolean {
-  return activity.kind === 'tool' && quietTool(activity) && activity.status === 'Completed' && activity.tone === 'neutral'
+  return activity.kind === 'tool' && quietTool(activity) && activity.status === STRINGS.common.status.completed && activity.tone === 'neutral'
 }
 
 export function Transcript({ events, rows, workers = [], onOpenWorker, onPreview }: { events: SessionEvent[]; rows?: readonly TimelineRow[]; workers?: readonly WorkerNode[]; onOpenWorker?: (workerId: string) => void; onPreview?: (artifact: Artifact) => void }) {
   const workerById = useMemo(() => new Map(workers.map((worker) => [worker.id, worker])), [workers])
   const rowItems = useMemo(() => rows?.flatMap<TranscriptItem>((row) => {
-    if (row.kind === 'prompt') return [{ id: row.firstSeq, kind: 'message' as const, role: 'You' as const, text: row.text }]
-    if (row.kind === 'message') return row.text === '' ? [] : [{ id: row.firstSeq, kind: 'message' as const, role: 'Agent' as const, text: row.text, ...(row.actor !== undefined ? { actor: row.actor } : {}) }]
+    if (row.kind === 'prompt') return [{ id: row.firstSeq, kind: 'message' as const, role: STRINGS.chat.transcript.you, text: row.text }]
+    if (row.kind === 'message') return row.text === '' ? [] : [{ id: row.firstSeq, kind: 'message' as const, role: STRINGS.chat.transcript.agent, text: row.text, ...(row.actor !== undefined ? { actor: row.actor } : {}) }]
     return [row.activity]
   }), [rows])
   const fallbackItems = useMemo(() => rows === undefined ? projectTranscript(events) : [], [events, rows])
@@ -82,8 +83,8 @@ export function Transcript({ events, rows, workers = [], onOpenWorker, onPreview
   }, [items])
   if (items.length === 0) {
     return (
-      <ol className="transcript" aria-label="Transcript">
-        <li className="transcript-empty">No notes yet. Start the conversation below.</li>
+      <ol className="transcript" aria-label={STRINGS.chat.transcript.label}>
+        <li className="transcript-empty">{STRINGS.chat.transcript.empty}</li>
       </ol>
     )
   }
@@ -91,16 +92,16 @@ export function Transcript({ events, rows, workers = [], onOpenWorker, onPreview
     if (item.kind !== 'message') {
       return <ActivityRow key={item.id} activity={item} worker={item.workerId === undefined ? undefined : workerById.get(item.workerId)} onOpenWorker={onOpenWorker} />
     }
-    if (item.role === 'Agent') return <AgentRow key={item.id} id={item.id} text={item.text} actor={item.actor} onPreview={onPreview} />
+    if (item.role === STRINGS.chat.transcript.agent) return <AgentRow key={item.id} id={item.id} text={item.text} actor={item.actor} onPreview={onPreview} />
     return (
       <li key={item.id} className="desk-row desk-row-user">
-        <div className="row-meta">You</div>
+        <div className="row-meta">{STRINGS.chat.transcript.you}</div>
         <p className="user-text">{item.text}</p>
       </li>
     )
   }
   return (
-    <ol className="transcript" aria-label="Transcript">
+    <ol className="transcript" aria-label={STRINGS.chat.transcript.label}>
       {chunks.map((chunk) => {
         if (chunk.item !== undefined) return renderItem(chunk.item)
         if (chunk.workers !== undefined) {
@@ -126,7 +127,7 @@ export function Transcript({ events, rows, workers = [], onOpenWorker, onPreview
         return (
           <li key={chunk.key} className="collapsed-tools">
             <details>
-              <summary>{tools.length} completed {researchOnly ? 'read/search/thought step' : 'tool'}{tools.length === 1 ? '' : 's'}</summary>
+              <summary>{STRINGS.chat.transcript.collapsedTools(tools.length, researchOnly)}</summary>
               <ol className="collapsed-tool-list">
                 {tools.map((tool) => <ActivityRow key={tool.id} activity={tool} />)}
               </ol>
