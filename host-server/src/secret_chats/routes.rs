@@ -8,11 +8,17 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::forms;
+use super::strings::SECRET_CHATS_UNAVAILABLE;
 use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value, replay_error};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
 use crate::routes::{PermissionBody, PromptBody};
+use crate::strings::{
+    CANCELLATION_RECORDING_FAILED, DECISION_RECORDING_FAILED, ENCODING_FAILED, INVALID_MODE_ID,
+    INVALID_MODEL_ID, INVALID_REPLAY_CURSOR, INVALID_THOUGHT_LEVEL, MODE_UPDATE_REJECTED,
+    MODEL_UPDATE_REJECTED, PROMPT_NOT_ACCEPTED, THOUGHT_LEVEL_UPDATE_REJECTED,
+};
 use crate::{ApiError, secret_chats::SecretChats};
 use crate::{hosted_stream, hosted_stream::StreamAccess};
 
@@ -73,7 +79,7 @@ pub(crate) fn router() -> Router<HostedAuth> {
 fn chats(auth: &HostedAuth) -> Result<SecretChats, ApiError> {
     auth.secret_chats
         .clone()
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "secret chats unavailable"))
+        .ok_or(ApiError(StatusCode::NOT_FOUND, SECRET_CHATS_UNAVAILABLE))
 }
 
 async fn create_chat(
@@ -135,7 +141,7 @@ async fn submit_prompt(
         let turn = session
             .submit(body.text)
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, "prompt not accepted"))?;
+            .map_err(|_| ApiError(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED))?;
         Ok((StatusCode::ACCEPTED, Json(json!({"turn_id":turn}))))
     })
     .await
@@ -153,9 +159,9 @@ async fn chat_controls(
     let controls = session.controls().await;
     let (choices, native) = controls.effective_mode_choices();
     let mut encoded = serde_json::to_value(&controls)
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?;
     encoded["mode_choices"] = serde_json::to_value(&choices)
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed"))?;
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?;
     encoded["mode_choices_native"] = json!(native);
     Ok(Json(encoded))
 }
@@ -174,7 +180,7 @@ async fn search_models(
     let controls = session.controls().await;
     let result = controls.search_models(&q);
     Ok(Json(serde_json::to_value(result).map_err(|_| {
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "encoding failed")
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED)
     })?))
 }
 
@@ -188,7 +194,7 @@ async fn set_model(
     let id = path_value(id)?;
     let body = json_body(body)?;
     if body.model_id.trim().is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid model id"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODEL_ID));
     }
     let chats = chats(&auth)?;
     commit(async move {
@@ -196,7 +202,7 @@ async fn set_model(
         session
             .set_model(body.model_id.clone())
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, "model update rejected"))?;
+            .map_err(|_| ApiError(StatusCode::CONFLICT, MODEL_UPDATE_REJECTED))?;
         Ok(Json(json!({"model_id": body.model_id})))
     })
     .await
@@ -213,7 +219,7 @@ async fn set_effort(
     let body = json_body(body)?;
     let thought_level = body.thought_level.trim().to_owned();
     if thought_level.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid thought level"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL));
     }
     let chats = chats(&auth)?;
     commit(async move {
@@ -221,7 +227,7 @@ async fn set_effort(
         session
             .set_thought_level(thought_level.clone())
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, "thought level update rejected"))?;
+            .map_err(|_| ApiError(StatusCode::CONFLICT, THOUGHT_LEVEL_UPDATE_REJECTED))?;
         Ok(Json(json!({"thought_level": thought_level})))
     })
     .await
@@ -237,7 +243,7 @@ async fn set_mode(
     let id = path_value(id)?;
     let body = json_body(body)?;
     if body.mode_id.trim().is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid mode id"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODE_ID));
     }
     let chats = chats(&auth)?;
     commit(async move {
@@ -245,7 +251,7 @@ async fn set_mode(
         session
             .set_mode(body.mode_id.clone())
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, "mode update rejected"))?;
+            .map_err(|_| ApiError(StatusCode::CONFLICT, MODE_UPDATE_REJECTED))?;
         Ok(Json(json!({"mode_id": body.mode_id})))
     })
     .await
@@ -264,7 +270,7 @@ async fn cancel_turn(
         let requested = session.cancel(turn_id).await.map_err(|_| {
             ApiError(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "cancellation recording failed",
+                CANCELLATION_RECORDING_FAILED,
             )
         })?;
         Ok(Json(json!({"requested":requested})))
@@ -288,12 +294,7 @@ async fn resolve_permission(
             .broker()
             .resolve(decision_id, body.decision)
             .await
-            .map_err(|_| {
-                ApiError(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "decision recording failed",
-                )
-            })?;
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, DECISION_RECORDING_FAILED))?;
         Ok(Json(json!({"status":status})))
     })
     .await
@@ -350,7 +351,7 @@ async fn events(
     let query = query_value(query)?;
     let after_seq = query.after_seq.unwrap_or(0);
     if after_seq < 0 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid replay cursor"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_REPLAY_CURSOR));
     }
     let (_, store) = chats(&auth)?.find(id, &owner).await?;
     let events = store.replay(id, after_seq).await.map_err(replay_error)?;

@@ -2,7 +2,8 @@ use acpc_protocol::events::Event;
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::strings::{PUSH_APPROVAL_TITLE, PUSH_INPUT_TITLE, PUSH_REVIEW_BODY};
+use super::strings::{PUSH_APPROVAL_TITLE, PUSH_INPUT_TITLE};
+use crate::strings::PUSH_REVIEW_BODY;
 use crate::web_push::WebPushService;
 
 pub(super) fn maybe_push_event(push: &WebPushService, owner: &str, _work_id: Uuid, event: &Event) {

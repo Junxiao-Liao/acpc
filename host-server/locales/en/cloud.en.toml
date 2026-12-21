@@ -42,3 +42,11 @@ _version = 1
 "cloud.hosted_work_launch_failed" = "hosted work launch failed"
 "cloud.work_replay_failed" = "work replay failed"
 "cloud.bridge_snapshot_unavailable" = "bridge snapshot unavailable"
+
+"cloud.secret_chats_unavailable" = "secret chats unavailable"
+"cloud.secret_chat_not_found" = "secret chat not found"
+"cloud.secret_chat_limit_reached" = "secret chat limit reached"
+"cloud.secret_chat_recording_failed" = "secret chat recording failed"
+"cloud.secret_chat_launch_failed" = "secret chat launch failed"
+"cloud.secret_push_approval_title" = "Approval needed in Secret Chat"
+"cloud.secret_push_input_title" = "Input requested in Secret Chat"

@@ -13,7 +13,6 @@ pub(super) const FALLBACK_LOCAL_SESSION_TITLE: &str = "cloud.fallback_local_sess
 pub(super) const FALLBACK_HOSTED_WORK_TITLE: &str = "cloud.fallback_hosted_work_title";
 pub(super) const PUSH_APPROVAL_TITLE: &str = "cloud.push_approval_title";
 pub(super) const PUSH_INPUT_TITLE: &str = "cloud.push_input_title";
-pub(super) const PUSH_REVIEW_BODY: &str = "cloud.push_review_body";
 
 #[cfg(target_os = "linux")]
 pub(super) const CANCEL_FAILED: &str = "cloud.cancel_failed";

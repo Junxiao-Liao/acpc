@@ -7,10 +7,12 @@ use axum::http::{HeaderMap, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::strings::SECRET_CHATS_UNAVAILABLE;
 use crate::ApiError;
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
+use crate::strings::{DECISION_RECORDING_FAILED, FORM_UNAVAILABLE};
 
 pub(super) async fn get(
     State(auth): State<HostedAuth>,
@@ -22,14 +24,14 @@ pub(super) async fn get(
     let chats = auth
         .secret_chats
         .as_ref()
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "secret chats unavailable"))?;
+        .ok_or(ApiError(StatusCode::NOT_FOUND, SECRET_CHATS_UNAVAILABLE))?;
     let (session, _) = chats.find(id, &owner).await?;
     session
         .broker()
         .form(decision_id)
         .await
         .map(Json)
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "form unavailable"))
+        .ok_or(ApiError(StatusCode::NOT_FOUND, FORM_UNAVAILABLE))
 }
 
 pub(super) async fn resolve(
@@ -44,19 +46,14 @@ pub(super) async fn resolve(
     let chats = auth
         .secret_chats
         .clone()
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "secret chats unavailable"))?;
+        .ok_or(ApiError(StatusCode::NOT_FOUND, SECRET_CHATS_UNAVAILABLE))?;
     commit(async move {
         let (session, _) = chats.find(id, &owner).await?;
         let status = session
             .broker()
             .resolve_form(decision_id, decision)
             .await
-            .map_err(|_| {
-                ApiError(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "decision recording failed",
-                )
-            })?;
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, DECISION_RECORDING_FAILED))?;
         Ok(Json(json!({"status":status})))
     })
     .await
