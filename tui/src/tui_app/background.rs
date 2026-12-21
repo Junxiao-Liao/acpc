@@ -8,7 +8,6 @@ use acpc_core::{
     probe_harness_auto_for_model, record_model_effort_options, sync_official_registry,
 };
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
-use acpc_protocol::history::HistoryPage;
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use acpc_protocol::orchestration::Tier;
 use tokio::sync::mpsc;
@@ -31,7 +30,6 @@ pub enum PendingOpKind {
     ConnectingSession,
     ResumingSession,
     SwitchingHarness,
-    LoadingHistory,
 }
 
 impl PendingOpKind {
@@ -95,11 +93,6 @@ pub enum BgResult {
     },
     SessionsLoaded {
         sessions: Result<Vec<LocalSessionSummary>, String>,
-    },
-    HistoryLoaded {
-        op_id: u64,
-        session_id: uuid::Uuid,
-        outcome: Result<HistoryPage, String>,
     },
     HarnessSaved {
         op_id: u64,
@@ -506,25 +499,6 @@ pub fn spawn_load_sessions(store: LocalEventStore, tx: mpsc::UnboundedSender<BgR
             .await
             .map_err(|error| error.to_string());
         let _ = tx.send(BgResult::SessionsLoaded { sessions });
-    });
-}
-
-pub fn spawn_load_history(
-    op_id: u64,
-    store: LocalEventStore,
-    session_id: uuid::Uuid,
-    tx: mpsc::UnboundedSender<BgResult>,
-) {
-    tokio::spawn(async move {
-        let outcome = store
-            .history_page(session_id, None)
-            .await
-            .map_err(|error| error.to_string());
-        let _ = tx.send(BgResult::HistoryLoaded {
-            op_id,
-            session_id,
-            outcome,
-        });
     });
 }
 

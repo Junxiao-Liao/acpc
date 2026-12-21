@@ -355,84 +355,61 @@ pub fn handle_overlay_key(
                 let visible = sessions
                     .iter()
                     .filter(|item| session_matches(item, query.value()))
-                    .count();
-                let control_action = if key.modifiers.contains(KeyModifiers::CONTROL) {
-                    match key.code {
-                        KeyCode::Char('n') | KeyCode::Char('N') => {
-                            keep_overlay = false;
-                            Some(UiAction::NewSession)
+                    .count()
+                    + 1;
+                match key.code {
+                    KeyCode::Up => {
+                        *selected = selected.saturating_sub(1);
+                        if *selected < *scroll {
+                            *scroll = *selected;
                         }
-                        KeyCode::Char('o') | KeyCode::Char('O') => {
-                            let item = sessions
-                                .iter()
-                                .filter(|item| session_matches(item, query.value()))
-                                .nth(*selected);
-                            if let Some(item) = item {
-                                keep_overlay = false;
-                                Some(UiAction::OpenSessionHistory(item.id))
-                            } else {
-                                Some(UiAction::None)
-                            }
-                        }
-                        _ => None,
+                        UiAction::None
                     }
-                } else {
-                    None
-                };
-                if let Some(action) = control_action {
-                    action
-                } else {
-                    match key.code {
-                        KeyCode::Up => {
-                            *selected = selected.saturating_sub(1);
-                            if *selected < *scroll {
-                                *scroll = *selected;
-                            }
+                    KeyCode::Down => {
+                        if *selected + 1 < visible {
+                            *selected += 1;
+                        }
+                        UiAction::None
+                    }
+                    KeyCode::PageUp => {
+                        *selected = selected.saturating_sub(8);
+                        *scroll = (*scroll).min(*selected);
+                        UiAction::None
+                    }
+                    KeyCode::PageDown => {
+                        *selected = selected.saturating_add(8).min(visible.saturating_sub(1));
+                        UiAction::None
+                    }
+                    KeyCode::Home => {
+                        *selected = 0;
+                        *scroll = 0;
+                        UiAction::None
+                    }
+                    KeyCode::End => {
+                        *selected = visible.saturating_sub(1);
+                        UiAction::None
+                    }
+                    KeyCode::Enter => {
+                        if *selected == 0 {
+                            keep_overlay = false;
+                            UiAction::NewSession
+                        } else if let Some(item) = sessions
+                            .iter()
+                            .filter(|item| session_matches(item, query.value()))
+                            .nth(*selected - 1)
+                        {
+                            keep_overlay = false;
+                            UiAction::ResumeSession(item.id)
+                        } else {
                             UiAction::None
                         }
-                        KeyCode::Down => {
-                            if *selected + 1 < visible {
-                                *selected += 1;
-                            }
-                            UiAction::None
-                        }
-                        KeyCode::PageUp => {
-                            *selected = selected.saturating_sub(8);
-                            *scroll = (*scroll).min(*selected);
-                            UiAction::None
-                        }
-                        KeyCode::PageDown => {
-                            *selected = selected.saturating_add(8).min(visible.saturating_sub(1));
-                            UiAction::None
-                        }
-                        KeyCode::Home => {
+                    }
+                    _ => {
+                        if query.handle_key(key) {
                             *selected = 0;
                             *scroll = 0;
-                            UiAction::None
                         }
-                        KeyCode::End => {
-                            *selected = visible.saturating_sub(1);
-                            UiAction::None
-                        }
-                        KeyCode::Enter => {
-                            if let Some(item) = sessions
-                                .iter()
-                                .filter(|item| session_matches(item, query.value()))
-                                .nth(*selected)
-                            {
-                                keep_overlay = false;
-                                UiAction::ResumeSession(item.id)
-                            } else {
-                                UiAction::None
-                            }
-                        }
-                        _ => {
-                            if query.handle_key(key) {
-                                *selected = 0;
-                                *scroll = 0;
-                            }
-                            UiAction::None
-                        }
+                        UiAction::None
                     }
                 }
             }

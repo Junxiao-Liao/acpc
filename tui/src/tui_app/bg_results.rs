@@ -312,27 +312,6 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 );
             }
         },
-        BgResult::HistoryLoaded {
-            op_id,
-            session_id,
-            outcome,
-        } => {
-            if !state.finish_pending_op(op_id) || state.logical_session_id != Some(session_id) {
-                return;
-            }
-            match outcome {
-                Ok(page) => {
-                    crate::tui_app::history_view::apply_latest_page(state, page);
-                    state.set_toast(
-                        "Viewing saved history; type to resume the session and send.",
-                        ToastKind::Info,
-                    );
-                }
-                Err(error) => {
-                    state.set_toast(format!("History load failed: {error}"), ToastKind::Error);
-                }
-            }
-        }
         BgResult::FusionApplied { op_id, outcome } => {
             if !state.finish_pending_op(op_id) {
                 return;

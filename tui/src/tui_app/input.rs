@@ -36,7 +36,6 @@ pub struct FusionApply {
 pub enum UiAction {
     None,
     SubmitPrompt(String),
-    OpenSessionHistory(Uuid),
     ForkSession {
         up_to_seq: Option<i64>,
     },
@@ -155,6 +154,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             state.editor.clear();
             state.slash_selected = 0;
             state.last_ctrl_c = None;
+            state.set_toast("Draft cleared (Ctrl+Z to undo)", ToastKind::Info);
             return UiAction::None;
         }
         let now = Instant::now();
@@ -255,11 +255,11 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 UiAction::None
             }
             KeyCode::Home => {
-                state.editor.move_line_start();
+                state.editor.set_cursor(0);
                 UiAction::None
             }
             KeyCode::End => {
-                state.editor.move_line_end();
+                state.editor.move_document_end();
                 UiAction::None
             }
             KeyCode::Backspace => {
@@ -269,6 +269,26 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
             KeyCode::Delete => {
                 state.editor.delete_word_forward();
+                state.slash_selected = 0;
+                UiAction::None
+            }
+            KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                state.editor.redo();
+                state.slash_selected = 0;
+                UiAction::None
+            }
+            KeyCode::Char('z') => {
+                state.editor.undo();
+                state.slash_selected = 0;
+                UiAction::None
+            }
+            KeyCode::Char('Z') => {
+                state.editor.redo();
+                state.slash_selected = 0;
+                UiAction::None
+            }
+            KeyCode::Char('y') => {
+                state.editor.redo();
                 state.slash_selected = 0;
                 UiAction::None
             }

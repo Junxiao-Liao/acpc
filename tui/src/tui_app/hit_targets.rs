@@ -51,7 +51,6 @@ pub enum HitTarget {
     BridgeField(usize),
     BridgeSubmit,
     BridgeSecondary,
-    NewSession,
     CloseOverlay,
 }
 

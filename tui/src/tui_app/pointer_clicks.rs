@@ -78,10 +78,6 @@ pub fn dispatch_click(
             UiAction::None
         }
         HitTarget::StatusForm => UiAction::OpenFormOverlay,
-        HitTarget::NewSession => {
-            state.overlay = None;
-            UiAction::NewSession
-        }
         HitTarget::StatusScrollBottom => {
             if state.session_history.truncated_newer {
                 return UiAction::JumpLatestHistory;
@@ -269,15 +265,19 @@ pub fn dispatch_click(
                 let visible = sessions
                     .iter()
                     .filter(|item| session_matches(item, query.value()))
-                    .count();
-                if idx < visible
-                    && (selected == idx || is_double)
-                    && let Some(item) = sessions
+                    .count()
+                    + 1;
+                if idx < visible && (selected == idx || is_double) {
+                    if idx == 0 {
+                        return UiAction::NewSession;
+                    }
+                    if let Some(item) = sessions
                         .iter()
                         .filter(|item| session_matches(item, query.value()))
-                        .nth(idx)
-                {
-                    return UiAction::ResumeSession(item.id);
+                        .nth(idx - 1)
+                    {
+                        return UiAction::ResumeSession(item.id);
+                    }
                 }
                 state.overlay = Some(Overlay::Sessions {
                     sessions,

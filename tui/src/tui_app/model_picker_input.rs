@@ -145,27 +145,6 @@ pub fn handle_model_picker_key(
     key: KeyEvent,
     keep_overlay: &mut bool,
 ) -> UiAction {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('t') {
-        if matches!(picker.target, ModelPickerTarget::FormDefaultModel) {
-            return UiAction::None;
-        }
-        let model_id = picker.highlighted_model_id();
-        picker.loading = true;
-        picker.probing_model = model_id.clone();
-        return UiAction::ProbeActiveHarnessForPicker {
-            harness_id: picker.harness_id.clone(),
-            model_id,
-        };
-    }
-    if key.modifiers.contains(KeyModifiers::CONTROL)
-        && key.code == KeyCode::Char('d')
-        && picker.allow_save_default
-    {
-        if let Some(chosen) = resolve_picker_selection(picker) {
-            return apply_model_picker_choice(picker, chosen, true, keep_overlay);
-        }
-        return UiAction::None;
-    }
     let result = filter_models(
         &picker.models,
         picker.current_model.as_deref(),

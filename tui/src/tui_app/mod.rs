@@ -72,6 +72,7 @@ mod transcript_folds;
 mod tree_overlay;
 mod ui_chrome;
 mod ui_hover;
+mod word_boundary;
 mod worker_display;
 mod worker_transcript_rows;
 mod worker_tree;

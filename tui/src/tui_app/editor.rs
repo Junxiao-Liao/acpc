@@ -5,14 +5,16 @@ use unicode_width::UnicodeWidthChar;
 use crate::tui_app::theme::{
     EMPTY_GUTTER, FOCUS_GUTTER, accent_style, text_color, text_faint_color,
 };
+use crate::tui_app::word_boundary::{boundary_left, boundary_right};
 
 const MAX_INLINE_PASTE_LINES: usize = 10;
 const MAX_INLINE_PASTE_CHARS: usize = 1000;
+const UNDO_CAP: usize = 200;
 
 #[derive(Clone, Debug, Default)]
 pub struct PasteChips {
     next_id: usize,
-    entries: Vec<(String, String)>,
+    entries: Vec<(String, std::sync::Arc<str>)>,
 }
 
 impl PasteChips {
@@ -33,14 +35,15 @@ impl PasteChips {
                 text.chars().count()
             )
         };
-        self.entries.push((token.clone(), text.to_owned()));
+        self.entries
+            .push((token.clone(), std::sync::Arc::from(text)));
         token
     }
 
     pub fn expand(&self, text: &str) -> String {
         let mut expanded = text.to_owned();
         for (token, content) in &self.entries {
-            expanded = expanded.replace(token, content);
+            expanded = expanded.replace(token, content.as_ref());
         }
         expanded
     }
@@ -51,11 +54,20 @@ impl PasteChips {
     }
 }
 
+#[derive(Clone)]
+struct EditorSnapshot {
+    text: String,
+    cursor: usize,
+    chips: PasteChips,
+}
+
 #[derive(Default, Clone)]
 pub struct ComposerEditor {
     text: String,
     cursor: usize,
     chips: PasteChips,
+    undo: Vec<EditorSnapshot>,
+    redo: Vec<EditorSnapshot>,
 }
 
 pub struct RenderedComposer {
@@ -87,6 +99,9 @@ impl ComposerEditor {
     }
 
     pub fn clear(&mut self) {
+        if !self.text.is_empty() {
+            self.snapshot();
+        }
         self.text.clear();
         self.cursor = 0;
         self.chips.clear();
@@ -95,16 +110,37 @@ impl ComposerEditor {
     pub fn take_trimmed(&mut self) -> String {
         let value = self.chips.expand(&self.text).trim().to_owned();
         self.clear();
+        self.undo.clear();
+        self.redo.clear();
         value
     }
 
+    pub fn undo(&mut self) {
+        if let Some(snapshot) = self.undo.pop() {
+            self.redo.push(self.snapshot_value());
+            self.restore(snapshot);
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some(snapshot) = self.redo.pop() {
+            self.undo.push(self.snapshot_value());
+            self.restore(snapshot);
+        }
+    }
+
     pub fn insert_char(&mut self, ch: char) {
+        self.snapshot();
         self.text.insert(self.cursor, ch);
         self.cursor += ch.len_utf8();
     }
 
     pub fn insert_str(&mut self, value: &str) {
         let normalized = value.replace("\r\n", "\n").replace('\r', "\n");
+        if normalized.is_empty() {
+            return;
+        }
+        self.snapshot();
         if PasteChips::should_collapse(&normalized) {
             let token = self.chips.register(&normalized);
             self.text.insert_str(self.cursor, &token);
@@ -119,6 +155,7 @@ impl ComposerEditor {
         if self.cursor == 0 {
             return;
         }
+        self.snapshot();
         let prev = prev_char_boundary(&self.text, self.cursor);
         self.text.drain(prev..self.cursor);
         self.cursor = prev;
@@ -128,6 +165,7 @@ impl ComposerEditor {
         if self.cursor >= self.text.len() {
             return;
         }
+        self.snapshot();
         let next = next_char_boundary(&self.text, self.cursor);
         self.text.drain(self.cursor..next);
     }
@@ -145,33 +183,11 @@ impl ComposerEditor {
     }
 
     pub fn move_word_left(&mut self) {
-        let before = &self.text[..self.cursor];
-        let trimmed = before.trim_end_matches(|c: char| c.is_whitespace());
-        let target = trimmed
-            .char_indices()
-            .rev()
-            .find(|(_, c)| c.is_whitespace())
-            .map(|(idx, c)| idx + c.len_utf8())
-            .unwrap_or(0);
-        self.cursor = target;
+        self.cursor = boundary_left(&self.text, self.cursor);
     }
 
     pub fn move_word_right(&mut self) {
-        let after = &self.text[self.cursor..];
-        let mut offset = 0;
-        for ch in after.chars() {
-            if !ch.is_whitespace() {
-                break;
-            }
-            offset += ch.len_utf8();
-        }
-        for ch in after[offset..].chars() {
-            if ch.is_whitespace() {
-                break;
-            }
-            offset += ch.len_utf8();
-        }
-        self.cursor = (self.cursor + offset).min(self.text.len());
+        self.cursor = boundary_right(&self.text, self.cursor);
     }
 
     pub fn move_line_start(&mut self) {
@@ -190,40 +206,23 @@ impl ComposerEditor {
         self.cursor = end;
     }
 
+    pub fn move_document_end(&mut self) {
+        self.cursor = self.text.len();
+    }
+
     pub fn delete_word_back(&mut self) {
-        let start = {
-            let before = &self.text[..self.cursor];
-            let trimmed = before.trim_end_matches(|c: char| c.is_whitespace());
-            trimmed
-                .char_indices()
-                .rev()
-                .find(|(_, c)| c.is_whitespace())
-                .map(|(idx, c)| idx + c.len_utf8())
-                .unwrap_or(0)
-        };
+        let start = boundary_left(&self.text, self.cursor);
         if start < self.cursor {
+            self.snapshot();
             self.text.drain(start..self.cursor);
             self.cursor = start;
         }
     }
 
     pub fn delete_word_forward(&mut self) {
-        let after = &self.text[self.cursor..];
-        let mut offset = 0usize;
-        for ch in after.chars() {
-            if !ch.is_whitespace() {
-                break;
-            }
-            offset += ch.len_utf8();
-        }
-        for ch in after[offset..].chars() {
-            if ch.is_whitespace() {
-                break;
-            }
-            offset += ch.len_utf8();
-        }
-        if offset > 0 {
-            let end = (self.cursor + offset).min(self.text.len());
+        let end = boundary_right(&self.text, self.cursor);
+        if end > self.cursor {
+            self.snapshot();
             self.text.drain(self.cursor..end);
         }
     }
@@ -447,6 +446,31 @@ impl ComposerEditor {
         let line_start = before.rfind('\n').map(|i| i + 1).unwrap_or(0);
         let col = before[line_start..].chars().count();
         (line, col)
+    }
+
+    fn snapshot_value(&self) -> EditorSnapshot {
+        EditorSnapshot {
+            text: self.text.clone(),
+            cursor: self.cursor,
+            chips: self.chips.clone(),
+        }
+    }
+
+    fn snapshot(&mut self) {
+        self.undo.push(self.snapshot_value());
+        if self.undo.len() > UNDO_CAP {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    fn restore(&mut self, snapshot: EditorSnapshot) {
+        self.text = snapshot.text;
+        self.cursor = snapshot.cursor.min(self.text.len());
+        while !self.text.is_char_boundary(self.cursor) {
+            self.cursor -= 1;
+        }
+        self.chips = snapshot.chips;
     }
 }
 

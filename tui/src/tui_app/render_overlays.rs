@@ -328,7 +328,7 @@ fn render_model_picker_dock(
             format!("  {label}")
         } else if picker.models.is_empty() {
             if picker.query.is_empty() {
-                "  No models cached/advertised yet. Type a model ID and press Enter, or press Ctrl+T to probe."
+                "  No models cached/advertised yet. Type a model ID and press Enter, or probe with the button below."
                     .to_owned()
             } else {
                 format!(
@@ -429,7 +429,7 @@ fn render_model_picker_dock(
         foot.push(Span::styled(select_hint, text_muted_style()));
     }
     if picker.allow_save_default {
-        let btn = button_span("Ctrl+D Save as Harness Default", false, tool_color());
+        let btn = button_span("Save as Harness Default", false, tool_color());
         let inline_w: usize = foot.iter().map(|span| span.content.as_ref().width()).sum();
         let x = footer_area.x + inline_w as u16 + 1;
         let w = btn.content.as_ref().width() as u16;
@@ -449,7 +449,7 @@ fn render_model_picker_dock(
     let probe_label = if probing {
         format!("{spin} Probing...")
     } else {
-        "Ctrl+T Probe".to_owned()
+        "Probe".to_owned()
     };
     let probe_btn = button_span(&probe_label, false, accent_color());
     let pw = probe_btn.content.as_ref().width() as u16;

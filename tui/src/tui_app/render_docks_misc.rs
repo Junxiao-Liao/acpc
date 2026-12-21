@@ -35,13 +35,13 @@ pub(crate) fn render_sessions_dock(
         .iter()
         .filter(|item| session_matches(item, query.value()))
         .collect();
-    let desired = (sessions.len().clamp(3, 12) + 3) as u16;
+    let desired = ((filtered.len() + 1).clamp(3, 12) + 3) as u16;
     let inner = render_dock_chrome(
         frame,
         area,
         desired,
         "Sessions",
-        "Enter resume · Ctrl+O history · Ctrl+N new · Esc close",
+        "Enter resume · Esc close",
         hit_map,
     );
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
@@ -62,25 +62,11 @@ pub(crate) fn render_sessions_dock(
     if cursor_x < inner.x.saturating_add(inner.width) {
         frame.set_cursor_position((cursor_x, inner.y));
     }
-    if filtered.is_empty() {
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                "  No matching sessions. Ctrl+N starts a new session.",
-                text_muted_style(),
-            ))),
-            Rect::new(
-                inner.x,
-                inner.y + 1,
-                inner.width.saturating_sub(1),
-                inner.height.saturating_sub(1),
-            ),
-        );
-        return;
-    }
     let list_y = inner.y + 1;
     let view_h = inner.height.saturating_sub(1) as usize;
     let content_w = inner.width.saturating_sub(1) as usize;
-    let max_scroll = filtered.len().saturating_sub(view_h);
+    let row_count = filtered.len() + 1;
+    let max_scroll = row_count.saturating_sub(view_h);
     let mut start = scroll.min(max_scroll);
     if selected < start {
         start = selected;
@@ -88,24 +74,35 @@ pub(crate) fn render_sessions_dock(
         start = (selected + 1).saturating_sub(view_h).min(max_scroll);
     }
     let mut lines = Vec::new();
-    for (offset, item) in filtered.iter().skip(start).take(view_h).enumerate() {
-        let abs = start + offset;
-        let short = &item.id.to_string()[..8];
-        let title = item
-            .title
-            .as_deref()
-            .filter(|text| !text.trim().is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("#{short}"));
-        let harness = item.harness.as_deref().unwrap_or("unknown");
-        lines.push(full_row(
-            abs == selected,
-            content_w,
-            &title,
-            &format!("{harness} · {}", item.cwd),
-            text_color(),
-            text_muted_color(),
-        ));
+    for row in start..row_count.min(start + view_h) {
+        let offset = row - start;
+        if row == 0 {
+            lines.push(full_row(
+                selected == 0,
+                content_w,
+                "+ New session",
+                "",
+                accent_color(),
+                text_muted_color(),
+            ));
+        } else if let Some(item) = filtered.get(row - 1) {
+            let short = &item.id.to_string()[..8];
+            let title = item
+                .title
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("#{short}"));
+            let harness = item.harness.as_deref().unwrap_or("unknown");
+            lines.push(full_row(
+                row == selected,
+                content_w,
+                &title,
+                &format!("{harness} · {}", item.cwd),
+                text_color(),
+                text_muted_color(),
+            ));
+        }
         hit_map.push_target(
             Rect::new(
                 inner.x,
@@ -113,8 +110,14 @@ pub(crate) fn render_sessions_dock(
                 inner.width.saturating_sub(1),
                 1,
             ),
-            HitTarget::PickerRow(abs),
+            HitTarget::PickerRow(row),
         );
+    }
+    if filtered.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  No matching sessions.",
+            text_muted_style(),
+        )));
     }
     frame.render_widget(
         Paragraph::new(lines),
@@ -128,7 +131,7 @@ pub(crate) fn render_sessions_dock(
     if let Some(sb) = render_scrollbar(
         frame,
         Rect::new(inner.x, list_y, inner.width, inner.height.saturating_sub(1)),
-        filtered.len(),
+        row_count,
         view_h,
         start,
         state.active_scrollbar_drag == Some(ScrollZone::OverlayList),

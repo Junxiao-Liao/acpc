@@ -433,10 +433,6 @@ pub async fn apply_idle_action(
                 query: Default::default(),
             });
         }
-        UiAction::OpenSessionHistory(id) => {
-            history_actions::replace_with_saved_history(active, bridge, store, state, id, bg_tx)
-                .await;
-        }
         UiAction::ResumeSession(id) => {
             if history_actions::busy_active(active).await {
                 history_actions::busy_toast(state);

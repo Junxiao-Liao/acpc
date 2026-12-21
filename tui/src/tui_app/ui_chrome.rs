@@ -243,18 +243,6 @@ pub fn render_dock_chrome(
             title_spans.push(Span::raw(" ".repeat(dock.width as usize - left_w - hint_w)));
             title_spans.push(Span::styled(format!(" {right_hint} "), text_muted_style()));
             let hint_x = dock.x + dock.width.saturating_sub(hint_w as u16) + 1;
-            if let Some(pos) = right_hint.find("Ctrl+N new") {
-                let col_offset = right_hint[..pos].width() as u16;
-                hit_map.push_target(
-                    Rect::new(
-                        hint_x.saturating_add(col_offset),
-                        dock.y + 1,
-                        "Ctrl+N new".width() as u16,
-                        1,
-                    ),
-                    HitTarget::NewSession,
-                );
-            }
             if let Some(pos) = right_hint.find("Ctrl+F hide") {
                 let col_offset = right_hint[..pos].width() as u16;
                 hit_map.push_target(
