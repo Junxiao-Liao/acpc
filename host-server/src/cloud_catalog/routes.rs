@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::page::{self, PageQuery};
 use super::records::{
     ChatEffortInput, ChatInput, ChatRecord, ChatSwitchInput, ProjectFileInput, ProjectFileRecord,
-    ProjectInput, ProjectRecord, ProjectUpdateInput, ResearchEvidenceRecord, valid_file_name,
+    ProjectInput, ProjectRecord, ProjectUpdateInput, valid_file_name,
     valid_optional_identifier, valid_title,
 };
 use super::store::CloudCatalog;
@@ -54,10 +54,6 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
         .route(
             "/api/cloud/chats/{id}/effort",
             routing::post(set_chat_effort),
-        )
-        .route(
-            "/api/cloud/chats/{id}/research",
-            routing::get(list_research),
         );
     configure_turns(router).layer(Extension(catalog))
 }
@@ -76,10 +72,6 @@ fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
         .route(
             "/api/cloud/chats/{id}/prompts",
             routing::post(super::turn::submit),
-        )
-        .route(
-            "/api/cloud/chats/{id}/research",
-            routing::post(super::turn::submit_research),
         )
         .layer(Extension(super::turn_admission::TurnAdmission::default()))
 }
@@ -367,18 +359,6 @@ async fn set_chat_effort() -> Result<Json<serde_json::Value>, ApiError> {
         StatusCode::NOT_FOUND,
         "hosted runtime unavailable",
     ))
-}
-
-async fn list_research(
-    State(auth): State<HostedAuth>,
-    Extension(catalog): Extension<CloudCatalog>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-) -> Result<Json<Vec<ResearchEvidenceRecord>>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
-    let id = path_value(id)?;
-    let items = catalog.list_research_evidence(owner, id).await?;
-    Ok(Json(items))
 }
 
 async fn create_project(

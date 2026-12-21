@@ -1,4 +1,4 @@
-use acpc_protocol::capabilities::{HarnessLoginStatus, ResearchDepth};
+use acpc_protocol::capabilities::HarnessLoginStatus;
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -185,78 +185,6 @@ pub(crate) fn render_first_run_dock(
             ),
             HitTarget::PickerRow(index),
         );
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn render_research_dock(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &TuiState,
-    depth: ResearchDepth,
-    topic: &TextInput,
-    focused: usize,
-    hit_map: &mut HitMap,
-) {
-    let inner = render_dock_chrome(
-        frame,
-        area,
-        8,
-        "Research Run",
-        "↑↓ fields · ←→ depth · Enter run · Esc close",
-        hit_map,
-    );
-    let w = inner.width as usize;
-    hit_map.push_target(
-        Rect::new(inner.x, inner.y, inner.width, 1),
-        HitTarget::ResearchDepth,
-    );
-    hit_map.push_target(
-        Rect::new(inner.x, inner.y + 1, inner.width, 1),
-        HitTarget::ResearchTopic,
-    );
-    let lines = vec![
-        styled_field_row(
-            focused == 0,
-            w,
-            "Depth",
-            14,
-            vec![Span::styled(
-                format!("‹ {} ›", depth.as_str()),
-                ok_style().add_modifier(Modifier::BOLD),
-            )],
-            "←→ cycle · Enter edit topic",
-        ),
-        styled_field_row(
-            focused == 1,
-            w,
-            "Topic",
-            14,
-            topic.render_spans(
-                focused == 1,
-                "what should the agent research?",
-                false,
-                w.saturating_sub(20),
-                row_focus_bg(),
-            ),
-            "",
-        ),
-        Line::raw(""),
-        Line::from(Span::styled(
-            if state.controls.supports_research {
-                "  Press Enter to launch /research."
-            } else {
-                "  Active harness does not advertise /research; submitting sends a structured prompt."
-            },
-            text_muted_style(),
-        )),
-    ];
-    frame.render_widget(Paragraph::new(lines), inner);
-    let cursor_x = inner
-        .x
-        .saturating_add(16 + topic.cursor_visual_col(w.saturating_sub(20)) as u16);
-    if focused == 1 && cursor_x < inner.x.saturating_add(inner.width) {
-        frame.set_cursor_position((cursor_x, inner.y + 1));
     }
 }
 

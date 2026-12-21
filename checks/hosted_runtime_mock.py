@@ -516,20 +516,6 @@ def hosted_case(root, config):
             status, attempt, _ = auth.request(port, "GET", "/api/cloud/chats/" + chat + "/attempt?request_id=" + failed_id, headers=owner)
             assert status == 200 and attempt["status"] == "failed", (status, attempt)
 
-            research_head = current_head(port, chat, owner)
-            research_id = str(uuid.uuid4())
-            research_body = {"topic":"mock topic","depth":"standard","after_seq":research_head,"request_id":research_id}
-            status, research, _ = auth.request(port, "POST", "/api/cloud/chats/" + chat + "/research", research_body, owner)
-            assert status == 200, (status, research)
-            assert isinstance(research.get("events"), list) and research.get("evidence", {}).get("topic") == "mock topic", research
-            assert current_head(port, chat, owner) == research_head + len(research["events"])
-            status, duplicate, _ = auth.request(port, "POST", "/api/cloud/chats/" + chat + "/research", research_body, owner)
-            assert status == 200 and duplicate == research, (status, duplicate, research)
-            status, conflict, _ = post_turn(port, chat, owner, "prompt key conflict", research_head, request_id=research_id)
-            assert status == 409, (status, conflict)
-            status, listed, _ = auth.request(port, "GET", "/api/cloud/chats/" + chat + "/research", headers=owner)
-            assert status == 200 and any(item.get("topic") == "mock topic" for item in listed), (status, listed)
-
             owner_live = open_sse(port, "/api/live/changes", owner)
             foreign_live = open_sse(port, "/api/live/changes", foreign)
             event, data = read_sse(owner_live)

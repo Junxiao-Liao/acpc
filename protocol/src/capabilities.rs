@@ -89,8 +89,6 @@ pub struct SessionControls {
     #[serde(default)]
     pub commands: Vec<SessionCommand>,
     #[serde(default)]
-    pub supports_research: bool,
-    #[serde(default)]
     pub mode_uses_v1_rpc: bool,
 }
 
@@ -100,33 +98,6 @@ pub struct ModelSearchResult {
     pub guidance: Option<String>,
     pub matches: Vec<SessionModel>,
     pub total_available: usize,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ResearchDepth {
-    Quick,
-    Standard,
-    Deep,
-}
-
-impl ResearchDepth {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Quick => "quick",
-            Self::Standard => "standard",
-            Self::Deep => "deep",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "quick" => Some(Self::Quick),
-            "standard" => Some(Self::Standard),
-            "deep" => Some(Self::Deep),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -386,9 +357,6 @@ impl SessionControls {
     }
 
     fn set_commands(&mut self, commands: Vec<SessionCommand>) {
-        self.supports_research = commands
-            .iter()
-            .any(|command| command.name == "research" || command.name == "/research");
         self.commands = commands;
     }
 }
@@ -484,6 +452,3 @@ fn is_subsequence(needle: &str, haystack: &str) -> bool {
     false
 }
 
-pub fn format_research_command(depth: ResearchDepth, topic: &str) -> String {
-    format!("/research --depth {} {}", depth.as_str(), topic.trim())
-}

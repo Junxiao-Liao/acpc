@@ -7,7 +7,6 @@ use acpc_core::model_effort::{
 use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
 use acpc_core::turn_queue::{TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
-use acpc_protocol::capabilities::{ResearchDepth, format_research_command};
 use acpc_protocol::events::Event;
 use uuid::Uuid;
 
@@ -334,20 +333,6 @@ pub async fn run_plain_or_oneshot(
                     }
                     continue;
                 }
-                if let Some(rest) = line.strip_prefix("/research ") {
-                    let mut parts = rest.trim().splitn(2, ' ');
-                    let formatted = match (parts.next(), parts.next()) {
-                        (Some(first), Some(second)) if ResearchDepth::parse(first).is_some() => {
-                            format_research_command(
-                                ResearchDepth::parse(first).unwrap_or(ResearchDepth::Standard),
-                                second,
-                            )
-                        }
-                        _ => format_research_command(ResearchDepth::Standard, rest),
-                    };
-                    terminal_approvals::submit_interactive(&queue, formatted).await;
-                    continue;
-                }
                 if line == "/export" || line.starts_with("/export ") {
                     let arg = line.strip_prefix("/export").unwrap_or("").trim();
                     let relative = if arg.is_empty() {
@@ -373,7 +358,7 @@ pub async fn run_plain_or_oneshot(
                 }
                 if line.starts_with('/') {
                     eprintln!(
-                        "Use plain text for a prompt, /switch <harness>, /model [query], /effort [level], /detail [concise|full], /workers, /export [path], /research [depth] <topic>, or /login."
+                        "Use plain text for a prompt, /switch <harness>, /model [query], /effort [level], /detail [concise|full], /workers, /export [path], or /login."
                     );
                     continue;
                 }

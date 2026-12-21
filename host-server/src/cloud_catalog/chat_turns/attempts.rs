@@ -2,7 +2,6 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use acpc_protocol::capabilities::ResearchDepth;
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -18,7 +17,7 @@ use crate::cloud_catalog::chat_turns::attempt_state::{
     idle, publish, wait_active,
 };
 use crate::cloud_catalog::chat_turns::attempt_store::{
-    committed_turn_events, fingerprint, insert_attempt, load_attempt, load_evidence, mark_failed,
+    committed_turn_events, fingerprint, insert_attempt, load_attempt, mark_failed,
 };
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::turn::{DurableTurn, TurnIdentity, TurnProgress};
@@ -38,18 +37,17 @@ pub(crate) async fn submit_attempt(
     text: String,
     after_seq: i64,
     request_id: Option<Uuid>,
-    research: Option<(ResearchDepth, String)>,
 ) -> Result<DurableTurn, ApiError> {
-    let fingerprint = fingerprint(&text, after_seq, research.as_ref());
+    let fingerprint = fingerprint(&text, after_seq);
     let Some(request_id) = request_id else {
         catalog
             .validate_turn_admission(&owner, chat, after_seq)
             .await?;
         let permit = admission.try_acquire(&owner, chat)?;
-        let identity = TurnIdentity::fresh(None, research.is_some());
+        let identity = TurnIdentity::fresh(None);
         return commit(async move {
             run_direct_attempt(
-                auth, catalog, admission, owner, chat, text, after_seq, identity, permit, research,
+                auth, catalog, admission, owner, chat, text, after_seq, identity, permit,
             )
             .await
         })
@@ -65,15 +63,7 @@ pub(crate) async fn submit_attempt(
         Some(row) if row.status == "saved" => {
             let turn_id = row.turn_id.ok_or_else(unavailable)?;
             let events = committed_turn_events(&catalog, &owner, chat, turn_id).await?;
-            let evidence = match (&research, row.evidence_id) {
-                (Some(_), Some(evidence_id)) => Some(
-                    load_evidence(&catalog, &owner, chat, evidence_id)
-                        .await?
-                        .ok_or_else(unavailable)?,
-                ),
-                _ => None,
-            };
-            return Ok(DurableTurn { events, evidence });
+            return Ok(DurableTurn { events });
         }
         Some(row) if row.status == "failed" => {
             return Err(ApiError(StatusCode::CONFLICT, "hosted chat attempt failed"));
@@ -93,7 +83,6 @@ pub(crate) async fn submit_attempt(
             };
             return wait_active(active).await.map(|data| DurableTurn {
                 events: data.events,
-                evidence: data.evidence,
             });
         }
         None => {}
@@ -113,7 +102,6 @@ pub(crate) async fn submit_attempt(
             after_seq,
             request_id,
             fingerprint,
-            research,
             permit,
         )
         .await
@@ -132,7 +120,6 @@ async fn run_direct_attempt(
     after_seq: i64,
     identity: TurnIdentity,
     permit: TurnPermit,
-    research: Option<(ResearchDepth, String)>,
 ) -> Result<DurableTurn, ApiError> {
     let key = (
         owner.clone(),
@@ -190,7 +177,6 @@ async fn run_direct_attempt(
         identity,
         permit,
         Some(progress),
-        research,
     )
     .await;
     match &result {
@@ -239,10 +225,9 @@ async fn start_attempt(
     after_seq: i64,
     request_id: Uuid,
     fingerprint: String,
-    research: Option<(ResearchDepth, String)>,
     permit: TurnPermit,
 ) -> Result<DurableTurn, ApiError> {
-    let identity = TurnIdentity::fresh(Some(request_id), research.is_some());
+    let identity = TurnIdentity::fresh(Some(request_id));
     insert_attempt(
         &catalog,
         &owner,
@@ -251,7 +236,6 @@ async fn start_attempt(
         &fingerprint,
         after_seq,
         identity.turn_id,
-        identity.evidence_id,
     )
     .await?;
     let key = (owner.clone(), chat, request_id);
@@ -312,7 +296,6 @@ async fn start_attempt(
             identity,
             permit,
             Some(progress),
-            research,
         )
         .await;
         *run_attempt
@@ -321,7 +304,6 @@ async fn start_attempt(
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(match &result {
             Ok(turn) => Ok(DurableTurnData {
                 events: turn.events.clone(),
-                evidence: turn.evidence.clone(),
             }),
             Err(error) => Err((error.0.as_u16(), error.1)),
         });
@@ -365,7 +347,6 @@ async fn start_attempt(
     });
     wait_active(attempt).await.map(|data| DurableTurn {
         events: data.events,
-        evidence: data.evidence,
     })
 }
 

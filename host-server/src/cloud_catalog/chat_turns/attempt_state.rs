@@ -8,7 +8,6 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::ApiError;
-use crate::cloud_catalog::records::ResearchEvidenceRecord;
 
 const PREVIEW_LIMIT: usize = 64 * 1024;
 
@@ -19,7 +18,6 @@ pub(crate) type AttemptResult = Result<DurableTurnData, (u16, &'static str)>;
 #[derive(Clone)]
 pub(crate) struct DurableTurnData {
     pub events: Vec<SessionEvent>,
-    pub evidence: Option<ResearchEvidenceRecord>,
 }
 
 #[derive(Clone, Serialize)]

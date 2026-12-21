@@ -9,7 +9,7 @@ test('recovers an expired work cursor once from a verified bridge snapshot', asy
     origin: 'local',
     active: true,
     created_at_ms: 30,
-    controls: { models: [], commands: [], supports_research: false },
+    controls: { models: [], commands: [] },
   }
   const decisionId = '77777777-7777-4777-8777-777777777777'
   const state = [

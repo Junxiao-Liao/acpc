@@ -2,7 +2,6 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 
 use acpc_core::orchestration::AnswerCollector;
-use acpc_protocol::capabilities::{ResearchDepth, format_research_command};
 use acpc_protocol::events::{Event, SessionEvent};
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Extension, Json, Path, State};
@@ -12,7 +11,6 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::chat_turns::{budget, compaction, context};
-use super::records::ResearchEvidenceRecord;
 use super::store::{CloudCatalog, SummaryCommit, TurnCommitMeta};
 use super::turn_admission::{TurnAdmission, TurnPermit};
 use super::turn_payload;
@@ -30,22 +28,19 @@ pub(crate) type TurnProgress = Arc<dyn Fn(&str, Option<&str>) + Send + Sync>;
 
 pub(crate) struct DurableTurn {
     pub events: Vec<SessionEvent>,
-    pub evidence: Option<ResearchEvidenceRecord>,
 }
 
 #[derive(Clone)]
 pub(crate) struct TurnIdentity {
     pub request_id: Option<Uuid>,
     pub turn_id: Uuid,
-    pub evidence_id: Option<Uuid>,
 }
 
 impl TurnIdentity {
-    pub(crate) fn fresh(request_id: Option<Uuid>, research: bool) -> Self {
+    pub(crate) fn fresh(request_id: Option<Uuid>) -> Self {
         Self {
             request_id,
             turn_id: Uuid::new_v4(),
-            evidence_id: research.then(Uuid::new_v4),
         }
     }
 }
@@ -54,16 +49,6 @@ impl TurnIdentity {
 #[serde(deny_unknown_fields)]
 pub(super) struct TurnInput {
     text: String,
-    after_seq: i64,
-    #[serde(default)]
-    request_id: Option<Uuid>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct ResearchInput {
-    topic: String,
-    depth: ResearchDepth,
     after_seq: i64,
     #[serde(default)]
     request_id: Option<Uuid>,
@@ -92,46 +77,9 @@ pub(super) async fn submit(
         body.text,
         body.after_seq,
         body.request_id,
-        None,
     )
     .await?;
     Ok(Json(committed.events))
-}
-
-pub(super) async fn submit_research(
-    State(auth): State<HostedAuth>,
-    Extension(catalog): Extension<CloudCatalog>,
-    Extension(admission): Extension<TurnAdmission>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<ResearchInput>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
-    let id = path_value(id)?;
-    let body = json_body(body)?;
-    if body.topic.trim().is_empty() || body.after_seq < 0 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid research run"));
-    }
-    let prompt_text = format_research_command(body.depth, &body.topic);
-    let committed = super::chat_turns::attempts::submit_attempt(
-        auth,
-        catalog,
-        admission,
-        owner,
-        id,
-        prompt_text,
-        body.after_seq,
-        body.request_id,
-        Some((body.depth, body.topic.trim().to_owned())),
-    )
-    .await?;
-    let evidence = committed.evidence.ok_or(ApiError(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "research evidence missing",
-    ))?;
-    Ok(Json(
-        json!({"events": committed.events, "evidence": evidence}),
-    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -146,7 +94,6 @@ pub(super) async fn execute_durable_turn(
     identity: TurnIdentity,
     permit: TurnPermit,
     progress: Option<TurnProgress>,
-    research: Option<(ResearchDepth, String)>,
 ) -> Result<DurableTurn, ApiError> {
     commit(async move {
         let _permit = permit;
@@ -210,14 +157,6 @@ pub(super) async fn execute_durable_turn(
             progress("saving", Some(&text));
         }
         let turn_id = identity.turn_id;
-        let evidence = research.map(|(depth, topic)| ResearchEvidenceRecord {
-            id: identity.evidence_id.unwrap_or_else(Uuid::new_v4),
-            chat_id: id,
-            depth: depth.as_str().to_owned(),
-            topic,
-            summary: text.chars().take(1200).collect::<String>(),
-            created_at_ms: crate::cloud_catalog::store::now_ms(),
-        });
         let mut events = Vec::with_capacity(3 + activities.len());
         events.push(Event::PromptSubmitted {
             text: user_text,
@@ -246,12 +185,11 @@ pub(super) async fn execute_durable_turn(
                     model: snapshot.choice.model,
                     native_session_id: native_id,
                     request_id: identity.request_id,
-                    research_evidence: evidence.clone(),
                     summary: plan.summary,
                 },
             )
             .await?;
-        Ok(DurableTurn { events, evidence })
+        Ok(DurableTurn { events })
     })
     .await
 }

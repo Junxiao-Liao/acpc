@@ -72,7 +72,7 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
 
   ws.addEventListener('open', () => {
     void (async () => {
-      let controls = { models: [], commands: [], supports_research: false }
+      let controls = { models: [], commands: [] }
       try {
         const reply = await sidecar.request('GET', `/api/sessions/${sessionId}/controls`)
         if (reply.status >= 200 && reply.status < 300 && reply.data && typeof reply.data === 'object') {

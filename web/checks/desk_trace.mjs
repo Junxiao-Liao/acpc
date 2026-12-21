@@ -66,7 +66,7 @@ async function sample(browser, width, height, count, large = false) {
       targets: [{ harness: 'Field', models: ['Writer'], default_model: 'Writer' }],
       harness: 'Field', model: 'Writer', source: 'host',
     } })
-    if (['/api/cloud/projects', '/api/works', `${base}/research`, '/api/attention'].includes(key)) return route.fulfill({ json: [] })
+    if (['/api/cloud/projects', '/api/works', '/api/attention'].includes(key)) return route.fulfill({ json: [] })
     if (key === `${base}/events`) {
       const after = Number(url.searchParams.get('after_seq') ?? '0')
       return send(route, Array.from({ length: Math.min(count - after, 96) }, (_, n) => event(after + n + 1, count, large)))

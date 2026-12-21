@@ -10,7 +10,7 @@ mod controls;
 
 use super::changes::CatalogChanges;
 use super::page::CatalogPage;
-use super::records::{ChatRecord, ResearchEvidenceRecord};
+use super::records::ChatRecord;
 use crate::ApiError;
 
 pub(crate) use super::store_helpers::stale_cursor;
@@ -59,7 +59,6 @@ pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
         "INTEGER NOT NULL DEFAULT 2",
     )
     .await?;
-    ensure_column(&connection, "chat_prompt_attempts", "evidence_id", "TEXT").await?;
     ensure_column(
         &connection,
         "chat_turn_index",
@@ -101,7 +100,6 @@ pub(super) struct TurnCommitMeta {
     pub model: String,
     pub native_session_id: String,
     pub request_id: Option<Uuid>,
-    pub research_evidence: Option<ResearchEvidenceRecord>,
     pub summary: Option<SummaryCommit>,
 }
 
@@ -216,36 +214,6 @@ impl CloudCatalog {
         changes.send_replace(());
         self.catalog_changes.notify(&owner_changes);
         Ok(committed)
-    }
-
-    pub(super) async fn list_research_evidence(
-        &self,
-        owner: String,
-        chat_id: Uuid,
-    ) -> Result<Vec<ResearchEvidenceRecord>, ApiError> {
-        let connection = self.connection().await.map_err(|_| unavailable())?;
-        let chat_key = chat_id.to_string();
-        chat_instructions(&connection, owner.clone(), chat_key.clone()).await?;
-        let mut rows = connection
-            .query(
-                "SELECT id, depth, topic, summary, created_at_ms FROM chat_research_evidence WHERE owner = ?1 AND chat_id = ?2 ORDER BY created_at_ms DESC, id DESC LIMIT 32",
-                turso::params![owner.to_owned(), chat_key],
-            )
-            .await
-            .map_err(|_| unavailable())?;
-        let mut items = Vec::new();
-        while let Some(row) = rows.next().await.map_err(|_| unavailable())? {
-            let id: String = row.get(0).map_err(|_| unavailable())?;
-            items.push(ResearchEvidenceRecord {
-                id: Uuid::parse_str(&id).map_err(|_| unavailable())?,
-                chat_id,
-                depth: row.get(1).map_err(|_| unavailable())?,
-                topic: row.get(2).map_err(|_| unavailable())?,
-                summary: row.get(3).map_err(|_| unavailable())?,
-                created_at_ms: row.get(4).map_err(|_| unavailable())?,
-            });
-        }
-        Ok(items)
     }
 
     pub(super) async fn create_chat(
@@ -498,23 +466,6 @@ fn commit_events(
             )
             .await
             .map_err(|_| unavailable())?;
-        if let Some(evidence) = &meta.research_evidence {
-            transaction
-                .execute(
-                    "INSERT INTO chat_research_evidence (owner, chat_id, id, depth, topic, summary, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                    turso::params![
-                        owner.clone(),
-                        chat_key.clone(),
-                        evidence.id.to_string(),
-                        evidence.depth.clone(),
-                        evidence.topic.clone(),
-                        evidence.summary.clone(),
-                        evidence.created_at_ms
-                    ],
-                )
-                .await
-                .map_err(|_| unavailable())?;
-        }
         if let Some(summary) = &meta.summary {
             transaction
                 .execute(

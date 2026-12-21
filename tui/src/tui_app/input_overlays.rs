@@ -1,4 +1,3 @@
-use acpc_protocol::capabilities::{ResearchDepth, format_research_command};
 use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -437,49 +436,6 @@ pub fn handle_overlay_key(
                     }
                 }
             }
-            Overlay::Research {
-                depth,
-                topic,
-                focused,
-            } => match key.code {
-                KeyCode::Up | KeyCode::BackTab => {
-                    *focused = (*focused + 1) % 2;
-                    UiAction::None
-                }
-                KeyCode::Down | KeyCode::Tab => {
-                    *focused = (*focused + 1) % 2;
-                    UiAction::None
-                }
-                KeyCode::Left | KeyCode::Right if *focused == 0 => {
-                    let forward = key.code == KeyCode::Right;
-                    *depth = match (*depth, forward) {
-                        (ResearchDepth::Quick, true) => ResearchDepth::Standard,
-                        (ResearchDepth::Standard, true) => ResearchDepth::Deep,
-                        (ResearchDepth::Deep, true) => ResearchDepth::Quick,
-                        (ResearchDepth::Quick, false) => ResearchDepth::Deep,
-                        (ResearchDepth::Standard, false) => ResearchDepth::Quick,
-                        (ResearchDepth::Deep, false) => ResearchDepth::Standard,
-                    };
-                    UiAction::None
-                }
-                KeyCode::Enter => {
-                    if *focused == 0 {
-                        *focused = 1;
-                        UiAction::None
-                    } else if !topic.value().trim().is_empty() {
-                        keep_overlay = false;
-                        UiAction::SubmitPrompt(format_research_command(*depth, topic.value()))
-                    } else {
-                        UiAction::None
-                    }
-                }
-                _ => {
-                    if *focused == 1 {
-                        topic.handle_key(key);
-                    }
-                    UiAction::None
-                }
-            },
             Overlay::Tree(tree) => {
                 crate::tui_app::tree_overlay::handle_tree_key(tree, key, &mut keep_overlay)
             }

@@ -10,7 +10,6 @@ import {
   fetchEvents,
   resolveSecretPermission,
   resolveWorkPermission,
-  listCloudResearch,
   searchSecretModels,
   searchWorkModels,
   setSecretEffort,
@@ -20,7 +19,6 @@ import {
   setWorkMode,
   setWorkModel,
   submitCloud,
-  submitCloudResearch,
   submitSecret,
   submitWork,
   switchCloudChat,
@@ -29,7 +27,7 @@ import {
 } from './api'
 import type { PermissionDecision } from './permissions'
 import { useHosted } from './store'
-import type { AttemptPreview, Conversation, ModelSearchResult, ResearchDepth, ResearchEvidence, SessionEvent } from './types'
+import type { AttemptPreview, Conversation, ModelSearchResult, SessionEvent } from './types'
 import { urgentEvent, validSessionEvent } from './conversationValidation'
 import type { createTimeline } from '../features/conversation/timeline'
 
@@ -47,7 +45,6 @@ type ActionContext = {
   cursorRef: Ref<number>
   eventsRef: Ref<SessionEvent[]>
   promptRequestRef: Ref<{ text: string; id: string } | null>
-  researchRequestRef: Ref<{ text: string; depth: ResearchDepth; id: string } | null>
   publishRef: Ref<(urgent?: boolean) => void>
   timeline: ReturnType<typeof createTimeline>
   setIdentity: (identity: null) => void
@@ -55,7 +52,6 @@ type ActionContext = {
   setClosing: Dispatch<SetStateAction<boolean>>
   setNotice: Dispatch<SetStateAction<string | null>>
   setPreview: Dispatch<SetStateAction<AttemptPreview | null>>
-  setResearchEvidence: Dispatch<SetStateAction<ResearchEvidence[]>>
   onClosed: (id: string) => void
 }
 
@@ -71,7 +67,6 @@ export function useConversationActions({
   cursorRef,
   eventsRef,
   promptRequestRef,
-  researchRequestRef,
   publishRef,
   timeline,
   setIdentity,
@@ -79,7 +74,6 @@ export function useConversationActions({
   setClosing,
   setNotice,
   setPreview,
-  setResearchEvidence,
   onClosed,
 }: ActionContext) {
   const appendBatch = useCallback(
@@ -317,46 +311,6 @@ export function useConversationActions({
     [closed, id, kind, previewStatus, setIdentity],
   )
 
-  const runResearch = useCallback(
-    async (topic: string, depth: ResearchDepth): Promise<boolean> => {
-      const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || closed) return false
-      if (kind !== 'cloud') {
-        return send(`/research --depth ${depth} ${topic}`)
-      }
-      sendingRef.current = true
-      setSending(true)
-      try {
-        const pending = researchRequestRef.current
-        const requestId = pending !== null && pending.text === topic && pending.depth === depth && previewStatus !== 'failed' ? pending.id : crypto.randomUUID()
-        researchRequestRef.current = { text: topic, depth, id: requestId }
-        const { events: batch, evidence } = await submitCloudResearch(id, topic, depth, cursorRef.current, requestId, signal)
-        if (signal.aborted) return false
-        if (Array.isArray(batch)) appendBatch(batch)
-        if (evidence) setResearchEvidence((prev) => prev.some((item) => item.id === evidence.id) ? prev : [evidence, ...prev])
-        researchRequestRef.current = null
-        setNotice(null)
-        return true
-      } catch (error) {
-        if (!signal.aborted && kind === 'cloud' && researchRequestRef.current !== null) {
-          const uncertain = !(error instanceof HostedError) || error.status >= 500 || error.status === 409
-          if (uncertain && await reconcileCloudAttempt(researchRequestRef.current.id, signal)) {
-            researchRequestRef.current = null
-            void listCloudResearch(id, signal).then((items) => {
-              if (!signal.aborted && Array.isArray(items)) setResearchEvidence(items)
-            }).catch(() => {})
-            return true
-          }
-        }
-        if (!signal.aborted) setNotice((current) => current ?? 'Research run failed or is unavailable on this host. The input is preserved.')
-        return false
-      } finally {
-        sendingRef.current = false
-        if (!signal.aborted) setSending(false)
-      }
-    },
-    [closed, id, kind, send, appendBatch, reconcileCloudAttempt, previewStatus],
-  )
 
   const searchModels = useCallback(
     async (query: string): Promise<ModelSearchResult> => {
@@ -429,7 +383,6 @@ export function useConversationActions({
     decidePermission,
     stopTurn,
     switchHarness,
-    runResearch,
     searchModels,
     selectModel,
     selectEffort,

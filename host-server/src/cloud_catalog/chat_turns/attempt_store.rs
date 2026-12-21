@@ -1,18 +1,15 @@
-use acpc_protocol::capabilities::ResearchDepth;
 use acpc_protocol::events::SessionEvent;
 use axum::http::StatusCode;
 use sha2::Digest;
 use uuid::Uuid;
 
 use crate::ApiError;
-use crate::cloud_catalog::records::ResearchEvidenceRecord;
 use crate::cloud_catalog::store::CloudCatalog;
 
 pub(crate) struct AttemptRow {
     pub payload_hash: String,
     pub status: String,
     pub turn_id: Option<Uuid>,
-    pub evidence_id: Option<Uuid>,
     pub head: Option<i64>,
     pub text: Option<String>,
     pub error: Option<String>,
@@ -27,7 +24,7 @@ pub(crate) async fn load_attempt(
     let connection = catalog.connection().await.map_err(|_| unavailable())?;
     let mut rows = connection
         .query(
-            "SELECT payload_hash, status, turn_id, evidence_id, head, text, error FROM chat_prompt_attempts WHERE owner = ?1 AND chat_id = ?2 AND request_id = ?3",
+            "SELECT payload_hash, status, turn_id, head, text, error FROM chat_prompt_attempts WHERE owner = ?1 AND chat_id = ?2 AND request_id = ?3",
             turso::params![owner.to_owned(), chat.to_string(), request_id.to_string()],
         )
         .await
@@ -36,19 +33,15 @@ pub(crate) async fn load_attempt(
         return Ok(None);
     };
     let turn: Option<String> = crate::cloud_catalog::store::optional_text(&row, 2)?;
-    let evidence: Option<String> = crate::cloud_catalog::store::optional_text(&row, 3)?;
     Ok(Some(AttemptRow {
         payload_hash: row.get(0).map_err(|_| unavailable())?,
         status: row.get(1).map_err(|_| unavailable())?,
         turn_id: turn
             .map(|value| Uuid::parse_str(&value).map_err(|_| unavailable()))
             .transpose()?,
-        evidence_id: evidence
-            .map(|value| Uuid::parse_str(&value).map_err(|_| unavailable()))
-            .transpose()?,
-        head: row.get(4).map_err(|_| unavailable())?,
-        text: crate::cloud_catalog::store::optional_text(&row, 5)?,
-        error: crate::cloud_catalog::store::optional_text(&row, 6)?,
+        head: row.get(3).map_err(|_| unavailable())?,
+        text: crate::cloud_catalog::store::optional_text(&row, 4)?,
+        error: crate::cloud_catalog::store::optional_text(&row, 5)?,
     }))
 }
 
@@ -61,20 +54,18 @@ pub(crate) async fn insert_attempt(
     fingerprint: &str,
     head: i64,
     turn_id: Uuid,
-    evidence_id: Option<Uuid>,
 ) -> Result<(), ApiError> {
     let connection = catalog.connection().await.map_err(|_| unavailable())?;
     let now = crate::cloud_catalog::store::now_ms();
     connection
         .execute(
-            "INSERT INTO chat_prompt_attempts (owner, chat_id, request_id, payload_hash, status, turn_id, evidence_id, head, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, 'starting', ?5, ?6, ?7, ?8, ?8)",
+            "INSERT INTO chat_prompt_attempts (owner, chat_id, request_id, payload_hash, status, turn_id, head, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, 'starting', ?5, ?6, ?7, ?7)",
             turso::params![
                 owner.to_owned(),
                 chat.to_string(),
                 request_id.to_string(),
                 fingerprint.to_owned(),
                 turn_id.to_string(),
-                evidence_id.map(|id| id.to_string()),
                 head,
                 now
             ],
@@ -152,54 +143,13 @@ pub(crate) async fn committed_turn_events(
     Ok(events)
 }
 
-pub(crate) async fn load_evidence(
-    catalog: &CloudCatalog,
-    owner: &str,
-    chat: Uuid,
-    evidence_id: Uuid,
-) -> Result<Option<ResearchEvidenceRecord>, ApiError> {
-    let connection = catalog.connection().await.map_err(|_| unavailable())?;
-    let mut rows = connection
-        .query(
-            "SELECT depth, topic, summary, created_at_ms FROM chat_research_evidence WHERE owner = ?1 AND chat_id = ?2 AND id = ?3",
-            turso::params![owner.to_owned(), chat.to_string(), evidence_id.to_string()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let Some(row) = rows.next().await.map_err(|_| unavailable())? else {
-        return Ok(None);
-    };
-    Ok(Some(ResearchEvidenceRecord {
-        id: evidence_id,
-        chat_id: chat,
-        depth: row.get(0).map_err(|_| unavailable())?,
-        topic: row.get(1).map_err(|_| unavailable())?,
-        summary: row.get(2).map_err(|_| unavailable())?,
-        created_at_ms: row.get(3).map_err(|_| unavailable())?,
+pub(crate) fn fingerprint(text: &str, after_seq: i64) -> String {
+    let payload = serde_json::to_string(&serde_json::json!({
+        "kind": "prompt",
+        "text": text,
+        "after_seq": after_seq,
     }))
-}
-
-pub(crate) fn fingerprint(
-    text: &str,
-    after_seq: i64,
-    research: Option<&(ResearchDepth, String)>,
-) -> String {
-    let payload = match research {
-        Some((depth, topic)) => serde_json::to_string(&serde_json::json!({
-            "kind": "research",
-            "depth": depth.as_str(),
-            "topic": topic,
-            "prompt": text,
-            "after_seq": after_seq,
-        }))
-        .unwrap_or_default(),
-        None => serde_json::to_string(&serde_json::json!({
-            "kind": "prompt",
-            "text": text,
-            "after_seq": after_seq,
-        }))
-        .unwrap_or_default(),
-    };
+    .unwrap_or_default();
     hex::encode(sha2::Sha256::digest(payload.as_bytes()))
 }
 

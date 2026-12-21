@@ -11,7 +11,6 @@ import { ModelSearchControl } from './ModelSearchControl'
 import { liveControlValues, modeControl, thoughtLevelControl } from './modelEffort'
 import { PermissionPrompt } from './PermissionPrompt'
 import { pendingPermissions } from './permissions'
-import { ResearchPanel } from './ResearchPanel'
 import { SecretFormPrompt } from './SecretFormPrompt'
 import { SecretTurnControls } from './SecretTurnControls'
 import { Composer } from '../features/conversation/Composer'
@@ -52,7 +51,6 @@ export function Conversation({
   const [draft, setDraft] = useDraft(draftId)
   const [preview, setPreview] = useState<Artifact | null>(null)
   const [expiresAt, setExpiresAt] = useState<number | null>(selection.expires_at_ms ?? null)
-  const [showResearch, setShowResearch] = useState(false)
   const [showSwitch, setShowSwitch] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [workerInspectorId, setWorkerInspectorId] = useState<string | null>(null)
@@ -98,7 +96,6 @@ export function Conversation({
 
   useEffect(() => {
     setPreview(null)
-    setShowResearch(false)
     setShowSwitch(false)
     setShowDetails(false)
     setWorkerInspectorId(null)
@@ -179,8 +176,6 @@ export function Conversation({
   const workerRows = useWorkerTreeRows(workers, selection.id)
   const inspectedWorker = workerInspectorId === null ? undefined : workers.find((worker) => worker.id === workerInspectorId)
   const canSwitch = selection.kind === 'work' && selection.origin === 'local'
-  const canResearch =
-    selection.kind === 'cloud' || (selection.kind === 'work' && selection.controls?.supports_research === true)
   const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
   const canControlSession = (selection.kind === 'work' || selection.kind === 'secret') && ((effectiveControls?.models.length ?? 0) > 0 || controlEffortOptions.length > 0)
   const modeControlOptions = modeControl(effectiveControls)
@@ -266,22 +261,13 @@ export function Conversation({
 
   const actions = (
     <>
-      {(canResearch || canSwitch) && !view.closed && (
-        <>
-          {canResearch && (
-            <button type="button" className="quiet-button" onClick={() => { setShowDetails(false); setShowResearch((v) => !v) }}>
-              Research
-            </button>
-          )}
-          {canSwitch && (
-            <button type="button" className="quiet-button" onClick={() => setShowSwitch((v) => !v)}>
-              Switch harness
-            </button>
-          )}
-        </>
+      {canSwitch && !view.closed && (
+        <button type="button" className="quiet-button" onClick={() => setShowSwitch((v) => !v)}>
+          Switch harness
+        </button>
       )}
       {!view.closed && (
-        <button type="button" className="quiet-button" onClick={() => { setShowResearch(false); setShowDetails((value) => !value) }}>
+        <button type="button" className="quiet-button" onClick={() => setShowDetails((value) => !value)}>
           Details
         </button>
       )}
@@ -398,13 +384,6 @@ export function Conversation({
       inspector={
         !view.closed && preview !== null ? (
           <ArtifactPane artifact={preview} onClose={() => setPreview(null)} />
-        ) : showResearch && canResearch && !view.closed ? (
-          <ResearchPanel
-            evidence={view.researchEvidence}
-            busy={view.sending}
-            onRun={async (topic, depth) => view.runResearch(topic, depth)}
-            onClose={() => setShowResearch(false)}
-          />
         ) : showDetails && !view.closed ? (
           <DetailsInspector events={view.liveEvents} workers={workers} onClose={() => setShowDetails(false)} />
         ) : undefined

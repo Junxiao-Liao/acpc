@@ -12,7 +12,7 @@ use crate::tui_app::render_docks::{
     render_effort_picker_dock, render_mode_picker_dock, render_switch_dock, render_tier_picker_dock,
 };
 use crate::tui_app::render_docks_misc::{
-    render_bridge_dock, render_first_run_dock, render_login_dock, render_research_dock,
+    render_bridge_dock, render_first_run_dock, render_login_dock,
     render_sessions_dock,
 };
 use crate::tui_app::render_form_dock::render_form_dock;
@@ -65,11 +65,6 @@ pub fn render_overlay(
         } => render_sessions_dock(
             frame, area, state, sessions, *selected, *scroll, query, hit_map,
         ),
-        Overlay::Research {
-            depth,
-            topic,
-            focused,
-        } => render_research_dock(frame, area, state, *depth, topic, *focused, hit_map),
         Overlay::Login { harness, status } => {
             render_login_dock(frame, area, harness, status, hit_map)
         }
@@ -159,7 +154,6 @@ fn render_help_screen(
         kv("/tree  /rewind", "Browse turns and branches"),
         kv("/fork", "Fork conversation into a new session"),
         kv("/export [path]", "Export transcript as Markdown"),
-        kv("/research [depth] [topic]", "Run structured research"),
         kv("/login", "Run harness login"),
         kv("/workers", "Toggle workers pane"),
         kv("/bridge", "Connect or disconnect remote bridge"),

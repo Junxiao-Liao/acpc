@@ -11,8 +11,6 @@ import type {
   Project,
   ProjectFile,
   RemoteWorkSummary,
-  ResearchDepth,
-  ResearchEvidence,
   SessionEvent,
   TargetsResponse,
 } from './types'
@@ -134,25 +132,6 @@ export function switchCloudChat(id: string, harness: string, model?: string, sig
   return request<SessionEvent[]>(`/api/cloud/chats/${encodeURIComponent(id)}/switch`, {
     method: 'POST',
     body: model ? { harness, model } : { harness },
-    signal,
-  })
-}
-
-export function listCloudResearch(id: string, signal?: AbortSignal): Promise<ResearchEvidence[]> {
-  return request<ResearchEvidence[]>(`/api/cloud/chats/${encodeURIComponent(id)}/research`, { signal })
-}
-
-export function submitCloudResearch(
-  id: string,
-  topic: string,
-  depth: ResearchDepth,
-  afterSeq: number,
-  requestId: string,
-  signal?: AbortSignal,
-): Promise<{ events: SessionEvent[]; evidence: ResearchEvidence }> {
-  return request(`/api/cloud/chats/${encodeURIComponent(id)}/research`, {
-    method: 'POST',
-    body: { topic, depth, after_seq: afterSeq, request_id: requestId },
     signal,
   })
 }

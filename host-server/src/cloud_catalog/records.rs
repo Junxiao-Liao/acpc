@@ -77,16 +77,6 @@ pub(super) struct ChatRecord {
     pub(super) created_at_ms: i64,
 }
 
-#[derive(Clone, Serialize)]
-pub(super) struct ResearchEvidenceRecord {
-    pub(super) id: Uuid,
-    pub(super) chat_id: Uuid,
-    pub(super) depth: String,
-    pub(super) topic: String,
-    pub(super) summary: String,
-    pub(super) created_at_ms: i64,
-}
-
 pub(super) fn valid_title(input: &str) -> Option<String> {
     let title = input.trim();
     if title.is_empty() || title.chars().count() > 200 || title.chars().any(char::is_control) {

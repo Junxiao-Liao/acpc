@@ -6,7 +6,6 @@ import {
   fetchEvents,
   fetchSecretControls,
   fetchWorkSnapshot,
-  listCloudResearch,
   session,
   HostedError,
 } from './api'
@@ -16,7 +15,7 @@ import { useConversationActions } from './useConversationActions'
 import { urgentEvent, validBridgeSnapshot, validHistoryPage, validSessionEvent } from './conversationValidation'
 import { createTimeline, projectionEvents } from '../features/conversation/timeline'
 import type { TimelineRow } from '../features/conversation/timeline'
-import type { AttemptPreview, BridgeSnapshot, Conversation, ModelSearchResult, ResearchDepth, ResearchEvidence, SessionControls, SessionEvent } from './types'
+import type { AttemptPreview, BridgeSnapshot, Conversation, ModelSearchResult, SessionControls, SessionEvent } from './types'
 
 export type ConversationView = {
   events: SessionEvent[]
@@ -28,7 +27,6 @@ export type ConversationView = {
   closed: boolean
   sending: boolean
   closing: boolean
-  researchEvidence: ResearchEvidence[]
   preview: AttemptPreview | null
   earlierHistoryUnavailable: boolean
   canLoadOlder: boolean
@@ -41,7 +39,6 @@ export type ConversationView = {
   decidePermission: (decisionId: string, decision: PermissionDecision) => Promise<boolean>
   stopTurn: (turnId: string) => Promise<boolean>
   switchHarness: (harness: string) => Promise<boolean>
-  runResearch: (topic: string, depth: ResearchDepth) => Promise<boolean>
   searchModels: (query: string) => Promise<ModelSearchResult>
   selectModel: (modelId: string) => Promise<boolean>
   selectMode: (modeId: string) => Promise<boolean>
@@ -61,7 +58,6 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
   const [closed, setClosed] = useState(false)
   const [sending, setSending] = useState(false)
   const [closing, setClosing] = useState(false)
-  const [researchEvidence, setResearchEvidence] = useState<ResearchEvidence[]>([])
   const [preview, setPreview] = useState<AttemptPreview | null>(null)
   const [secretControls, setSecretControls] = useState<SessionControls | null>(null)
   const [earlierHistoryUnavailable, setEarlierHistoryUnavailable] = useState(false)
@@ -77,7 +73,6 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
   const streamRef = useRef<EventSource | null>(null)
   const previewStreamRef = useRef<EventSource | null>(null)
   const promptRequestRef = useRef<{ text: string; id: string } | null>(null)
-  const researchRequestRef = useRef<{ text: string; depth: ResearchDepth; id: string } | null>(null)
   const probeRef = useRef({ at: 0, active: false })
   const previewReconcileRef = useRef(new Set<string>())
   const lifetimeRef = useRef<AbortController | null>(null)
@@ -109,10 +104,8 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     setReady(false)
     setNotice(null)
     setClosed(false)
-    setResearchEvidence([])
     setPreview(null)
     promptRequestRef.current = null
-    researchRequestRef.current = null
     setEarlierHistoryUnavailable(false)
     setCanLoadOlder(false)
     setLoadingOlder(false)
@@ -338,11 +331,6 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
             setNotice(null)
             openStream()
             openPreviewStream()
-            void listCloudResearch(id, controller.signal)
-              .then((items) => {
-                if (alive() && Array.isArray(items)) setResearchEvidence(items)
-              })
-              .catch(() => {})
             return
           }
         }
@@ -398,13 +386,6 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
         setNotice(null)
         openStream()
         openPreviewStream()
-        if (kind === 'cloud') {
-          void listCloudResearch(id, controller.signal)
-            .then((items) => {
-              if (alive() && Array.isArray(items)) setResearchEvidence(items)
-            })
-            .catch(() => {})
-        }
       } finally {
         attachActive = false
       }
@@ -530,7 +511,6 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     decidePermission,
     stopTurn,
     switchHarness,
-    runResearch,
     searchModels,
     selectModel,
     selectEffort,
@@ -548,7 +528,6 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     cursorRef,
     eventsRef,
     promptRequestRef,
-    researchRequestRef,
     publishRef,
     timeline,
     setIdentity,
@@ -556,7 +535,6 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     setClosing,
     setNotice,
     setPreview,
-    setResearchEvidence,
     onClosed,
   })
 
@@ -587,7 +565,6 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     closed,
     sending,
     closing,
-    researchEvidence,
     preview,
     earlierHistoryUnavailable,
     canLoadOlder,
@@ -600,7 +577,6 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     decidePermission,
     stopTurn,
     switchHarness,
-    runResearch,
     searchModels,
     selectModel,
     selectEffort,

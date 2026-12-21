@@ -70,7 +70,6 @@ CREATE TABLE IF NOT EXISTS chat_prompt_attempts (
     payload_hash TEXT NOT NULL,
     status TEXT NOT NULL,
     turn_id TEXT,
-    evidence_id TEXT,
     text TEXT,
     head INTEGER,
     error TEXT,

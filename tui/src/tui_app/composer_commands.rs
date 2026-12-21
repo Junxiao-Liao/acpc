@@ -1,4 +1,3 @@
-use acpc_protocol::capabilities::{ResearchDepth, format_research_command};
 
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{BridgeOverlay, Overlay, SetupStep};
@@ -138,29 +137,6 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
             return UiAction::SwitchHarness(target.to_owned());
         }
         return UiAction::OpenSwitchOverlay;
-    }
-    if text == "/research" {
-        state.overlay = Some(Overlay::Research {
-            depth: ResearchDepth::Standard,
-            topic: TextInput::default(),
-            focused: 1,
-        });
-        return UiAction::None;
-    }
-    if let Some(rest) = text.strip_prefix("/research ") {
-        let mut parts = rest.trim().splitn(2, ' ');
-        if let (Some(first), Some(second)) = (parts.next(), parts.next())
-            && let Some(depth) = ResearchDepth::parse(first)
-            && !second.trim().is_empty()
-        {
-            return UiAction::SubmitPrompt(format_research_command(depth, second));
-        }
-        state.overlay = Some(Overlay::Research {
-            depth: ResearchDepth::Standard,
-            topic: TextInput::new(rest.trim()),
-            focused: 1,
-        });
-        return UiAction::None;
     }
     state.scroll_transcript_bottom();
     UiAction::SubmitPrompt(text.to_owned())

@@ -1,4 +1,3 @@
-use acpc_protocol::capabilities::ResearchDepth;
 use acpc_protocol::elicitation::FormDecision;
 
 use crate::tui_app::clipboard::copy_text;
@@ -355,29 +354,6 @@ pub fn dispatch_click(
                     ),
                     _ => {}
                 }
-            }
-            UiAction::None
-        }
-        HitTarget::ResearchTopic => {
-            if let Some(Overlay::Research { topic, focused, .. }) = state.overlay.as_mut()
-                && let Some(rect) = metrics.hit_map.rect_for_target(&HitTarget::ResearchTopic)
-            {
-                *focused = 1;
-                topic.move_cursor_to_visual_col(
-                    rect.width.saturating_sub(20) as usize,
-                    col.saturating_sub(rect.x + 16) as usize,
-                );
-            }
-            UiAction::None
-        }
-        HitTarget::ResearchDepth => {
-            if let Some(Overlay::Research { depth, focused, .. }) = state.overlay.as_mut() {
-                *focused = 0;
-                *depth = match depth {
-                    ResearchDepth::Quick => ResearchDepth::Standard,
-                    ResearchDepth::Standard => ResearchDepth::Deep,
-                    ResearchDepth::Deep => ResearchDepth::Quick,
-                };
             }
             UiAction::None
         }

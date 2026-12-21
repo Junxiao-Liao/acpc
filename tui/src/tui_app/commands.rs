@@ -46,10 +46,6 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         description: "Start a new session",
     },
     SlashCommand {
-        name: "/research",
-        description: "Run structured research",
-    },
-    SlashCommand {
         name: "/login",
         description: "Run harness login",
     },

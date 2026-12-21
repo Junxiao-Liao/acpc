@@ -31,21 +31,11 @@ export type SessionControls = {
   model_config_id?: string
   config_options: SessionConfigOption[]
   commands: SessionCommand[]
-  supports_research: boolean
 }
 export type ModelSearchResult = {
   guidance?: string
   matches: SessionModel[]
   total_available: number
-}
-export type ResearchDepth = 'quick' | 'standard' | 'deep'
-export type ResearchEvidence = {
-  id: string
-  chat_id: string
-  depth: string
-  topic: string
-  summary: string
-  created_at_ms: number
 }
 export type RemoteWorkSummary = {
   id: string

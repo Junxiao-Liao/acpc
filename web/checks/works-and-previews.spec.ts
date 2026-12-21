@@ -51,7 +51,6 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
         },
       ],
       commands: [],
-      supports_research: false,
     },
   }
   const decisionId = '44444444-4444-4444-8444-444444444444'
@@ -156,7 +155,6 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
       return route.fulfill({ status: 201, json: created })
     }
     if (url.pathname === '/api/cloud/chats' && method === 'GET') return route.fulfill({ json: [chat] })
-    if (url.pathname === `/api/cloud/chats/${chat.id}/research` && method === 'GET') return route.fulfill({ json: [] })
     if (url.pathname === '/api/works' && method === 'GET') return route.fulfill({ json: [work] })
     if (url.pathname === `/api/cloud/chats/${chat.id}/events`) {
       const after = Number(url.searchParams.get('after_seq') ?? 0)
@@ -208,7 +206,6 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await page.getByRole('button', { name: 'Diagram review' }).click()
   await expect(page.getByRole('button', { name: 'Switch harness' })).toHaveCount(0)
   await page.locator('.desk-more summary').click()
-  await expect(page.getByRole('button', { name: 'Research' })).toBeVisible()
 
   const pane = page.getByRole('region', { name: 'Artifact preview' })
   const frame = pane.frameLocator('iframe')
@@ -241,7 +238,6 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await details.getByRole('button', { name: 'Close' }).click()
   await page.locator('.desk-more summary').click()
   await expect(page.getByRole('button', { name: 'Switch harness' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Research' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Model: model-alpha · low' }).click()
   await expect(page.getByRole('button', { name: /Alpha Fast/ })).toBeVisible()
   await page.getByLabel('Search models').press('ArrowRight')

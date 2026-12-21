@@ -31,7 +31,6 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
                 picker.selected = 0;
                 picker.scroll = 0;
             }
-            Overlay::Research { topic, .. } => topic.insert_str(text),
             Overlay::Bridge(ov) => match ov.focused {
                 0 => ov.origin.insert_str(text),
                 1 => ov.token.insert_str(text),

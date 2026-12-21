@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use acpc_core::{Harness, DelegationPolicy, LocalSettings, RegistryAgentCandidate, TierMode};
 use acpc_protocol::capabilities::{
-    HarnessLoginStatus, ResearchDepth, SessionConfigChoice, SessionModel, filter_models,
+    HarnessLoginStatus, SessionConfigChoice, SessionModel, filter_models,
 };
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use acpc_protocol::orchestration::Tier;
@@ -514,11 +514,6 @@ pub enum Overlay {
         selected: usize,
         scroll: usize,
         query: TextInput,
-    },
-    Research {
-        depth: ResearchDepth,
-        topic: TextInput,
-        focused: usize,
     },
     Login {
         harness: String,

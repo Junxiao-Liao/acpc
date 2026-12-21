@@ -66,7 +66,6 @@ test('new saved chat preserves drafts and reuses one created chat across send re
     if (url.pathname === `/api/cloud/chats/${chatId}/stream` || url.pathname === `/api/cloud/chats/${chatId}/preview`) {
       return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
     }
-    if (url.pathname === `/api/cloud/chats/${chatId}/research`) return route.fulfill({ json: [] })
     return false
   })
 
@@ -182,7 +181,6 @@ test('cloud send reconciles a saved attempt after an uncertain HTTP failure with
     if (url.pathname === `/api/cloud/chats/${chatId}/stream` || url.pathname === `/api/cloud/chats/${chatId}/preview`) {
       return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
     }
-    if (url.pathname === `/api/cloud/chats/${chatId}/research`) return route.fulfill({ json: [] })
     if (url.pathname === `/api/cloud/chats/${chatId}/prompts` && request.method() === 'POST') {
       posts += 1
       expect(request.postDataJSON().request_id).toMatch(/^[0-9a-f-]{36}$/)
@@ -315,7 +313,6 @@ test('initial long saved history anchors at the latest answer without mobile chr
     if (url.pathname === `/api/cloud/chats/${chatId}/stream` || url.pathname === `/api/cloud/chats/${chatId}/preview`) {
       return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
     }
-    if (url.pathname === `/api/cloud/chats/${chatId}/research`) return route.fulfill({ json: [] })
     return false
   })
 
@@ -377,7 +374,6 @@ test('saved history slides the older display window and keeps loading older page
     if (url.pathname === `/api/cloud/chats/${chatId}/stream` || url.pathname === `/api/cloud/chats/${chatId}/preview`) {
       return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
     }
-    if (url.pathname === `/api/cloud/chats/${chatId}/research`) return route.fulfill({ json: [] })
     return false
   })
 
@@ -432,7 +428,6 @@ test('saved chat target switch validates catalog choice and preserves the old ta
     if (url.pathname === `/api/cloud/chats/${chatId}/stream` || url.pathname === `/api/cloud/chats/${chatId}/preview`) {
       return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
     }
-    if (url.pathname === `/api/cloud/chats/${chatId}/research`) return route.fulfill({ json: [] })
     return false
   })
 

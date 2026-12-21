@@ -218,7 +218,6 @@ async def run_bridge_scenario(port, token, push_received):
                         "models": [{"id": "model-alpha", "name": "Alpha"}],
                         "current_model": "model-alpha",
                         "commands": [{"name": "research"}],
-                        "supports_research": True,
                     },
                 }
             )

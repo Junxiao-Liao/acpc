@@ -64,7 +64,6 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/switch [harness]` | Switch the active harness mid-session with semantic handoff |
 | `/resume`, `/sessions` | Open the session picker and resume a previous session |
 | `/new`, `/clear` | Start a new session |
-| `/research [depth] [topic]` | Run a structured research pass |
 | `/login` | Run the configured login command for the active harness |
 | `/workers` | Toggle the live workers pane (in `--plain`, list live and finished workers) |
 | `/detail` | Toggle concise/full transcript detail in `--plain` (`/detail concise|full`); in the TUI, `Ctrl+O` toggles detail |
