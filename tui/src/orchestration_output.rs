@@ -40,7 +40,7 @@ pub async fn prompt(
     let _ = session.set_mode("manual").await;
     let cancellation = tokio_util::sync::CancellationToken::new();
     let _posture_supervisor = spawn_posture_supervisor(&broker, cancellation.clone());
-    let tracker = PlainWorkerTracker::default();
+    let tracker = PlainWorkerTracker;
     let mut terminal_text = TerminalText::default();
     let result = orchestrate_turn(
         session,
@@ -122,17 +122,8 @@ pub async fn prompt(
     result
 }
 
-#[derive(Clone, Default)]
-pub struct PlainWorkerTracker {
-    rows: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, PlainWorkerRow>>>,
-}
-
 #[derive(Clone)]
-struct PlainWorkerRow {
-    title: String,
-    state: String,
-    stop_reason: Option<String>,
-}
+pub struct PlainWorkerTracker;
 
 impl PlainWorkerTracker {
     pub fn note(&self, update: &Value) -> Option<String> {
@@ -172,45 +163,10 @@ impl PlainWorkerTracker {
             .get("stopReason")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let key = update
-            .get("state")
-            .and_then(|state| state.get("handle"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| title.clone());
-        if let Ok(mut rows) = self.rows.lock() {
-            rows.insert(
-                key,
-                PlainWorkerRow {
-                    title: title.clone(),
-                    state: state.clone(),
-                    stop_reason: stop_reason.clone(),
-                },
-            );
-        }
         let suffix = stop_reason
             .map(|reason| format!(" ({reason})"))
             .unwrap_or_default();
         Some(format!("Subagent {title}: {state}{suffix}"))
-    }
-
-    pub fn listing(&self) -> String {
-        let Ok(rows) = self.rows.lock() else {
-            return "worker state unavailable".to_owned();
-        };
-        if rows.is_empty() {
-            return "No workers have run in this session.".to_owned();
-        }
-        let mut out = String::from("Workers:\n");
-        for row in rows.values() {
-            let reason = row
-                .stop_reason
-                .as_deref()
-                .map(|reason| format!(" ({reason})"))
-                .unwrap_or_default();
-            out.push_str(&format!("  {} · {}{}\n", row.title, row.state, reason));
-        }
-        out
     }
 }
 

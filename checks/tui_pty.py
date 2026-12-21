@@ -2705,8 +2705,6 @@ def check_a5_worker_tree_ui(cwd, data_dir):
             f"workers pane auto-hid despite topology visibility:\n{screen()}"
         )
 
-        os.write(fd, b"/workers\r")
-        wait_screen(screen, pump, "Workers")
         os.write(fd, b"\x17")
         wait_screen(screen, pump, "Workers · focused")
         os.write(fd, b"\r")

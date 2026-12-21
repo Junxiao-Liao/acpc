@@ -453,14 +453,10 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
             Some(HitTarget::StatusConnect),
         ));
     }
-    if !state.workers.is_empty() || state.show_workers_pane {
+    if state.workers_pane_visible() {
         items.push((
             format!("[Workers {}]", state.workers.len()),
-            if state.show_workers_pane {
-                tool_color()
-            } else {
-                text_faint_color()
-            },
+            tool_color(),
             Some(HitTarget::StatusWorkers),
         ));
     }

@@ -116,7 +116,6 @@ pub struct TuiState {
     pub workers_focused: bool,
     pub workers_scroll: usize,
     pub usage_summary: String,
-    pub show_workers_pane: bool,
     pub workers_split_pct: u16,
     pub setup_split_pct: u16,
     pub active_turn: Option<Uuid>,
@@ -181,7 +180,6 @@ impl TuiState {
             workers_focused: false,
             workers_scroll: 0,
             usage_summary: String::new(),
-            show_workers_pane: false,
             workers_split_pct: 70,
             setup_split_pct: 48,
             active_turn: None,
@@ -400,7 +398,6 @@ impl TuiState {
         self.worker_selected = None;
         self.workers_focused = false;
         self.workers_scroll = 0;
-        self.show_workers_pane = false;
     }
 
     pub fn tier_summary(&self) -> String {

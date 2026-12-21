@@ -94,7 +94,6 @@ pub fn rebuild_history_projection(state: &mut TuiState) {
     let live = state.session_connected;
     let workers = state.workers.clone();
     let usage_summary = state.usage_summary.clone();
-    let show_workers_pane = state.show_workers_pane;
     let events = state.session_history.events();
     let max_seq = events.iter().map(|event| event.seq).max().unwrap_or(0);
     let mut projection = TuiState::new(state.local_cwd.clone());
@@ -109,7 +108,6 @@ pub fn rebuild_history_projection(state: &mut TuiState) {
             node.current_tool.clear();
         }
     }
-    projection.show_workers_pane = state.orchestration.is_some();
     state.transcript = projection.transcript;
     state.expanded_transcript_folds.clear();
     state.streaming_assistant = projection.streaming_assistant;
@@ -119,11 +117,9 @@ pub fn rebuild_history_projection(state: &mut TuiState) {
     state.binding_start_index = projection.binding_start_index;
     state.workers = projection.workers;
     state.usage_summary = projection.usage_summary;
-    state.show_workers_pane = projection.show_workers_pane;
     if live {
         state.workers = workers;
         state.usage_summary = usage_summary;
-        state.show_workers_pane = show_workers_pane;
     }
     state.last_seq = state.last_seq.max(max_seq);
     state.bump_transcript();

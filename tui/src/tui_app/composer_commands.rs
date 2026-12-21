@@ -54,10 +54,6 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     if text == "/login" {
         return UiAction::StartLogin;
     }
-    if text == "/workers" {
-        state.toggle_workers_pane();
-        return UiAction::None;
-    }
     if text == "/connect" || text == "/live" {
         return UiAction::Connect;
     }

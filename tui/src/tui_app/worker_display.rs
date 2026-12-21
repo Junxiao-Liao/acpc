@@ -198,15 +198,14 @@ pub fn compact_label(text: &str, width: usize) -> String {
 }
 
 impl TuiState {
-    pub fn toggle_workers_pane(&mut self) {
-        self.show_workers_pane = !self.show_workers_pane;
-        if !self.show_workers_pane {
-            self.workers_focused = false;
-        }
+    pub fn workers_pane_visible(&self) -> bool {
+        self.orchestration.is_some()
     }
 
     pub fn toggle_workers_focus(&mut self) {
-        self.show_workers_pane = true;
+        if !self.workers_pane_visible() {
+            return;
+        }
         self.workers_focused = !self.workers_focused;
         if self.workers_focused {
             let _ = self.selected_worker_key();

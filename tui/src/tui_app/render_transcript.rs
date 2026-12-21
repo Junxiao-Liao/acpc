@@ -26,7 +26,7 @@ pub fn render_body(
     state: &TuiState,
     metrics: &mut RenderMetrics,
 ) {
-    if state.show_workers_pane && area.width >= 96 {
+    if state.workers_pane_visible() && area.width >= 96 {
         let pct = state.workers_split_pct.clamp(35, 82);
         let desired_right = (area.width as u32 * (100 - pct) as u32 / 100) as u16;
         let max_right = (area.width / 2).min(42);
@@ -47,7 +47,7 @@ pub fn render_body(
         });
         metrics.workers_area = Some(right_area);
         render_workers(frame, right_area, state, &mut metrics.hit_map);
-    } else if state.show_workers_pane && area.height >= 2 {
+    } else if state.workers_pane_visible() && area.height >= 2 {
         let strip_h = (area.height / 4).clamp(2, 5).min(area.height);
         let transcript_h = area.height.saturating_sub(strip_h);
         let transcript_area = Rect::new(area.x, area.y, area.width, transcript_h);

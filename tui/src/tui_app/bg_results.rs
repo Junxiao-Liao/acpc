@@ -369,7 +369,6 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             state.orchestration = orchestration;
             if orchestration_changed {
                 state.clear_worker_tree();
-                state.show_workers_pane = state.orchestration.is_some();
             }
             let has_live = controls.is_some();
             if let Some(controls) = controls {

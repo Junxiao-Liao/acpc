@@ -68,7 +68,9 @@ pub fn dispatch_click(
         HitTarget::StatusModel => UiAction::OpenModelPicker(String::new()),
         HitTarget::StatusMode => UiAction::OpenModePicker,
         HitTarget::StatusWorkers => {
-            state.toggle_workers_pane();
+            if !state.workers_focused {
+                state.toggle_workers_focus();
+            }
             UiAction::None
         }
         HitTarget::StatusHelp => {

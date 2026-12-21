@@ -204,7 +204,7 @@ async fn main() -> anyhow::Result<()> {
         orchestration,
         bridge_host: args.bridge_host,
         bridge_token,
-        workers: Default::default(),
+        workers: crate::orchestration_output::PlainWorkerTracker,
         detail_full: Default::default(),
         headless_posture,
     };

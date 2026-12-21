@@ -308,10 +308,6 @@ pub async fn run_plain_or_oneshot(
                     }
                     continue;
                 }
-                if line == "/workers" {
-                    eprint!("{}", context.workers.listing());
-                    continue;
-                }
                 if line == "/detail" || line.starts_with("/detail ") {
                     let arg = line.strip_prefix("/detail").unwrap_or("").trim();
                     match arg {
@@ -358,7 +354,7 @@ pub async fn run_plain_or_oneshot(
                 }
                 if line.starts_with('/') {
                     eprintln!(
-                        "Use plain text for a prompt, /switch <harness>, /model [query], /effort [level], /detail [concise|full], /workers, /export [path], or /login."
+                        "Use plain text for a prompt, /switch <harness>, /model [query], /effort [level], /detail [concise|full], /export [path], or /login."
                     );
                     continue;
                 }

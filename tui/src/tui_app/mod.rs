@@ -148,7 +148,6 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         .or_else(|| snapshot.settings.active_orchestration());
     if let Some(orch) = initial_orch.clone() {
         state.orchestration = Some(orch);
-        state.show_workers_pane = true;
     }
     state.harness = harness_override
         .clone()

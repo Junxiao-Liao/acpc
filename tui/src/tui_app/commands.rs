@@ -50,10 +50,6 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         description: "Run harness login",
     },
     SlashCommand {
-        name: "/workers",
-        description: "Toggle workers pane",
-    },
-    SlashCommand {
         name: "/bridge",
         description: "Connect or disconnect remote bridge",
     },
