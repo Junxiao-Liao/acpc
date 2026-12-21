@@ -74,7 +74,7 @@ const AUTO: Palette = Palette {
     error: Color::Red,
     ok: Color::Green,
     user: Color::Yellow,
-    tool: Color::Green,
+    tool: Color::Cyan,
     code: Color::Cyan,
     scroll_track: Color::DarkGray,
     scroll_thumb: Color::Gray,
@@ -134,7 +134,7 @@ const COLOR16: Palette = Palette {
     error: Color::Red,
     ok: Color::Green,
     user: Color::Yellow,
-    tool: Color::Green,
+    tool: Color::Cyan,
     code: Color::Cyan,
     scroll_track: Color::DarkGray,
     scroll_thumb: Color::Gray,
@@ -348,7 +348,7 @@ fn high_contrast_bold(style: ratatui::style::Style) -> ratatui::style::Style {
 
 pub fn focus_modifier() -> Modifier {
     match active_theme() {
-        ThemeId::Color16 | ThemeId::HighContrast => Modifier::REVERSED,
+        ThemeId::HighContrast => Modifier::REVERSED,
         _ => Modifier::empty(),
     }
 }

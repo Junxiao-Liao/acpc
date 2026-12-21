@@ -86,10 +86,15 @@ pub fn render_tiers_step(
                     let active = setup.tier_mode == *mode;
                     let text = format!(" {label} ");
                     let cw = text.width() as u16;
-                    let style = if active {
+                    let style = if active && focused {
                         Style::default()
                             .fg(crate::tui_app::theme::on_accent_color())
                             .bg(accent_color())
+                            .add_modifier(Modifier::BOLD)
+                    } else if active {
+                        Style::default()
+                            .fg(accent_color())
+                            .bg(surface_bg())
                             .add_modifier(Modifier::BOLD)
                     } else {
                         text_muted_style().bg(surface_bg())
@@ -232,10 +237,15 @@ pub fn render_tiers_step(
             TierRow::DelegationPolicy => {
                 let flexible = setup.delegation_policy == DelegationPolicy::Flexible;
                 let segment_style = |active: bool| {
-                    if active {
+                    if active && focused {
                         Style::default()
                             .fg(crate::tui_app::theme::on_accent_color())
                             .bg(accent_color())
+                            .add_modifier(Modifier::BOLD)
+                    } else if active {
+                        Style::default()
+                            .fg(accent_color())
+                            .bg(bg)
                             .add_modifier(Modifier::BOLD)
                     } else {
                         text_muted_style().bg(bg)
@@ -253,6 +263,18 @@ pub fn render_tiers_step(
                     ],
                     if focused { "←→ switch" } else { "" },
                 ));
+                if focused {
+                    let helper = if flexible {
+                        "Flexible: lead may edit directly and delegate"
+                    } else {
+                        "Coordinator: lead orchestrates only"
+                    };
+                    lines.push(Line::from(Span::styled(
+                        format!("                  {helper}"),
+                        text_muted_style(),
+                    )));
+                    row_y += 1;
+                }
                 if let Some(y) = visible_tier_row(inner, row_y, scroll) {
                     hit_map.push_target(
                         Rect::new(inner.x, y, inner.width, 1),
@@ -320,6 +342,7 @@ pub fn render_tiers_step(
     let visible: Vec<Line<'static>> = lines.into_iter().skip(scroll).take(viewport).collect();
     frame.render_widget(Paragraph::new(visible), inner);
 }
+
 
 fn tier_dropdown_view(total: usize, selected: usize, stored_scroll: usize) -> (usize, usize) {
     let max_visible = 6usize.min(total);
@@ -393,6 +416,8 @@ fn tier_focus_logical_row(setup: &SetupScreen, rows: &[TierRow]) -> usize {
 }
 
 fn tier_total_logical_rows(setup: &SetupScreen, rows: &[TierRow]) -> usize {
+    let delegation_helper = rows.get(setup.tier_focused) == Some(&TierRow::DelegationPolicy)
+        && setup.tier_dropdown.is_none();
     let mut logical = 0usize;
     for row in rows {
         match row {
@@ -407,6 +432,9 @@ fn tier_total_logical_rows(setup: &SetupScreen, rows: &[TierRow]) -> usize {
             TierRow::SaveDefaults => logical += 2,
             TierRow::ApplySession => logical += 1,
         }
+    }
+    if delegation_helper {
+        logical += 1;
     }
     if setup.consumer_warning_harnesses().is_empty() {
         logical
