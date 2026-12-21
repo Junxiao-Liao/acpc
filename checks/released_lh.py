@@ -85,16 +85,13 @@ class PlainSession:
         self.process.stdin.flush()
 
     def finish(self):
-        deadline = time.monotonic() + 12
-        while True:
-            self.send("/quit")
-            try:
-                return self.process.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                if time.monotonic() >= deadline:
-                    self.process.kill()
-                    self.process.wait(timeout=5)
-                    raise AssertionError(f"plain session did not exit: {self.stderr.text()}")
+        self.process.stdin.close()
+        try:
+            return self.process.wait(timeout=12)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait(timeout=5)
+            raise AssertionError(f"plain session did not exit: {self.stderr.text()}")
 
 
 def send_command_until(session, line, needle, timeout=12):
