@@ -495,6 +495,13 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 if state.history.len() > 100 {
                     state.history.remove(0);
                 }
+                if let Some(store) = state.history_store.clone() {
+                    let cwd = state.local_cwd.to_string_lossy().into_owned();
+                    let prompt = text.clone();
+                    tokio::spawn(async move {
+                        let _ = store.append_prompt_history(&cwd, &prompt).await;
+                    });
+                }
             }
             dispatch_composer_line(state, &text)
         }

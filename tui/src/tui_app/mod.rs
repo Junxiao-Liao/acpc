@@ -137,6 +137,13 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     } = launch;
 
     let mut state = TuiState::new(local_cwd.clone());
+    state.history_store = Some(store.clone());
+    if let Ok(prompts) = store
+        .load_prompt_history(&local_cwd.to_string_lossy(), 100)
+        .await
+    {
+        state.history = prompts;
+    }
     let (snapshot, startup_error) = match load_startup_snapshot(&store).await {
         Ok(snapshot) => (snapshot, None),
         Err(error) => (Default::default(), Some(error.to_string())),

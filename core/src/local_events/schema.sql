@@ -198,3 +198,12 @@ CREATE TABLE IF NOT EXISTS acp_registry_agent_args (
     PRIMARY KEY (agent_id, distribution_kind, position),
     FOREIGN KEY (agent_id) REFERENCES acp_registry_agents (agent_id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS prompt_history (
+    cwd TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    created_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS prompt_history_cwd_idx
+ON prompt_history (cwd, created_at_ms DESC);
