@@ -5,9 +5,11 @@ use std::time::Duration;
 
 use acpc_protocol::handoff::HandoffArtifact;
 use anyhow::{anyhow, ensure};
+use rust_i18n::t;
 use serde_json::Value;
 use tokio::time::timeout;
 
+use super::strings::{SUMMARY_COLLECTOR_POISONED, SUMMARY_EMPTY, SUMMARY_TIMED_OUT};
 use crate::handoff::compile::SUMMARIZE_PREFIX;
 use crate::native_connection::NativeConnection;
 use crate::peer::Peer;
@@ -44,7 +46,7 @@ pub(crate) async fn summarize(
                     {
                         let mut text = updates
                             .lock()
-                            .map_err(|_| anyhow!("handoff summary collector poisoned"))?;
+                            .map_err(|_| anyhow!(t!(SUMMARY_COLLECTOR_POISONED).to_string()))?;
                         let remaining = 2048usize.saturating_sub(text.len());
                         text.extend(
                             part.chars()
@@ -59,15 +61,15 @@ pub(crate) async fn summarize(
         }
         let text = collected
             .lock()
-            .map_err(|_| anyhow!("handoff summary collector poisoned"))?
+            .map_err(|_| anyhow!(t!(SUMMARY_COLLECTOR_POISONED).to_string()))?
             .clone();
-        ensure!(!text.trim().is_empty(), "handoff summary was empty");
+        ensure!(!text.trim().is_empty(), t!(SUMMARY_EMPTY).to_string());
         Ok::<String, anyhow::Error>(text)
     })
     .await;
     session.shutdown().await;
     match result {
         Ok(result) => result,
-        Err(_) => Err(anyhow!("handoff summary timed out")),
+        Err(_) => Err(anyhow!(t!(SUMMARY_TIMED_OUT).to_string())),
     }
 }

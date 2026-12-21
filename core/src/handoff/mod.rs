@@ -1,4 +1,5 @@
 mod compile;
+mod strings;
 mod summary;
 mod switch_session;
 mod workspace_git;
