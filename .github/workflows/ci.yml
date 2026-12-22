@@ -140,8 +140,6 @@ jobs:
           path: ${{ runner.temp }}/acpc-resource.json
           if-no-files-found: error
       - if: matrix.os == 'ubuntu-latest'
-        run: ACPC_LH_BIN="$RELEASED_LH" python checks/orchestration.py
-      - if: matrix.os == 'ubuntu-latest'
         run: cargo clippy --locked -p acpc-host-server --features cloud-catalog --all-targets -- -D warnings
       - if: matrix.os == 'ubuntu-latest'
         run: cargo build --locked -p acpc-host-server --features cloud-catalog

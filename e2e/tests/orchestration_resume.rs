@@ -52,6 +52,24 @@ async fn resume(version: FakeVersion) -> anyhow::Result<()> {
         },
         ..AttachScript::default()
     });
+    let (helper, args, stdin) = match version {
+        FakeVersion::V1 => (
+            format!("acpc-worker delegate --task '{TASK}' --label helper"),
+            vec![
+                "delegate".into(),
+                "--task".into(),
+                TASK.into(),
+                "--label".into(),
+                "helper".into(),
+            ],
+            None,
+        ),
+        FakeVersion::V2 => (
+            "acpc-worker delegate --stdin".into(),
+            vec!["delegate".into(), "--stdin".into()],
+            Some(json!({"label":"helper","task":TASK}).to_string()),
+        ),
+    };
     lead.prompts = vec![
         PromptScript {
             expect_text: None,
@@ -60,21 +78,14 @@ async fn resume(version: FakeVersion) -> anyhow::Result<()> {
                 Step::Permission(PermissionStep {
                     id: "fixture-ipc".into(),
                     title: "Run delegation helper".into(),
-                    command: Some(format!(
-                        "acpc-worker delegate --task '{TASK}' --label helper"
-                    )),
+                    command: Some(helper),
                     expect_outcome: Some("selected".into()),
                     expect_option_id: Some("once".into()),
                     ..PermissionStep::default()
                 }),
                 Step::WorkerCommand(WorkerCommandStep {
-                    args: vec![
-                        "delegate".into(),
-                        "--task".into(),
-                        TASK.into(),
-                        "--label".into(),
-                        "helper".into(),
-                    ],
+                    args,
+                    stdin,
                     record_as: Some("delegate".into()),
                     ..WorkerCommandStep::default()
                 }),
