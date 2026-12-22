@@ -201,6 +201,11 @@ async fn migrate_once(db: &mut toasty::Db, plan: &MigrationPlan) -> anyhow::Resu
                 .await
                 .with_context(|| format!("{} schema migration failed", plan.label))?;
         }
+        for legacy in plan.legacy_columns {
+            ensure_column(&mut transaction, legacy)
+                .await
+                .with_context(|| format!("{} schema migration failed", plan.label))?;
+        }
     } else {
         transaction.rollback().await.ok();
         bail!(
@@ -217,6 +222,45 @@ async fn migrate_once(db: &mut toasty::Db, plan: &MigrationPlan) -> anyhow::Resu
         .commit()
         .await
         .with_context(|| format!("failed to commit {} schema migration", plan.label))?;
+    Ok(())
+}
+
+async fn column_exists(
+    executor: &mut dyn toasty::Executor,
+    table: &str,
+    column: &str,
+) -> anyhow::Result<bool> {
+    let rows = toasty::sql::query(format!("PRAGMA table_info({table})"))
+        .exec(&mut *executor)
+        .await?;
+    Ok(rows.iter().any(|row| {
+        row.as_record()
+            .and_then(|record| record.fields.get(1))
+            .and_then(value_as_string)
+            .is_some_and(|name| name == column)
+    }))
+}
+
+async fn ensure_column(
+    executor: &mut dyn toasty::Executor,
+    legacy: &LegacyColumn,
+) -> anyhow::Result<()> {
+    if column_exists(&mut *executor, legacy.table, legacy.column).await? {
+        return Ok(());
+    }
+    if let Err(error) = toasty::sql::statement(legacy.alteration)
+        .exec(&mut *executor)
+        .await
+        && !column_exists(&mut *executor, legacy.table, legacy.column).await?
+    {
+        return Err(error.into());
+    }
+    ensure!(
+        column_exists(executor, legacy.table, legacy.column).await?,
+        "failed to add {}.{} column",
+        legacy.table,
+        legacy.column
+    );
     Ok(())
 }
 
