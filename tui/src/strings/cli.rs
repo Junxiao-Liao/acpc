@@ -247,3 +247,6 @@ pub(crate) const PLAIN_MESSAGE_REPLACED: &str = "cli.plain.message_replaced";
 pub(crate) const WORKER_REPORT_LINE: &str = "cli.worker.report_line";
 pub(crate) const WORKER_SUBAGENT_LINE: &str = "cli.worker.subagent_line";
 pub(crate) const WORKER_STOP_REASON_SUFFIX: &str = "cli.worker.stop_reason_suffix";
+pub(crate) const PLAIN_SWITCH_INVALID_HARNESS: &str = "cli.plain.switch_invalid_harness";
+pub(crate) const PLAIN_SWITCH_FAILED: &str = "cli.plain.switch_failed";
+pub(crate) const PLAIN_HARNESS_SWITCHED: &str = "cli.plain.harness_switched";

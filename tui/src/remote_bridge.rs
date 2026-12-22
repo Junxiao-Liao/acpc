@@ -15,6 +15,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::remote_host::validate_origin;
+use crate::strings::bridge;
+use rust_i18n::t;
 
 pub struct BridgeRegistration {
     pub host_origin: String,
@@ -57,13 +59,13 @@ fn connect_request(
     } else if let Some(rest) = origin.strip_prefix("http://") {
         format!("ws://{rest}/api/remote-works/connect")
     } else {
-        return Err(anyhow!("unsupported bridge host scheme"));
+        return Err(anyhow!(t!(bridge::UNSUPPORTED_SCHEME).to_string()));
     };
     let mut request = ws_url.into_client_request()?;
     let bearer = format!("Bearer {}", bearer_token.trim());
     request.headers_mut().insert(
         "Authorization",
-        HeaderValue::from_str(&bearer).map_err(|_| anyhow!("invalid bridge token header"))?,
+        HeaderValue::from_str(&bearer).map_err(|_| anyhow!(t!(bridge::INVALID_TOKEN_HEADER).to_string()))?,
     );
     Ok(request)
 }

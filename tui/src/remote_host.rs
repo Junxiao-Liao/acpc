@@ -5,7 +5,10 @@ use anyhow::{anyhow, ensure};
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use rust_i18n::t;
 use uuid::Uuid;
+
+use crate::strings::bridge;
 
 #[derive(Deserialize)]
 struct VerifyResponse {
@@ -33,10 +36,8 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
         Some(token) if !token.trim().is_empty() => token,
         _ => sign_in_otp(&client, &origin).await?,
     };
-    println!("Connected to {origin}");
-    println!(
-        "Commands: /projects, /chats, /new-project <title>, /new-chat <title>, /open <chat-id> (close stdin to exit)"
-    );
+    println!("{}", t!(bridge::CLOUD_CONNECTED, origin = origin));
+    println!("{}", t!(bridge::CLOUD_COMMANDS_HINT));
     let mut active_chat: Option<(Uuid, i64)> = None;
     let stdin = io::stdin();
     for line in stdin.lock().lines() {
@@ -49,7 +50,7 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
             let items: Vec<ProjectItem> =
                 authed_get(&client, &origin, "/api/cloud/projects", &token).await?;
             for item in items {
-                println!("project {}  {}", item.id, item.title);
+                println!("{}", t!(bridge::CLOUD_PROJECT_LINE, id = item.id, title = item.title));
             }
             continue;
         }
@@ -59,9 +60,17 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
             for item in items {
                 let project = item
                     .project_id
-                    .map(|id| format!(" project={id}"))
+                    .map(|id| t!(bridge::CLOUD_PROJECT_SUFFIX, id = id).into_owned())
                     .unwrap_or_default();
-                println!("chat {}  {}{}", item.id, item.title, project);
+                println!(
+                    "{}",
+                    t!(
+                        bridge::CLOUD_CHAT_LINE,
+                        id = item.id,
+                        title = item.title,
+                        project = project
+                    )
+                );
             }
             continue;
         }
@@ -74,7 +83,10 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
                 json!({"title":title.trim(),"instructions":""}),
             )
             .await?;
-            println!("Created project {} ({})", created.id, created.title);
+            println!(
+                "{}",
+                t!(bridge::CLOUD_PROJECT_CREATED, id = created.id, title = created.title)
+            );
             continue;
         }
         if let Some(title) = trimmed.strip_prefix("/new-chat ") {
@@ -87,7 +99,10 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
             )
             .await?;
             active_chat = Some((created.id, 0));
-            println!("Opened chat {} ({})", created.id, created.title);
+            println!(
+                "{}",
+                t!(bridge::CLOUD_CHAT_CREATED, id = created.id, title = created.title)
+            );
             continue;
         }
         if let Some(id_text) = trimmed.strip_prefix("/open ") {
@@ -102,7 +117,10 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
                 print_cloud_event(event);
             }
             active_chat = Some((chat_id, last_seq));
-            println!("Opened chat {chat_id} at seq {last_seq}");
+            println!(
+                "{}",
+                t!(bridge::CLOUD_CHAT_OPENED, id = chat_id, seq = last_seq)
+            );
             continue;
         }
         if let Some((chat_id, ref mut seq)) = active_chat {
@@ -122,7 +140,7 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
                 print_cloud_event(event);
             }
         } else {
-            eprintln!("Open a chat first with /open <chat-id> or /new-chat <title>.");
+            eprintln!("{}", t!(bridge::CLOUD_OPEN_CHAT_FIRST));
         }
     }
     Ok(())
@@ -132,18 +150,18 @@ pub fn validate_origin(origin: &str) -> anyhow::Result<String> {
     let trimmed = origin.trim().trim_end_matches('/');
     ensure!(
         trimmed.starts_with("https://") || trimmed.starts_with("http://127.0.0.1:"),
-        "remote host must use https:// (or loopback http://127.0.0.1:<port> for local checks)"
+        t!(bridge::CLOUD_INVALID_REMOTE_HOST).to_string()
     );
     Ok(trimmed.to_owned())
 }
 
 async fn sign_in_otp(client: &Client, origin: &str) -> anyhow::Result<String> {
-    print!("Email: ");
+    print!("{}", t!(bridge::CLOUD_EMAIL_PROMPT));
     io::stdout().flush()?;
     let mut email = String::new();
     io::stdin().read_line(&mut email)?;
     let email = email.trim().to_owned();
-    ensure!(!email.is_empty(), "email is required");
+    ensure!(!email.is_empty(), t!(bridge::CLOUD_EMAIL_REQUIRED).to_string());
     let response = client
         .post(format!("{origin}/api/auth/otp/request"))
         .json(&json!({"email":email}))
@@ -151,10 +169,9 @@ async fn sign_in_otp(client: &Client, origin: &str) -> anyhow::Result<String> {
         .await?;
     ensure!(
         response.status().is_success(),
-        "OTP request failed ({})",
-        response.status()
+        t!(bridge::CLOUD_OTP_REQUEST_FAILED, status = response.status()).to_string()
     );
-    print!("6-digit code: ");
+    print!("{}", t!(bridge::CLOUD_CODE_PROMPT));
     io::stdout().flush()?;
     let mut code = String::new();
     io::stdin().read_line(&mut code)?;
@@ -167,14 +184,13 @@ async fn sign_in_otp(client: &Client, origin: &str) -> anyhow::Result<String> {
         .await?;
     ensure!(
         response.status().is_success(),
-        "OTP verification failed ({})",
-        response.status()
+        t!(bridge::CLOUD_OTP_VERIFY_FAILED, status = response.status()).to_string()
     );
     let verified: VerifyResponse = response.json().await?;
-    eprintln!("Signed in as {}", verified.email);
+    eprintln!("{}", t!(bridge::CLOUD_SIGNED_IN, email = verified.email));
     verified
         .token
-        .ok_or_else(|| anyhow!("host did not issue a native JWT"))
+        .ok_or_else(|| anyhow!(t!(bridge::CLOUD_NO_NATIVE_JWT).to_string()))
 }
 
 async fn authed_get<T: serde::de::DeserializeOwned>(
@@ -190,8 +206,7 @@ async fn authed_get<T: serde::de::DeserializeOwned>(
         .await?;
     ensure!(
         response.status().is_success(),
-        "remote request failed ({})",
-        response.status()
+        t!(bridge::CLOUD_REQUEST_FAILED, status = response.status()).to_string()
     );
     Ok(response.json().await?)
 }
@@ -211,8 +226,7 @@ async fn authed_post<T: serde::de::DeserializeOwned>(
         .await?;
     ensure!(
         response.status().is_success(),
-        "remote request failed ({})",
-        response.status()
+        t!(bridge::CLOUD_REQUEST_FAILED, status = response.status()).to_string()
     );
     Ok(response.json().await?)
 }

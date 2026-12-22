@@ -255,3 +255,6 @@ Examples:
 "cli.worker.subagent_line" = "Subagent %{title}: %{state}%{suffix}"
 "cli.worker.stop_reason_suffix" = " (%{reason})"
 
+"cli.plain.switch_invalid_harness" = "Switch failed: invalid harness"
+"cli.plain.switch_failed" = "Switch failed: %{error}"
+"cli.plain.harness_switched" = "Harness: %{harness}"
