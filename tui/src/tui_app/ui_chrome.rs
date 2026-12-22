@@ -126,12 +126,12 @@ pub fn panel_block(_title: &str, _focused: bool) -> Block<'static> {
     Block::default().style(Style::default().bg(surface_bg()))
 }
 
-pub fn render_screen_chrome(
+pub fn render_screen_chrome<L: AsRef<str>>(
     frame: &mut Frame<'_>,
     area: Rect,
     breadcrumbs: &[&str],
     right_spans: Vec<Span<'static>>,
-    action_hints: &[(&str, &str, Option<HitTarget>)],
+    action_hints: &[(&str, L, Option<HitTarget>)],
     hit_map: &mut HitMap,
 ) -> Rect {
     frame.render_widget(Clear, area);
@@ -311,10 +311,10 @@ pub fn render_dock_footer(frame: &mut Frame<'_>, inner: Rect, text: &str) {
     );
 }
 
-pub fn render_action_bar(
+pub fn render_action_bar<L: AsRef<str>>(
     frame: &mut Frame<'_>,
     area: Rect,
-    hints: &[(&str, &str, Option<HitTarget>)],
+    hints: &[(&str, L, Option<HitTarget>)],
     hit_map: &mut HitMap,
 ) {
     let mut spans = vec![Span::raw(" ")];
@@ -322,7 +322,7 @@ pub fn render_action_bar(
     let limit = area.x + area.width;
     for (idx, (key, label, target)) in hints.iter().enumerate() {
         let sep_w = if idx > 0 { 3u16 } else { 0 };
-        let item_w = (key.width() + 1 + label.width()) as u16;
+        let item_w = (key.width() + 1 + label.as_ref().width()) as u16;
         if col + sep_w + item_w > limit {
             break;
         }
@@ -335,7 +335,7 @@ pub fn render_action_bar(
             (*key).to_owned(),
             accent_style().add_modifier(Modifier::BOLD),
         ));
-        spans.push(Span::styled(format!(" {label}"), text_muted_style()));
+        spans.push(Span::styled(format!(" {}", label.as_ref()), text_muted_style()));
         if let Some(target) = target {
             hit_map.push_target(Rect::new(start_col, area.y, item_w, 1), target.clone());
         }
