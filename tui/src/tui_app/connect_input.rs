@@ -3,6 +3,9 @@ use std::collections::BTreeMap;
 use acpc_core::{Harness, RegistryResolution};
 use crossterm::event::{KeyCode, KeyEvent};
 
+use rust_i18n::t;
+
+use crate::strings::connect;
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::form_input_connect::handle_connect_form_key;
 use crate::tui_app::input::UiAction;
@@ -251,8 +254,7 @@ fn handle_connect_list_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiActi
                 if has_login {
                     return UiAction::StartLogin(id);
                 }
-                connect.status =
-                    format!("'{id}' has no login command configured; press e to add one in Edit.");
+                connect.status = t!(connect::NO_LOGIN_COMMAND, id = id).into_owned();
                 connect.status_is_error = true;
             }
             UiAction::None
@@ -261,8 +263,7 @@ fn handle_connect_list_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiActi
             let selected = connect.selected_configured().map(|(id, _)| id.clone());
             if let Some(id) = selected {
                 connect.pending_delete = Some(id.clone());
-                connect.status =
-                    format!("Delete '{id}'? Press y/Enter to confirm or n/Esc to cancel.");
+                connect.status = t!(connect::CONFIRM_DELETE, id = id).into_owned();
                 connect.status_is_error = true;
             }
             UiAction::None
@@ -338,7 +339,7 @@ pub fn activate_registry_row(connect: &mut ConnectScreen, index: usize) -> UiAct
                 Some(Box::new(crate::tui_app::overlay_state::RunnerConsent {
                     id: agent.id.clone(),
                     name: agent.name.clone(),
-                    runner: "local binary".to_owned(),
+                    runner: t!(connect::RUNNER_LOCAL_BINARY).into_owned(),
                     package: String::new(),
                     command: command.clone(),
                     args: args.clone(),

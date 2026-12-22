@@ -3,6 +3,9 @@ use std::path::Path;
 use acpc_core::LocalEventStore;
 use tokio::sync::mpsc;
 
+use rust_i18n::t;
+
+use crate::strings::connect;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::session_ops::{
     SessionBgResult, StartSessionRequest, spawn_resume_session, spawn_start_session,
@@ -19,7 +22,7 @@ pub fn spawn_connect_current(
     let model_id = None;
     if let Some(id) = state.logical_session_id {
         let (op_id, cancel) =
-            state.start_pending_op(PendingOpKind::ConnectingSession, "Connecting session...");
+            state.start_pending_op(PendingOpKind::ConnectingSession, t!(connect::CONNECTING_SESSION));
         spawn_resume_session(
             op_id,
             store.clone(),
@@ -38,7 +41,7 @@ pub fn spawn_connect_current(
     let target = state.harness.clone();
     let (op_id, cancel) = state.start_pending_op(
         PendingOpKind::ConnectingSession,
-        format!("Connecting to '{target}'..."),
+        t!(connect::CONNECTING_TO, id = target),
     );
     spawn_start_session(
         store.clone(),
@@ -48,7 +51,7 @@ pub fn spawn_connect_current(
             harness_id: Some(target.clone()),
             model_id,
             orchestration: state.orchestration.clone(),
-            notice: format!("Connected to '{target}'."),
+            notice: t!(connect::CONNECTED_NOTICE, id = target).into_owned(),
             initial_prompt,
         },
         cancel,

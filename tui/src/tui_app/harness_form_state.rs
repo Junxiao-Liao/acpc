@@ -3,6 +3,9 @@ use std::collections::BTreeMap;
 use acpc_core::{Harness, RegistryAgentCandidate, RegistryResolution};
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 
+use rust_i18n::t;
+
+use crate::strings::connect;
 use crate::tui_app::command_line::{
     derive_id_from_command, format_cmd_line, non_empty, split_tokens,
 };
@@ -69,7 +72,7 @@ impl HarnessForm {
             .website
             .as_deref()
             .or(agent.repository.as_deref())
-            .map(|url| format!("Install info: {url}"))
+            .map(|url| t!(connect::FORM_INSTALL_INFO, url = url).into_owned())
             .unwrap_or_default();
         Self {
             original_id: None,
@@ -166,12 +169,12 @@ impl HarnessForm {
     pub fn to_harness(&self) -> Result<(String, Harness), String> {
         let tokens = split_tokens(self.command_line.value());
         let Some(command) = tokens.first().cloned() else {
-            return Err("Command is required (e.g. lh or codex-acp).".to_owned());
+            return Err(t!(connect::FORM_COMMAND_REQUIRED).into_owned());
         };
         let args = tokens[1..].to_vec();
         let id = self.derived_id();
         if id.is_empty() {
-            return Err("Could not derive Harness ID; set one under Advanced options.".to_owned());
+            return Err(t!(connect::FORM_ID_UNDERIVABLE).into_owned());
         }
         let mut env = BTreeMap::new();
         for pair in self
@@ -182,7 +185,7 @@ impl HarnessForm {
             .filter(|s| !s.is_empty())
         {
             let Some((k, v)) = pair.split_once('=') else {
-                return Err(format!("Invalid env entry '{pair}'; use KEY=VALUE."));
+                return Err(t!(connect::FORM_INVALID_ENV, entry = pair).into_owned());
             };
             env.insert(k.trim().to_owned(), v.trim().to_owned());
         }
