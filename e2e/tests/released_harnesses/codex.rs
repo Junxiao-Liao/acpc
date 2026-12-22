@@ -12,6 +12,9 @@ use acpc_e2e::{
 use anyhow::Context;
 use serde_json::{Value, json};
 
+#[path = "codex_orchestration.rs"]
+mod orchestration;
+
 use super::{clean_command, prepare_workspace};
 
 const RESPONSES: &str = "/v1/responses";
@@ -23,13 +26,24 @@ const TURNS: [(&str, &str); 2] = [
 fn response_events(index: usize, text: &str) -> Vec<(Option<String>, String)> {
     let response = format!("resp_fixture_{index}");
     let item = format!("msg_fixture_{index}");
-    [
+    events([
         json!({"type":"response.created","response":{"id":response}}),
         json!({"type":"response.output_item.added","item":{"id":item,"type":"message","role":"assistant","content":[]}}),
         json!({"type":"response.output_text.delta","delta":text,"item_id":item,"output_index":0,"content_index":0}),
         json!({"type":"response.output_item.done","item":{"id":item,"type":"message","role":"assistant","content":[{"type":"output_text","text":text}]}}),
-        json!({"type":"response.completed","response":{"id":response,"usage":{"input_tokens":0,"input_tokens_details":null,"output_tokens":0,"output_tokens_details":null,"total_tokens":0}}}),
-    ].into_iter().map(|event| (event["type"].as_str().map(str::to_owned), event.to_string())).collect()
+        completed_event(&response),
+    ])
+}
+
+fn events(values: impl IntoIterator<Item = Value>) -> Vec<(Option<String>, String)> {
+    values
+        .into_iter()
+        .map(|event| (event["type"].as_str().map(str::to_owned), event.to_string()))
+        .collect()
+}
+
+fn completed_event(response: &str) -> Value {
+    json!({"type":"response.completed","response":{"id":response,"usage":{"input_tokens":0,"input_tokens_details":null,"output_tokens":0,"output_tokens_details":null,"total_tokens":0}}})
 }
 
 fn configure_codex(codex_home: &Path, base_url: &str) -> anyhow::Result<()> {
