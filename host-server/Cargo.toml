@@ -30,7 +30,8 @@ getrandom.workspace = true
 hex.workspace = true
 lettre.workspace = true
 rustls.workspace = true
-turso = { workspace = true, optional = true }
+toasty = { workspace = true, optional = true }
+toasty-core = { workspace = true, optional = true }
 tokio.workspace = true
 uuid.workspace = true
 
@@ -38,4 +39,4 @@ uuid.workspace = true
 tiktoken-rs = { version = "0.7", optional = true }
 
 [features]
-cloud-catalog = ["dep:turso", "dep:tiktoken-rs"]
+cloud-catalog = ["dep:toasty", "dep:toasty-core", "dep:tiktoken-rs"]

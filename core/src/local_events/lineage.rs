@@ -4,6 +4,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::database::LocalEventStore;
+use super::orm;
 
 pub const DEFAULT_PREFIX_BUDGET_CHARS: usize = 200_000;
 
@@ -61,30 +62,23 @@ pub async fn lineage_family(
 }
 
 async fn lineage_rows(store: &LocalEventStore) -> anyhow::Result<Vec<LineageNode>> {
-    let guard = store.read_connection().await?;
-    let connection = guard
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("database connection unavailable"))?;
-    let mut rows = connection
-        .query(
-            "SELECT logical_session_id, parent_session_id, fork_seq, created_at_ms FROM sessions",
-            (),
-        )
-        .await?;
+    let mut db = store.db();
+    let rows: Vec<orm::SessionRow> =
+        toasty::stmt::Query::<toasty::stmt::List<orm::SessionRow>>::all()
+            .exec(&mut db)
+            .await?;
     let mut out = Vec::new();
-    while let Some(row) = rows.next().await? {
-        let key: String = row.get(0)?;
-        let parent: Option<String> = row.get(1).ok();
-        let fork_seq: Option<i64> = row.get(2).ok();
-        let created_at_ms: i64 = row.get(3)?;
-        let Some(logical_session_id) = Uuid::parse_str(&key).ok() else {
+    for row in rows {
+        let Some(logical_session_id) = Uuid::parse_str(&row.logical_session_id).ok() else {
             continue;
         };
         out.push(LineageNode {
             logical_session_id,
-            parent_session_id: parent.and_then(|value| Uuid::parse_str(value.as_str()).ok()),
-            fork_seq,
-            created_at_ms,
+            parent_session_id: row
+                .parent_session_id
+                .and_then(|value| Uuid::parse_str(value.as_str()).ok()),
+            fork_seq: row.fork_seq,
+            created_at_ms: row.created_at_ms,
         });
     }
     Ok(out)
@@ -121,12 +115,12 @@ async fn link_parent(
     parent: Uuid,
     fork_seq: i64,
 ) -> anyhow::Result<()> {
-    let connection = store.connection().await?;
-    connection
-        .execute(
-            "UPDATE sessions SET parent_session_id = ?1, fork_seq = ?2 WHERE logical_session_id = ?3",
-            turso::params![parent.to_string(), fork_seq, child.to_string()],
-        )
+    let mut db = store.db();
+    orm::SessionRow::filter_by_logical_session_id(child.to_string())
+        .update()
+        .parent_session_id(Some(parent.to_string()))
+        .fork_seq(Some(fork_seq))
+        .exec(&mut db)
         .await?;
     Ok(())
 }
@@ -136,20 +130,19 @@ async fn prefix_events(
     logical_session_id: Uuid,
     up_to_seq: i64,
 ) -> anyhow::Result<Vec<Event>> {
-    let guard = store.read_connection().await?;
-    let connection = guard
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("database connection unavailable"))?;
-    let mut rows = connection
-        .query(
-            "SELECT payload FROM session_events WHERE logical_session_id = ?1 AND seq <= ?2 ORDER BY seq ASC",
-            turso::params![logical_session_id.to_string(), up_to_seq],
-        )
-        .await?;
+    let mut db = store.db();
+    let rows = orm::SessionEventRow::filter(
+        orm::SessionEventRow::fields()
+            .logical_session_id()
+            .eq(logical_session_id.to_string())
+            .and(orm::SessionEventRow::fields().seq().le(up_to_seq)),
+    )
+    .order_by(orm::SessionEventRow::fields().seq().asc())
+    .exec(&mut db)
+    .await?;
     let mut events = Vec::new();
-    while let Some(row) = rows.next().await? {
-        let payload: String = row.get(0)?;
-        if let Ok(event) = serde_json::from_str::<Event>(&payload) {
+    for row in rows {
+        if let Ok(event) = serde_json::from_str::<Event>(&row.payload) {
             events.push(event);
         }
     }
@@ -166,21 +159,23 @@ pub async fn turn_index(
     store: &LocalEventStore,
     logical_session_id: Uuid,
 ) -> anyhow::Result<Vec<TurnMark>> {
-    let guard = store.read_connection().await?;
-    let connection = guard
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("database connection unavailable"))?;
-    let mut rows = connection
-        .query(
-            "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND kind = 'prompt_submitted' ORDER BY seq ASC",
-            turso::params![logical_session_id.to_string()],
-        )
-        .await?;
+    let mut db = store.db();
+    let rows = orm::SessionEventRow::filter(
+        orm::SessionEventRow::fields()
+            .logical_session_id()
+            .eq(logical_session_id.to_string())
+            .and(
+                orm::SessionEventRow::fields()
+                    .kind()
+                    .eq("prompt_submitted".to_string()),
+            ),
+    )
+    .order_by(orm::SessionEventRow::fields().seq().asc())
+    .exec(&mut db)
+    .await?;
     let mut out = Vec::new();
-    while let Some(row) = rows.next().await? {
-        let seq: i64 = row.get(0)?;
-        let payload: String = row.get(1)?;
-        let preview = serde_json::from_str::<serde_json::Value>(&payload)
+    for row in rows {
+        let preview = serde_json::from_str::<serde_json::Value>(&row.payload)
             .ok()
             .and_then(|value| {
                 value
@@ -191,7 +186,7 @@ pub async fn turn_index(
             .unwrap_or_default();
         let preview = preview.lines().next().unwrap_or("").trim().to_owned();
         out.push(TurnMark {
-            seq,
+            seq: row.seq,
             preview: preview.chars().take(80).collect(),
         });
     }

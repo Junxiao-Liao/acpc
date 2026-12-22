@@ -1,34 +1,25 @@
 use std::collections::BTreeMap;
 
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
-use anyhow::{anyhow, ensure};
+use anyhow::ensure;
 
-use super::database::{LocalEventStore, now_ms};
+use super::config_store::nullable_text;
+use super::database::{LocalEventStore, immediate_transaction, now_ms};
+use super::orm;
 
 impl LocalEventStore {
     pub async fn list_harness_models(&self, harness_id: &str) -> anyhow::Result<Vec<SessionModel>> {
-        let guard = self.config_read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
-        let mut rows = connection
-            .query(
-                "SELECT model_id, name, description
-                 FROM harness_models
-                 WHERE harness_id = ?1
-                 ORDER BY position ASC",
-                turso::params![harness_id.to_owned()],
-            )
+        let mut db = self.db();
+        let rows = orm::HarnessModelRow::filter_by_harness_id(harness_id.to_owned())
+            .order_by(orm::HarnessModelRow::fields().position().asc())
+            .exec(&mut db)
             .await?;
         let mut models = Vec::new();
-        while let Some(row) = rows.next().await? {
-            let id: String = row.get(0)?;
-            let name: String = row.get(1)?;
-            let description = optional_text(&row, 2)?;
+        for row in rows {
             models.push(SessionModel {
-                id,
-                name,
-                description,
+                id: row.model_id,
+                name: row.name,
+                description: row.description,
             });
         }
         Ok(models)
@@ -37,31 +28,23 @@ impl LocalEventStore {
     pub async fn list_all_harness_models(
         &self,
     ) -> anyhow::Result<BTreeMap<String, Vec<SessionModel>>> {
-        let guard = self.config_read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
-        let mut rows = connection
-            .query(
-                "SELECT harness_id, model_id, name, description
-                 FROM harness_models
-                 ORDER BY harness_id ASC, position ASC",
-                (),
-            )
+        let mut db = self.db();
+        let rows = orm::HarnessModelRow::all()
+            .order_by((
+                orm::HarnessModelRow::fields().harness_id().asc(),
+                orm::HarnessModelRow::fields().position().asc(),
+            ))
+            .exec(&mut db)
             .await?;
         let mut by_harness: BTreeMap<String, Vec<SessionModel>> = BTreeMap::new();
-        while let Some(row) = rows.next().await? {
-            let harness_id: String = row.get(0)?;
-            let id: String = row.get(1)?;
-            let name: String = row.get(2)?;
-            let description = optional_text(&row, 3)?;
+        for row in rows {
             by_harness
-                .entry(harness_id)
+                .entry(row.harness_id)
                 .or_default()
                 .push(SessionModel {
-                    id,
-                    name,
-                    description,
+                    id: row.model_id,
+                    name: row.name,
+                    description: row.description,
                 });
         }
         Ok(by_harness)
@@ -73,41 +56,33 @@ impl LocalEventStore {
         models: Vec<SessionModel>,
     ) -> anyhow::Result<()> {
         let _guard = self.writer.lock().await;
-        let connection = self.connection().await?;
-        replace_harness_models_tx(connection, harness_id.to_owned(), models).await?;
+        let mut db = self.db();
+        replace_harness_models_tx(&mut db, harness_id.to_owned(), models).await?;
         self.changes.send_replace(());
         Ok(())
     }
+
     pub async fn list_all_harness_effort_options(
         &self,
     ) -> anyhow::Result<BTreeMap<String, Vec<SessionConfigChoice>>> {
-        let guard = self.config_read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
-        let mut rows = connection
-            .query(
-                "SELECT harness_id, option_value, name, description, option_group
-                 FROM harness_effort_options
-                 ORDER BY harness_id ASC, position ASC",
-                (),
-            )
+        let mut db = self.db();
+        let rows = orm::HarnessEffortOptionRow::all()
+            .order_by((
+                orm::HarnessEffortOptionRow::fields().harness_id().asc(),
+                orm::HarnessEffortOptionRow::fields().position().asc(),
+            ))
+            .exec(&mut db)
             .await?;
         let mut by_harness: BTreeMap<String, Vec<SessionConfigChoice>> = BTreeMap::new();
-        while let Some(row) = rows.next().await? {
-            let harness_id: String = row.get(0)?;
-            let value: String = row.get(1)?;
-            let name: String = row.get(2)?;
-            let description = optional_text(&row, 3)?;
-            let group = optional_text(&row, 4)?;
+        for row in rows {
             by_harness
-                .entry(harness_id)
+                .entry(row.harness_id)
                 .or_default()
                 .push(SessionConfigChoice {
-                    value,
-                    name,
-                    description,
-                    group,
+                    value: row.option_value,
+                    name: row.name,
+                    description: row.description,
+                    group: row.option_group,
                 });
         }
         Ok(by_harness)
@@ -119,8 +94,8 @@ impl LocalEventStore {
         options: Vec<SessionConfigChoice>,
     ) -> anyhow::Result<()> {
         let _guard = self.writer.lock().await;
-        let connection = self.connection().await?;
-        replace_harness_effort_options_tx(connection, harness_id.to_owned(), options).await?;
+        let mut db = self.db();
+        replace_harness_effort_options_tx(&mut db, harness_id.to_owned(), options).await?;
         self.changes.send_replace(());
         Ok(())
     }
@@ -130,50 +105,47 @@ impl LocalEventStore {
         harness_id: &str,
         model_id: &str,
     ) -> anyhow::Result<Option<Vec<SessionConfigChoice>>> {
-        let guard = self.config_read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
-        let mut rows = connection
-            .query(
-                "SELECT probed_at_ms FROM harness_model_effort_probes WHERE harness_id = ?1 AND model_id = ?2",
-                turso::params![harness_id.to_owned(), model_id.to_owned()],
-            )
-            .await?;
-        if rows.next().await?.is_none() {
+        let mut db = self.db();
+        let probe = orm::HarnessModelEffortProbeRow::filter(
+            orm::HarnessModelEffortProbeRow::fields()
+                .harness_id()
+                .eq(harness_id.to_owned())
+                .and(
+                    orm::HarnessModelEffortProbeRow::fields()
+                        .model_id()
+                        .eq(model_id.to_owned()),
+                ),
+        )
+        .first()
+        .exec(&mut db)
+        .await?;
+        if probe.is_none() {
             return Ok(None);
         }
-        drop(rows);
         Ok(Some(
-            query_model_effort_options(connection, harness_id, model_id).await?,
+            query_model_effort_options(&mut db, harness_id, model_id).await?,
         ))
     }
 
     pub async fn list_all_harness_model_effort_options(
         &self,
     ) -> anyhow::Result<BTreeMap<String, BTreeMap<String, Vec<SessionConfigChoice>>>> {
-        let guard = self.config_read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
-        let mut rows = connection
-            .query(
-                "SELECT harness_id, model_id FROM harness_model_effort_probes ORDER BY harness_id ASC, model_id ASC",
-                (),
-            )
+        let mut db = self.db();
+        let probes = orm::HarnessModelEffortProbeRow::all()
+            .order_by((
+                orm::HarnessModelEffortProbeRow::fields().harness_id().asc(),
+                orm::HarnessModelEffortProbeRow::fields().model_id().asc(),
+            ))
+            .exec(&mut db)
             .await?;
-        let mut keys = Vec::new();
-        while let Some(row) = rows.next().await? {
-            keys.push((row.get::<String>(0)?, row.get::<String>(1)?));
-        }
-        drop(rows);
         let mut by_harness = BTreeMap::new();
-        for (harness_id, model_id) in keys {
-            let options = query_model_effort_options(connection, &harness_id, &model_id).await?;
+        for probe in probes {
+            let options =
+                query_model_effort_options(&mut db, &probe.harness_id, &probe.model_id).await?;
             by_harness
-                .entry(harness_id)
+                .entry(probe.harness_id)
                 .or_insert_with(BTreeMap::new)
-                .insert(model_id, options);
+                .insert(probe.model_id, options);
         }
         Ok(by_harness)
     }
@@ -189,9 +161,9 @@ impl LocalEventStore {
             "model effort option keys must not be empty"
         );
         let _guard = self.writer.lock().await;
-        let connection = self.connection().await?;
+        let mut db = self.db();
         replace_harness_model_effort_options_tx(
-            connection,
+            &mut db,
             harness_id.trim().to_owned(),
             model_id.trim().to_owned(),
             options,
@@ -203,226 +175,197 @@ impl LocalEventStore {
 }
 
 async fn query_model_effort_options(
-    connection: &turso::Connection,
+    db: &mut toasty::Db,
     harness_id: &str,
     model_id: &str,
 ) -> anyhow::Result<Vec<SessionConfigChoice>> {
-    let mut rows = connection
-        .query(
-            "SELECT option_value, name, description, option_group
-             FROM harness_model_effort_options
-             WHERE harness_id = ?1 AND model_id = ?2
-             ORDER BY position ASC",
-            turso::params![harness_id.to_owned(), model_id.to_owned()],
-        )
-        .await?;
+    let rows = orm::HarnessModelEffortOptionRow::filter(
+        orm::HarnessModelEffortOptionRow::fields()
+            .harness_id()
+            .eq(harness_id.to_owned())
+            .and(
+                orm::HarnessModelEffortOptionRow::fields()
+                    .model_id()
+                    .eq(model_id.to_owned()),
+            ),
+    )
+    .order_by(orm::HarnessModelEffortOptionRow::fields().position().asc())
+    .exec(db)
+    .await?;
     let mut options = Vec::new();
-    while let Some(row) = rows.next().await? {
+    for row in rows {
         options.push(SessionConfigChoice {
-            value: row.get(0)?,
-            name: row.get(1)?,
-            description: optional_text(&row, 2)?,
-            group: optional_text(&row, 3)?,
+            value: row.option_value,
+            name: row.name,
+            description: row.description,
+            group: row.option_group,
         });
     }
     Ok(options)
 }
 
-fn replace_harness_model_effort_options_tx(
-    mut connection: turso::Connection,
+async fn harness_present(
+    executor: &mut dyn toasty::Executor,
+    harness_id: &str,
+) -> anyhow::Result<bool> {
+    let rows = toasty::sql::query("SELECT 1 FROM harnesses WHERE harness_id = ?1")
+        .bind(harness_id)
+        .exec(executor)
+        .await?;
+    Ok(!rows.is_empty())
+}
+
+async fn replace_harness_model_effort_options_tx(
+    db: &mut toasty::Db,
     harness_id: String,
     model_id: String,
     options: Vec<SessionConfigChoice>,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>> {
-    Box::pin(async move {
-        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
-        let transaction = connection.transaction().await?;
-        let mut exists = transaction
-            .query(
-                "SELECT 1 FROM harnesses WHERE harness_id = ?1",
-                turso::params![harness_id.clone()],
-            )
-            .await?;
-        let present = exists.next().await?.is_some();
-        drop(exists);
-        if !present {
-            transaction.commit().await?;
-            return Ok(());
-        }
-        transaction
-            .execute(
-                "DELETE FROM harness_model_effort_options WHERE harness_id = ?1 AND model_id = ?2",
-                turso::params![harness_id.clone(), model_id.clone()],
-            )
-            .await?;
-        for (index, option) in options.into_iter().enumerate() {
-            let value = option.value.trim();
-            if value.is_empty() {
-                continue;
-            }
-            let name = if option.name.trim().is_empty() {
-                value.to_owned()
-            } else {
-                option.name.trim().to_owned()
-            };
-            let description = optional_nullable(option.description.as_deref());
-            let group = optional_nullable(option.group.as_deref());
-            transaction
-                .execute(
-                    "INSERT OR REPLACE INTO harness_model_effort_options (harness_id, model_id, position, option_value, name, description, option_group)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                    turso::params![
-                        harness_id.clone(),
-                        model_id.clone(),
-                        index as i64,
-                        value.to_owned(),
-                        name,
-                        description,
-                        group
-                    ],
-                )
-                .await?;
-        }
-        transaction
-            .execute(
-                "INSERT INTO harness_model_effort_probes (harness_id, model_id, probed_at_ms)
-                 VALUES (?1, ?2, ?3)
-                 ON CONFLICT(harness_id, model_id) DO UPDATE SET probed_at_ms = excluded.probed_at_ms",
-                turso::params![harness_id, model_id, now_ms()?],
-            )
-            .await?;
+) -> anyhow::Result<()> {
+    let mut transaction = immediate_transaction(db).await?;
+    if !harness_present(&mut transaction, &harness_id).await? {
         transaction.commit().await?;
-        Ok(())
-    })
+        return Ok(());
+    }
+    orm::HarnessModelEffortOptionRow::filter(
+        orm::HarnessModelEffortOptionRow::fields()
+            .harness_id()
+            .eq(harness_id.clone())
+            .and(
+                orm::HarnessModelEffortOptionRow::fields()
+                    .model_id()
+                    .eq(model_id.clone()),
+            ),
+    )
+    .delete()
+    .exec(&mut transaction)
+    .await?;
+    let mut seen_values = std::collections::HashMap::new();
+    for (index, option) in options.into_iter().enumerate() {
+        let value = option.value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        seen_values.insert(value.to_owned(), (index, option));
+    }
+    let mut ordered: Vec<(usize, String, SessionConfigChoice)> = seen_values
+        .into_iter()
+        .map(|(value, (index, option))| (index, value, option))
+        .collect();
+    ordered.sort_by_key(|(index, _, _)| *index);
+    for (index, value, option) in ordered {
+        let name = if option.name.trim().is_empty() {
+            value.clone()
+        } else {
+            option.name.trim().to_owned()
+        };
+        orm::HarnessModelEffortOptionRow::create()
+            .harness_id(harness_id.clone())
+            .model_id(model_id.clone())
+            .position(index as i64)
+            .option_value(value)
+            .name(name)
+            .description(nullable_text(option.description.as_deref()))
+            .option_group(nullable_text(option.group.as_deref()))
+            .exec(&mut transaction)
+            .await?;
+    }
+    orm::HarnessModelEffortProbeRow::upsert_by_harness_id_and_model_id(harness_id, model_id)
+        .probed_at_ms(now_ms()?)
+        .exec(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(())
 }
 
-fn replace_harness_models_tx(
-    mut connection: turso::Connection,
+async fn replace_harness_models_tx(
+    db: &mut toasty::Db,
     harness_id: String,
     models: Vec<SessionModel>,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>> {
-    Box::pin(async move {
-        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
-        let transaction = connection.transaction().await?;
-        let mut exists = transaction
-            .query(
-                "SELECT 1 FROM harnesses WHERE harness_id = ?1",
-                turso::params![harness_id.clone()],
-            )
-            .await?;
-        let present = exists.next().await?.is_some();
-        drop(exists);
-        if !present {
-            transaction.commit().await?;
-            return Ok(());
-        }
-        transaction
-            .execute(
-                "DELETE FROM harness_models WHERE harness_id = ?1",
-                turso::params![harness_id.clone()],
-            )
-            .await?;
-        for (index, model) in models.into_iter().enumerate() {
-            let id = model.id.trim();
-            if id.is_empty() {
-                continue;
-            }
-            let name = if model.name.trim().is_empty() {
-                id.to_owned()
-            } else {
-                model.name.trim().to_owned()
-            };
-            let description = match model
-                .description
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-            {
-                Some(value) => turso::Value::Text(value.to_owned()),
-                None => turso::Value::Null,
-            };
-            transaction
-                .execute(
-                    "INSERT OR REPLACE INTO harness_models (harness_id, position, model_id, name, description)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    turso::params![harness_id.clone(), index as i64, id.to_owned(), name, description],
-                )
-                .await?;
-        }
+) -> anyhow::Result<()> {
+    let mut transaction = immediate_transaction(db).await?;
+    if !harness_present(&mut transaction, &harness_id).await? {
         transaction.commit().await?;
-        Ok(())
-    })
+        return Ok(());
+    }
+    orm::HarnessModelRow::filter_by_harness_id(harness_id.clone())
+        .delete()
+        .exec(&mut transaction)
+        .await?;
+    let mut seen_ids = std::collections::HashMap::new();
+    for (index, model) in models.into_iter().enumerate() {
+        let id = model.id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        seen_ids.insert(id.to_owned(), (index, model));
+    }
+    let mut ordered: Vec<(usize, String, SessionModel)> = seen_ids
+        .into_iter()
+        .map(|(id, (index, model))| (index, id, model))
+        .collect();
+    ordered.sort_by_key(|(index, _, _)| *index);
+    for (index, id, model) in ordered {
+        let name = if model.name.trim().is_empty() {
+            id.clone()
+        } else {
+            model.name.trim().to_owned()
+        };
+        orm::HarnessModelRow::create()
+            .harness_id(harness_id.clone())
+            .model_id(id)
+            .position(index as i64)
+            .name(name)
+            .description(nullable_text(model.description.as_deref()))
+            .exec(&mut transaction)
+            .await?;
+    }
+    transaction.commit().await?;
+    Ok(())
 }
 
-fn replace_harness_effort_options_tx(
-    mut connection: turso::Connection,
+async fn replace_harness_effort_options_tx(
+    db: &mut toasty::Db,
     harness_id: String,
     options: Vec<SessionConfigChoice>,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>> {
-    Box::pin(async move {
-        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
-        let transaction = connection.transaction().await?;
-        let mut exists = transaction
-            .query(
-                "SELECT 1 FROM harnesses WHERE harness_id = ?1",
-                turso::params![harness_id.clone()],
-            )
-            .await?;
-        let present = exists.next().await?.is_some();
-        drop(exists);
-        if !present {
-            transaction.commit().await?;
-            return Ok(());
-        }
-        transaction
-            .execute(
-                "DELETE FROM harness_effort_options WHERE harness_id = ?1",
-                turso::params![harness_id.clone()],
-            )
-            .await?;
-        for (index, option) in options.into_iter().enumerate() {
-            let value = option.value.trim();
-            if value.is_empty() {
-                continue;
-            }
-            let name = if option.name.trim().is_empty() {
-                value.to_owned()
-            } else {
-                option.name.trim().to_owned()
-            };
-            let description = optional_nullable(option.description.as_deref());
-            let group = optional_nullable(option.group.as_deref());
-            transaction
-                .execute(
-                    "INSERT OR REPLACE INTO harness_effort_options (harness_id, position, option_value, name, description, option_group)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    turso::params![
-                        harness_id.clone(),
-                        index as i64,
-                        value.to_owned(),
-                        name,
-                        description,
-                        group
-                    ],
-                )
-                .await?;
-        }
+) -> anyhow::Result<()> {
+    let mut transaction = immediate_transaction(db).await?;
+    if !harness_present(&mut transaction, &harness_id).await? {
         transaction.commit().await?;
-        Ok(())
-    })
-}
-
-fn optional_nullable(value: Option<&str>) -> turso::Value {
-    match value.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(value) => turso::Value::Text(value.to_owned()),
-        None => turso::Value::Null,
+        return Ok(());
     }
-}
-
-fn optional_text(row: &turso::Row, index: usize) -> anyhow::Result<Option<String>> {
-    match row.get_value(index)? {
-        turso::Value::Null => Ok(None),
-        turso::Value::Text(value) => Ok(Some(value)),
-        _ => Err(anyhow!("unexpected non-text column value")),
+    orm::HarnessEffortOptionRow::filter_by_harness_id(harness_id.clone())
+        .delete()
+        .exec(&mut transaction)
+        .await?;
+    let mut seen_values = std::collections::HashMap::new();
+    for (index, option) in options.into_iter().enumerate() {
+        let value = option.value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        seen_values.insert(value.to_owned(), (index, option));
     }
+    let mut ordered: Vec<(usize, String, SessionConfigChoice)> = seen_values
+        .into_iter()
+        .map(|(value, (index, option))| (index, value, option))
+        .collect();
+    ordered.sort_by_key(|(index, _, _)| *index);
+    for (index, value, option) in ordered {
+        let name = if option.name.trim().is_empty() {
+            value.clone()
+        } else {
+            option.name.trim().to_owned()
+        };
+        orm::HarnessEffortOptionRow::create()
+            .harness_id(harness_id.clone())
+            .position(index as i64)
+            .option_value(value)
+            .name(name)
+            .description(nullable_text(option.description.as_deref()))
+            .option_group(nullable_text(option.group.as_deref()))
+            .exec(&mut transaction)
+            .await?;
+    }
+    transaction.commit().await?;
+    Ok(())
 }

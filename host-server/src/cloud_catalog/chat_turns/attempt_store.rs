@@ -4,6 +4,7 @@ use sha2::Digest;
 use uuid::Uuid;
 
 use crate::ApiError;
+use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::CloudCatalog;
 
 pub(crate) struct AttemptRow {
@@ -21,27 +22,39 @@ pub(crate) async fn load_attempt(
     chat: Uuid,
     request_id: Uuid,
 ) -> Result<Option<AttemptRow>, ApiError> {
-    let connection = catalog.connection().await.map_err(|_| unavailable())?;
-    let mut rows = connection
-        .query(
-            "SELECT payload_hash, status, turn_id, head, text, error FROM chat_prompt_attempts WHERE owner = ?1 AND chat_id = ?2 AND request_id = ?3",
-            turso::params![owner.to_owned(), chat.to_string(), request_id.to_string()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let Some(row) = rows.next().await.map_err(|_| unavailable())? else {
+    let mut db = catalog.db();
+    let row = orm::ChatPromptAttemptRow::filter(
+        orm::ChatPromptAttemptRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(
+                orm::ChatPromptAttemptRow::fields()
+                    .chat_id()
+                    .eq(chat.to_string()),
+            )
+            .and(
+                orm::ChatPromptAttemptRow::fields()
+                    .request_id()
+                    .eq(request_id.to_string()),
+            ),
+    )
+    .first()
+    .exec(&mut db)
+    .await
+    .map_err(|_| unavailable())?;
+    let Some(row) = row else {
         return Ok(None);
     };
-    let turn: Option<String> = crate::cloud_catalog::store::optional_text(&row, 2)?;
     Ok(Some(AttemptRow {
-        payload_hash: row.get(0).map_err(|_| unavailable())?,
-        status: row.get(1).map_err(|_| unavailable())?,
-        turn_id: turn
+        payload_hash: row.payload_hash,
+        status: row.status,
+        turn_id: row
+            .turn_id
             .map(|value| Uuid::parse_str(&value).map_err(|_| unavailable()))
             .transpose()?,
-        head: row.get(3).map_err(|_| unavailable())?,
-        text: crate::cloud_catalog::store::optional_text(&row, 4)?,
-        error: crate::cloud_catalog::store::optional_text(&row, 5)?,
+        head: row.head,
+        text: row.text,
+        error: row.error,
     }))
 }
 
@@ -55,23 +68,28 @@ pub(crate) async fn insert_attempt(
     head: i64,
     turn_id: Uuid,
 ) -> Result<(), ApiError> {
-    let connection = catalog.connection().await.map_err(|_| unavailable())?;
+    let mut db = catalog.db();
     let now = crate::cloud_catalog::store::now_ms();
-    connection
-        .execute(
-            "INSERT INTO chat_prompt_attempts (owner, chat_id, request_id, payload_hash, status, turn_id, head, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, 'starting', ?5, ?6, ?7, ?7)",
-            turso::params![
-                owner.to_owned(),
-                chat.to_string(),
-                request_id.to_string(),
-                fingerprint.to_owned(),
-                turn_id.to_string(),
-                head,
-                now
-            ],
-        )
+    orm::ChatPromptAttemptRow::create()
+        .owner(owner.to_owned())
+        .chat_id(chat.to_string())
+        .request_id(request_id.to_string())
+        .payload_hash(fingerprint.to_owned())
+        .status("starting".to_owned())
+        .turn_id(Some(turn_id.to_string()))
+        .head(Some(head))
+        .text(None::<String>)
+        .error(None::<String>)
+        .created_at_ms(now)
+        .updated_at_ms(now)
+        .exec(&mut db)
         .await
-        .map_err(|_| ApiError(StatusCode::CONFLICT, "hosted chat attempt is already running"))?;
+        .map_err(|_| {
+            ApiError(
+                StatusCode::CONFLICT,
+                "hosted chat attempt is already running",
+            )
+        })?;
     Ok(())
 }
 
@@ -82,20 +100,18 @@ pub(crate) async fn mark_failed(
     request_id: Uuid,
     error: &str,
 ) -> Result<(), ApiError> {
-    let connection = catalog.connection().await.map_err(|_| unavailable())?;
-    connection
-        .execute(
-            "UPDATE chat_prompt_attempts SET status = 'failed', text = NULL, error = ?4, updated_at_ms = ?5 WHERE owner = ?1 AND chat_id = ?2 AND request_id = ?3 AND status != 'saved'",
-            turso::params![
-                owner.to_owned(),
-                chat.to_string(),
-                request_id.to_string(),
-                error.to_owned(),
-                crate::cloud_catalog::store::now_ms()
-            ],
-        )
-        .await
-        .map_err(|_| unavailable())?;
+    let mut db = catalog.db();
+    toasty::sql::statement(
+        "UPDATE chat_prompt_attempts SET status = 'failed', text = NULL, error = ?4, updated_at_ms = ?5 WHERE owner = ?1 AND chat_id = ?2 AND request_id = ?3 AND status != 'saved'",
+    )
+    .bind(owner.to_owned())
+    .bind(chat.to_string())
+    .bind(request_id.to_string())
+    .bind(error.to_owned())
+    .bind(crate::cloud_catalog::store::now_ms())
+    .exec(&mut db)
+    .await
+    .map_err(|_| unavailable())?;
     Ok(())
 }
 
@@ -105,36 +121,47 @@ pub(crate) async fn committed_turn_events(
     chat: Uuid,
     turn_id: Uuid,
 ) -> Result<Vec<SessionEvent>, ApiError> {
-    let connection = catalog.connection().await.map_err(|_| unavailable())?;
-    let mut rows = connection
-        .query(
-            "SELECT start_seq, end_seq FROM chat_turn_index WHERE owner = ?1 AND chat_id = ?2 AND turn_id = ?3",
-            turso::params![owner.to_owned(), chat.to_string(), turn_id.to_string()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let row = rows
-        .next()
-        .await
-        .map_err(|_| unavailable())?
-        .ok_or_else(unavailable)?;
-    let start: i64 = row.get(0).map_err(|_| unavailable())?;
-    let end: i64 = row.get(1).map_err(|_| unavailable())?;
-    drop(rows);
-    let mut rows = connection
-        .query(
-            "SELECT seq, payload FROM chat_events WHERE owner = ?1 AND chat_id = ?2 AND seq >= ?3 AND seq <= ?4 ORDER BY seq",
-            turso::params![owner.to_owned(), chat.to_string(), start, end],
-        )
-        .await
-        .map_err(|_| unavailable())?;
+    let mut db = catalog.db();
+    let index_row = orm::ChatTurnIndexRow::filter(
+        orm::ChatTurnIndexRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(
+                orm::ChatTurnIndexRow::fields()
+                    .chat_id()
+                    .eq(chat.to_string()),
+            )
+            .and(
+                orm::ChatTurnIndexRow::fields()
+                    .turn_id()
+                    .eq(turn_id.to_string()),
+            ),
+    )
+    .first()
+    .exec(&mut db)
+    .await
+    .map_err(|_| unavailable())?
+    .ok_or_else(unavailable)?;
+    let start = index_row.start_seq;
+    let end = index_row.end_seq;
+    let rows = orm::ChatEventRow::filter(
+        orm::ChatEventRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(orm::ChatEventRow::fields().chat_id().eq(chat.to_string()))
+            .and(orm::ChatEventRow::fields().seq().ge(start))
+            .and(orm::ChatEventRow::fields().seq().le(end)),
+    )
+    .order_by(orm::ChatEventRow::fields().seq().asc())
+    .exec(&mut db)
+    .await
+    .map_err(|_| unavailable())?;
     let mut events = Vec::new();
-    while let Some(row) = rows.next().await.map_err(|_| unavailable())? {
-        let payload: String = row.get(1).map_err(|_| unavailable())?;
+    for row in rows {
         events.push(SessionEvent {
             logical_session_id: chat,
-            seq: row.get(0).map_err(|_| unavailable())?,
-            event: serde_json::from_str(&payload).map_err(|_| unavailable())?,
+            seq: row.seq,
+            event: serde_json::from_str(&row.payload).map_err(|_| unavailable())?,
         });
     }
     if events.len() != usize::try_from(end - start + 1).unwrap_or(0) {

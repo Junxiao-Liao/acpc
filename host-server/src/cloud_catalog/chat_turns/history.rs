@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::ApiError;
 use crate::cloud_catalog::chat_turns::context;
+use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::CloudCatalog;
 
 pub(crate) async fn history_page(
@@ -17,36 +18,35 @@ pub(crate) async fn history_page(
         return Err(ApiError(StatusCode::BAD_REQUEST, "invalid history cursor"));
     }
     context::ensure_index(catalog, owner, chat).await?;
-    let connection = catalog.connection().await.map_err(|_| unavailable())?;
+    let mut db = catalog.db();
     let key = chat.to_string();
-    let mut rows = connection
-        .query(
-            "SELECT COALESCE((SELECT MAX(seq) FROM chat_events WHERE owner = c.owner AND chat_id = c.id), 0) FROM chats c WHERE c.owner = ?1 AND c.id = ?2",
-            turso::params![owner.to_owned(), key.clone()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let store_head: i64 = rows
-        .next()
-        .await
-        .map_err(|_| unavailable())?
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?
-        .get(0)
-        .map_err(|_| unavailable())?;
-    drop(rows);
+    let rows = toasty::sql::query(
+        "SELECT COALESCE((SELECT MAX(seq) FROM chat_events WHERE owner = c.owner AND chat_id = c.id), 0) FROM chats c WHERE c.owner = ?1 AND c.id = ?2",
+    )
+    .bind(owner.to_owned())
+    .bind(key.clone())
+    .exec(&mut db)
+    .await
+    .map_err(|_| unavailable())?;
+    let store_head = rows
+        .first()
+        .map(|row| crate::cloud_catalog::store::int_field(row, 0))
+        .transpose()?
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?;
     let head = before.map_or(store_head, |before| (before - 1).min(store_head));
-    let mut rows = connection
-        .query(
-            "SELECT start_seq FROM chat_turn_index WHERE owner = ?1 AND chat_id = ?2 AND end_seq <= ?3 ORDER BY end_seq DESC LIMIT 12",
-            turso::params![owner.to_owned(), key.clone(), head],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let mut starts = Vec::new();
-    while let Some(row) = rows.next().await.map_err(|_| unavailable())? {
-        starts.push(row.get::<i64>(0).map_err(|_| unavailable())?);
-    }
-    drop(rows);
+    let index_rows = orm::ChatTurnIndexRow::filter(
+        orm::ChatTurnIndexRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(orm::ChatTurnIndexRow::fields().chat_id().eq(key.clone()))
+            .and(orm::ChatTurnIndexRow::fields().end_seq().le(head)),
+    )
+    .order_by(orm::ChatTurnIndexRow::fields().end_seq().desc())
+    .limit(12)
+    .exec(&mut db)
+    .await
+    .map_err(|_| unavailable())?;
+    let starts: Vec<i64> = index_rows.iter().map(|row| row.start_seq).collect();
     let floor = if starts.len() < 12 {
         1
     } else {
@@ -54,19 +54,23 @@ pub(crate) async fn history_page(
     };
     let mut events = Vec::new();
     if head >= floor {
-        let mut rows = connection
-            .query(
-                "SELECT seq, payload FROM chat_events WHERE owner = ?1 AND chat_id = ?2 AND seq >= ?3 AND seq <= ?4 ORDER BY seq",
-                turso::params![owner.to_owned(), key.clone(), floor, head],
-            )
-            .await
-            .map_err(|_| unavailable())?;
-        while let Some(row) = rows.next().await.map_err(|_| unavailable())? {
-            let payload: String = row.get(1).map_err(|_| unavailable())?;
+        let rows = orm::ChatEventRow::filter(
+            orm::ChatEventRow::fields()
+                .owner()
+                .eq(owner.to_owned())
+                .and(orm::ChatEventRow::fields().chat_id().eq(key.clone()))
+                .and(orm::ChatEventRow::fields().seq().ge(floor))
+                .and(orm::ChatEventRow::fields().seq().le(head)),
+        )
+        .order_by(orm::ChatEventRow::fields().seq().asc())
+        .exec(&mut db)
+        .await
+        .map_err(|_| unavailable())?;
+        for row in rows {
             events.push(SessionEvent {
                 logical_session_id: chat,
-                seq: row.get(0).map_err(|_| unavailable())?,
-                event: serde_json::from_str(&payload).map_err(|_| unavailable())?,
+                seq: row.seq,
+                event: serde_json::from_str(&row.payload).map_err(|_| unavailable())?,
             });
         }
         if events.len() != usize::try_from(head - floor + 1).unwrap_or(0)
@@ -77,20 +81,25 @@ pub(crate) async fn history_page(
         }
     }
     let mut state = Vec::new();
-    let mut rows = connection
-        .query(
-            "SELECT seq, harness, native_session_id FROM chat_turn_bindings WHERE owner = ?1 AND chat_id = ?2 AND seq < ?3 ORDER BY seq DESC LIMIT 1",
-            turso::params![owner.to_owned(), key, floor],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    if let Some(row) = rows.next().await.map_err(|_| unavailable())? {
+    let binding = orm::ChatTurnBindingRow::filter(
+        orm::ChatTurnBindingRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(orm::ChatTurnBindingRow::fields().chat_id().eq(key))
+            .and(orm::ChatTurnBindingRow::fields().seq().lt(floor)),
+    )
+    .order_by(orm::ChatTurnBindingRow::fields().seq().desc())
+    .first()
+    .exec(&mut db)
+    .await
+    .map_err(|_| unavailable())?;
+    if let Some(row) = binding {
         state.push(SessionEvent {
             logical_session_id: chat,
-            seq: row.get(0).map_err(|_| unavailable())?,
+            seq: row.seq,
             event: Event::HarnessBound {
-                harness_id: row.get(1).map_err(|_| unavailable())?,
-                native_session_id: row.get(2).map_err(|_| unavailable())?,
+                harness_id: row.harness,
+                native_session_id: row.native_session_id,
                 cwd: None,
                 model_id: None,
             },

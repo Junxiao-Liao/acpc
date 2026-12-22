@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::local_sessions::LocalSessionSummary;
@@ -13,16 +13,13 @@ use uuid::Uuid;
 use super::binding::StoredBinding;
 use super::history::EventSubscription;
 use super::history::writer::{self, WriteShared};
-use super::path::prepare_database_path;
+use super::orm;
 use super::session_lease::{self, SessionLease};
-
-const SCHEMA: &str = include_str!("schema.sql");
+use crate::db::{connect_file, connect_memory, ensure_schema_version, prepare_database_path};
 
 #[derive(Clone)]
 pub struct LocalEventStore {
-    pub(super) database: turso::Database,
-    pub(super) reader: Arc<Mutex<Option<turso::Connection>>>,
-    pub(super) config_reader: Arc<Mutex<Option<turso::Connection>>>,
+    pub(super) db: toasty::Db,
     pub(super) writer: Arc<Mutex<()>>,
     pub(super) changes: tokio::sync::watch::Sender<()>,
     pub(super) writer_tx: tokio::sync::mpsc::Sender<writer::Write>,
@@ -36,56 +33,39 @@ impl LocalEventStore {
     pub async fn open(data_dir: &Path) -> anyhow::Result<Self> {
         let dir = data_dir.to_path_buf();
         let (database_path, canonical) = tokio::task::spawn_blocking(move || {
-            let database_path = prepare_database_path(&dir)?;
+            let database_path = prepare_database_path(&dir, "acpc.db")?;
             let canonical = std::fs::canonicalize(&dir)?;
             Ok::<_, anyhow::Error>((database_path, canonical))
         })
         .await
         .map_err(|_| anyhow!("database path preparation failed"))??;
-        let path_text = database_path
-            .to_str()
-            .ok_or_else(|| anyhow!("local database path is not valid UTF-8"))?;
-        let database = match turso::Builder::new_local(path_text)
-            .experimental_multiprocess_wal(true)
-            .build()
-            .await
-        {
-            Ok(database) => database,
-            Err(error)
-                if error
-                    .to_string()
-                    .contains("experimental multiprocess WAL is not supported") =>
-            {
-                turso::Builder::new_local(path_text).build().await?
-            }
-            Err(error) => return Err(error.into()),
-        };
-        let store = Self::from_database(database, Some(canonical));
+        crate::db::migrate_file(&database_path, &super::schema::MIGRATION_PLAN).await?;
+        let db = connect_file(&database_path, orm::models()).await?;
+        let store = Self::from_database(db, Some(canonical));
         store.initialize().await?;
         Ok(store)
     }
 
     pub async fn open_ephemeral() -> anyhow::Result<Self> {
-        let database = turso::Builder::new_local(":memory:").build().await?;
-        let store = Self::from_database(database, None);
+        let mut db = connect_memory(orm::models()).await?;
+        ensure_schema_version(&mut db, &super::schema::MIGRATION_PLAN).await?;
+        let store = Self::from_database(db, None);
         store.initialize().await?;
         Ok(store)
     }
 
-    fn from_database(database: turso::Database, data_dir: Option<PathBuf>) -> Self {
+    fn from_database(db: toasty::Db, data_dir: Option<PathBuf>) -> Self {
         let (changes, _) = tokio::sync::watch::channel(());
         let writer = Arc::new(Mutex::new(()));
         let write_shared = Arc::new(WriteShared::new());
         let writer_tx = writer::spawn_writer(
-            database.clone(),
+            db.clone(),
             Arc::clone(&writer),
             Arc::clone(&write_shared),
             changes.clone(),
         );
         Self {
-            database,
-            reader: Arc::new(Mutex::new(None)),
-            config_reader: Arc::new(Mutex::new(None)),
+            db,
             writer,
             changes,
             writer_tx,
@@ -97,43 +77,17 @@ impl LocalEventStore {
     }
 
     async fn initialize(&self) -> anyhow::Result<()> {
-        let connection = self.connection().await?;
-        connection.execute_batch(SCHEMA).await?;
-        super::migrations::ensure_schema_compatibility(&connection).await?;
-        connection
-            .execute(
-                "INSERT OR IGNORE INTO local_settings (id, tier_mode) VALUES (1, 'solo')",
-                (),
-            )
-            .await?;
+        let mut db = self.db.clone();
+        toasty::sql::statement(
+            "INSERT OR IGNORE INTO local_settings (id, tier_mode) VALUES (1, 'solo')",
+        )
+        .exec(&mut db)
+        .await?;
         Ok(())
     }
 
-    pub(super) async fn connection(&self) -> anyhow::Result<turso::Connection> {
-        let connection = self.database.connect()?;
-        connection.busy_timeout(Duration::from_secs(5))?;
-        connection.execute_batch("PRAGMA foreign_keys = ON").await?;
-        Ok(connection)
-    }
-
-    pub(super) async fn read_connection(
-        &self,
-    ) -> anyhow::Result<tokio::sync::MutexGuard<'_, Option<turso::Connection>>> {
-        let mut guard = self.reader.lock().await;
-        if guard.is_none() {
-            *guard = Some(self.connection().await?);
-        }
-        Ok(guard)
-    }
-
-    pub(super) async fn config_read_connection(
-        &self,
-    ) -> anyhow::Result<tokio::sync::MutexGuard<'_, Option<turso::Connection>>> {
-        let mut guard = self.config_reader.lock().await;
-        if guard.is_none() {
-            *guard = Some(self.connection().await?);
-        }
-        Ok(guard)
+    pub(super) fn db(&self) -> toasty::Db {
+        self.db.clone()
     }
 
     pub fn data_dir(&self) -> Option<&Path> {
@@ -161,9 +115,26 @@ impl LocalEventStore {
         cwd: &str,
     ) -> anyhow::Result<SessionEvent> {
         let _guard = self.writer.lock().await;
-        let connection = self.connection().await?;
-        let cwd = cwd.to_owned();
-        let event = create_session_tx(connection, logical_session_id, cwd).await?;
+        let mut db = self.db.clone();
+        let mut transaction = immediate_transaction(&mut db).await?;
+        let created_at_ms = now_ms()?;
+        let key = logical_session_id.to_string();
+        orm::SessionRow::create()
+            .logical_session_id(key.clone())
+            .cwd(cwd.to_owned())
+            .created_at_ms(created_at_ms)
+            .parent_session_id(None::<String>)
+            .fork_seq(None::<i64>)
+            .title(None::<String>)
+            .exec(&mut transaction)
+            .await?;
+        let event = SessionEvent {
+            logical_session_id,
+            seq: 1,
+            event: Event::SessionCreated,
+        };
+        insert_event(&mut transaction, &key, &event).await?;
+        transaction.commit().await?;
         Ok(event)
     }
 
@@ -272,35 +243,35 @@ impl LocalEventStore {
     }
 
     pub async fn latest_binding(&self, logical_session_id: Uuid) -> anyhow::Result<StoredBinding> {
-        let guard = self.read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
+        let mut db = self.db.clone();
         let key = logical_session_id.to_string();
-        let mut session_rows = connection
-            .query(
-                "SELECT cwd FROM sessions WHERE logical_session_id = ?1",
-                turso::params![key.clone()],
-            )
-            .await?;
-        let Some(session_row) = session_rows.next().await? else {
+        let Some(session) = orm::SessionRow::filter_by_logical_session_id(&key)
+            .first()
+            .exec(&mut db)
+            .await?
+        else {
             bail!("unknown logical session");
         };
-        let original_cwd: String = session_row.get(0)?;
-        drop(session_rows);
-        let mut binding_rows = connection
-            .query(
-                "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND kind = 'harness_bound' ORDER BY seq DESC LIMIT 1",
-                turso::params![key],
-            )
-            .await?;
-        let Some(binding_row) = binding_rows.next().await? else {
+        let original_cwd = session.cwd;
+        let binding = orm::SessionEventRow::filter(
+            orm::SessionEventRow::fields()
+                .logical_session_id()
+                .eq(&key)
+                .and(
+                    orm::SessionEventRow::fields()
+                        .kind()
+                        .eq("harness_bound".to_string()),
+                ),
+        )
+        .order_by(orm::SessionEventRow::fields().seq().desc())
+        .first()
+        .exec(&mut db)
+        .await?;
+        let Some(binding_row) = binding else {
             bail!("stored harness binding is missing");
         };
-        let seq: i64 = binding_row.get(0)?;
-        let payload: String = binding_row.get(1)?;
-        drop(binding_rows);
-        let event: Event = serde_json::from_str(&payload)
+        let seq = binding_row.seq;
+        let event: Event = serde_json::from_str(&binding_row.payload)
             .map_err(|_| anyhow!("stored harness binding is invalid"))?;
         let Event::HarnessBound {
             harness_id,
@@ -332,29 +303,32 @@ impl LocalEventStore {
     }
 
     pub async fn exists(&self, logical_session_id: Uuid) -> anyhow::Result<bool> {
-        let guard = self.read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
-        let key = logical_session_id.to_string();
-        session_exists(connection, &key).await
+        let mut db = self.db.clone();
+        session_exists(&mut db, &logical_session_id.to_string()).await
     }
 
     pub async fn recent_sessions(&self) -> anyhow::Result<Vec<LocalSessionSummary>> {
-        let guard = self.read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
-        let mut rows = connection
-            .query(include_str!("recent_sessions.sql"), ())
+        let mut db = self.db.clone();
+        let rows = toasty::sql::query(include_str!("recent_sessions.sql"))
+            .exec(&mut db)
             .await?;
         let mut sessions = Vec::new();
-        while let Some(row) = rows.next().await? {
-            let id: String = row.get(0)?;
-            let cwd: String = row.get(1)?;
-            let created_at_ms: i64 = row.get(2)?;
-            let prompt_payload: Option<String> = row.get(3)?;
-            let binding_payload: Option<String> = row.get(4)?;
+        for row in &rows {
+            let field = |index: usize| row.as_record().and_then(|record| record.fields.get(index));
+            let id = crate::db::value_as_string(
+                field(0).ok_or_else(|| anyhow!("session row is missing its id"))?,
+            )
+            .ok_or_else(|| anyhow!("session id is not text"))?;
+            let cwd = crate::db::value_as_string(
+                field(1).ok_or_else(|| anyhow!("session row is missing its cwd"))?,
+            )
+            .ok_or_else(|| anyhow!("session cwd is not text"))?;
+            let created_at_ms = crate::db::value_as_i64(
+                field(2).ok_or_else(|| anyhow!("session row is missing its timestamp"))?,
+            )
+            .ok_or_else(|| anyhow!("session timestamp is not an integer"))?;
+            let prompt_payload = field(3).and_then(crate::db::value_as_string);
+            let binding_payload = field(4).and_then(crate::db::value_as_string);
             let title = prompt_payload.and_then(|payload| {
                 serde_json::from_str::<Event>(&payload)
                     .ok()
@@ -386,43 +360,27 @@ impl LocalEventStore {
     }
 
     pub async fn latest_session_for_cwd(&self, cwd: &str) -> anyhow::Result<Option<Uuid>> {
-        let guard = self.read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
-        let mut rows = connection
-            .query(
-                "SELECT logical_session_id FROM sessions WHERE cwd = ?1 ORDER BY created_at_ms DESC, logical_session_id DESC LIMIT 1",
-                turso::params![cwd.to_owned()],
-            )
+        let mut db = self.db.clone();
+        let row = orm::SessionRow::filter(orm::SessionRow::fields().cwd().eq(cwd.to_owned()))
+            .order_by((
+                orm::SessionRow::fields().created_at_ms().desc(),
+                orm::SessionRow::fields().logical_session_id().desc(),
+            ))
+            .first()
+            .exec(&mut db)
             .await?;
-        let Some(row) = rows.next().await? else {
-            return Ok(None);
-        };
-        let id: String = row.get(0)?;
-        Ok(Some(Uuid::parse_str(&id)?))
+        row.map(|row| Uuid::parse_str(&row.logical_session_id).map_err(Into::into))
+            .transpose()
     }
 
     pub async fn head(&self, logical_session_id: Uuid) -> anyhow::Result<i64> {
-        let guard = self.read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
+        let mut db = self.db.clone();
         let key = logical_session_id.to_string();
         ensure!(
-            session_exists(connection, &key).await?,
+            session_exists(&mut db, &key).await?,
             "unknown logical session"
         );
-        let mut rows = connection
-            .query(
-                "SELECT seq FROM session_events WHERE logical_session_id = ?1 ORDER BY seq DESC LIMIT 1",
-                turso::params![key],
-            )
-            .await?;
-        let Some(row) = rows.next().await? else {
-            return Ok(0);
-        };
-        row.get(0).map_err(Into::into)
+        latest_seq(&mut db, &key).await
     }
 
     pub async fn replay(
@@ -431,30 +389,29 @@ impl LocalEventStore {
         after_seq: i64,
     ) -> anyhow::Result<Vec<SessionEvent>> {
         ensure!(after_seq >= 0, "replay cursor must not be negative");
-        let guard = self.read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
+        let mut db = self.db.clone();
         let key = logical_session_id.to_string();
         ensure!(
-            session_exists(connection, &key).await?,
+            session_exists(&mut db, &key).await?,
             "unknown logical session"
         );
-        let mut rows = connection
-            .query(
-                "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND seq > ?2 ORDER BY seq LIMIT 256",
-                turso::params![key, after_seq],
-            )
-            .await?;
-        let mut events = Vec::new();
-        while let Some(row) = rows.next().await? {
-            let seq: i64 = row.get(0)?;
-            let payload: String = row.get(1)?;
-            let event: Event = serde_json::from_str(&payload)
+        let rows = orm::SessionEventRow::filter(
+            orm::SessionEventRow::fields()
+                .logical_session_id()
+                .eq(&key)
+                .and(orm::SessionEventRow::fields().seq().gt(after_seq)),
+        )
+        .order_by(orm::SessionEventRow::fields().seq().asc())
+        .limit(256)
+        .exec(&mut db)
+        .await?;
+        let mut events = Vec::with_capacity(rows.len());
+        for row in rows {
+            let event: Event = serde_json::from_str(&row.payload)
                 .map_err(|_| anyhow!("stored session event is invalid"))?;
             events.push(SessionEvent {
                 logical_session_id,
-                seq,
+                seq: row.seq,
                 event,
             });
         }
@@ -490,86 +447,69 @@ pub(super) fn event_kind(event: &Event) -> &'static str {
     }
 }
 
+pub(super) async fn immediate_transaction<'db>(
+    db: &'db mut toasty::Db,
+) -> anyhow::Result<toasty::Transaction<'db>> {
+    Ok(db
+        .transaction_builder()
+        .mode(toasty_core::driver::operation::TransactionMode::Immediate)
+        .begin()
+        .await?)
+}
+
 pub(super) async fn insert_event(
-    connection: &turso::Connection,
+    executor: &mut dyn toasty::Executor,
     key: &str,
     event: &SessionEvent,
 ) -> anyhow::Result<()> {
     let payload = serde_json::to_string(&event.event)
         .map_err(|_| anyhow!("failed to encode session event"))?;
     let kind = event_kind(&event.event);
-    connection
-        .execute(
-            "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES (?1, ?2, ?3, ?4)",
-            turso::params![key.to_owned(), event.seq, kind.to_owned(), payload],
-        )
+    orm::SessionEventRow::create()
+        .logical_session_id(key.to_owned())
+        .seq(event.seq)
+        .kind(kind.to_owned())
+        .payload(payload)
+        .exec(executor)
         .await?;
     Ok(())
 }
 
 pub(super) async fn session_exists(
-    connection: &turso::Connection,
+    executor: &mut dyn toasty::Executor,
     key: &str,
 ) -> anyhow::Result<bool> {
-    let mut rows = connection
-        .query(
-            "SELECT 1 FROM sessions WHERE logical_session_id = ?1",
-            turso::params![key.to_owned()],
-        )
+    let rows = toasty::sql::query("SELECT 1 FROM sessions WHERE logical_session_id = ?1")
+        .bind(key)
+        .exec(executor)
         .await?;
-    Ok(rows.next().await?.is_some())
+    Ok(!rows.is_empty())
 }
 
-fn create_session_tx(
-    mut connection: turso::Connection,
-    logical_session_id: Uuid,
-    cwd: String,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<SessionEvent>> + Send>> {
-    Box::pin(async move {
-        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
-        let transaction = connection.transaction().await?;
-        let created_at_ms = now_ms()?;
-        let key = logical_session_id.to_string();
-        transaction
-            .execute(
-                "INSERT INTO sessions (logical_session_id, cwd, created_at_ms) VALUES (?1, ?2, ?3)",
-                turso::params![key.clone(), cwd, created_at_ms],
-            )
-            .await?;
-        let event = SessionEvent {
-            logical_session_id,
-            seq: 1,
-            event: Event::SessionCreated,
-        };
-        insert_event(&transaction, &key, &event).await?;
-        transaction.commit().await?;
-        Ok(event)
-    })
+pub(super) async fn latest_seq(
+    executor: &mut dyn toasty::Executor,
+    key: &str,
+) -> anyhow::Result<i64> {
+    let row = orm::SessionEventRow::filter_by_logical_session_id(key.to_owned())
+        .order_by(orm::SessionEventRow::fields().seq().desc())
+        .first()
+        .exec(executor)
+        .await?;
+    Ok(row.map(|row| row.seq).unwrap_or(0))
 }
 
 pub(super) async fn append_batch_tx(
-    connection: &mut turso::Connection,
+    db: &mut toasty::Db,
     logical_session_id: Uuid,
     events: Vec<Event>,
 ) -> anyhow::Result<Vec<SessionEvent>> {
-    connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
-    let transaction = connection.transaction().await?;
+    let mut transaction = immediate_transaction(db).await?;
     let key = logical_session_id.to_string();
     ensure!(
-        session_exists(&transaction, &key).await?,
+        session_exists(&mut transaction, &key).await?,
         "unknown logical session"
     );
-    let mut rows = transaction
-        .query(
-            "SELECT seq FROM session_events WHERE logical_session_id = ?1 ORDER BY seq DESC LIMIT 1",
-            turso::params![key.clone()],
-        )
-        .await?;
-    let mut last_seq: i64 = match rows.next().await? {
-        Some(row) => row.get(0)?,
-        None => 0,
-    };
-    drop(rows);
+    let mut last_seq = latest_seq(&mut transaction, &key).await?;
     let mut committed = Vec::with_capacity(events.len());
     for event in events {
         last_seq = last_seq
@@ -580,7 +520,7 @@ pub(super) async fn append_batch_tx(
             seq: last_seq,
             event,
         };
-        insert_event(&transaction, &key, &event).await?;
+        insert_event(&mut transaction, &key, &event).await?;
         committed.push(event);
     }
     transaction.commit().await?;

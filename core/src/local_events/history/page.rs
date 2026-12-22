@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::local_events::LocalEventStore;
 use crate::local_events::history::facts::HandoffFacts;
 use crate::local_events::history::fold::SparseState;
+use crate::local_events::orm;
 
 const CHECKPOINT_VERSION: i64 = 1;
 pub(crate) const HISTORY_PAGE_VERSION: u32 = 1;
@@ -174,51 +175,57 @@ impl LocalEventStore {
         if head <= 0 {
             return Ok(1);
         }
-        let guard = self.read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
+        let mut db = self.db();
         let key = logical_session_id.to_string();
-        let mut rows = connection
-            .query(
-                "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND kind IN ('prompt_finished', 'prompt_cancelled', 'prompt_failed') AND seq <= ?2 ORDER BY seq DESC LIMIT ?3",
-                turso::params![key.clone(), head, COMPLETE_TURNS as i64],
-            )
-            .await?;
-        let mut completions = Vec::new();
-        while let Some(row) = rows.next().await? {
-            let seq: i64 = row.get(0)?;
-            let payload: String = row.get(1)?;
-            completions.push((seq, payload));
-        }
-        drop(rows);
-        if completions.len() < COMPLETE_TURNS {
+        let completion_rows = orm::SessionEventRow::filter(
+            orm::SessionEventRow::fields()
+                .logical_session_id()
+                .eq(&key)
+                .and(orm::SessionEventRow::fields().kind().in_list(vec![
+                    "prompt_finished".to_string(),
+                    "prompt_cancelled".to_string(),
+                    "prompt_failed".to_string(),
+                ]))
+                .and(orm::SessionEventRow::fields().seq().le(head)),
+        )
+        .order_by(orm::SessionEventRow::fields().seq().desc())
+        .limit(COMPLETE_TURNS)
+        .exec(&mut db)
+        .await?;
+        if completion_rows.len() < COMPLETE_TURNS {
             return Ok(1);
         }
-        let Some((completion_seq, completion_payload)) = completions.last() else {
+        let Some(completion_row) = completion_rows.last() else {
             return Ok(1);
         };
-        let completion_event: Event = serde_json::from_str(completion_payload)
+        let completion_seq = completion_row.seq;
+        let completion_event: Event = serde_json::from_str(&completion_row.payload)
             .map_err(|_| anyhow!("stored turn completion is invalid"))?;
         let completion_turn = match completion_event {
             Event::PromptCancelled { turn_id } => Some(turn_id),
             Event::PromptFinished { turn_id } | Event::PromptFailed { turn_id, .. } => turn_id,
             _ => None,
         };
-        let mut rows = connection
-            .query(
-                "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND kind = 'prompt_submitted' AND seq <= ?2 ORDER BY seq DESC",
-                turso::params![key, completion_seq],
-            )
-            .await?;
+        let submission_rows = orm::SessionEventRow::filter(
+            orm::SessionEventRow::fields()
+                .logical_session_id()
+                .eq(&key)
+                .and(
+                    orm::SessionEventRow::fields()
+                        .kind()
+                        .eq("prompt_submitted".to_string()),
+                )
+                .and(orm::SessionEventRow::fields().seq().le(completion_seq)),
+        )
+        .order_by(orm::SessionEventRow::fields().seq().desc())
+        .exec(&mut db)
+        .await?;
         let mut nearest = None;
-        while let Some(row) = rows.next().await? {
-            let seq: i64 = row.get(0)?;
-            let payload: String = row.get(1)?;
+        for row in submission_rows {
             if nearest.is_none() {
-                nearest = Some(seq);
+                nearest = Some(row.seq);
             }
-            let event: Event = serde_json::from_str(&payload)
+            let event: Event = serde_json::from_str(&row.payload)
                 .map_err(|_| anyhow!("stored prompt submission is invalid"))?;
             let Event::PromptSubmitted {
                 turn_id, steered, ..
@@ -227,7 +234,7 @@ impl LocalEventStore {
                 continue;
             };
             if !steered && (completion_turn.is_none() || turn_id == completion_turn) {
-                return Ok(seq);
+                return Ok(row.seq);
             }
         }
         Ok(nearest.unwrap_or(1))
@@ -245,34 +252,36 @@ impl LocalEventStore {
         if cursor >= end_seq {
             return Ok(folded);
         }
-        let connection = self.connection().await?;
+        let mut db = self.db();
         let key = logical_session_id.to_string();
-        let mut rows = connection
-            .query(
-                "SELECT seq, payload FROM session_events WHERE logical_session_id = ?1 AND seq > ?2 AND seq <= ?3 ORDER BY seq",
-                turso::params![key, cursor, end_seq],
+        while cursor < end_seq {
+            let rows = orm::SessionEventRow::filter(
+                orm::SessionEventRow::fields()
+                    .logical_session_id()
+                    .eq(&key)
+                    .and(orm::SessionEventRow::fields().seq().gt(cursor))
+                    .and(orm::SessionEventRow::fields().seq().le(end_seq)),
             )
+            .order_by(orm::SessionEventRow::fields().seq().asc())
+            .limit(256)
+            .exec(&mut db)
             .await?;
-        let mut count = 0usize;
-        while let Some(row) = rows.next().await? {
-            let seq: i64 = row.get(0)?;
-            let payload: String = row.get(1)?;
-            ensure!(seq == cursor + 1, "non-contiguous history");
-            let event: Event = serde_json::from_str(&payload)
-                .map_err(|_| anyhow!("stored session event is invalid"))?;
-            cursor = seq;
-            folded = apply(
-                folded,
-                SessionEvent {
-                    logical_session_id,
-                    seq,
-                    event,
-                },
-            )?;
-            count += 1;
-            if count.is_multiple_of(256) {
-                tokio::task::yield_now().await;
+            ensure!(!rows.is_empty(), "session history stopped advancing");
+            for row in rows {
+                ensure!(row.seq == cursor + 1, "non-contiguous history");
+                let event: Event = serde_json::from_str(&row.payload)
+                    .map_err(|_| anyhow!("stored session event is invalid"))?;
+                cursor = row.seq;
+                folded = apply(
+                    folded,
+                    SessionEvent {
+                        logical_session_id,
+                        seq: row.seq,
+                        event,
+                    },
+                )?;
             }
+            tokio::task::yield_now().await;
         }
         ensure!(cursor == end_seq, "session history stopped advancing");
         Ok(folded)
@@ -314,27 +323,21 @@ impl LocalEventStore {
         if self.data_dir().is_none() {
             return Ok(None);
         }
-        let guard = self.read_connection().await?;
-        let connection = guard
-            .as_ref()
-            .ok_or_else(|| anyhow!("database connection unavailable"))?;
+        let mut db = self.db();
         let key = logical_session_id.to_string();
-        let mut rows = connection
-            .query(
-                "SELECT version, floor, head, state_json, facts_json, checksum FROM session_history_checkpoints WHERE logical_session_id = ?1",
-                turso::params![key],
-            )
-            .await?;
-        let Some(row) = rows.next().await? else {
+        let Some(row) = orm::SessionHistoryCheckpointRow::filter_by_logical_session_id(&key)
+            .first()
+            .exec(&mut db)
+            .await?
+        else {
             return Ok(None);
         };
-        let version: i64 = row.get(0)?;
-        let floor: i64 = row.get(1)?;
-        let head: i64 = row.get(2)?;
-        let state_json: String = row.get(3)?;
-        let facts_json: String = row.get(4)?;
-        let checksum: String = row.get(5)?;
-        drop(rows);
+        let version = row.version;
+        let floor = row.floor;
+        let head = row.head;
+        let state_json = row.state_json;
+        let facts_json = row.facts_json;
+        let checksum = row.checksum;
         if version != CHECKPOINT_VERSION
             || checksum
                 != checkpoint_checksum(
@@ -388,22 +391,19 @@ impl LocalEventStore {
             &facts_json,
         );
         let _guard = self.writer.lock().await;
-        let connection = self.connection().await?;
-        connection
-            .execute(
-                "INSERT OR REPLACE INTO session_history_checkpoints (logical_session_id, version, floor, head, state_json, facts_json, checksum, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                turso::params![
-                    logical_session_id.to_string(),
-                    CHECKPOINT_VERSION,
-                    floor,
-                    head,
-                    state_json,
-                    facts_json,
-                    checksum,
-                    crate::local_events::database::now_ms()?,
-                ],
-            )
-            .await?;
+        let mut db = self.db.clone();
+        orm::SessionHistoryCheckpointRow::upsert_by_logical_session_id(
+            logical_session_id.to_string(),
+        )
+        .version(CHECKPOINT_VERSION)
+        .floor(floor)
+        .head(head)
+        .state_json(state_json)
+        .facts_json(facts_json)
+        .checksum(checksum)
+        .updated_at_ms(crate::local_events::database::now_ms()?)
+        .exec(&mut db)
+        .await?;
         Ok(())
     }
 }
