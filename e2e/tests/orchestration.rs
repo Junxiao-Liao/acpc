@@ -11,6 +11,9 @@ use acpc_e2e::fake_acp_spec::{
     ExtractPromptStep, FakeVersion, HttpHeaderSpec, McpCallStep, McpHttpProbeStep, PromptScript,
     Step, VarExtraction,
 };
+use acpc_protocol::orchestration::{
+    AssignmentLifecycle, CancelSubagentOutput, CancelSubagentStatus,
+};
 use orchestration_support::{
     assert_logs_clean, orchestration_scenario, read_jsonl, simple_join_worker,
 };
@@ -23,6 +26,7 @@ use validation::{assert_rpc_validation, assert_tool_error, validation_request};
 async fn mcp_http_batch_cancel_join_and_projection() {
     let world = AcpcWorld::new();
     let gate = world.workspace.join("worker-gate");
+    let beta_ready = world.path("worker-started-beta task");
     let (mut lead, lead_log, lead_records) =
         orchestration_scenario(&world, "lead", FakeVersion::V2, true);
     lead.prompts = vec![
@@ -166,10 +170,20 @@ async fn mcp_http_batch_cancel_join_and_projection() {
                     record_as: Some("delegate".into()),
                     ..McpCallStep::default()
                 }),
+                Step::WaitFile {
+                    path: beta_ready.display().to_string(),
+                    timeout_ms: Some(5_000),
+                },
                 Step::McpCall(McpCallStep {
                     tool: "cancel_subagent".into(),
                     arguments: json!({"handle":"{{var:beta_handle}}"}),
                     record_as: Some("cancel".into()),
+                    ..McpCallStep::default()
+                }),
+                Step::McpCall(McpCallStep {
+                    tool: "cancel_subagent".into(),
+                    arguments: json!({"handle":"{{var:beta_handle}}"}),
+                    record_as: Some("cancel_again".into()),
                     ..McpCallStep::default()
                 }),
                 Step::WriteFile {
@@ -200,7 +214,15 @@ async fn mcp_http_batch_cancel_join_and_projection() {
     ];
     let (mut worker, worker_log, worker_records) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
-    worker.prompts = vec![simple_join_worker(&gate)];
+    let mut hold = simple_join_worker(&gate);
+    hold.steps.insert(
+        0,
+        Step::WriteFile {
+            path: world.path("worker-started-{{task}}").display().to_string(),
+            content: "prompt received".into(),
+        },
+    );
+    worker.prompts = vec![hold];
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("fixture-downstream", &worker, false);
     let verbose_log = world.path("orchestration-verbose.jsonl");
@@ -279,6 +301,49 @@ async fn mcp_http_batch_cancel_join_and_projection() {
         .filter_map(|item| item["label"].as_str())
         .collect();
     assert_eq!(labels, vec!["alpha", "beta", "worker-3"]);
+    let beta = delegated["delegated"][1]["handle"]
+        .as_str()
+        .expect("beta handle");
+    for (kind, status, terminal_state) in [
+        ("cancel", CancelSubagentStatus::Cancelled, None),
+        (
+            "cancel_again",
+            CancelSubagentStatus::AlreadyFinished,
+            Some(AssignmentLifecycle::Cancelled),
+        ),
+    ] {
+        let record = lead_rows
+            .iter()
+            .find(|row| row["kind"] == kind)
+            .expect("cancellation response");
+        assert_eq!(record["is_error"], false, "{record}");
+        assert!(record["rpc_error"].is_null(), "{record}");
+        let result: CancelSubagentOutput =
+            serde_json::from_str(record["text"].as_str().expect("cancel text"))
+                .expect("cancel output JSON");
+        assert_eq!(result.handle, beta);
+        assert_eq!(result.label, "beta");
+        assert_eq!(result.status, status);
+        assert_eq!(result.already_finished, kind == "cancel_again");
+        assert_eq!(result.terminal_state, terminal_state);
+    }
+    assert_eq!(
+        outcomes.iter().filter(|row| row["handle"] == beta).count(),
+        1
+    );
+    assert_eq!(
+        fs::read_to_string(&beta_ready).expect("beta started"),
+        "prompt received"
+    );
+    let worker = worker_rows
+        .iter()
+        .find(|row| row["kind"] == "prompt" && row["text"] == "beta task")
+        .expect("beta received its prompt before cancellation");
+    let pid = u32::try_from(worker["pid"].as_u64().expect("beta pid")).expect("PID fits u32");
+    assert!(
+        !acpc_e2e::process_alive(pid),
+        "cancelled beta was not reaped"
+    );
     assert_mcp_surface(&lead_rows);
     assert_rpc_validation(
         &lead_rows,
