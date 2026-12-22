@@ -516,6 +516,19 @@ def mock_agent():
                     reply += ":" + str(content.get("question_2_note"))
             elif prompt_text == "markdown test":
                 reply = "# Title\n\n- item with **bold** and `code`\n\n| Name | Count |\n| --- | ---: |\n| alpha | 12 |\n\n```rust\nfn main() {}\n```"
+            elif prompt_text == "unicode test":
+                reply = (
+                    "uni cjk \u4f60\u597d\u4e16\u754c tail\n\n"
+                    "uni zwj \U0001f468\u200d\U0001f469\u200d\U0001f467 tail\n\n"
+                    "uni comb cafe\u0301 tail\n\n"
+                    "uni zwsp a\u200bb tail\n\n"
+                    "uni tab a\tb tail\n\n"
+                    "uni link [labeltext](https://example.invalid) tail\n\n"
+                    "- uni bullet \u4f60\u597d tail\n\n"
+                    "uniwrap\u95ef\u6d4b" + "\u957f\u5ea6" * 30 + " end\n\n"
+                    "| Key | Val |\n| --- | --- |\n| alpha\u4f60 | x9 |\n"
+                    "| \u8bcd\uff0c\u89e3\u51b3\u201c\u8282\u7701\u4ee3\u5e01 vs \u9a8c\u8bc1\u8f93\u51fa\u201d | z |"
+                )
             elif role == "lead" and "ACPC SUBAGENT OPERATION RESULTS:" not in prompt_text and "ACPC SUBAGENT JOIN:" not in prompt_text:
                 mock_usage(session_id, 256, 2000, 0.01)
                 if os.environ.get("ACPC_LEAD_BATCH"):
@@ -2367,6 +2380,105 @@ def check_hover_highlight(cwd, data_dir):
     assert "detail done" in final, f"detail output missing:\n{final}"
 
 
+def check_composer_keyboard_parity(cwd, data_dir):
+    echoes_seen = []
+
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+
+        def echo_count():
+            return screen().count("echo(model-alpha):")
+
+        def stage(label, keys, expected):
+            before = echo_count()
+            for chunk in keys:
+                os.write(fd, chunk)
+                pump(0.15)
+            os.write(fd, b"\r")
+            deadline = time.monotonic() + 6.0
+            while time.monotonic() < deadline:
+                pump(0.1)
+                if echo_count() > before:
+                    break
+            assert echo_count() > before, f"{label}: no echo arrived:\n{screen()}"
+            lines = [line for line in screen().splitlines() if "echo(model-alpha)" in line]
+            echoes_seen.append((label, lines[-1].strip()))
+            assert expected in lines[-1], (
+                f"{label}: expected {expected!r} in echo: {lines[-1].strip()!r}\n{screen()}"
+            )
+
+        stage("ctrl+backspace word", [b"aa bb", b"\x1b[127;5u", b"cc"], "echo(model-alpha): aa cc")
+        stage(
+            "ctrl+backspace punctuation run",
+            [b"ab--cd", b"\x1b[127;5u", b"\x1b[127;5u", b"X"],
+            "echo(model-alpha): abX",
+        )
+        stage("ctrl+left", [b"red blue", b"\x1b[1;5D", b"X"], "echo(model-alpha): red Xblue")
+        stage("ctrl+right", [b"red blue", b"\x1b[H", b"\x1b[1;5C", b"X"], "echo(model-alpha): red Xblue")
+        stage("alt+left", [b"go far", b"\x1b[1;3D", b"X"], "echo(model-alpha): go Xfar")
+        stage("alt+right", [b"go far", b"\x1b[H", b"\x1b[1;3C", b"X"], "echo(model-alpha): go Xfar")
+        stage("ctrl+delete", [b"big dog", b"\x1b[H", b"\x1b[3;5~"], "echo(model-alpha): dog")
+        stage("alt+backspace", [b"aa bb", b"\x1b\x7f", b"cc"], "echo(model-alpha): aa cc")
+        stage("alt+delete", [b"big dog", b"\x1b[H", b"\x1b[3;3~"], "echo(model-alpha): dog")
+        stage("home end", [b"mid", b"\x1b[H", b"X", b"\x1b[F", b"Y"], "echo(model-alpha): XmidY")
+        stage("undo redo", [b"abc", b"\x1a", b"\x1a", b"\x19"], "echo(model-alpha): ab")
+        stage("ctrl+u is unbound", [b"keep", b"\x15"], "echo(model-alpha): keep")
+
+        before = echo_count()
+        for chunk in (b"l1", b"\x1b\r", b"l2", b"\x1b[1;5H", b"S", b"\x1b[1;5F", b"E"):
+            os.write(fd, chunk)
+            pump(0.15)
+        os.write(fd, b"\r")
+        deadline = time.monotonic() + 6.0
+        while time.monotonic() < deadline:
+            pump(0.1)
+            if echo_count() > before:
+                break
+        assert echo_count() > before, f"ctrl+home/end echo never arrived:\n{screen()}"
+        assert "Sl1" in screen() and "l2E" in screen(), (
+            f"ctrl+home/end did not jump to document boundaries:\n{screen()}"
+        )
+
+        before = echo_count()
+        for chunk in (b"k1", b"\x1b\r", b"k2", b"\x1b[H", b"X"):
+            os.write(fd, chunk)
+            pump(0.15)
+        os.write(fd, b"\r")
+        deadline = time.monotonic() + 6.0
+        while time.monotonic() < deadline:
+            pump(0.1)
+            if echo_count() > before:
+                break
+        assert echo_count() > before, f"line-home echo never arrived:\n{screen()}"
+        assert "Xk2" in screen(), (
+            f"plain Home did not stop at the start of the visual line:\n{screen()}"
+        )
+
+        os.write(fd, b"/resume\r")
+        wait_screen(screen, pump, "Enter resume")
+        os.write(fd, b"alpha beta")
+        pump(0.3)
+        os.write(fd, b"\x1b[127;5u")
+        pump(0.3)
+        os.write(fd, b"gamma")
+        pump(0.3)
+        assert "alpha gamma" in screen(), (
+            f"overlay search input did not word-delete like the composer:\n{screen()}"
+        )
+        os.write(fd, b"\x1b")
+        pump(0.3)
+        exit_tui(fd, pump)
+
+    code, out, final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+        rows=80,
+    )
+    assert code == 0, f"keyboard parity TUI exited with {code}: {out[-500:]}"
+    assert len(echoes_seen) == 12, f"not all echo stages completed: {echoes_seen}"
+
+
 def check_mid_turn_steering(cwd, data_dir):
     def interact(fd, pump, _text, screen):
         pump(0.8)
@@ -3737,7 +3849,7 @@ def main():
         check_self_update(base)
         check_uninstall(base)
 
-        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision", "data-a4", "data-a4-form", "data-ux", "data-m05", "data-a5", "data-a5-3", "data-a5-fail", "data-a5-batch", "data-a5-approval", "data-slash", "data-inline", "data-login"):
+        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision", "data-a4", "data-a4-form", "data-ux", "data-m05", "data-a5", "data-a5-3", "data-a5-fail", "data-a5-batch", "data-a5-approval", "data-slash", "data-inline", "data-login", "data-keys"):
             data_dir = base / folder
             seed_harness(
                 acpc_binary(),
@@ -3905,6 +4017,7 @@ def main():
         check_question_form_acceptance(workspace, base / "data-ux")
         check_scroll_anchoring(workspace, base / "data-ux")
         check_hover_highlight(workspace, base / "data-ux")
+        check_composer_keyboard_parity(workspace, base / "data-keys")
         check_mid_turn_steering(workspace, base / "data-steer")
         check_mid_turn_steering(workspace, base / "data-steer-prompt")
         check_mid_turn_steering(workspace, base / "data-devin-shaped")
