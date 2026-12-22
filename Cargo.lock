@@ -66,6 +66,7 @@ dependencies = [
  "jsonschema",
  "nix 0.31.4",
  "portable-pty",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
