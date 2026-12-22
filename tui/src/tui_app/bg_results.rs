@@ -65,7 +65,7 @@ fn apply_probe_to_connect(
         }
         return true;
     }
-    connect.status = format!("Probe '{label}': {summary}");
+    connect.status = t!(app::PROBE_RESULT, label = label, summary = summary).into_owned();
     connect.status_is_error = false;
     false
 }

@@ -1,6 +1,9 @@
 use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use rust_i18n::t;
+
+use crate::strings::bridge;
 use crate::tui_app::form_input::{handle_form_esc, handle_form_key};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::model_picker_input::handle_model_picker_key;
@@ -305,7 +308,7 @@ fn handle_bridge_key(ov: &mut BridgeOverlay, key: KeyEvent, keep_overlay: &mut b
                 };
             }
             if !ov.inputs_valid() {
-                ov.error = "Host URL and JWT token are required.".to_owned();
+                ov.error = t!(bridge::INPUTS_REQUIRED).into_owned();
                 return UiAction::None;
             }
             *keep_overlay = false;

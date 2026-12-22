@@ -5,6 +5,9 @@ use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
 use serde_json::json;
 use tokio::sync::mpsc;
 
+use rust_i18n::t;
+
+use crate::strings::{app, bridge};
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
 };
@@ -25,7 +28,7 @@ pub(super) async fn open_bridge(
         host_origin,
         bearer_token,
         logical_session_id: active.logical_session_id,
-        title: format!("TUI {harness}"),
+        title: t!(bridge::WORK_TITLE, harness = harness).into_owned(),
         harness: harness.to_owned(),
         cwd: local_cwd.display().to_string(),
         controls: active.live.controls().await,
@@ -125,7 +128,7 @@ pub(super) async fn handle_idle_command(
         } => {
             let (op_id, cancel) = state.start_pending_op(
                 PendingOpKind::SwitchingHarness,
-                format!("Switching to '{harness}'..."),
+                t!(app::OP_SWITCHING, id = harness).into_owned(),
             );
             spawn_switch_harness(
                 store.clone(),
@@ -153,7 +156,7 @@ pub(super) async fn handle_idle_command(
                         &cmd.reply,
                         request_id,
                         false,
-                        error_payload("tier is not active in the current topology"),
+                        error_payload(&t!(bridge::ERROR_TIER_NOT_ACTIVE)),
                     )
                     .await;
                     return;
@@ -223,7 +226,7 @@ pub(super) async fn handle_idle_command(
                         &cmd.reply,
                         request_id,
                         false,
-                        error_payload("tier is not active in the current topology"),
+                        error_payload(&t!(bridge::ERROR_TIER_NOT_ACTIVE)),
                     )
                     .await;
                     return;
@@ -238,7 +241,7 @@ pub(super) async fn handle_idle_command(
                         &cmd.reply,
                         request_id,
                         false,
-                        error_payload("select a model for this tier before setting effort"),
+                        error_payload(&t!(bridge::ERROR_SELECT_MODEL_FIRST)),
                     )
                     .await;
                     return;
@@ -312,7 +315,7 @@ pub(super) async fn handle_idle_command(
                     &cmd.reply,
                     request_id,
                     false,
-                    error_payload("form unavailable"),
+                    error_payload(&t!(bridge::ERROR_FORM_UNAVAILABLE)),
                 )
                 .await
             }
@@ -330,7 +333,7 @@ pub(super) async fn handle_idle_command(
                     &cmd.reply,
                     request_id,
                     false,
-                    error_payload("unknown mode id"),
+                    error_payload(&t!(bridge::ERROR_UNKNOWN_MODE)),
                 )
                 .await;
                 return;

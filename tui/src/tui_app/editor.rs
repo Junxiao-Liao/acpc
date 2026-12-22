@@ -1,6 +1,9 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::selection::cell_width;
 use crate::tui_app::theme::{
     EMPTY_GUTTER, FOCUS_GUTTER, accent_style, text_color, text_faint_color,
@@ -27,13 +30,9 @@ impl PasteChips {
         self.next_id += 1;
         let line_count = text.lines().count();
         let token = if line_count > 1 {
-            format!("[Pasted #{} · {} lines]", self.next_id, line_count)
+            t!(app::PASTED_LINES, id = self.next_id, count = line_count).into_owned()
         } else {
-            format!(
-                "[Pasted #{} · {} chars]",
-                self.next_id,
-                text.chars().count()
-            )
+            t!(app::PASTED_CHARS, id = self.next_id, count = text.chars().count()).into_owned()
         };
         self.entries
             .push((token.clone(), std::sync::Arc::from(text)));

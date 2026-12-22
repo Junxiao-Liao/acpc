@@ -1,6 +1,9 @@
 use acpc_core::LocalEventStore;
 use acpc_protocol::approval_mode::{ApprovalPolicy, classify_mode_id, match_requested_mode};
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::ActiveSession;
 use crate::tui_app::state::{ToastKind, TuiState};
@@ -65,7 +68,7 @@ pub async fn apply_mode(
                     .collect::<Vec<_>>()
                     .join(", ");
                 state.set_toast(
-                    format!("Unknown mode '{requested}'. Use: {valid}"),
+                    t!(app::UNKNOWN_MODE, requested = requested, valid = valid).into_owned(),
                     ToastKind::Error,
                 );
                 return;
@@ -80,7 +83,7 @@ pub async fn apply_mode(
                     (actual, Vec::new())
                 }
                 Err(error) => {
-                    state.set_toast(format!("Mode change failed: {error}"), ToastKind::Error);
+                    state.set_toast(t!(app::MODE_CHANGE_FAILED, error = error).into_owned(), ToastKind::Error);
                     return;
                 }
             }
@@ -124,8 +127,8 @@ pub async fn apply_mode(
             }
             let Some(actual) = applied else {
                 let msg = match last_error {
-                    Some(error) => format!("Mode change failed: {error}"),
-                    None => "No other mode is available for this model.".to_owned(),
+                    Some(error) => t!(app::MODE_CHANGE_FAILED, error = error).into_owned(),
+                    None => t!(app::NO_OTHER_MODE).into_owned(),
                 };
                 state.set_toast(msg, ToastKind::Error);
                 return;
@@ -149,11 +152,11 @@ pub async fn apply_mode(
             snapshot.settings.approval_mode = applied_target.clone();
         }
     }
-    let suffix = if native { "" } else { " (client)" };
+    let suffix = if native { "".into() } else { t!(app::MODE_CLIENT_SUFFIX) };
     let note = if skipped.is_empty() {
-        format!("Mode: {display}{suffix}")
+        t!(app::MODE_TOAST, display = display, suffix = suffix).into_owned()
     } else {
-        format!("Mode: {display}{suffix} (skipped {})", skipped.join(", "))
+        t!(app::MODE_TOAST_SKIPPED, display = display, suffix = suffix, skipped = skipped.join(", ")).into_owned()
     };
     state.set_toast(note, ToastKind::Success);
 }
@@ -168,16 +171,16 @@ pub async fn apply_set_theme(store: &LocalEventStore, state: &mut TuiState, them
                     if let Some(snapshot) = state.cached_setup.as_mut() {
                         snapshot.settings.theme = settings.theme.clone();
                     }
-                    state.set_toast(format!("Theme: {}", theme.as_str()), ToastKind::Success);
+                    state.set_toast(t!(app::THEME_TOAST, theme = theme.as_str()).into_owned(), ToastKind::Success);
                 }
                 Err(error) => {
-                    state.set_toast(format!("Theme save failed: {error}"), ToastKind::Error);
+                    state.set_toast(t!(app::THEME_SAVE_FAILED, error = error).into_owned(), ToastKind::Error);
                 }
             }
         }
         Err(error) => {
             state.set_toast(
-                format!("Theme settings load failed: {error}"),
+                t!(app::THEME_SETTINGS_LOAD_FAILED, error = error).into_owned(),
                 ToastKind::Error,
             );
         }
