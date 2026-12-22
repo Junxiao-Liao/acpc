@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::composer_commands::dispatch_composer_line;
 use crate::tui_app::input_overlays::handle_overlay_key;
-use crate::tui_app::overlay_state::{Overlay, SetupStep};
+use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::theme::ThemeId;
@@ -29,8 +29,8 @@ pub struct FusionApply {
     pub worker_effort: Option<String>,
     pub delegation_policy: DelegationPolicy,
     pub allow_automated_workers: bool,
+    pub harness_defaults: Vec<(String, Option<String>, Option<String>)>,
     pub apply_to_session: bool,
-    pub close_setup: bool,
 }
 
 pub enum UiAction {
@@ -48,9 +48,8 @@ pub enum UiAction {
     CancelTurn,
     ResolvePermission(Uuid, PermissionDecision),
     ResolveForm(Uuid, FormDecision),
-    OpenSetup(SetupStep),
+    OpenTiers,
     OpenConnect,
-    OpenModelPicker(String),
     OpenFormModelPicker,
     SyncRegistry,
     ProbeHarness {
@@ -74,24 +73,8 @@ pub enum UiAction {
         auto_detect: bool,
     },
     DeleteHarness(String),
-    SetHarnessDefaultModel {
-        id: String,
-        model_id: Option<String>,
-        effort: Option<String>,
-    },
     SelectDefaultHarness(String),
     ApplyFusion(FusionApply),
-    SelectModelAndSaveDefault {
-        harness_id: String,
-        model_id: String,
-        effort: Option<String>,
-    },
-    SelectTierModel {
-        tier: acpc_protocol::orchestration::Tier,
-        harness_id: String,
-        model_id: String,
-        effort: Option<String>,
-    },
     OpenModePicker,
     SetMode(String),
     CycleMode,
@@ -120,7 +103,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             return UiAction::None;
         }
         if let Some(overlay) = &state.overlay {
-            if matches!(overlay, Overlay::Setup(setup) if setup.first_run && setup.configured.is_empty())
+            if matches!(overlay, Overlay::Connect(connect) if connect.first_run && connect.configured.is_empty())
             {
                 return UiAction::Quit;
             }

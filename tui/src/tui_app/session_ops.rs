@@ -4,7 +4,6 @@ use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, TierMode};
 use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
-use acpc_protocol::orchestration::Tier;
 use acpc_protocol::remote_work::BridgeClientMessage;
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -14,9 +13,8 @@ use crate::launch_session::{self, LaunchInput};
 use crate::remote_bridge::{error_payload, reply_bridge};
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::input::FusionApply;
-use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget, Overlay};
+use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
-use crate::tui_app::text_input::TextInput;
 
 pub struct ActiveSession {
     pub live: LiveSession,
@@ -388,102 +386,6 @@ pub async fn finalize_active(
         logical_session_id,
         decision_events: Some(decision_events),
     }
-}
-
-pub fn build_active_model_picker(
-    state: &TuiState,
-    initial_query: String,
-) -> (ModelPickerState, bool) {
-    let mut models = state.controls.models.clone();
-    let mut needs_load = false;
-    if models.is_empty() && !state.harness.is_empty() {
-        if let Some(cached) = state
-            .cached_setup
-            .as_ref()
-            .and_then(|snap| snap.harness_models.get(&state.harness))
-        {
-            models = cached.clone();
-        } else {
-            needs_load = true;
-        }
-    }
-    let fallback_effort_options = state
-        .cached_setup
-        .as_ref()
-        .and_then(|snapshot| snapshot.harness_effort_options.get(&state.harness))
-        .cloned()
-        .unwrap_or_default();
-    let mut model_effort_options = state
-        .cached_setup
-        .as_ref()
-        .and_then(|snapshot| snapshot.harness_model_effort_options.get(&state.harness))
-        .cloned()
-        .unwrap_or_default();
-    let mut model_efforts = state
-        .cached_setup
-        .as_ref()
-        .and_then(|snapshot| snapshot.harness_model_efforts.get(&state.harness))
-        .cloned()
-        .unwrap_or_default();
-    let live_effort_options = state
-        .controls
-        .thought_level_option()
-        .and_then(|option| {
-            option
-                .select_options()
-                .map(<[acpc_protocol::capabilities::SessionConfigChoice]>::to_vec)
-        })
-        .unwrap_or_default();
-    if let Some(model_id) = state.controls.current_model.clone() {
-        model_effort_options.insert(model_id.clone(), live_effort_options.clone());
-        if let Some(effort) = state
-            .controls
-            .thought_level_option()
-            .and_then(|option| option.current_value_str().map(str::to_owned))
-        {
-            model_efforts.insert(model_id, effort);
-        }
-    }
-    let preferred_effort = state
-        .controls
-        .thought_level_option()
-        .and_then(|option| option.current_value_str().map(str::to_owned))
-        .or_else(|| {
-            state.cached_setup.as_ref().and_then(|snapshot| {
-                snapshot
-                    .tier_preferences
-                    .get(&(Tier::Lead, state.harness.clone()))
-                    .and_then(|preference| preference.effort.clone())
-            })
-        });
-    if let (Some(model), Some(effort)) = (state.controls.current_model.clone(), preferred_effort) {
-        model_efforts.insert(model, effort);
-    }
-    let mut picker = ModelPickerState {
-        title: if state.harness.is_empty() {
-            "Model".to_owned()
-        } else {
-            format!("Model · {}", state.harness)
-        },
-        harness_id: state.harness.clone(),
-        models,
-        current_model: state.controls.current_model.clone(),
-        effort_options: live_effort_options,
-        fallback_effort_options,
-        model_effort_options,
-        model_efforts,
-        probing_model: None,
-        effort_selected: 0,
-        loading: needs_load,
-        query: TextInput::new(initial_query),
-        selected: 0,
-        scroll: 0,
-        allow_save_default: !state.harness.is_empty(),
-        target: ModelPickerTarget::ActiveSession,
-        return_overlay: None,
-    };
-    picker.sync_effort_to_highlighted();
-    (picker, needs_load)
 }
 
 pub fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestration> {

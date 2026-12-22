@@ -178,7 +178,6 @@ pub fn take_connect_form_model_picker(
         query: TextInput::default(),
         selected: 0,
         scroll: 0,
-        allow_save_default: false,
         target: ModelPickerTarget::FormDefaultModel,
         return_overlay: None,
     };

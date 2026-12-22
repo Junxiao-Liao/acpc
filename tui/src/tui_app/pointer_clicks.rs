@@ -10,7 +10,7 @@ use crate::tui_app::input_clipboard::hotkey_to_decision;
 use crate::tui_app::model_picker_input::{
     apply_model_picker_choice, resolve_picker_selection, sync_model_picker_row_change,
 };
-use crate::tui_app::overlay_state::{Overlay, SetupStep, session_matches};
+use crate::tui_app::overlay_state::{Overlay, session_matches};
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::ui_chrome::HitTarget;
@@ -23,10 +23,8 @@ pub fn dispatch_click(
     col: u16,
     row: u16,
 ) -> UiAction {
-    if crate::tui_app::pointer_setup_clicks::is_setup_target(&target) {
-        return crate::tui_app::pointer_setup_clicks::dispatch_setup_click(
-            state, target, is_double, metrics, col,
-        );
+    if crate::tui_app::pointer_tiers_clicks::is_tiers_target(&target) {
+        return crate::tui_app::pointer_tiers_clicks::dispatch_tiers_click(state, target);
     }
     if crate::tui_app::pointer_connect_clicks::is_connect_target(&target) {
         return crate::tui_app::pointer_connect_clicks::dispatch_connect_click(
@@ -86,9 +84,9 @@ pub fn dispatch_click(
             state.overlay = None;
             UiAction::None
         }
-        HitTarget::StatusFusion => UiAction::OpenSetup(SetupStep::Tiers),
+        HitTarget::StatusFusion => UiAction::OpenTiers,
         HitTarget::StatusHarnesses => UiAction::OpenConnect,
-        HitTarget::StatusModel => UiAction::OpenModelPicker(String::new()),
+        HitTarget::StatusModel => UiAction::OpenTiers,
         HitTarget::StatusMode => UiAction::OpenModePicker,
         HitTarget::StatusWorkers => {
             if !state.workers_focused {
@@ -162,8 +160,7 @@ pub fn dispatch_click(
                 if was_sel || is_double {
                     let mut keep = true;
                     if let Some(chosen) = resolve_picker_selection(&picker) {
-                        let action =
-                            apply_model_picker_choice(&mut picker, chosen, false, &mut keep);
+                        let action = apply_model_picker_choice(&mut picker, chosen, &mut keep);
                         if !keep && let Some(return_overlay) = picker.return_overlay.take() {
                             state.overlay = Some(*return_overlay);
                         }
@@ -262,16 +259,6 @@ pub fn dispatch_click(
                     ) {
                         picker.model_efforts.insert(model_id, effort);
                     }
-                }
-                if kind == "save_default"
-                    && let Some(chosen) = resolve_picker_selection(&picker)
-                {
-                    let mut keep = true;
-                    let action = apply_model_picker_choice(&mut picker, chosen, true, &mut keep);
-                    if !keep && let Some(return_overlay) = picker.return_overlay.take() {
-                        state.overlay = Some(*return_overlay);
-                    }
-                    return action;
                 }
                 state.overlay = Some(Overlay::ModelPicker(picker));
             }

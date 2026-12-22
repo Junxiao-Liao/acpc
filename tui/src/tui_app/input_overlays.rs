@@ -6,7 +6,6 @@ use crate::tui_app::input::UiAction;
 use crate::tui_app::model_picker_input::handle_model_picker_key;
 use crate::tui_app::overlay_state::{BridgeOverlay, Overlay, session_matches};
 use crate::tui_app::render_worker_inspector::worker_inspector_line_count;
-use crate::tui_app::setup_input::handle_setup_key;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 
 pub fn handle_overlay_key(
@@ -14,8 +13,8 @@ pub fn handle_overlay_key(
     key: KeyEvent,
     metrics: &RenderMetrics,
 ) -> UiAction {
-    if matches!(state.overlay, Some(Overlay::Setup(_))) {
-        return handle_setup_key(state, key);
+    if matches!(state.overlay, Some(Overlay::Tiers(_))) {
+        return crate::tui_app::tiers_input::handle_tiers_key(state, key);
     }
     if matches!(state.overlay, Some(Overlay::Connect(_))) {
         return crate::tui_app::connect_input::handle_connect_key(state, key);
@@ -272,7 +271,7 @@ pub fn handle_overlay_key(
             },
             Overlay::Bridge(ov) => handle_bridge_key(ov, key, &mut keep_overlay),
             Overlay::Form(form) => handle_form_key(form, state, key, &mut keep_overlay),
-            Overlay::Setup(_) => UiAction::None,
+            Overlay::Tiers(_) => UiAction::None,
         };
         if keep_overlay {
             state.overlay = Some(overlay);

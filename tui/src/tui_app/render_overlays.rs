@@ -12,7 +12,6 @@ use crate::tui_app::render_docks::render_mode_picker_dock;
 use crate::tui_app::render_docks_misc::{render_bridge_dock, render_sessions_dock};
 use crate::tui_app::render_form_dock::render_form_dock;
 use crate::tui_app::render_worker_inspector::render_worker_inspector;
-use crate::tui_app::setup_render::render_setup_screen;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{
     SPINNER, accent_color, accent_style, err_color, ok_color, row_focus_bg, text_faint_color,
@@ -35,7 +34,9 @@ pub fn render_overlay(
         Overlay::Connect(connect) => crate::tui_app::connect_render::render_connect_screen(
             frame, area, state, connect, hit_map,
         ),
-        Overlay::Setup(setup) => render_setup_screen(frame, area, state, setup, hit_map),
+        Overlay::Tiers(screen) => {
+            crate::tui_app::tiers_render::render_tiers_screen(frame, area, state, screen, hit_map)
+        }
         Overlay::Help { scroll } => render_help_screen(frame, area, state, *scroll, hit_map),
         Overlay::ModelPicker(picker) => {
             render_model_picker_dock(frame, area, state, picker, hit_map)
@@ -378,20 +379,6 @@ fn render_model_picker_dock(
             " Enter select · ↑↓ move "
         };
         foot.push(Span::styled(select_hint, text_muted_style()));
-    }
-    if picker.allow_save_default {
-        let btn = button_span("Save as Harness Default", false, tool_color());
-        let inline_w: usize = foot.iter().map(|span| span.content.as_ref().width()).sum();
-        let x = footer_area.x + inline_w as u16 + 1;
-        let w = btn.content.as_ref().width() as u16;
-        if x + w <= footer_area.x + footer_area.width {
-            hit_map.push_target(
-                Rect::new(x, footer_area.y, w, 1),
-                HitTarget::PickerAction("save_default"),
-            );
-            foot.push(Span::raw(" "));
-            foot.push(btn);
-        }
     }
     let probing = matches!(
         state.pending_op_kind(),

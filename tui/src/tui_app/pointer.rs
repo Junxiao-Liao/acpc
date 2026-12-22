@@ -353,10 +353,8 @@ fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics:
                 connect.right_scroll = apply(connect.right_scroll);
             }
         }
-        ScrollZone::SetupModels => {
-            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                setup.model_scroll = apply(setup.model_scroll);
-            }
+        ScrollZone::Tiers => {
+            crate::tui_app::pointer_tiers_clicks::scroll_tiers_focus(state, delta.signum());
         }
         ScrollZone::OverlayList => match state.overlay.as_mut() {
             Some(Overlay::Help { scroll })
@@ -391,10 +389,8 @@ fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_of
                 connect.right_scroll = clamped;
             }
         }
-        ScrollZone::SetupModels => {
-            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                setup.model_scroll = clamped;
-            }
+        ScrollZone::Tiers => {
+            let _ = clamped;
         }
         ScrollZone::OverlayList => match state.overlay.as_mut() {
             Some(Overlay::Help { scroll })

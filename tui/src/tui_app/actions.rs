@@ -8,7 +8,7 @@ use crate::remote_bridge::LiveBridge;
 use crate::tui_app::background::{
     BgResult, FusionApplyRequest, PendingOpKind, ProbeRequest, SaveHarnessRequest,
     spawn_apply_fusion, spawn_delete_harness, spawn_load_sessions, spawn_probe_harness,
-    spawn_reload_setup, spawn_save_harness, spawn_set_harness_default_model, spawn_sync_registry,
+    spawn_reload_setup, spawn_save_harness, spawn_sync_registry,
 };
 use crate::tui_app::bridge_actions::{
     clear_bridge, disable_bridge, enable_bridge, open_bridge_overlay,
@@ -19,11 +19,11 @@ use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::preference_actions::{apply_mode, apply_set_theme, open_mode_picker};
 use crate::tui_app::session_ops::{
-    ActiveSession, SessionBgResult, SwitchHarnessRequest, build_active_model_picker,
-    open_pending_form, orchestration_from_apply, spawn_resume_session, spawn_switch_harness,
+    ActiveSession, SessionBgResult, SwitchHarnessRequest, open_pending_form,
+    orchestration_from_apply, spawn_resume_session, spawn_switch_harness,
 };
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
-use crate::tui_app::tier_picker_actions::{open_setup_step, spawn_picker_probe};
+use crate::tui_app::tiers_actions::{open_tiers, spawn_picker_probe};
 
 #[allow(clippy::too_many_arguments)]
 pub async fn apply_idle_action(
@@ -59,7 +59,7 @@ pub async fn apply_idle_action(
                 state.set_toast("Prompt queued until the session connects.", ToastKind::Info);
             } else if !spawn_connect_current(store, local_cwd, state, sess_tx, Some(text.clone())) {
                 state.editor.set_text(text);
-                open_connect(store, bg_tx, state, true);
+                open_connect(store, bg_tx, state, false);
                 state.set_toast("Connect a harness first.", ToastKind::Info);
             }
         }
@@ -77,28 +77,11 @@ pub async fn apply_idle_action(
             crate::tui_app::form_actions::resolve_form(active.as_ref(), state, id, decision).await;
         }
         UiAction::OpenFormOverlay => open_pending_form(active.as_ref(), state).await,
-        UiAction::OpenSetup(step) => {
-            open_setup_step(store, bg_tx, state, active.is_none(), step);
+        UiAction::OpenTiers => {
+            open_tiers(store, bg_tx, state);
         }
         UiAction::OpenConnect => {
-            open_connect(store, bg_tx, state, active.is_none());
-        }
-        UiAction::OpenModelPicker(query) => {
-            let (picker, _) = build_active_model_picker(state, query);
-            let harness_id = picker.harness_id.clone();
-            let probe_model = picker.highlighted_model_id();
-            let needs_probe = !harness_id.is_empty()
-                && (picker.models.is_empty()
-                    || picker.has_only_legacy_placeholder()
-                    || !picker.highlighted_model_probed());
-            state.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
-            if needs_probe {
-                if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut() {
-                    picker.loading = true;
-                    picker.probing_model = probe_model.clone();
-                }
-                spawn_picker_probe(store, state, local_cwd, harness_id, probe_model, bg_tx).await;
-            }
+            open_connect(store, bg_tx, state, false);
         }
         UiAction::SyncRegistry => {
             let (op_id, cancel) =
@@ -176,24 +159,6 @@ pub async fn apply_idle_action(
                 format!("Removing '{id}'..."),
             );
             spawn_delete_harness(op_id, store.clone(), id, bg_tx.clone());
-        }
-        UiAction::SetHarnessDefaultModel {
-            id,
-            model_id,
-            effort,
-        } => {
-            let (op_id, _) = state.start_pending_op(
-                PendingOpKind::UpdatingHarnessModel,
-                format!("Updating model for '{id}'..."),
-            );
-            spawn_set_harness_default_model(
-                op_id,
-                store.clone(),
-                id,
-                model_id,
-                effort,
-                bg_tx.clone(),
-            );
         }
         UiAction::SelectDefaultHarness(id) => {
             if let Some(cached) = state.cached_setup.as_mut() {
@@ -277,58 +242,6 @@ pub async fn apply_idle_action(
                 cancel,
                 bg_tx.clone(),
             );
-        }
-        UiAction::SelectTierModel {
-            tier,
-            harness_id,
-            model_id,
-            effort,
-        } => {
-            crate::tui_app::tier_picker_actions::select_tier_model(
-                active, store, state, tier, harness_id, model_id, effort,
-            )
-            .await;
-        }
-        UiAction::SelectModelAndSaveDefault {
-            harness_id,
-            model_id,
-            effort,
-        } => {
-            let _ = store
-                .set_harness_default_model(&harness_id, Some(&model_id))
-                .await;
-            if let Some(effort) = effort.as_deref() {
-                let _ = store.set_model_effort(&harness_id, &model_id, effort).await;
-            }
-            if let Some(live) = active.as_mut() {
-                match live.live.set_model(model_id.clone()).await {
-                    Ok(()) => {
-                        let effort_note = if let Some(effort) = effort.as_deref() {
-                            match live.live.set_thought_level(effort.to_owned()).await {
-                                Ok(()) => format!(" effort {effort}"),
-                                Err(error) => format!("; effort apply failed: {error}"),
-                            }
-                        } else {
-                            String::new()
-                        };
-                        state.controls = live.live.controls().await;
-                        state.set_toast(
-                            format!(
-                                "Model set to {model_id}{effort_note} & saved as default for '{harness_id}'."
-                            ),
-                            ToastKind::Success,
-                        );
-                    }
-                    Err(error) => {
-                        state.set_toast(
-                            format!(
-                                "Saved default for '{harness_id}'; live switch failed: {error}"
-                            ),
-                            ToastKind::Error,
-                        );
-                    }
-                }
-            }
         }
         UiAction::OpenModePicker => open_mode_picker(state),
         UiAction::SetMode(mode_id) => {

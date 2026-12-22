@@ -104,7 +104,7 @@ pub async fn apply_session_bg_result(
                         let snapshot = state.cached_setup.clone().unwrap_or_default();
                         let mut connect =
                             crate::tui_app::connect_state::ConnectScreen::from_snapshot(
-                                snapshot, true,
+                                snapshot, false,
                             );
                         connect.loading = true;
                         connect.status = format!("Launch failed: {error}");

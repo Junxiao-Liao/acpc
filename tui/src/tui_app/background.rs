@@ -24,7 +24,6 @@ pub enum PendingOpKind {
     ProbingHarness(String),
     SavingHarness,
     DeletingHarness,
-    UpdatingHarnessModel,
     ApplyingFusion,
     ConnectingSession,
     ResumingSession,
@@ -102,13 +101,6 @@ pub enum BgResult {
     HarnessDeleted {
         op_id: u64,
         id: String,
-        snapshot: SetupSnapshot,
-        error: Option<String>,
-    },
-    HarnessModelUpdated {
-        op_id: u64,
-        id: String,
-        model_id: Option<String>,
         snapshot: SetupSnapshot,
         error: Option<String>,
     },
@@ -418,37 +410,6 @@ pub fn spawn_delete_harness(
         let _ = tx.send(BgResult::HarnessDeleted {
             op_id,
             id,
-            snapshot,
-            error,
-        });
-    });
-}
-
-pub fn spawn_set_harness_default_model(
-    op_id: u64,
-    store: LocalEventStore,
-    id: String,
-    model_id: Option<String>,
-    effort: Option<String>,
-    tx: mpsc::UnboundedSender<BgResult>,
-) {
-    tokio::spawn(async move {
-        let mut error = store
-            .set_harness_default_model(&id, model_id.as_deref())
-            .await
-            .err()
-            .map(|e| e.to_string());
-        if error.is_none()
-            && let (Some(model_id), Some(effort)) = (model_id.as_deref(), effort.as_deref())
-            && let Err(effort_error) = store.set_model_effort(&id, model_id, effort).await
-        {
-            error = Some(effort_error.to_string());
-        }
-        let snapshot = load_setup_snapshot(&store).await;
-        let _ = tx.send(BgResult::HarnessModelUpdated {
-            op_id,
-            id,
-            model_id,
             snapshot,
             error,
         });

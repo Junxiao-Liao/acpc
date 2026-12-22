@@ -1,5 +1,5 @@
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{Overlay, SetupStep};
+use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::ThemeId;
 
@@ -66,7 +66,7 @@ pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
         || text == "/effort"
         || text.starts_with("/effort ")
     {
-        return UiAction::OpenSetup(SetupStep::Tiers);
+        return UiAction::OpenTiers;
     }
     if text == "/theme" {
         state.set_toast(
