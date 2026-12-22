@@ -5,6 +5,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::markdown::{render_markdown_wrapped, wrap_source_plain};
 use crate::tui_app::render_welcome::render_welcome;
 use crate::tui_app::render_workers::render_workers;
@@ -329,8 +332,10 @@ pub fn wrap_block(
         }
         TranscriptItem::Thought { text, actor } => {
             let label = match actor.as_deref() {
-                Some(actor) if !actor.is_empty() => format!("  thinking · {actor}"),
-                _ => "  thinking".to_owned(),
+                Some(actor) if !actor.is_empty() => {
+                    t!(app::THINKING_ACTOR, actor = actor).into_owned()
+                }
+                _ => t!(app::THINKING).into_owned(),
             };
             lines.push(RenderedLine::plain(
                 Line::from(Span::styled(
@@ -465,7 +470,7 @@ pub fn wrap_block(
                     }
                 }
                 if let Some(code) = exit_code {
-                    let label = format!("exit code {code}");
+                    let label = t!(app::EXIT_CODE, code = code).into_owned();
                     lines.push(RenderedLine::plain(
                         Line::from(vec![
                             Span::styled("    │ ", Style::default().fg(text_faint_color())),
@@ -527,8 +532,10 @@ fn append_streaming(
         .or_else(|| crate::tui_app::worker_display::active_actor_label(state));
     if !state.streaming_thought.is_empty() {
         let label = match stream_actor.as_deref() {
-            Some(actor) if !actor.is_empty() => format!("  thinking… · {actor}"),
-            _ => "  thinking…".to_owned(),
+            Some(actor) if !actor.is_empty() => {
+                t!(app::THINKING_STREAMING_ACTOR, actor = actor).into_owned()
+            }
+            _ => t!(app::THINKING_STREAMING).into_owned(),
         };
         lines.push(RenderedLine::plain(
             Line::from(Span::styled(

@@ -7,6 +7,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
+use rust_i18n::t;
+
+use crate::strings::overlays;
 use crate::tui_app::hit_targets::{HitMap, HitTarget};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
@@ -39,7 +42,7 @@ pub async fn open_tree_overlay(
 ) {
     let Some(live) = active.as_ref() else {
         state.set_toast(
-            "Connect a session before opening the tree.",
+            t!(overlays::TREE_CONNECT_FIRST).into_owned(),
             ToastKind::Info,
         );
         return;
@@ -48,7 +51,10 @@ pub async fn open_tree_overlay(
     let turns = match turn_index(store, source).await {
         Ok(turns) => turns,
         Err(error) => {
-            state.set_toast(format!("Tree unavailable: {error}"), ToastKind::Error);
+            state.set_toast(
+                t!(overlays::TREE_UNAVAILABLE, error = error).into_owned(),
+                ToastKind::Error,
+            );
             return;
         }
     };
@@ -62,7 +68,13 @@ pub async fn open_tree_overlay(
                 .filter(|node| {
                     node.parent_session_id == Some(source) && node.fork_seq == Some(mark.seq)
                 })
-                .map(|node| format!("branch #{}", &node.logical_session_id.to_string()[..8]))
+                .map(|node| {
+                    t!(
+                        overlays::BRANCH_LABEL,
+                        id = &node.logical_session_id.to_string()[..8]
+                    )
+                    .into_owned()
+                })
                 .collect();
             TreeRow {
                 seq: mark.seq,
@@ -74,7 +86,7 @@ pub async fn open_tree_overlay(
     if rows.is_empty() {
         rows.push(TreeRow {
             seq: 1,
-            preview: "(session start)".to_owned(),
+            preview: t!(overlays::SESSION_START).into_owned(),
             branch_labels: Vec::new(),
         });
     }
@@ -160,7 +172,7 @@ pub fn render_tree_overlay(
         .borders(Borders::ALL)
         .border_style(Style::default().fg(text_faint_color()))
         .style(Style::default().bg(surface_bg()))
-        .title(" Conversation tree ");
+        .title(t!(overlays::TREE_TITLE));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
     let chunks = Layout::vertical([
@@ -170,12 +182,9 @@ pub fn render_tree_overlay(
     ])
     .split(inner);
     let subtitle = if tree.branch_count == 0 {
-        "Rewind is conversation-only; workspace files are untouched.".to_owned()
+        t!(overlays::TREE_SUBTITLE_NONE).into_owned()
     } else {
-        format!(
-            "{} branch(es) · rewind is conversation-only; files untouched.",
-            tree.branch_count
-        )
+        t!(overlays::TREE_SUBTITLE_BRANCHES, count = tree.branch_count).into_owned()
     };
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(subtitle, text_muted_style()))),
@@ -193,10 +202,15 @@ pub fn render_tree_overlay(
             format!("  ⑂ {}", row.branch_labels.join(", "))
         };
         let leaf = if row.seq == tree.head_seq { " ●" } else { "" };
-        let text = format!(
-            "{marker} turn {:>3}  {}{}{}",
-            row.seq, row.preview, branches, leaf
-        );
+        let text = t!(
+            overlays::TREE_TURN_ROW,
+            marker = marker,
+            seq = format!("{:>3}", row.seq),
+            preview = row.preview,
+            branches = branches,
+            leaf = leaf
+        )
+        .into_owned();
         let style = if focused {
             accent_style().add_modifier(Modifier::BOLD)
         } else if row.seq == tree.head_seq {
@@ -208,7 +222,7 @@ pub fn render_tree_overlay(
     }
     if tree.rows.is_empty() {
         lines.push(Line::from(Span::styled(
-            "  (no turns yet)",
+            t!(overlays::NO_TURNS),
             text_muted_style(),
         )));
     }
@@ -224,7 +238,7 @@ pub fn render_tree_overlay(
     }
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            "↑↓ move · enter rewind · f fork · esc close",
+            t!(overlays::TREE_FOOTER).as_ref(),
             Style::default().fg(text_faint_color()),
         ))),
         chunks[2],

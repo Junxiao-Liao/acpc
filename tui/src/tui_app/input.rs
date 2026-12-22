@@ -1,3 +1,6 @@
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::input_clipboard::{copy_active_selection, hotkey_to_decision};
 use std::time::{Duration, Instant};
 
@@ -109,7 +112,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
             state.overlay = None;
             state.last_ctrl_c = Some(Instant::now());
-            state.set_toast("Press Ctrl+C again to exit.", ToastKind::Info);
+            state.set_toast(t!(app::PRESS_CTRL_C_AGAIN).into_owned(), ToastKind::Info);
             return UiAction::None;
         }
         if state.active_turn.is_some() {
@@ -120,7 +123,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             state.editor.clear();
             state.slash_selected = 0;
             state.last_ctrl_c = None;
-            state.set_toast("Draft cleared (Ctrl+Z to undo)", ToastKind::Info);
+            state.set_toast(t!(app::DRAFT_CLEARED).into_owned(), ToastKind::Info);
             return UiAction::None;
         }
         let now = Instant::now();
@@ -131,7 +134,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             return UiAction::Quit;
         }
         state.last_ctrl_c = Some(now);
-        state.set_toast("Press Ctrl+C again to exit.", ToastKind::Info);
+        state.set_toast(t!(app::PRESS_CTRL_C_AGAIN).into_owned(), ToastKind::Info);
         return UiAction::None;
     }
     state.last_ctrl_c = None;
@@ -201,12 +204,12 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 state.full_detail = !state.full_detail;
                 state.bump_transcript();
                 let label = if state.full_detail {
-                    "full detail"
+                    t!(app::FULL_DETAIL)
                 } else {
-                    "concise detail"
+                    t!(app::CONCISE_DETAIL)
                 };
                 state.set_toast(
-                    format!("Transcript: {label}"),
+                    t!(app::TRANSCRIPT_TOAST, label = label).into_owned(),
                     crate::tui_app::state::ToastKind::Info,
                 );
                 UiAction::None

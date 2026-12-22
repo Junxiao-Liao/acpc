@@ -4,8 +4,10 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
+use crate::strings::{app, connect};
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessFormSlot, RunnerConsent, format_cmd_line};
 use crate::tui_app::state::TuiState;
@@ -26,8 +28,8 @@ pub fn render_harness_form_view(
     hit_map: &mut HitMap,
 ) {
     let title = match &form.original_id {
-        Some(id) => format!("Edit Harness '{id}'"),
-        None => "Add Harness".to_owned(),
+        Some(id) => t!(connect::FORM_TITLE_EDIT, id = id).into_owned(),
+        None => t!(connect::FORM_TITLE_ADD).into_owned(),
     };
     let block = panel_block(&title, true);
     let inner = block.inner(area);
@@ -61,8 +63,9 @@ pub fn render_harness_form_view(
         .min(max_scroll);
     let mut row_y = 0usize;
 
+    let fallback_intro = t!(connect::FORM_INTRO);
     let intro = if form.hint.is_empty() {
-        "Enter command (e.g. `lh` or `codex-acp`). Bare commands auto-probe `<cmd> acp` then `<cmd>`."
+        fallback_intro.as_ref()
     } else {
         form.hint.trim_start()
     };
@@ -80,22 +83,31 @@ pub fn render_harness_form_view(
     } else {
         surface_bg()
     };
-    let mut cmd_spans =
-        form.command_line
-            .render_spans(cmd_focused, "e.g. lh or codex-acp", false, field_w, cmd_bg);
+    let mut cmd_spans = form.command_line.render_spans(
+        cmd_focused,
+        t!(connect::FORM_COMMAND_PLACEHOLDER).as_ref(),
+        false,
+        field_w,
+        cmd_bg,
+    );
     if !derived.is_empty() {
         cmd_spans.push(Span::styled(
-            format!("  → id: {derived}"),
+            t!(connect::FORM_DERIVED_ID, id = derived),
             ok_style().bg(cmd_bg),
         ));
     }
+    let required_hint = t!(connect::FORM_REQUIRED);
     lines.push(styled_field_row(
         cmd_focused,
         w,
-        "Command",
+        t!(connect::FORM_FIELD_COMMAND).as_ref(),
         18,
         cmd_spans,
-        if derived.is_empty() { "required" } else { "" },
+        if derived.is_empty() {
+            required_hint.as_ref()
+        } else {
+            ""
+        },
     ));
     push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(0));
     row_y += 1;
@@ -107,13 +119,17 @@ pub fn render_harness_form_view(
         surface_bg()
     };
     let model_hint = if !form.probed_models.is_empty() {
-        format!("Enter to pick ({} discovered)", form.probed_models.len())
+        t!(
+            connect::FORM_PICK_DISCOVERED,
+            count = form.probed_models.len()
+        )
+        .into_owned()
     } else {
-        "optional · Probe discovers models".to_owned()
+        t!(connect::FORM_MODEL_HINT).into_owned()
     };
     let model_spans = form.default_model.render_spans(
         model_focused,
-        "(harness default)",
+        t!(connect::FORM_MODEL_PLACEHOLDER).as_ref(),
         false,
         field_w,
         model_bg,
@@ -121,7 +137,7 @@ pub fn render_harness_form_view(
     lines.push(styled_field_row(
         model_focused,
         w,
-        "Default model",
+        t!(connect::FORM_FIELD_DEFAULT_MODEL).as_ref(),
         18,
         model_spans,
         &model_hint,
@@ -138,11 +154,11 @@ pub fn render_harness_form_view(
     lines.push(styled_field_row(
         login_focused,
         w,
-        "Login command",
+        t!(connect::FORM_FIELD_LOGIN).as_ref(),
         18,
         form.login.render_spans(
             login_focused,
-            "optional · run with l in /connect (e.g. claude login)",
+            t!(connect::FORM_LOGIN_PLACEHOLDER).as_ref(),
             false,
             field_w,
             login_bg,
@@ -160,8 +176,8 @@ pub fn render_harness_form_view(
     lines.push(full_row(
         adv_focused,
         w,
-        &format!("{adv_arrow} Advanced options (ID override, env, consumer-sub)"),
-        "Space/Enter toggle",
+        &format!("{adv_arrow} {}", t!(connect::FORM_ADVANCED_OPTIONS)),
+        t!(connect::FORM_TOGGLE_HINT).as_ref(),
         tool_color(),
         text_faint_color(),
     ));
@@ -178,16 +194,16 @@ pub fn render_harness_form_view(
         lines.push(styled_field_row(
             id_focused,
             w,
-            "Harness ID",
+            t!(connect::FORM_FIELD_HARNESS_ID).as_ref(),
             18,
             form.id_override.render_spans(
                 id_focused,
-                &format!("auto ({derived})"),
+                t!(connect::FORM_ID_AUTO, id = derived).as_ref(),
                 false,
                 field_w,
                 id_bg,
             ),
-            "optional alias",
+            t!(connect::FORM_ID_HINT).as_ref(),
         ));
         push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(2));
         row_y += 1;
@@ -201,11 +217,11 @@ pub fn render_harness_form_view(
         lines.push(styled_field_row(
             env_focused,
             w,
-            "Environment",
+            t!(connect::FORM_FIELD_ENVIRONMENT).as_ref(),
             18,
             form.env.render_spans(
                 env_focused,
-                "KEY=VALUE, ... (child env is isolated by default)",
+                t!(connect::FORM_ENV_PLACEHOLDER).as_ref(),
                 false,
                 field_w,
                 env_bg,
@@ -222,17 +238,17 @@ pub fn render_harness_form_view(
             surface_bg()
         };
         let sub_text = if form.consumer_subscription {
-            "[x] Yes · shows ToS reminder when used as automated worker"
+            t!(connect::FORM_CONSUMER_YES)
         } else {
-            "[ ] No · API / local key"
+            t!(connect::FORM_CONSUMER_NO)
         };
         lines.push(styled_field_row(
             sub_focused,
             w,
-            "Consumer sub",
+            t!(connect::FORM_FIELD_CONSUMER_SUB).as_ref(),
             18,
             vec![Span::styled(
-                sub_text.to_owned(),
+                sub_text,
                 Style::default()
                     .fg(if form.consumer_subscription {
                         warn_color()
@@ -241,7 +257,7 @@ pub fn render_harness_form_view(
                     })
                     .bg(sub_bg),
             )],
-            "Space toggle",
+            t!(connect::FORM_CONSUMER_TOGGLE_HINT).as_ref(),
         ));
         push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(5));
         row_y += 1;
@@ -255,9 +271,9 @@ pub fn render_harness_form_view(
         Some(PendingOpKind::ProbingHarness(_))
     ) {
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
-        format!("{spin} Probing...")
+        t!(app::PROBING, spin = spin).into_owned()
     } else {
-        "Probe".to_owned()
+        t!(app::PROBE).into_owned()
     };
     let probe_span = button_span(
         &probe_label,
@@ -266,9 +282,9 @@ pub fn render_harness_form_view(
     );
     let save_label = if matches!(state.pending_op_kind(), Some(PendingOpKind::SavingHarness)) {
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
-        format!("{spin} Saving...")
+        t!(connect::FORM_SAVING, spin = spin).into_owned()
     } else {
-        "Save".to_owned()
+        t!(app::SAVE).into_owned()
     };
     let save_span = button_span(
         &save_label,
@@ -276,7 +292,7 @@ pub fn render_harness_form_view(
         accent_color(),
     );
     let cancel_span = button_span(
-        "Cancel",
+        t!(app::CANCEL).as_ref(),
         focused_slot == HarnessFormSlot::Cancel,
         text_muted_color(),
     );
@@ -379,7 +395,7 @@ pub fn render_consent_view(
     hit_map: &mut HitMap,
 ) {
     let block = panel_block(
-        &format!("Confirm {} Package Runner Consent", consent.runner),
+        t!(connect::CONSENT_TITLE, runner = consent.runner).as_ref(),
         true,
     );
     let inner = block.inner(area);
@@ -388,36 +404,42 @@ pub fn render_consent_view(
     let mut lines = vec![
         Line::raw(""),
         Line::from(Span::styled(
-            format!(
-                "  '{}' ({}) was not found as a local binary on PATH.",
-                consent.id, consent.name
+            t!(
+                connect::CONSENT_NOT_FOUND,
+                id = consent.id,
+                name = consent.name
             ),
             text_strong_style().add_modifier(Modifier::BOLD),
         )),
         Line::raw(""),
         Line::from(Span::styled(
-            format!(
-                "  Adding it configures {} to download and execute package '{}':",
-                consent.runner, consent.package
+            t!(
+                connect::CONSENT_PACKAGE_NOTICE,
+                runner = consent.runner,
+                package = consent.package
             ),
             warn_style(),
         )),
         Line::from(vec![
-            Span::styled("  Command: ", text_muted_style()),
+            Span::styled(t!(connect::CONSENT_COMMAND_LABEL), text_muted_style()),
             Span::styled(cmd, Style::default().fg(user_color())),
         ]),
     ];
     if !consent.runner_available {
         lines.push(Line::raw(""));
         lines.push(Line::from(Span::styled(
-            format!("  Warning: '{}' was not found on PATH.", consent.runner),
+            t!(connect::CONSENT_RUNNER_MISSING, runner = consent.runner),
             err_style(),
         )));
     }
     lines.push(Line::raw(""));
     let btn_y = inner.y + lines.len() as u16;
-    let confirm = button_span("Confirm & Add (y)", true, accent_color());
-    let cancel = button_span("Cancel (n)", false, text_muted_color());
+    let confirm = button_span(t!(connect::CONSENT_CONFIRM).as_ref(), true, accent_color());
+    let cancel = button_span(
+        t!(connect::CONSENT_CANCEL).as_ref(),
+        false,
+        text_muted_color(),
+    );
     let cw = confirm.content.as_ref().width() as u16;
     let nw = cancel.content.as_ref().width() as u16;
     hit_map.push_target(
@@ -444,24 +466,24 @@ pub fn render_connect_login_view(
     status: &HarnessLoginStatus,
     hit_map: &mut HitMap,
 ) {
-    let block = panel_block(&format!("Harness Login · {harness}"), true);
+    let block = panel_block(t!(connect::LOGIN_TITLE, harness = harness).as_ref(), true);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let mut lines = vec![Line::raw("")];
     match status {
         HarnessLoginStatus::Pending => {
-            lines.push(Line::raw("  Starting login flow..."));
+            lines.push(Line::raw(t!(connect::LOGIN_STARTING)));
         }
         HarnessLoginStatus::AwaitingUser { url, code, message } => {
             if let Some(url) = url {
                 lines.push(Line::from(vec![
-                    Span::styled("  URL:   ", accent_style()),
+                    Span::styled(t!(connect::LOGIN_URL_LABEL), accent_style()),
                     Span::styled(url.clone(), text_strong_style()),
                 ]));
             }
             if let Some(code) = code {
                 lines.push(Line::from(vec![
-                    Span::styled("  Code:  ", ok_style()),
+                    Span::styled(t!(connect::LOGIN_CODE_LABEL), ok_style()),
                     Span::styled(code.clone(), Style::default().add_modifier(Modifier::BOLD)),
                 ]));
             }
@@ -486,7 +508,7 @@ pub fn render_connect_login_view(
     }
     lines.push(Line::raw(""));
     let btn_y = inner.y + lines.len() as u16;
-    let close = button_span("Close (Esc)", false, text_muted_color());
+    let close = button_span(t!(connect::LOGIN_CLOSE).as_ref(), false, text_muted_color());
     let cw = close.content.as_ref().width() as u16;
     hit_map.push_target(
         Rect::new(inner.x + 2, btn_y, cw, 1),

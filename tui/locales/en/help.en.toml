@@ -1,1 +1,12 @@
 _version = 1
+
+"help.breadcrumb" = "Help"
+"help.section_commands" = "Commands"
+"help.section_keys" = "Keys"
+"help.key_cycle_approval" = "Cycle approval mode"
+"help.key_toggle_transcript" = "Toggle concise/full transcript"
+"help.key_cancel_close" = "Cancel active turn / close modal"
+"help.key_ctrl_c" = "Cancel / clear / press twice to quit"
+"help.key_scroll" = "Scroll transcript"
+"help.key_focus_workers" = "Focus workers pane (multi-tier)"
+"help.esc_close" = "Esc close "

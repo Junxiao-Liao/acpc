@@ -1,5 +1,8 @@
 use acpc_protocol::approvals::PermissionDecision;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::form_input::handle_form_paste;
 use crate::tui_app::overlay_state::{HarnessFormSlot, Overlay};
@@ -62,7 +65,7 @@ pub(crate) fn copy_active_selection(state: &mut TuiState, metrics: &RenderMetric
         let lines = text.lines().count().max(1);
         let chars = text.chars().count();
         state.set_toast(
-            format!("Copied ({lines} line(s), {chars} chars)"),
+            t!(app::COPIED_LINES_CHARS, lines = lines, chars = chars).into_owned(),
             ToastKind::Success,
         );
         return true;
@@ -73,7 +76,10 @@ pub(crate) fn copy_active_selection(state: &mut TuiState, metrics: &RenderMetric
     {
         let _ = copy_text(&text);
         let lines = text.lines().count().max(1);
-        state.set_toast(format!("Copied ({lines} line(s))"), ToastKind::Success);
+        state.set_toast(
+            t!(app::COPIED_LINES, lines = lines).into_owned(),
+            ToastKind::Success,
+        );
         return true;
     }
     false

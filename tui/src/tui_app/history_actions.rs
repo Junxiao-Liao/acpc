@@ -1,6 +1,9 @@
 use acpc_core::LocalEventStore;
 
+use rust_i18n::t;
+
 use crate::remote_bridge::LiveBridge;
+use crate::strings::app;
 use crate::tui_app::history_view::{
     apply_latest_page, clear_to_disconnected_draft, prepend_older_page,
 };
@@ -18,7 +21,10 @@ pub async fn replace_with_disconnected_new(
     }
     shutdown_replacement(active, bridge, state).await;
     clear_to_disconnected_draft(state);
-    state.set_toast("New local conversation.", ToastKind::Info);
+    state.set_toast(
+        t!(app::NEW_LOCAL_CONVERSATION).into_owned(),
+        ToastKind::Info,
+    );
     true
 }
 
@@ -45,7 +51,10 @@ pub async fn load_older_history(
     match store.history_page(id, Some(before)).await {
         Ok(page) => {
             if let Err(error) = prepend_older_page(state, page) {
-                state.set_toast(format!("Older history rejected: {error}"), ToastKind::Error);
+                state.set_toast(
+                    t!(app::OLDER_HISTORY_REJECTED, error = error).into_owned(),
+                    ToastKind::Error,
+                );
             } else {
                 let (lines, _) =
                     crate::tui_app::render_transcript::measure_transcript_lines(state, width);
@@ -56,7 +65,10 @@ pub async fn load_older_history(
                 }
             }
         }
-        Err(error) => state.set_toast(format!("Older history failed: {error}"), ToastKind::Error),
+        Err(error) => state.set_toast(
+            t!(app::OLDER_HISTORY_FAILED, error = error).into_owned(),
+            ToastKind::Error,
+        ),
     }
     state.session_history.loading_older = false;
 }
@@ -70,7 +82,10 @@ pub async fn jump_latest_history(store: &LocalEventStore, state: &mut TuiState) 
             apply_latest_page(state, page);
             state.scroll_transcript_bottom();
         }
-        Err(error) => state.set_toast(format!("Latest history failed: {error}"), ToastKind::Error),
+        Err(error) => state.set_toast(
+            t!(app::LATEST_HISTORY_FAILED, error = error).into_owned(),
+            ToastKind::Error,
+        ),
     }
 }
 
@@ -82,10 +97,7 @@ pub async fn busy_active(active: &Option<ActiveSession>) -> bool {
 }
 
 pub fn busy_toast(state: &mut TuiState) {
-    state.set_toast(
-        "Wait for active and queued turns or cancel them first.",
-        ToastKind::Info,
-    );
+    state.set_toast(t!(app::WAIT_FOR_TURNS).into_owned(), ToastKind::Info);
 }
 
 pub async fn shutdown_replacement(

@@ -2,6 +2,9 @@ use acpc_core::{DelegationPolicy, TierMode};
 use acpc_protocol::orchestration::Tier;
 use crossterm::event::{KeyCode, KeyEvent};
 
+use rust_i18n::t;
+
+use crate::strings::tiers;
 use crate::tui_app::input::{FusionApply, UiAction};
 use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget, Overlay, non_empty};
 use crate::tui_app::state::TuiState;
@@ -96,8 +99,7 @@ pub fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
         }
         if screen.dirty() {
             screen.pending_discard = true;
-            screen.status =
-                "Discard unsaved changes? (Enter discard · Esc keep editing)".to_owned();
+            screen.status = t!(tiers::DISCARD_UNSAVED).into_owned();
             screen.status_is_error = true;
             state.overlay = Some(Overlay::Tiers(screen));
             return UiAction::None;
@@ -432,8 +434,10 @@ pub(crate) fn build_tier_model_picker(
         .get(harness_id)
         .map(|default| default.model.as_str())
     {
-        Some(model) if !model.is_empty() => format!("(inherit harness default · {model})"),
-        _ => "(inherit harness default)".to_owned(),
+        Some(model) if !model.is_empty() => {
+            t!(tiers::INHERIT_HARNESS_DEFAULT_MODEL, model = model).into_owned()
+        }
+        _ => t!(tiers::INHERIT_HARNESS_DEFAULT).into_owned(),
     };
     models.insert(
         0,
@@ -465,7 +469,12 @@ pub(crate) fn build_tier_model_picker(
         model_efforts.insert(model, effort);
     }
     let mut picker = ModelPickerState {
-        title: format!("{} Tier Model ({harness_id})", tier.label()),
+        title: t!(
+            tiers::PICKER_TITLE_TIER,
+            tier = tier.label(),
+            harness = harness_id
+        )
+        .into_owned(),
         harness_id: harness_id.to_owned(),
         models,
         current_model: non_empty(current),
@@ -502,7 +511,7 @@ pub(crate) fn build_default_model_picker(
         0,
         acpc_protocol::capabilities::SessionModel {
             id: String::new(),
-            name: "(agent default)".to_owned(),
+            name: t!(tiers::AGENT_DEFAULT).into_owned(),
             description: None,
         },
     );
@@ -533,7 +542,7 @@ pub(crate) fn build_default_model_picker(
         model_efforts.insert(model.to_owned(), effort.to_owned());
     }
     let mut picker = ModelPickerState {
-        title: format!("Default Model for '{harness_id}'"),
+        title: t!(tiers::PICKER_TITLE_DEFAULT, harness = harness_id).into_owned(),
         harness_id: harness_id.to_owned(),
         models,
         current_model: harness.default_model.clone(),

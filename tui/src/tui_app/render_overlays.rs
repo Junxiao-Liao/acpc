@@ -6,6 +6,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::{app, help, tiers};
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
 use crate::tui_app::render_docks::render_mode_picker_dock;
@@ -93,22 +96,22 @@ pub fn help_lines() -> Vec<Line<'static>> {
         })
         .collect();
     let width = keys.iter().map(|key| key.len()).max().unwrap_or(0) + 2;
-    let mut lines = vec![section_line("Commands")];
+    let mut lines = vec![section_line(t!(help::SECTION_COMMANDS).as_ref())];
     for (cmd, key) in crate::tui_app::commands::SLASH_COMMANDS.iter().zip(keys) {
         lines.push(Line::from(vec![
             Span::styled(format!("  {key:<width$}"), text_strong_style()),
-            Span::styled(cmd.description.to_owned(), text_muted_style()),
+            Span::styled(t!(cmd.description_key), text_muted_style()),
         ]));
     }
     lines.extend([
         Line::raw(""),
-        section_line("Keys"),
-        kv("Shift+Tab", "Cycle approval mode"),
-        kv("Ctrl+O", "Toggle concise/full transcript"),
-        kv("Esc", "Cancel active turn / close modal"),
-        kv("Ctrl+C", "Cancel / clear / press twice to quit"),
-        kv("PageUp / PageDown", "Scroll transcript"),
-        kv("Alt+W", "Focus workers pane (multi-tier)"),
+        section_line(t!(help::SECTION_KEYS).as_ref()),
+        kv("Shift+Tab", t!(help::KEY_CYCLE_APPROVAL).as_ref()),
+        kv("Ctrl+O", t!(help::KEY_TOGGLE_TRANSCRIPT).as_ref()),
+        kv("Esc", t!(help::KEY_CANCEL_CLOSE).as_ref()),
+        kv("Ctrl+C", t!(help::KEY_CTRL_C).as_ref()),
+        kv("PageUp / PageDown", t!(help::KEY_SCROLL).as_ref()),
+        kv("Alt+W", t!(help::KEY_FOCUS_WORKERS).as_ref()),
     ]);
     lines
 }
@@ -121,8 +124,8 @@ fn render_help_screen(
     hit_map: &mut HitMap,
 ) {
     let hints = [
-        ("↑↓/Wheel", "scroll", None),
-        ("Esc", "close", Some(HitTarget::CloseOverlay)),
+        ("↑↓/Wheel", t!(app::HINT_SCROLL), None),
+        ("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay)),
     ];
     let right_spans = if let Some(toast) = &state.toast {
         let color = match toast.kind {
@@ -135,9 +138,17 @@ fn render_help_screen(
             Style::default().fg(color),
         )]
     } else {
-        vec![Span::styled("Esc close ", text_muted_style())]
+        vec![Span::styled(t!(help::ESC_CLOSE), text_muted_style())]
     };
-    let body = render_screen_chrome(frame, area, &["acpc", "Help"], right_spans, &hints, hit_map);
+    let crumb = t!(help::BREADCRUMB);
+    let body = render_screen_chrome(
+        frame,
+        area,
+        &["acpc", crumb.as_ref()],
+        right_spans,
+        &hints,
+        hit_map,
+    );
     hit_map.push_scroll_zone(body, ScrollZone::OverlayList);
     let lines = help_lines();
     let total = lines.len();
@@ -175,12 +186,21 @@ fn render_model_picker_dock(
     );
     let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
     let loading_label = match state.pending_op_kind() {
-        Some(PendingOpKind::ProbingHarness(label)) => Some(format!("{spin} Probing '{label}'...")),
-        _ if picker.loading => Some(format!("{spin} Loading models...")),
+        Some(PendingOpKind::ProbingHarness(label)) => {
+            Some(t!(tiers::PROBING_HARNESS, id = label).into_owned())
+        }
+        _ if picker.loading => Some(t!(tiers::PICKER_LOADING_MODELS, spin = spin).into_owned()),
         _ => None,
     };
     let desired = (result.matches.len().clamp(3, 12) + 6) as u16;
-    let inner = render_dock_chrome(frame, area, desired, &picker.title, "Esc close", hit_map);
+    let inner = render_dock_chrome(
+        frame,
+        area,
+        desired,
+        &picker.title,
+        t!(tiers::PICKER_ESC_CLOSE).as_ref(),
+        hit_map,
+    );
     if inner.height < 4 || inner.width < 16 {
         return;
     }
@@ -202,26 +222,27 @@ fn render_model_picker_dock(
     hit_map.push_scroll_zone(list_area, ScrollZone::OverlayList);
 
     let mut search_spans = vec![Span::styled(
-        " Search: ",
+        t!(tiers::PICKER_SEARCH_LABEL),
         accent_style()
             .bg(row_focus_bg())
             .add_modifier(Modifier::BOLD),
     )];
     search_spans.extend(picker.query.render_spans(
         true,
-        "type to filter or enter a custom model ID...",
+        t!(tiers::PICKER_SEARCH_PLACEHOLDER).as_ref(),
         false,
         search_area.width.saturating_sub(18) as usize,
         row_focus_bg(),
     ));
     let count_badge = if result.matches.len() < result.total_available {
-        format!(
-            " showing {} of {} ",
-            result.matches.len(),
-            result.total_available
+        t!(
+            tiers::PICKER_SHOWING,
+            shown = result.matches.len(),
+            total = result.total_available
         )
+        .into_owned()
     } else {
-        format!(" {} total ", result.total_available)
+        t!(tiers::PICKER_TOTAL, total = result.total_available).into_owned()
     };
     let used: usize = search_spans
         .iter()
@@ -251,9 +272,9 @@ fn render_model_picker_dock(
     let effort_area = chunks[1];
     if picker.effort_options.is_empty() {
         let message = if picker.loading {
-            " Loading effort options..."
+            t!(tiers::PICKER_LOADING_EFFORT)
         } else {
-            " Effort not supported"
+            t!(tiers::PICKER_EFFORT_NOT_SUPPORTED)
         };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
@@ -268,7 +289,7 @@ fn render_model_picker_dock(
             .effort_options
             .get(picker.effort_selected.min(picker.effort_options.len() - 1));
         let effort_spans = vec![
-            Span::styled(" Effort (ACP thought_level): ", text_muted_style()),
+            Span::styled(t!(tiers::PICKER_EFFORT_LABEL), text_muted_style()),
             Span::styled("● ", accent_style().add_modifier(Modifier::BOLD)),
             Span::styled(
                 selected
@@ -281,9 +302,9 @@ fn render_model_picker_dock(
                     picker.target,
                     crate::tui_app::overlay_state::ModelPickerTarget::HarnessDefault { .. }
                 ) {
-                    "  ←/→ adjust · saved with model"
+                    t!(tiers::PICKER_EFFORT_HINT_SAVE)
                 } else {
-                    "  ←/→ adjust"
+                    t!(tiers::PICKER_EFFORT_HINT)
                 },
                 Style::default().fg(text_faint_color()),
             ),
@@ -298,19 +319,12 @@ fn render_model_picker_dock(
             format!("  {label}")
         } else if picker.models.is_empty() {
             if picker.query.is_empty() {
-                "  No models cached/advertised yet. Type a model ID and press Enter, or probe with the button below."
-                    .to_owned()
+                t!(tiers::PICKER_NO_MODELS).into_owned()
             } else {
-                format!(
-                    "  Press Enter to use custom model ID '{}'.",
-                    picker.query.value().trim()
-                )
+                t!(tiers::PICKER_USE_CUSTOM, id = picker.query.value().trim()).into_owned()
             }
         } else {
-            format!(
-                "  No match for '{}'. Press Enter to use it as a custom model ID.",
-                picker.query.value().trim()
-            )
+            t!(tiers::PICKER_NO_MATCH, query = picker.query.value().trim()).into_owned()
         };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(msg, warn_style()))).wrap(Wrap { trim: false }),
@@ -392,9 +406,9 @@ fn render_model_picker_dock(
             picker.target,
             crate::tui_app::overlay_state::ModelPickerTarget::HarnessDefault { .. }
         ) {
-            " Enter save model + effort · ↑↓ move "
+            t!(tiers::PICKER_FOOTER_SAVE)
         } else {
-            " Enter select · ↑↓ move "
+            t!(tiers::PICKER_FOOTER_SELECT)
         };
         foot.push(Span::styled(select_hint, text_muted_style()));
     }
@@ -403,9 +417,9 @@ fn render_model_picker_dock(
         Some(PendingOpKind::ProbingHarness(_))
     );
     let probe_label = if probing {
-        format!("{spin} Probing...")
+        t!(app::PROBING, spin = spin).into_owned()
     } else {
-        "Probe".to_owned()
+        t!(app::PROBE).into_owned()
     };
     let probe_btn = button_span(&probe_label, false, accent_color());
     let pw = probe_btn.content.as_ref().width() as u16;

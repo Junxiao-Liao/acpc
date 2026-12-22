@@ -4,6 +4,9 @@ use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel, filter_mode
 use acpc_protocol::local_sessions::LocalSessionSummary;
 
 pub use crate::tui_app::command_line::{format_cmd_line, non_empty};
+use rust_i18n::t;
+
+use crate::strings::bridge;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::worker_tree::WorkerKey;
@@ -99,19 +102,19 @@ impl BridgeOverlay {
         }
     }
 
-    pub fn primary_label(&self) -> &'static str {
+    pub fn primary_label(&self) -> std::borrow::Cow<'static, str> {
         if self.enabled {
-            "Save & Reconnect"
+            t!(bridge::PRIMARY_RECONNECT)
         } else {
-            "Enable & Connect"
+            t!(bridge::PRIMARY_CONNECT)
         }
     }
 
-    pub fn secondary_label(&self) -> &'static str {
+    pub fn secondary_label(&self) -> std::borrow::Cow<'static, str> {
         if self.enabled {
-            "Disable Bridge"
+            t!(bridge::SECONDARY_DISABLE)
         } else {
-            "Clear saved"
+            t!(bridge::SECONDARY_CLEAR)
         }
     }
 

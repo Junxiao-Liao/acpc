@@ -5,7 +5,10 @@ use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail, ensure};
+use rust_i18n::t;
 use serde::Deserialize;
+
+use crate::strings::cli;
 use sha2::{Digest, Sha256};
 
 const DEFAULT_REPO: &str = "Junxiao-Liao/acpc";
@@ -41,7 +44,9 @@ impl PlatformAsset {
                 extension: "zip",
                 binary_name: "acpc.exe",
             }),
-            (os, arch) => bail!("no prebuilt acpc release asset is published for {os}/{arch}"),
+            (os, arch) => {
+                bail!(t!(cli::UPDATE_NO_PREBUILT_ASSET, os = os, arch = arch).to_string())
+            }
         }
     }
 
@@ -91,15 +96,22 @@ pub async fn run(
 
     if check_only {
         if already_current {
-            println!("acpc {current_version} is already up to date.");
+            println!("{}", t!(cli::UPDATE_UP_TO_DATE, current = current_version));
         } else {
-            println!("Update available: acpc {current_version} -> {resolved_tag}");
+            println!(
+                "{}",
+                t!(
+                    cli::UPDATE_AVAILABLE,
+                    current = current_version,
+                    tag = resolved_tag
+                )
+            );
         }
         return Ok(());
     }
 
     if already_current && !force {
-        println!("acpc {current_version} is already up to date.");
+        println!("{}", t!(cli::UPDATE_UP_TO_DATE, current = current_version));
         return Ok(());
     }
 
@@ -110,31 +122,45 @@ pub async fn run(
     validate_url(&sums_url)?;
 
     println!(
-        "[1/3] Downloading acpc {resolved_tag} ({})...",
-        asset.target
+        "{}",
+        t!(
+            cli::UPDATE_DOWNLOADING,
+            tag = resolved_tag,
+            target = asset.target
+        )
     );
     let archive_bytes = fetch_bytes(&client, &archive_url, MAX_ARCHIVE_BYTES).await?;
     let sums_bytes = fetch_bytes(&client, &sums_url, MAX_SUMS_BYTES).await?;
-    let sums_text =
-        String::from_utf8(sums_bytes).map_err(|_| anyhow!("SHA256SUMS.txt is not valid UTF-8"))?;
+    let sums_text = String::from_utf8(sums_bytes)
+        .map_err(|_| anyhow!(t!(cli::UPDATE_SUMS_INVALID_UTF8).to_string()))?;
 
-    println!("[2/3] Verifying SHA-256 checksum...");
+    println!("{}", t!(cli::UPDATE_VERIFYING));
     verify_checksum(&sums_text, &archive_name, &archive_bytes)?;
 
-    let current_exe = env::current_exe().context("could not resolve current executable path")?;
+    let current_exe = env::current_exe().context(t!(cli::EXE_PATH_UNRESOLVED).to_string())?;
     let target_exe = fs::canonicalize(&current_exe).unwrap_or(current_exe);
     let install_dir = target_exe
         .parent()
-        .ok_or_else(|| anyhow!("current executable has no parent directory"))?;
+        .ok_or_else(|| anyhow!(t!(cli::EXE_NO_PARENT_DIRECTORY).to_string()))?;
 
-    println!("[3/3] Installing to {}...", target_exe.display());
+    println!(
+        "{}",
+        t!(cli::UPDATE_INSTALLING, path = target_exe.display())
+    );
     let temp_dir = TempDir::create()?;
     let archive_path = temp_dir.path.join(&archive_name);
     fs::write(&archive_path, &archive_bytes)?;
     let extracted_bin = extract_binary(&archive_path, &temp_dir.path, &asset)?;
     replace_executable(&extracted_bin, &target_exe, install_dir)?;
 
-    println!("Updated acpc: {current_version} -> {resolved_tag}");
+    println!(
+        "{}",
+        t!(
+            cli::UPDATE_UPDATED,
+            current = current_version,
+            tag = resolved_tag
+        )
+    );
     Ok(())
 }
 
@@ -147,12 +173,12 @@ async fn fetch_latest_tag(client: &reqwest::Client, api_base: &str) -> anyhow::R
         .send()
         .await?;
     if !response.status().is_success() {
-        bail!("GitHub Releases API returned HTTP {}", response.status());
+        bail!(t!(cli::UPDATE_API_HTTP_ERROR, status = response.status()).to_string());
     }
     let meta: LatestRelease = response
         .json()
         .await
-        .map_err(|error| anyhow!("invalid release metadata JSON: {error}"))?;
+        .map_err(|error| anyhow!(t!(cli::UPDATE_INVALID_METADATA, error = error).to_string()))?;
     let tag = meta.tag_name.trim().to_owned();
     validate_tag(&tag)?;
     Ok(tag)
@@ -161,15 +187,25 @@ async fn fetch_latest_tag(client: &reqwest::Client, api_base: &str) -> anyhow::R
 async fn fetch_bytes(client: &reqwest::Client, url: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
     let response = client.get(url).send().await?;
     if !response.status().is_success() {
-        bail!("download failed ({url}): HTTP {}", response.status());
+        bail!(
+            t!(
+                cli::UPDATE_DOWNLOAD_FAILED,
+                url = url,
+                status = response.status()
+            )
+            .to_string()
+        );
     }
     let bytes = response.bytes().await?;
-    ensure!(bytes.len() <= limit, "downloaded asset exceeds size limit");
+    ensure!(
+        bytes.len() <= limit,
+        t!(cli::UPDATE_ASSET_TOO_LARGE).to_string()
+    );
     Ok(bytes.to_vec())
 }
 
 fn validate_tag(tag: &str) -> anyhow::Result<()> {
-    ensure!(!tag.is_empty(), "release tag must not be empty");
+    ensure!(!tag.is_empty(), t!(cli::UPDATE_TAG_EMPTY).to_string());
     ensure!(
         !tag.contains("..")
             && !matches!(tag, "main" | "master" | "HEAD")
@@ -177,7 +213,7 @@ fn validate_tag(tag: &str) -> anyhow::Result<()> {
             && tag
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-')),
-        "invalid release tag: {tag}"
+        t!(cli::UPDATE_INVALID_TAG, tag = tag).to_string()
     );
     Ok(())
 }
@@ -193,7 +229,7 @@ fn validate_url(url: &str) -> anyhow::Result<()> {
     {
         return Ok(());
     }
-    bail!("refusing insecure or unsupported URL: {url} (HTTPS is required)");
+    bail!(t!(cli::UPDATE_INSECURE_URL, url = url).to_string());
 }
 
 fn verify_checksum(sums_text: &str, asset_name: &str, archive_bytes: &[u8]) -> anyhow::Result<()> {
@@ -210,11 +246,17 @@ fn verify_checksum(sums_text: &str, asset_name: &str, archive_bytes: &[u8]) -> a
                 None
             }
         })
-        .ok_or_else(|| anyhow!("checksum entry for {asset_name} not found in SHA256SUMS.txt"))?;
+        .ok_or_else(|| anyhow!(t!(cli::UPDATE_CHECKSUM_MISSING, asset = asset_name).to_string()))?;
     let actual = hex::encode(Sha256::digest(archive_bytes));
     ensure!(
         actual == expected,
-        "checksum mismatch for {asset_name} (expected {expected}, got {actual})"
+        t!(
+            cli::UPDATE_CHECKSUM_MISMATCH,
+            asset = asset_name,
+            expected = expected,
+            actual = actual
+        )
+        .to_string()
     );
     Ok(())
 }
@@ -234,8 +276,11 @@ fn extract_binary(
             .arg("-C")
             .arg(&extract_dir)
             .status()
-            .context("failed to run tar to extract update archive")?;
-        ensure!(status.success(), "tar extraction failed");
+            .context(t!(cli::UPDATE_TAR_RUN_FAILED).to_string())?;
+        ensure!(
+            status.success(),
+            t!(cli::UPDATE_TAR_EXTRACTION_FAILED).to_string()
+        );
     }
     #[cfg(windows)]
     {
@@ -247,14 +292,20 @@ fn extract_binary(
         let status = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .status()
-            .context("failed to run PowerShell Expand-Archive")?;
-        ensure!(status.success(), "zip extraction failed");
+            .context(t!(cli::UPDATE_POWERSHELL_RUN_FAILED).to_string())?;
+        ensure!(
+            status.success(),
+            t!(cli::UPDATE_ZIP_EXTRACTION_FAILED).to_string()
+        );
     }
     let binary = extract_dir.join(asset.binary_name);
     ensure!(
         binary.is_file(),
-        "release archive did not contain {}",
-        asset.binary_name
+        t!(
+            cli::UPDATE_BINARY_MISSING_IN_ARCHIVE,
+            binary = asset.binary_name
+        )
+        .to_string()
     );
     Ok(binary)
 }
@@ -266,12 +317,8 @@ fn replace_executable(
 ) -> anyhow::Result<()> {
     let pid = std::process::id();
     let staged = install_dir.join(format!(".acpc.update.{pid}.tmp"));
-    fs::copy(new_binary, &staged).with_context(|| {
-        format!(
-            "cannot write to {} (check permissions or re-run with sudo)",
-            install_dir.display()
-        )
-    })?;
+    fs::copy(new_binary, &staged)
+        .with_context(|| t!(cli::UPDATE_CANNOT_WRITE, path = install_dir.display()).into_owned())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

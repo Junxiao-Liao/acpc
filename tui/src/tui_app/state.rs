@@ -12,6 +12,9 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind, SetupSnapshot};
 use crate::tui_app::editor::ComposerEditor;
 use crate::tui_app::history_view::SessionHistoryView;
@@ -356,7 +359,10 @@ impl TuiState {
         }
         if let Some(op) = self.pending_op.take() {
             op.cancel.cancel();
-            self.set_toast(format!("Cancelled: {}", op.label), ToastKind::Info);
+            self.set_toast(
+                t!(app::OP_CANCELLED, label = op.label).into_owned(),
+                ToastKind::Info,
+            );
             return true;
         }
         false
@@ -417,10 +423,21 @@ impl TuiState {
 
     pub fn tier_summary(&self) -> String {
         match &self.orchestration {
-            None => "1-tier".to_owned(),
+            None => t!(app::TIER_SUMMARY_SOLO).into_owned(),
             Some(active) => match &active.middle {
-                Some(middle) => format!("3-tier ({}→{}→{})", self.harness, middle, active.worker),
-                None => format!("2-tier ({}→{})", self.harness, active.worker),
+                Some(middle) => t!(
+                    app::TIER_SUMMARY_THREE,
+                    lead = self.harness,
+                    middle = middle,
+                    worker = active.worker
+                )
+                .into_owned(),
+                None => t!(
+                    app::TIER_SUMMARY_TWO,
+                    lead = self.harness,
+                    worker = active.worker
+                )
+                .into_owned(),
             },
         }
     }
@@ -510,8 +527,10 @@ impl TuiState {
         });
         let mut parts = Vec::new();
         match (used, size) {
-            (Some(used), Some(size)) => parts.push(format!("ctx {used}/{size}")),
-            (Some(used), None) => parts.push(format!("ctx {used}")),
+            (Some(used), Some(size)) => {
+                parts.push(t!(app::USAGE_CTX_RATIO, used = used, size = size).into_owned())
+            }
+            (Some(used), None) => parts.push(t!(app::USAGE_CTX, used = used).into_owned()),
             _ => {}
         }
         if let Some(cost) = cost {

@@ -1,10 +1,14 @@
+use std::borrow::Cow;
+
 use acpc_core::RegistryResolution;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
+use rust_i18n::t;
 
+use crate::strings::{app, connect};
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::connect_form_render::{
     render_connect_login_view, render_consent_view, render_harness_form_view,
@@ -28,16 +32,17 @@ pub fn render_connect_screen(
     connect: &ConnectScreen,
     hit_map: &mut HitMap,
 ) {
-    let breadcrumbs: &[&str] = if connect.first_run {
-        &["acpc", "Connect a Harness"]
+    let crumb = if connect.first_run {
+        t!(connect::BREADCRUMB_FIRST_RUN)
     } else {
-        &["acpc", "Connect"]
+        t!(connect::BREADCRUMB)
     };
+    let breadcrumbs: &[&str] = &["acpc", crumb.as_ref()];
     let mut right_spans = Vec::new();
     if connect.loading {
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
         right_spans.push(Span::styled(
-            format!("{spin} Loading clients... "),
+            t!(connect::LOADING_CLIENTS, spin = spin),
             accent_style().add_modifier(Modifier::BOLD),
         ));
     } else if let Some(toast) = state
@@ -56,7 +61,7 @@ pub fn render_connect_screen(
         ));
     } else if !connect.configured.is_empty() {
         right_spans.push(Span::styled(
-            format!("{} client(s) ", connect.configured.len()),
+            t!(connect::CLIENT_COUNT, count = connect.configured.len()),
             text_muted_style(),
         ));
     }
@@ -103,45 +108,61 @@ pub fn render_connect_screen(
 
 fn build_connect_hints(
     connect: &ConnectScreen,
-) -> Vec<(&'static str, &'static str, Option<HitTarget>)> {
+) -> Vec<(&'static str, Cow<'static, str>, Option<HitTarget>)> {
     if connect.pending_consent.is_some() {
         return vec![
-            ("Enter/y", "confirm", Some(HitTarget::ConnectConsentConfirm)),
-            ("Esc/n", "cancel", Some(HitTarget::ConnectConsentCancel)),
+            (
+                "Enter/y",
+                t!(app::HINT_CONFIRM),
+                Some(HitTarget::ConnectConsentConfirm),
+            ),
+            (
+                "Esc/n",
+                t!(app::HINT_CANCEL),
+                Some(HitTarget::ConnectConsentCancel),
+            ),
         ];
     }
     if connect.login.is_some() {
-        return vec![("Esc", "close", Some(HitTarget::CloseOverlay))];
+        return vec![("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay))];
     }
     if connect.form.is_some() {
         return vec![
-            ("↑↓", "move", None),
-            ("←→", "cursor/button", None),
-            ("Enter", "next/save", Some(HitTarget::FormSaveButton)),
-            ("Esc", "cancel", Some(HitTarget::FormCancelButton)),
+            ("↑↓", t!(app::HINT_MOVE), None),
+            ("←→", t!(app::HINT_CURSOR_BUTTON), None),
+            (
+                "Enter",
+                t!(app::HINT_NEXT_SAVE),
+                Some(HitTarget::FormSaveButton),
+            ),
+            (
+                "Esc",
+                t!(app::HINT_CANCEL),
+                Some(HitTarget::FormCancelButton),
+            ),
         ];
     }
     if connect.filtering {
         return vec![
-            ("Enter", "apply filter", None),
-            ("Esc", "cancel", Some(HitTarget::CloseOverlay)),
+            ("Enter", t!(app::HINT_APPLY_FILTER), None),
+            ("Esc", t!(app::HINT_CANCEL), Some(HitTarget::CloseOverlay)),
         ];
     }
     match connect.active_pane {
         ConnectPane::Configured => vec![
-            ("Enter", "activate", None),
-            ("e", "edit", None),
-            ("l", "login", None),
-            ("p", "probe", None),
-            ("Del", "delete", None),
-            ("←→", "pane", None),
-            ("Esc", "close", Some(HitTarget::CloseOverlay)),
+            ("Enter", t!(app::HINT_ACTIVATE), None),
+            ("e", t!(app::HINT_EDIT), None),
+            ("l", t!(app::HINT_LOGIN), None),
+            ("p", t!(app::HINT_PROBE), None),
+            ("Del", t!(app::HINT_DELETE), None),
+            ("←→", t!(app::HINT_PANE), None),
+            ("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay)),
         ],
         ConnectPane::Registry => vec![
-            ("Enter", "add client", None),
-            ("/", "filter", None),
-            ("←→", "pane", None),
-            ("Esc", "close", Some(HitTarget::CloseOverlay)),
+            ("Enter", t!(app::HINT_ADD_CLIENT), None),
+            ("/", t!(app::HINT_FILTER), None),
+            ("←→", t!(app::HINT_PANE), None),
+            ("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay)),
         ],
     }
 }
@@ -233,7 +254,7 @@ fn render_configured_pane(
     render_pane_header(
         frame,
         Rect::new(area.x, area.y, area.width, 1),
-        "Configured",
+        t!(connect::PANE_CONFIGURED).as_ref(),
         focused,
     );
     let inner = Rect::new(
@@ -255,7 +276,7 @@ fn render_configured_pane(
         full_row(
             add_sel,
             content_w,
-            "+ Add custom harness",
+            t!(connect::ADD_CUSTOM).as_ref(),
             "",
             tool_color(),
             text_faint_color(),
@@ -269,11 +290,11 @@ fn render_configured_pane(
         Some(PendingOpKind::SyncingRegistry)
     ) {
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
-        format!("{spin} Syncing ACP Registry...")
+        t!(connect::SYNCING_REGISTRY, spin = spin).into_owned()
     } else if connect.registry_synced_at_ms.is_some() {
-        "⟳ Refresh ACP Registry".to_owned()
+        t!(connect::REFRESH_REGISTRY).into_owned()
     } else {
-        "⟳ Sync ACP Registry".to_owned()
+        t!(connect::SYNC_REGISTRY).into_owned()
     };
     rows.push((
         full_row(
@@ -290,7 +311,7 @@ fn render_configured_pane(
     if connect.configured.is_empty() {
         rows.push((
             Line::from(Span::styled(
-                "  No clients configured. Press n to add one or s to sync the registry.",
+                t!(connect::NO_CLIENTS),
                 Style::default().fg(text_faint_color()),
             )),
             HitTarget::ConnectAddCustom,
@@ -301,8 +322,8 @@ fn render_configured_pane(
             let is_active = state.harness == *id;
             let model_tag = harness
                 .default_model()
-                .map(|m| format!("model:{m}"))
-                .unwrap_or_else(|| "model:default".to_owned());
+                .map(|m| t!(connect::MODEL_TAG, model = m).into_owned())
+                .unwrap_or_else(|| t!(connect::MODEL_TAG_DEFAULT).into_owned());
             let cached_count = connect.harness_models.get(id).map(Vec::len).unwrap_or(0);
             let left = if is_active {
                 format!("● {id}")
@@ -321,7 +342,7 @@ fn render_configured_pane(
             };
             if probing {
                 let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
-                right = format!("{spin} probing · {right}");
+                right = t!(connect::PROBING_INLINE, spin = spin, right = right).into_owned();
             }
             rows.push((
                 full_row(
@@ -398,8 +419,12 @@ fn render_registry_pane(
     let focused = connect.active_pane == ConnectPane::Registry;
     hit_map.push_scroll_zone(area, ScrollZone::ConnectRight);
     let title = match connect.registry_synced_at_ms {
-        Some(_) => format!("ACP Registry ({})", connect.registry_agents.len()),
-        None => "ACP Registry".to_owned(),
+        Some(_) => t!(
+            connect::PANE_REGISTRY_COUNT,
+            count = connect.registry_agents.len()
+        )
+        .into_owned(),
+        None => t!(connect::PANE_REGISTRY).into_owned(),
     };
     render_pane_header(
         frame,
@@ -433,7 +458,7 @@ fn render_registry_pane(
         surface_bg()
     };
     let mut filter_spans = vec![Span::styled(
-        " Filter (/): ",
+        t!(connect::FILTER_LABEL),
         Style::default()
             .fg(if connect.filtering {
                 accent_color()
@@ -445,7 +470,7 @@ fn render_registry_pane(
     )];
     filter_spans.extend(connect.filter.render_spans(
         connect.filtering,
-        "type to filter synced agents...",
+        t!(connect::FILTER_PLACEHOLDER).as_ref(),
         false,
         inner.width.saturating_sub(13) as usize,
         filter_bg,
@@ -470,13 +495,13 @@ fn render_registry_pane(
             Some(PendingOpKind::SyncingRegistry)
         ) {
             let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
-            format!("  {spin} Syncing ACP Registry...")
+            t!(connect::SYNCING_REGISTRY_INDENTED, spin = spin).into_owned()
         } else if connect.registry_synced_at_ms.is_none() {
-            "  Not synced. Press s to fetch registry.".to_owned()
+            t!(connect::REGISTRY_NOT_SYNCED).into_owned()
         } else if connect.filter.is_empty() {
-            "  All registry agents are configured.".to_owned()
+            t!(connect::REGISTRY_ALL_CONFIGURED).into_owned()
         } else {
-            format!("  No agents match '{}'.", connect.filter.value())
+            t!(connect::REGISTRY_NO_MATCH, query = connect.filter.value()).into_owned()
         };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
@@ -507,9 +532,11 @@ fn render_registry_pane(
         let abs_idx = scroll + offset;
         let selected = focused && !connect.filtering && abs_idx == connect.right_selected;
         let (badge, detail, color) = match &agent.resolution {
-            RegistryResolution::LocalBinary { command, args } => {
-                ("[PATH]", format_cmd_line(command, args), ok_color())
-            }
+            RegistryResolution::LocalBinary { command, args } => (
+                t!(connect::BADGE_PATH),
+                format_cmd_line(command, args),
+                ok_color(),
+            ),
             RegistryResolution::PackageRunner {
                 runner,
                 runner_available,
@@ -518,10 +545,10 @@ fn render_registry_pane(
                 ..
             } => {
                 let tag = match (runner.as_str(), *runner_available) {
-                    ("uvx", true) => "[uvx]",
-                    ("uvx", false) => "[uvx missing]",
-                    (_, true) => "[npx]",
-                    (_, false) => "[npx missing]",
+                    ("uvx", true) => t!(connect::BADGE_UVX),
+                    ("uvx", false) => t!(connect::BADGE_UVX_MISSING),
+                    (_, true) => t!(connect::BADGE_NPX),
+                    (_, false) => t!(connect::BADGE_NPX_MISSING),
                 };
                 (tag, format_cmd_line(command, args), warn_color())
             }
@@ -530,10 +557,10 @@ fn render_registry_pane(
             } => {
                 let info = expected_binary
                     .as_deref()
-                    .map(|bin| format!("install '{bin}'"))
+                    .map(|bin| t!(connect::INSTALL_BINARY, bin = bin).into_owned())
                     .or_else(|| agent.website.clone())
-                    .unwrap_or_else(|| "manual setup".to_owned());
-                ("[manual]", info, text_faint_color())
+                    .unwrap_or_else(|| t!(connect::MANUAL_SETUP).into_owned());
+                (t!(connect::BADGE_MANUAL), info, text_faint_color())
             }
         };
         lines.push(full_row(

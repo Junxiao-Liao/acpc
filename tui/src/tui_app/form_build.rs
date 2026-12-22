@@ -3,6 +3,9 @@ use std::collections::HashSet;
 use acpc_core::approvals::FormFieldView;
 use serde_json::{Map, Number, Value};
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::form_state::{
     FormField, FormFieldKind, QuestionFocus, QuestionForm, QuestionItem, QuestionKind,
 };
@@ -278,7 +281,7 @@ pub fn build_compact_answer(fields: &[FormField]) -> Result<Map<String, Value>, 
                     continue;
                 }
                 if value.is_empty() && field.required {
-                    return Err(format!("Field '{}' is required.", field.label));
+                    return Err(t!(app::FIELD_REQUIRED, label = field.label).into_owned());
                 }
                 content.insert(field.key.clone(), Value::String(value.to_owned()));
             }
@@ -310,7 +313,7 @@ pub fn build_compact_answer(fields: &[FormField]) -> Result<Map<String, Value>, 
                     .map(|(choice, _)| Value::String(choice.value.clone()))
                     .collect();
                 if selected.is_empty() && field.required {
-                    return Err(format!("Field '{}' is required.", field.label));
+                    return Err(t!(app::FIELD_REQUIRED, label = field.label).into_owned());
                 }
                 if !selected.is_empty() || field.required {
                     content.insert(field.key.clone(), Value::Array(selected));
@@ -341,7 +344,7 @@ pub fn build_question_answer(
                 {
                     content.insert(item.key.clone(), Value::String(choice.value.clone()));
                 } else if other.is_none() && item.required {
-                    return Err(format!("Please answer '{}'.", item.label));
+                    return Err(t!(app::PLEASE_ANSWER, label = item.label).into_owned());
                 }
                 if let (Some(key), Some(text)) = (&item.other_key, other) {
                     content.insert(key.clone(), Value::String(text));
@@ -357,10 +360,7 @@ pub fn build_question_answer(
                 if !picked.is_empty() {
                     content.insert(item.key.clone(), Value::Array(picked));
                 } else if other.is_none() && item.required {
-                    return Err(format!(
-                        "Please select at least one option for '{}'.",
-                        item.label
-                    ));
+                    return Err(t!(app::PLEASE_SELECT_ONE, label = item.label).into_owned());
                 }
                 if let (Some(key), Some(text)) = (&item.other_key, other) {
                     content.insert(key.clone(), Value::String(text));
@@ -369,7 +369,7 @@ pub fn build_question_answer(
             QuestionKind::Text(input) => {
                 let text = input.value().trim();
                 if text.is_empty() && item.required {
-                    return Err(format!("Field '{}' is required.", item.label));
+                    return Err(t!(app::FIELD_REQUIRED, label = item.label).into_owned());
                 }
                 if !text.is_empty() {
                     content.insert(item.key.clone(), Value::String(text.to_owned()));
@@ -395,14 +395,14 @@ pub fn build_question_answer(
             } else if let QuestionKind::Text(_) = item.kind {
                 let mut embedded = false;
                 if let Some(Value::String(answer)) = content.get_mut(&item.key) {
-                    answer.push_str(&format!("\nNote: {note}"));
+                    answer.push_str(&t!(app::FORM_NOTE_EMBED, note = note));
                     embedded = true;
                 }
                 embedded
             } else if let Some(key) = &item.other_key
                 && let Some(Value::String(answer)) = content.get_mut(key)
             {
-                answer.push_str(&format!("\nNote: {note}"));
+                answer.push_str(&t!(app::FORM_NOTE_EMBED, note = note));
                 true
             } else {
                 false
@@ -422,14 +422,14 @@ fn parse_number(label: &str, trimmed: &str, integer: bool) -> Result<Value, Stri
     if integer {
         let parsed = trimmed
             .parse::<i64>()
-            .map_err(|_| format!("Field '{label}' must be an integer."))?;
+            .map_err(|_| t!(app::FIELD_MUST_BE_INTEGER, label = label).into_owned())?;
         Ok(Value::Number(Number::from(parsed)))
     } else {
         let parsed = trimmed
             .parse::<f64>()
             .ok()
             .and_then(Number::from_f64)
-            .ok_or_else(|| format!("Field '{label}' must be a number."))?;
+            .ok_or_else(|| t!(app::FIELD_MUST_BE_NUMBER, label = label).into_owned())?;
         Ok(Value::Number(parsed))
     }
 }

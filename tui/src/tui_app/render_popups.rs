@@ -5,6 +5,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::commands;
 use crate::tui_app::commands::SlashMatch;
 use crate::tui_app::render::truncate_width;
 use crate::tui_app::state::TuiState;
@@ -50,11 +53,11 @@ pub(crate) fn render_slash_popup(
         let marker = if is_sel { "▸ " } else { "  " };
         let alias_badge = cmd
             .matched_alias
-            .map(|alias| format!(" (alias {alias})  "))
+            .map(|alias| t!(commands::ALIAS_BADGE, alias = alias).into_owned())
             .unwrap_or_default();
         let name_col = format!("{:<14}", cmd.command.name);
         let desc_width = row_width.saturating_sub(17 + alias_badge.width());
-        let description = truncate_width(cmd.command.description, desc_width);
+        let description = truncate_width(t!(cmd.command.description_key).as_ref(), desc_width);
         let mut spans = vec![
             Span::styled(
                 marker,
@@ -110,7 +113,7 @@ pub(crate) fn render_slash_popup(
         .style(Style::default().bg(surface_bg()))
         .border_style(Style::default().fg(border_focus_color()).bg(surface_bg()))
         .title(Span::styled(
-            " Commands ",
+            t!(commands::POPUP_TITLE),
             text_muted_style().bg(surface_bg()),
         ));
     frame.render_widget(Paragraph::new(lines).block(block), popup);
@@ -203,6 +206,9 @@ pub(crate) fn render_file_popup(
         .border_type(BorderType::Rounded)
         .style(Style::default().bg(surface_bg()))
         .border_style(Style::default().fg(border_focus_color()).bg(surface_bg()))
-        .title(Span::styled(" Files ", text_muted_style().bg(surface_bg())));
+        .title(Span::styled(
+            t!(commands::FILES_POPUP_TITLE),
+            text_muted_style().bg(surface_bg()),
+        ));
     frame.render_widget(Paragraph::new(lines).block(block), popup);
 }

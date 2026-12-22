@@ -1,3 +1,6 @@
+use rust_i18n::t;
+
+use crate::strings::{app, connect, tiers};
 use crate::tui_app::background::SetupSnapshot;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{ToastKind, TuiState};
@@ -18,24 +21,27 @@ pub fn apply_harness_saved(
             if let Some(form) = connect.form.as_mut() {
                 form.error = err.clone();
             } else {
-                connect.status = format!("Save failed: {err}");
+                connect.status = t!(app::SAVE_FAILED, error = err).into_owned();
                 connect.status_is_error = true;
             }
         } else if let Some(Overlay::Tiers(screen)) = state.overlay.as_mut() {
             handled = true;
-            screen.status = format!("Save failed: {err}");
+            screen.status = t!(app::SAVE_FAILED, error = err).into_owned();
             screen.status_is_error = true;
         }
         if !handled {
-            state.set_toast(format!("Save failed: {err}"), ToastKind::Error);
+            state.set_toast(
+                t!(app::SAVE_FAILED, error = err).into_owned(),
+                ToastKind::Error,
+            );
         }
         return;
     }
     state.cached_setup = Some(snapshot.clone());
     let load_error = snapshot.load_error.clone();
     let saved_msg = match note {
-        Some(extra) => format!("Saved '{id}' ({extra})."),
-        None => format!("Saved '{id}'."),
+        Some(extra) => t!(app::SAVED_WITH_NOTE, id = id, note = extra).into_owned(),
+        None => t!(app::SAVED_ID, id = id).into_owned(),
     };
     let mut handled = false;
     if let Some(Overlay::Connect(connect)) = state.overlay.as_mut() {
@@ -44,7 +50,7 @@ pub fn apply_harness_saved(
         connect.pending_consent = None;
         connect.apply_snapshot(snapshot);
         if let Some(error) = load_error {
-            connect.status = format!("Client data load failed: {error}");
+            connect.status = t!(connect::DATA_LOAD_FAILED, error = error).into_owned();
             connect.status_is_error = true;
         } else {
             connect.status = saved_msg.clone();
@@ -54,7 +60,7 @@ pub fn apply_harness_saved(
         handled = true;
         screen.apply_snapshot(snapshot, &state.harness);
         if let Some(error) = load_error {
-            screen.status = format!("Configuration load failed: {error}");
+            screen.status = t!(tiers::CONFIG_LOAD_FAILED, error = error).into_owned();
             screen.status_is_error = true;
         } else {
             screen.status = saved_msg.clone();
@@ -76,13 +82,16 @@ pub fn apply_harness_deleted(
     state.finish_pending_op(op_id);
     if let Some(err) = error {
         if let Some(Overlay::Connect(connect)) = state.overlay.as_mut() {
-            connect.status = format!("Delete failed: {err}");
+            connect.status = t!(app::DELETE_FAILED, error = err).into_owned();
             connect.status_is_error = true;
         } else if let Some(Overlay::Tiers(screen)) = state.overlay.as_mut() {
-            screen.status = format!("Delete failed: {err}");
+            screen.status = t!(app::DELETE_FAILED, error = err).into_owned();
             screen.status_is_error = true;
         } else {
-            state.set_toast(format!("Delete failed: {err}"), ToastKind::Error);
+            state.set_toast(
+                t!(app::DELETE_FAILED, error = err).into_owned(),
+                ToastKind::Error,
+            );
         }
         return;
     }
@@ -93,24 +102,24 @@ pub fn apply_harness_deleted(
         removed_handled = true;
         connect.apply_snapshot(snapshot);
         if let Some(error) = load_error {
-            connect.status = format!("Client data load failed: {error}");
+            connect.status = t!(connect::DATA_LOAD_FAILED, error = error).into_owned();
             connect.status_is_error = true;
         } else {
-            connect.status = format!("Removed '{id}'.");
+            connect.status = t!(app::REMOVED, id = id).into_owned();
             connect.status_is_error = false;
         }
     } else if let Some(Overlay::Tiers(screen)) = state.overlay.as_mut() {
         removed_handled = true;
         screen.apply_snapshot(snapshot, &state.harness);
         if let Some(error) = load_error {
-            screen.status = format!("Configuration load failed: {error}");
+            screen.status = t!(tiers::CONFIG_LOAD_FAILED, error = error).into_owned();
             screen.status_is_error = true;
         } else {
-            screen.status = format!("Removed '{id}'.");
+            screen.status = t!(app::REMOVED, id = id).into_owned();
             screen.status_is_error = false;
         }
     }
     if !removed_handled {
-        state.set_toast(format!("Removed '{id}'."), ToastKind::Info);
+        state.set_toast(t!(app::REMOVED, id = id).into_owned(), ToastKind::Info);
     }
 }

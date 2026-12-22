@@ -2,6 +2,9 @@ use serde_json::Value;
 
 use std::time::Instant;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::state_updates::message_text;
 use crate::tui_app::worker_transcript_rows::{flush_worker_streaming, mirror_worker_stream_row};
@@ -84,7 +87,9 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
             .unwrap_or_else(|| child_id.to_owned());
         let (label, detail) = {
             let node = state.workers.get(&key);
-            let label = node.map(|n| n.status.label()).unwrap_or("done");
+            let label = node
+                .map(|n| n.status.label())
+                .unwrap_or_else(|| t!(app::WORKER_STATUS_DONE));
             let elapsed = node
                 .and_then(|n| n.elapsed_ms)
                 .map(|ms| format!("{}s", ms / 1000));
@@ -93,7 +98,7 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
             if let Some(elapsed) = elapsed {
                 parts.push(elapsed);
             }
-            if let Some(reason) = reason.filter(|r| !r.is_empty() && r != label) {
+            if let Some(reason) = reason.filter(|r| !r.is_empty() && **r != *label) {
                 parts.push(reason);
             }
             (label, parts.join(" · "))

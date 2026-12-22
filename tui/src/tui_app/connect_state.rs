@@ -3,6 +3,9 @@ use std::collections::BTreeMap;
 use acpc_core::{Harness, RegistryAgentCandidate};
 use acpc_protocol::capabilities::{HarnessLoginStatus, SessionConfigChoice, SessionModel};
 
+use rust_i18n::t;
+
+use crate::strings::connect;
 use crate::tui_app::background::SetupSnapshot;
 use crate::tui_app::overlay_state::{HarnessForm, RunnerConsent};
 use crate::tui_app::text_input::TextInput;
@@ -68,7 +71,7 @@ impl ConnectScreen {
             status_is_error: false,
         };
         if let Some(error) = snapshot.load_error.clone() {
-            screen.status = format!("Client data load failed: {error}");
+            screen.status = t!(connect::DATA_LOAD_FAILED, error = error).into_owned();
             screen.status_is_error = true;
         }
         screen.apply_snapshot(snapshot);

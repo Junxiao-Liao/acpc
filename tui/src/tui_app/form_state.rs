@@ -5,6 +5,9 @@ use acpc_protocol::elicitation::ElicitationCard;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::form_build::{
     build_compact_answer, build_compact_kind, build_question_answer, build_question_form,
     should_use_question_layout,
@@ -140,7 +143,7 @@ impl QuestionItem {
                 Some(idx) if idx < options.len() => options[idx].label.clone(),
                 _ => self
                     .trimmed_other()
-                    .unwrap_or_else(|| "(unanswered)".to_owned()),
+                    .unwrap_or_else(|| t!(app::UNANSWERED).into_owned()),
             },
             QuestionKind::MultiChoice { options, checked } => {
                 let mut picked: Vec<String> = options
@@ -153,7 +156,7 @@ impl QuestionItem {
                     picked.push(other);
                 }
                 if picked.is_empty() {
-                    "(unanswered)".to_owned()
+                    t!(app::UNANSWERED).into_owned()
                 } else {
                     picked.join(", ")
                 }
@@ -161,15 +164,20 @@ impl QuestionItem {
             QuestionKind::Text(input) | QuestionKind::Number { text: input, .. } => {
                 let trimmed = input.value().trim();
                 if trimmed.is_empty() {
-                    "(unanswered)".to_owned()
+                    t!(app::UNANSWERED).into_owned()
                 } else {
                     trimmed.to_owned()
                 }
             }
-            QuestionKind::Boolean(value) => if *value { "true" } else { "false" }.to_owned(),
+            QuestionKind::Boolean(value) => if *value {
+                t!(app::BOOL_TRUE)
+            } else {
+                t!(app::BOOL_FALSE)
+            }
+            .into_owned(),
         };
         if let Some(note) = self.trimmed_note() {
-            base.push_str(&format!(" · Note: {note}"));
+            base.push_str(&t!(app::NOTE_INLINE, note = note));
         }
         base
     }
@@ -355,7 +363,7 @@ impl FormState {
             FormLayout::RawJson => {
                 serde_json::from_str::<Map<String, Value>>(self.raw_json.value())
                     .map(|content| (content, Vec::new()))
-                    .map_err(|_| "Form answer must be a valid JSON object.".to_owned())
+                    .map_err(|_| t!(app::FORM_INVALID_JSON).into_owned())
             }
             FormLayout::CompactFields => {
                 build_compact_answer(&self.fields).map(|content| (content, Vec::new()))

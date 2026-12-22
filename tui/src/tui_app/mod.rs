@@ -93,7 +93,10 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use rust_i18n::t;
+
 use crate::remote_bridge::LiveBridge;
+use crate::strings::{app, connect};
 use crate::tui_app::actions::apply_idle_action;
 use crate::tui_app::background::{
     BgResult, PendingOpKind, load_startup_snapshot, spawn_load_sessions,
@@ -220,7 +223,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                 .and_then(|(_, harness)| harness.default_model().map(str::to_owned))
         });
     if let Some(error) = startup_error {
-        state.notice = format!("Startup settings load failed: {error}");
+        state.notice = t!(app::STARTUP_SETTINGS_LOAD_FAILED, error = error).into_owned();
     }
 
     let (bg_tx, mut bg_rx) = mpsc::unbounded_channel::<BgResult>();
@@ -261,7 +264,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                 });
             }
             Err(error) => {
-                state.notice = format!("Recent sessions load failed: {error}");
+                state.notice = t!(app::RECENT_SESSIONS_LOAD_FAILED, error = error).into_owned();
             }
         }
     } else if let Some(id) = resume_id {
@@ -269,8 +272,10 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         if let Some(model) = model_override.clone() {
             state.controls.current_model = Some(model);
         }
-        let (op_id, cancel) =
-            state.start_pending_op(PendingOpKind::ResumingSession, "Resuming session...");
+        let (op_id, cancel) = state.start_pending_op(
+            PendingOpKind::ResumingSession,
+            t!(app::OP_RESUMING).into_owned(),
+        );
         crate::tui_app::session_ops::spawn_resume_session(
             op_id,
             store.clone(),
@@ -285,7 +290,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         let target_label = state.harness.clone();
         let (op_id, cancel) = state.start_pending_op(
             PendingOpKind::ConnectingSession,
-            format!("Connecting to '{target_label}'..."),
+            t!(connect::CONNECTING_TO, id = target_label).into_owned(),
         );
         spawn_start_session(
             store.clone(),
@@ -296,7 +301,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                     .or_else(|| (!state.harness.is_empty()).then_some(state.harness.clone())),
                 model_id: model_override.or_else(|| state.controls.current_model.clone()),
                 orchestration: initial_orch.clone(),
-                notice: format!("Connected to '{target_label}'."),
+                notice: t!(connect::CONNECTED_NOTICE, id = target_label).into_owned(),
                 initial_prompt: None,
             },
             cancel,
@@ -351,7 +356,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                 }
                 Err(error) => {
                     subscription_failed_for = Some(id);
-                    state.notice = format!("History subscription failed: {error}");
+                    state.notice = t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error).into_owned();
                     dirty = true;
                 }
             }
@@ -373,7 +378,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             }
             event_subscription = None;
             decision_subscription = None;
-            state.notice = format!("Session driver stopped: {error}");
+            state.notice = t!(app::SESSION_DRIVER_STOPPED, error = error).into_owned();
             state.active_turn = None;
             state.turn_started_at = None;
             state.queued_count = 0;
@@ -424,7 +429,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                         if let Some((id, _)) = event_subscription.take() {
                             subscription_failed_for = Some(id);
                         }
-                        state.notice = format!("History subscription failed: {error}");
+                        state.notice = t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error).into_owned();
                     }
                 }
                 dirty = true;

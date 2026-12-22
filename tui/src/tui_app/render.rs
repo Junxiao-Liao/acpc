@@ -5,6 +5,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::{app, bridge};
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render_approval::{approval_height_for, render_approval_card};
@@ -139,7 +142,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
             .saturating_sub(metrics.transcript_area.height as usize);
         let visible_scroll = state.transcript_unread_lines(metrics).min(max_scroll);
         if visible_scroll > 0 {
-            let jump = format!(" ↓ {visible_scroll} new ");
+            let jump = t!(app::SCROLL_NEW, count = visible_scroll).into_owned();
             let jump_w = jump.width() as u16;
             if composer_rule_area.width > jump_w + 2 {
                 let x = composer_rule_area.x + composer_rule_area.width - jump_w - 1;
@@ -158,13 +161,13 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         }
 
         let placeholder = if state.harness.is_empty() {
-            "Run /connect to configure a harness"
+            t!(app::PLACEHOLDER_CONNECT)
         } else if !state.session_connected {
-            "Type a message to start the session"
+            t!(app::PLACEHOLDER_START)
         } else if state.active_turn.is_some() {
-            "Type to queue a follow-up (Esc cancels)"
+            t!(app::PLACEHOLDER_QUEUE)
         } else {
-            "Type a message · / commands · @ files"
+            t!(app::PLACEHOLDER_DEFAULT)
         };
         let composer_focused = state.overlay.is_none();
         let rendered = if composer_area.height > 0 && composer_area.width > 0 {
@@ -172,7 +175,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
                 composer_area.width as usize,
                 composer_area.height as usize,
                 composer_focused,
-                placeholder,
+                placeholder.as_ref(),
             );
             frame.render_widget(Paragraph::new(rendered.lines.clone()), composer_area);
             if composer_focused {
@@ -270,7 +273,7 @@ pub(crate) fn truncate_width(text: &str, width: usize) -> String {
 fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
     let model = state.controls.current_model.as_deref().unwrap_or("default");
     let harness = if state.harness.is_empty() {
-        "no harness".to_owned()
+        t!(app::NO_HARNESS).into_owned()
     } else {
         state.harness.clone()
     };
@@ -285,9 +288,9 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &
         .map(|level| format!(" · {level}"));
     let tier = state.orchestration.as_ref().map(|active| {
         if active.middle.is_some() {
-            " · [3-tier]".to_owned()
+            t!(app::TIER_BADGE_THREE).into_owned()
         } else {
-            " · [2-tier]".to_owned()
+            t!(app::TIER_BADGE_TWO).into_owned()
         }
     });
     if let Some(text) = &effort {
@@ -375,7 +378,7 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
         let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
         let secs = op.started_at.elapsed().as_secs();
         (
-            format!("{spin} {} ({secs}s · Esc cancel)", op.label),
+            t!(app::OP_STATUS, spin = spin, label = op.label, secs = secs).into_owned(),
             accent_color(),
             false,
         )
@@ -388,7 +391,7 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
         (toast.message.clone(), color, true)
     } else if let Some(form) = state.pending_forms.first() {
         (
-            format!("form: {} · Ctrl+F open", form.message),
+            t!(app::FORM_OPEN_HINT, message = form.message).into_owned(),
             warn_color(),
             false,
         )
@@ -400,9 +403,13 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
             .turn_started_at
             .map(|start| format!("{}s", start.elapsed().as_secs()))
             .unwrap_or_default();
-        (format!("{spin} working {elapsed}"), accent_color(), false)
+        (
+            t!(app::WORKING, spin = spin, elapsed = elapsed).into_owned(),
+            accent_color(),
+            false,
+        )
     } else if !state.session_connected {
-        ("[offline]".to_owned(), warn_color(), false)
+        (t!(app::OFFLINE).into_owned(), warn_color(), false)
     } else {
         (String::new(), text_faint_color(), false)
     };
@@ -415,7 +422,7 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
     let mut used = 1usize;
     spans.push(Span::raw(" "));
 
-    let offline_message = message == "[offline]";
+    let offline_message = message == t!(app::OFFLINE);
     let message_budget = content_width.saturating_sub(1);
     let message = truncate_width(&message, message_budget);
     let message_w = message.width();
@@ -446,36 +453,48 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
         acpc_protocol::approval_mode::ApprovalPolicy::Manual => text_faint_color(),
     };
     items.push((
-        format!("mode:{mode_label}"),
+        t!(app::MODE_BADGE, label = mode_label).into_owned(),
         mode_color,
         Some(HitTarget::StatusMode),
     ));
     if !state.pending_forms.is_empty() && !form_message_shown {
         items.push((
-            format!("[form {}]", state.pending_forms.len()),
+            t!(app::FORM_BADGE, count = state.pending_forms.len()).into_owned(),
             warn_color(),
             Some(HitTarget::StatusForm),
         ));
     }
     if state.queued_count > 0 {
-        items.push((format!("{} queued", state.queued_count), warn_color(), None));
+        items.push((
+            t!(app::QUEUED_BADGE, count = state.queued_count).into_owned(),
+            warn_color(),
+            None,
+        ));
     }
     if !state.session_connected && !offline_message {
-        items.push(("[offline]".to_owned(), warn_color(), None));
+        items.push((t!(app::OFFLINE).into_owned(), warn_color(), None));
     }
     if state.workers_pane_visible() {
         items.push((
-            format!("[Workers {}]", state.workers.len()),
+            t!(app::WORKERS_BADGE, count = state.workers.len()).into_owned(),
             tool_color(),
             Some(HitTarget::StatusWorkers),
         ));
     }
     if state.bridge_active {
-        items.push(("bridge".to_owned(), ok_color(), None));
+        items.push((t!(bridge::BADGE).into_owned(), ok_color(), None));
     } else if state.bridge_reconnecting {
-        items.push(("bridge: reconnecting".to_owned(), warn_color(), None));
+        items.push((
+            t!(bridge::BADGE_RECONNECTING).into_owned(),
+            warn_color(),
+            None,
+        ));
     } else if state.bridge_auth_failed {
-        items.push(("bridge: auth failed".to_owned(), err_color(), None));
+        items.push((
+            t!(bridge::BADGE_AUTH_FAILED).into_owned(),
+            err_color(),
+            None,
+        ));
     }
     if !state.usage_summary.is_empty() {
         items.push((state.usage_summary.clone(), text_muted_color(), None));

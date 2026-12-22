@@ -2,6 +2,9 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
@@ -242,7 +245,7 @@ fn pointer_up(
             let lines = text.lines().count().max(1);
             let chars = text.chars().count();
             state.set_toast(
-                format!("Copied ({lines} line(s), {chars} chars)"),
+                t!(app::COPIED_LINES_CHARS, lines = lines, chars = chars).into_owned(),
                 ToastKind::Success,
             );
         } else if let Some(sel) = state.screen_selection.take()
@@ -253,7 +256,7 @@ fn pointer_up(
             let lines = text.lines().count().max(1);
             let chars = text.chars().count();
             state.set_toast(
-                format!("Copied ({lines} line(s), {chars} chars)"),
+                t!(app::COPIED_LINES_CHARS, lines = lines, chars = chars).into_owned(),
                 ToastKind::Success,
             );
         }
@@ -309,8 +312,15 @@ fn pointer_up(
             state.screen_selection = None;
             if let Some(text) = extract_markdown(&metrics.transcript_cache.lines, &sel) {
                 let _ = copy_text(&text);
-                let label = if count == 2 { "word" } else { "line" };
-                state.set_toast(format!("Copied {label}"), ToastKind::Success);
+                let label = if count == 2 {
+                    t!(app::WORD)
+                } else {
+                    t!(app::LINE)
+                };
+                state.set_toast(
+                    t!(app::COPIED_LABEL, label = label).into_owned(),
+                    ToastKind::Success,
+                );
             }
         }
     }

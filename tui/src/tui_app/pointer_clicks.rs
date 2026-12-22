@@ -1,5 +1,8 @@
 use acpc_protocol::elicitation::FormDecision;
 
+use rust_i18n::t;
+
+use crate::strings::{app, bridge};
 use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::composer_commands::dispatch_composer_line;
@@ -124,7 +127,10 @@ pub fn dispatch_click(
             if let Some(code) = metrics.transcript_cache.code_blocks.get(idx) {
                 let _ = copy_text(code);
                 let lines = code.lines().count().max(1);
-                state.set_toast(format!("Copied code ({lines} line(s))"), ToastKind::Success);
+                state.set_toast(
+                    t!(app::COPIED_CODE, lines = lines).into_owned(),
+                    ToastKind::Success,
+                );
             }
             UiAction::None
         }
@@ -414,7 +420,7 @@ pub fn dispatch_click(
             if let Some(Overlay::Bridge(ov)) = state.overlay.take() {
                 if !ov.inputs_valid() {
                     let mut ov = ov;
-                    ov.error = "Host URL and JWT token are required.".to_owned();
+                    ov.error = t!(bridge::INPUTS_REQUIRED).into_owned();
                     state.overlay = Some(Overlay::Bridge(ov));
                     return UiAction::None;
                 }

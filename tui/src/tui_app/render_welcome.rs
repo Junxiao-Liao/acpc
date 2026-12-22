@@ -5,6 +5,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
     accent_style, surface_bg, text_faint_color, text_muted_style, text_strong_style, tool_color,
@@ -19,7 +22,7 @@ pub(super) fn render_welcome(
 ) {
     let model = state.controls.current_model.as_deref().unwrap_or("default");
     let harness_label = if state.harness.is_empty() {
-        "none".to_owned()
+        t!(app::NONE).into_owned()
     } else {
         format!("{} ({model})", state.harness)
     };
@@ -53,15 +56,24 @@ pub(super) fn render_welcome(
         ]),
         Line::raw(""),
         Line::from(vec![
-            Span::styled("  Harness   ", Style::default().fg(text_faint_color())),
+            Span::styled(
+                t!(app::WELCOME_HARNESS),
+                Style::default().fg(text_faint_color()),
+            ),
             Span::styled(harness_label, text_strong_style()),
         ]),
         Line::from(vec![
-            Span::styled("  Tiers     ", Style::default().fg(text_faint_color())),
+            Span::styled(
+                t!(app::WELCOME_TIERS),
+                Style::default().fg(text_faint_color()),
+            ),
             Span::styled(state.tier_summary(), Style::default().fg(tool_color())),
         ]),
         Line::from(vec![
-            Span::styled("  Workspace ", Style::default().fg(text_faint_color())),
+            Span::styled(
+                t!(app::WELCOME_WORKSPACE),
+                Style::default().fg(text_faint_color()),
+            ),
             Span::styled(cwd, text_muted_style()),
         ]),
         Line::raw(""),

@@ -1,5 +1,8 @@
 use crossterm::event::{KeyCode, KeyEvent};
 
+use rust_i18n::t;
+
+use crate::strings::connect;
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessFormSlot};
@@ -164,7 +167,7 @@ pub fn take_connect_form_model_picker(
         model_efforts.insert(model_id, effort);
     }
     let mut picker = ModelPickerState {
-        title: format!("Pick Default Model for '{id}'"),
+        title: t!(connect::FORM_PICK_MODEL_TITLE, id = id).into_owned(),
         harness_id: id,
         models: form.probed_models.clone(),
         current_model,

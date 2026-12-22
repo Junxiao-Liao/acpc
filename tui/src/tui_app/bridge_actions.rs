@@ -3,7 +3,10 @@ use std::path::Path;
 use acpc_core::LocalEventStore;
 use tokio::sync::mpsc;
 
+use rust_i18n::t;
+
 use crate::remote_bridge::LiveBridge;
+use crate::strings::bridge;
 use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::overlay_state::Overlay;
@@ -65,7 +68,7 @@ pub async fn enable_bridge(
         },
     };
     let Some(token) = token else {
-        state.set_toast("Bridge token missing.", ToastKind::Error);
+        state.set_toast(t!(bridge::TOKEN_MISSING).into_owned(), ToastKind::Error);
         return;
     };
     let mut settings = store
@@ -76,14 +79,14 @@ pub async fn enable_bridge(
     settings.bridge_enabled = true;
     if let Err(error) = store.save_settings(&settings).await {
         state.set_toast(
-            format!("Bridge settings save failed: {error}"),
+            t!(bridge::SETTINGS_SAVE_FAILED, error = error).into_owned(),
             ToastKind::Error,
         );
         return;
     }
     if let Err(error) = store.save_bridge_token(&token).await {
         state.set_toast(
-            format!("Bridge token save failed: {error}"),
+            t!(bridge::TOKEN_SAVE_FAILED, error = error).into_owned(),
             ToastKind::Error,
         );
         return;
@@ -97,25 +100,25 @@ pub async fn enable_bridge(
             Ok(opened) => {
                 *bridge = Some(opened);
                 state.bridge_active = true;
-                state.set_toast("Remote-control bridge connected.", ToastKind::Success);
+                state.set_toast(t!(bridge::CONNECTED_TOAST).into_owned(), ToastKind::Success);
             }
             Err(error) => {
                 state.bridge_active = false;
-                state.set_toast(format!("Bridge failed: {error}"), ToastKind::Error);
+                state.set_toast(
+                    t!(bridge::CONNECT_FAILED, error = error).into_owned(),
+                    ToastKind::Error,
+                );
             }
         }
     } else {
         state.bridge_active = false;
         if spawn_connect_current(store, local_cwd, state, sess_tx, None) {
             state.set_toast(
-                "Bridge enabled; connecting the session...",
+                t!(bridge::ENABLED_CONNECTING).into_owned(),
                 ToastKind::Success,
             );
         } else {
-            state.set_toast(
-                "Bridge enabled; it attaches once a session starts.",
-                ToastKind::Info,
-            );
+            state.set_toast(t!(bridge::ENABLED_DEFERRED).into_owned(), ToastKind::Info);
         }
     }
 }
@@ -133,7 +136,7 @@ pub async fn disable_bridge(
     settings.bridge_enabled = false;
     if let Err(error) = store.save_settings(&settings).await {
         state.set_toast(
-            format!("Bridge settings save failed: {error}"),
+            t!(bridge::SETTINGS_SAVE_FAILED, error = error).into_owned(),
             ToastKind::Error,
         );
     }
@@ -142,7 +145,7 @@ pub async fn disable_bridge(
         old.cancel.cancel();
     }
     state.bridge_active = false;
-    state.set_toast("Remote-control bridge disabled.", ToastKind::Info);
+    state.set_toast(t!(bridge::DISABLED_TOAST).into_owned(), ToastKind::Info);
 }
 
 pub async fn clear_bridge(
@@ -164,5 +167,8 @@ pub async fn clear_bridge(
         old.cancel.cancel();
     }
     state.bridge_active = false;
-    state.set_toast("Saved bridge credentials cleared.", ToastKind::Info);
+    state.set_toast(
+        t!(bridge::CREDENTIALS_CLEARED).into_owned(),
+        ToastKind::Info,
+    );
 }

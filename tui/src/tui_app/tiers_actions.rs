@@ -3,6 +3,9 @@ use std::path::Path;
 use acpc_core::LocalEventStore;
 use tokio::sync::mpsc;
 
+use rust_i18n::t;
+
+use crate::strings::tiers;
 use crate::tui_app::background::{
     BgResult, PendingOpKind, ProbeRequest, spawn_probe_harness, spawn_reload_setup,
 };
@@ -34,7 +37,7 @@ pub(crate) async fn spawn_picker_probe(
     if let Some(harness) = harness {
         let (op_id, cancel) = state.start_pending_op(
             PendingOpKind::ProbingHarness(harness_id.clone()),
-            format!("Probing '{harness_id}'..."),
+            t!(tiers::PROBING_HARNESS, id = harness_id),
         );
         spawn_probe_harness(
             store.clone(),
@@ -64,7 +67,8 @@ pub(crate) fn open_tiers(
     screen.loading = true;
     state.overlay = Some(Overlay::Tiers(Box::new(screen)));
     let op_id = if state.pending_op.is_none() {
-        let (op_id, _) = state.start_pending_op(PendingOpKind::LoadingSetup, "Loading tiers...");
+        let (op_id, _) =
+            state.start_pending_op(PendingOpKind::LoadingSetup, t!(tiers::LOADING_SETUP));
         Some(op_id)
     } else {
         None

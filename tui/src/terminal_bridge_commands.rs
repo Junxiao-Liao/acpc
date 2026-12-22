@@ -10,6 +10,10 @@ use uuid::Uuid;
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
 };
+use rust_i18n::t;
+
+use crate::strings::bridge;
+use crate::strings::cli;
 use crate::terminal_session::TerminalSessionContext;
 
 pub(super) async fn open_plain_bridge(
@@ -24,18 +28,18 @@ pub(super) async fn open_plain_bridge(
         host_origin,
         bearer_token,
         logical_session_id,
-        title: format!("TUI {}", context.current_harness),
+        title: t!(bridge::WORK_TITLE, harness = context.current_harness).into_owned(),
         harness: context.current_harness.clone(),
         cwd: context.local_cwd.display().to_string(),
         controls: session.controls().clone(),
     };
     match start_bridge(registration, store.clone()).await {
         Ok(bridge) => {
-            eprintln!("Bridge: connected");
+            eprintln!("{}", t!(bridge::STATUS_CONNECTED));
             Some(bridge)
         }
         Err(error) => {
-            eprintln!("Bridge failed: {error}");
+            eprintln!("{}", t!(bridge::CONNECT_FAILED, error = error));
             None
         }
     }
@@ -162,7 +166,7 @@ pub(super) async fn handle_plain_bridge_command(
                         &cmd.reply,
                         request_id,
                         false,
-                        error_payload("tier is not active in the current topology"),
+                        error_payload(&t!(bridge::ERROR_TIER_NOT_ACTIVE)),
                     )
                     .await;
                     return;
@@ -230,7 +234,7 @@ pub(super) async fn handle_plain_bridge_command(
                         &cmd.reply,
                         request_id,
                         false,
-                        error_payload("tier is not active in the current topology"),
+                        error_payload(&t!(bridge::ERROR_TIER_NOT_ACTIVE)),
                     )
                     .await;
                     return;
@@ -242,7 +246,7 @@ pub(super) async fn handle_plain_bridge_command(
                         &cmd.reply,
                         request_id,
                         false,
-                        error_payload("select a model for this tier before setting effort"),
+                        error_payload(&t!(bridge::ERROR_SELECT_MODEL_FIRST)),
                     )
                     .await;
                     return;
@@ -325,7 +329,7 @@ pub(super) async fn handle_plain_bridge_command(
                     &cmd.reply,
                     request_id,
                     false,
-                    error_payload("unknown mode id"),
+                    error_payload(&t!(bridge::ERROR_UNKNOWN_MODE)),
                 )
                 .await;
                 return;
@@ -379,7 +383,7 @@ pub(super) async fn handle_plain_bridge_command(
                     &cmd.reply,
                     request_id,
                     false,
-                    error_payload("form unavailable"),
+                    error_payload(&t!(bridge::ERROR_FORM_UNAVAILABLE)),
                 )
                 .await
             }
@@ -397,7 +401,7 @@ pub(super) async fn handle_switch(
     broker: &mut DecisionBroker,
 ) {
     let Some(next) = command.strip_prefix("/switch ") else {
-        eprintln!("Switch failed: invalid harness");
+        eprintln!("{}", t!(cli::PLAIN_SWITCH_INVALID_HARNESS));
         return;
     };
     let next = next.trim();
@@ -405,13 +409,13 @@ pub(super) async fn handle_switch(
         || next == context.current_harness.as_str()
         || next.chars().any(char::is_control)
     {
-        eprintln!("Switch failed: invalid harness");
+        eprintln!("{}", t!(cli::PLAIN_SWITCH_INVALID_HARNESS));
         return;
     }
     let registry = match store.load_registry().await {
         Ok(registry) => registry,
         Err(error) => {
-            eprintln!("Switch failed: {error}");
+            eprintln!("{}", t!(cli::PLAIN_SWITCH_FAILED, error = error));
             return;
         }
     };
@@ -434,9 +438,9 @@ pub(super) async fn handle_switch(
             old.shutdown().await;
             context.current_harness = next.to_owned();
             *broker = DecisionBroker::new(store.clone(), logical_session_id);
-            eprintln!("Harness: {next}");
+            eprintln!("{}", t!(cli::PLAIN_HARNESS_SWITCHED, harness = next));
         }
-        Err(error) => eprintln!("Switch failed: {error}"),
+        Err(error) => eprintln!("{}", t!(cli::PLAIN_SWITCH_FAILED, error = error)),
     }
 }
 

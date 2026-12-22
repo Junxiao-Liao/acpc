@@ -1,8 +1,10 @@
+use crate::strings::commands;
+
 #[derive(Clone, Copy)]
 pub struct SlashCommand {
     pub name: &'static str,
     pub aliases: &'static [&'static str],
-    pub description: &'static str,
+    pub description_key: &'static str,
     pub completes_on_enter: bool,
 }
 
@@ -16,67 +18,67 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
         name: "/connect",
         aliases: &["/harnesses", "/login"],
-        description: "Connect, configure, and authenticate local ACP clients",
+        description_key: commands::DESCRIPTION_CONNECT,
         completes_on_enter: false,
     },
     SlashCommand {
         name: "/tiers",
         aliases: &["/tier", "/fusion", "/model", "/effort"],
-        description: "Configure 1/2/3-tier harnesses, models, and effort",
+        description_key: commands::DESCRIPTION_TIERS,
         completes_on_enter: false,
     },
     SlashCommand {
         name: "/theme",
         aliases: &[],
-        description: "Switch terminal color theme",
+        description_key: commands::DESCRIPTION_THEME,
         completes_on_enter: true,
     },
     SlashCommand {
         name: "/resume",
         aliases: &["/sessions"],
-        description: "Resume a previous session",
+        description_key: commands::DESCRIPTION_RESUME,
         completes_on_enter: false,
     },
     SlashCommand {
         name: "/new",
         aliases: &["/clear"],
-        description: "Start a new session",
+        description_key: commands::DESCRIPTION_NEW,
         completes_on_enter: false,
     },
     SlashCommand {
         name: "/bridge",
         aliases: &[],
-        description: "Configure persistent remote bridge",
+        description_key: commands::DESCRIPTION_BRIDGE,
         completes_on_enter: false,
     },
     SlashCommand {
         name: "/copy",
         aliases: &[],
-        description: "Copy transcript text (last / code / all)",
+        description_key: commands::DESCRIPTION_COPY,
         completes_on_enter: false,
     },
     SlashCommand {
         name: "/fork",
         aliases: &[],
-        description: "Fork conversation into a new session",
+        description_key: commands::DESCRIPTION_FORK,
         completes_on_enter: false,
     },
     SlashCommand {
         name: "/export",
         aliases: &[],
-        description: "Export transcript as Markdown",
+        description_key: commands::DESCRIPTION_EXPORT,
         completes_on_enter: false,
     },
     SlashCommand {
         name: "/tree",
         aliases: &["/rewind"],
-        description: "Browse conversation tree, rewind, or fork",
+        description_key: commands::DESCRIPTION_TREE,
         completes_on_enter: false,
     },
     SlashCommand {
         name: "/help",
         aliases: &[],
-        description: "Show commands and keybindings",
+        description_key: commands::DESCRIPTION_HELP,
         completes_on_enter: false,
     },
 ];

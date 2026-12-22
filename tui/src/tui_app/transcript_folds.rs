@@ -1,6 +1,9 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::theme::{
@@ -154,9 +157,9 @@ fn fold_summary_line(
 ) -> RenderedLine {
     let count = items.len();
     let toggle = if expanded {
-        "[- collapse]"
+        t!(app::FOLD_COLLAPSE)
     } else {
-        "[+ expand]"
+        t!(app::FOLD_EXPAND)
     };
     let (glyph, glyph_color, summary) = match kind {
         FoldKind::Thought => {
@@ -176,11 +179,13 @@ fn fold_summary_line(
                 .filter(|actor| !actor.is_empty());
             let summary = if count == 1 {
                 match actor {
-                    Some(actor) => format!("Thinking · {actor} ({line_count} lines)"),
-                    None => format!("Thinking ({line_count} lines)"),
+                    Some(actor) => {
+                        t!(app::FOLD_THINKING_ACTOR, actor = actor, lines = line_count).into_owned()
+                    }
+                    None => t!(app::FOLD_THINKING, lines = line_count).into_owned(),
                 }
             } else {
-                format!("{count} folded thought blocks ({line_count} lines)")
+                t!(app::FOLD_THOUGHT_BLOCKS, count = count, lines = line_count).into_owned()
             };
             ("▸", text_muted_color(), summary)
         }
@@ -212,21 +217,21 @@ fn fold_summary_line(
             } else {
                 ("✓", ok_color())
             };
-            let mut parts = vec![format!("{count} read/search tools")];
+            let mut parts = vec![t!(app::FOLD_TOOLS, count = count).into_owned()];
             if done > 0 {
-                parts.push(format!("{done} done"));
+                parts.push(t!(app::FOLD_DONE, count = done).into_owned());
             }
             if running > 0 {
-                parts.push(format!("{running} running"));
+                parts.push(t!(app::FOLD_RUNNING, count = running).into_owned());
             }
             if waiting > 0 {
-                parts.push(format!("{waiting} waiting"));
+                parts.push(t!(app::FOLD_WAITING, count = waiting).into_owned());
             }
             if failed > 0 {
-                parts.push(format!("{failed} failed"));
+                parts.push(t!(app::FOLD_FAILED, count = failed).into_owned());
             }
             if cancelled > 0 {
-                parts.push(format!("{cancelled} cancelled"));
+                parts.push(t!(app::FOLD_CANCELLED, count = cancelled).into_owned());
             }
             (glyph, color, parts.join(" · "))
         }

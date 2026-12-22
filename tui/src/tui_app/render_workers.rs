@@ -5,6 +5,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
     EMPTY_GUTTER, FOCUS_GUTTER, accent_color, accent_style, row_focus_bg, surface_bg,
@@ -39,18 +42,18 @@ pub fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_m
         area.height.saturating_sub(1),
     );
     let title = if state.workers_focused {
-        " ▸ Workers · focused"
+        t!(app::WORKERS_TITLE_FOCUSED)
     } else {
-        " Workers"
+        t!(app::WORKERS_TITLE)
     };
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(title, text_muted_style().add_modifier(Modifier::BOLD)),
             Span::styled(
                 if state.workers_focused {
-                    "  Esc unfocus"
+                    t!(app::WORKERS_UNFOCUS_HINT)
                 } else {
-                    ""
+                    "".into()
                 },
                 Style::default().fg(text_faint_color()),
             ),
@@ -60,7 +63,7 @@ pub fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_m
     if state.workers.is_empty() {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                " No active workers yet.",
+                t!(app::NO_WORKERS),
                 Style::default().fg(text_faint_color()),
             ))),
             list_area,
@@ -126,7 +129,7 @@ fn display_rows(state: &TuiState, compact: bool) -> Vec<DisplayRow> {
         session_id: None,
         depth: 0,
         primary: false,
-        left: "Lead".to_owned(),
+        left: t!(app::LEAD_LABEL).into_owned(),
         right: compact_label(&lead_right, 30),
         status: None,
         selected: false,
@@ -138,9 +141,9 @@ fn display_rows(state: &TuiState, compact: bool) -> Vec<DisplayRow> {
         let depth = worker_depth(state, node);
         let elapsed = node.elapsed_label();
         let activity = if worker_needs_approval(state, node) {
-            "approval required".to_owned()
+            t!(app::APPROVAL_REQUIRED).into_owned()
         } else if node.latest_activity_label().is_empty() {
-            "waiting for work".to_owned()
+            t!(app::WAITING_FOR_WORK).into_owned()
         } else {
             node.latest_activity_label()
         };
@@ -151,7 +154,7 @@ fn display_rows(state: &TuiState, compact: bool) -> Vec<DisplayRow> {
             .is_some_and(|selected| *selected == key);
         let right = elapsed.clone();
         if compact {
-            let mut compact_right = node.status.label().to_owned();
+            let mut compact_right = node.status.label().into_owned();
             if !elapsed.is_empty() {
                 compact_right.push_str(&format!(" {elapsed}"));
             }

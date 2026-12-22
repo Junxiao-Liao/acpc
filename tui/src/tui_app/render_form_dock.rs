@@ -5,6 +5,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::form_state::{
     FormLayout, FormState, QuestionFocus, QuestionForm, QuestionItem, QuestionKind,
 };
@@ -39,7 +42,14 @@ fn render_question_dock(
 ) {
     let max_h = ((area.height as usize) * 2 / 3).clamp(10, 26) as u16;
     let footer = question_footer(form, qform);
-    let inner = render_dock_chrome(frame, area, max_h, "Questions", "Ctrl+F hide", hit_map);
+    let inner = render_dock_chrome(
+        frame,
+        area,
+        max_h,
+        t!(app::FORM_QUESTIONS_TITLE).as_ref(),
+        t!(app::CTRL_F_HIDE).as_ref(),
+        hit_map,
+    );
     if inner.height < 4 || inner.width < 16 {
         return;
     }
@@ -77,7 +87,7 @@ fn render_question_dock(
     }
 
     if form.confirm_cancel && y < content_bottom {
-        let text = "Cancel questions? Enter/Y cancel · Esc/N keep · Ctrl+F hide";
+        let text = t!(app::FORM_CANCEL_CONFIRM_QUESTIONS);
         let mut spans = vec![Span::styled(
             format!("  {text}"),
             warn_style().add_modifier(Modifier::BOLD),
@@ -97,7 +107,7 @@ fn render_question_dock(
     } else if form.resolving && y < content_bottom {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                "  Resolving…",
+                t!(app::FORM_RESOLVING),
                 Style::default().fg(text_faint_color()),
             ))),
             Rect::new(inner.x, y, inner.width, 1),
@@ -140,7 +150,7 @@ fn render_question_tabs(
         col = col.saturating_add(lw + 1);
     }
     let submit_idx = qform.items.len();
-    let submit_label = " ✓ Submit ";
+    let submit_label = t!(app::FORM_SUBMIT_TAB);
     let sw = submit_label.width() as u16;
     if col.saturating_add(sw) <= max_x {
         let active = qform.is_in_review();
@@ -245,7 +255,7 @@ fn render_question_body(
                     item,
                     focus,
                     other_idx,
-                    "type custom answer...",
+                    t!(app::FORM_OTHER_PLACEHOLDER).as_ref(),
                     w,
                 );
             }
@@ -272,13 +282,13 @@ fn render_question_body(
                     item,
                     focus,
                     other_idx,
-                    "add custom option...",
+                    t!(app::FORM_CUSTOM_OPTION_PLACEHOLDER).as_ref(),
                     w,
                 );
             }
             if let Some(done_idx) = item.done_row_index() {
                 let focused = focus == QuestionFocus::Options && item.cursor == done_idx;
-                let btn = button_span("Next →", focused, accent_color());
+                let btn = button_span(t!(app::FORM_NEXT).as_ref(), focused, accent_color());
                 lines.push((
                     Line::from(vec![Span::raw("  "), btn]),
                     Some(HitTarget::FormOption(done_idx)),
@@ -303,7 +313,13 @@ fn render_question_body(
                     text_muted_style().bg(bg)
                 },
             )];
-            spans.extend(input.render_spans(editing, "type answer...", false, field_w, bg));
+            spans.extend(input.render_spans(
+                editing,
+                t!(app::FORM_ANSWER_PLACEHOLDER).as_ref(),
+                false,
+                field_w,
+                bg,
+            ));
             lines.push((padded_line(spans, w, bg, editing), None));
             if editing {
                 cursor_pos = Some(((4 + input.cursor_visual_col(field_w)) as u16, row_idx));
@@ -311,7 +327,11 @@ fn render_question_body(
         }
         QuestionKind::Boolean(val) => {
             let focused = focus == QuestionFocus::Options;
-            let label = if *val { "☑ Yes" } else { "☐ No" };
+            let label = if *val {
+                t!(app::FORM_YES)
+            } else {
+                t!(app::FORM_NO)
+            };
             let bg = if focused {
                 question_focus_bg()
             } else {
@@ -336,9 +356,9 @@ fn render_question_body(
     let editing = focus == QuestionFocus::Note;
     let row_idx = lines.len();
     let prefix = if editing {
-        "  ▸ Note: "
+        t!(app::FORM_NOTE_PREFIX_EDITING)
     } else {
-        "    Note: "
+        t!(app::FORM_NOTE_PREFIX)
     };
     let prefix_w = prefix.width();
     let field_w = w.saturating_sub(prefix_w + 2).max(10);
@@ -357,7 +377,7 @@ fn render_question_body(
     )];
     spans.extend(item.note_input.render_spans(
         editing,
-        "press n to add an optional note...",
+        t!(app::FORM_NOTE_PLACEHOLDER).as_ref(),
         false,
         field_w,
         bg,
@@ -420,33 +440,26 @@ fn render_question_body(
 
 fn question_footer(form: &FormState, qform: &QuestionForm) -> String {
     if form.confirm_cancel {
-        return "Enter/Y cancel · Esc/N keep editing · Ctrl+F hide".to_owned();
+        return t!(app::FORM_FOOTER_CANCEL).into_owned();
     }
     if qform.is_in_review() {
-        return "↑↓ choose · Enter confirm · ←/Shift+Tab back · Ctrl+F hide · Esc cancel"
-            .to_owned();
+        return t!(app::FORM_FOOTER_REVIEW).into_owned();
     }
     if matches!(qform.focus, QuestionFocus::Other | QuestionFocus::Note) {
-        return "Enter confirm · Esc back to options · Ctrl+F hide".to_owned();
+        return t!(app::FORM_FOOTER_OTHER).into_owned();
     }
     let Some(item) = qform.current_item() else {
-        return "Enter submit · Ctrl+F hide · Esc cancel".to_owned();
+        return t!(app::FORM_FOOTER_SUBMIT).into_owned();
     };
     match &item.kind {
         QuestionKind::SingleChoice { .. } if qform.hide_submit_tab() => {
-            "↑↓ move · 1-9/Enter submit · n note · Ctrl+F hide · Esc cancel".to_owned()
+            t!(app::FORM_FOOTER_SINGLE_SUBMIT).into_owned()
         }
-        QuestionKind::SingleChoice { .. } => {
-            "↑↓ move · 1-9/Enter select · n note · Ctrl+F hide · Esc cancel".to_owned()
-        }
-        QuestionKind::MultiChoice { .. } => {
-            "↑↓ move · Space/1-9 toggle · Enter next · n note · Ctrl+F hide · Esc cancel".to_owned()
-        }
-        QuestionKind::Boolean(_) => {
-            "Space/Enter toggle · n note · Ctrl+F hide · Esc cancel".to_owned()
-        }
+        QuestionKind::SingleChoice { .. } => t!(app::FORM_FOOTER_SINGLE_SELECT).into_owned(),
+        QuestionKind::MultiChoice { .. } => t!(app::FORM_FOOTER_MULTI).into_owned(),
+        QuestionKind::Boolean(_) => t!(app::FORM_FOOTER_BOOLEAN).into_owned(),
         QuestionKind::Text(_) | QuestionKind::Number { .. } => {
-            "Enter next · Ctrl+F hide · Esc cancel".to_owned()
+            t!(app::FORM_FOOTER_TEXT).into_owned()
         }
     }
 }
