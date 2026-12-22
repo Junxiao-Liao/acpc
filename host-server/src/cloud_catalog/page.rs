@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::strings::INVALID_CATALOG_PAGE;
 use crate::ApiError;
 
 const MAX_LIMIT: i64 = 100;
@@ -25,7 +26,7 @@ pub(super) struct CatalogPage {
 pub(super) fn parse(
     query: Result<Query<PageQuery>, QueryRejection>,
 ) -> Result<CatalogPage, ApiError> {
-    let invalid = || ApiError(StatusCode::BAD_REQUEST, "invalid catalog page");
+    let invalid = || ApiError(StatusCode::BAD_REQUEST, INVALID_CATALOG_PAGE);
     let Query(query) = query.map_err(|_| invalid())?;
     let limit = query.limit.unwrap_or(MAX_LIMIT);
     if !(1..=MAX_LIMIT).contains(&limit) {

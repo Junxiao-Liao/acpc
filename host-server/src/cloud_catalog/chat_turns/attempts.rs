@@ -14,12 +14,16 @@ use uuid::Uuid;
 use crate::ApiError;
 use crate::cloud_catalog::chat_turns::attempt_state::{
     ActiveAttempt, DurableTurnData, Preview, active, bounded_string, chat_channel, final_text,
-    idle, publish, wait_active,
+    idle, localized_preview, publish, wait_active,
 };
 use crate::cloud_catalog::chat_turns::attempt_store::{
     committed_turn_events, fingerprint, insert_attempt, load_attempt, mark_failed,
 };
 use crate::cloud_catalog::store::CloudCatalog;
+use crate::cloud_catalog::strings::{
+    HOSTED_CHAT_ATTEMPT_FAILED, HOSTED_CHAT_ATTEMPT_NOT_FOUND, HOSTED_CHAT_ATTEMPT_OUTCOME_UNKNOWN,
+    REQUEST_ID_INPUT_CONFLICT,
+};
 use crate::cloud_catalog::turn::{DurableTurn, TurnIdentity, TurnProgress};
 use crate::cloud_catalog::turn_admission::{TurnAdmission, TurnPermit};
 use crate::extract::{path_value, query_value};
@@ -55,10 +59,7 @@ pub(crate) async fn submit_attempt(
     };
     match load_attempt(&catalog, &owner, chat, request_id).await? {
         Some(row) if row.payload_hash != fingerprint => {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                "request id was already used with different input",
-            ));
+            return Err(ApiError(StatusCode::CONFLICT, REQUEST_ID_INPUT_CONFLICT));
         }
         Some(row) if row.status == "saved" => {
             let turn_id = row.turn_id.ok_or_else(unavailable)?;
@@ -66,7 +67,7 @@ pub(crate) async fn submit_attempt(
             return Ok(DurableTurn { events });
         }
         Some(row) if row.status == "failed" => {
-            return Err(ApiError(StatusCode::CONFLICT, "hosted chat attempt failed"));
+            return Err(ApiError(StatusCode::CONFLICT, HOSTED_CHAT_ATTEMPT_FAILED));
         }
         Some(_) => {
             let key = (owner.clone(), chat, request_id);
@@ -78,7 +79,7 @@ pub(crate) async fn submit_attempt(
             let Some(active) = active else {
                 return Err(ApiError(
                     StatusCode::CONFLICT,
-                    "hosted chat attempt outcome is unknown",
+                    HOSTED_CHAT_ATTEMPT_OUTCOME_UNKNOWN,
                 ));
             };
             return wait_active(active).await.map(|data| DurableTurn {
@@ -366,15 +367,15 @@ pub(crate) async fn get_attempt(
     let chat = path_value(id)?;
     let query = query_value(query)?;
     if let Some(preview) = active_preview(&owner, chat, query.request_id) {
-        return Ok(axum::Json(preview));
+        return Ok(axum::Json(localized_preview(preview)));
     }
     let row = load_attempt(&catalog, &owner, chat, query.request_id)
         .await?
         .ok_or(ApiError(
             StatusCode::NOT_FOUND,
-            "hosted chat attempt not found",
+            HOSTED_CHAT_ATTEMPT_NOT_FOUND,
         ))?;
-    Ok(axum::Json(Preview {
+    Ok(axum::Json(localized_preview(Preview {
         status: match row.status.as_str() {
             "saved" => "saved",
             "failed" => "failed",
@@ -385,7 +386,7 @@ pub(crate) async fn get_attempt(
         text: row.text,
         head: row.head,
         error: row.error,
-    }))
+    })))
 }
 
 fn active_preview(owner: &str, chat: Uuid, request_id: Uuid) -> Option<Preview> {
@@ -446,6 +447,7 @@ pub(crate) async fn preview(
 }
 
 fn sse_event(preview: Preview) -> SseEvent {
+    let preview = localized_preview(preview);
     SseEvent::default()
         .event("preview")
         .data(serde_json::to_string(&preview).unwrap_or_else(|_| "{}".to_owned()))

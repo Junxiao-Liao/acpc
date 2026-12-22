@@ -2,6 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::http::StatusCode;
 
+use super::strings::{CATALOG_UNAVAILABLE, CHAT_CURSOR_CHANGED, CHAT_NOT_FOUND};
 use crate::ApiError;
 
 pub(super) async fn chat_project_context(
@@ -19,21 +20,18 @@ pub(super) async fn chat_project_context(
     .map_err(|_| super::store::unavailable())?;
     let row = rows
         .first()
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?;
+        .ok_or(ApiError(StatusCode::NOT_FOUND, CHAT_NOT_FOUND))?;
     let instructions = super::store::text_field(row, 0)?;
     let project_id = super::store::optional_text(row, 1)?;
     Ok((instructions, project_id))
 }
 
 pub(crate) fn stale_cursor() -> ApiError {
-    ApiError(StatusCode::CONFLICT, "cloud chat cursor changed")
+    ApiError(StatusCode::CONFLICT, CHAT_CURSOR_CHANGED)
 }
 
 pub(super) fn unavailable() -> ApiError {
-    ApiError(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "cloud catalog unavailable",
-    )
+    ApiError(StatusCode::INTERNAL_SERVER_ERROR, CATALOG_UNAVAILABLE)
 }
 
 pub(super) fn now_ms() -> i64 {

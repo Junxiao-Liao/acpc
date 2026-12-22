@@ -22,6 +22,7 @@ mod schema;
 mod store;
 #[cfg(feature = "cloud-catalog")]
 mod store_helpers;
+mod strings;
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 mod turn;
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
@@ -53,7 +54,10 @@ impl CatalogRoutes {
 
     #[cfg(not(feature = "cloud-catalog"))]
     pub(crate) async fn open(path: Option<&Path>) -> anyhow::Result<Self> {
-        anyhow::ensure!(path.is_none(), "embedded cloud catalog is not enabled");
+        anyhow::ensure!(
+            path.is_none(),
+            rust_i18n::t!(strings::EMBEDDED_CLOUD_CATALOG_NOT_ENABLED).to_string()
+        );
         Ok(Self {})
     }
 

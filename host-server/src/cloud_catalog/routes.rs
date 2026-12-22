@@ -14,11 +14,24 @@ use super::records::{
     valid_title,
 };
 use super::store::CloudCatalog;
+use super::strings::{
+    HOSTED_RUNTIME_UNAVAILABLE, INVALID_DEFAULT_HARNESS, INVALID_DEFAULT_MODEL,
+    INVALID_FILE_CONTENT, INVALID_FILE_NAME, INVALID_INSTRUCTIONS, INVALID_TITLE,
+};
+#[cfg(target_os = "linux")]
+use super::strings::{
+    HOSTED_TARGET_LAUNCH_OR_MODEL_VALIDATION_FAILED, INVALID_HARNESS, INVALID_MODEL,
+    PROJECT_DEFAULT_MODEL_HAS_NO_HOSTED_TARGET, REQUESTED_HOSTED_TARGET_UNAVAILABLE,
+    REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
+};
 use crate::ApiError;
 use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
+use crate::strings::INVALID_REPLAY_CURSOR;
+#[cfg(target_os = "linux")]
+use crate::strings::INVALID_THOUGHT_LEVEL;
 use crate::{hosted_stream, hosted_stream::StreamAccess};
 
 pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
@@ -143,7 +156,7 @@ async fn chat_events(
     let query = query_value(query)?;
     let after_seq = query.after_seq.unwrap_or(0);
     if after_seq < 0 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid replay cursor"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_REPLAY_CURSOR));
     }
     let events = catalog.replay(&owner, id, after_seq).await?;
     Ok(Json(events))
@@ -171,10 +184,7 @@ async fn chat_history(
 
 #[cfg(not(target_os = "linux"))]
 async fn chat_history() -> Result<Json<acpc_protocol::history::HistoryPage>, ApiError> {
-    Err(ApiError(
-        StatusCode::NOT_FOUND,
-        "hosted runtime unavailable",
-    ))
+    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))
 }
 
 #[cfg(target_os = "linux")]
@@ -183,20 +193,17 @@ async fn cloud_targets(
     headers: HeaderMap,
 ) -> Result<Json<super::chat_turns::routing::TargetsResponse>, ApiError> {
     hosted_auth::authenticated_email(&auth, &headers).await?;
-    let runtime = auth.runtime.clone().ok_or(ApiError(
-        StatusCode::NOT_FOUND,
-        "hosted runtime unavailable",
-    ))?;
+    let runtime = auth
+        .runtime
+        .clone()
+        .ok_or(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))?;
     let response = super::chat_turns::routing::targets_response(&runtime, None, None)?;
     Ok(Json(response))
 }
 
 #[cfg(not(target_os = "linux"))]
 async fn cloud_targets() -> Result<Json<serde_json::Value>, ApiError> {
-    Err(ApiError(
-        StatusCode::NOT_FOUND,
-        "hosted runtime unavailable",
-    ))
+    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))
 }
 
 #[cfg(target_os = "linux")]
@@ -208,10 +215,10 @@ async fn chat_targets(
 ) -> Result<Json<super::chat_turns::routing::TargetsResponse>, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
-    let runtime = auth.runtime.clone().ok_or(ApiError(
-        StatusCode::NOT_FOUND,
-        "hosted runtime unavailable",
-    ))?;
+    let runtime = auth
+        .runtime
+        .clone()
+        .ok_or(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))?;
     let effective =
         match super::chat_turns::routing::effective_target(&catalog, &runtime, &owner, id).await {
             Ok(effective) => Some(effective),
@@ -239,10 +246,7 @@ async fn chat_targets(
 
 #[cfg(not(target_os = "linux"))]
 async fn chat_targets() -> Result<Json<serde_json::Value>, ApiError> {
-    Err(ApiError(
-        StatusCode::NOT_FOUND,
-        "hosted runtime unavailable",
-    ))
+    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))
 }
 
 #[cfg(target_os = "linux")]
@@ -258,25 +262,22 @@ async fn switch_chat(
     let id = path_value(id)?;
     let body = json_body(body)?;
     let harness =
-        valid_title(&body.harness).ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid harness"))?;
+        valid_title(&body.harness).ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_HARNESS))?;
     let model = valid_optional_identifier(body.model)
-        .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid model"))?;
-    let runtime = auth.runtime.clone().ok_or(ApiError(
-        StatusCode::NOT_FOUND,
-        "hosted runtime unavailable",
-    ))?;
-    let (_, target) = runtime.target(Some(&harness)).map_err(|_| {
-        ApiError(
-            StatusCode::CONFLICT,
-            "requested hosted target is unavailable",
-        )
-    })?;
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_MODEL))?;
+    let runtime = auth
+        .runtime
+        .clone()
+        .ok_or(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))?;
+    let (_, target) = runtime
+        .target(Some(&harness))
+        .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?;
     let model = match model {
         Some(model) if target.models.contains_key(&model) => model,
         Some(_) => {
             return Err(ApiError(
                 StatusCode::CONFLICT,
-                "requested model is unavailable for target",
+                REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
             ));
         }
         None => target.default_model.clone(),
@@ -291,7 +292,7 @@ async fn switch_chat(
             .map_err(|_| {
                 ApiError(
                     StatusCode::BAD_GATEWAY,
-                    "hosted target launch or model validation failed",
+                    HOSTED_TARGET_LAUNCH_OR_MODEL_VALIDATION_FAILED,
                 )
             })?;
         crate::cloud_catalog::turn::capture_effort_options(
@@ -318,10 +319,7 @@ async fn switch_chat(
     body: Result<Json<ChatSwitchInput>, JsonRejection>,
 ) -> Result<Json<Vec<SessionEvent>>, ApiError> {
     let _ = (auth, headers, path_value(id)?, json_body(body)?);
-    Err(ApiError(
-        StatusCode::NOT_FOUND,
-        "hosted runtime unavailable",
-    ))
+    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))
 }
 
 #[cfg(target_os = "linux")]
@@ -337,13 +335,10 @@ async fn set_chat_effort(
     let body = json_body(body)?;
     let effort = body.thought_level.trim().to_owned();
     if effort.is_empty() || effort.len() > 120 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid thought level"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL));
     }
     if auth.runtime.is_none() {
-        return Err(ApiError(
-            StatusCode::NOT_FOUND,
-            "hosted runtime unavailable",
-        ));
+        return Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE));
     }
     catalog.chat_exists(&owner, id).await?;
     commit(async move {
@@ -355,10 +350,7 @@ async fn set_chat_effort(
 
 #[cfg(not(target_os = "linux"))]
 async fn set_chat_effort() -> Result<Json<serde_json::Value>, ApiError> {
-    Err(ApiError(
-        StatusCode::NOT_FOUND,
-        "hosted runtime unavailable",
-    ))
+    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))
 }
 
 async fn create_project(
@@ -369,13 +361,12 @@ async fn create_project(
 ) -> Result<(StatusCode, Json<ProjectRecord>), ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let body = json_body(body)?;
-    let title =
-        valid_title(&body.title).ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid title"))?;
+    let title = valid_title(&body.title).ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_TITLE))?;
     let instructions = validate_instructions(body.instructions.unwrap_or_default())?;
     let default_harness = valid_optional_identifier(body.default_harness)
-        .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default harness"))?;
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_DEFAULT_HARNESS))?;
     let default_model = valid_optional_identifier(body.default_model)
-        .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default model"))?;
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_DEFAULT_MODEL))?;
     validate_project_defaults(&auth, default_harness.as_deref(), default_model.as_deref())?;
     let record = commit(async move {
         catalog
@@ -400,14 +391,14 @@ async fn update_project(
     let default_harness = match body.default_harness {
         Some(value) => Some(
             valid_optional_identifier(value)
-                .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default harness"))?,
+                .ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_DEFAULT_HARNESS))?,
         ),
         None => None,
     };
     let default_model = match body.default_model {
         Some(value) => Some(
             valid_optional_identifier(value)
-                .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid default model"))?,
+                .ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_DEFAULT_MODEL))?,
         ),
         None => None,
     };
@@ -451,8 +442,8 @@ async fn add_project_file(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
-    let name = valid_file_name(&body.name)
-        .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid file name"))?;
+    let name =
+        valid_file_name(&body.name).ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_FILE_NAME))?;
     let content = validate_note_content(body.content)?;
     let record =
         commit(async move { catalog.add_project_file(owner, id, name, content).await }).await?;
@@ -496,8 +487,7 @@ async fn create_chat(
 ) -> Result<(StatusCode, Json<ChatRecord>), ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let body = json_body(body)?;
-    let title =
-        valid_title(&body.title).ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid title"))?;
+    let title = valid_title(&body.title).ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_TITLE))?;
     let project_id = body.project_id;
     let requested_id = body.id;
     let record = commit(async move {
@@ -532,30 +522,24 @@ fn validate_project_defaults(
     let host_default = runtime.target(None).ok().map(|(harness, _)| harness);
     let effective_harness = harness.or(host_default);
     if let Some(harness) = effective_harness {
-        runtime.target(Some(harness)).map_err(|_| {
-            ApiError(
-                StatusCode::CONFLICT,
-                "requested hosted target is unavailable",
-            )
-        })?;
+        runtime
+            .target(Some(harness))
+            .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?;
     }
     if let Some(model) = model {
         let Some(harness) = effective_harness else {
             return Err(ApiError(
                 StatusCode::CONFLICT,
-                "project default model has no hosted target",
+                PROJECT_DEFAULT_MODEL_HAS_NO_HOSTED_TARGET,
             ));
         };
-        let (_, target) = runtime.target(Some(harness)).map_err(|_| {
-            ApiError(
-                StatusCode::CONFLICT,
-                "requested hosted target is unavailable",
-            )
-        })?;
+        let (_, target) = runtime
+            .target(Some(harness))
+            .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?;
         if !target.models.contains_key(model) {
             return Err(ApiError(
                 StatusCode::CONFLICT,
-                "requested model is unavailable for target",
+                REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
             ));
         }
     }
@@ -577,7 +561,7 @@ fn validate_instructions(instructions: String) -> Result<String, ApiError> {
             .chars()
             .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
     {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid instructions"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_INSTRUCTIONS));
     }
     Ok(instructions)
 }
@@ -589,7 +573,7 @@ fn validate_note_content(content: String) -> Result<String, ApiError> {
             .chars()
             .any(|ch| ch.is_control() && ch != '\n' && ch != '\t' && ch != '\r')
     {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid file content"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_FILE_CONTENT));
     }
     Ok(content)
 }

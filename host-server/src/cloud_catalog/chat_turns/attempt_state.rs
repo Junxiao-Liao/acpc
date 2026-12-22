@@ -77,6 +77,13 @@ pub(crate) fn publish(owner: &str, chat: Uuid, active: &ActiveAttempt, preview: 
     chat_channel(owner, chat).send_replace(preview);
 }
 
+pub(crate) fn localized_preview(mut preview: Preview) -> Preview {
+    if let Some(error) = preview.error {
+        preview.error = Some(crate::localized_text(&error));
+    }
+    preview
+}
+
 pub(crate) fn final_text(events: &[SessionEvent]) -> Option<&str> {
     events.iter().rev().find_map(|event| match &event.event {
         Event::AgentUpdate { update }

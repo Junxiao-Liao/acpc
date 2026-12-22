@@ -6,6 +6,10 @@ use serde_json::json;
 
 use crate::ApiError;
 use crate::cloud_catalog::chat_turns::context::Exchange;
+use crate::cloud_catalog::strings::{
+    HOSTED_COMPACTION_FAILED, HOSTED_COMPACTION_NO_PROGRESS, HOSTED_COMPACTION_RUNTIME_FAILED,
+    HOSTED_PROMPT_TEMPLATE_INVALID,
+};
 use crate::hosted_runtime::HostedRuntime;
 use crate::hosted_runtime::{ModelBudget, Target};
 
@@ -23,7 +27,7 @@ pub(crate) async fn summarize(
     if exchanges.is_empty() {
         return Err(ApiError(
             StatusCode::CONFLICT,
-            "hosted context compaction made no progress",
+            HOSTED_COMPACTION_NO_PROGRESS,
         ));
     }
     let quoted: Vec<_> = exchanges
@@ -37,7 +41,7 @@ pub(crate) async fn summarize(
             .map_err(|_| {
                 ApiError(
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    "hosted prompt template invalid",
+                    HOSTED_PROMPT_TEMPLATE_INVALID,
                 )
             })?;
     let prompt = acpc_core::prompts::render(
@@ -48,14 +52,14 @@ pub(crate) async fn summarize(
     .map_err(|_| {
         ApiError(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "hosted prompt template invalid",
+            HOSTED_PROMPT_TEMPLATE_INVALID,
         )
     })?;
     crate::cloud_catalog::chat_turns::budget::ensure_fits(budget, &prompt)?;
     let mut session = runtime
         .start_target(target, model, None, false)
         .await
-        .map_err(|_| ApiError(StatusCode::BAD_GATEWAY, "hosted compaction runtime failed"))?;
+        .map_err(|_| ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_RUNTIME_FAILED))?;
     if let Some(effort) = effort {
         acpc_core::apply_thought_level_if_available(&mut session, effort).await;
     }
@@ -70,16 +74,13 @@ pub(crate) async fn summarize(
         })
         .await;
     session.shutdown().await;
-    result.map_err(|_| ApiError(StatusCode::BAD_GATEWAY, "hosted compaction failed"))?;
+    result.map_err(|_| ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED))?;
     let answer = Arc::into_inner(answer)
         .and_then(|answer| answer.into_inner().ok())
         .map(|collector| collector.into_text())
         .unwrap_or_default();
     if answer.trim().is_empty() {
-        return Err(ApiError(
-            StatusCode::BAD_GATEWAY,
-            "hosted compaction failed",
-        ));
+        return Err(ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED));
     }
     Ok(answer)
 }

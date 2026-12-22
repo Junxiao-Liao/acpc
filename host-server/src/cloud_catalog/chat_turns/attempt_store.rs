@@ -6,6 +6,7 @@ use uuid::Uuid;
 use crate::ApiError;
 use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::CloudCatalog;
+use crate::cloud_catalog::strings::HOSTED_CHAT_ATTEMPT_ALREADY_RUNNING;
 
 pub(crate) struct AttemptRow {
     pub payload_hash: String,
@@ -84,12 +85,7 @@ pub(crate) async fn insert_attempt(
         .updated_at_ms(now)
         .exec(&mut db)
         .await
-        .map_err(|_| {
-            ApiError(
-                StatusCode::CONFLICT,
-                "hosted chat attempt is already running",
-            )
-        })?;
+        .map_err(|_| ApiError(StatusCode::CONFLICT, HOSTED_CHAT_ATTEMPT_ALREADY_RUNNING))?;
     Ok(())
 }
 

@@ -12,6 +12,12 @@ use uuid::Uuid;
 
 use super::chat_turns::{budget, compaction, context};
 use super::store::{CloudCatalog, SummaryCommit, TurnCommitMeta};
+use super::strings::{
+    HOSTED_CHAT_CAPACITY_NOT_CONFIGURED, HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY,
+    HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY, HOSTED_CHAT_RUNTIME_UNAVAILABLE, HOSTED_CHAT_TURN_FAILED,
+    HOSTED_COMPACTION_NO_PROGRESS, INVALID_CHAT_TURN, REQUESTED_HOSTED_TARGET_UNAVAILABLE,
+    REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
+};
 use super::turn_admission::{TurnAdmission, TurnPermit};
 use super::turn_payload;
 use crate::ApiError;
@@ -66,7 +72,7 @@ pub(super) async fn submit(
     let id = path_value(id)?;
     let body = json_body(body)?;
     if body.text.trim().is_empty() || body.after_seq < 0 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid chat turn"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_CHAT_TURN));
     }
     let committed = super::chat_turns::attempts::submit_attempt(
         auth,
@@ -102,20 +108,20 @@ pub(super) async fn execute_durable_turn(
             .as_ref()
             .ok_or(ApiError(
                 StatusCode::SERVICE_UNAVAILABLE,
-                "hosted chat runtime unavailable",
+                HOSTED_CHAT_RUNTIME_UNAVAILABLE,
             ))?
             .clone();
         if !runtime.has_targets() {
             return Err(ApiError(
                 StatusCode::PAYLOAD_TOO_LARGE,
-                "hosted chat capacity is not configured",
+                HOSTED_CHAT_CAPACITY_NOT_CONFIGURED,
             ));
         }
         let lease = runtime.acquire_workspace(id).await?;
         let snapshot = context::turn_snapshot(&catalog, &runtime, &owner, id, after_seq).await?;
         let (_, target) = runtime
             .target(Some(&snapshot.choice.harness))
-            .map_err(|_| ApiError(StatusCode::CONFLICT, "requested hosted target is unavailable"))?;
+            .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?;
         let target = target.clone();
         let model_budget = target
             .models
@@ -123,7 +129,7 @@ pub(super) async fn execute_durable_turn(
             .cloned()
             .ok_or(ApiError(
                 StatusCode::CONFLICT,
-                "requested model is unavailable for target",
+                REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
             ))?;
         let plan = prepare_prompt(
             &runtime,
@@ -218,7 +224,7 @@ async fn prepare_prompt(
         if error.0 == StatusCode::PAYLOAD_TOO_LARGE {
             return Err(ApiError(
                 StatusCode::PAYLOAD_TOO_LARGE,
-                "hosted chat input exceeds configured model capacity",
+                HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY,
             ));
         }
         return Err(error);
@@ -246,7 +252,7 @@ async fn prepare_prompt(
     if snapshot.exchanges.is_empty() {
         return Err(ApiError(
             StatusCode::PAYLOAD_TOO_LARGE,
-            "hosted chat input exceeds configured model capacity",
+            HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY,
         ));
     }
     if let Some(progress) = progress {
@@ -258,7 +264,7 @@ async fn prepare_prompt(
         if covered >= snapshot.exchanges.len() {
             return Err(ApiError(
                 StatusCode::PAYLOAD_TOO_LARGE,
-                "hosted chat context exceeds configured model capacity",
+                HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY,
             ));
         }
         let end = compaction_end(&snapshot.exchanges, covered, batch, model_budget)?;
@@ -312,7 +318,7 @@ async fn prepare_prompt(
             Err(error) if error.0 == StatusCode::PAYLOAD_TOO_LARGE => {
                 return Err(ApiError(
                     StatusCode::PAYLOAD_TOO_LARGE,
-                    "hosted context compaction made no progress",
+                    HOSTED_COMPACTION_NO_PROGRESS,
                 ));
             }
             Err(error) => return Err(error),
@@ -321,13 +327,13 @@ async fn prepare_prompt(
     if covered == 0 {
         return Err(ApiError(
             StatusCode::PAYLOAD_TOO_LARGE,
-            "hosted context compaction made no progress",
+            HOSTED_COMPACTION_NO_PROGRESS,
         ));
     }
     budget::ensure_fits(model_budget, &prompt)?;
     let summary_text = summary.ok_or(ApiError(
         StatusCode::PAYLOAD_TOO_LARGE,
-        "hosted context compaction made no progress",
+        HOSTED_COMPACTION_NO_PROGRESS,
     ))?;
     Ok(PromptPlan {
         prompt,
@@ -483,5 +489,5 @@ fn bound_text(text: &str) -> &str {
 }
 
 fn runtime_error() -> ApiError {
-    ApiError(StatusCode::BAD_GATEWAY, "hosted chat turn failed")
+    ApiError(StatusCode::BAD_GATEWAY, HOSTED_CHAT_TURN_FAILED)
 }

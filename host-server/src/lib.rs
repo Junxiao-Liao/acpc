@@ -98,7 +98,7 @@ impl From<ApiError> for DetailedError {
     }
 }
 
-fn localized_text(text: &str) -> String {
+pub(crate) fn localized_text(text: &str) -> String {
     crate::_rust_i18n_try_translate(&rust_i18n::locale(), text)
         .map(|text| text.into_owned())
         .unwrap_or_else(|| text.to_owned())

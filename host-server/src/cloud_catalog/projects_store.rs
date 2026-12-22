@@ -7,6 +7,7 @@ use super::records::{ProjectFileRecord, ProjectRecord};
 use super::store::{
     CloudCatalog, ensure_project_exists, int_field, now_ms, optional_text, text_field, unavailable,
 };
+use super::strings::{PROJECT_FILE_NOT_FOUND, PROJECT_NOT_FOUND};
 use crate::ApiError;
 
 impl CloudCatalog {
@@ -66,7 +67,7 @@ impl CloudCatalog {
         .await
         .map_err(|_| unavailable())?;
         let Some(row) = rows.first() else {
-            return Err(ApiError(StatusCode::NOT_FOUND, "cloud project not found"));
+            return Err(ApiError(StatusCode::NOT_FOUND, PROJECT_NOT_FOUND));
         };
         Ok((optional_text(row, 0)?, optional_text(row, 1)?))
     }
@@ -91,7 +92,7 @@ impl CloudCatalog {
         .await
         .map_err(|_| unavailable())?;
         let Some(row) = rows.first() else {
-            return Err(ApiError(StatusCode::NOT_FOUND, "cloud project not found"));
+            return Err(ApiError(StatusCode::NOT_FOUND, PROJECT_NOT_FOUND));
         };
         let title = text_field(row, 0)?;
         let current_instructions = text_field(row, 1)?;
@@ -252,7 +253,7 @@ impl CloudCatalog {
         .await
         .map_err(|_| unavailable())?;
         if affected == 0 {
-            return Err(ApiError(StatusCode::NOT_FOUND, "project file not found"));
+            return Err(ApiError(StatusCode::NOT_FOUND, PROJECT_FILE_NOT_FOUND));
         }
         self.catalog_changes.notify(&owner);
         Ok(())

@@ -5,6 +5,7 @@ use uuid::Uuid;
 use crate::ApiError;
 use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::CloudCatalog;
+use crate::cloud_catalog::strings::{CHAT_NOT_FOUND, REQUESTED_HOSTED_TARGET_UNAVAILABLE};
 use crate::hosted_runtime::HostedRuntime;
 
 #[derive(Clone)]
@@ -107,7 +108,7 @@ pub(crate) async fn effective_target(
     .map_err(|_| unavailable())?;
     let row = rows
         .first()
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?;
+        .ok_or(ApiError(StatusCode::NOT_FOUND, CHAT_NOT_FOUND))?;
     let chat_harness = crate::cloud_catalog::store::optional_text(row, 0)?;
     let chat_model = crate::cloud_catalog::store::optional_text(row, 1)?;
     let project_harness = crate::cloud_catalog::store::optional_text(row, 2)?;
@@ -221,10 +222,7 @@ pub(crate) async fn commit_switch(
 }
 
 fn unavailable_target() -> ApiError {
-    ApiError(
-        StatusCode::CONFLICT,
-        "requested hosted target is unavailable",
-    )
+    ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE)
 }
 
 fn unavailable() -> ApiError {

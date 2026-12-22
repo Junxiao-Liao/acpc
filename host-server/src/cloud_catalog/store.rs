@@ -12,6 +12,7 @@ use super::changes::CatalogChanges;
 use super::orm;
 use super::page::CatalogPage;
 use super::records::ChatRecord;
+use super::strings::{CHAT_CREATION_REQUEST_CONFLICT, CHAT_NOT_FOUND, PROJECT_NOT_FOUND};
 use crate::ApiError;
 
 pub(crate) use super::store_helpers::stale_cursor;
@@ -158,7 +159,7 @@ impl CloudCatalog {
             .await
             .map_err(|_| unavailable())?;
         if rows.is_empty() {
-            return Err(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"));
+            return Err(ApiError(StatusCode::NOT_FOUND, CHAT_NOT_FOUND));
         }
         Ok(())
     }
@@ -182,7 +183,7 @@ impl CloudCatalog {
         .map_err(|_| unavailable())?;
         let row = rows
             .first()
-            .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?;
+            .ok_or(ApiError(StatusCode::NOT_FOUND, CHAT_NOT_FOUND))?;
         let head = int_field(row, 0)?;
         if head != expected_seq {
             return Err(stale_cursor());
@@ -239,7 +240,7 @@ impl CloudCatalog {
                 if existing_project != project_text || existing_title != title {
                     return Err(ApiError(
                         StatusCode::CONFLICT,
-                        "chat creation request was already used with different input",
+                        CHAT_CREATION_REQUEST_CONFLICT,
                     ));
                 }
                 let record = ChatRecord {
@@ -516,7 +517,7 @@ pub(super) async fn ensure_project_exists(
         .await
         .map_err(|_| unavailable())?;
     if rows.is_empty() {
-        return Err(ApiError(StatusCode::NOT_FOUND, "cloud project not found"));
+        return Err(ApiError(StatusCode::NOT_FOUND, PROJECT_NOT_FOUND));
     }
     Ok(())
 }

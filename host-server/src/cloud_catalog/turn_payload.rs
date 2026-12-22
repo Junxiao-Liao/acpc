@@ -2,6 +2,7 @@ use serde_json::json;
 
 use crate::ApiError;
 use crate::cloud_catalog::chat_turns::context::Exchange;
+use crate::cloud_catalog::strings::HOSTED_PROMPT_TEMPLATE_INVALID;
 use axum::http::StatusCode;
 
 const TURN_WRAPPER: &str = include_str!("../../prompts/cloud/turn_wrapper.md");
@@ -44,13 +45,13 @@ pub(super) fn build(
     let payload = serde_json::to_string(&payload).map_err(|_| {
         ApiError(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "hosted prompt template invalid",
+            HOSTED_PROMPT_TEMPLATE_INVALID,
         )
     })?;
     acpc_core::prompts::render(source, template, &[("payload", &payload)]).map_err(|_| {
         ApiError(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "hosted prompt template invalid",
+            HOSTED_PROMPT_TEMPLATE_INVALID,
         )
     })
 }

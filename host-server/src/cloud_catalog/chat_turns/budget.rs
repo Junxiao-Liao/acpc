@@ -1,6 +1,9 @@
 use axum::http::StatusCode;
 
 use crate::ApiError;
+use crate::cloud_catalog::strings::{
+    CONFIGURED_MODEL_TOKENIZER_UNSUPPORTED, HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY,
+};
 use crate::hosted_runtime::ModelBudget;
 
 pub(crate) fn count_tokens(tokenizer: &str, text: &str) -> Result<usize, ApiError> {
@@ -36,15 +39,12 @@ pub(crate) fn fits(budget: &ModelBudget, text: &str) -> Result<bool, ApiError> {
 }
 
 fn tokenizer_error() -> ApiError {
-    ApiError(
-        StatusCode::CONFLICT,
-        "configured model tokenizer is unsupported",
-    )
+    ApiError(StatusCode::CONFLICT, CONFIGURED_MODEL_TOKENIZER_UNSUPPORTED)
 }
 
 fn capacity_error() -> ApiError {
     ApiError(
         StatusCode::PAYLOAD_TOO_LARGE,
-        "hosted chat context exceeds configured model capacity",
+        HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY,
     )
 }

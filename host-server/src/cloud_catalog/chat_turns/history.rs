@@ -7,6 +7,8 @@ use crate::ApiError;
 use crate::cloud_catalog::chat_turns::context;
 use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::CloudCatalog;
+use crate::cloud_catalog::strings::CHAT_NOT_FOUND;
+use crate::strings::INVALID_HISTORY_CURSOR;
 
 pub(crate) async fn history_page(
     catalog: &CloudCatalog,
@@ -15,7 +17,7 @@ pub(crate) async fn history_page(
     before: Option<i64>,
 ) -> Result<HistoryPage, ApiError> {
     if before.is_some_and(|before| before < 1) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid history cursor"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_HISTORY_CURSOR));
     }
     context::ensure_index(catalog, owner, chat).await?;
     let mut db = catalog.db();
@@ -32,7 +34,7 @@ pub(crate) async fn history_page(
         .first()
         .map(|row| crate::cloud_catalog::store::int_field(row, 0))
         .transpose()?
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?;
+        .ok_or(ApiError(StatusCode::NOT_FOUND, CHAT_NOT_FOUND))?;
     let head = before.map_or(store_head, |before| (before - 1).min(store_head));
     let index_rows = orm::ChatTurnIndexRow::filter(
         orm::ChatTurnIndexRow::fields()

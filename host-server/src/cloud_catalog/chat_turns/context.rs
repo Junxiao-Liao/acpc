@@ -9,6 +9,7 @@ use crate::ApiError;
 use crate::cloud_catalog::chat_turns::{derived, routing};
 use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::CloudCatalog;
+use crate::cloud_catalog::strings::{CHAT_NOT_FOUND, REQUESTED_HOSTED_TARGET_UNAVAILABLE};
 use crate::hosted_runtime::HostedRuntime;
 
 pub(crate) const SUMMARY_VERSION: i64 = 2;
@@ -72,7 +73,7 @@ pub(crate) async fn turn_snapshot(
     .map_err(|_| unavailable())?;
     let row = rows
         .first()
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?;
+        .ok_or(ApiError(StatusCode::NOT_FOUND, CHAT_NOT_FOUND))?;
     let instructions = text_field(row, 0)?;
     let project_id = optional_text(row, 1)?;
     let chat_harness = optional_text(row, 2)?;
@@ -533,10 +534,7 @@ async fn repair_index(
 }
 
 fn unavailable_target() -> ApiError {
-    ApiError(
-        StatusCode::CONFLICT,
-        "requested hosted target is unavailable",
-    )
+    ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE)
 }
 
 fn unavailable() -> ApiError {
