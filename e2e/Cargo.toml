@@ -24,6 +24,10 @@ tempfile = "3"
 vt100 = "0.18"
 
 [dev-dependencies]
+base64.workspace = true
+rcgen = "0.14"
+rustls.workspace = true
+tokio-rustls = { version = "0.26", default-features = false }
 jsonschema = "0.62"
 regex = "1"
 unicode-width = "0.2"
