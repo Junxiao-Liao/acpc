@@ -6,7 +6,9 @@ use rust_i18n::t;
 use serde_json::Value;
 use tokio::time::timeout;
 
-use crate::diagnostics::{LogFields, StderrCapture, WireTracer, log_error};
+use crate::diagnostics::{
+    LogFields, StderrCapture, WireTracer, log_error, redact_json_value, redact_secrets,
+};
 use crate::transport::WireTransport;
 use strings::{
     CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, REQUEST_ID_OVERFLOW, REQUEST_TIMED_OUT, RPC_ERROR,
@@ -146,17 +148,13 @@ impl Peer {
 }
 
 pub fn format_rpc_error(error: &RpcError) -> String {
-    let base = t!(
-        RPC_ERROR,
-        code = error.code,
-        message = error.message.as_str()
-    )
-    .to_string();
+    let message = redact_secrets(&error.message);
+    let base = t!(RPC_ERROR, code = error.code, message = message.as_str()).to_string();
     let Some(data) = error.data.as_ref().filter(|data| !data.is_null()) else {
         return base;
     };
-    let rendered =
-        serde_json::to_string(data).unwrap_or_else(|_| t!(UNSERIALIZABLE_DATA).to_string());
+    let rendered = serde_json::to_string(&redact_json_value(data))
+        .unwrap_or_else(|_| t!(UNSERIALIZABLE_DATA).to_string());
     let bounded: String = rendered.chars().take(400).collect();
     let suffix = if rendered.chars().count() > 400 {
         "…"
