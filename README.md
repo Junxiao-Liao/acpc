@@ -135,10 +135,10 @@ cargo nextest run --locked -p acpc-e2e
 
 CI runs the full Rust suite on Linux and the Rust static rules on all three platforms. Legacy checks remain enabled for coverage not yet migrated to Rust.
 
-On Linux, run the real `lh` parallel-worker check with `ACPC_LH_BIN` pointing to an absolute path to a local build or release:
+On Linux, run the real `lh` checks for parallel workers, native resume, and remembered model effort with `ACPC_LH_BIN` pointing to an absolute path to a local build or release:
 
 ```sh
-ACPC_LH_BIN=/path/to/lh cargo nextest run --locked -p acpc-e2e --test released_harnesses --run-ignored only
+ACPC_LH_BIN=/path/to/lh cargo nextest run --locked -p acpc-e2e --test released_harnesses --run-ignored only -E 'test(/(^|::)lh_/)'
 ```
 
-The test installs a local fixture provider in a temporary home directory. CI runs it against the pinned `lh` release in a loopback-only network namespace.
+The tests install local fixture providers in temporary home directories. CI runs them against the pinned `lh` release in a loopback-only network namespace. To run the separate Rust checks for native Codex resume and delegation, set `ACPC_CODEX_BIN=/path/to/codex-acp` instead and change the filter to `test(/(^|::)codex_/)`.
