@@ -6,6 +6,7 @@ pub mod fake_acp_runtime;
 pub mod fake_acp_session;
 pub mod fake_acp_spec;
 pub mod fake_acp_steps;
+pub mod fake_acp_steps_worker;
 pub mod fake_acp_turns;
 pub mod host_client;
 pub mod interactive;

@@ -1,4 +1,6 @@
 mod orchestration_support;
+#[path = "orchestration_support/surface.rs"]
+mod surface;
 #[path = "orchestration_support/validation.rs"]
 mod validation;
 
@@ -8,10 +10,10 @@ use acpc_e2e::fake_acp_spec::{
     Step, VarExtraction,
 };
 use orchestration_support::{
-    assert_logs_clean, assert_mcp_surface, orchestration_scenario, read_jsonl, simple_join_worker,
-    surface_request,
+    assert_logs_clean, orchestration_scenario, read_jsonl, simple_join_worker,
 };
 use serde_json::{Value, json};
+use surface::{assert_mcp_surface, surface_request};
 use validation::{assert_rpc_validation, assert_tool_error, validation_request};
 
 #[tokio::test]

@@ -304,6 +304,38 @@ impl Default for McpHttpProbeStep {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkerCommandStep {
+    pub args: Vec<String>,
+    pub stdin: Option<String>,
+    pub env: Vec<EnvExpectation>,
+    pub remove_env: Vec<String>,
+    pub expect_success: bool,
+    pub expect_stdout_contains: Option<String>,
+    pub expect_stderr_contains: Option<String>,
+    pub extract: Vec<VarExtraction>,
+    pub save_stdout_as: Option<String>,
+    pub record_as: Option<String>,
+}
+
+impl Default for WorkerCommandStep {
+    fn default() -> Self {
+        Self {
+            args: Vec::new(),
+            stdin: None,
+            env: Vec::new(),
+            remove_env: Vec::new(),
+            expect_success: true,
+            expect_stdout_contains: None,
+            expect_stderr_contains: None,
+            extract: Vec::new(),
+            save_stdout_as: None,
+            record_as: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Step {
     State {
@@ -340,6 +372,7 @@ pub enum Step {
     McpCall(McpCallStep),
     McpRequest(McpRequestStep),
     McpHttpProbe(McpHttpProbeStep),
+    WorkerCommand(WorkerCommandStep),
     ExtractPrompt(ExtractPromptStep),
     WriteFile {
         path: String,
@@ -394,6 +427,7 @@ pub struct Scenario {
     pub expect_delegation_env: Option<bool>,
     pub record_session_params: bool,
     pub record_prompts: bool,
+    pub record_environment: bool,
     pub forbid_session_new: bool,
     pub forbid_new_when_file: Option<String>,
     pub validate_prompt_shape: bool,
@@ -431,6 +465,7 @@ impl Default for Scenario {
             expect_delegation_env: None,
             record_session_params: false,
             record_prompts: false,
+            record_environment: false,
             forbid_session_new: false,
             forbid_new_when_file: None,
             validate_prompt_shape: false,

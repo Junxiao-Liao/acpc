@@ -87,6 +87,9 @@ pub(crate) async fn run_step(
         Step::McpCall(spec) => run_mcp_call(shared, spec, context).await,
         Step::McpRequest(spec) => run_mcp_request(shared, spec, context).await,
         Step::McpHttpProbe(spec) => run_mcp_http_probe(shared, spec).await,
+        Step::WorkerCommand(spec) => {
+            crate::fake_acp_steps_worker::run_worker_command(shared, spec, context).await
+        }
         Step::ExtractPrompt(spec) => run_extract_prompt(shared, spec, context),
         Step::WriteFile { path, content } => {
             let _ = std::fs::write(
@@ -344,7 +347,7 @@ fn mcp_server_config(shared: &Shared, index: usize, label: &str) -> Option<Value
     config
 }
 
-fn store_var(shared: &Shared, name: &str, value: Value) {
+pub(crate) fn store_var(shared: &Shared, name: &str, value: Value) {
     shared
         .vars
         .lock()
@@ -352,7 +355,7 @@ fn store_var(shared: &Shared, name: &str, value: Value) {
         .insert(name.to_owned(), value);
 }
 
-fn extract_vars(
+pub(crate) fn extract_vars(
     shared: &Shared,
     source: &Value,
     extractions: &[crate::fake_acp_spec::VarExtraction],

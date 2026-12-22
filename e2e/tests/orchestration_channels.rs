@@ -1,4 +1,6 @@
 mod orchestration_support;
+#[path = "orchestration_support/surface.rs"]
+mod surface;
 
 use std::path::Path;
 
@@ -7,11 +9,11 @@ use acpc_e2e::fake_acp_spec::{
     ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, Step, VarExtraction,
 };
 use orchestration_support::{
-    DelegationFixtureChannel, assert_logs_clean, assert_mcp_surface,
-    orchestration_channel_scenario, orchestration_scenario, read_jsonl, simple_join_worker,
-    surface_request,
+    assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, read_jsonl,
+    simple_join_worker,
 };
 use serde_json::json;
+use surface::{assert_mcp_surface, surface_request};
 
 fn delegate_batch_steps(gate: &Path) -> Vec<Step> {
     vec![
@@ -65,11 +67,12 @@ fn join_prompt() -> PromptScript {
     }
 }
 
-async fn stdio_batch_cancel_join(version: FakeVersion) {
+async fn stdio_batch_cancel_join(version: FakeVersion, null_capabilities: bool) {
     let world = AcpcWorld::new();
     let gate = world.workspace.join("worker-gate");
     let (mut lead, lead_log, lead_records) =
-        orchestration_channel_scenario(&world, "lead", version, DelegationFixtureChannel::McpStdio);
+        orchestration_capability_scenario(&world, "lead", version, true, false, true);
+    lead.capabilities.mcp_capabilities_null = null_capabilities;
     lead.prompts = vec![
         PromptScript {
             expect_text: Some("root task".into()),
@@ -170,10 +173,15 @@ async fn stdio_batch_cancel_join(version: FakeVersion) {
 
 #[tokio::test]
 async fn stdio_v1_batch_cancel_join() {
-    stdio_batch_cancel_join(FakeVersion::V1).await;
+    stdio_batch_cancel_join(FakeVersion::V1, false).await;
 }
 
 #[tokio::test]
 async fn stdio_v2_batch_cancel_join() {
-    stdio_batch_cancel_join(FakeVersion::V2).await;
+    stdio_batch_cancel_join(FakeVersion::V2, false).await;
+}
+
+#[tokio::test]
+async fn stdio_null_capabilities_defaults_to_supported() {
+    stdio_batch_cancel_join(FakeVersion::V1, true).await;
 }

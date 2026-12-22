@@ -52,8 +52,28 @@ pub(crate) fn expand_variables(template: &str, vars: &HashMap<String, Value>) ->
     output
 }
 
+fn expand_environment(template: &str) -> String {
+    let mut output = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find("{{env:") {
+        output.push_str(&rest[..start]);
+        let after = &rest[start + 6..];
+        let Some(end) = after.find("}}") else {
+            output.push_str(&rest[start..]);
+            return output;
+        };
+        let name = &after[..end];
+        if let Ok(value) = std::env::var(name) {
+            output.push_str(&value);
+        }
+        rest = &after[end + 2..];
+    }
+    output.push_str(rest);
+    output
+}
+
 pub(crate) fn expand_with_vars(shared: &Shared, template: &str, context: &StepContext) -> String {
-    let fixed = expand(template, context);
+    let fixed = expand_environment(&expand(template, context));
     let vars = shared
         .vars
         .lock()
@@ -180,7 +200,9 @@ impl Shared {
                     target.insert(key.clone(), value.clone());
                 }
             }
-            let _ = writeln!(file, "{}", serde_json::to_string(&row).unwrap_or_default());
+            let mut line = serde_json::to_string(&row).unwrap_or_default();
+            line.push('\n');
+            let _ = std::io::Write::write_all(&mut file, line.as_bytes());
         }
     }
 
@@ -366,6 +388,16 @@ fn check_environment(shared: &Shared) {
         if !expected && (socket || token) {
             shared.violation("delegation transport environment leaked into the harness");
         }
+    }
+    if shared.scenario.record_environment {
+        shared.record(
+            "environment",
+            serde_json::json!({
+                "delegation_token_present": std::env::var_os("ACPC_SUBAGENT_TOKEN").is_some(),
+                "delegation_socket_present": std::env::var_os("ACPC_SUBAGENT_SOCK").is_some(),
+                "delegation_shim_path_present": std::env::var("PATH").is_ok_and(|path| path.contains("acpc-worker-bin-")),
+            }),
+        );
     }
     if let Some(path) = shared.scenario.pid_file.as_deref() {
         let _ = std::fs::write(path, std::process::id().to_string());
