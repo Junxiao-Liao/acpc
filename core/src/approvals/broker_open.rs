@@ -407,9 +407,10 @@ impl DecisionBroker {
         if self.posture.is_some() {
             state.opening_rpc.remove(&(self.scope, rpc_key));
             drop(state);
+            let denial = crate::approvals::posture::headless_form_denied();
             log_broker_event(
                 "headless_form_cancel",
-                crate::approvals::posture::HEADLESS_FORM_DENIED,
+                denial.clone(),
                 serde_json::json!({"title": card.message}),
             );
             let decision_id = card.decision_id;
@@ -431,8 +432,7 @@ impl DecisionBroker {
                 let _ = self.notifications.send(event);
             }
             return Ok(ApprovalOpening::Reply(cancel_reply_with_reason(
-                rpc_id,
-                crate::approvals::posture::HEADLESS_FORM_DENIED,
+                rpc_id, &denial,
             )));
         }
         drop(state);

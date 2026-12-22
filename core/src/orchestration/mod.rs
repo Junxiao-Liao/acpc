@@ -21,6 +21,7 @@ mod review_escalation;
 mod root_turn;
 mod shell_syntax;
 mod stream_filter;
+mod strings;
 mod tool_call;
 mod tool_copy;
 mod usage_rollup;

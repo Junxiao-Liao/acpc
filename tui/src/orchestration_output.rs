@@ -275,7 +275,7 @@ pub(crate) fn spawn_posture_supervisor(
                     }
                 }
                 Event::ElicitationRequested { card } => {
-                    eprintln!("{}", acpc_core::approvals::posture::HEADLESS_FORM_DENIED);
+                    eprintln!("{}", acpc_core::approvals::posture::headless_form_denied());
                     let _ = broker
                         .resolve_form(
                             card.decision_id,

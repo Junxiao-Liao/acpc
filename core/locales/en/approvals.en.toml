@@ -8,3 +8,9 @@ _version = 1
 "approvals.missing_required_field" = "required field is missing"
 "approvals.field_not_null" = "field must not be null"
 "approvals.field_invalid" = "field is invalid (expected %{expectation})"
+
+"approvals.headless_form_denied" = "blocked: interactive user questions are unavailable in non-interactive runs; proceed with best-effort assumptions or report the blocker"
+"approvals.write_target_outside_workspace" = "blocked: write target '%{path}' is outside the workspace; only writes inside the workspace are permitted in this non-interactive run, so do not retry this path"
+"approvals.workspace_edits_disabled" = "blocked: workspace edits are disabled in this non-interactive run (read-only mode); do not retry edits"
+"approvals.command_not_allowlisted" = "blocked: this command is not allowlisted by --allow-exec in this non-interactive run; only explicitly granted commands are permitted, so do not retry it"
+"approvals.action_outside_scope" = "blocked: this action is outside the granted scope of this non-interactive run; do not retry it"

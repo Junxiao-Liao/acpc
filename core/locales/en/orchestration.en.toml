@@ -1,1 +1,4 @@
 _version = 1
+
+"orchestration.consumer_subscription_warning" = "Warning: downstream harness(es) [%{harnesses}] are marked consumer_subscription; verify provider Terms of Service before automated delegation."
+"orchestration.projection_bound_notice" = "orchestration projection safety bound reached; subsequent nonessential updates were omitted"

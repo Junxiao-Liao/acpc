@@ -1,7 +1,16 @@
+use rust_i18n::t;
+
 use crate::approvals::permission_request::SessionGrantKey;
+use crate::approvals::strings::{
+    ACTION_OUTSIDE_SCOPE, COMMAND_NOT_ALLOWLISTED, HEADLESS_FORM_DENIED, WORKSPACE_EDITS_DISABLED,
+    WRITE_TARGET_OUTSIDE_WORKSPACE,
+};
 
 pub const CIRCUIT_BREAKER_DENIAL_LIMIT: usize = 20;
-pub const HEADLESS_FORM_DENIED: &str = "blocked: interactive user questions are unavailable in non-interactive runs; proceed with best-effort assumptions or report the blocker";
+
+pub fn headless_form_denied() -> String {
+    t!(HEADLESS_FORM_DENIED).to_string()
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeadlessPosture {
@@ -67,9 +76,7 @@ impl HeadlessPosture {
                 for path in write_paths {
                     if !path_within(root, path) {
                         return PostureDecision::Deny {
-                            reason: format!(
-                                "blocked: write target '{path}' is outside the workspace; only writes inside the workspace are permitted in this non-interactive run, so do not retry this path"
-                            ),
+                            reason: t!(WRITE_TARGET_OUTSIDE_WORKSPACE, path = path).to_string(),
                         };
                     }
                 }
@@ -88,12 +95,11 @@ impl HeadlessPosture {
             return PostureDecision::Approve;
         }
         let reason = if workspace_edit {
-            "blocked: workspace edits are disabled in this non-interactive run (read-only mode); do not retry edits".to_owned()
+            t!(WORKSPACE_EDITS_DISABLED).to_string()
         } else if matches!(grant_key, Some(SessionGrantKey::CommandPrefix { .. })) {
-            "blocked: this command is not allowlisted by --allow-exec in this non-interactive run; only explicitly granted commands are permitted, so do not retry it".to_owned()
+            t!(COMMAND_NOT_ALLOWLISTED).to_string()
         } else {
-            "blocked: this action is outside the granted scope of this non-interactive run; do not retry it"
-                .to_owned()
+            t!(ACTION_OUTSIDE_SCOPE).to_string()
         };
         PostureDecision::Deny { reason }
     }

@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
 use crate::approvals::DecisionBroker;
@@ -12,6 +13,7 @@ use crate::orchestration::projection::{
     OrchestrationUpdate, ProjectionMessage, ProjectionSender, expand_message,
 };
 use crate::orchestration::root_turn::{PreparedRoot, run_root};
+use crate::orchestration::strings::{CONSUMER_SUBSCRIPTION_WARNING, PROJECTION_BOUND_NOTICE};
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::{PromptSteering, Session};
@@ -52,10 +54,13 @@ pub fn consumer_subscription_warning(
     if flagged.is_empty() {
         return None;
     }
-    Some(format!(
-        "Warning: downstream harness(es) [{}] are marked consumer_subscription; verify provider Terms of Service before automated delegation.",
-        flagged.join(", ")
-    ))
+    Some(
+        t!(
+            CONSUMER_SUBSCRIPTION_WARNING,
+            harnesses = flagged.join(", ")
+        )
+        .to_string(),
+    )
 }
 
 #[derive(Default)]
@@ -118,7 +123,7 @@ fn capped_updates(
                 session_id: first.session_id.clone(),
                 update: serde_json::json!({
                     "sessionUpdate":"session_notice",
-                    "message":"orchestration projection safety bound reached; subsequent nonessential updates were omitted"
+                    "message": t!(PROJECTION_BOUND_NOTICE).to_string()
                 }),
             });
         }
