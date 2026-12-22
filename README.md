@@ -141,4 +141,4 @@ On Linux, run the real `lh` checks for parallel workers, native resume, and reme
 ACPC_LH_BIN=/path/to/lh cargo nextest run --locked -p acpc-e2e --test released_harnesses --run-ignored only -E 'test(/(^|::)lh_/)'
 ```
 
-The tests install local fixture providers in temporary home directories. CI runs them against the pinned `lh` release in a loopback-only network namespace. To run the separate Rust checks for native Codex resume and delegation, set `ACPC_CODEX_BIN=/path/to/codex-acp` instead and change the filter to `test(/(^|::)codex_/)`.
+The tests install local fixture providers in temporary home directories. CI runs them against the pinned `lh` release in a loopback-only network namespace. For Codex resume and delegation, set `ACPC_CODEX_BIN=/path/to/codex-acp` and select `test(/(^|::)codex_/)`. To check mixed Codex and `lh` delegation, set both variables and select `test(/(^|::)mixed_/)`.
