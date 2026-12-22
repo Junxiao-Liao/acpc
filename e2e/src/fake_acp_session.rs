@@ -312,7 +312,7 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: Val
         "id": id,
         "result": result,
     }));
-    if shared.scenario.version == FakeVersion::V2 {
+    if shared.scenario.version == FakeVersion::V2 && shared.scenario.emit_session_new_idle {
         shared.notify(
             &session_id,
             json!({"sessionUpdate": "state_update", "state": "idle"}),

@@ -203,6 +203,7 @@ async fn local_host_commits_handoff_only_after_target_is_ready() -> anyhow::Resu
     let gate = TcpListener::bind(("127.0.0.1", 0)).await?;
     let mut target = Scenario::v2();
     target.capabilities.system_prompt = true;
+    target.emit_session_new_idle = false;
     target.session_new_gate = Some(gate.local_addr()?);
     target.prompts = vec![script(
         "after switch",
