@@ -1,4 +1,6 @@
 #![cfg(target_os = "linux")]
+#[path = "released_harnesses/codex.rs"]
+mod codex;
 #[path = "released_harnesses/lh_catalog.rs"]
 mod lh_catalog;
 
