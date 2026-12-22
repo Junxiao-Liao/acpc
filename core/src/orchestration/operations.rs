@@ -130,7 +130,7 @@ pub(super) async fn delegate_subagents(
         delegated.push(acpc_protocol::orchestration::SubagentDescriptor {
             handle: handle.clone(),
             label: worker.clone(),
-            state: AssignmentLifecycle::Running,
+            state: AssignmentLifecycle::Starting,
         });
         spawn_assignment_task(
             Arc::clone(&shared),
