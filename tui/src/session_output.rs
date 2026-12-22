@@ -2,8 +2,11 @@ use acpc_core::approvals::DecisionBroker;
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
+use rust_i18n::t;
 use serde_json::Value;
 use uuid::Uuid;
+
+use crate::strings::cli;
 
 pub async fn prompt(
     session: &mut Session,
@@ -40,8 +43,8 @@ pub async fn prompt(
         .await;
     let result = outcome.and_then(|outcome| match outcome {
         TurnOutcome::Finished => Ok(()),
-        TurnOutcome::Cancelled => Err(anyhow::anyhow!("prompt cancelled")),
-        TurnOutcome::Failed => Err(anyhow::anyhow!("prompt failed")),
+        TurnOutcome::Cancelled => Err(anyhow::anyhow!(t!(cli::PLAIN_PROMPT_CANCELLED).to_string())),
+        TurnOutcome::Failed => Err(anyhow::anyhow!(t!(cli::PLAIN_PROMPT_FAILED).to_string())),
     });
     let recorded = match &result {
         Ok(()) => {

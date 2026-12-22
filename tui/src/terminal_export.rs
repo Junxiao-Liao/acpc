@@ -1,3 +1,7 @@
+use rust_i18n::t;
+
+use crate::strings::app;
+
 pub fn validate_export_path(relative: &str) -> anyhow::Result<()> {
     let path = std::path::Path::new(relative);
     if path.is_absolute()
@@ -5,7 +9,7 @@ pub fn validate_export_path(relative: &str) -> anyhow::Result<()> {
             .components()
             .any(|component| matches!(component, std::path::Component::ParentDir))
     {
-        anyhow::bail!("export path must stay inside the workspace");
+        anyhow::bail!(t!(app::EXPORT_PATH_OUTSIDE_WORKSPACE).to_string());
     }
     Ok(())
 }
@@ -15,7 +19,7 @@ pub async fn render_transcript_markdown(
     logical_session_id: uuid::Uuid,
 ) -> anyhow::Result<String> {
     use acpc_protocol::events::Event;
-    let mut out = String::from("# acpc session transcript\n\n");
+    let mut out = t!(app::EXPORT_DOCUMENT_HEADER).into_owned();
     let mut after = 0i64;
     loop {
         let events = store.replay(logical_session_id, after).await?;
@@ -26,7 +30,7 @@ pub async fn render_transcript_markdown(
             after = stored.seq;
             match stored.event {
                 Event::PromptSubmitted { text, .. } => {
-                    out.push_str(&format!("## User\n\n{}\n\n", text.trim()));
+                    out.push_str(&t!(app::EXPORT_USER_SECTION, text = text.trim()));
                 }
                 Event::AgentUpdate { update } => {
                     let kind = update
@@ -49,17 +53,17 @@ pub async fn render_transcript_markdown(
                     outcome, answers, ..
                 } => {
                     if let Some(answers) = answers {
-                        out.push_str("### Q&A\n\n");
+                        out.push_str(&t!(app::EXPORT_QA_SECTION));
                         for answer in &answers {
-                            out.push_str(&format!("- **{}:** {}", answer.question, answer.answer));
+                            out.push_str(&t!(app::EXPORT_QA_LINE, question = answer.question, answer = answer.answer));
                             if let Some(note) = &answer.note {
-                                out.push_str(&format!(" (note: {note})"));
+                                out.push_str(&t!(app::EXPORT_QA_NOTE, note = note));
                             }
                             out.push('\n');
                         }
                         out.push('\n');
                     } else {
-                        out.push_str(&format!("### Form {outcome:?}\n\n"));
+                        out.push_str(&t!(app::EXPORT_FORM_OUTCOME_SECTION, outcome = format!("{outcome:?}")));
                     }
                 }
                 _ => {}

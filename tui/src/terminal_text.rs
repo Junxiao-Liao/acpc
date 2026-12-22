@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
+use rust_i18n::t;
 use serde_json::Value;
+
+use crate::strings::cli;
 
 const MAX_MESSAGES: usize = 64;
 const MAX_MESSAGE_ID_BYTES: usize = 256;
@@ -45,7 +48,7 @@ impl TerminalText {
                 if content.is_null() {
                     let had_message = self.messages.remove(id).is_some();
                     return if had_message {
-                        "\n[message cleared]\n".to_owned()
+                        t!(cli::PLAIN_MESSAGE_CLEARED).into_owned()
                     } else {
                         String::new()
                     };
@@ -62,7 +65,7 @@ impl TerminalText {
                 } else if let Some(suffix) = replacement.strip_prefix(&prior) {
                     visible_text(suffix)
                 } else {
-                    visible_text(&format!("\n[message replaced]\n{replacement}"))
+                    visible_text(&t!(cli::PLAIN_MESSAGE_REPLACED, text = replacement))
                 }
             }
             _ => String::new(),

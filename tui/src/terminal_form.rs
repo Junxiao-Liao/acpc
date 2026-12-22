@@ -1,25 +1,28 @@
 use acpc_core::approvals::FormView;
+use rust_i18n::t;
 use serde_json::{Map, Value};
 
+use crate::strings::cli;
+
 pub fn render_form(view: &FormView) {
-    eprintln!("Input requested: {}", view.card.message);
-    eprintln!("Do not enter credentials, tokens, passwords, keys, or recovery codes.");
+    eprintln!("{}", t!(cli::PLAIN_FORM_INPUT_REQUESTED, message = view.card.message));
+    eprintln!("{}", t!(cli::PLAIN_FORM_CREDENTIAL_WARNING));
     for field in &view.fields {
         let mut details = vec![field.kind.to_owned()];
         if field.required {
-            details.push("required".to_owned());
+            details.push(t!(cli::PLAIN_FORM_REQUIRED).into_owned());
         } else {
-            details.push("optional".to_owned());
+            details.push(t!(cli::PLAIN_FORM_OPTIONAL).into_owned());
         }
         if let Some(title) = &field.title {
             details.push(title.clone());
         }
         if !field.options.is_empty() {
-            details.push(format!("options: {}", field.options.join(" | ")));
+            details.push(t!(cli::PLAIN_FORM_OPTIONS, options = field.options.join(" | ")).into_owned());
         }
         eprintln!("- {} ({})", field.name, details.join(", "));
     }
-    eprintln!("Use /answer <JSON object>, /decline, or /cancel.");
+    eprintln!("{}", t!(cli::PLAIN_FORM_ACTIONS_LINE));
 }
 
 pub fn parse_answer(line: &str) -> Result<Map<String, Value>, ()> {

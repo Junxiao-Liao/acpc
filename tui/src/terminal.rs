@@ -8,6 +8,7 @@ use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
 use acpc_core::turn_queue::{TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
+use rust_i18n::t;
 use uuid::Uuid;
 
 use crate::remote_bridge::BridgeCommand;
@@ -17,6 +18,7 @@ use crate::terminal_bridge_commands::{
 use crate::terminal_commands::{
     handle_login_command, handle_tier_effort_command, handle_tier_model_command, split_tier_prefix,
 };
+use crate::strings::cli;
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
 use crate::terminal_text::TerminalText;
@@ -51,13 +53,14 @@ pub async fn run_plain_or_oneshot(
         let broker = DecisionBroker::new(store.clone(), logical_session_id)
             .with_posture(context.headless_posture.clone());
         eprintln!(
-            "Non-interactive permission posture: {}",
-            crate::orchestration_output::posture_summary(&context.headless_posture)
+            "{}",
+            t!(
+                cli::POSTURE_SUMMARY_LINE,
+                summary = crate::orchestration_output::posture_summary(&context.headless_posture)
+            )
         );
         if context.headless_posture.allow_all {
-            eprintln!(
-                "Warning: --dangerously-allow-all approves every permission request without scoping"
-            );
+            eprintln!("{}", t!(cli::POSTURE_ALLOW_ALL_WARNING));
         }
         let _ = session.set_mode("manual").await;
         let mut text = TerminalText::default();
@@ -315,16 +318,16 @@ pub async fn run_plain_or_oneshot(
                             context
                                 .detail_full
                                 .store(true, std::sync::atomic::Ordering::Relaxed);
-                            eprintln!("detail: full");
+                            eprintln!("{}", t!(cli::PLAIN_DETAIL_FULL));
                         }
                         "concise" | "" => {
                             context
                                 .detail_full
                                 .store(false, std::sync::atomic::Ordering::Relaxed);
-                            eprintln!("detail: concise");
+                            eprintln!("{}", t!(cli::PLAIN_DETAIL_CONCISE));
                         }
                         other => {
-                            eprintln!("Unknown detail level '{other}'. Use: concise, full");
+                            eprintln!("{}", t!(cli::PLAIN_UNKNOWN_DETAIL_LEVEL, level = other));
                         }
                     }
                     continue;
@@ -343,8 +346,10 @@ pub async fn run_plain_or_oneshot(
                     )
                     .await
                     {
-                        Ok(path) => eprintln!("exported transcript to {path}"),
-                        Err(error) => eprintln!("export failed: {error}"),
+                        Ok(path) => eprintln!("{}", t!(cli::PLAIN_EXPORTED, path = path)),
+                        Err(error) => {
+                            eprintln!("{}", t!(cli::PLAIN_EXPORT_FAILED, error = error))
+                        }
                     }
                     continue;
                 }
@@ -353,9 +358,7 @@ pub async fn run_plain_or_oneshot(
                     continue;
                 }
                 if line.starts_with('/') {
-                    eprintln!(
-                        "Use plain text for a prompt, /switch <harness>, /model [query], /effort [level], /detail [concise|full], /export [path], or /login."
-                    );
+                    eprintln!("{}", t!(cli::PLAIN_UNKNOWN_SLASH_HINT));
                     continue;
                 }
                 terminal_approvals::submit_interactive(&queue, line).await;
@@ -390,12 +393,18 @@ async fn handle_model_command(
         let search = session.controls().search_models("");
         if search.matches.is_empty() {
             eprintln!(
-                "{} ({} available)",
-                search.guidance.unwrap_or_default(),
-                search.total_available
+                "{}",
+                t!(
+                    cli::PLAIN_MODELS_SEARCH_SUMMARY,
+                    guidance = search.guidance.unwrap_or_default(),
+                    total = search.total_available
+                )
             );
         } else {
-            eprintln!("Available models ({}):", search.total_available);
+            eprintln!(
+                "{}",
+                t!(cli::PLAIN_AVAILABLE_MODELS, total = search.total_available)
+            );
             for model in search.matches {
                 let marker =
                     if session.controls().current_model.as_deref() == Some(model.id.as_str()) {
@@ -424,15 +433,15 @@ async fn handle_model_command(
                     Some(acpc_protocol::orchestration::Tier::Lead),
                 )
                 .await;
-                eprintln!("Model: {arg}");
+                eprintln!("{}", t!(cli::PLAIN_MODEL_SET, model = arg));
             }
-            Err(error) => eprintln!("Model update failed: {error}"),
+            Err(error) => eprintln!("{}", t!(cli::PLAIN_MODEL_UPDATE_FAILED, error = error)),
         }
         return;
     }
     let search = session.controls().search_models(arg);
     if search.matches.is_empty() {
-        eprintln!("No matching models for '{arg}'.");
+        eprintln!("{}", t!(cli::PLAIN_NO_MATCHING_MODELS, query = arg));
     } else {
         for model in search.matches {
             eprintln!("  {}  {}", model.id, model.name);
@@ -447,15 +456,15 @@ async fn handle_effort_command(
     arg: &str,
 ) {
     let Some(option) = session.controls().thought_level_option().cloned() else {
-        eprintln!("This harness does not advertise effort levels.");
+        eprintln!("{}", t!(cli::PLAIN_NO_EFFORT_LEVELS));
         return;
     };
     let Some(choices) = option.select_options() else {
-        eprintln!("This harness does not advertise selectable effort levels.");
+        eprintln!("{}", t!(cli::PLAIN_NO_SELECTABLE_EFFORT_LEVELS));
         return;
     };
     if choices.is_empty() {
-        eprintln!("No effort levels are advertised.");
+        eprintln!("{}", t!(cli::PLAIN_EFFORT_LEVELS_EMPTY));
         return;
     }
     let selected = if arg.is_empty() {
@@ -483,7 +492,7 @@ async fn handle_effort_command(
                     .map(|choice| choice.value.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                eprintln!("Unknown effort '{arg}'. Use one of: {valid}");
+                eprintln!("{}", t!(cli::PLAIN_UNKNOWN_EFFORT, level = arg, valid = valid));
                 return;
             }
         }
@@ -491,9 +500,9 @@ async fn handle_effort_command(
     match session.set_thought_level(&selected).await {
         Ok(()) => {
             persist_remembered_thought_level(session, store, logical_session_id, &selected).await;
-            eprintln!("Effort: {selected}");
+            eprintln!("{}", t!(cli::PLAIN_EFFORT_SET, level = selected));
         }
-        Err(error) => eprintln!("Effort change failed: {error}"),
+        Err(error) => eprintln!("{}", t!(cli::PLAIN_EFFORT_FAILED, error = error)),
     }
 }
 

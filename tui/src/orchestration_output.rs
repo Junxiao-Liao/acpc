@@ -6,6 +6,9 @@ use acpc_protocol::events::Event;
 use serde_json::Value;
 use uuid::Uuid;
 
+use rust_i18n::t;
+
+use crate::strings::cli;
 use crate::terminal_text::TerminalText;
 
 pub async fn prompt(
@@ -29,11 +32,12 @@ pub async fn prompt(
         .await?;
     let root_scope = logical_session_id.to_string();
     let posture_summary = posture_summary(&posture);
-    eprintln!("Non-interactive permission posture: {posture_summary}");
+    eprintln!(
+        "{}",
+        t!(cli::POSTURE_SUMMARY_LINE, summary = posture_summary)
+    );
     if posture.allow_all {
-        eprintln!(
-            "Warning: --dangerously-allow-all approves every permission request without scoping"
-        );
+        eprintln!("{}", t!(cli::POSTURE_ALLOW_ALL_WARNING));
     }
     let broker = acpc_core::approvals::DecisionBroker::new(store.clone(), logical_session_id)
         .with_posture(posture);
@@ -151,7 +155,9 @@ impl PlainWorkerTracker {
                 .get("title")
                 .and_then(Value::as_str)
                 .unwrap_or("worker");
-            return Some(format!("{title} report: {}", first_line(text)));
+            return Some(
+                t!(cli::WORKER_REPORT_LINE, title = title, text = first_line(text)).into_owned(),
+            );
         }
         if update.get("sessionUpdate").and_then(Value::as_str) != Some("subagent_update") {
             return None;
@@ -164,9 +170,17 @@ impl PlainWorkerTracker {
             .and_then(Value::as_str)
             .map(str::to_owned);
         let suffix = stop_reason
-            .map(|reason| format!(" ({reason})"))
+            .map(|reason| t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned())
             .unwrap_or_default();
-        Some(format!("Subagent {title}: {state}{suffix}"))
+        Some(
+            t!(
+                cli::WORKER_SUBAGENT_LINE,
+                title = title,
+                state = state,
+                suffix = suffix
+            )
+            .into_owned(),
+        )
     }
 }
 
@@ -202,9 +216,17 @@ fn subagent_card(update: &Value) -> Option<String> {
     let stop_reason = snapshot
         .get("stopReason")
         .and_then(Value::as_str)
-        .map(|reason| format!(" ({reason})"))
+        .map(|reason| t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned())
         .unwrap_or_default();
-    Some(format!("Subagent {title}: {state}{stop_reason}"))
+    Some(
+        t!(
+            cli::WORKER_SUBAGENT_LINE,
+            title = title,
+            state = state,
+            suffix = stop_reason
+        )
+        .into_owned(),
+    )
 }
 
 fn first_line(text: &str) -> &str {
@@ -213,11 +235,11 @@ fn first_line(text: &str) -> &str {
 
 pub(crate) fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -> String {
     if posture.allow_all {
-        return "unrestricted (--dangerously-allow-all)".to_owned();
+        return t!(cli::POSTURE_UNRESTRICTED).into_owned();
     }
-    let mut parts = vec!["read-only".to_owned()];
+    let mut parts = vec![t!(cli::POSTURE_READ_ONLY).into_owned()];
     if posture.allow_write {
-        parts.push("workspace writes (--allow-write)".to_owned());
+        parts.push(t!(cli::POSTURE_WORKSPACE_WRITES).into_owned());
     }
     if !posture.exec_rules.is_empty() {
         let rules = posture
@@ -229,7 +251,7 @@ pub(crate) fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -
             })
             .collect::<Vec<_>>()
             .join(" ");
-        parts.push(format!("exec grants: {rules}"));
+        parts.push(t!(cli::POSTURE_EXEC_GRANTS, rules = rules).into_owned());
     }
     parts.join(" + ")
 }
@@ -263,14 +285,12 @@ pub(crate) fn spawn_posture_supervisor(
                     denials += 1;
                     let title = titles
                         .remove(&decision_id)
-                        .unwrap_or_else(|| "permission request".to_owned());
-                    eprintln!("Denied (headless scope): '{title}'");
+                        .unwrap_or_else(|| t!(cli::POSTURE_PERMISSION_REQUEST_FALLBACK).into_owned());
+                    eprintln!("{}", t!(cli::POSTURE_DENIED_LINE, title = title));
                     if denials >= acpc_core::approvals::posture::CIRCUIT_BREAKER_DENIAL_LIMIT
                         && !cancellation.is_cancelled()
                     {
-                        eprintln!(
-                            "Aborting run: {denials} permission denials hit the circuit breaker; agents keep bumping the headless permission scope"
-                        );
+                        eprintln!("{}", t!(cli::POSTURE_CIRCUIT_BREAKER, denials = denials));
                         cancellation.cancel();
                     }
                 }

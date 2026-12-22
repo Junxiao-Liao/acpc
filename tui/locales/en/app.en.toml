@@ -1,1 +1,8 @@
 _version = 1
+"export.path_outside_workspace" = "export path must stay inside the workspace"
+"export.document_header" = "# acpc session transcript\n\n"
+"export.user_section" = "## User\n\n%{text}\n\n"
+"export.qa_section" = "### Q&A\n\n"
+"export.qa_line" = "- **%{question}:** %{answer}"
+"export.qa_note" = " (note: %{note})"
+"export.form_outcome_section" = "### Form %{outcome}\n\n"

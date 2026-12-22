@@ -3,7 +3,9 @@ use std::time::Duration;
 use acpc_core::LocalEventStore;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_protocol::capabilities::HarnessLoginStatus;
+use rust_i18n::t;
 
+use crate::strings::cli;
 use crate::terminal_session::TerminalSessionContext;
 
 pub(super) fn split_tier_prefix(arg: &str) -> (Option<acpc_protocol::orchestration::Tier>, &str) {
@@ -23,10 +25,7 @@ pub(super) async fn handle_tier_model_command(
     arg: &str,
 ) {
     let Some(harness_id) = context.tier_harness(tier) else {
-        eprintln!(
-            "{} tier is not active in the current topology.",
-            tier.as_str()
-        );
+        eprintln!("{}", t!(cli::PLAIN_TIER_NOT_ACTIVE, tier = tier.as_str()));
         return;
     };
     let model_id = arg.trim();
@@ -37,10 +36,22 @@ pub(super) async fn handle_tier_model_command(
             .ok()
             .and_then(|values| values.model_id);
         match saved {
-            Some(model) => eprintln!("{} model: {model} (harness '{harness_id}')", tier.as_str()),
+            Some(model) => eprintln!(
+                "{}",
+                t!(
+                    cli::PLAIN_TIER_MODEL_CURRENT,
+                    tier = tier.as_str(),
+                    model = model,
+                    harness = harness_id
+                )
+            ),
             None => eprintln!(
-                "No {} model preference saved for harness '{harness_id}'.",
-                tier.as_str()
+                "{}",
+                t!(
+                    cli::PLAIN_TIER_MODEL_NONE,
+                    tier = tier.as_str(),
+                    harness = harness_id
+                )
             ),
         }
         return;
@@ -50,11 +61,15 @@ pub(super) async fn handle_tier_model_command(
         .await
     {
         Ok(_) => eprintln!(
-            "{} model: {model_id} saved for harness '{harness_id}'; applies to the next {} assignment.",
-            tier.as_str(),
-            tier.as_str()
+            "{}",
+            t!(
+                cli::PLAIN_TIER_MODEL_SAVED,
+                tier = tier.as_str(),
+                model = model_id,
+                harness = harness_id
+            )
         ),
-        Err(error) => eprintln!("Model preference save failed: {error}"),
+        Err(error) => eprintln!("{}", t!(cli::PLAIN_MODEL_SAVE_FAILED, error = error)),
     }
 }
 
@@ -65,18 +80,12 @@ pub(super) async fn handle_tier_effort_command(
     arg: &str,
 ) {
     let Some(harness_id) = context.tier_harness(tier) else {
-        eprintln!(
-            "{} tier is not active in the current topology.",
-            tier.as_str()
-        );
+        eprintln!("{}", t!(cli::PLAIN_TIER_NOT_ACTIVE, tier = tier.as_str()));
         return;
     };
     let level = arg.trim();
     if level.is_empty() {
-        eprintln!(
-            "Usage: /effort {} <level>; the level is validated when the assignment launches.",
-            tier.as_str()
-        );
+        eprintln!("{}", t!(cli::PLAIN_EFFORT_USAGE, tier = tier.as_str()));
         return;
     }
     let model_id = store
@@ -86,9 +95,8 @@ pub(super) async fn handle_tier_effort_command(
         .and_then(|values| values.model_id);
     let Some(model_id) = model_id else {
         eprintln!(
-            "Select a {} model before setting effort (see /model {} <id>).",
-            tier.as_str(),
-            tier.as_str()
+            "{}",
+            t!(cli::PLAIN_SELECT_MODEL_BEFORE_EFFORT, tier = tier.as_str())
         );
         return;
     };
@@ -97,11 +105,16 @@ pub(super) async fn handle_tier_effort_command(
         .await
     {
         Ok(()) => eprintln!(
-            "{} effort: {level} saved for {harness_id}/{model_id}; applies to the next {} assignment.",
-            tier.as_str(),
-            tier.as_str()
+            "{}",
+            t!(
+                cli::PLAIN_TIER_EFFORT_SAVED,
+                tier = tier.as_str(),
+                level = level,
+                harness = harness_id,
+                model = model_id
+            )
         ),
-        Err(error) => eprintln!("Effort save failed: {error}"),
+        Err(error) => eprintln!("{}", t!(cli::PLAIN_EFFORT_SAVE_FAILED, error = error)),
     }
 }
 
@@ -110,21 +123,21 @@ pub(super) async fn handle_login_command(
     context: &TerminalSessionContext,
 ) {
     let Ok(registry) = store.load_registry().await else {
-        eprintln!("Login failed: registry unavailable");
+        eprintln!("{}", t!(cli::PLAIN_LOGIN_REGISTRY_UNAVAILABLE));
         return;
     };
     let Ok(harness) = registry.harness(context.current_harness.as_str()) else {
-        eprintln!("Login failed: unknown harness");
+        eprintln!("{}", t!(cli::PLAIN_LOGIN_UNKNOWN_HARNESS));
         return;
     };
     let Some(config) = harness.login() else {
-        eprintln!("Current harness has no configured login command.");
+        eprintln!("{}", t!(cli::PLAIN_LOGIN_NO_COMMAND));
         return;
     };
     let attempt = match HarnessLoginAttempt::start(config, harness.env()) {
         Ok(attempt) => attempt,
         Err(error) => {
-            eprintln!("Login failed: {error}");
+            eprintln!("{}", t!(cli::PLAIN_LOGIN_FAILED, error = error));
             return;
         }
     };
@@ -134,11 +147,12 @@ pub(super) async fn handle_login_command(
         match status {
             HarnessLoginStatus::Pending => {}
             HarnessLoginStatus::AwaitingUser { url, code, message } => {
-                let rendered = format!(
-                    "Login: {} {}",
-                    url.unwrap_or_default(),
-                    code.unwrap_or(message)
-                );
+                let rendered = t!(
+                    cli::PLAIN_LOGIN_AWAITING,
+                    url = url.unwrap_or_default(),
+                    code = code.unwrap_or(message)
+                )
+                .into_owned();
                 if rendered != last_printed {
                     eprintln!("{rendered}");
                     last_printed = rendered;
