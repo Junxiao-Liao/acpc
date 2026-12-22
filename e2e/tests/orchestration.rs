@@ -199,12 +199,16 @@ async fn mcp_http_batch_cancel_join_and_projection() {
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
     worker.prompts = vec![simple_join_worker(&gate)];
     world.seed_fake_harness_as("lead", &lead, true);
-    world.seed_fake_harness_as("worker", &worker, false);
+    world.seed_fake_harness_as("fixture-downstream", &worker, false);
     let completed = world
         .prompt_extra(
             "lead",
             "root task",
-            &["--worker", "worker", "--allow-automated-workers"],
+            &[
+                "--worker",
+                "fixture-downstream",
+                "--allow-automated-workers",
+            ],
         )
         .await;
     assert!(
@@ -340,12 +344,23 @@ async fn mcp_http_batch_cancel_join_and_projection() {
         json!(["Authorization"]),
         "HTTP authorization shape mismatch"
     );
+    let lead_prompt = new["system_text"].as_str().expect("lead system prompt");
     assert!(
-        new["system_text"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("acpc-subagents MCP delegation tools"),
+        lead_prompt.contains("acpc-subagents MCP delegation tools"),
         "system prompt lacks delegation instructions: {new}"
+    );
+    assert!(
+        !lead_prompt.contains("{{"),
+        "unrendered delegation placeholder: {lead_prompt}"
+    );
+    assert!(
+        lead_prompt.len() <= 840,
+        "MCP lead prompt exceeds the 840-byte budget: {} bytes",
+        lead_prompt.len()
+    );
+    assert!(
+        !lead_prompt.contains("fixture-downstream"),
+        "worker harness leaked into lead system prompt"
     );
     let prompts: Vec<&Value> = lead_rows
         .iter()
