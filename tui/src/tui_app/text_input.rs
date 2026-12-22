@@ -1,7 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthChar;
 
 use crate::tui_app::theme::{accent_color, text_color, text_faint_color, user_color};
 use crate::tui_app::word_boundary::{boundary_left, boundary_right};
@@ -233,7 +233,7 @@ impl TextInput {
         let (window_start, _) = visible_window(&chars, cursor_char_idx, budget);
         chars[window_start..cursor_char_idx.min(chars.len())]
             .iter()
-            .map(|ch| ch.width().unwrap_or(0))
+            .map(|ch| input_char_width(*ch))
             .sum()
     }
 
@@ -245,7 +245,7 @@ impl TextInput {
         let mut used = 0usize;
         let mut char_idx = window_start;
         while char_idx < chars.len() {
-            let ch_w = chars[char_idx].width().unwrap_or(1).max(1);
+            let ch_w = input_char_width(chars[char_idx]);
             if used + ch_w / 2 >= col || used + ch_w > budget {
                 break;
             }
@@ -295,8 +295,20 @@ fn next_boundary(text: &str, idx: usize) -> usize {
     i
 }
 
+fn input_char_width(ch: char) -> usize {
+    if ch == '\t' {
+        4
+    } else {
+        ch.width().unwrap_or(0)
+    }
+}
+
+fn input_text_width(text: &str) -> usize {
+    text.chars().map(input_char_width).sum()
+}
+
 fn visible_window(chars: &[char], cursor: usize, budget: usize) -> (usize, usize) {
-    let total_w: usize = chars.iter().map(|ch| ch.width().unwrap_or(1).max(1)).sum();
+    let total_w: usize = chars.iter().map(|ch| input_char_width(*ch)).sum();
     if total_w < budget {
         return (0, chars.len());
     }
@@ -304,17 +316,17 @@ fn visible_window(chars: &[char], cursor: usize, budget: usize) -> (usize, usize
     let mut width_before = 0usize;
     let cursor_clamped = cursor.min(chars.len());
     for ch in &chars[..cursor_clamped] {
-        width_before += ch.width().unwrap_or(1).max(1);
+        width_before += input_char_width(*ch);
     }
     let target_before = budget.saturating_sub(2);
     while start < cursor_clamped && width_before > target_before {
-        width_before = width_before.saturating_sub(chars[start].width().unwrap_or(1).max(1));
+        width_before = width_before.saturating_sub(input_char_width(chars[start]));
         start += 1;
     }
     let mut end = start;
     let mut used = 0usize;
     while end < chars.len() {
-        let cw = chars[end].width().unwrap_or(1).max(1);
+        let cw = input_char_width(chars[end]);
         if used + cw + 1 > budget {
             break;
         }
@@ -325,14 +337,14 @@ fn visible_window(chars: &[char], cursor: usize, budget: usize) -> (usize, usize
 }
 
 fn truncate_width(text: &str, max_width: usize) -> String {
-    if text.width() <= max_width {
+    if input_text_width(text) <= max_width {
         return text.to_owned();
     }
     let mut out = String::new();
     let mut used = 0usize;
     let limit = max_width.saturating_sub(1);
     for ch in text.chars() {
-        let cw = ch.width().unwrap_or(1).max(1);
+        let cw = input_char_width(ch);
         if used + cw > limit {
             break;
         }
