@@ -158,7 +158,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         }
 
         let placeholder = if state.harness.is_empty() {
-            "Run /setup to configure a harness"
+            "Run /connect to configure a harness"
         } else if !state.session_connected {
             "Type a message to start the session"
         } else if state.active_turn.is_some() {

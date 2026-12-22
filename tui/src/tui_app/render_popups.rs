@@ -5,7 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
-use crate::tui_app::commands::SlashCommand;
+use crate::tui_app::commands::SlashMatch;
 use crate::tui_app::render::truncate_width;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
@@ -17,7 +17,7 @@ use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 pub(crate) fn render_slash_popup(
     frame: &mut Frame<'_>,
     anchor: Rect,
-    matches: &[&'static SlashCommand],
+    matches: &[SlashMatch],
     selected: usize,
     hit_map: &mut HitMap,
 ) {
@@ -48,9 +48,13 @@ pub(crate) fn render_slash_popup(
             Modifier::empty()
         };
         let marker = if is_sel { "▸ " } else { "  " };
-        let name_col = format!("{:<14}", cmd.name);
-        let desc_width = row_width.saturating_sub(17);
-        let description = truncate_width(cmd.description, desc_width);
+        let alias_badge = cmd
+            .matched_alias
+            .map(|alias| format!(" (alias {alias})  "))
+            .unwrap_or_default();
+        let name_col = format!("{:<14}", cmd.command.name);
+        let desc_width = row_width.saturating_sub(17 + alias_badge.width());
+        let description = truncate_width(cmd.command.description, desc_width);
         let mut spans = vec![
             Span::styled(
                 marker,
@@ -71,8 +75,17 @@ pub(crate) fn render_slash_popup(
                         Modifier::BOLD
                     }),
             ),
-            Span::styled(description, text_muted_style().bg(bg).add_modifier(focus)),
         ];
+        if !alias_badge.is_empty() {
+            spans.push(Span::styled(
+                alias_badge,
+                text_muted_style().bg(bg).add_modifier(focus),
+            ));
+        }
+        spans.push(Span::styled(
+            description,
+            text_muted_style().bg(bg).add_modifier(focus),
+        ));
         let used: usize = spans.iter().map(|span| span.content.as_ref().width()).sum();
         if used < row_width {
             spans.push(Span::styled(

@@ -130,7 +130,7 @@ pub fn dispatch_click(
         }
         HitTarget::SlashItem(idx) => {
             let matches = match_slash_commands(state.editor.text());
-            if let Some(cmd) = matches.get(idx) {
+            if let Some(cmd) = matches.get(idx).map(|m| m.command) {
                 let name = cmd.name;
                 state.editor.clear();
                 state.slash_selected = 0;

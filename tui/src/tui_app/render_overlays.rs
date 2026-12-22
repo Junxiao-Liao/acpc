@@ -82,21 +82,25 @@ pub fn render_overlay(
 }
 
 pub fn help_lines() -> Vec<Line<'static>> {
-    vec![
-        section_line("Commands"),
-        kv("/connect  /harnesses", "Configure and log in harnesses"),
-        kv("/tiers  /fusion", "Configure tier topology and models"),
-        kv("/theme [name]", "Switch terminal color theme"),
-        kv("/resume  /sessions", "Resume a previous session"),
-        kv("/new  /clear", "Start a new session"),
-        kv(
-            "/copy [last|code|all]",
-            "Copy message, code block, or transcript",
-        ),
-        kv("/tree  /rewind", "Browse turns and branches"),
-        kv("/fork", "Fork conversation into a new session"),
-        kv("/export [path]", "Export transcript as Markdown"),
-        kv("/bridge", "Connect or disconnect remote bridge"),
+    let keys: Vec<String> = crate::tui_app::commands::SLASH_COMMANDS
+        .iter()
+        .map(|cmd| {
+            if cmd.aliases.is_empty() {
+                cmd.name.to_owned()
+            } else {
+                format!("{} ({})", cmd.name, cmd.aliases.join(", "))
+            }
+        })
+        .collect();
+    let width = keys.iter().map(|key| key.len()).max().unwrap_or(0) + 2;
+    let mut lines = vec![section_line("Commands")];
+    for (cmd, key) in crate::tui_app::commands::SLASH_COMMANDS.iter().zip(keys) {
+        lines.push(Line::from(vec![
+            Span::styled(format!("  {key:<width$}"), text_strong_style()),
+            Span::styled(cmd.description.to_owned(), text_muted_style()),
+        ]));
+    }
+    lines.extend([
         Line::raw(""),
         section_line("Keys"),
         kv("Shift+Tab", "Cycle approval mode"),
@@ -105,7 +109,8 @@ pub fn help_lines() -> Vec<Line<'static>> {
         kv("Ctrl+C", "Cancel / clear / press twice to quit"),
         kv("PageUp / PageDown", "Scroll transcript"),
         kv("Alt+W", "Focus workers pane (multi-tier)"),
-    ]
+    ]);
+    lines
 }
 
 fn render_help_screen(
