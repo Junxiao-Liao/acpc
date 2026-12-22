@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
+use tokio::io::AsyncReadExt;
 
 use crate::fake_acp_controls::{
     handle_set_config_option, handle_set_mode, handle_set_model, session_result_fields,
@@ -277,6 +278,20 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: Val
         eprintln!("{line}");
     }
     let Some(id) = id else { return };
+    if let Some(address) = shared.scenario.session_new_gate {
+        let released = address.ip().is_loopback()
+            && tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                let mut gate = tokio::net::TcpStream::connect(address).await?;
+                gate.read_u8().await
+            })
+            .await
+            .is_ok_and(|value| value.is_ok_and(|byte| byte == 1));
+        if !released {
+            shared.violation("session/new fixture gate was not released");
+            shared.send(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"fixture gate failed"}}));
+            return;
+        }
+    }
     if let Some(error) = shared.scenario.session_new_error.clone() {
         let mut frame = json!({"code": error.code, "message": error.message});
         if let Some(data) = error.data {
