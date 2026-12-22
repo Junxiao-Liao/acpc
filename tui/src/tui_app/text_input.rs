@@ -6,17 +6,32 @@ use unicode_width::UnicodeWidthChar;
 use crate::tui_app::theme::{accent_color, text_color, text_faint_color, user_color};
 use crate::tui_app::word_boundary::{boundary_left, boundary_right};
 
+const UNDO_CAP: usize = 200;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TextInputSnapshot {
+    text: String,
+    cursor: usize,
+}
+
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct TextInput {
     text: String,
     cursor: usize,
+    undo: Vec<TextInputSnapshot>,
+    redo: Vec<TextInputSnapshot>,
 }
 
 impl TextInput {
     pub fn new(initial: impl Into<String>) -> Self {
         let text = initial.into();
         let cursor = text.len();
-        Self { text, cursor }
+        Self {
+            text,
+            cursor,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
     }
 
     pub fn value(&self) -> &str {
@@ -30,11 +45,15 @@ impl TextInput {
     pub fn set_value(&mut self, value: impl Into<String>) {
         self.text = value.into();
         self.cursor = self.text.len();
+        self.undo.clear();
+        self.redo.clear();
     }
 
     pub fn clear(&mut self) {
         self.text.clear();
         self.cursor = 0;
+        self.undo.clear();
+        self.redo.clear();
     }
 
     pub fn insert_str(&mut self, value: &str) {
@@ -42,6 +61,10 @@ impl TextInput {
             .chars()
             .map(|ch| if ch == '\n' || ch == '\r' { ' ' } else { ch })
             .collect();
+        if clean.is_empty() {
+            return;
+        }
+        self.snapshot();
         self.text.insert_str(self.cursor, &clean);
         self.cursor += clean.len();
     }
@@ -71,6 +94,22 @@ impl TextInput {
                 }
                 KeyCode::Delete => {
                     self.delete_word_forward();
+                    true
+                }
+                KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                    self.redo();
+                    true
+                }
+                KeyCode::Char('z') => {
+                    self.undo();
+                    true
+                }
+                KeyCode::Char('Z') => {
+                    self.redo();
+                    true
+                }
+                KeyCode::Char('y') => {
+                    self.redo();
                     true
                 }
                 _ => false,
@@ -120,6 +159,7 @@ impl TextInput {
             }
             KeyCode::Backspace => {
                 if self.cursor > 0 {
+                    self.snapshot();
                     let prev = prev_boundary(&self.text, self.cursor);
                     self.text.drain(prev..self.cursor);
                     self.cursor = prev;
@@ -128,12 +168,14 @@ impl TextInput {
             }
             KeyCode::Delete => {
                 if self.cursor < self.text.len() {
+                    self.snapshot();
                     let next = next_boundary(&self.text, self.cursor);
                     self.text.drain(self.cursor..next);
                 }
                 true
             }
             KeyCode::Char(ch) => {
+                self.snapshot();
                 self.text.insert(self.cursor, ch);
                 self.cursor += ch.len_utf8();
                 true
@@ -266,6 +308,7 @@ impl TextInput {
     fn delete_word_back(&mut self) {
         let start = boundary_left(&self.text, self.cursor);
         if start < self.cursor {
+            self.snapshot();
             self.text.drain(start..self.cursor);
             self.cursor = start;
         }
@@ -274,8 +317,43 @@ impl TextInput {
     fn delete_word_forward(&mut self) {
         let end = boundary_right(&self.text, self.cursor);
         if end > self.cursor {
+            self.snapshot();
             self.text.drain(self.cursor..end);
         }
+    }
+
+    fn undo(&mut self) {
+        if let Some(snapshot) = self.undo.pop() {
+            self.redo.push(self.snapshot_value());
+            self.restore(snapshot);
+        }
+    }
+
+    fn redo(&mut self) {
+        if let Some(snapshot) = self.redo.pop() {
+            self.undo.push(self.snapshot_value());
+            self.restore(snapshot);
+        }
+    }
+
+    fn snapshot_value(&self) -> TextInputSnapshot {
+        TextInputSnapshot {
+            text: self.text.clone(),
+            cursor: self.cursor,
+        }
+    }
+
+    fn snapshot(&mut self) {
+        self.undo.push(self.snapshot_value());
+        if self.undo.len() > UNDO_CAP {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    fn restore(&mut self, snapshot: TextInputSnapshot) {
+        self.text = snapshot.text;
+        self.cursor = snapshot.cursor.min(self.text.len());
     }
 }
 
