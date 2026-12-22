@@ -1,5 +1,8 @@
 use acpc_protocol::events::{Event, SessionEvent};
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::overlay_state::Overlay;
 use std::time::Instant;
 
@@ -31,16 +34,21 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
             to_harness,
             summarized,
         } => {
-            let kind = if *summarized { "summarized" } else { "digest" };
-            state.push_system(format!(
-                "Switched {from_harness} → {to_harness} ({kind} handoff)"
-            ));
+            let kind = if *summarized {
+                t!(app::HANDOFF_KIND_SUMMARIZED)
+            } else {
+                t!(app::HANDOFF_KIND_DIGEST)
+            };
+            state.push_system(
+                t!(app::HANDOFF_SWITCHED, from = from_harness, to = to_harness, kind = kind)
+                    .into_owned(),
+            );
         }
         Event::PromptQueued { turn_id, text } => {
             if live {
                 state.queued_count = state.queued_count.saturating_add(1);
                 if state.active_turn.is_some() {
-                    state.set_toast("Steering input into the active turn...", ToastKind::Info);
+                    state.set_toast(t!(app::STEERING_INPUT).into_owned(), ToastKind::Info);
                     let index = state.transcript.len();
                     state.transcript.push(TranscriptItem::User(text.clone()));
                     state.queued_prompt_rows.insert(*turn_id, index);
@@ -81,7 +89,7 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
             );
         }
         Event::PromptCancelRequested { .. } => {
-            state.set_toast("Cancelling turn...", ToastKind::Info);
+            state.set_toast(t!(app::CANCELLING_TURN).into_owned(), ToastKind::Info);
         }
         Event::PromptCancelled { turn_id } => {
             if state.active_turn == Some(*turn_id) || state.active_turn.is_none() {
@@ -89,7 +97,7 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 state.active_turn = None;
                 state.turn_started_at = None;
             }
-            state.push_system("Turn cancelled.");
+            state.push_system(t!(app::TURN_CANCELLED).into_owned());
         }
         Event::PromptFinished { turn_id } => {
             if turn_id.is_none_or(|id| state.active_turn == Some(id)) && state.active_turn.is_some()
@@ -106,8 +114,8 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 state.active_turn = None;
                 state.turn_started_at = None;
                 match reason.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                    Some(msg) => state.push_system(format!("Turn failed: {msg}")),
-                    None => state.push_system("Turn failed."),
+                    Some(msg) => state.push_system(t!(app::TURN_FAILED_REASON, reason = msg).into_owned()),
+                    None => state.push_system(t!(app::TURN_FAILED).into_owned()),
                 }
             }
         }
@@ -133,7 +141,7 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 if was_empty {
                     state.approval_shown_at = Some(Instant::now());
                 }
-                state.notice = "Permission approval required.".to_owned();
+                state.notice = t!(app::PERMISSION_APPROVAL_REQUIRED).into_owned();
                 state.bump_transcript();
             }
         }
@@ -145,7 +153,7 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
             state.approval_selected = 0;
             state.approval_shown_at = (!state.pending_permissions.is_empty()).then(Instant::now);
             if state.pending_permissions.is_empty()
-                && state.notice == "Permission approval required."
+                && state.notice == t!(app::PERMISSION_APPROVAL_REQUIRED)
             {
                 state.notice.clear();
             }
@@ -158,7 +166,7 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
             if live {
                 state.pending_forms.push(card.clone());
                 state.form_minimized = false;
-                state.notice = "Form input required (press Ctrl+F).".to_owned();
+                state.notice = t!(app::FORM_INPUT_REQUIRED).into_owned();
             }
         }
         Event::ElicitationResolved {
@@ -178,7 +186,7 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 state.overlay = None;
             }
             if state.pending_forms.is_empty()
-                && state.notice == "Form input required (press Ctrl+F)."
+                && state.notice == t!(app::FORM_INPUT_REQUIRED)
             {
                 state.notice.clear();
             }
@@ -186,16 +194,16 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 .form_cards
                 .get(decision_id)
                 .cloned()
-                .unwrap_or_else(|| "form".to_owned());
+                .unwrap_or_else(|| t!(app::FORM_FALLBACK).into_owned());
             let mut summary = match outcome {
                 acpc_protocol::elicitation::FormOutcome::Accepted => {
-                    format!("Q&A · {message}")
+                    t!(app::QA_SUMMARY, message = message).into_owned()
                 }
                 acpc_protocol::elicitation::FormOutcome::Declined => {
-                    format!("Form declined · {message}")
+                    t!(app::FORM_DECLINED, message = message).into_owned()
                 }
                 acpc_protocol::elicitation::FormOutcome::Cancelled => {
-                    format!("Form cancelled · {message}")
+                    t!(app::FORM_CANCELLED, message = message).into_owned()
                 }
             };
             if let Some(answers) = answers {
@@ -208,7 +216,7 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                     if let Some(note) = &answer.note
                         && !note.trim().is_empty()
                     {
-                        summary.push_str(&format!(" — note: {}", note.trim()));
+                        summary.push_str(&t!(app::NOTE_SUFFIX, note = note.trim()));
                     }
                 }
             }

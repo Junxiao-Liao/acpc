@@ -41,3 +41,4 @@ pub(crate) const PRIMARY_RECONNECT: &str = "bridge.primary_reconnect";
 pub(crate) const PRIMARY_CONNECT: &str = "bridge.primary_connect";
 pub(crate) const SECONDARY_DISABLE: &str = "bridge.secondary_disable";
 pub(crate) const SECONDARY_CLEAR: &str = "bridge.secondary_clear";
+pub(crate) const ATTACH_FAILED: &str = "bridge.attach_failed";

@@ -4,7 +4,10 @@ use acpc_core::LocalEventStore;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use tokio::sync::mpsc;
 
+use rust_i18n::t;
+
 use crate::remote_bridge::LiveBridge;
+use crate::strings::app;
 use crate::tui_app::background::{
     BgResult, FusionApplyRequest, PendingOpKind, ProbeRequest, SaveHarnessRequest,
     spawn_apply_fusion, spawn_delete_harness, spawn_load_sessions, spawn_probe_harness,
@@ -52,15 +55,15 @@ pub async fn apply_idle_action(
             if let Some(live) = active.as_ref() {
                 if let Err(error) = live.live.submit(text.clone()).await {
                     state.editor.set_text(text);
-                    state.set_toast(format!("Prompt error: {error}"), ToastKind::Error);
+                    state.set_toast(t!(app::PROMPT_ERROR, error = error).into_owned(), ToastKind::Error);
                 }
             } else if state.pending_op_blocks_launch() {
                 state.queued_launch_prompts.push(text);
-                state.set_toast("Prompt queued until the session connects.", ToastKind::Info);
+                state.set_toast(t!(app::PROMPT_QUEUED).into_owned(), ToastKind::Info);
             } else if !spawn_connect_current(store, local_cwd, state, sess_tx, Some(text.clone())) {
                 state.editor.set_text(text);
                 open_connect(store, bg_tx, state, false);
-                state.set_toast("Connect a harness first.", ToastKind::Info);
+                state.set_toast(t!(app::CONNECT_HARNESS_FIRST).into_owned(), ToastKind::Info);
             }
         }
         UiAction::ResolvePermission(id, decision) => {
@@ -68,7 +71,7 @@ pub async fn apply_idle_action(
                 let _ = live.live.broker().resolve(id, decision).await;
             }
             if state.pending_permissions.len() <= 1
-                && state.notice == "Permission approval required."
+                && state.notice == t!(app::PERMISSION_APPROVAL_REQUIRED)
             {
                 state.notice.clear();
             }
@@ -85,7 +88,7 @@ pub async fn apply_idle_action(
         }
         UiAction::SyncRegistry => {
             let (op_id, cancel) =
-                state.start_pending_op(PendingOpKind::SyncingRegistry, "Syncing ACP Registry...");
+                state.start_pending_op(PendingOpKind::SyncingRegistry, t!(app::OP_SYNCING_REGISTRY).into_owned());
             spawn_sync_registry(op_id, store.clone(), cancel, bg_tx.clone());
         }
         UiAction::ProbeHarness {
@@ -96,7 +99,7 @@ pub async fn apply_idle_action(
         } => {
             let (op_id, cancel) = state.start_pending_op(
                 PendingOpKind::ProbingHarness(label.clone()),
-                format!("Probing '{label}'..."),
+                t!(app::OP_PROBING, label = label).into_owned(),
             );
             spawn_probe_harness(
                 store.clone(),
@@ -130,9 +133,9 @@ pub async fn apply_idle_action(
             auto_detect,
         } => {
             let label = if auto_detect && harness.args.is_empty() {
-                format!("Detecting & saving '{id}'...")
+                t!(app::OP_DETECTING_SAVING, id = id).into_owned()
             } else {
-                format!("Saving '{id}'...")
+                t!(app::OP_SAVING, id = id).into_owned()
             };
             let (op_id, cancel) = state.start_pending_op(PendingOpKind::SavingHarness, label);
             spawn_save_harness(
@@ -156,7 +159,7 @@ pub async fn apply_idle_action(
         UiAction::DeleteHarness(id) => {
             let (op_id, _) = state.start_pending_op(
                 PendingOpKind::DeletingHarness,
-                format!("Removing '{id}'..."),
+                t!(app::OP_REMOVING, id = id).into_owned(),
             );
             spawn_delete_harness(op_id, store.clone(), id, bg_tx.clone());
         }
@@ -176,7 +179,7 @@ pub async fn apply_idle_action(
                 if state.harness != id {
                     let (op_id, cancel) = state.start_pending_op(
                         PendingOpKind::SwitchingHarness,
-                        format!("Switching to '{id}'..."),
+                        t!(app::OP_SWITCHING, id = id).into_owned(),
                     );
                     spawn_switch_harness(
                         store.clone(),
@@ -221,7 +224,7 @@ pub async fn apply_idle_action(
             let apply_to_session = apply.apply_to_session;
             let (op_id, cancel) = state.start_pending_op(
                 PendingOpKind::ApplyingFusion,
-                "Applying tier configuration...",
+                t!(app::OP_APPLYING_TIERS).into_owned(),
             );
             spawn_apply_fusion(
                 store.clone(),
@@ -270,7 +273,7 @@ pub async fn apply_idle_action(
             }
             history_actions::shutdown_replacement(active, bridge, state).await;
             let (op_id, cancel) =
-                state.start_pending_op(PendingOpKind::ResumingSession, "Resuming session...");
+                state.start_pending_op(PendingOpKind::ResumingSession, t!(app::OP_RESUMING).into_owned());
             spawn_resume_session(
                 op_id,
                 store.clone(),
@@ -315,7 +318,7 @@ pub async fn apply_idle_action(
         }
         UiAction::StartLogin(harness_name) => {
             let Ok(registry) = store.load_registry().await else {
-                state.set_toast("Login failed: database unavailable.", ToastKind::Error);
+                state.set_toast(t!(app::LOGIN_DB_UNAVAILABLE).into_owned(), ToastKind::Error);
                 return;
             };
             match registry.harness(&harness_name) {
@@ -329,19 +332,17 @@ pub async fn apply_idle_action(
                             }
                         }
                         Err(error) => {
-                            state.set_toast(format!("Login failed: {error}"), ToastKind::Error);
+                            state.set_toast(t!(app::LOGIN_FAILED, error = error).into_owned(), ToastKind::Error);
                         }
                     },
                     None => {
                         state.set_toast(
-                            format!(
-                                "'{harness_name}' has no configured login command; edit it in /connect."
-                            ),
+                            t!(app::NO_LOGIN_COMMAND_CONFIGURED, id = harness_name).into_owned(),
                             ToastKind::Info,
                         );
                     }
                 },
-                Err(error) => state.set_toast(format!("Login failed: {error}"), ToastKind::Error),
+                Err(error) => state.set_toast(t!(app::LOGIN_FAILED, error = error).into_owned(), ToastKind::Error),
             }
         }
         UiAction::OpenBridgeOverlay => open_bridge_overlay(store, bridge_config, state).await,
@@ -376,7 +377,7 @@ pub(crate) fn open_connect(
     connect.loading = true;
     state.overlay = Some(Overlay::Connect(Box::new(connect)));
     let op_id = if state.pending_op.is_none() {
-        let (op_id, _) = state.start_pending_op(PendingOpKind::LoadingSetup, "Loading clients...");
+        let (op_id, _) = state.start_pending_op(PendingOpKind::LoadingSetup, t!(app::OP_LOADING_CLIENTS).into_owned());
         Some(op_id)
     } else {
         None

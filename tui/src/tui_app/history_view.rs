@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, VecDeque};
 use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
 use anyhow::ensure;
+use rust_i18n::t;
 
+use crate::strings::app;
 use crate::tui_app::state::TuiState;
 
 const DISPLAYED_PAGE_LIMIT: usize = 4;
@@ -38,7 +40,8 @@ impl SessionHistoryView {
         };
         ensure!(
             page.head + 1 == oldest.floor,
-            "older history page is not contiguous"
+            "{}",
+            t!(app::HISTORY_NOT_CONTIGUOUS)
         );
         while self.pages.len() >= DISPLAYED_PAGE_LIMIT {
             self.pages.pop_back();

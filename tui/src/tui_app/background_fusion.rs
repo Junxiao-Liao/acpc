@@ -6,6 +6,9 @@ use acpc_protocol::orchestration::Tier;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::background::BgResult;
 use crate::tui_app::input::FusionApply;
 
@@ -115,7 +118,7 @@ pub fn spawn_apply_fusion(
                     && let Some(effort) = apply.lead_effort.as_deref()
                     && let Err(error) = live.set_thought_level(effort.to_owned()).await
                 {
-                    model_error = Some(format!("effort apply failed: {error}"));
+                    model_error = Some(t!(app::EFFORT_APPLY_FAILED, error = error).into_owned());
                 }
                 controls = Some(live.controls().await);
             }
@@ -129,7 +132,7 @@ pub fn spawn_apply_fusion(
             }))
         };
         let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err("Tier update cancelled.".to_owned()),
+            _ = cancel.cancelled() => Err(t!(app::TIER_UPDATE_CANCELLED).into_owned()),
             result = work => result.map_err(|error| error.to_string()),
         };
         let _ = tx.send(BgResult::FusionApplied { op_id, outcome });

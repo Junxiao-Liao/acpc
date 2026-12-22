@@ -9,7 +9,10 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use rust_i18n::t;
+
 use crate::launch_session::{self, LaunchInput};
+use crate::strings::app;
 use crate::remote_bridge::{error_payload, reply_bridge};
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::input::FusionApply;
@@ -87,7 +90,7 @@ pub fn spawn_start_session(
     } = req;
     tokio::spawn(async move {
         let outcome = if cancel.is_cancelled() {
-            Err("Connection cancelled.".to_owned())
+            Err(t!(app::CONNECTION_CANCELLED).into_owned())
         } else {
             started_outcome(
                 store.clone(),
@@ -125,7 +128,7 @@ pub fn spawn_resume_session(
     tokio::spawn(async move {
         let short = logical_session_id.to_string()[..8].to_owned();
         let outcome = if cancel.is_cancelled() {
-            Err("Resume cancelled.".to_owned())
+            Err(t!(app::RESUME_CANCELLED).into_owned())
         } else {
             started_outcome(
                 store.clone(),
@@ -142,7 +145,7 @@ pub fn spawn_resume_session(
         let _ = tx.send(SessionBgResult::Started {
             op_id,
             outcome,
-            notice: format!("Resumed session #{short}."),
+            notice: t!(app::RESUMED_NOTICE, short = short).into_owned(),
             initial_prompt,
         });
     });
@@ -162,7 +165,7 @@ pub fn spawn_fork_session(
 ) {
     tokio::spawn(async move {
         let outcome: Result<(Box<StartedOutcome>, String), String> = if cancel.is_cancelled() {
-            Err("Fork cancelled.".to_owned())
+            Err(t!(app::FORK_CANCELLED).into_owned())
         } else {
             let result: anyhow::Result<(Uuid, launch_session::LaunchedSession)> = async {
                 let head = match up_to_seq {
@@ -212,7 +215,7 @@ pub fn spawn_fork_session(
                 Ok((fork_id, launched)) => {
                     let short = fork_id.to_string()[..8].to_owned();
                     let outcome = started_outcome(store.clone(), Ok(launched)).await;
-                    outcome.map(|boxed| (boxed, format!("Forked into session #{short}.")))
+                    outcome.map(|boxed| (boxed, t!(app::FORKED_NOTICE, short = short).into_owned()))
                 }
                 Err(error) => Err(error.to_string()),
             }
@@ -255,7 +258,7 @@ pub fn spawn_switch_harness(
     } = req;
     tokio::spawn(async move {
         let outcome = if cancel.is_cancelled() {
-            (Err("Switch cancelled.".to_owned()), None)
+            (Err(t!(app::SWITCH_CANCELLED).into_owned()), None)
         } else {
             let result = async {
                 let registry = std::sync::Arc::new(store.load_registry().await?);
@@ -309,7 +312,7 @@ pub async fn start_new_session_raw(
     let settings = store.load_settings().await?;
     let chosen_harness = harness_id
         .or_else(|| settings.effective_lead(&registry))
-        .ok_or_else(|| anyhow::anyhow!("no harness configured"))?;
+        .ok_or_else(|| anyhow::anyhow!(t!(app::NO_HARNESS_CONFIGURED).into_owned()))?;
     let chosen_model = model_id.or_else(|| {
         if settings.lead_harness.as_deref() == Some(chosen_harness) {
             settings.lead_model.as_deref()
@@ -365,7 +368,7 @@ pub async fn finalize_active(
     state.reset_for_session(logical_session_id, launched.harness_id, controls);
     match history {
         Ok(page) => crate::tui_app::history_view::apply_latest_page(state, page),
-        Err(error) => state.notice = format!("History load failed: {error}"),
+        Err(error) => state.notice = t!(app::HISTORY_LOAD_FAILED, error = error).into_owned(),
     }
     state.session_connected = true;
     let live = LiveSession::start_local_with_launch_policy(

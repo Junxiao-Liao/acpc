@@ -10,8 +10,11 @@ use acpc_core::{
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use acpc_protocol::orchestration::Tier;
+use rust_i18n::t;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+
+use crate::strings::app;
 
 pub use crate::tui_app::background_fusion::{
     FusionApplyRequest, FusionOutcome, spawn_apply_fusion,
@@ -170,31 +173,31 @@ pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
     );
     let mut errors = Vec::new();
     let harnesses = harnesses_res.unwrap_or_else(|error| {
-        errors.push(format!("harnesses: {error}"));
+        errors.push(t!(app::LOAD_ERROR_HARNESSES, error = error).into_owned());
         Default::default()
     });
     let settings = settings_res.unwrap_or_else(|error| {
-        errors.push(format!("settings: {error}"));
+        errors.push(t!(app::LOAD_ERROR_SETTINGS, error = error).into_owned());
         Default::default()
     });
     let catalog = catalog_res.unwrap_or_else(|error| {
-        errors.push(format!("registry catalog: {error}"));
+        errors.push(t!(app::LOAD_ERROR_CATALOG, error = error).into_owned());
         Default::default()
     });
     let harness_models = models_res.unwrap_or_else(|error| {
-        errors.push(format!("models: {error}"));
+        errors.push(t!(app::LOAD_ERROR_MODELS, error = error).into_owned());
         Default::default()
     });
     let harness_effort_options = effort_options_res.unwrap_or_else(|error| {
-        errors.push(format!("effort options: {error}"));
+        errors.push(t!(app::LOAD_ERROR_EFFORT_OPTIONS, error = error).into_owned());
         Default::default()
     });
     let harness_model_effort_options = model_effort_options_res.unwrap_or_else(|error| {
-        errors.push(format!("model effort options: {error}"));
+        errors.push(t!(app::LOAD_ERROR_MODEL_EFFORT_OPTIONS, error = error).into_owned());
         Default::default()
     });
     let harness_model_efforts = model_efforts_res.unwrap_or_else(|error| {
-        errors.push(format!("model efforts: {error}"));
+        errors.push(t!(app::LOAD_ERROR_MODEL_EFFORTS, error = error).into_owned());
         Default::default()
     });
     let tier_preferences = load_tier_preferences(store, harnesses.keys()).await;
@@ -220,7 +223,7 @@ pub fn spawn_sync_registry(
 ) {
     tokio::spawn(async move {
         let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err("Registry sync cancelled.".to_owned()),
+            _ = cancel.cancelled() => Err(t!(app::REGISTRY_SYNC_CANCELLED).into_owned()),
             res = sync_official_registry(&store) => match res {
                 Ok(catalog) => {
                     let snapshot = load_setup_snapshot(&store).await;
@@ -260,7 +263,7 @@ pub fn spawn_probe_harness(
     } = req;
     tokio::spawn(async move {
         let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err("Probe cancelled.".to_owned()),
+            _ = cancel.cancelled() => Err(t!(app::PROBE_CANCELLED).into_owned()),
             res = probe_harness_auto_for_model(&harness, &local_cwd, model_id.as_deref()) => match res {
                 Ok((mut resolved, result)) => {
                     if let Some(id) = harness_id.as_deref() {
@@ -347,11 +350,14 @@ pub fn spawn_save_harness(
             };
             if let Some(Ok((resolved, probe))) = detected {
                 if resolved.args != harness.args {
-                    note = Some(format!(
-                        "detected `{} {}`",
-                        resolved.command,
-                        resolved.args.join(" ")
-                    ));
+                    note = Some(
+                        t!(
+                            app::DETECTED_COMMAND_NOTE,
+                            command = resolved.command,
+                            args = resolved.args.join(" ")
+                        )
+                        .into_owned(),
+                    );
                 }
                 harness = resolved;
                 if discovered_models.is_empty() && !probe.models.is_empty() {

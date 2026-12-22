@@ -3,7 +3,10 @@ use std::path::Path;
 use acpc_core::LocalEventStore;
 use tokio::sync::mpsc;
 
+use rust_i18n::t;
+
 use crate::remote_bridge::LiveBridge;
+use crate::strings::{app, bridge};
 use crate::tui_app::background::{BgResult, spawn_reload_setup};
 use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::overlay_state::Overlay;
@@ -45,7 +48,7 @@ pub async fn apply_session_bg_result(
                             state.editor.set_text(text);
                         }
                         state.set_toast(
-                            "Existing session has active or queued work; launch discarded.",
+                            t!(app::LAUNCH_DISCARDED).into_owned(),
                             ToastKind::Error,
                         );
                         return;
@@ -62,14 +65,14 @@ pub async fn apply_session_bg_result(
                         && let Err(error) = started.live.submit(text.clone()).await
                     {
                         state.editor.set_text(text);
-                        state.set_toast(format!("Prompt error: {error}"), ToastKind::Error);
+                        state.set_toast(t!(app::PROMPT_ERROR, error = error).into_owned(), ToastKind::Error);
                     }
                     let queued = std::mem::take(&mut state.queued_launch_prompts);
                     for text in queued {
                         if let Err(error) = started.live.submit(text.clone()).await {
                             state.queued_launch_prompts.push(text);
                             state.set_toast(
-                                format!("Queued prompt error: {error}"),
+                                t!(app::QUEUED_PROMPT_ERROR, error = error).into_owned(),
                                 ToastKind::Error,
                             );
                             break;
@@ -85,7 +88,7 @@ pub async fn apply_session_bg_result(
                             }
                             Err(error) => {
                                 state.set_toast(
-                                    format!("Bridge attach failed: {error}"),
+                                    t!(bridge::ATTACH_FAILED, error = error).into_owned(),
                                     ToastKind::Error,
                                 );
                             }
@@ -99,7 +102,7 @@ pub async fn apply_session_bg_result(
                     if let Some(text) = initial_prompt {
                         state.editor.set_text(text);
                     }
-                    state.set_toast(format!("Launch failed: {error}"), ToastKind::Error);
+                    state.set_toast(t!(app::LAUNCH_FAILED, error = error).into_owned(), ToastKind::Error);
                     if active.is_none() && state.harness.is_empty() {
                         let snapshot = state.cached_setup.clone().unwrap_or_default();
                         let mut connect =
@@ -107,7 +110,7 @@ pub async fn apply_session_bg_result(
                                 snapshot, false,
                             );
                         connect.loading = true;
-                        connect.status = format!("Launch failed: {error}");
+                        connect.status = t!(app::LAUNCH_FAILED, error = error).into_owned();
                         connect.status_is_error = true;
                         state.overlay = Some(Overlay::Connect(Box::new(connect)));
                         spawn_reload_setup(None, store.clone(), bg_tx.clone());
@@ -131,15 +134,15 @@ pub async fn apply_session_bg_result(
                     state.workers.clear();
                     if let Some(Err(error)) = post_model_outcome {
                         state.set_toast(
-                            format!("Switched to {target}; model update failed: {error}"),
+                            t!(app::SWITCHED_MODEL_FAILED, target = target, error = error).into_owned(),
                             ToastKind::Error,
                         );
                     } else {
-                        state.set_toast(format!("Switched to {target}."), ToastKind::Success);
+                        state.set_toast(t!(app::SWITCHED_TO, target = target).into_owned(), ToastKind::Success);
                     }
                 }
                 Err(error) => {
-                    state.set_toast(format!("Switch failed: {error}"), ToastKind::Error);
+                    state.set_toast(t!(app::SWITCH_FAILED, error = error).into_owned(), ToastKind::Error);
                 }
             }
         }

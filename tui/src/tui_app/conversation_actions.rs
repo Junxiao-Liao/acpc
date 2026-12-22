@@ -1,7 +1,10 @@
 use acpc_core::LocalEventStore;
 use tokio::sync::mpsc;
 
+use rust_i18n::t;
+
 use crate::remote_bridge::LiveBridge;
+use crate::strings::app;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::history_actions;
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, spawn_fork_session};
@@ -16,7 +19,7 @@ pub async fn fork_session(
     up_to_seq: Option<i64>,
 ) {
     let Some(live) = active.as_ref() else {
-        state.set_toast("Connect a session before forking.", ToastKind::Info);
+        state.set_toast(t!(app::CONNECT_BEFORE_FORK).into_owned(), ToastKind::Info);
         return;
     };
     if history_actions::busy_active(active).await {
@@ -27,7 +30,7 @@ pub async fn fork_session(
     let cwd = state.local_cwd.clone();
     history_actions::shutdown_replacement(active, bridge, state).await;
     let (op_id, cancel) =
-        state.start_pending_op(PendingOpKind::ResumingSession, "Forking session...");
+        state.start_pending_op(PendingOpKind::ResumingSession, t!(app::OP_FORKING).into_owned());
     spawn_fork_session(
         op_id,
         store.clone(),
@@ -60,14 +63,14 @@ pub async fn export_transcript(
     path: Option<String>,
 ) {
     let Some(live) = active else {
-        state.set_toast("Connect a session before exporting.", ToastKind::Info);
+        state.set_toast(t!(app::CONNECT_BEFORE_EXPORT).into_owned(), ToastKind::Info);
         return;
     };
     let short = live.logical_session_id.to_string()[..8].to_owned();
     let relative = path.unwrap_or_else(|| format!("acpc-session-{short}.md"));
     if crate::terminal_export::validate_export_path(&relative).is_err() {
         state.set_toast(
-            "Export path must stay inside the workspace.".to_owned(),
+            t!(app::EXPORT_PATH_WORKSPACE).into_owned(),
             ToastKind::Error,
         );
         return;
@@ -78,7 +81,7 @@ pub async fn export_transcript(
         {
             Ok(rendered) => rendered,
             Err(error) => {
-                state.set_toast(format!("Export failed: {error}"), ToastKind::Error);
+                state.set_toast(t!(app::EXPORT_FAILED, error = error).into_owned(), ToastKind::Error);
                 return;
             }
         };
@@ -86,12 +89,12 @@ pub async fn export_transcript(
     match std::fs::write(&target, rendered) {
         Ok(()) => {
             state.set_toast(
-                format!("Exported transcript to {relative}"),
+                t!(app::EXPORTED_TOAST, path = relative).into_owned(),
                 ToastKind::Success,
             );
         }
         Err(error) => {
-            state.set_toast(format!("Export failed: {error}"), ToastKind::Error);
+            state.set_toast(t!(app::EXPORT_FAILED, error = error).into_owned(), ToastKind::Error);
         }
     }
 }
