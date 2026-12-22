@@ -13,11 +13,11 @@ pub fn handle_connect_form_key(connect: &mut ConnectScreen, key: KeyEvent) -> Ui
     let slot = form.focused_slot();
 
     match key.code {
-        KeyCode::Down | KeyCode::Tab => {
+        KeyCode::Down => {
             form.focused = (form.focused + 1) % count;
             return UiAction::None;
         }
-        KeyCode::Up | KeyCode::BackTab => {
+        KeyCode::Up => {
             form.focused = (form.focused + count - 1) % count;
             return UiAction::None;
         }

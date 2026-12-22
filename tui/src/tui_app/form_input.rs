@@ -422,11 +422,11 @@ fn handle_compact_fields_key(
         };
     }
     match key.code {
-        KeyCode::Up | KeyCode::BackTab => {
+        KeyCode::Up => {
             form.selected = (form.selected + len - 1) % len;
             UiAction::None
         }
-        KeyCode::Down | KeyCode::Tab => {
+        KeyCode::Down => {
             form.selected = (form.selected + 1) % len;
             UiAction::None
         }

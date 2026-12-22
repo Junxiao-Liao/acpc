@@ -252,6 +252,6 @@ fn form_footer(form: &FormState) -> &'static str {
     if form.confirm_cancel {
         "Enter/Y cancel · Esc/N keep editing · Ctrl+F hide"
     } else {
-        "Enter submit · Ctrl+D decline · Ctrl+F hide · Esc cancel"
+        "↑↓ move · Enter submit · Ctrl+D decline · Ctrl+F hide · Esc cancel"
     }
 }
