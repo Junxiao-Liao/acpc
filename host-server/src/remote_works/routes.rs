@@ -20,6 +20,7 @@ use uuid::Uuid;
 use super::history::BridgeEventRejection;
 use super::store::BridgedRegistration;
 #[cfg(target_os = "linux")]
+#[cfg(target_os = "linux")]
 use super::strings::FALLBACK_HOSTED_WORK_TITLE;
 use super::strings::{HOSTED_WORKS_RUNTIME_UNAVAILABLE, PROMPT_MUST_NOT_BE_EMPTY};
 use crate::ApiError;
