@@ -10,6 +10,12 @@ This is a monorepo of:
 - **[`host-server/`](host-server/)** (`acpc-host`) — [Axum](https://github.com/tokio-rs/axum) server powering local desktop SSE/RPC, hosted cloud catalog, remote-control bridge, and Linux rootless-Podman runtimes
 - **[`core/`](core/) & [`protocol/`](protocol/)** (`acpc-core`, `acpc-protocol`) — shared Rust ACP client, orchestration engine, event store, and wire types, alongside [`deploy/`](deploy/) templates and bundled [`skills/`](skills/)
 
+## Architecture conventions
+
+- User-facing UI, CLI, and error text lives outside inline code: Rust crates use `rust-i18n` domain files under `locales/en/` (`<domain>.en.toml`) with per-module string-key constants; the Web and Desktop apps use typed catalogs under `web/src/strings/` and `desktop/strings.cjs`.
+- Model-facing prompts and delegation tool descriptions live in readable embedded files under `core/prompts/` and `host-server/prompts/`, keeping prompt prose reviewable and cache-stable.
+- Local and hosted SQLite storage uses Toasty models over Turso with forward-only `PRAGMA user_version` migrations in immediate transactions. Raw SQL is limited to the batched event writer and SQLite-specific hot paths; legacy pre-versioned databases upgrade in place without data loss, while newer schema versions are refused cleanly.
+
 ## Core features
 
 - **Zero-config, config-only ACP client**: no hardcoded harnesses; sync the official ACP Registry (local `PATH` first, explicit consent for `npx`/`uvx`) or add any custom local ACP command with ACP v2 preferred and v1 fallback
