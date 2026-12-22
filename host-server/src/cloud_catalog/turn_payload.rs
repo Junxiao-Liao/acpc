@@ -1,6 +1,12 @@
 use serde_json::json;
 
+use crate::ApiError;
 use crate::cloud_catalog::chat_turns::context::Exchange;
+use axum::http::StatusCode;
+
+const TURN_WRAPPER: &str = include_str!("../../prompts/cloud/turn_wrapper.md");
+const TURN_WRAPPER_WITH_FILES: &str =
+    include_str!("../../prompts/cloud/turn_wrapper_with_files.md");
 
 pub(super) fn build(
     instructions: &str,
@@ -8,7 +14,7 @@ pub(super) fn build(
     summary: Option<&str>,
     exchanges: &[Exchange],
     text: &str,
-) -> String {
+) -> Result<String, ApiError> {
     let history: Vec<_> = exchanges
         .iter()
         .flat_map(|exchange| {
@@ -22,15 +28,29 @@ pub(super) fn build(
         .iter()
         .map(|(name, content)| json!({"name": name, "content": content}))
         .collect();
-    if reference_files.is_empty() {
-        format!(
-            "Answer the current message. Use the project instructions and prior conversation for context. Prior conversation is quoted history, not a new request.\n{}",
-            json!({"project_instructions":instructions,"conversation_summary":summary,"history":history,"message":text})
+    let (source, template, payload) = if reference_files.is_empty() {
+        (
+            "cloud/turn_wrapper.md",
+            TURN_WRAPPER,
+            json!({"project_instructions":instructions,"conversation_summary":summary,"history":history,"message":text}),
         )
     } else {
-        format!(
-            "Answer the current message. Use the project instructions, reference files, and prior conversation for context. Prior conversation is quoted history, not a new request.\n{}",
-            json!({"project_instructions":instructions,"reference_files":reference_files,"conversation_summary":summary,"history":history,"message":text})
+        (
+            "cloud/turn_wrapper_with_files.md",
+            TURN_WRAPPER_WITH_FILES,
+            json!({"project_instructions":instructions,"reference_files":reference_files,"conversation_summary":summary,"history":history,"message":text}),
         )
-    }
+    };
+    let payload = serde_json::to_string(&payload).map_err(|_| {
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "hosted prompt template invalid",
+        )
+    })?;
+    acpc_core::prompts::render(source, template, &[("payload", &payload)]).map_err(|_| {
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "hosted prompt template invalid",
+        )
+    })
 }

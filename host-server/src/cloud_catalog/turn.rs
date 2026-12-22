@@ -213,7 +213,7 @@ async fn prepare_prompt(
         None,
         &[],
         user_text,
-    );
+    )?;
     if let Err(error) = budget::ensure_fits(model_budget, &request_only) {
         if error.0 == StatusCode::PAYLOAD_TOO_LARGE {
             return Err(ApiError(
@@ -236,7 +236,7 @@ async fn prepare_prompt(
             user_text,
         )
     };
-    let initial = build(summary.as_deref(), 0);
+    let initial = build(summary.as_deref(), 0)?;
     if budget::fits(model_budget, &initial)? {
         return Ok(PromptPlan {
             prompt: initial,
@@ -277,7 +277,7 @@ async fn prepare_prompt(
             Ok(next) => {
                 let mut selected_summary = next.clone();
                 let mut selected_end = end;
-                let mut candidate = build(Some(&selected_summary), selected_end);
+                let mut candidate = build(Some(&selected_summary), selected_end)?;
                 if budget::fits(model_budget, &candidate)? {
                     for width in 1..(end - covered) {
                         let refined_end = covered + width;
@@ -291,7 +291,7 @@ async fn prepare_prompt(
                             snapshot.choice.effort.as_deref(),
                         )
                         .await?;
-                        let refined_candidate = build(Some(&refined), refined_end);
+                        let refined_candidate = build(Some(&refined), refined_end)?;
                         if budget::fits(model_budget, &refined_candidate)? {
                             selected_summary = refined;
                             selected_end = refined_end;
