@@ -16,7 +16,8 @@ use crate::tui_app::background::{PendingOp, PendingOpKind, SetupSnapshot};
 use crate::tui_app::editor::ComposerEditor;
 use crate::tui_app::history_view::SessionHistoryView;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::selection::{DragSelection, RenderedLine, ScreenSelection};
+use crate::tui_app::screen_selection::ScreenSelection;
+use crate::tui_app::selection::{DragSelection, RenderedLine};
 use crate::tui_app::ui_chrome::{DividerId, HitMap, HitTarget, ScrollZone};
 use crate::tui_app::worker_tree::{WorkerKey, WorkerNode};
 

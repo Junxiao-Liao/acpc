@@ -11,7 +11,7 @@ use crate::tui_app::render_approval::{approval_height_for, render_approval_card}
 use crate::tui_app::render_overlays::render_overlay;
 use crate::tui_app::render_popups::{render_file_popup, render_slash_popup};
 use crate::tui_app::render_transcript::render_body;
-use crate::tui_app::selection::apply_screen_highlight;
+use crate::tui_app::screen_selection::apply_screen_highlight;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::theme::{
     SPINNER, accent_color, accent_style, border_color, border_focus_color, err_color, ok_color,

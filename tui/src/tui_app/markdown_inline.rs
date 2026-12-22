@@ -95,13 +95,17 @@ pub fn parse_inline_atoms(text: &str, base: Style) -> Vec<InlineAtom> {
     atoms
 }
 
-pub fn wrap_atoms(atoms: &[InlineAtom], max_width: usize) -> Vec<Vec<InlineAtom>> {
+pub fn wrap_atoms(
+    atoms: &[InlineAtom],
+    max_width: usize,
+) -> Vec<(Vec<InlineAtom>, Option<&'static str>)> {
     if atoms.is_empty() {
         return Vec::new();
     }
-    let mut rows: Vec<Vec<InlineAtom>> = Vec::new();
+    let mut rows: Vec<(Vec<InlineAtom>, Option<&'static str>)> = Vec::new();
     let mut current: Vec<InlineAtom> = Vec::new();
     let mut used = 0usize;
+    let mut pending_join: Option<&'static str> = None;
     let mut idx = 0usize;
     while idx < atoms.len() {
         let atom = atoms[idx];
@@ -111,20 +115,21 @@ pub fn wrap_atoms(atoms: &[InlineAtom], max_width: usize) -> Vec<Vec<InlineAtom>
                 && space_idx + 1 < current.len()
             {
                 let overflow: Vec<InlineAtom> = current.split_off(space_idx + 1);
-                while current.last().is_some_and(|tail| tail.ch == ' ') {
-                    current.pop();
-                }
-                rows.push(std::mem::take(&mut current));
+                current.truncate(space_idx);
+                rows.push((std::mem::take(&mut current), pending_join));
+                pending_join = Some(" ");
                 current = overflow;
                 used = current.iter().map(|tail| tail.width).sum();
                 continue;
             }
-            rows.push(std::mem::take(&mut current));
+            rows.push((std::mem::take(&mut current), pending_join));
             used = 0;
             if atom.ch == ' ' {
+                pending_join = Some(" ");
                 idx += 1;
                 continue;
             }
+            pending_join = Some("");
         }
         if atom.ch == ' ' && current.is_empty() {
             idx += 1;
@@ -135,7 +140,7 @@ pub fn wrap_atoms(atoms: &[InlineAtom], max_width: usize) -> Vec<Vec<InlineAtom>
         idx += 1;
     }
     if !current.is_empty() {
-        rows.push(current);
+        rows.push((current, pending_join));
     }
     rows
 }

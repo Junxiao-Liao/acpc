@@ -6,10 +6,8 @@ use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer_clicks::dispatch_click;
-use crate::tui_app::selection::{
-    DragSelection, ScreenSelection, extract_markdown, extract_screen_text, line_selection,
-    word_selection,
-};
+use crate::tui_app::screen_selection::{ScreenSelection, extract_screen_text};
+use crate::tui_app::selection::{DragSelection, extract_markdown, line_selection, word_selection};
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::ui_chrome::{DividerId, HitTarget, ScrollZone};
 
