@@ -7,8 +7,12 @@ use std::{
     time::Duration,
 };
 
-use acpc_e2e::acpc_world::AcpcWorld;
-use acpc_e2e::fake_acp_spec::{AttachScript, PromptScript, Scenario, Step, finish, text};
+use anyhow::Context;
+
+use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl};
+use acpc_e2e::fake_acp_spec::{
+    AttachScript, McpCallStep, PermissionStep, PromptScript, Scenario, Step, finish, text,
+};
 use acpc_e2e::host_client::HostClient;
 use acpc_e2e::process::CliSession;
 use acpc_e2e::{process_alive, resolve_acpc_host_bin, resolve_fake_acp_bin};
@@ -247,4 +251,304 @@ async fn sidecar_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> a
     let released = client.delete(&format!("/api/sessions/{idle_id}")).await?;
     assert_eq!(released.status, 204, "{released:?}");
     Ok(())
+}
+
+mod delegation {
+    use super::*;
+
+    fn script(prompt: Option<&str>, steps: Vec<Step>) -> PromptScript {
+        PromptScript {
+            expect_text: prompt.map(str::to_owned),
+            ack: None,
+            steps,
+        }
+    }
+
+    fn delegate(tasks: Value) -> Step {
+        Step::McpCall(McpCallStep {
+            tool: "delegate".into(),
+            arguments: tasks,
+            ..McpCallStep::default()
+        })
+    }
+
+    async fn seed(world: &AcpcWorld, mut lead: Scenario, worker: Scenario) -> anyhow::Result<()> {
+        fs::create_dir(world.workspace.join("project"))?;
+        lead.capabilities.system_prompt = true;
+        lead.capabilities.mcp_http = true;
+        for (id, mut fixture) in [("lead", lead), ("worker", worker)] {
+            fixture.session_id = format!("{id}-native");
+            fixture.pid_file = Some(world.path(&format!("{id}.pid")).display().to_string());
+            fixture.log_file = Some(world.path(&format!("{id}.log")).display().to_string());
+            fixture.records_file = Some(world.path(&format!("{id}.jsonl")).display().to_string());
+            fixture.record_prompts = true;
+            world.seed_fake_harness_as(id, &fixture, id == "lead");
+        }
+        let result = world
+            .run(
+                &[
+                    "fusion",
+                    "set",
+                    "--mode",
+                    "2-tier",
+                    "--lead",
+                    "lead",
+                    "--worker",
+                    "worker",
+                    "--allow-automated-workers",
+                    "true",
+                ],
+                15,
+            )
+            .await;
+        assert!(result.success(), "configure delegation: {result:?}");
+        Ok(())
+    }
+
+    async fn create(client: &HostClient) -> anyhow::Result<String> {
+        let response = client
+            .create_session(json!({"harness":"lead", "workspace":"project"}))
+            .await?;
+        assert_eq!(response.status, 201, "{response:?}");
+        Ok(response.body["id"]
+            .as_str()
+            .context("missing logical session ID")?
+            .to_owned())
+    }
+
+    async fn submit(client: &HostClient, session: &str, input: &str) -> anyhow::Result<String> {
+        let response = client.submit_prompt(session, input).await?;
+        assert_eq!(response.status, 202, "{response:?}");
+        Ok(response.body["turn_id"]
+            .as_str()
+            .context("missing turn ID")?
+            .to_owned())
+    }
+
+    async fn ledger(client: &HostClient, session: &str) -> anyhow::Result<Vec<Value>> {
+        let response = client.events(session, Some(0)).await?;
+        assert_eq!(response.status, 200, "{response:?}");
+        Ok(serde_json::from_value(response.body)?)
+    }
+
+    fn turn_event(row: &Value, kind: &str, turn: &str) -> bool {
+        row["kind"] == kind && row["turn_id"] == turn
+    }
+
+    async fn stop(world: &AcpcWorld, host: CliSession) -> anyhow::Result<()> {
+        let outcome = host.wait_exit(15).await?;
+        assert!(
+            outcome.success(),
+            "orchestrated sidecar failed to stop: {}",
+            outcome.stderr
+        );
+        let mut pids = vec![read_pid(&world.path("lead.pid"))?];
+        let workers = parse_jsonl(&fs::read_to_string(world.path("worker.jsonl"))?);
+        assert!(!workers.is_empty(), "no worker prompt records");
+        for record in workers.iter().filter(|row| row["kind"] == "prompt") {
+            pids.push(u32::try_from(
+                record["pid"].as_u64().context("worker PID")?,
+            )?);
+        }
+        timeout(Duration::from_secs(5), async {
+            while pids.iter().copied().any(process_alive) {
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .context("delegation left live harnesses after host EOF")?;
+        for role in ["lead", "worker"] {
+            let log = fs::read_to_string(world.path(&format!("{role}.log"))).unwrap_or_default();
+            assert!(log.is_empty(), "{role} fixture violations: {log}");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cancel_delegated_turn_reaps_child_and_keeps_follow_up() -> anyhow::Result<()> {
+        let world = AcpcWorld::new();
+        let started = world.path("worker-started");
+        let cancelled = world.path("worker-cancel-count");
+        let mut lead = Scenario::v2();
+        lead.prompts = vec![
+            script(
+                Some("start worker"),
+                vec![delegate(json!({"task":"hold-task"})), finish()],
+            ),
+            script(
+                Some("queued follow-up"),
+                vec![text("lead follow-up final"), finish()],
+            ),
+        ];
+        let mut worker = Scenario::v1();
+        worker.cancel.count_file = Some(cancelled.display().to_string());
+        worker.cancel.validate_notification = true;
+        worker.cancel.validate_session_params = true;
+        worker.prompts = vec![script(
+            None,
+            vec![
+                Step::ExpectPromptContains {
+                    text: "<user_task>\nhold-task\n</user_task>".into(),
+                },
+                Step::WriteFile {
+                    path: started.display().to_string(),
+                    content: "ready".into(),
+                },
+                Step::WaitCancel,
+                Step::Finish {
+                    stop_reason: Some("cancelled".into()),
+                },
+            ],
+        )];
+        seed(&world, lead, worker).await?;
+        let (host, client, _) = launch_host(&world, true).await?;
+        let session = create(&client).await?;
+        let active = submit(&client, &session, "start worker").await?;
+        timeout(Duration::from_secs(10), async {
+            while !started.exists() {
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .context("worker never started")?;
+        let pid = read_pid(&world.path("worker.pid"))?;
+        assert!(process_alive(pid));
+        let acknowledged = client.cancel_turn(&session, &active).await?;
+        assert_eq!(acknowledged.status, 200, "{acknowledged:?}");
+        assert_eq!(acknowledged.body, json!({"requested":true}));
+        let follow_up = submit(&client, &session, "queued follow-up").await?;
+        wait_history(&client, &session, |row| {
+            turn_event(row, "prompt_finished", &follow_up)
+        })
+        .await?;
+        let rows = ledger(&client, &session).await?;
+        let cancellation = rows
+            .iter()
+            .position(|row| turn_event(row, "prompt_cancelled", &active))
+            .context("missing cancelled lead turn")?;
+        let finished = rows
+            .iter()
+            .position(|row| turn_event(row, "prompt_finished", &follow_up))
+            .context("missing finished follow-up")?;
+        assert!(cancellation < finished);
+        assert!(
+            !rows
+                .iter()
+                .any(|row| turn_event(row, "queued_prompt_discarded", &follow_up))
+        );
+        timeout(Duration::from_secs(5), async {
+            while process_alive(pid) {
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .context("cancelled worker survived until host shutdown")?;
+        assert!(fs::read_to_string(cancelled)?.trim().parse::<u32>()? > 0);
+        stop(&world, host).await
+    }
+
+    #[tokio::test]
+    async fn simultaneous_worker_permissions_keep_distinct_origins_and_replies()
+    -> anyhow::Result<()> {
+        let world = AcpcWorld::new();
+        let mut lead = Scenario::v2();
+        lead.prompts = vec![
+            script(
+                Some("approve workers"),
+                vec![
+                    delegate(
+                        json!({"tasks":[{"label":"alpha","task":"alpha task"},{"label":"beta","task":"beta task"}]}),
+                    ),
+                    finish(),
+                ],
+            ),
+            script(None, vec![text("lead final after approvals"), finish()]),
+        ];
+        let mut worker = Scenario::v1();
+        worker.prompts = vec![script(
+            None,
+            vec![
+                Step::Permission(PermissionStep {
+                    id: "shared-permission".into(),
+                    title: "Fixture {{task}}".into(),
+                    command: Some("echo fixture".into()),
+                    expect_outcome: Some("selected".into()),
+                    expect_option_id: Some("once".into()),
+                    ..PermissionStep::default()
+                }),
+                text("{{task}} approved"),
+                finish(),
+            ],
+        )];
+        seed(&world, lead, worker).await?;
+        let (host, client, _) = launch_host(&world, true).await?;
+        let session = create(&client).await?;
+        let active = submit(&client, &session, "approve workers").await?;
+        let cards = timeout(Duration::from_secs(10), async {
+            loop {
+                let cards: Vec<_> = ledger(&client, &session)
+                    .await?
+                    .into_iter()
+                    .filter(|row| row["kind"] == "permission_requested")
+                    .collect();
+                if cards.len() >= 2 {
+                    return Ok::<_, anyhow::Error>(cards);
+                }
+                sleep(Duration::from_millis(30)).await;
+            }
+        })
+        .await
+        .context("did not receive both worker permission cards")??;
+        assert_eq!(cards.len(), 2);
+        let first = &cards[0]["card"];
+        let second = &cards[1]["card"];
+        assert_ne!(first["decision_id"], second["decision_id"]);
+        assert!(
+            first["origin"]
+                .as_str()
+                .is_some_and(|origin| !origin.is_empty())
+        );
+        assert!(
+            second["origin"]
+                .as_str()
+                .is_some_and(|origin| !origin.is_empty())
+        );
+        assert_ne!(first["origin"], second["origin"]);
+        for card in [first, second] {
+            let decision = card["decision_id"]
+                .as_str()
+                .context("missing decision ID")?;
+            let reply = client
+                .post_json(
+                    &format!("/api/sessions/{session}/permissions/{decision}"),
+                    json!({"decision":"approve"}),
+                )
+                .await?;
+            assert_eq!(reply.status, 200, "{reply:?}");
+            assert_eq!(reply.body, json!({"status":"resolved"}));
+        }
+        wait_history(&client, &session, |row| {
+            turn_event(row, "prompt_finished", &active)
+        })
+        .await?;
+        let rows = ledger(&client, &session).await?;
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row["kind"] == "prompt_finished")
+                .count(),
+            1
+        );
+        assert!(!rows.iter().any(|row| matches!(
+            row["kind"].as_str(),
+            Some("prompt_cancelled" | "prompt_failed")
+        )));
+        for task in ["alpha task approved", "beta task approved"] {
+            assert!(
+                rows.iter().any(|row| row["kind"] == "orchestration_update"
+                    && row["update"]["content"]["text"] == task),
+                "worker output missing: {task}"
+            );
+        }
+        stop(&world, host).await
+    }
 }

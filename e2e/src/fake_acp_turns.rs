@@ -129,7 +129,7 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: Val
     if shared.scenario.record_prompts {
         shared.record(
             "prompt",
-            json!({"count": count, "text": prompt_text, "session_id": session}),
+            json!({"count": count, "text": prompt_text, "session_id": session, "pid": std::process::id()}),
         );
     }
     if shared.scenario.validate_prompt_shape {
