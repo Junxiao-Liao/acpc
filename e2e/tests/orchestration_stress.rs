@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 mod orchestration_support;
 
 use std::path::Path;
