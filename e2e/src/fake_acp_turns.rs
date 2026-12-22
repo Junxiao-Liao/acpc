@@ -182,6 +182,19 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: Val
     {
         shared.violation("wrong session id");
     }
+    if let Some(error) = &shared.scenario.prompt_error {
+        if shared.scenario.validate_turn_serial {
+            shared.in_flight.fetch_sub(1, Ordering::SeqCst);
+        }
+        if let Some(id) = id {
+            let mut frame = json!({"code": error.code, "message": error.message});
+            if let Some(data) = &error.data {
+                frame["data"] = data.clone();
+            }
+            shared.send(json!({"jsonrpc": "2.0", "id": id, "error": frame}));
+        }
+        return;
+    }
     let cancel_baseline = *shared.cancel_watch.borrow();
     let version = shared.scenario.version;
     let ack = script.ack.unwrap_or(version == FakeVersion::V2);

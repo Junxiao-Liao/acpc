@@ -1,7 +1,9 @@
 use std::fs;
 
 use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl};
-use acpc_e2e::fake_acp_spec::{PromptScript, RpcErrorSpec, Scenario, Step, finish, text};
+use acpc_e2e::fake_acp_spec::{
+    McpCallStep, PromptScript, RpcErrorSpec, Scenario, Step, finish, text,
+};
 use acpc_e2e::process::CliSession;
 use serde_json::{Value, json};
 
@@ -28,7 +30,8 @@ fn record_harness(world: &AcpcWorld, id: &str, mut scenario: Scenario, default: 
     scenario.log_file = Some(world.path(&format!("{id}.log")).display().to_string());
     scenario.record_prompts = true;
     scenario.record_session_params = true;
-    scenario.expect_plain_mcp_boundary = true;
+    scenario.expect_plain_mcp_boundary =
+        !scenario.capabilities.mcp_http && !scenario.capabilities.mcp_stdio;
     world.seed_fake_harness_as(id, &scenario, default);
 }
 
@@ -67,11 +70,16 @@ fn prepare_source(world: &AcpcWorld) {
     record_harness(world, "source", source, true);
 }
 
-async fn run_handoff(world: &AcpcWorld, succeeded: bool) -> anyhow::Result<Vec<Value>> {
+async fn run_handoff(
+    world: &AcpcWorld,
+    succeeded: bool,
+    extra: &[&str],
+) -> anyhow::Result<Vec<Value>> {
     let mut command = world.command();
     command
         .current_dir(&world.workspace)
-        .args(["--plain", "--harness", "source"]);
+        .args(["--plain", "--harness", "source"])
+        .args(extra);
     let mut terminal = CliSession::spawn_command(command)?;
     terminal.wait_stderr("Session: ", 1, 10).await?;
     terminal.send_line("hello").await?;
@@ -136,7 +144,7 @@ fn assert_evidence_boundary(input: &str, prefix: &str, expected: &Value) -> anyh
     Ok(())
 }
 
-async fn handoff_to_target(use_system_prompt: bool) -> anyhow::Result<()> {
+async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     prepare_source(&world);
     let shared = world.workspace.join("shared");
@@ -150,6 +158,13 @@ async fn handoff_to_target(use_system_prompt: bool) -> anyhow::Result<()> {
             vec![finish()]
         },
     )];
+    if summary_rpc_error {
+        summarizer.prompt_error = Some(RpcErrorSpec {
+            code: -32000,
+            message: "fixture summary RPC failure".into(),
+            data: None,
+        });
+    }
     record_harness(&world, "summarizer", summarizer, false);
     let mut target = if use_system_prompt {
         Scenario::v2()
@@ -183,7 +198,7 @@ async fn handoff_to_target(use_system_prompt: bool) -> anyhow::Result<()> {
             "handoff fixture config failed: {configured:?}"
         );
     }
-    let events = run_handoff(&world, true).await?;
+    let events = run_handoff(&world, true, &[]).await?;
     let target = records(&world, "target")?;
     let [new] = messages(&target, "session_new")[..] else {
         anyhow::bail!("expected one target session: {target:?}");
@@ -249,12 +264,12 @@ async fn handoff_to_target(use_system_prompt: bool) -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn handoff_appends_a_summary_to_the_target_system_prompt() -> anyhow::Result<()> {
-    handoff_to_target(true).await
+    handoff_to_target(true, false).await
 }
 
 #[tokio::test]
 async fn handoff_bootstraps_v1_when_the_summarizer_returns_no_text() -> anyhow::Result<()> {
-    handoff_to_target(false).await
+    handoff_to_target(false, false).await
 }
 
 #[tokio::test]
@@ -268,7 +283,7 @@ async fn rejected_handoff_keeps_the_source_bound() -> anyhow::Result<()> {
         data: None,
     });
     record_harness(&world, "target", target, false);
-    let events = run_handoff(&world, false).await?;
+    let events = run_handoff(&world, false, &[]).await?;
     assert!(events.iter().all(|row| {
         row["kind"] != "handoff_compiled"
             && !(row["kind"] == "harness_bound" && row["harness_id"] == "target")
@@ -281,5 +296,133 @@ async fn rejected_handoff_keeps_the_source_bound() -> anyhow::Result<()> {
     assert_eq!(prompts.len(), 2);
     assert_eq!(prompts[1]["session_id"], "source-native");
     assert_eq!(prompts[1]["text"], "continue");
+    Ok(())
+}
+
+#[tokio::test]
+async fn handoff_bootstraps_v1_when_the_summarizer_rpc_fails() -> anyhow::Result<()> {
+    handoff_to_target(false, true).await
+}
+
+#[tokio::test]
+async fn orchestrated_handoff_preserves_the_worker_report_and_target_delegation()
+-> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut source = Scenario::v2();
+    source.capabilities.mcp_http = true;
+    source.prompts = vec![
+        script(
+            None,
+            vec![
+                Step::ExpectPromptContains {
+                    text: "<user_task>\nhello\n</user_task>".into(),
+                },
+                Step::McpCall(McpCallStep {
+                    tool: "delegate".into(),
+                    arguments: json!({"task":"worker task","label":"helper"}),
+                    ..McpCallStep::default()
+                }),
+                finish(),
+            ],
+        ),
+        script(
+            None,
+            vec![
+                Step::ExpectPromptContains {
+                    text: "orchestration worker report".into(),
+                },
+                text(SOURCE_ANSWER),
+                finish(),
+            ],
+        ),
+    ];
+    record_harness(&world, "source", source, true);
+    let mut worker = Scenario::v1();
+    worker.prompts = vec![script(
+        None,
+        vec![
+            Step::ExpectPromptContains {
+                text: "<user_task>\nworker task\n</user_task>".into(),
+            },
+            text("orchestration worker report"),
+            finish(),
+        ],
+    )];
+    record_harness(&world, "worker", worker, false);
+    let mut target = Scenario::v2();
+    target.capabilities.system_prompt = true;
+    target.capabilities.mcp_http = true;
+    target.prompts = vec![script(
+        Some("continue"),
+        vec![text(TARGET_ANSWER), finish()],
+    )];
+    record_harness(&world, "target", target, false);
+    let events = run_handoff(
+        &world,
+        true,
+        &["--worker", "worker", "--allow-automated-workers"],
+    )
+    .await?;
+    let worker = records(&world, "worker")?;
+    assert_eq!(messages(&worker, "prompt").len(), 1);
+    let source = records(&world, "source")?;
+    let [first, join] = messages(&source, "prompt")[..] else {
+        anyhow::bail!("expected one user prompt and one join: {source:?}");
+    };
+    assert_eq!(
+        first["text"]
+            .as_str()
+            .expect("lead prompt")
+            .matches("<delegation_instructions>")
+            .count(),
+        1
+    );
+    assert!(
+        join["text"]
+            .as_str()
+            .expect("join prompt")
+            .contains("orchestration worker report")
+    );
+    let target = records(&world, "target")?;
+    let [new] = messages(&target, "session_new")[..] else {
+        anyhow::bail!("expected one target session: {target:?}");
+    };
+    assert_eq!(new["system_prompt_mode"], "append");
+    assert_eq!(new["mcp_servers"][0]["type"], "http");
+    let system = new["system_text"]
+        .as_str()
+        .expect("orchestrated target system prompt");
+    let (delegation, artifact) = system
+        .split_once(&format!("{HANDOFF_PREFIX}{REPLAY_HEADER}"))
+        .expect("target delegation and handoff templates");
+    assert!(
+        delegation.contains(include_str!("../../core/prompts/delegation/channel_mcp.md").trim())
+    );
+    let artifact: Value = serde_json::from_str(artifact)?;
+    let recent = artifact["evidence"]["recent_agent_messages"]
+        .as_array()
+        .expect("handoff evidence messages");
+    assert!(recent.iter().any(|message| message == SOURCE_ANSWER));
+    assert!(
+        recent
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|message| message.starts_with("Worker ")
+                && message.ends_with(": orchestration worker report"))
+    );
+    let report_index = events
+        .iter()
+        .position(|row| {
+            row["kind"] == "orchestration_update"
+                && row["update"]["sessionUpdate"] == "session_message"
+        })
+        .expect("worker report event");
+    let handoff_index = events
+        .iter()
+        .position(|row| row["kind"] == "handoff_compiled")
+        .expect("handoff event");
+    assert!(report_index < handoff_index);
+    assert_eq!(events[handoff_index + 1]["kind"], "harness_bound");
+    assert_eq!(events[handoff_index + 1]["harness_id"], "target");
     Ok(())
 }

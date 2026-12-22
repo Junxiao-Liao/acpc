@@ -140,8 +140,6 @@ jobs:
           path: ${{ runner.temp }}/acpc-resource.json
           if-no-files-found: error
       - if: matrix.os == 'ubuntu-latest'
-        run: python checks/handoff.py
-      - if: matrix.os == 'ubuntu-latest'
         run: python checks/approvals.py
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/turns.py

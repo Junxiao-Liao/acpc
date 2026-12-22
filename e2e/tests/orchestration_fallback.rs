@@ -86,6 +86,15 @@ async fn fallback_delegates_asynchronously_and_delivers_one_join() {
         std::fs::read_to_string(&worker_log).unwrap_or_default()
     );
     assert_eq!(completed.stdout, "final fallback answer");
+    let session_id = completed.session_id().expect("logical session ID");
+    let events = world.replay_events(&session_id, None).await;
+    assert!(!events.is_empty(), "fallback turn was not persisted");
+    assert!(
+        !events
+            .iter()
+            .any(|event| event.to_string().contains("```acpc-delegate")),
+        "raw delegation directive leaked into canonical history"
+    );
     assert_logs_clean(&[lead_log, worker_log]);
     let rows = read_jsonl(&lead_records);
     let payloads: Vec<_> = rows
