@@ -117,12 +117,12 @@ jobs:
           tar -xzf "$vendor/$archive" -C "$vendor" codex-acp codex-resources/bwrap
           sudo --non-interactive unshare --net -- bash -eu -c '
             ip link set lo up
-            exec setpriv --reuid "$1" --regid "$2" --clear-groups -- "$3" checks/released_codex.py "$4"
-          ' _ "$(id -u)" "$(id -g)" "$(command -v python)" "$vendor/codex-acp"
-          sudo --non-interactive unshare --net -- bash -eu -c '
-            ip link set lo up
-            exec setpriv --reuid "$1" --regid "$2" --clear-groups -- "$3" checks/released_mixed.py "$4" "$5"
-          ' _ "$(id -u)" "$(id -g)" "$(command -v python)" "$vendor/codex-acp" "$RELEASED_LH"
+            exec setpriv --reuid "$1" --regid "$2" --clear-groups -- "${@:3}"
+          ' _ "$(id -u)" "$(id -g)" env "PATH=$PATH" "HOME=$HOME" \
+            "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
+            "ACPC_CODEX_BIN=$vendor/codex-acp" "ACPC_LH_BIN=$RELEASED_LH" "$(command -v cargo)" \
+            nextest run --offline --locked -p acpc-e2e --test released_harnesses --run-ignored only \
+            -E 'test(/(^|::)(codex_|mixed_)/)'
           if [[ "$RESOURCE_SAMPLE" == true ]]; then
             sudo --non-interactive unshare --net -- bash -eu -c '
               ip link set lo up

@@ -1,3 +1,6 @@
+#[path = "mixed.rs"]
+mod mixed;
+
 use std::{
     path::PathBuf,
     sync::{
@@ -18,7 +21,9 @@ use axum::{
 use serde_json::{Value, json};
 
 use super::{RESPONSES, completed_event, configure_codex, events, register_codex, response_events};
-use crate::{clean_command, prepare_workspace};
+use crate::{
+    MODEL, STATIC_PROVIDER, clean_command, install_provider, prepare_workspace, seed_harness,
+};
 
 const ROOT_TASK: &str = "fixture root coordination task";
 const MIDDLE_TASK: &str = "fixture bounded coordination task";
@@ -123,7 +128,7 @@ async fn respond(
     Ok(Sse::new(futures_util::stream::iter(frames)))
 }
 
-fn verify(replay: &[Value], three_tier: bool) -> anyhow::Result<()> {
+fn verify(replay: &[Value], three_tier: bool, mixed: bool) -> anyhow::Result<()> {
     let binding: Vec<_> = replay
         .iter()
         .filter(|row| row["kind"] == "harness_bound")
@@ -162,6 +167,19 @@ fn verify(replay: &[Value], three_tier: bool) -> anyhow::Result<()> {
         &["coordinator"][..]
     };
     assert_eq!(titles, expected);
+    let harnesses: Vec<_> = running
+        .iter()
+        .map(|row| row["update"]["harness_id"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        harnesses,
+        match (three_tier, mixed) {
+            (false, false) => &["worker"][..],
+            (true, false) => &["middle", "worker"][..],
+            (false, true) => &["lh"][..],
+            (true, true) => &["lh", "worker"][..],
+        }
+    );
     let coordinator = running[0]["update"]["sessionId"]
         .as_str()
         .context("coordinator ID")?;
@@ -209,7 +227,7 @@ fn verify(replay: &[Value], three_tier: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn run_case(three_tier: bool) -> anyhow::Result<()> {
+async fn run_case(three_tier: bool, mixed_lh: Option<&std::path::Path>) -> anyhow::Result<()> {
     let codex = PathBuf::from(std::env::var_os("ACPC_CODEX_BIN").context("set ACPC_CODEX_BIN")?)
         .canonicalize()?;
     let path = std::env::var_os("PATH").context("PATH unavailable")?;
@@ -232,6 +250,21 @@ async fn run_case(three_tier: bool) -> anyhow::Result<()> {
     for name in ["lead", "middle", "worker"] {
         register_codex(&world, name, &codex, &home, &codex_home, name == "lead")?;
     }
+    let lh_provider = if let Some(lh) = mixed_lh {
+        let provider = mixed::LhProvider::start().await?;
+        install_provider(lh, &world, &home, &path, &provider.url, STATIC_PROVIDER).await?;
+        seed_harness(
+            &world.data_dir,
+            "lh",
+            lh,
+            &["acp".into()],
+            &[("HOME".into(), home.display().to_string())],
+            false,
+        )?;
+        Some(provider)
+    } else {
+        None
+    };
     let mut command = world.command();
     clean_command(&mut command, &home, &path);
     command
@@ -240,7 +273,11 @@ async fn run_case(three_tier: bool) -> anyhow::Result<()> {
             "--harness",
             "lead",
             "--worker",
-            "worker",
+            if mixed_lh.is_some() && !three_tier {
+                "lh"
+            } else {
+                "worker"
+            },
             "--allow-automated-workers",
             "--prompt",
             ROOT_TASK,
@@ -248,11 +285,26 @@ async fn run_case(three_tier: bool) -> anyhow::Result<()> {
         ])
         .arg(&world.workspace);
     if three_tier {
-        command.args(["--middle", "middle"]);
+        command.args(["--middle", if mixed_lh.is_some() { "lh" } else { "middle" }]);
+    }
+    if mixed_lh.is_some() {
+        if three_tier {
+            command.args([
+                "--middle-model",
+                MODEL,
+                "--allow-exec",
+                "acpc-worker:delegate",
+            ]);
+        } else {
+            command.args(["--worker-model", MODEL]);
+        }
     }
     let result = run_capture(&mut command, 60).await;
     server.abort();
     let _ = server.await;
+    if let Some(provider) = lh_provider {
+        provider.finish(three_tier, &result).await;
+    }
     {
         let failures = provider.failures.lock().expect("provider failures lock");
         assert!(
@@ -263,17 +315,33 @@ async fn run_case(three_tier: bool) -> anyhow::Result<()> {
     assert!(result.success(), "Codex delegation failed: {result:?}");
     assert_eq!(result.stdout, FINAL);
     let id = result.session_id().context("logical session ID missing")?;
-    verify(&world.replay_events(&id, None).await, three_tier)
+    verify(
+        &world.replay_events(&id, None).await,
+        three_tier,
+        mixed_lh.is_some(),
+    )
 }
 
 #[tokio::test]
 #[ignore = "requires ACPC_CODEX_BIN pointing to a local or released codex-acp executable"]
 async fn codex_native_delegate_two_tiers() -> anyhow::Result<()> {
-    run_case(false).await
+    run_case(false, None).await
 }
 
 #[tokio::test]
 #[ignore = "requires ACPC_CODEX_BIN pointing to a local or released codex-acp executable"]
 async fn codex_native_delegate_three_tiers() -> anyhow::Result<()> {
-    run_case(true).await
+    run_case(true, None).await
+}
+
+#[tokio::test]
+#[ignore = "requires ACPC_CODEX_BIN and ACPC_LH_BIN pointing to installed harnesses"]
+async fn mixed_codex_and_lh_delegate_two_tiers() -> anyhow::Result<()> {
+    run_case(false, Some(&mixed::lh_binary()?)).await
+}
+
+#[tokio::test]
+#[ignore = "requires ACPC_CODEX_BIN and ACPC_LH_BIN pointing to installed harnesses"]
+async fn mixed_codex_and_lh_delegate_three_tiers() -> anyhow::Result<()> {
+    run_case(true, Some(&mixed::lh_binary()?)).await
 }
