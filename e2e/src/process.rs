@@ -132,36 +132,44 @@ impl StreamCapture {
     }
 
     async fn wait_for(&self, needle: &[u8], count: usize, timeout: Duration) -> anyhow::Result<()> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            {
-                let buffer = self
-                    .buffer
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                if count_occurrences(&buffer, needle) >= count {
-                    return Ok(());
+        self.wait_for_match(
+            |buffer| (count_occurrences(buffer, needle) >= count).then_some(()),
+            &String::from_utf8_lossy(needle),
+            timeout,
+        )
+        .await
+    }
+
+    async fn wait_for_match<T>(
+        &self,
+        predicate: impl Fn(&[u8]) -> Option<T>,
+        description: &str,
+        duration: Duration,
+    ) -> anyhow::Result<T> {
+        let waited = tokio::time::timeout(duration, async {
+            loop {
+                let notified = self.notify.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                {
+                    let buffer = self
+                        .buffer
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if let Some(value) = predicate(&buffer) {
+                        return value;
+                    }
                 }
+                notified.await;
             }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                anyhow::bail!(
-                    "timed out waiting for {:?}; captured: {:?}",
-                    String::from_utf8_lossy(needle),
-                    String::from_utf8_lossy(&self.snapshot())
-                );
-            }
-            if tokio::time::timeout(remaining, self.notify.notified())
-                .await
-                .is_err()
-            {
-                anyhow::bail!(
-                    "timed out waiting for {:?}; captured: {:?}",
-                    String::from_utf8_lossy(needle),
-                    String::from_utf8_lossy(&self.snapshot())
-                );
-            }
-        }
+        })
+        .await;
+        waited.map_err(|_| {
+            anyhow::anyhow!(
+                "timed out waiting for {description:?}; captured: {:?}",
+                String::from_utf8_lossy(&self.snapshot())
+            )
+        })
     }
 }
 
@@ -292,6 +300,22 @@ impl CliSession {
 
     pub fn close_stdin(&mut self) {
         drop(self.stdin.take());
+    }
+
+    pub async fn wait_session_id(&self, timeout_secs: u64) -> anyhow::Result<uuid::Uuid> {
+        self.stderr
+            .wait_for_match(
+                |buffer| {
+                    let text = String::from_utf8_lossy(buffer);
+                    text.split_inclusive('\n').find_map(|line| {
+                        let value = line.strip_prefix("Session: ")?.strip_suffix('\n')?;
+                        value.trim_end_matches('\r').parse().ok()
+                    })
+                },
+                "complete logical session ID",
+                Duration::from_secs(timeout_secs),
+            )
+            .await
     }
 
     pub async fn wait_stderr(
