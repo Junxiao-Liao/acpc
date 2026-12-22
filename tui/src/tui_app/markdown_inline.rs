@@ -1,4 +1,5 @@
 use ratatui::style::{Modifier, Style};
+use ratatui::text::Span;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::tui_app::selection::grapheme_width;
@@ -10,6 +11,19 @@ pub struct InlineAtom<'a> {
     pub byte: usize,
     pub width: usize,
     pub style: Style,
+}
+
+pub(crate) type WrappedAtoms<'a> = (Vec<InlineAtom<'a>>, Option<&'static str>);
+
+pub(crate) fn atom_spans<'a>(
+    atoms: &'a [InlineAtom<'a>],
+) -> impl Iterator<Item = Span<'static>> + 'a {
+    atoms
+        .chunk_by(|left, right| left.style == right.style)
+        .map(|run| {
+            let content: String = run.iter().map(|atom| atom.text).collect();
+            Span::styled(content, run[0].style)
+        })
 }
 
 fn push_atom_run<'a>(
@@ -117,14 +131,11 @@ pub fn parse_inline_atoms(text: &str, base: Style) -> Vec<InlineAtom<'_>> {
     atoms
 }
 
-pub fn wrap_atoms<'a>(
-    atoms: &[InlineAtom<'a>],
-    max_width: usize,
-) -> Vec<(Vec<InlineAtom<'a>>, Option<&'static str>)> {
+pub fn wrap_atoms<'a>(atoms: &[InlineAtom<'a>], max_width: usize) -> Vec<WrappedAtoms<'a>> {
     if atoms.is_empty() {
         return Vec::new();
     }
-    let mut rows: Vec<(Vec<InlineAtom<'a>>, Option<&'static str>)> = Vec::new();
+    let mut rows = Vec::new();
     let mut current: Vec<InlineAtom<'_>> = Vec::new();
     let mut used = 0usize;
     let mut pending_join: Option<&'static str> = None;

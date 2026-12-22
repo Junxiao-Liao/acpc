@@ -1,134 +1,64 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use unicode_segmentation::UnicodeSegmentation;
 
-use crate::tui_app::selection::{RenderedLine, extend_source_map, grapheme_width, text_width};
+use crate::tui_app::markdown_inline::{
+    InlineAtom, WrappedAtoms, atom_spans, parse_inline_atoms, wrap_atoms,
+};
+use crate::tui_app::selection::{RenderedLine, extend_source_map};
 use crate::tui_app::theme::{text_color, text_faint_color, text_strong_style};
 
+const GUTTER: &str = "  ";
+const GUTTER_WIDTH: usize = 2;
+const SEPARATOR: &str = " \u{2502} ";
+const SEPARATOR_WIDTH: usize = 3;
+
 pub(crate) fn render_table_rows(rows: &[String], max_width: usize) -> Vec<RenderedLine> {
-    let parsed: Vec<Vec<String>> = rows
+    let rows: Vec<_> = rows
         .iter()
-        .map(|row| {
-            row.trim_matches('|')
-                .split('|')
-                .map(|cell| cell.trim().to_owned())
-                .collect()
-        })
+        .map(|row| split_cells(row))
+        .filter(|row| !is_separator(row))
         .collect();
-    let data: Vec<&Vec<String>> = parsed
-        .iter()
-        .filter(|row| {
-            !row.iter().all(|cell| {
-                !cell.is_empty() && cell.chars().all(|ch| matches!(ch, '-' | ':' | ' '))
-            })
-        })
-        .collect();
-    if data.is_empty() {
-        return Vec::new();
-    }
-    let cols = data.iter().map(|row| row.len()).max().unwrap_or(0);
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
     if cols == 0 {
         return Vec::new();
     }
-    let normalized: Vec<Vec<String>> = data
+    let numeric: Vec<_> = (0..cols).map(|col| is_numeric_column(&rows, col)).collect();
+    let styled: Vec<Vec<Vec<InlineAtom<'_>>>> = rows
         .iter()
-        .map(|row| {
-            let mut row = (*row).clone();
-            row.resize(cols, String::new());
-            row
-        })
-        .collect();
-    let mut widths = vec![0usize; cols];
-    for row in &normalized {
-        for (col, cell) in row.iter().enumerate() {
-            widths[col] = widths[col].max(text_width(cell)).min(32);
-        }
-    }
-    let available = max_width
-        .saturating_sub(4 + 3 * cols.saturating_sub(1))
-        .max(cols);
-    while widths.iter().sum::<usize>() > available {
-        let Some((idx, widest)) = widths
-            .iter()
-            .copied()
-            .enumerate()
-            .max_by_key(|(_, width)| *width)
-        else {
-            break;
-        };
-        if widest <= 1 {
-            break;
-        }
-        widths[idx] = widest - 1;
-    }
-    let numeric: Vec<bool> = (0..cols)
-        .map(|col| {
-            let cells = normalized
-                .iter()
-                .skip(1)
-                .map(|row| row[col].trim())
-                .filter(|cell| !cell.is_empty());
-            let count = cells.clone().count();
-            count > 0
-                && cells.filter(|cell| !cell.is_empty()).all(|cell| {
-                    cell.chars().all(|ch| {
-                        ch.is_ascii_digit() || matches!(ch, '.' | ',' | '%' | '$' | '-' | '+')
-                    })
+        .enumerate()
+        .map(|(index, row)| {
+            (0..cols)
+                .map(|col| {
+                    parse_inline_atoms(row.get(col).copied().unwrap_or_default(), cell_style(index))
                 })
+                .collect()
         })
         .collect();
+    let overhead = GUTTER_WIDTH + SEPARATOR_WIDTH * (cols - 1);
+    let widths = column_widths(&styled, cols, max_width.saturating_sub(overhead));
     let mut out = Vec::new();
-    for (row_idx, row) in normalized.iter().enumerate() {
-        let faint = Style::default().fg(text_faint_color());
-        let mut spans = vec![Span::styled("  ", faint)];
-        let mut source = String::new();
-        let mut col_map = vec![(0usize, 0usize); 2];
-        for (col, cell) in row.iter().enumerate() {
-            if col > 0 {
-                let tab_byte = source.len();
-                for _ in 0..text_width(" │ ") {
-                    col_map.push((tab_byte, tab_byte));
-                }
-                spans.push(Span::styled(" │ ", faint));
-                source.push('\t');
-            }
-            let fitted = fit_table_cell(cell, widths[col], numeric[col] && row_idx > 0);
-            let content_base = source.len();
-            for _ in 0..fitted.leading_pad {
-                col_map.push((content_base, content_base));
-            }
-            extend_source_map(&mut col_map, &fitted.content, content_base);
-            let content_end = content_base + fitted.content.len();
-            source.push_str(&fitted.content);
-            for _ in 0..fitted.trailing_pad {
-                col_map.push((content_end, content_end));
-            }
-            let style = if row_idx == 0 {
-                text_strong_style().add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(text_color())
-            };
-            spans.push(Span::styled(fitted.display, style));
+    for (index, row) in styled.iter().enumerate() {
+        let wrapped: Vec<_> = row
+            .iter()
+            .zip(&widths)
+            .map(|(atoms, &width)| wrap_atoms(atoms, width))
+            .collect();
+        let height = wrapped.iter().map(Vec::len).max().unwrap_or(0).max(1);
+        for sub_row in 0..height {
+            out.push(render_cells(&wrapped, &widths, &numeric, index, sub_row));
         }
-        out.push(RenderedLine::mapped(
-            Line::from(spans),
-            source,
-            2,
-            None,
-            col_map,
-        ));
-        if row_idx == 0 && normalized.len() > 1 {
-            let rule_width = widths.iter().sum::<usize>() + 3 * cols.saturating_sub(1);
+        if index == 0 && styled.len() > 1 {
+            let rule_width = widths.iter().sum::<usize>() + overhead - GUTTER_WIDTH;
             out.push(RenderedLine::plain(
                 Line::from(Span::styled(
                     format!(
-                        "  {}",
-                        "─".repeat(rule_width.min(max_width.saturating_sub(2)))
+                        "{GUTTER}{}",
+                        "\u{2500}".repeat(rule_width.min(max_width.saturating_sub(GUTTER_WIDTH)))
                     ),
-                    Style::default().fg(text_faint_color()),
+                    faint_style(),
                 )),
                 String::new(),
-                2,
+                GUTTER_WIDTH,
                 None,
             ));
         }
@@ -137,46 +67,126 @@ pub(crate) fn render_table_rows(rows: &[String], max_width: usize) -> Vec<Render
     out
 }
 
-struct FittedCell {
-    display: String,
-    content: String,
-    leading_pad: usize,
-    trailing_pad: usize,
+fn split_cells(row: &str) -> Vec<&str> {
+    let inner = row.strip_prefix('|').unwrap_or(row);
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    inner.split('|').map(str::trim).collect()
 }
 
-fn fit_table_cell(cell: &str, width: usize, right_align: bool) -> FittedCell {
-    let mut clipped = String::new();
-    let mut used = 0usize;
-    for grapheme in cell.graphemes(true) {
-        let ch_w = grapheme_width(grapheme);
-        if used + ch_w > width {
-            break;
-        }
-        clipped.push_str(grapheme);
-        used += ch_w;
-    }
-    if text_width(cell) > width && width > 0 {
-        if let Some((offset, _)) = clipped.grapheme_indices(true).next_back() {
-            clipped.truncate(offset);
-        }
-        clipped.push('…');
-    }
-    let padding = width.saturating_sub(text_width(&clipped));
-    let (leading_pad, trailing_pad) = if right_align {
-        (padding, 0usize)
+fn is_separator(row: &[&str]) -> bool {
+    row.iter()
+        .all(|cell| cell.contains('-') && cell.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
+}
+
+fn is_numeric_column(rows: &[Vec<&str>], column: usize) -> bool {
+    let mut cells = rows
+        .iter()
+        .skip(1)
+        .filter_map(|row| row.get(column))
+        .filter(|cell| !cell.is_empty())
+        .peekable();
+    cells.peek().is_some()
+        && cells.all(|cell| {
+            cell.chars()
+                .all(|ch| ch.is_ascii_digit() || matches!(ch, '.' | ',' | '%' | '$' | '-' | '+'))
+        })
+}
+
+fn cell_style(row: usize) -> Style {
+    if row == 0 {
+        text_strong_style().add_modifier(Modifier::BOLD)
     } else {
-        (0usize, padding)
+        Style::default().fg(text_color())
+    }
+}
+
+fn faint_style() -> Style {
+    Style::default().fg(text_faint_color())
+}
+
+fn column_widths(rows: &[Vec<Vec<InlineAtom<'_>>>], cols: usize, available: usize) -> Vec<usize> {
+    let mut natural = vec![1; cols];
+    let mut minimum = vec![1; cols];
+    for row in rows {
+        for (col, atoms) in row.iter().enumerate() {
+            let width = atoms.iter().map(|atom| atom.width).sum::<usize>();
+            natural[col] = natural[col].max(width.min(available));
+            minimum[col] = minimum[col].max(atoms.iter().map(|atom| atom.width).max().unwrap_or(0));
+        }
+    }
+    let mut widths: Vec<_> = natural
+        .into_iter()
+        .zip(&minimum)
+        .map(|(width, &floor)| width.max(floor))
+        .collect();
+    let mut used = widths.iter().sum::<usize>();
+    while used > available {
+        let Some((col, _)) = widths
+            .iter()
+            .enumerate()
+            .filter(|(col, width)| **width > minimum[*col])
+            .max_by_key(|(col, width)| (**width, **width - minimum[*col]))
+        else {
+            break;
+        };
+        widths[col] -= 1;
+        used -= 1;
+    }
+    widths
+}
+
+fn render_cells(
+    row: &[Vec<WrappedAtoms<'_>>],
+    widths: &[usize],
+    numeric: &[bool],
+    row_index: usize,
+    sub_row: usize,
+) -> RenderedLine {
+    let faint = faint_style();
+    let mut spans = vec![Span::styled(GUTTER, faint)];
+    let mut source = String::new();
+    let mut map = vec![(0, 0); GUTTER_WIDTH];
+    let join = if row.len() == 1 {
+        row[0].get(sub_row).and_then(|(_, join)| *join)
+    } else {
+        None
     };
-    let display = format!(
-        "{}{}{}",
-        " ".repeat(leading_pad),
-        clipped,
-        " ".repeat(trailing_pad)
-    );
-    FittedCell {
-        display,
-        content: clipped,
-        leading_pad,
-        trailing_pad,
+    for (col, cell) in row.iter().enumerate() {
+        if col > 0 {
+            let offset = source.len();
+            map.extend(std::iter::repeat_n((offset, offset), SEPARATOR_WIDTH));
+            spans.push(Span::styled(SEPARATOR, faint));
+            source.push('\t');
+        }
+        let atoms = cell
+            .get(sub_row)
+            .map_or(&[][..], |(atoms, _)| atoms.as_slice());
+        let used = atoms.iter().map(|atom| atom.width).sum::<usize>();
+        let padding = widths[col].saturating_sub(used);
+        let right_align = numeric[col] && row_index > 0;
+        if right_align {
+            push_padding(&mut spans, &mut map, source.len(), padding);
+        }
+        for span in atom_spans(atoms) {
+            extend_source_map(&mut map, &span.content, source.len());
+            source.push_str(&span.content);
+            spans.push(span);
+        }
+        if !right_align {
+            push_padding(&mut spans, &mut map, source.len(), padding);
+        }
+    }
+    RenderedLine::mapped(Line::from(spans), source, GUTTER_WIDTH, join, map)
+}
+
+fn push_padding(
+    spans: &mut Vec<Span<'static>>,
+    map: &mut Vec<(usize, usize)>,
+    offset: usize,
+    padding: usize,
+) {
+    if padding > 0 {
+        map.extend(std::iter::repeat_n((offset, offset), padding));
+        spans.push(Span::raw(" ".repeat(padding)));
     }
 }

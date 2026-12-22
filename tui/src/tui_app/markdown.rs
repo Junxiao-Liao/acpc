@@ -5,7 +5,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::markdown_inline::{InlineAtom, parse_inline_atoms, wrap_atoms};
+use crate::tui_app::markdown_inline::{InlineAtom, atom_spans, parse_inline_atoms, wrap_atoms};
 use crate::tui_app::markdown_table::render_table_rows;
 use crate::tui_app::selection::{RenderedLine, grapheme_width, text_width};
 use crate::tui_app::theme::{
@@ -250,23 +250,7 @@ fn push_wrapped_styled(
             last_width = atom.width;
             col_to_source_range.extend(std::iter::repeat_n((start, end), atom.width));
         }
-        let mut run = String::new();
-        let mut run_style = None;
-        for atom in &row {
-            if run_style != Some(atom.style) && !run.is_empty() {
-                spans.push(Span::styled(
-                    std::mem::take(&mut run),
-                    run_style.unwrap_or(base),
-                ));
-            }
-            if run_style != Some(atom.style) {
-                run_style = Some(atom.style);
-            }
-            run.push_str(atom.text);
-        }
-        if !run.is_empty() {
-            spans.push(Span::styled(run, run_style.unwrap_or(base)));
-        }
+        spans.extend(atom_spans(&row));
         if spans.len() == 1 {
             spans.push(Span::raw(""));
         }
