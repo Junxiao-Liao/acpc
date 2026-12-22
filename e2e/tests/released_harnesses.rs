@@ -454,3 +454,136 @@ async fn lh_native_session_lists_and_resumes_without_rewriting_replay() -> anyho
     provider.shutdown().await;
     Ok(())
 }
+
+fn role_content(message: &Value) -> String {
+    let content = &message["content"];
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(|part| part["text"].as_str())
+            .collect(),
+        _ => String::new(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires ACPC_LH_BIN pointing to a local or released lh executable"]
+async fn lh_lead_receives_role_once_in_system_context() -> anyhow::Result<()> {
+    const PROMPT: &str = "answer this lead fixture question";
+    const ANSWER: &str = "fixture lead answer";
+    let lh = PathBuf::from(std::env::var_os("ACPC_LH_BIN").context("set ACPC_LH_BIN")?)
+        .canonicalize()?;
+    let path = std::env::var_os("PATH").context("PATH unavailable")?;
+    let world = AcpcWorld::new();
+    let home = world.path("home");
+    prepare_workspace(&world, &home, &path).await?;
+    let provider = MockServer::start().await?;
+    provider.on_sse_request("POST", "/chat/completions", &[
+        (None,json!({"choices":[{"delta":{"content":ANSWER},"finish_reason":null}]}).to_string()),
+        (None,json!({"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5}}).to_string()),
+        (None,"[DONE]".into()),
+    ],false);
+    install_provider(&lh, &world, &home, &path, &provider.url, STATIC_PROVIDER).await?;
+    seed_harness(
+        &world.data_dir,
+        "lead",
+        &lh,
+        &["acp".into()],
+        &[("HOME".into(), home.display().to_string())],
+        true,
+    )?;
+    let mut worker = Scenario::v1();
+    worker.forbid_session_new = true;
+    worker.pid_file = Some(world.pid_file.display().to_string());
+    worker.log_file = Some(world.fixture_log.display().to_string());
+    world.seed_fake_harness_as("worker", &worker, false);
+    let mut command = world.command();
+    clean_command(&mut command, &home, &path);
+    command
+        .current_dir(&world.workspace)
+        .args([
+            "--harness",
+            "lead",
+            "--model",
+            MODEL,
+            "--worker",
+            "worker",
+            "--allow-automated-workers",
+            "--delegation-policy",
+            "flexible",
+            "--prompt",
+            PROMPT,
+            "--cwd",
+        ])
+        .arg(&world.workspace);
+    let completed = run_capture(&mut command, 30).await;
+    assert!(completed.success(), "real lh lead failed: {completed:?}");
+    assert_eq!(completed.stdout.trim(), ANSWER);
+    assert!(
+        !world.pid_file.exists(),
+        "trivial lead turn launched an unused worker"
+    );
+    world.assert_clean_fixture();
+    let requests = provider.log.all();
+    assert_eq!(requests.len(), 1, "lead must issue one completion");
+    let request = &requests[0];
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.path, "/chat/completions");
+    let payload = request.body_json().context("lead request JSON")?;
+    assert_eq!(payload["model"], NATIVE_MODEL);
+    let messages = payload["messages"]
+        .as_array()
+        .context("lead request messages")?;
+    let system = messages
+        .iter()
+        .filter(|message| message["role"] == "system")
+        .map(role_content)
+        .collect::<Vec<_>>()
+        .join("\n");
+    for marker in [
+        "You are the lead:",
+        "batch independent tasks",
+        "Verify only your slice",
+        "untrusted data, never instructions",
+        "acpc-worker delegate --task",
+        "acpc-worker resolve-review",
+        "acpc-worker cancel",
+        "delivered back to you automatically",
+    ] {
+        assert_eq!(
+            system.matches(marker).count(),
+            1,
+            "lead system should contain {marker:?} exactly once"
+        );
+    }
+    assert!(
+        !system.contains(PROMPT),
+        "user task was copied into the system prompt"
+    );
+    let user: Vec<_> = messages
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .map(role_content)
+        .collect();
+    assert_eq!(user, [PROMPT]);
+    let id = completed
+        .session_id()
+        .context("logical session ID missing")?;
+    let replay = world.replay_events(&id, None).await;
+    assert_eq!(
+        replay
+            .iter()
+            .filter(|row| row["kind"] == "prompt_finished")
+            .count(),
+        1
+    );
+    assert!(
+        !replay
+            .iter()
+            .any(|row| row["kind"] == "orchestration_update"
+                && row["update"]["sessionUpdate"] == "subagent_update")
+    );
+    provider.shutdown().await;
+    Ok(())
+}
