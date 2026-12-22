@@ -1,4 +1,6 @@
 #![cfg(target_os = "linux")]
+#[path = "released_harnesses/lh_catalog.rs"]
+mod lh_catalog;
 
 use std::{
     ffi::OsString,
@@ -71,34 +73,56 @@ fn clean_command(command: &mut Command, home: &Path, path: &OsString) {
         .kill_on_drop(true);
 }
 
+struct ProviderFixture<'a> {
+    id: &'a str,
+    static_model: &'a str,
+    dynamic_catalog: bool,
+}
+const STATIC_PROVIDER: ProviderFixture<'_> = ProviderFixture {
+    id: "acpcfixture",
+    static_model: NATIVE_MODEL,
+    dynamic_catalog: false,
+};
+
 async fn install_provider(
     lh: &Path,
     world: &AcpcWorld,
     home: &Path,
     path: &OsString,
     base_url: &str,
+    spec: ProviderFixture<'_>,
 ) -> anyhow::Result<()> {
-    let extension = world.path("fixture-provider");
+    let ProviderFixture {
+        id,
+        static_model,
+        dynamic_catalog,
+    } = spec;
+    let catalog = if dynamic_catalog {
+        format!("catalog_url = \"{base_url}/models\"\ncatalog_reader = \"openai-list\"\n")
+    } else {
+        String::new()
+    };
+    let extension = world.path(&format!("{id}-provider"));
     fs::create_dir(&extension)?;
     fs::write(extension.join("main.lua"), "")?;
     fs::write(
         extension.join("extension.toml"),
         format!(
-            r#"name = "acpcfixture"
+            r#"name = "{id}fixture"
 version = "0.1.0"
 entry = "main.lua"
 kinds = []
 
 [provider]
-id = "acpcfixture"
+id = "{id}"
 base_url = "{base_url}"
-format = "chat-completions"
+{catalog}format = "chat-completions"
 
 [provider.auth]
 kind = "none"
 
 [[provider.models]]
-id = "{NATIVE_MODEL}"
+id = "{static_model}"
 context_window = 32768
 input_image = false
 "#
@@ -188,7 +212,7 @@ async fn lh_workers_complete_in_parallel_and_report_to_lead() -> anyhow::Result<
         .route("/chat/completions", post(completion))
         .with_state(provider.clone());
     let server = tokio::spawn(async move { axum::serve(listener, router).await });
-    install_provider(&lh, &world, &home, &path, &base_url).await?;
+    install_provider(&lh, &world, &home, &path, &base_url, STATIC_PROVIDER).await?;
     world.seed_fake_harness_as("lead", &lead_scenario(&world), true);
     seed_harness(
         &world.data_dir,
@@ -323,7 +347,7 @@ async fn lh_native_session_lists_and_resumes_without_rewriting_replay() -> anyho
     let home = world.path("home");
     prepare_workspace(&world, &home, &path).await?;
     let provider = MockServer::start().await?;
-    install_provider(&lh, &world, &home, &path, &provider.url).await?;
+    install_provider(&lh, &world, &home, &path, &provider.url, STATIC_PROVIDER).await?;
     let command = || {
         let mut command = world.command();
         clean_command(&mut command, &home, &path);

@@ -198,8 +198,18 @@ impl MockServer {
     }
 
     pub fn on_sse(&self, path: &str, events: &[(Option<String>, String)], hold_open: bool) {
+        self.on_sse_request("GET", path, events, hold_open);
+    }
+
+    pub fn on_sse_request(
+        &self,
+        method: &str,
+        path: &str,
+        events: &[(Option<String>, String)],
+        hold_open: bool,
+    ) {
         self.insert(
-            "GET",
+            method,
             path,
             Endpoint::Sse {
                 events: events.to_vec(),
