@@ -1,0 +1,209 @@
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::fake_acp_spec::Scenario;
+
+pub const CREDENTIAL_NAME: &str = "ACPC_TEST_CREDENTIAL";
+pub const CREDENTIAL_VALUE: &str = "fake-test-credential";
+
+#[derive(Debug)]
+pub struct Completed {
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Completed {
+    pub fn success(&self) -> bool {
+        self.code == Some(0)
+    }
+
+    pub fn session_id(&self) -> Option<String> {
+        crate::session_id_from_stderr(&self.stderr)
+    }
+}
+
+pub struct AcpcWorld {
+    pub root: tempfile::TempDir,
+    pub workspace: PathBuf,
+    pub data_dir: PathBuf,
+    pub fixture_log: PathBuf,
+    pub pid_file: PathBuf,
+}
+
+impl Default for AcpcWorld {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AcpcWorld {
+    pub fn new() -> Self {
+        let root = tempfile::tempdir().expect("tempdir");
+        let workspace = root.path().join("workspace");
+        std::fs::create_dir_all(&workspace).expect("workspace dir");
+        let data_dir = root.path().join("data");
+        let fixture_log = root.path().join("fixture.log");
+        let pid_file = root.path().join("harness.pid");
+        Self {
+            root,
+            workspace,
+            data_dir,
+            fixture_log,
+            pid_file,
+        }
+    }
+
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.root.path().join(name)
+    }
+
+    pub fn command(&self) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new(crate::resolve_acpc_bin());
+        command
+            .arg("--data-dir")
+            .arg(&self.data_dir)
+            .env_remove(CREDENTIAL_NAME)
+            .env_remove("ACPC_BRIDGE_TOKEN")
+            .env_remove("ACPC_SUBAGENT_SOCK")
+            .env_remove("ACPC_SUBAGENT_TOKEN")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        command
+    }
+
+    pub fn seed_fake_harness(&self, id: &str, scenario: &Scenario) {
+        self.seed_fake_harness_as(id, scenario, true)
+    }
+
+    pub fn seed_fake_harness_as(&self, id: &str, scenario: &Scenario, default: bool) {
+        let mut env: Vec<(String, String)> = scenario
+            .expect_env
+            .iter()
+            .map(|expectation| (expectation.name.clone(), expectation.value.clone()))
+            .collect();
+        env.push(crate::fake_acp_env(scenario));
+        crate::seed_harness(
+            &self.data_dir,
+            id,
+            &crate::resolve_fake_acp_bin(),
+            &[],
+            &env,
+            default,
+        )
+        .expect("seed fake harness");
+    }
+
+    pub async fn run(&self, args: &[&str], timeout_secs: u64) -> Completed {
+        let mut command = self.command();
+        command.args(args);
+        run_capture(&mut command, timeout_secs).await
+    }
+
+    pub async fn run_in(&self, args: &[&str], cwd: &Path, timeout_secs: u64) -> Completed {
+        let mut command = self.command();
+        command.args(args).current_dir(cwd);
+        run_capture(&mut command, timeout_secs).await
+    }
+
+    pub async fn prompt(&self, harness: &str, text: &str) -> Completed {
+        self.prompt_extra(harness, text, &[]).await
+    }
+
+    pub async fn prompt_extra(&self, harness: &str, text: &str, extra: &[&str]) -> Completed {
+        let workspace = self.workspace.display().to_string();
+        let mut args: Vec<&str> = vec!["--harness", harness, "--cwd", &workspace, "--prompt", text];
+        args.extend(extra.iter().copied());
+        self.run_in(&args, &self.workspace.clone(), 15).await
+    }
+
+    pub async fn replay(&self, session_id: &str, after_seq: Option<i64>) -> Completed {
+        let after;
+        let mut args: Vec<&str> = vec!["--replay", session_id];
+        if let Some(seq) = after_seq {
+            after = seq.to_string();
+            args.push("--after-seq");
+            args.push(&after);
+        }
+        self.run(&args, 15).await
+    }
+
+    pub async fn replay_events(&self, session_id: &str, after_seq: Option<i64>) -> Vec<Value> {
+        let completed = self.replay(session_id, after_seq).await;
+        assert!(completed.success(), "replay failed: {}", completed.stderr);
+        parse_jsonl(&completed.stdout)
+    }
+
+    pub fn fixture_diagnostics(&self) -> String {
+        std::fs::read_to_string(&self.fixture_log).unwrap_or_default()
+    }
+
+    pub fn assert_clean_fixture(&self) {
+        let log = self.fixture_diagnostics();
+        assert!(log.is_empty(), "fixture violations: {log}");
+    }
+
+    pub fn harness_closed(&self) -> bool {
+        harness_is_closed(&self.pid_file)
+    }
+}
+
+pub async fn run_capture(command: &mut tokio::process::Command, timeout_secs: u64) -> Completed {
+    let child = command.spawn().expect("spawn acpc");
+    let waited =
+        tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait_with_output()).await;
+    match waited {
+        Ok(Ok(output)) => Completed {
+            code: output.status.code(),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        },
+        Ok(Err(error)) => panic!("acpc spawn failed: {error}"),
+        Err(_) => panic!("acpc timed out after {timeout_secs}s"),
+    }
+}
+
+pub fn parse_jsonl(stdout: &str) -> Vec<Value> {
+    stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("valid jsonl row"))
+        .collect()
+}
+
+pub fn harness_is_closed(pid_path: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(pid_path) else {
+        return false;
+    };
+    let Ok(pid) = text.trim().parse::<u32>() else {
+        return false;
+    };
+    !crate::process_alive(pid)
+}
+
+pub fn standard_scenario(
+    world: &AcpcWorld,
+    version: crate::fake_acp_spec::FakeVersion,
+) -> Scenario {
+    let mut scenario = match version {
+        crate::fake_acp_spec::FakeVersion::V1 => Scenario::v1(),
+        crate::fake_acp_spec::FakeVersion::V2 => Scenario::v2(),
+    };
+    scenario.session_id = "mock-session".into();
+    scenario.expect_env = vec![crate::fake_acp_spec::EnvExpectation {
+        name: CREDENTIAL_NAME.into(),
+        value: CREDENTIAL_VALUE.into(),
+    }];
+    scenario.pid_file = Some(world.pid_file.display().to_string());
+    scenario.log_file = Some(world.fixture_log.display().to_string());
+    scenario.validate_initialize_hybrid = true;
+    scenario.validate_cwd_absolute = true;
+    scenario.expect_plain_mcp_boundary = true;
+    scenario.validate_prompt_shape = true;
+    scenario.prompt_at_most_once = true;
+    scenario
+}
