@@ -1,175 +1,94 @@
+#![allow(dead_code)]
+
+mod feed;
+mod raw;
+mod smtp;
+
+pub use feed::EventFeed;
+pub use raw::RawResponse;
+pub use smtp::{SmtpDelivery, SmtpServer, extract_otp};
+
 use acpc_e2e::{process::CliSession, resolve_acpc_host_bin};
-use anyhow::{Context, bail, ensure};
-use base64::{Engine, engine::general_purpose::STANDARD};
+use anyhow::{Context, ensure};
 use reqwest::{
     Client, Response, StatusCode,
-    header::{HOST, HeaderMap, HeaderValue},
+    header::{CACHE_CONTROL, CONTENT_TYPE, HOST, HeaderMap, HeaderValue},
 };
 use serde_json::{Value, json};
 use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
-    sync::Arc,
     time::Duration,
 };
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    net::{TcpListener, TcpStream},
-    task::JoinHandle,
-    time::timeout,
-};
-use tokio_rustls::TlsAcceptor;
+use tokio::time::timeout;
 use uuid::Uuid;
 
 pub const HOSTNAME: &str = "acpc.example.test";
-const ORIGIN: &str = "https://acpc.example.test";
-const EMAIL: &str = "allowed@example.test";
-const SMTP_USER: &str = "fixture-user";
-const SMTP_PASSWORD: &str = "fixture-password";
+pub const ORIGIN: &str = "https://acpc.example.test";
+pub const EMAIL: &str = "allowed@example.test";
+pub const SECOND_EMAIL: &str = "second@example.test";
+pub const RACE_EMAIL: &str = "race@example.test";
+pub const CAPPED_EMAIL: &str = "capped@example.test";
+pub const SMTP_USER: &str = "fixture-user";
+pub const SMTP_PASSWORD: &str = "fixture-password";
 const SMTP_TIMEOUT: Duration = Duration::from_secs(10);
+const DEADLINE: Duration = Duration::from_secs(10);
 
 pub struct HostedHost {
     _process: CliSession,
     pub base: String,
     pub client: Client,
-}
-
-struct Smtp {
-    delivery: JoinHandle<anyhow::Result<String>>,
     address: SocketAddr,
-    certificate: PathBuf,
 }
 
-impl Drop for Smtp {
-    fn drop(&mut self) {
-        self.delivery.abort();
+pub struct HostedFixture {
+    pub smtp: SmtpServer,
+    config: PathBuf,
+    signing_key: String,
+}
+
+impl HostedFixture {
+    pub async fn auth(root: &Path) -> anyhow::Result<Self> {
+        Self::open(root, None).await
     }
-}
 
-impl Smtp {
-    async fn start(root: &Path) -> anyhow::Result<Self> {
-        let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
-        let certificate = root.join("fixture-smtp.pem");
-        std::fs::write(&certificate, cert.cert.pem())?;
-        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::aws_lc_rs::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()?
-        .with_no_client_auth()
-        .with_single_cert(
-            vec![cert.cert.der().clone()],
-            rustls::pki_types::PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()).into(),
+    pub async fn cloud(root: &Path) -> anyhow::Result<Self> {
+        make_private(root)?;
+        Self::open(root, Some(&root.join("cloud.sqlite3"))).await
+    }
+
+    async fn open(root: &Path, cloud_database: Option<&Path>) -> anyhow::Result<Self> {
+        let smtp = SmtpServer::start(root).await?;
+        let config = write_auth_config(
+            root,
+            &smtp,
+            &[
+                "Allowed@Example.TEST",
+                SECOND_EMAIL,
+                RACE_EMAIL,
+                CAPPED_EMAIL,
+            ],
+            cloud_database,
         )?;
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
-        let address = listener.local_addr()?;
-        let acceptor = TlsAcceptor::from(Arc::new(tls));
-        let delivery = tokio::spawn(async move {
-            timeout(SMTP_TIMEOUT, async {
-                let (socket, _) = listener.accept().await?;
-                deliver(acceptor, socket).await
-            })
-            .await
-            .context("timed out waiting for OTP delivery")?
-        });
         Ok(Self {
-            delivery,
-            address,
-            certificate,
+            smtp,
+            config,
+            signing_key: new_signing_key(),
         })
     }
-}
 
-async fn deliver(acceptor: TlsAcceptor, socket: TcpStream) -> anyhow::Result<String> {
-    let mut io = BufReader::new(acceptor.accept(socket).await?);
-    io.write_all(b"220 localhost fixture SMTP\r\n").await?;
-    let mut line = String::new();
-    let mut authenticated = false;
-    let mut addressed = false;
-    loop {
-        line.clear();
-        ensure!(
-            io.read_line(&mut line).await? > 0,
-            "SMTP closed before delivering OTP"
-        );
-        let command = line.trim_end();
-        let upper = command.to_ascii_uppercase();
-        let reply = if upper.starts_with("EHLO ") {
-            "250-localhost\r\n250-AUTH PLAIN\r\n250 8BITMIME\r\n"
-        } else if upper.starts_with("AUTH PLAIN ") {
-            let fields = command
-                .split_whitespace()
-                .nth(2)
-                .context("missing SMTP PLAIN credentials")?;
-            let decoded = STANDARD.decode(fields)?;
-            let expected = format!("\0{SMTP_USER}\0{SMTP_PASSWORD}");
-            ensure!(
-                decoded == expected.as_bytes(),
-                "unexpected SMTP fixture credentials"
-            );
-            authenticated = true;
-            "235 authentication successful\r\n"
-        } else if upper.starts_with("MAIL FROM:") {
-            ensure!(
-                authenticated && command.contains("otp@example.test"),
-                "unexpected SMTP sender"
-            );
-            "250 sender accepted\r\n"
-        } else if upper.starts_with("RCPT TO:") {
-            ensure!(
-                authenticated && command.contains(EMAIL),
-                "unexpected SMTP recipient"
-            );
-            addressed = true;
-            "250 recipient accepted\r\n"
-        } else if upper == "DATA" {
-            ensure!(
-                authenticated && addressed,
-                "mail submitted before authentication and recipient"
-            );
-            io.write_all(b"354 end with dot\r\n").await?;
-            let mut code = None;
-            loop {
-                line.clear();
-                ensure!(
-                    io.read_line(&mut line).await? > 0,
-                    "SMTP closed during message"
-                );
-                let content = line.trim_end();
-                if content == "." {
-                    break;
-                }
-                if let Some(digits) = content
-                    .strip_prefix("Your ACPC sign-in code is ")
-                    .and_then(|value| value.strip_suffix('.'))
-                {
-                    ensure!(
-                        digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_digit()),
-                        "unexpected OTP format"
-                    );
-                    ensure!(
-                        code.replace(digits.to_owned()).is_none(),
-                        "duplicate OTP line"
-                    );
-                }
-            }
-            io.write_all(b"250 message accepted\r\n").await?;
-            return code.context("OTP missing in fixture mail");
-        } else if upper == "NOOP" || upper == "RSET" {
-            "250 OK\r\n"
-        } else {
-            bail!("unexpected SMTP command");
-        };
-        io.write_all(reply.as_bytes()).await?;
+    pub async fn start(&self) -> anyhow::Result<HostedHost> {
+        let command = host_command(&self.config, &self.signing_key, &[], &[]);
+        let (process, address) = spawn_host(command).await?;
+        HostedHost::new(process, address)
     }
 }
 
 impl HostedHost {
-    #[allow(dead_code)]
     pub async fn start_and_login(root: &Path) -> anyhow::Result<(Self, String)> {
         Self::launch(root, &[], &[]).await
     }
 
-    #[allow(dead_code)]
     pub async fn start_secret_chat_host(
         root: &Path,
         runtime_config: &Path,
@@ -182,61 +101,26 @@ impl HostedHost {
         Self::launch(root, &args, extra_env).await
     }
 
+    fn new(process: CliSession, address: SocketAddr) -> anyhow::Result<Self> {
+        Ok(Self {
+            _process: process,
+            base: format!("http://{address}"),
+            client: pinned_client()?,
+            address,
+        })
+    }
+
     async fn launch(
         root: &Path,
         extra_args: &[String],
         extra_env: &[(String, String)],
     ) -> anyhow::Result<(Self, String)> {
-        let mut smtp = Smtp::start(root).await?;
-        let config = root.join("hosted-auth.json");
-        std::fs::write(
-            &config,
-            serde_json::to_vec(&json!({
-                "public_origin":ORIGIN,"allowlist":[EMAIL],"signing_key_env":"ACPC_E2E_SIGNING_KEY","sender":"otp@example.test",
-                "delivery":{"kind":"smtp","hostname":"localhost","port":smtp.address.port(),"username_env":"ACPC_E2E_SMTP_USER","password_env":"ACPC_E2E_SMTP_PASSWORD","ca_certificate":smtp.certificate},
-            }))?,
-        )?;
-        let mut command = tokio::process::Command::new(resolve_acpc_host_bin());
-        command
-            .arg("--auth-config")
-            .arg(config)
-            .args(["--port", "0"])
-            .args(extra_args)
-            .env(
-                "ACPC_E2E_SIGNING_KEY",
-                format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
-            )
-            .env("ACPC_E2E_SMTP_USER", SMTP_USER)
-            .env("ACPC_E2E_SMTP_PASSWORD", SMTP_PASSWORD);
-        for (name, value) in extra_env {
-            command.env(name, value);
-        }
-        let process = CliSession::spawn_command(command)?;
-        process.wait_stdout("\n", 1, 10).await?;
-        let stdout = process.stdout_so_far();
-        let listener: SocketAddr = stdout
-            .lines()
-            .find_map(|line| line.strip_prefix("Listening: http://"))
-            .context("hosted server did not print readiness")?
-            .parse()?;
-        ensure!(
-            listener.ip().is_loopback() && listener.port() != 0,
-            "invalid loopback hosted listener"
-        );
-        let base = format!("http://{listener}");
-        let mut headers = HeaderMap::new();
-        headers.insert(HOST, HeaderValue::from_static(HOSTNAME));
-        let client = Client::builder()
-            .default_headers(headers)
-            .no_proxy()
-            .http1_only()
-            .connect_timeout(Duration::from_secs(5))
-            .build()?;
-        let host = Self {
-            _process: process,
-            base,
-            client,
-        };
+        let mut smtp = SmtpServer::start(root).await?;
+        let config = write_auth_config(root, &smtp, &[EMAIL], None)?;
+        let signing_key = new_signing_key();
+        let command = host_command(&config, &signing_key, extra_args, extra_env);
+        let (process, address) = spawn_host(command).await?;
+        let host = Self::new(process, address)?;
         let requested = host
             .client
             .post(host.url("/api/auth/otp/request"))
@@ -245,7 +129,16 @@ impl HostedHost {
             .send()
             .await?;
         assert_eq!(requested.status(), StatusCode::ACCEPTED);
-        let code = (&mut smtp.delivery).await??;
+        let delivery = smtp.next_delivery().await?;
+        ensure!(
+            delivery.recipient.as_deref() == Some(EMAIL),
+            "unexpected SMTP recipient"
+        );
+        ensure!(
+            delivery.authenticated.as_deref() == Some(SMTP_USER),
+            "unexpected SMTP authentication"
+        );
+        let code = extract_otp(&delivery.data)?;
         let body = json!({"email":EMAIL,"code":code});
         let verified = host.verify(&body).await?;
         assert_eq!(verified.status(), StatusCode::OK);
@@ -264,7 +157,72 @@ impl HostedHost {
         format!("{}{path}", self.base)
     }
 
-    #[allow(dead_code)]
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+
+    pub async fn raw_request(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Option<&Value>,
+    ) -> anyhow::Result<RawResponse> {
+        raw::roundtrip(self.address, method, path, headers, body).await
+    }
+
+    pub async fn open_event_feed(
+        &self,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> anyhow::Result<EventFeed> {
+        let mut request = self.client.get(self.url(path));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = timeout(DEADLINE, request.send())
+            .await
+            .context("event feed request timed out")??;
+        ensure!(
+            response.status() == StatusCode::OK,
+            "event feed rejected with {}",
+            response.status()
+        );
+        ensure!(
+            response
+                .headers()
+                .get(CACHE_CONTROL)
+                .and_then(|value| value.to_str().ok())
+                == Some("no-store"),
+            "event feed missing no-store cache control"
+        );
+        ensure!(
+            response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.starts_with("text/event-stream")),
+            "event feed is not text/event-stream"
+        );
+        Ok(EventFeed::new(response))
+    }
+
+    pub async fn stop(self) -> anyhow::Result<()> {
+        let address = self.address;
+        drop(self);
+        timeout(DEADLINE, async {
+            loop {
+                match tokio::net::TcpStream::connect(address).await {
+                    Ok(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+                    Err(_) => return,
+                }
+            }
+        })
+        .await
+        .context("host listener did not close after stop")?;
+        Ok(())
+    }
+
     pub async fn api_json(
         &self,
         method: reqwest::Method,
@@ -297,4 +255,175 @@ impl HostedHost {
             .send()
             .await?)
     }
+}
+
+pub async fn raw_request_at(
+    address: SocketAddr,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<&Value>,
+) -> anyhow::Result<RawResponse> {
+    raw::roundtrip(address, method, path, headers, body).await
+}
+
+pub async fn otp_request(
+    host: &HostedHost,
+    email: &str,
+    headers: &[(&str, &str)],
+) -> anyhow::Result<()> {
+    let response = host
+        .raw_request(
+            "POST",
+            "/api/auth/otp/request",
+            headers,
+            Some(&json!({"email":email})),
+        )
+        .await?;
+    ensure!(
+        response.status == StatusCode::ACCEPTED
+            && response.body == Some(json!({"status":"accepted"})),
+        "unexpected OTP request response: {} {:?}",
+        response.status,
+        response.body
+    );
+    Ok(())
+}
+
+pub async fn otp_verify(
+    host: &HostedHost,
+    email: &str,
+    code: &str,
+    headers: &[(&str, &str)],
+) -> anyhow::Result<RawResponse> {
+    host.raw_request(
+        "POST",
+        "/api/auth/otp/verify",
+        headers,
+        Some(&json!({"email":email,"code":code})),
+    )
+    .await
+}
+
+pub async fn native_auth(
+    host: &HostedHost,
+    smtp: &mut SmtpServer,
+    email: &str,
+) -> anyhow::Result<String> {
+    otp_request(host, email, &[]).await?;
+    let delivery: SmtpDelivery = smtp.next_delivery().await?;
+    ensure!(
+        delivery.recipient.as_deref() == Some(email),
+        "unexpected SMTP recipient"
+    );
+    let code = extract_otp(&delivery.data)?;
+    let response = otp_verify(host, email, &code, &[("X-ACPC-Client", "native")]).await?;
+    ensure!(
+        response.status == StatusCode::OK,
+        "native verify rejected with {}",
+        response.status
+    );
+    let body = response.body.context("missing native verify body")?;
+    ensure!(body["email"] == json!(email), "unexpected verify identity");
+    let token = body["token"]
+        .as_str()
+        .filter(|token| !token.is_empty())
+        .context("missing native session token")?;
+    Ok(token.to_owned())
+}
+
+fn write_auth_config(
+    root: &Path,
+    smtp: &SmtpServer,
+    allowlist: &[&str],
+    cloud_database: Option<&Path>,
+) -> anyhow::Result<PathBuf> {
+    let config = root.join("hosted-auth.json");
+    std::fs::write(
+        &config,
+        serde_json::to_vec(&json!({
+            "public_origin":ORIGIN,
+            "allowlist":allowlist,
+            "signing_key_env":"ACPC_E2E_SIGNING_KEY",
+            "sender":"otp@example.test",
+            "cloud_database":cloud_database,
+            "delivery":{
+                "kind":"smtp",
+                "hostname":"localhost",
+                "port":smtp.port,
+                "username_env":"ACPC_E2E_SMTP_USER",
+                "password_env":"ACPC_E2E_SMTP_PASSWORD",
+                "ca_certificate":smtp.certificate,
+            },
+        }))?,
+    )?;
+    Ok(config)
+}
+
+fn new_signing_key() -> String {
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+
+fn host_command(
+    config: &Path,
+    signing_key: &str,
+    extra_args: &[String],
+    extra_env: &[(String, String)],
+) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(resolve_acpc_host_bin());
+    command
+        .arg("--auth-config")
+        .arg(config)
+        .args(["--port", "0"])
+        .args(extra_args)
+        .env("ACPC_E2E_SIGNING_KEY", signing_key)
+        .env("ACPC_E2E_SMTP_USER", SMTP_USER)
+        .env("ACPC_E2E_SMTP_PASSWORD", SMTP_PASSWORD);
+    for (name, value) in extra_env {
+        command.env(name, value);
+    }
+    command
+}
+
+async fn spawn_host(command: tokio::process::Command) -> anyhow::Result<(CliSession, SocketAddr)> {
+    let process = CliSession::spawn_command(command)?;
+    process.wait_stdout("\n", 1, 10).await?;
+    let stdout = process.stdout_so_far();
+    let listener: SocketAddr = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("Listening: http://"))
+        .with_context(|| {
+            format!(
+                "hosted server did not print readiness; stderr: {}",
+                process.stderr_so_far()
+            )
+        })?
+        .parse()?;
+    ensure!(
+        listener.ip().is_loopback() && listener.port() != 0,
+        "invalid loopback hosted listener"
+    );
+    Ok((process, listener))
+}
+
+fn pinned_client() -> anyhow::Result<Client> {
+    let mut headers = HeaderMap::new();
+    headers.insert(HOST, HeaderValue::from_static(HOSTNAME));
+    Ok(Client::builder()
+        .default_headers(headers)
+        .no_proxy()
+        .http1_only()
+        .connect_timeout(Duration::from_secs(5))
+        .build()?)
+}
+
+#[cfg(unix)]
+fn make_private(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(not(unix))]
+fn make_private(_path: &Path) -> std::io::Result<()> {
+    Ok(())
 }

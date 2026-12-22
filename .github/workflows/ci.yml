@@ -157,7 +157,7 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/hosted_runtime_mock.py
       - if: matrix.os == 'ubuntu-latest'
-        run: ACPC_TEST_CLOUD_CATALOG=1 python checks/auth.py
+        run: ACPC_E2E_CLOUD_CATALOG=1 cargo nextest run --locked -p acpc-e2e --test hosted_cloud
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/remote_works.py
       - if: matrix.os == 'ubuntu-latest'
