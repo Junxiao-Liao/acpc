@@ -35,13 +35,31 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
   const data = path.join(root, 'data')
   fs.mkdirSync(workspace)
   fs.mkdirSync(data)
-  const python = process.env.ACPC_PYTHON ?? execFileSync('which', ['python'], { encoding: 'utf8' }).trim()
-  const acpcBin = path.resolve(__dirname, '..', '..', 'target', 'debug', process.platform === 'win32' ? 'acpc.exe' : 'acpc')
+  const binDir = path.resolve(__dirname, '..', '..', 'target', 'debug')
+  const suffix = process.platform === 'win32' ? '.exe' : ''
+  const acpcBin = path.join(binDir, `acpc${suffix}`)
+  const fakeAcp = path.join(binDir, `fake_acp${suffix}`)
+  const scenario = {
+    version: 'v1',
+    agent_name: 'sidecar-fixture',
+    session_id: 'sidecar-session',
+    capabilities: { load: true },
+    pid_file: path.join(workspace, 'fixture-pid'),
+    attach: {
+      expect_session_id: 'sidecar-session',
+      forbid_replay_from: true,
+      steps: [{ type: 'finish' }],
+    },
+    prompts: [{ steps: [
+      { type: 'text', text: 'fixture running' },
+      { type: 'wait_cancel' },
+      { type: 'finish', stop_reason: 'cancelled' },
+    ] }],
+  }
   execFileSync(acpcBin, [
     '--data-dir', data,
-    'harness', 'add', 'fixture', python,
-    '--arg', path.resolve(__dirname, '..', '..', 'checks', 'sidecar.py'),
-    '--arg', '--fixture',
+    'harness', 'add', 'fixture', fakeAcp,
+    '--env', `ACPC_FAKE_SCENARIO=${JSON.stringify(scenario)}`,
     '--default',
   ])
   const executable = path.join(__dirname, '..', 'dist', 'acpc-linux-' + process.arch, 'acpc')

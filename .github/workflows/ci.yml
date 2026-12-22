@@ -204,7 +204,9 @@ jobs:
         run: cargo build --locked -p acpc-host-server
       - name: Build CLI for desktop check
         if: runner.os == 'Linux'
-        run: cargo build --locked -p acpc
+        run: |
+          cargo build --locked -p acpc
+          cargo build --locked -p acpc-e2e --bin fake_acp
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
@@ -234,10 +236,6 @@ jobs:
           }
           EOF
           fi
-      - uses: actions/setup-python@v7
-        if: runner.os == 'Linux'
-        with:
-          python-version: '3.12'
       - name: Check desktop modes
         if: runner.os == 'Linux'
         working-directory: desktop
