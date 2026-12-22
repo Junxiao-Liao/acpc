@@ -2,7 +2,6 @@
 
 use std::{
     fs,
-    net::SocketAddr,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -13,44 +12,11 @@ use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl};
 use acpc_e2e::fake_acp_spec::{
     AttachScript, McpCallStep, PermissionStep, PromptScript, Scenario, Step, finish, text,
 };
-use acpc_e2e::host_client::HostClient;
+use acpc_e2e::host_client::{HostClient, launch_host};
 use acpc_e2e::process::CliSession;
-use acpc_e2e::{process_alive, resolve_acpc_host_bin, resolve_fake_acp_bin};
+use acpc_e2e::{process_alive, resolve_fake_acp_bin};
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
-use uuid::Uuid;
-
-async fn launch_host(
-    world: &AcpcWorld,
-    shutdown_on_eof: bool,
-) -> anyhow::Result<(CliSession, HostClient, String)> {
-    let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-    let mut command = tokio::process::Command::new(resolve_acpc_host_bin());
-    command
-        .args(["--port", "0", "--data-dir"])
-        .arg(&world.data_dir)
-        .arg("--workspace-root")
-        .arg(&world.workspace);
-    if shutdown_on_eof {
-        command.arg("--shutdown-on-stdin-eof");
-    }
-    let mut host = CliSession::spawn_command(command)?;
-    host.send_line(&token).await?;
-    host.wait_stdout("\n", 1, 10).await?;
-    let stdout = host.stdout_so_far();
-    let listener = stdout
-        .lines()
-        .find_map(|line| line.strip_prefix("Listening: http://"))
-        .ok_or_else(|| anyhow::anyhow!("host did not print readiness: {stdout}"))?;
-    let addr: SocketAddr = listener.parse()?;
-    assert!(addr.ip().is_loopback());
-    assert_ne!(addr.port(), 0);
-    Ok((
-        host,
-        HostClient::new(&format!("http://{addr}"))?.with_token(&token),
-        token,
-    ))
-}
 
 fn seed_sidecar(world: &AcpcWorld, id: &str, default: bool) -> PathBuf {
     let pid = world.path(&format!("{id}.pid"));
