@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::ApiError;
 use crate::cloud_catalog::chat_turns::{derived, routing};
+use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::hosted_runtime::HostedRuntime;
 
@@ -49,73 +50,58 @@ pub(crate) async fn turn_snapshot(
     chat: Uuid,
     expected_seq: i64,
 ) -> Result<TurnSnapshot, ApiError> {
+    use crate::cloud_catalog::store::{optional_text, text_field};
+
     ensure_index(catalog, owner, chat).await?;
     let key = chat.to_string();
-    let mut connection = catalog.connection().await.map_err(|_| unavailable())?;
-    connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Deferred);
-    let transaction = connection.transaction().await.map_err(|_| unavailable())?;
-    let mut rows = transaction
-        .query(
-            "SELECT COALESCE(p.instructions, ''), c.project_id, cs.active_harness, cs.active_model, pd.default_harness, pd.default_model, cp.effort
-             FROM chats c
-             LEFT JOIN chat_projects p ON p.owner = c.owner AND p.id = c.project_id
-             LEFT JOIN chat_settings cs ON cs.owner = c.owner AND cs.chat_id = c.id
-             LEFT JOIN project_defaults pd ON pd.owner = c.owner AND pd.project_id = c.project_id
-             LEFT JOIN chat_control_preferences cp ON cp.owner = c.owner AND cp.chat_id = c.id
-             WHERE c.owner = ?1 AND c.id = ?2",
-            turso::params![owner.to_owned(), key.clone()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
+    let mut db = catalog.db();
+    let mut transaction = crate::cloud_catalog::store::deferred_transaction(&mut db).await?;
+    let rows = toasty::sql::query(
+        "SELECT COALESCE(p.instructions, ''), c.project_id, cs.active_harness, cs.active_model, pd.default_harness, pd.default_model, cp.effort
+         FROM chats c
+         LEFT JOIN chat_projects p ON p.owner = c.owner AND p.id = c.project_id
+         LEFT JOIN chat_settings cs ON cs.owner = c.owner AND cs.chat_id = c.id
+         LEFT JOIN project_defaults pd ON pd.owner = c.owner AND pd.project_id = c.project_id
+         LEFT JOIN chat_control_preferences cp ON cp.owner = c.owner AND cp.chat_id = c.id
+         WHERE c.owner = ?1 AND c.id = ?2",
+    )
+    .bind(owner.to_owned())
+    .bind(key.clone())
+    .exec(&mut transaction)
+    .await
+    .map_err(|_| unavailable())?;
     let row = rows
-        .next()
-        .await
-        .map_err(|_| unavailable())?
+        .first()
         .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?;
-    let instructions: String = row.get(0).map_err(|_| unavailable())?;
-    let project_id = crate::cloud_catalog::store::optional_text(&row, 1)?;
-    let chat_harness = crate::cloud_catalog::store::optional_text(&row, 2)?;
-    let chat_model = crate::cloud_catalog::store::optional_text(&row, 3)?;
-    let project_harness = crate::cloud_catalog::store::optional_text(&row, 4)?;
-    let project_model = crate::cloud_catalog::store::optional_text(&row, 5)?;
-    let effort = crate::cloud_catalog::store::optional_text(&row, 6)?
-        .filter(|value| !value.trim().is_empty());
-    drop(rows);
+    let instructions = text_field(row, 0)?;
+    let project_id = optional_text(row, 1)?;
+    let chat_harness = optional_text(row, 2)?;
+    let chat_model = optional_text(row, 3)?;
+    let project_harness = optional_text(row, 4)?;
+    let project_model = optional_text(row, 5)?;
+    let effort = optional_text(row, 6)?.filter(|value| !value.trim().is_empty());
     let notes = match project_id {
         Some(project_id) => {
-            let mut rows = transaction
-                .query(
-                    "SELECT name, content FROM project_files WHERE owner = ?1 AND project_id = ?2 ORDER BY created_at_ms ASC, id ASC",
-                    turso::params![owner.to_owned(), project_id],
-                )
-                .await
-                .map_err(|_| unavailable())?;
-            let mut notes = Vec::new();
-            while let Some(row) = rows.next().await.map_err(|_| unavailable())? {
-                notes.push((
-                    row.get(0).map_err(|_| unavailable())?,
-                    row.get(1).map_err(|_| unavailable())?,
-                ));
-            }
-            notes
+            let rows = orm::ProjectFileRow::filter(
+                orm::ProjectFileRow::fields()
+                    .owner()
+                    .eq(owner.to_owned())
+                    .and(orm::ProjectFileRow::fields().project_id().eq(project_id)),
+            )
+            .order_by((
+                orm::ProjectFileRow::fields().created_at_ms().asc(),
+                orm::ProjectFileRow::fields().id().asc(),
+            ))
+            .exec(&mut transaction)
+            .await
+            .map_err(|_| unavailable())?;
+            rows.into_iter()
+                .map(|row| (row.name, row.content))
+                .collect()
         }
         None => Vec::new(),
     };
-    let mut rows = transaction
-        .query(
-            "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
-            turso::params![owner.to_owned(), key.clone()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let head: i64 = rows
-        .next()
-        .await
-        .map_err(|_| unavailable())?
-        .ok_or_else(unavailable)?
-        .get(0)
-        .map_err(|_| unavailable())?;
-    drop(rows);
+    let head = chat_events_head(&mut transaction, owner, &key).await?;
     if head != expected_seq {
         return Err(crate::cloud_catalog::store::stale_cursor());
     }
@@ -142,40 +128,39 @@ pub(crate) async fn turn_snapshot(
         target,
         budget,
     );
-    let mut rows = transaction
-        .query(
-            "SELECT covered_seq, summary, revision_hash, harness, model, summary_version FROM chat_context_summaries WHERE owner = ?1 AND chat_id = ?2",
-            turso::params![owner.to_owned(), key.clone()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let stored = match rows.next().await.map_err(|_| unavailable())? {
-        Some(row) => {
-            let stored_revision: String = row.get(2).map_err(|_| unavailable())?;
-            let stored_harness: String = row.get(3).map_err(|_| unavailable())?;
-            let stored_model: String = row.get(4).map_err(|_| unavailable())?;
-            let version: i64 = row.get(5).map_err(|_| unavailable())?;
-            if version == SUMMARY_VERSION
-                && stored_revision == revision
-                && stored_harness == choice.harness
-                && stored_model == choice.model
-            {
-                Some(derived::SummaryRecord {
-                    covered_seq: row.get(0).map_err(|_| unavailable())?,
-                    summary: row.get(1).map_err(|_| unavailable())?,
-                })
-            } else {
-                None
-            }
+    let summary_row = orm::ChatContextSummaryRow::filter(
+        orm::ChatContextSummaryRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(
+                orm::ChatContextSummaryRow::fields()
+                    .chat_id()
+                    .eq(key.clone()),
+            ),
+    )
+    .first()
+    .exec(&mut transaction)
+    .await
+    .map_err(|_| unavailable())?;
+    let stored = match summary_row {
+        Some(row)
+            if row.summary_version == SUMMARY_VERSION
+                && row.revision_hash == revision
+                && row.harness == choice.harness
+                && row.model == choice.model =>
+        {
+            Some(derived::SummaryRecord {
+                covered_seq: row.covered_seq,
+                summary: row.summary,
+            })
         }
-        None => None,
+        _ => None,
     };
-    drop(rows);
     let covered = stored
         .as_ref()
         .map(|summary| summary.covered_seq)
         .unwrap_or(0);
-    let index = read_index(&transaction, owner, &key).await?;
+    let index = read_index(&mut transaction, owner, &key).await?;
     validate_index(&index, head)?;
     let boundary_valid = covered == 0 || index.iter().any(|row| row.end_seq == covered);
     if !boundary_valid {
@@ -188,7 +173,7 @@ pub(crate) async fn turn_snapshot(
     let exchanges = if selected.is_empty() {
         Vec::new()
     } else {
-        load_indexed_exchanges(&transaction, owner, &key, &selected, head).await?
+        load_indexed_exchanges(&mut transaction, owner, &key, &selected, head).await?
     };
     transaction.commit().await.map_err(|_| unavailable())?;
     Ok(TurnSnapshot {
@@ -201,29 +186,51 @@ pub(crate) async fn turn_snapshot(
     })
 }
 
+async fn chat_events_head(
+    executor: &mut dyn toasty::Executor,
+    owner: &str,
+    key: &str,
+) -> Result<i64, ApiError> {
+    let rows = toasty::sql::query(
+        "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
+    )
+    .bind(owner.to_owned())
+    .bind(key.to_owned())
+    .exec(executor)
+    .await
+    .map_err(|_| unavailable())?;
+    rows.first()
+        .map(|row| crate::cloud_catalog::store::int_field(row, 0))
+        .transpose()?
+        .ok_or_else(unavailable)
+}
+
 async fn read_index(
-    connection: &turso::transaction::Transaction<'_>,
+    executor: &mut dyn toasty::Executor,
     owner: &str,
     key: &str,
 ) -> Result<Vec<IndexRow>, ApiError> {
-    let mut rows = connection
-        .query(
-            "SELECT turn_id, start_seq, end_seq, answer_seq, harness, model, native_session_id, index_version FROM chat_turn_index WHERE owner = ?1 AND chat_id = ?2 ORDER BY start_seq ASC",
-            turso::params![owner.to_owned(), key.to_owned()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
+    let rows = orm::ChatTurnIndexRow::filter(
+        orm::ChatTurnIndexRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(orm::ChatTurnIndexRow::fields().chat_id().eq(key.to_owned())),
+    )
+    .order_by(orm::ChatTurnIndexRow::fields().start_seq().asc())
+    .exec(executor)
+    .await
+    .map_err(|_| unavailable())?;
     let mut index = Vec::new();
-    while let Some(row) = rows.next().await.map_err(|_| unavailable())? {
+    for row in rows {
         index.push(IndexRow {
-            turn_id: row.get(0).map_err(|_| unavailable())?,
-            start_seq: row.get(1).map_err(|_| unavailable())?,
-            end_seq: row.get(2).map_err(|_| unavailable())?,
-            answer_seq: row.get(3).map_err(|_| unavailable())?,
-            harness: crate::cloud_catalog::store::optional_text(&row, 4)?,
-            model: crate::cloud_catalog::store::optional_text(&row, 5)?,
-            native_session_id: crate::cloud_catalog::store::optional_text(&row, 6)?,
-            index_version: row.get(7).map_err(|_| unavailable())?,
+            turn_id: row.turn_id,
+            start_seq: row.start_seq,
+            end_seq: row.end_seq,
+            answer_seq: row.answer_seq,
+            harness: row.harness,
+            model: row.model,
+            native_session_id: row.native_session_id,
+            index_version: row.index_version,
         });
     }
     Ok(index)
@@ -255,7 +262,7 @@ fn validate_index(index: &[IndexRow], head: i64) -> Result<(), ApiError> {
 }
 
 async fn load_indexed_exchanges(
-    connection: &turso::transaction::Transaction<'_>,
+    executor: &mut dyn toasty::Executor,
     owner: &str,
     key: &str,
     index: &[IndexRow],
@@ -266,9 +273,9 @@ async fn load_indexed_exchanges(
         if row.end_seq > head {
             return Err(unavailable());
         }
-        let start = indexed_event(connection, owner, key, row.start_seq).await?;
-        let end = indexed_event(connection, owner, key, row.end_seq).await?;
-        let answer = indexed_event(connection, owner, key, row.answer_seq).await?;
+        let start = indexed_event(executor, owner, key, row.start_seq).await?;
+        let end = indexed_event(executor, owner, key, row.end_seq).await?;
+        let answer = indexed_event(executor, owner, key, row.answer_seq).await?;
         let user = match start {
             Event::PromptSubmitted { text, .. } => text,
             _ => return Err(unavailable()),
@@ -295,25 +302,24 @@ async fn load_indexed_exchanges(
 }
 
 async fn indexed_event(
-    connection: &turso::transaction::Transaction<'_>,
+    executor: &mut dyn toasty::Executor,
     owner: &str,
     key: &str,
     seq: i64,
 ) -> Result<Event, ApiError> {
-    let mut rows = connection
-        .query(
-            "SELECT payload FROM chat_events WHERE owner = ?1 AND chat_id = ?2 AND seq = ?3",
-            turso::params![owner.to_owned(), key.to_owned(), seq],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let row = rows
-        .next()
-        .await
-        .map_err(|_| unavailable())?
-        .ok_or_else(unavailable)?;
-    let payload: String = row.get(0).map_err(|_| unavailable())?;
-    serde_json::from_str(&payload).map_err(|_| unavailable())
+    let row = orm::ChatEventRow::filter(
+        orm::ChatEventRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(orm::ChatEventRow::fields().chat_id().eq(key.to_owned()))
+            .and(orm::ChatEventRow::fields().seq().eq(seq)),
+    )
+    .first()
+    .exec(executor)
+    .await
+    .map_err(|_| unavailable())?
+    .ok_or_else(unavailable)?;
+    serde_json::from_str(&row.payload).map_err(|_| unavailable())
 }
 
 fn is_agent_message(update: &Value) -> bool {
@@ -328,46 +334,12 @@ pub(crate) async fn ensure_index(
     owner: &str,
     chat: Uuid,
 ) -> Result<(), ApiError> {
-    let connection = catalog.connection().await.map_err(|_| unavailable())?;
+    let mut db = catalog.db();
     let key = chat.to_string();
-    let mut rows = connection
-        .query(
-            "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
-            turso::params![owner.to_owned(), key.clone()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let head: i64 = rows
-        .next()
-        .await
-        .map_err(|_| unavailable())?
-        .ok_or_else(unavailable)?
-        .get(0)
-        .map_err(|_| unavailable())?;
-    drop(rows);
-    let mut rows = connection
-        .query(
-            "SELECT turn_id, start_seq, end_seq, answer_seq, harness, model, native_session_id, index_version FROM chat_turn_index WHERE owner = ?1 AND chat_id = ?2 ORDER BY start_seq ASC",
-            turso::params![owner.to_owned(), key.clone()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let mut index = Vec::new();
-    while let Some(row) = rows.next().await.map_err(|_| unavailable())? {
-        index.push(IndexRow {
-            turn_id: row.get(0).map_err(|_| unavailable())?,
-            start_seq: row.get(1).map_err(|_| unavailable())?,
-            end_seq: row.get(2).map_err(|_| unavailable())?,
-            answer_seq: row.get(3).map_err(|_| unavailable())?,
-            harness: crate::cloud_catalog::store::optional_text(&row, 4)?,
-            model: crate::cloud_catalog::store::optional_text(&row, 5)?,
-            native_session_id: crate::cloud_catalog::store::optional_text(&row, 6)?,
-            index_version: row.get(7).map_err(|_| unavailable())?,
-        });
-    }
-    drop(rows);
+    let head = chat_events_head(&mut db, owner, &key).await?;
+    let index = read_index(&mut db, owner, &key).await?;
     if validate_index(&index, head).is_ok()
-        && (index.is_empty() || index_state_matches(&connection, owner, &key, &index, head).await?)
+        && (index.is_empty() || index_state_matches(&mut db, owner, &key, &index, head).await?)
     {
         return Ok(());
     }
@@ -390,26 +362,30 @@ fn index_hash(index: &[IndexRow]) -> String {
 }
 
 async fn index_state_matches(
-    connection: &turso::Connection,
+    executor: &mut dyn toasty::Executor,
     owner: &str,
     key: &str,
     index: &[IndexRow],
     head: i64,
 ) -> Result<bool, ApiError> {
-    let mut rows = connection
-        .query(
-            "SELECT head, index_hash, index_version FROM chat_turn_index_state WHERE owner = ?1 AND chat_id = ?2",
-            turso::params![owner.to_owned(), key.to_owned()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let Some(row) = rows.next().await.map_err(|_| unavailable())? else {
+    let row = orm::ChatTurnIndexStateRow::filter(
+        orm::ChatTurnIndexStateRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(
+                orm::ChatTurnIndexStateRow::fields()
+                    .chat_id()
+                    .eq(key.to_owned()),
+            ),
+    )
+    .first()
+    .exec(executor)
+    .await
+    .map_err(|_| unavailable())?;
+    let Some(row) = row else {
         return Ok(false);
     };
-    let stored_head: i64 = row.get(0).map_err(|_| unavailable())?;
-    let stored_hash: String = row.get(1).map_err(|_| unavailable())?;
-    let version: i64 = row.get(2).map_err(|_| unavailable())?;
-    Ok(stored_head == head && version == 2 && stored_hash == index_hash(index))
+    Ok(row.head == head && row.index_version == 2 && row.index_hash == index_hash(index))
 }
 
 async fn repair_index(
@@ -420,81 +396,70 @@ async fn repair_index(
 ) -> Result<(), ApiError> {
     let _guard = catalog.writer.lock().await;
     let key = chat.to_string();
-    let mut connection = catalog.connection().await.map_err(|_| unavailable())?;
-    connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
-    let transaction = connection.transaction().await.map_err(|_| unavailable())?;
-    let mut rows = transaction
-        .query(
-            "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
-            turso::params![owner.to_owned(), key.clone()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let current_head: i64 = rows
-        .next()
-        .await
-        .map_err(|_| unavailable())?
-        .ok_or_else(unavailable)?
-        .get(0)
-        .map_err(|_| unavailable())?;
-    drop(rows);
+    let mut db = catalog.db();
+    let mut transaction = crate::cloud_catalog::store::immediate_transaction(&mut db).await?;
+    let current_head = chat_events_head(&mut transaction, owner, &key).await?;
     if current_head != head {
         return Err(crate::cloud_catalog::store::stale_cursor());
     }
-    transaction
-        .execute(
-            "DELETE FROM chat_turn_index WHERE owner = ?1 AND chat_id = ?2",
-            turso::params![owner.to_owned(), key.clone()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
+    orm::ChatTurnIndexRow::filter(
+        orm::ChatTurnIndexRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(orm::ChatTurnIndexRow::fields().chat_id().eq(key.clone())),
+    )
+    .delete()
+    .exec(&mut transaction)
+    .await
+    .map_err(|_| unavailable())?;
     if head == 0 {
-        transaction
-            .execute(
-                "INSERT INTO chat_turn_index_state (owner, chat_id, head, index_hash, index_version) VALUES (?1, ?2, 0, '', 2) ON CONFLICT(owner, chat_id) DO UPDATE SET head = 0, index_hash = '', index_version = 2",
-                turso::params![owner.to_owned(), key.clone()],
-            )
+        orm::ChatTurnIndexStateRow::upsert_by_owner_and_chat_id(owner.to_owned(), key.clone())
+            .head(0)
+            .index_hash(String::new())
+            .index_version(2)
+            .exec(&mut transaction)
             .await
             .map_err(|_| unavailable())?;
         transaction.commit().await.map_err(|_| unavailable())?;
         return Ok(());
     }
-    let mut rows = transaction
-        .query(
-            "SELECT seq, payload FROM chat_events WHERE owner = ?1 AND chat_id = ?2 AND seq >= 1 AND seq <= ?3 ORDER BY seq",
-            turso::params![owner.to_owned(), key.clone(), head],
-        )
-        .await
-        .map_err(|_| unavailable())?;
+    let rows = orm::ChatEventRow::filter(
+        orm::ChatEventRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(orm::ChatEventRow::fields().chat_id().eq(key.clone()))
+            .and(orm::ChatEventRow::fields().seq().ge(1))
+            .and(orm::ChatEventRow::fields().seq().le(head)),
+    )
+    .order_by(orm::ChatEventRow::fields().seq().asc())
+    .exec(&mut transaction)
+    .await
+    .map_err(|_| unavailable())?;
     let mut events = BTreeMap::new();
-    while let Some(row) = rows.next().await.map_err(|_| unavailable())? {
-        let payload: String = row.get(1).map_err(|_| unavailable())?;
+    for row in rows {
         events.insert(
-            row.get::<i64>(0).map_err(|_| unavailable())?,
-            serde_json::from_str::<Event>(&payload).map_err(|_| unavailable())?,
+            row.seq,
+            serde_json::from_str::<Event>(&row.payload).map_err(|_| unavailable())?,
         );
     }
-    drop(rows);
     if events.len() != usize::try_from(head).unwrap_or(0) {
         return Err(unavailable());
     }
-    let mut rows = transaction
-        .query(
-            "SELECT seq, harness, model, native_session_id FROM chat_turn_bindings WHERE owner = ?1 AND chat_id = ?2 AND seq <= ?3 ORDER BY seq ASC",
-            turso::params![owner.to_owned(), key.clone(), head],
-        )
-        .await
-        .map_err(|_| unavailable())?;
+    let rows = orm::ChatTurnBindingRow::filter(
+        orm::ChatTurnBindingRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(orm::ChatTurnBindingRow::fields().chat_id().eq(key.clone()))
+            .and(orm::ChatTurnBindingRow::fields().seq().le(head)),
+    )
+    .order_by(orm::ChatTurnBindingRow::fields().seq().asc())
+    .exec(&mut transaction)
+    .await
+    .map_err(|_| unavailable())?;
     let mut bindings = Vec::new();
-    while let Some(row) = rows.next().await.map_err(|_| unavailable())? {
-        bindings.push((
-            row.get::<i64>(0).map_err(|_| unavailable())?,
-            row.get::<String>(1).map_err(|_| unavailable())?,
-            row.get::<String>(2).map_err(|_| unavailable())?,
-            row.get::<String>(3).map_err(|_| unavailable())?,
-        ));
+    for row in rows {
+        bindings.push((row.seq, row.harness, row.model, row.native_session_id));
     }
-    drop(rows);
     let starts: Vec<i64> = events
         .iter()
         .filter_map(|(seq, event)| matches!(event, Event::PromptSubmitted { .. }).then_some(*seq))
@@ -541,29 +506,26 @@ async fn repair_index(
             model.as_deref(),
             native.as_deref(),
         );
-        transaction
-            .execute(
-                "INSERT INTO chat_turn_index (owner, chat_id, turn_id, start_seq, end_seq, answer_seq, harness, model, native_session_id, index_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 2)",
-                turso::params![
-                    owner.to_owned(),
-                    key.clone(),
-                    turn_id.to_string(),
-                    start,
-                    end,
-                    answer_seq,
-                    harness.clone(),
-                    model.clone(),
-                    native.clone()
-                ],
-            )
+        orm::ChatTurnIndexRow::create()
+            .owner(owner.to_owned())
+            .chat_id(key.clone())
+            .turn_id(turn_id.to_string())
+            .start_seq(start)
+            .end_seq(end)
+            .answer_seq(answer_seq)
+            .harness(harness)
+            .model(model)
+            .native_session_id(native)
+            .index_version(2)
+            .exec(&mut transaction)
             .await
             .map_err(|_| unavailable())?;
     }
-    transaction
-        .execute(
-            "INSERT INTO chat_turn_index_state (owner, chat_id, head, index_hash, index_version) VALUES (?1, ?2, ?3, ?4, 2) ON CONFLICT(owner, chat_id) DO UPDATE SET head = excluded.head, index_hash = excluded.index_hash, index_version = excluded.index_version",
-            turso::params![owner.to_owned(), key.clone(), head, index_hash],
-        )
+    orm::ChatTurnIndexStateRow::upsert_by_owner_and_chat_id(owner.to_owned(), key.clone())
+        .head(head)
+        .index_hash(index_hash)
+        .index_version(2)
+        .exec(&mut transaction)
         .await
         .map_err(|_| unavailable())?;
     transaction.commit().await.map_err(|_| unavailable())?;

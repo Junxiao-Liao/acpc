@@ -5,6 +5,8 @@ mod changes;
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 mod chat_turns;
 #[cfg(feature = "cloud-catalog")]
+mod orm;
+#[cfg(feature = "cloud-catalog")]
 mod page;
 #[cfg(feature = "cloud-catalog")]
 mod path;
@@ -14,6 +16,8 @@ mod projects_store;
 mod records;
 #[cfg(feature = "cloud-catalog")]
 mod routes;
+#[cfg(feature = "cloud-catalog")]
+mod schema;
 #[cfg(feature = "cloud-catalog")]
 mod store;
 #[cfg(feature = "cloud-catalog")]

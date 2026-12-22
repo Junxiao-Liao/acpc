@@ -452,20 +452,19 @@ fn sse_event(preview: Preview) -> SseEvent {
 }
 
 async fn latest_head(catalog: &CloudCatalog, owner: &str, chat: Uuid) -> Result<i64, ApiError> {
-    let connection = catalog.connection().await.map_err(|_| unavailable())?;
-    let mut rows = connection
-        .query(
-            "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
-            turso::params![owner.to_owned(), chat.to_string()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    rows.next()
-        .await
-        .map_err(|_| unavailable())?
-        .ok_or_else(unavailable)?
-        .get(0)
-        .map_err(|_| unavailable())
+    let mut db = catalog.db();
+    let rows = toasty::sql::query(
+        "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
+    )
+    .bind(owner.to_owned())
+    .bind(chat.to_string())
+    .exec(&mut db)
+    .await
+    .map_err(|_| unavailable())?;
+    rows.first()
+        .map(|row| crate::cloud_catalog::store::int_field(row, 0))
+        .transpose()?
+        .ok_or_else(unavailable)
 }
 
 async fn latest_preview(
@@ -482,32 +481,43 @@ async fn latest_preview(
     if let Some(preview) = active_preview {
         return Ok(preview);
     }
-    let connection = catalog.connection().await.map_err(|_| unavailable())?;
-    let mut rows = connection
-        .query(
-            "SELECT request_id, status, turn_id, error, head, text FROM chat_prompt_attempts WHERE owner = ?1 AND chat_id = ?2 ORDER BY updated_at_ms DESC, request_id DESC LIMIT 1",
-            turso::params![owner.to_owned(), chat.to_string()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-    let Some(row) = rows.next().await.map_err(|_| unavailable())? else {
+    let mut db = catalog.db();
+    let row = crate::cloud_catalog::orm::ChatPromptAttemptRow::filter(
+        crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
+            .owner()
+            .eq(owner.to_owned())
+            .and(
+                crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
+                    .chat_id()
+                    .eq(chat.to_string()),
+            ),
+    )
+    .order_by((
+        crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
+            .updated_at_ms()
+            .desc(),
+        crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
+            .request_id()
+            .desc(),
+    ))
+    .first()
+    .exec(&mut db)
+    .await
+    .map_err(|_| unavailable())?;
+    let Some(row) = row else {
         return Ok(idle());
     };
-    let request: String = row.get(0).map_err(|_| unavailable())?;
-    let status: String = row.get(1).map_err(|_| unavailable())?;
-    let turn: Option<String> = crate::cloud_catalog::store::optional_text(&row, 2)?;
-    let head = row.get(4).map_err(|_| unavailable())?;
     Ok(Preview {
-        status: match status.as_str() {
+        status: match row.status.as_str() {
             "saved" => "saved",
             "failed" => "failed",
             _ => "unknown",
         },
-        request_id: Uuid::parse_str(&request).ok(),
-        turn_id: turn.and_then(|value| Uuid::parse_str(&value).ok()),
-        text: crate::cloud_catalog::store::optional_text(&row, 5)?,
-        head,
-        error: crate::cloud_catalog::store::optional_text(&row, 3)?,
+        request_id: Uuid::parse_str(&row.request_id).ok(),
+        turn_id: row.turn_id.and_then(|value| Uuid::parse_str(&value).ok()),
+        text: row.text,
+        head: row.head,
+        error: row.error,
     })
 }
 

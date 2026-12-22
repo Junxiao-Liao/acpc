@@ -9,16 +9,17 @@ use uuid::Uuid;
 mod controls;
 
 use super::changes::CatalogChanges;
+use super::orm;
 use super::page::CatalogPage;
 use super::records::ChatRecord;
 use crate::ApiError;
 
 pub(crate) use super::store_helpers::stale_cursor;
-pub(super) use super::store_helpers::{now_ms, optional_text, unavailable};
+pub(super) use super::store_helpers::{now_ms, unavailable};
 
 #[derive(Clone)]
 pub(super) struct CloudCatalog {
-    database: turso::Database,
+    db: toasty::Db,
     pub(super) writer: Arc<Mutex<()>>,
     changes: watch::Sender<()>,
     pub(super) catalog_changes: CatalogChanges,
@@ -26,71 +27,60 @@ pub(super) struct CloudCatalog {
 
 pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
     super::path::validate(path)?;
-    let text = path
-        .to_str()
-        .ok_or_else(|| anyhow::anyhow!("invalid cloud catalog path"))?;
-    let database = turso::Builder::new_local(text).build().await?;
-    let catalog = CloudCatalog {
-        database,
+    acpc_core::db::migrate_file(path, &super::schema::MIGRATION_PLAN).await?;
+    let db = acpc_core::db::connect_file(path, super::orm::models()).await?;
+    Ok(CloudCatalog {
+        db,
         writer: Arc::new(Mutex::new(())),
         changes: watch::channel(()).0,
         catalog_changes: CatalogChanges::default(),
-    };
-    let connection = catalog.connection().await?;
-    connection
-        .execute_batch(include_str!("../cloud_catalog.sql"))
-        .await?;
-    connection
-        .execute_batch(include_str!("0001_chat_events.sql"))
-        .await?;
-    connection
-        .execute_batch(include_str!("0002_project_extensions.sql"))
-        .await?;
-    connection
-        .execute_batch(include_str!("0003_hosted_turns.sql"))
-        .await?;
-    connection
-        .execute_batch(include_str!("0004_hosted_controls.sql"))
-        .await?;
-    ensure_column(
-        &connection,
-        "chat_context_summaries",
-        "summary_version",
-        "INTEGER NOT NULL DEFAULT 2",
-    )
-    .await?;
-    ensure_column(
-        &connection,
-        "chat_turn_index",
-        "index_version",
-        "INTEGER NOT NULL DEFAULT 0",
-    )
-    .await?;
-    Ok(catalog)
+    })
 }
 
-async fn ensure_column(
-    connection: &turso::Connection,
-    table: &str,
-    column: &str,
-    definition: &str,
-) -> anyhow::Result<()> {
-    let mut rows = connection
-        .query(&format!("PRAGMA table_info({table})"), turso::params![])
-        .await?;
-    while let Some(row) = rows.next().await? {
-        let name: String = row.get(1)?;
-        if name == column {
-            return Ok(());
-        }
+pub(super) fn int_field(row: &toasty::stmt::Value, index: usize) -> Result<i64, ApiError> {
+    acpc_core::db::value_as_i64(field(row, index)?).ok_or_else(unavailable)
+}
+
+pub(super) fn text_field(row: &toasty::stmt::Value, index: usize) -> Result<String, ApiError> {
+    acpc_core::db::value_as_string(field(row, index)?).ok_or_else(unavailable)
+}
+
+pub(super) fn optional_text(
+    row: &toasty::stmt::Value,
+    index: usize,
+) -> Result<Option<String>, ApiError> {
+    match field(row, index)? {
+        toasty::stmt::Value::Null => Ok(None),
+        value => acpc_core::db::value_as_string(value)
+            .map(Some)
+            .ok_or_else(unavailable),
     }
-    connection
-        .execute(
-            &format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"),
-            turso::params![],
-        )
-        .await?;
-    Ok(())
+}
+
+fn field(row: &toasty::stmt::Value, index: usize) -> Result<&toasty::stmt::Value, ApiError> {
+    row.as_record()
+        .and_then(|record| record.fields.get(index))
+        .ok_or_else(unavailable)
+}
+
+pub(super) async fn immediate_transaction<'db>(
+    db: &'db mut toasty::Db,
+) -> Result<toasty::Transaction<'db>, ApiError> {
+    db.transaction_builder()
+        .mode(toasty_core::driver::operation::TransactionMode::Immediate)
+        .begin()
+        .await
+        .map_err(|_| unavailable())
+}
+
+pub(super) async fn deferred_transaction<'db>(
+    db: &'db mut toasty::Db,
+) -> Result<toasty::Transaction<'db>, ApiError> {
+    db.transaction_builder()
+        .mode(toasty_core::driver::operation::TransactionMode::Deferred)
+        .begin()
+        .await
+        .map_err(|_| unavailable())
 }
 
 #[derive(Clone)]
@@ -111,6 +101,10 @@ pub(super) struct SummaryCommit {
 }
 
 impl CloudCatalog {
+    pub(super) fn db(&self) -> toasty::Db {
+        self.db.clone()
+    }
+
     pub(super) fn watch(&self) -> watch::Receiver<()> {
         self.changes.subscribe()
     }
@@ -124,41 +118,46 @@ impl CloudCatalog {
         self.catalog_changes.notify(owner);
     }
 
-    pub(super) async fn connection(&self) -> anyhow::Result<turso::Connection> {
-        let connection = self.database.connect()?;
-        connection.execute_batch("PRAGMA foreign_keys = ON").await?;
-        Ok(connection)
-    }
-
     pub(super) async fn replay(
         &self,
         owner: &str,
         chat: Uuid,
         after_seq: i64,
     ) -> Result<Vec<SessionEvent>, ApiError> {
-        let connection = self.connection().await.map_err(|_| unavailable())?;
+        let mut db = self.db();
         let chat_key = chat.to_string();
-        chat_instructions(&connection, owner.to_owned(), chat_key.clone()).await?;
-        super::store_helpers::read_events(
-            connection,
-            chat,
+        chat_instructions(&mut db, owner.to_owned(), chat_key.clone()).await?;
+        let rows = toasty::sql::query(
             "SELECT seq, payload FROM chat_events WHERE owner = ?1 AND chat_id = ?2 AND seq > ?3 ORDER BY seq LIMIT 96",
-            turso::params![owner.to_owned(), chat_key, after_seq],
         )
+        .bind(owner.to_owned())
+        .bind(chat_key)
+        .bind(after_seq)
+        .exec(&mut db)
         .await
+        .map_err(|_| unavailable())?;
+        let mut events = Vec::new();
+        for row in &rows {
+            let payload = text_field(row, 1)?;
+            events.push(SessionEvent {
+                logical_session_id: chat,
+                seq: int_field(row, 0)?,
+                event: serde_json::from_str(&payload).map_err(|_| unavailable())?,
+            });
+        }
+        Ok(events)
     }
 
     #[cfg(target_os = "linux")]
     pub(super) async fn chat_exists(&self, owner: &str, chat: Uuid) -> Result<(), ApiError> {
-        let connection = self.connection().await.map_err(|_| unavailable())?;
-        let mut rows = connection
-            .query(
-                "SELECT 1 FROM chats WHERE owner = ?1 AND id = ?2",
-                turso::params![owner.to_owned(), chat.to_string()],
-            )
+        let mut db = self.db();
+        let rows = toasty::sql::query("SELECT 1 FROM chats WHERE owner = ?1 AND id = ?2")
+            .bind(owner.to_owned())
+            .bind(chat.to_string())
+            .exec(&mut db)
             .await
             .map_err(|_| unavailable())?;
-        if rows.next().await.map_err(|_| unavailable())?.is_none() {
+        if rows.is_empty() {
             return Err(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"));
         }
         Ok(())
@@ -171,24 +170,20 @@ impl CloudCatalog {
         chat: Uuid,
         expected_seq: i64,
     ) -> Result<(), ApiError> {
-        let connection = catalog_connection(self.database.clone())
-            .await
-            .map_err(|_| unavailable())?;
+        let mut db = self.db();
         let chat_key = chat.to_string();
-        let mut rows = connection
-            .query(
-                "SELECT COALESCE((SELECT MAX(seq) FROM chat_events WHERE owner = c.owner AND chat_id = c.id), 0) FROM chats c WHERE c.owner = ?1 AND c.id = ?2",
-                turso::params![owner.to_owned(), chat_key],
-            )
-            .await
-            .map_err(|_| unavailable())?;
-        let head: i64 = rows
-            .next()
-            .await
-            .map_err(|_| unavailable())?
-            .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?
-            .get(0)
-            .map_err(|_| unavailable())?;
+        let rows = toasty::sql::query(
+            "SELECT COALESCE((SELECT MAX(seq) FROM chat_events WHERE owner = c.owner AND chat_id = c.id), 0) FROM chats c WHERE c.owner = ?1 AND c.id = ?2",
+        )
+        .bind(owner.to_owned())
+        .bind(chat_key)
+        .exec(&mut db)
+        .await
+        .map_err(|_| unavailable())?;
+        let row = rows
+            .first()
+            .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?;
+        let head = int_field(row, 0)?;
         if head != expected_seq {
             return Err(stale_cursor());
         }
@@ -204,13 +199,11 @@ impl CloudCatalog {
         events: Vec<Event>,
         meta: TurnCommitMeta,
     ) -> Result<Vec<SessionEvent>, ApiError> {
-        let _guard = self.writer.lock_owned().await;
+        let _guard = self.writer.clone().lock_owned().await;
         let changes = self.changes.clone();
         let owner_changes = owner.clone();
-        let connection = catalog_connection(self.database)
-            .await
-            .map_err(|_| unavailable())?;
-        let committed = commit_events(connection, owner, chat, expected_seq, events, meta).await?;
+        let mut db = self.db();
+        let committed = commit_events(&mut db, owner, chat, expected_seq, events, meta).await?;
         changes.send_replace(());
         self.catalog_changes.notify(&owner_changes);
         Ok(committed)
@@ -224,25 +217,25 @@ impl CloudCatalog {
         title: String,
     ) -> Result<ChatRecord, ApiError> {
         let _guard = self.writer.lock().await;
-        let mut connection = self.connection().await.map_err(|_| unavailable())?;
-        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
-        let transaction = connection.transaction().await.map_err(|_| unavailable())?;
+        let mut db = self.db();
+        let mut transaction = immediate_transaction(&mut db).await?;
         let project_text = project_id.map(|id| id.to_string());
         if let Some(project) = &project_text {
-            ensure_project_exists(&transaction, &owner, project).await?;
+            ensure_project_exists(&mut transaction, &owner, project).await?;
         }
         if let Some(requested) = requested_id {
-            let mut rows = transaction
-                .query(
-                    "SELECT c.id, c.project_id, c.title, c.created_at_ms FROM chat_creation_requests r JOIN chats c ON c.owner = r.owner AND c.id = r.chat_id WHERE r.owner = ?1 AND r.request_id = ?2",
-                    turso::params![owner.clone(), requested.to_string()],
-                )
-                .await
-                .map_err(|_| unavailable())?;
-            if let Some(row) = rows.next().await.map_err(|_| unavailable())? {
-                let id: String = row.get(0).map_err(|_| unavailable())?;
-                let existing_project = optional_text(&row, 1)?;
-                let existing_title: String = row.get(2).map_err(|_| unavailable())?;
+            let rows = toasty::sql::query(
+                "SELECT c.id, c.project_id, c.title, c.created_at_ms FROM chat_creation_requests r JOIN chats c ON c.owner = r.owner AND c.id = r.chat_id WHERE r.owner = ?1 AND r.request_id = ?2",
+            )
+            .bind(owner.clone())
+            .bind(requested.to_string())
+            .exec(&mut transaction)
+            .await
+            .map_err(|_| unavailable())?;
+            if let Some(row) = rows.first() {
+                let id = text_field(row, 0)?;
+                let existing_project = optional_text(row, 1)?;
+                let existing_title = text_field(row, 2)?;
                 if existing_project != project_text || existing_title != title {
                     return Err(ApiError(
                         StatusCode::CONFLICT,
@@ -255,13 +248,11 @@ impl CloudCatalog {
                         .map(|value| Uuid::parse_str(&value).map_err(|_| unavailable()))
                         .transpose()?,
                     title: existing_title,
-                    created_at_ms: row.get(3).map_err(|_| unavailable())?,
+                    created_at_ms: int_field(row, 3)?,
                 };
-                drop(rows);
                 transaction.commit().await.map_err(|_| unavailable())?;
                 return Ok(record);
             }
-            drop(rows);
         }
         let record = ChatRecord {
             id: Uuid::new_v4(),
@@ -269,25 +260,21 @@ impl CloudCatalog {
             title,
             created_at_ms: now_ms(),
         };
-        transaction
-            .execute(
-                "INSERT INTO chats (owner, id, project_id, title, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
-                turso::params![
-                    owner.clone(),
-                    record.id.to_string(),
-                    project_text,
-                    record.title.clone(),
-                    record.created_at_ms
-                ],
-            )
+        orm::ChatRow::create()
+            .owner(owner.clone())
+            .id(record.id.to_string())
+            .project_id(project_text)
+            .title(record.title.clone())
+            .created_at_ms(record.created_at_ms)
+            .exec(&mut transaction)
             .await
             .map_err(|_| unavailable())?;
         if let Some(requested) = requested_id {
-            transaction
-                .execute(
-                    "INSERT INTO chat_creation_requests (owner, request_id, chat_id) VALUES (?1, ?2, ?3)",
-                    turso::params![owner.clone(), requested.to_string(), record.id.to_string()],
-                )
+            orm::ChatCreationRequestRow::create()
+                .owner(owner.clone())
+                .request_id(requested.to_string())
+                .chat_id(record.id.to_string())
+                .exec(&mut transaction)
                 .await
                 .map_err(|_| unavailable())?;
         }
@@ -301,263 +288,245 @@ impl CloudCatalog {
         owner: String,
         page: CatalogPage,
     ) -> Result<Vec<ChatRecord>, ApiError> {
-        let connection = self.connection().await.map_err(|_| unavailable())?;
-        let mut rows = match page.project_id {
-            Some(project) => connection
-                .query(
-                    "SELECT id, project_id, title, created_at_ms FROM chats WHERE owner = ?1 AND project_id = ?5 AND created_at_ms <= ?2 AND (created_at_ms < ?2 OR id < ?3) ORDER BY created_at_ms DESC, id DESC LIMIT ?4",
-                    turso::params![
-                        owner,
-                        page.created_at_ms,
-                        page.id,
-                        page.limit,
-                        project.to_string()
-                    ],
-                )
-                .await
-                .map_err(|_| unavailable())?,
-            None => connection
-                .query(
-                    "SELECT id, project_id, title, created_at_ms FROM chats WHERE owner = ?1 AND created_at_ms <= ?2 AND (created_at_ms < ?2 OR id < ?3) ORDER BY created_at_ms DESC, id DESC LIMIT ?4",
-                    turso::params![owner, page.created_at_ms, page.id, page.limit],
-                )
-                .await
-                .map_err(|_| unavailable())?,
+        let mut db = self.db();
+        let rows = match page.project_id {
+            Some(project) => toasty::sql::query(
+                "SELECT id, project_id, title, created_at_ms FROM chats WHERE owner = ?1 AND project_id = ?5 AND created_at_ms <= ?2 AND (created_at_ms < ?2 OR id < ?3) ORDER BY created_at_ms DESC, id DESC LIMIT ?4",
+            )
+            .bind(owner)
+            .bind(page.created_at_ms)
+            .bind(page.id)
+            .bind(page.limit)
+            .bind(project.to_string())
+            .exec(&mut db)
+            .await
+            .map_err(|_| unavailable())?,
+            None => toasty::sql::query(
+                "SELECT id, project_id, title, created_at_ms FROM chats WHERE owner = ?1 AND created_at_ms <= ?2 AND (created_at_ms < ?2 OR id < ?3) ORDER BY created_at_ms DESC, id DESC LIMIT ?4",
+            )
+            .bind(owner)
+            .bind(page.created_at_ms)
+            .bind(page.id)
+            .bind(page.limit)
+            .exec(&mut db)
+            .await
+            .map_err(|_| unavailable())?,
         };
         let mut chats = Vec::new();
-        while let Some(row) = rows.next().await.map_err(|_| unavailable())? {
-            let id: String = row.get(0).map_err(|_| unavailable())?;
-            let project = optional_text(&row, 1)?;
+        for row in &rows {
+            let id = text_field(row, 0)?;
+            let project = optional_text(row, 1)?;
             chats.push(ChatRecord {
                 id: Uuid::parse_str(&id).map_err(|_| unavailable())?,
                 project_id: project
                     .map(|value| Uuid::parse_str(&value).map_err(|_| unavailable()))
                     .transpose()?,
-                title: row.get(2).map_err(|_| unavailable())?,
-                created_at_ms: row.get(3).map_err(|_| unavailable())?,
+                title: text_field(row, 2)?,
+                created_at_ms: int_field(row, 3)?,
             });
         }
         Ok(chats)
     }
 }
 
-fn commit_events(
-    mut connection: turso::Connection,
+#[cfg(target_os = "linux")]
+async fn commit_events(
+    db: &mut toasty::Db,
     owner: String,
     chat: Uuid,
     expected_seq: i64,
     events: Vec<Event>,
     meta: TurnCommitMeta,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<SessionEvent>, ApiError>> + Send>>
-{
-    Box::pin(async move {
-        connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
-        let transaction = connection.transaction().await.map_err(|_| unavailable())?;
-        let chat_key = chat.to_string();
-        chat_instructions(&transaction, owner.clone(), chat_key.clone()).await?;
-        let current_seq: i64 = transaction
-            .query(
-                "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
-                turso::params![owner.clone(), chat_key.clone()],
-            )
-            .await
-            .map_err(|_| unavailable())?
-            .next()
-            .await
-            .map_err(|_| unavailable())?
-            .ok_or_else(unavailable)?
-            .get(0)
-            .map_err(|_| unavailable())?;
-        if current_seq != expected_seq {
-            return Err(stale_cursor());
-        }
-        let mut committed = Vec::with_capacity(events.len());
-        for (offset, event) in (1..).zip(events) {
-            let seq = current_seq.checked_add(offset).ok_or_else(unavailable)?;
-            let payload = serde_json::to_string(&event).map_err(|_| unavailable())?;
-            transaction
-                .execute(
-                    "INSERT INTO chat_events (owner, chat_id, seq, payload) VALUES (?1, ?2, ?3, ?4)",
-                    turso::params![owner.clone(), chat_key.clone(), seq, payload],
-                )
-                .await
-                .map_err(|_| unavailable())?;
-            committed.push(SessionEvent {
-                logical_session_id: chat,
-                seq,
-                event,
-            });
-        }
-        let start_seq = committed
-            .first()
-            .map(|event| event.seq)
-            .unwrap_or(current_seq);
-        let end_seq = committed
-            .last()
-            .map(|event| event.seq)
-            .unwrap_or(current_seq);
-        let answer_seq = committed
-            .iter()
-            .rev()
-            .find(|event| {
-                matches!(&event.event, Event::AgentUpdate { update } if matches!(
-                    update.get("sessionUpdate").and_then(serde_json::Value::as_str),
-                    Some("agent_message" | "agent_message_chunk")
-                ) && update.pointer("/content/text").is_some())
-            })
-            .map(|event| event.seq)
-            .unwrap_or(end_seq);
-        let mut rows = transaction
-            .query(
-                "SELECT index_hash FROM chat_turn_index_state WHERE owner = ?1 AND chat_id = ?2",
-                turso::params![owner.clone(), chat_key.clone()],
-            )
+) -> Result<Vec<SessionEvent>, ApiError> {
+    let mut transaction = immediate_transaction(db).await?;
+    let chat_key = chat.to_string();
+    chat_instructions(&mut transaction, owner.clone(), chat_key.clone()).await?;
+    let rows = toasty::sql::query(
+        "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
+    )
+    .bind(owner.clone())
+    .bind(chat_key.clone())
+    .exec(&mut transaction)
+    .await
+    .map_err(|_| unavailable())?;
+    let current_seq = rows
+        .first()
+        .map(|row| int_field(row, 0))
+        .transpose()?
+        .ok_or_else(unavailable)?;
+    if current_seq != expected_seq {
+        return Err(stale_cursor());
+    }
+    let mut committed = Vec::with_capacity(events.len());
+    for (offset, event) in (1..).zip(events) {
+        let seq = current_seq.checked_add(offset).ok_or_else(unavailable)?;
+        let payload = serde_json::to_string(&event).map_err(|_| unavailable())?;
+        orm::ChatEventRow::create()
+            .owner(owner.clone())
+            .chat_id(chat_key.clone())
+            .seq(seq)
+            .payload(payload)
+            .exec(&mut transaction)
             .await
             .map_err(|_| unavailable())?;
-        let previous_hash = match rows.next().await.map_err(|_| unavailable())? {
-            Some(row) => row.get(0).map_err(|_| unavailable())?,
-            None if current_seq == 0 => String::new(),
-            None => return Err(unavailable()),
-        };
-        drop(rows);
-        let index_hash = crate::cloud_catalog::chat_turns::derived::index_row_hash(
-            &previous_hash,
-            &meta.turn_id.to_string(),
-            (start_seq, end_seq, answer_seq),
-            Some(&meta.harness),
-            Some(&meta.model),
-            Some(&meta.native_session_id),
-        );
-        transaction
-            .execute(
-                "INSERT INTO chat_turn_index (owner, chat_id, turn_id, start_seq, end_seq, answer_seq, harness, model, native_session_id, index_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 2)",
-                turso::params![
-                    owner.clone(),
-                    chat_key.clone(),
-                    meta.turn_id.to_string(),
-                    start_seq,
-                    end_seq,
-                    answer_seq,
-                    meta.harness.clone(),
-                    meta.model.clone(),
-                    meta.native_session_id.clone()
-                ],
-            )
+        committed.push(SessionEvent {
+            logical_session_id: chat,
+            seq,
+            event,
+        });
+    }
+    let start_seq = committed
+        .first()
+        .map(|event| event.seq)
+        .unwrap_or(current_seq);
+    let end_seq = committed
+        .last()
+        .map(|event| event.seq)
+        .unwrap_or(current_seq);
+    let answer_seq = committed
+        .iter()
+        .rev()
+        .find(|event| {
+            matches!(&event.event, Event::AgentUpdate { update } if matches!(
+                update.get("sessionUpdate").and_then(serde_json::Value::as_str),
+                Some("agent_message" | "agent_message_chunk")
+            ) && update.pointer("/content/text").is_some())
+        })
+        .map(|event| event.seq)
+        .unwrap_or(end_seq);
+    let rows = toasty::sql::query(
+        "SELECT index_hash FROM chat_turn_index_state WHERE owner = ?1 AND chat_id = ?2",
+    )
+    .bind(owner.clone())
+    .bind(chat_key.clone())
+    .exec(&mut transaction)
+    .await
+    .map_err(|_| unavailable())?;
+    let previous_hash = match rows.first() {
+        Some(row) => text_field(row, 0)?,
+        None if current_seq == 0 => String::new(),
+        None => return Err(unavailable()),
+    };
+    let index_hash = crate::cloud_catalog::chat_turns::derived::index_row_hash(
+        &previous_hash,
+        &meta.turn_id.to_string(),
+        (start_seq, end_seq, answer_seq),
+        Some(&meta.harness),
+        Some(&meta.model),
+        Some(&meta.native_session_id),
+    );
+    orm::ChatTurnIndexRow::create()
+        .owner(owner.clone())
+        .chat_id(chat_key.clone())
+        .turn_id(meta.turn_id.to_string())
+        .start_seq(start_seq)
+        .end_seq(end_seq)
+        .answer_seq(answer_seq)
+        .harness(Some(meta.harness.clone()))
+        .model(Some(meta.model.clone()))
+        .native_session_id(Some(meta.native_session_id.clone()))
+        .index_version(2)
+        .exec(&mut transaction)
+        .await
+        .map_err(|_| unavailable())?;
+    orm::ChatTurnIndexStateRow::upsert_by_owner_and_chat_id(owner.clone(), chat_key.clone())
+        .head(end_seq)
+        .index_hash(index_hash)
+        .index_version(2)
+        .exec(&mut transaction)
+        .await
+        .map_err(|_| unavailable())?;
+    orm::ChatTurnBindingRow::create()
+        .owner(owner.clone())
+        .chat_id(chat_key.clone())
+        .seq(start_seq)
+        .harness(meta.harness.clone())
+        .model(meta.model.clone())
+        .native_session_id(meta.native_session_id.clone())
+        .exec(&mut transaction)
+        .await
+        .map_err(|_| unavailable())?;
+    if let Some(summary) = &meta.summary {
+        orm::ChatContextSummaryRow::upsert_by_owner_and_chat_id(owner.clone(), chat_key.clone())
+            .covered_seq(summary.covered_seq)
+            .harness(meta.harness.clone())
+            .model(meta.model.clone())
+            .revision_hash(summary.revision_hash.clone())
+            .summary_version(2)
+            .summary(summary.summary.clone())
+            .updated_at_ms(now_ms())
+            .exec(&mut transaction)
             .await
             .map_err(|_| unavailable())?;
-        transaction
-            .execute(
-                "INSERT INTO chat_turn_index_state (owner, chat_id, head, index_hash, index_version) VALUES (?1, ?2, ?3, ?4, 2) ON CONFLICT(owner, chat_id) DO UPDATE SET head = excluded.head, index_hash = excluded.index_hash, index_version = excluded.index_version",
-                turso::params![owner.clone(), chat_key.clone(), end_seq, index_hash],
-            )
-            .await
-            .map_err(|_| unavailable())?;
-        transaction
-            .execute(
-                "INSERT INTO chat_turn_bindings (owner, chat_id, seq, harness, model, native_session_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                turso::params![
-                    owner.clone(),
-                    chat_key.clone(),
-                    start_seq,
-                    meta.harness.clone(),
-                    meta.model.clone(),
-                    meta.native_session_id.clone()
-                ],
-            )
-            .await
-            .map_err(|_| unavailable())?;
-        if let Some(summary) = &meta.summary {
-            transaction
-                .execute(
-                    "INSERT INTO chat_context_summaries (owner, chat_id, covered_seq, harness, model, revision_hash, summary_version, summary, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 2, ?7, ?8)
-                     ON CONFLICT(owner, chat_id) DO UPDATE SET covered_seq=excluded.covered_seq,harness=excluded.harness,model=excluded.model,revision_hash=excluded.revision_hash,summary_version=excluded.summary_version,summary=excluded.summary,updated_at_ms=excluded.updated_at_ms",
-                    turso::params![
-                        owner.clone(),
-                        chat_key.clone(),
-                        summary.covered_seq,
-                        meta.harness.clone(),
-                        meta.model.clone(),
-                        summary.revision_hash.clone(),
-                        summary.summary.clone(),
-                        now_ms()
-                    ],
-                )
-                .await
-                .map_err(|_| unavailable())?;
-        }
-        if let Some(request_id) = meta.request_id {
-            let answer_text = committed.iter().rev().find_map(|event| match &event.event {
-                Event::AgentUpdate { update }
-                    if matches!(
-                        update
-                            .get("sessionUpdate")
-                            .and_then(serde_json::Value::as_str),
-                        Some("agent_message" | "agent_message_chunk")
-                    ) =>
-                {
+    }
+    if let Some(request_id) = meta.request_id {
+        let answer_text = committed.iter().rev().find_map(|event| match &event.event {
+            Event::AgentUpdate { update }
+                if matches!(
                     update
-                        .pointer("/content/text")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_owned)
-                }
-                _ => None,
-            });
-            let updated = transaction
-                .execute(
-                    "UPDATE chat_prompt_attempts SET status = 'saved', turn_id = ?4, head = ?6, text = ?7, error = NULL, updated_at_ms = ?5 WHERE owner = ?1 AND chat_id = ?2 AND request_id = ?3 AND status = 'starting'",
-                    turso::params![
-                        owner.clone(),
-                        chat_key.clone(),
-                        request_id.to_string(),
-                        meta.turn_id.to_string(),
-                        now_ms(),
-                        end_seq,
-                        answer_text
-                    ],
-                )
-                .await
-                .map_err(|_| unavailable())?;
-            if updated != 1 {
-                return Err(unavailable());
+                        .get("sessionUpdate")
+                        .and_then(serde_json::Value::as_str),
+                    Some("agent_message" | "agent_message_chunk")
+                ) =>
+            {
+                update
+                    .pointer("/content/text")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
             }
+            _ => None,
+        });
+        let update = toasty::sql::statement(
+            "UPDATE chat_prompt_attempts SET status = 'saved', turn_id = ?4, head = ?6, text = ?7, error = NULL, updated_at_ms = ?5 WHERE owner = ?1 AND chat_id = ?2 AND request_id = ?3 AND status = 'starting'",
+        )
+        .bind(owner.clone())
+        .bind(chat_key.clone())
+        .bind(request_id.to_string())
+        .bind(meta.turn_id.to_string())
+        .bind(now_ms())
+        .bind(end_seq);
+        let update = match answer_text {
+            Some(text) => update.bind(text),
+            None => update.bind_typed(
+                toasty::stmt::Value::Null,
+                toasty_core::schema::db::Type::Text,
+            ),
+        };
+        let updated = update
+            .exec(&mut transaction)
+            .await
+            .map_err(|_| unavailable())?;
+        if updated != 1 {
+            return Err(unavailable());
         }
-        transaction.commit().await.map_err(|_| unavailable())?;
-        Ok(committed)
-    })
+    }
+    transaction.commit().await.map_err(|_| unavailable())?;
+    Ok(committed)
 }
 
 pub(super) async fn ensure_project_exists(
-    connection: &turso::Connection,
+    executor: &mut dyn toasty::Executor,
     owner: &str,
     project_key: &str,
 ) -> Result<(), ApiError> {
-    let mut rows = connection
-        .query(
-            "SELECT 1 FROM chat_projects WHERE owner = ?1 AND id = ?2",
-            turso::params![owner.to_owned(), project_key.to_owned()],
-        )
+    let rows = toasty::sql::query("SELECT 1 FROM chat_projects WHERE owner = ?1 AND id = ?2")
+        .bind(owner.to_owned())
+        .bind(project_key.to_owned())
+        .exec(executor)
         .await
         .map_err(|_| unavailable())?;
-    if rows.next().await.map_err(|_| unavailable())?.is_none() {
+    if rows.is_empty() {
         return Err(ApiError(StatusCode::NOT_FOUND, "cloud project not found"));
     }
     Ok(())
 }
 
-async fn catalog_connection(database: turso::Database) -> anyhow::Result<turso::Connection> {
-    let connection = database.connect()?;
-    connection
-        .execute_batch("PRAGMA foreign_keys = ON".to_owned())
-        .await?;
-    Ok(connection)
-}
-
-async fn chat_instructions(
-    connection: &turso::Connection,
+pub(super) async fn chat_instructions(
+    executor: &mut dyn toasty::Executor,
     owner: String,
     chat: String,
 ) -> Result<String, ApiError> {
     let (instructions, _) =
-        super::store_helpers::chat_project_context(connection, owner, chat).await?;
+        super::store_helpers::chat_project_context(executor, owner, chat).await?;
     Ok(instructions)
 }

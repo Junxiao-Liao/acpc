@@ -76,8 +76,9 @@ dependencies = [
  "sha2",
  "subtle",
  "tiktoken-rs",
+ "toasty",
+ "toasty-core",
  "tokio",
- "turso",
  "uuid",
 ]
 

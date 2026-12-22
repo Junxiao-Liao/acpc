@@ -3,6 +3,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::ApiError;
+use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::hosted_runtime::HostedRuntime;
 
@@ -90,29 +91,29 @@ pub(crate) async fn effective_target(
     owner: &str,
     chat: Uuid,
 ) -> Result<EffectiveTarget, ApiError> {
-    let connection = catalog.connection().await.map_err(|_| unavailable())?;
-    let mut rows = connection
-        .query(
-            "SELECT cs.active_harness, cs.active_model, pd.default_harness, pd.default_model, cp.effort
-             FROM chats c
-             LEFT JOIN chat_settings cs ON cs.owner = c.owner AND cs.chat_id = c.id
-             LEFT JOIN project_defaults pd ON pd.owner = c.owner AND pd.project_id = c.project_id
-             LEFT JOIN chat_control_preferences cp ON cp.owner = c.owner AND cp.chat_id = c.id
-             WHERE c.owner = ?1 AND c.id = ?2",
-            turso::params![owner.to_owned(), chat.to_string()],
-        )
-        .await
-        .map_err(|_| unavailable())?;
+    let mut db = catalog.db();
+    let rows = toasty::sql::query(
+        "SELECT cs.active_harness, cs.active_model, pd.default_harness, pd.default_model, cp.effort
+         FROM chats c
+         LEFT JOIN chat_settings cs ON cs.owner = c.owner AND cs.chat_id = c.id
+         LEFT JOIN project_defaults pd ON pd.owner = c.owner AND pd.project_id = c.project_id
+         LEFT JOIN chat_control_preferences cp ON cp.owner = c.owner AND cp.chat_id = c.id
+         WHERE c.owner = ?1 AND c.id = ?2",
+    )
+    .bind(owner.to_owned())
+    .bind(chat.to_string())
+    .exec(&mut db)
+    .await
+    .map_err(|_| unavailable())?;
     let row = rows
-        .next()
-        .await
-        .map_err(|_| unavailable())?
+        .first()
         .ok_or(ApiError(StatusCode::NOT_FOUND, "cloud chat not found"))?;
-    let chat_harness = text(&row, 0)?;
-    let chat_model = text(&row, 1)?;
-    let project_harness = text(&row, 2)?;
-    let project_model = text(&row, 3)?;
-    let effort = text(&row, 4)?.filter(|value| !value.trim().is_empty());
+    let chat_harness = crate::cloud_catalog::store::optional_text(row, 0)?;
+    let chat_model = crate::cloud_catalog::store::optional_text(row, 1)?;
+    let project_harness = crate::cloud_catalog::store::optional_text(row, 2)?;
+    let project_model = crate::cloud_catalog::store::optional_text(row, 3)?;
+    let effort = crate::cloud_catalog::store::optional_text(row, 4)?
+        .filter(|value| !value.trim().is_empty());
     let (harness, model, source) = if let Some(harness) = chat_harness {
         (harness, chat_model, "chat")
     } else if project_harness.is_some() || project_model.is_some() {
@@ -198,39 +199,25 @@ pub(crate) async fn commit_switch(
     native_session_id: &str,
 ) -> Result<(), ApiError> {
     let _guard = catalog.writer.lock().await;
-    let mut connection = catalog.connection().await.map_err(|_| unavailable())?;
-    connection.set_transaction_behavior(turso::transaction::TransactionBehavior::Immediate);
-    let transaction = connection.transaction().await.map_err(|_| unavailable())?;
-    transaction
-        .execute(
-            "INSERT INTO chat_settings (owner, chat_id, active_harness, active_model) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(owner, chat_id) DO UPDATE SET active_harness = excluded.active_harness, active_model = excluded.active_model",
-            turso::params![owner.to_owned(), chat.to_string(), harness.to_owned(), model.to_owned()],
-        )
+    let mut db = catalog.db();
+    let mut transaction = crate::cloud_catalog::store::immediate_transaction(&mut db).await?;
+    orm::ChatSettingRow::upsert_by_owner_and_chat_id(owner.to_owned(), chat.to_string())
+        .active_harness(harness.to_owned())
+        .active_model(Some(model.to_owned()))
+        .exec(&mut transaction)
         .await
         .map_err(|_| unavailable())?;
-    transaction
-        .execute(
-            "INSERT INTO chat_switch_bindings (owner, chat_id, harness, model, native_session_id, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(owner, chat_id) DO UPDATE SET harness = excluded.harness, model = excluded.model, native_session_id = excluded.native_session_id, updated_at_ms = excluded.updated_at_ms",
-            turso::params![
-                owner.to_owned(),
-                chat.to_string(),
-                harness.to_owned(),
-                model.to_owned(),
-                native_session_id.to_owned(),
-                crate::cloud_catalog::store::now_ms()
-            ],
-        )
+    orm::ChatSwitchBindingRow::upsert_by_owner_and_chat_id(owner.to_owned(), chat.to_string())
+        .harness(harness.to_owned())
+        .model(model.to_owned())
+        .native_session_id(native_session_id.to_owned())
+        .updated_at_ms(crate::cloud_catalog::store::now_ms())
+        .exec(&mut transaction)
         .await
         .map_err(|_| unavailable())?;
     transaction.commit().await.map_err(|_| unavailable())?;
     catalog.notify_owner(owner);
     Ok(())
-}
-
-fn text(row: &turso::Row, index: usize) -> Result<Option<String>, ApiError> {
-    crate::cloud_catalog::store::optional_text(row, index)
 }
 
 fn unavailable_target() -> ApiError {
