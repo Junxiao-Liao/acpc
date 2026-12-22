@@ -2,6 +2,7 @@ mod actions;
 mod background;
 mod background_fusion;
 mod bg_results;
+mod bg_results_harness;
 mod bridge;
 mod bridge_actions;
 mod clipboard;
@@ -9,12 +10,17 @@ mod command_line;
 mod commands;
 mod composer_commands;
 mod connect_actions;
+mod connect_form_render;
+mod connect_input;
+mod connect_render;
+mod connect_state;
 mod conversation_actions;
 mod editor;
 mod file_completion;
 mod form_actions;
 mod form_build;
 mod form_input;
+mod form_input_connect;
 mod form_state;
 mod frame_scheduler;
 mod harness_form_state;
@@ -30,7 +36,8 @@ mod model_picker_input;
 mod overlay_state;
 mod pointer;
 mod pointer_clicks;
-mod pointer_setup_clicks;
+mod pointer_connect_clicks;
+mod pointer_tiers_clicks;
 mod preference_actions;
 mod render;
 mod render_approval;
@@ -48,15 +55,6 @@ mod render_workers;
 mod selection;
 mod session_bg_results;
 mod session_ops;
-mod setup_form_input;
-mod setup_harnesses_render;
-mod setup_input;
-mod setup_models_render;
-mod setup_render;
-mod setup_screen_logic;
-mod setup_steps_render;
-mod setup_tiers_input;
-mod setup_tiers_render;
 mod state;
 mod state_events;
 mod state_updates;
@@ -65,13 +63,17 @@ mod terminal_guard;
 mod text_input;
 mod text_sanitize;
 mod theme;
-mod tier_picker_actions;
+mod tiers_actions;
+mod tiers_input;
+mod tiers_render;
+mod tiers_state;
 pub(crate) mod tool_detail;
 mod transcript_copy;
 mod transcript_folds;
 mod tree_overlay;
 mod ui_chrome;
 mod ui_hover;
+mod word_boundary;
 mod worker_display;
 mod worker_transcript_rows;
 mod worker_tree;
@@ -243,7 +245,10 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     state.cached_setup = Some(snapshot.clone());
     spawn_load_sessions(store.clone(), bg_tx.clone());
     if snapshot.harnesses.is_empty() && state.notice.is_empty() {
-        state.overlay = Some(Overlay::FirstRun { selected: 0 });
+        state.overlay = Some(Overlay::Connect(Box::new(
+            crate::tui_app::connect_state::ConnectScreen::from_snapshot(snapshot.clone(), true),
+        )));
+        crate::tui_app::background::spawn_reload_setup(None, store.clone(), bg_tx.clone());
     } else if open_resume_picker {
         match store.recent_sessions().await {
             Ok(sessions) => {
@@ -553,10 +558,8 @@ async fn poll_login(attempt: &mut Option<HarnessLoginAttempt>, state: &mut TuiSt
         return false;
     };
     let status = active.status().await;
-    if let Some(Overlay::Login {
-        status: ref mut shown,
-        ..
-    }) = state.overlay
+    if let Some(Overlay::Connect(connect)) = state.overlay.as_mut()
+        && let Some((_, shown)) = connect.login.as_mut()
         && *shown != status
     {
         *shown = status;

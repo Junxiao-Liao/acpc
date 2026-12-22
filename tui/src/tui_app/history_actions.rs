@@ -1,40 +1,11 @@
 use acpc_core::LocalEventStore;
-use tokio::sync::mpsc;
-use uuid::Uuid;
 
 use crate::remote_bridge::LiveBridge;
-use crate::tui_app::background::{BgResult, PendingOpKind, spawn_load_history};
 use crate::tui_app::history_view::{
     apply_latest_page, clear_to_disconnected_draft, prepend_older_page,
 };
 use crate::tui_app::session_ops::ActiveSession;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
-
-pub async fn replace_with_saved_history(
-    active: &mut Option<ActiveSession>,
-    bridge: &mut Option<LiveBridge>,
-    store: &LocalEventStore,
-    state: &mut TuiState,
-    id: Uuid,
-    bg_tx: &mpsc::UnboundedSender<BgResult>,
-) {
-    if busy_active(active).await {
-        busy_toast(state);
-        return;
-    }
-    shutdown_replacement(active, bridge, state).await;
-    let harness = state
-        .cached_sessions
-        .iter()
-        .find(|item| item.id == id)
-        .and_then(|item| item.harness.clone())
-        .unwrap_or_else(|| state.harness.clone());
-    state.reset_for_session(id, harness, Default::default());
-    state.session_connected = false;
-    let (op_id, _) =
-        state.start_pending_op(PendingOpKind::LoadingHistory, "Loading saved history...");
-    spawn_load_history(op_id, store.clone(), id, bg_tx.clone());
-}
 
 pub async fn replace_with_disconnected_new(
     active: &mut Option<ActiveSession>,

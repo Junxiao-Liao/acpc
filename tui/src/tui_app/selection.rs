@@ -5,6 +5,14 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::tui_app::theme::text_strong_style;
 
+pub(crate) fn cell_width(ch: char) -> usize {
+    match ch {
+        '\t' => 4,
+        c if c.is_control() => 0,
+        c => UnicodeWidthChar::width(c).unwrap_or(0),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct RenderedLine {
     pub line: Line<'static>,
@@ -50,6 +58,25 @@ impl RenderedLine {
         }
     }
 
+    pub fn mapped(
+        line: Line<'static>,
+        source: String,
+        gutter_cols: usize,
+        join_with_previous: Option<&'static str>,
+        col_to_source_byte: Vec<usize>,
+    ) -> Self {
+        Self {
+            line,
+            source,
+            gutter_cols,
+            join_with_previous,
+            col_to_source_byte,
+            copy_block: None,
+            fold_key: None,
+            worker_session: None,
+        }
+    }
+
     pub fn with_copy_block(mut self, block_index: usize) -> Self {
         self.copy_block = Some(block_index);
         self
@@ -69,7 +96,8 @@ impl RenderedLine {
         self.line
             .spans
             .iter()
-            .map(|span| span.content.as_ref().width())
+            .flat_map(|span| span.content.chars())
+            .map(cell_width)
             .sum()
     }
 
@@ -93,15 +121,24 @@ impl RenderedLine {
         if self.col_to_source_byte.is_empty() {
             return if is_end { self.source.len() } else { 0 };
         }
-        if col <= self.gutter_cols {
+        if col < self.gutter_cols {
             return 0;
         }
-        let idx = col.min(self.col_to_source_byte.len());
-        if idx >= self.col_to_source_byte.len() {
-            self.source.len()
-        } else {
-            self.col_to_source_byte[idx].min(self.source.len())
+        if col >= self.col_to_source_byte.len() {
+            return self.source.len();
         }
+        let byte = self.col_to_source_byte[col].min(self.source.len());
+        if is_end
+            && col > self.gutter_cols
+            && self.col_to_source_byte[col - 1] == self.col_to_source_byte[col]
+        {
+            return self.source[byte..]
+                .chars()
+                .next()
+                .map(|ch| byte + ch.len_utf8())
+                .unwrap_or(byte);
+        }
+        byte
     }
 }
 
@@ -393,8 +430,10 @@ pub fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(usize, 
     let mut col = 0usize;
     let mut cells = Vec::new();
     for ch in text.chars() {
-        let w = ch.width().unwrap_or(0).max(1);
-        cells.push((col, col + w, ch));
+        let w = cell_width(ch);
+        if w > 0 {
+            cells.push((col, col + w, ch));
+        }
         col += w;
     }
     let index = cells
@@ -453,12 +492,18 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize) -> Line<'static>
     let selected_style = text_strong_style().add_modifier(Modifier::REVERSED);
     let mut out_spans = Vec::new();
     let mut col = 0usize;
+    let mut prev_inside = false;
     for span in &line.spans {
         let mut normal_buf = String::new();
         let mut selected_buf = String::new();
         for ch in span.content.chars() {
-            let cw = ch.width().unwrap_or(0).max(1);
-            let inside = col + cw > from && col < to;
+            let cw = cell_width(ch);
+            let inside = if cw == 0 {
+                prev_inside
+            } else {
+                col + cw > from && col < to
+            };
+            prev_inside = inside;
             if inside {
                 if !normal_buf.is_empty() {
                     out_spans.push(Span::styled(std::mem::take(&mut normal_buf), span.style));
@@ -488,7 +533,7 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize) -> Line<'static>
 fn build_linear_map(source: &str, gutter_cols: usize) -> Vec<usize> {
     let mut map = vec![0usize; gutter_cols];
     for (byte_index, ch) in source.char_indices() {
-        let cw = ch.width().unwrap_or(0).max(1);
+        let cw = cell_width(ch);
         for _ in 0..cw {
             map.push(byte_index);
         }

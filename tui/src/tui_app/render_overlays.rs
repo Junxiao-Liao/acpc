@@ -8,15 +8,10 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
-use crate::tui_app::render_docks::{
-    render_effort_picker_dock, render_mode_picker_dock, render_switch_dock, render_tier_picker_dock,
-};
-use crate::tui_app::render_docks_misc::{
-    render_bridge_dock, render_first_run_dock, render_login_dock, render_sessions_dock,
-};
+use crate::tui_app::render_docks::render_mode_picker_dock;
+use crate::tui_app::render_docks_misc::{render_bridge_dock, render_sessions_dock};
 use crate::tui_app::render_form_dock::render_form_dock;
 use crate::tui_app::render_worker_inspector::render_worker_inspector;
-use crate::tui_app::setup_render::render_setup_screen;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{
     SPINNER, accent_color, accent_style, err_color, ok_color, row_focus_bg, text_faint_color,
@@ -36,10 +31,27 @@ pub fn render_overlay(
     hit_map: &mut HitMap,
 ) {
     match overlay {
-        Overlay::FirstRun { selected } => render_first_run_dock(frame, area, *selected, hit_map),
-        Overlay::Setup(setup) => render_setup_screen(frame, area, state, setup, hit_map),
+        Overlay::Connect(connect) => crate::tui_app::connect_render::render_connect_screen(
+            frame, area, state, connect, hit_map,
+        ),
+        Overlay::Tiers(screen) => {
+            crate::tui_app::tiers_render::render_tiers_screen(frame, area, state, screen, hit_map)
+        }
         Overlay::Help { scroll } => render_help_screen(frame, area, state, *scroll, hit_map),
         Overlay::ModelPicker(picker) => {
+            let backdrop = picker.return_overlay.as_deref().filter(|base| {
+                matches!(
+                    base,
+                    Overlay::Tiers(_)
+                        | Overlay::Connect(_)
+                        | Overlay::Help { .. }
+                        | Overlay::WorkerInspector { .. }
+                )
+            });
+            if let Some(base) = backdrop {
+                let mut backdrop_hits = HitMap::default();
+                render_overlay(frame, area, state, base, &mut backdrop_hits);
+            }
             render_model_picker_dock(frame, area, state, picker, hit_map)
         }
         Overlay::ModePicker {
@@ -50,11 +62,6 @@ pub fn render_overlay(
         } => render_mode_picker_dock(
             frame, area, state, modes, *native, *selected, *scroll, hit_map,
         ),
-        Overlay::SwitchHarness {
-            harnesses,
-            selected,
-            scroll,
-        } => render_switch_dock(frame, area, state, harnesses, *selected, *scroll, hit_map),
         Overlay::Sessions {
             sessions,
             selected,
@@ -63,9 +70,6 @@ pub fn render_overlay(
         } => render_sessions_dock(
             frame, area, state, sessions, *selected, *scroll, query, hit_map,
         ),
-        Overlay::Login { harness, status } => {
-            render_login_dock(frame, area, harness, status, hit_map)
-        }
         Overlay::Bridge(ov) => render_bridge_dock(frame, area, ov, hit_map),
         Overlay::Form(form) => render_form_dock(frame, area, form, hit_map),
         Overlay::WorkerInspector { worker, scroll } => {
@@ -74,61 +78,29 @@ pub fn render_overlay(
         Overlay::Tree(tree) => {
             crate::tui_app::tree_overlay::render_tree_overlay(frame, area, tree, hit_map)
         }
-        Overlay::TierPicker {
-            command,
-            rows,
-            selected,
-            scroll,
-        } => {
-            let label = match command {
-                crate::tui_app::overlay_state::TierCommand::Model { .. } => {
-                    "Select tier for model".to_owned()
-                }
-                crate::tui_app::overlay_state::TierCommand::Effort { .. } => {
-                    "Select tier for effort".to_owned()
-                }
-            };
-            render_tier_picker_dock(frame, area, rows, &label, *selected, *scroll, hit_map)
-        }
-        Overlay::EffortPicker {
-            tier,
-            harness_id,
-            options,
-            selected,
-            scroll,
-            ..
-        } => render_effort_picker_dock(
-            frame, area, *tier, harness_id, options, *selected, *scroll, hit_map,
-        ),
     }
 }
 
 pub fn help_lines() -> Vec<Line<'static>> {
-    vec![
-        section_line("Commands"),
-        kv(
-            "/setup  /harnesses",
-            "Configure harnesses, tiers, and models",
-        ),
-        kv("/tiers  /fusion", "Configure 1/2/3-tier harnesses"),
-        kv("/model [query]", "Select model (per tier in multi-tier)"),
-        kv(
-            "/effort [level]",
-            "Select effort level (per tier in multi-tier)",
-        ),
-        kv("/theme [name]", "Switch terminal color theme"),
-        kv("/switch [harness]", "Switch active harness"),
-        kv("/resume  /sessions", "Resume a previous session"),
-        kv("/new  /clear", "Start a new session"),
-        kv(
-            "/copy [last|code|all]",
-            "Copy message, code block, or transcript",
-        ),
-        kv("/tree  /rewind", "Browse turns and branches"),
-        kv("/fork", "Fork conversation into a new session"),
-        kv("/export [path]", "Export transcript as Markdown"),
-        kv("/login", "Run harness login"),
-        kv("/bridge", "Connect or disconnect remote bridge"),
+    let keys: Vec<String> = crate::tui_app::commands::SLASH_COMMANDS
+        .iter()
+        .map(|cmd| {
+            if cmd.aliases.is_empty() {
+                cmd.name.to_owned()
+            } else {
+                format!("{} ({})", cmd.name, cmd.aliases.join(", "))
+            }
+        })
+        .collect();
+    let width = keys.iter().map(|key| key.len()).max().unwrap_or(0) + 2;
+    let mut lines = vec![section_line("Commands")];
+    for (cmd, key) in crate::tui_app::commands::SLASH_COMMANDS.iter().zip(keys) {
+        lines.push(Line::from(vec![
+            Span::styled(format!("  {key:<width$}"), text_strong_style()),
+            Span::styled(cmd.description.to_owned(), text_muted_style()),
+        ]));
+    }
+    lines.extend([
         Line::raw(""),
         section_line("Keys"),
         kv("Shift+Tab", "Cycle approval mode"),
@@ -137,7 +109,8 @@ pub fn help_lines() -> Vec<Line<'static>> {
         kv("Ctrl+C", "Cancel / clear / press twice to quit"),
         kv("PageUp / PageDown", "Scroll transcript"),
         kv("Alt+W", "Focus workers pane (multi-tier)"),
-    ]
+    ]);
+    lines
 }
 
 fn render_help_screen(
@@ -202,9 +175,6 @@ fn render_model_picker_dock(
     );
     let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
     let loading_label = match state.pending_op_kind() {
-        Some(PendingOpKind::LoadingModels) if picker.loading => {
-            Some(format!("{spin} Loading models..."))
-        }
         Some(PendingOpKind::ProbingHarness(label)) => Some(format!("{spin} Probing '{label}'...")),
         _ if picker.loading => Some(format!("{spin} Loading models...")),
         _ => None,
@@ -328,7 +298,7 @@ fn render_model_picker_dock(
             format!("  {label}")
         } else if picker.models.is_empty() {
             if picker.query.is_empty() {
-                "  No models cached/advertised yet. Type a model ID and press Enter, or press Ctrl+T to probe."
+                "  No models cached/advertised yet. Type a model ID and press Enter, or probe with the button below."
                     .to_owned()
             } else {
                 format!(
@@ -428,20 +398,6 @@ fn render_model_picker_dock(
         };
         foot.push(Span::styled(select_hint, text_muted_style()));
     }
-    if picker.allow_save_default {
-        let btn = button_span("Ctrl+D Save as Harness Default", false, tool_color());
-        let inline_w: usize = foot.iter().map(|span| span.content.as_ref().width()).sum();
-        let x = footer_area.x + inline_w as u16 + 1;
-        let w = btn.content.as_ref().width() as u16;
-        if x + w <= footer_area.x + footer_area.width {
-            hit_map.push_target(
-                Rect::new(x, footer_area.y, w, 1),
-                HitTarget::PickerAction("save_default"),
-            );
-            foot.push(Span::raw(" "));
-            foot.push(btn);
-        }
-    }
     let probing = matches!(
         state.pending_op_kind(),
         Some(PendingOpKind::ProbingHarness(_))
@@ -449,7 +405,7 @@ fn render_model_picker_dock(
     let probe_label = if probing {
         format!("{spin} Probing...")
     } else {
-        "Ctrl+T Probe".to_owned()
+        "Probe".to_owned()
     };
     let probe_btn = button_span(&probe_label, false, accent_color());
     let pw = probe_btn.content.as_ref().width() as u16;

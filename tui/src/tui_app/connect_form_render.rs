@@ -1,3 +1,4 @@
+use acpc_protocol::capabilities::HarnessLoginStatus;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -9,9 +10,9 @@ use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessFormSlot, RunnerConsent, format_cmd_line};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    SPINNER, accent_color, err_color, err_style, ok_color, ok_style, row_focus_bg, surface_bg,
-    text_faint_color, text_muted_color, text_muted_style, text_strong_style, tool_color,
-    user_color, warn_color, warn_style,
+    SPINNER, accent_color, accent_style, err_color, err_style, ok_color, ok_style, row_focus_bg,
+    surface_bg, text_faint_color, text_muted_color, text_muted_style, text_strong_style,
+    tool_color, user_color, warn_color, warn_style,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, button_span, full_row, panel_block, styled_field_row,
@@ -39,14 +40,14 @@ pub fn render_harness_form_view(
     let field_w = w.saturating_sub(24).max(12);
     let focused_slot = form.focused_slot();
     let mut lines: Vec<Line<'static>> = Vec::new();
-    let action_row = if form.show_advanced { 11usize } else { 7usize };
+    let action_row = if form.show_advanced { 11usize } else { 8usize };
     let focus_logical_row = match focused_slot {
         HarnessFormSlot::CommandLine => 2,
         HarnessFormSlot::DefaultModel => 3,
-        HarnessFormSlot::ToggleAdvanced => 5,
-        HarnessFormSlot::IdOverride => 6,
-        HarnessFormSlot::Env => 7,
-        HarnessFormSlot::Login => 8,
+        HarnessFormSlot::Login => 4,
+        HarnessFormSlot::ToggleAdvanced => 6,
+        HarnessFormSlot::IdOverride => 7,
+        HarnessFormSlot::Env => 8,
         HarnessFormSlot::ConsumerSub => 9,
         HarnessFormSlot::Probe | HarnessFormSlot::Save | HarnessFormSlot::Cancel => action_row,
     };
@@ -108,7 +109,7 @@ pub fn render_harness_form_view(
     let model_hint = if !form.probed_models.is_empty() {
         format!("Enter to pick ({} discovered)", form.probed_models.len())
     } else {
-        "optional · Ctrl+T probes models".to_owned()
+        "optional · Probe discovers models".to_owned()
     };
     let model_spans = form.default_model.render_spans(
         model_focused,
@@ -128,6 +129,29 @@ pub fn render_harness_form_view(
     push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(1));
     row_y += 1;
 
+    let login_focused = focused_slot == HarnessFormSlot::Login;
+    let login_bg = if login_focused {
+        row_focus_bg()
+    } else {
+        surface_bg()
+    };
+    lines.push(styled_field_row(
+        login_focused,
+        w,
+        "Login command",
+        18,
+        form.login.render_spans(
+            login_focused,
+            "optional · run with l in /connect (e.g. claude login)",
+            false,
+            field_w,
+            login_bg,
+        ),
+        "",
+    ));
+    push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(4));
+    row_y += 1;
+
     lines.push(Line::raw(""));
     row_y += 1;
 
@@ -136,7 +160,7 @@ pub fn render_harness_form_view(
     lines.push(full_row(
         adv_focused,
         w,
-        &format!("{adv_arrow} Advanced options (ID override, env, login, consumer-sub)"),
+        &format!("{adv_arrow} Advanced options (ID override, env, consumer-sub)"),
         "Space/Enter toggle",
         tool_color(),
         text_faint_color(),
@@ -189,29 +213,6 @@ pub fn render_harness_form_view(
             "",
         ));
         push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(3));
-        row_y += 1;
-
-        let login_focused = focused_slot == HarnessFormSlot::Login;
-        let login_bg = if login_focused {
-            row_focus_bg()
-        } else {
-            surface_bg()
-        };
-        lines.push(styled_field_row(
-            login_focused,
-            w,
-            "Login command",
-            18,
-            form.login.render_spans(
-                login_focused,
-                "optional CLI command for /login (e.g. claude login)",
-                false,
-                field_w,
-                login_bg,
-            ),
-            "",
-        ));
-        push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(4));
         row_y += 1;
 
         let sub_focused = focused_slot == HarnessFormSlot::ConsumerSub;
@@ -330,9 +331,9 @@ pub fn render_harness_form_view(
     let cursor_target = match focused_slot {
         HarnessFormSlot::CommandLine => Some((&form.command_line, 2)),
         HarnessFormSlot::DefaultModel => Some((&form.default_model, 3)),
-        HarnessFormSlot::IdOverride if form.show_advanced => Some((&form.id_override, 6)),
-        HarnessFormSlot::Env if form.show_advanced => Some((&form.env, 7)),
-        HarnessFormSlot::Login if form.show_advanced => Some((&form.login, 8)),
+        HarnessFormSlot::Login => Some((&form.login, 4)),
+        HarnessFormSlot::IdOverride if form.show_advanced => Some((&form.id_override, 7)),
+        HarnessFormSlot::Env if form.show_advanced => Some((&form.env, 8)),
         _ => None,
     };
     if let Some((input, logical_row)) = cursor_target
@@ -421,11 +422,11 @@ pub fn render_consent_view(
     let nw = cancel.content.as_ref().width() as u16;
     hit_map.push_target(
         Rect::new(inner.x + 2, btn_y, cw, 1),
-        HitTarget::SetupConsentConfirm,
+        HitTarget::ConnectConsentConfirm,
     );
     hit_map.push_target(
         Rect::new(inner.x + 4 + cw, btn_y, nw, 1),
-        HitTarget::SetupConsentCancel,
+        HitTarget::ConnectConsentCancel,
     );
     lines.push(Line::from(vec![
         Span::raw("  "),
@@ -433,5 +434,64 @@ pub fn render_consent_view(
         Span::raw("  "),
         cancel,
     ]));
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+pub fn render_connect_login_view(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    harness: &str,
+    status: &HarnessLoginStatus,
+    hit_map: &mut HitMap,
+) {
+    let block = panel_block(&format!("Harness Login · {harness}"), true);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let mut lines = vec![Line::raw("")];
+    match status {
+        HarnessLoginStatus::Pending => {
+            lines.push(Line::raw("  Starting login flow..."));
+        }
+        HarnessLoginStatus::AwaitingUser { url, code, message } => {
+            if let Some(url) = url {
+                lines.push(Line::from(vec![
+                    Span::styled("  URL:   ", accent_style()),
+                    Span::styled(url.clone(), text_strong_style()),
+                ]));
+            }
+            if let Some(code) = code {
+                lines.push(Line::from(vec![
+                    Span::styled("  Code:  ", ok_style()),
+                    Span::styled(code.clone(), Style::default().add_modifier(Modifier::BOLD)),
+                ]));
+            }
+            lines.push(Line::raw(""));
+            lines.push(Line::from(Span::styled(
+                format!("  {message}"),
+                text_muted_style(),
+            )));
+        }
+        HarnessLoginStatus::Succeeded { message } => {
+            lines.push(Line::from(Span::styled(
+                format!("  ✓ {message}"),
+                ok_style(),
+            )));
+        }
+        HarnessLoginStatus::Failed { message } => {
+            lines.push(Line::from(Span::styled(
+                format!("  × {message}"),
+                err_style(),
+            )));
+        }
+    }
+    lines.push(Line::raw(""));
+    let btn_y = inner.y + lines.len() as u16;
+    let close = button_span("Close (Esc)", false, text_muted_color());
+    let cw = close.content.as_ref().width() as u16;
+    hit_map.push_target(
+        Rect::new(inner.x + 2, btn_y, cw, 1),
+        HitTarget::CloseOverlay,
+    );
+    lines.push(Line::from(vec![Span::raw("  "), close]));
     frame.render_widget(Paragraph::new(lines), inner);
 }

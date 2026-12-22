@@ -14,72 +14,67 @@ fn selected_effort(picker: &ModelPickerState) -> Option<String> {
 pub fn apply_model_picker_choice(
     picker: &mut ModelPickerState,
     chosen_id: String,
-    save_as_harness_default: bool,
     keep_overlay: &mut bool,
 ) -> UiAction {
     *keep_overlay = false;
     match picker.target {
-        ModelPickerTarget::ActiveSession => {
-            if save_as_harness_default {
-                UiAction::SelectModelAndSaveDefault {
-                    harness_id: picker.harness_id.clone(),
-                    model_id: chosen_id,
-                    effort: selected_effort(picker),
-                }
-            } else {
-                UiAction::SelectTierModel {
-                    tier: acpc_protocol::orchestration::Tier::Lead,
-                    harness_id: picker.harness_id.clone(),
-                    model_id: chosen_id,
-                    effort: selected_effort(picker),
-                }
-            }
-        }
-        ModelPickerTarget::SessionTier(tier) => UiAction::SelectTierModel {
-            tier,
-            harness_id: picker.harness_id.clone(),
-            model_id: chosen_id,
-            effort: selected_effort(picker),
-        },
-        ModelPickerTarget::HarnessDefault { .. } => UiAction::SetHarnessDefaultModel {
-            id: picker.harness_id.clone(),
-            model_id: Some(chosen_id),
-            effort: selected_effort(picker),
-        },
-        ModelPickerTarget::SetupTierLead => {
+        ModelPickerTarget::TierModel(tier) => {
             let effort = selected_effort(picker);
-            if let Some(setup) = picker.return_to_setup.as_mut() {
-                setup.lead_model = chosen_id;
-                if let Some(effort) = effort {
-                    setup.lead_effort = effort;
+            if let Some(return_overlay) = picker.return_overlay.as_mut()
+                && let crate::tui_app::overlay_state::Overlay::Tiers(screen) =
+                    return_overlay.as_mut()
+            {
+                if chosen_id.is_empty() {
+                    screen.draft.set_model(tier, String::new());
+                    screen.draft.set_effort(tier, String::new());
+                } else {
+                    let changed = screen.draft.model(tier) != chosen_id;
+                    screen.draft.set_model(tier, chosen_id);
+                    if changed {
+                        screen.draft.set_effort(tier, String::new());
+                    }
+                    if let Some(effort) = effort {
+                        screen.draft.set_effort(tier, effort);
+                    }
                 }
             }
             UiAction::None
         }
-        ModelPickerTarget::SetupTierMiddle => {
+        ModelPickerTarget::HarnessDefault { harness_id_index } => {
             let effort = selected_effort(picker);
-            if let Some(setup) = picker.return_to_setup.as_mut() {
-                setup.middle_model = chosen_id;
-                if let Some(effort) = effort {
-                    setup.middle_effort = effort;
-                }
-            }
-            UiAction::None
-        }
-        ModelPickerTarget::SetupTierWorker => {
-            let effort = selected_effort(picker);
-            if let Some(setup) = picker.return_to_setup.as_mut() {
-                setup.worker_model = chosen_id;
-                if let Some(effort) = effort {
-                    setup.worker_effort = effort;
+            if let Some(return_overlay) = picker.return_overlay.as_mut()
+                && let crate::tui_app::overlay_state::Overlay::Tiers(screen) =
+                    return_overlay.as_mut()
+                && let Some((id, _)) = screen.configured.get(harness_id_index).cloned()
+            {
+                let entry = screen.draft.defaults.entry(id).or_insert_with(|| {
+                    crate::tui_app::tiers_state::HarnessDefaultDraft {
+                        model: String::new(),
+                        effort: String::new(),
+                    }
+                });
+                if chosen_id.is_empty() {
+                    entry.model = String::new();
+                    entry.effort = String::new();
+                } else {
+                    let changed = entry.model != chosen_id;
+                    entry.model = chosen_id;
+                    if changed {
+                        entry.effort = String::new();
+                    }
+                    if let Some(effort) = effort {
+                        entry.effort = effort;
+                    }
                 }
             }
             UiAction::None
         }
         ModelPickerTarget::FormDefaultModel => {
             let effort = selected_effort(picker);
-            if let Some(setup) = picker.return_to_setup.as_mut()
-                && let Some(form) = setup.form.as_mut()
+            if let Some(return_overlay) = picker.return_overlay.as_mut()
+                && let crate::tui_app::overlay_state::Overlay::Connect(connect) =
+                    return_overlay.as_mut()
+                && let Some(form) = connect.form.as_mut()
             {
                 form.default_model.set_value(chosen_id);
                 form.default_effort = effort;
@@ -114,6 +109,9 @@ fn probe_action_for_highlighted(picker: &mut ModelPickerState) -> UiAction {
     let Some(model_id) = picker.highlighted_model_id() else {
         return UiAction::None;
     };
+    if model_id.is_empty() {
+        return UiAction::None;
+    }
     if picker.model_effort_options.contains_key(&model_id)
         || picker.probing_model.as_deref() == Some(model_id.as_str())
     {
@@ -145,27 +143,6 @@ pub fn handle_model_picker_key(
     key: KeyEvent,
     keep_overlay: &mut bool,
 ) -> UiAction {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('t') {
-        if matches!(picker.target, ModelPickerTarget::FormDefaultModel) {
-            return UiAction::None;
-        }
-        let model_id = picker.highlighted_model_id();
-        picker.loading = true;
-        picker.probing_model = model_id.clone();
-        return UiAction::ProbeActiveHarnessForPicker {
-            harness_id: picker.harness_id.clone(),
-            model_id,
-        };
-    }
-    if key.modifiers.contains(KeyModifiers::CONTROL)
-        && key.code == KeyCode::Char('d')
-        && picker.allow_save_default
-    {
-        if let Some(chosen) = resolve_picker_selection(picker) {
-            return apply_model_picker_choice(picker, chosen, true, keep_overlay);
-        }
-        return UiAction::None;
-    }
     let result = filter_models(
         &picker.models,
         picker.current_model.as_deref(),
@@ -221,7 +198,7 @@ pub fn handle_model_picker_key(
         }
         KeyCode::Enter => {
             if let Some(chosen) = resolve_picker_selection(picker) {
-                return apply_model_picker_choice(picker, chosen, false, keep_overlay);
+                return apply_model_picker_choice(picker, chosen, keep_overlay);
             }
             UiAction::None
         }

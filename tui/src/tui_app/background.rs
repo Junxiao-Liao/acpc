@@ -8,7 +8,6 @@ use acpc_core::{
     probe_harness_auto_for_model, record_model_effort_options, sync_official_registry,
 };
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
-use acpc_protocol::history::HistoryPage;
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use acpc_protocol::orchestration::Tier;
 use tokio::sync::mpsc;
@@ -25,13 +24,10 @@ pub enum PendingOpKind {
     ProbingHarness(String),
     SavingHarness,
     DeletingHarness,
-    UpdatingHarnessModel,
     ApplyingFusion,
-    LoadingModels,
     ConnectingSession,
     ResumingSession,
     SwitchingHarness,
-    LoadingHistory,
 }
 
 impl PendingOpKind {
@@ -43,7 +39,6 @@ impl PendingOpKind {
                 | Self::ProbingHarness(_)
                 | Self::SavingHarness
                 | Self::ApplyingFusion
-                | Self::LoadingModels
         )
     }
 
@@ -96,11 +91,6 @@ pub enum BgResult {
     SessionsLoaded {
         sessions: Result<Vec<LocalSessionSummary>, String>,
     },
-    HistoryLoaded {
-        op_id: u64,
-        session_id: uuid::Uuid,
-        outcome: Result<HistoryPage, String>,
-    },
     HarnessSaved {
         op_id: u64,
         id: String,
@@ -113,18 +103,6 @@ pub enum BgResult {
         id: String,
         snapshot: SetupSnapshot,
         error: Option<String>,
-    },
-    HarnessModelUpdated {
-        op_id: u64,
-        id: String,
-        model_id: Option<String>,
-        snapshot: SetupSnapshot,
-        error: Option<String>,
-    },
-    HarnessModelsLoaded {
-        op_id: u64,
-        harness_id: String,
-        outcome: Result<Vec<SessionModel>, String>,
     },
     FusionApplied {
         op_id: u64,
@@ -438,56 +416,6 @@ pub fn spawn_delete_harness(
     });
 }
 
-pub fn spawn_set_harness_default_model(
-    op_id: u64,
-    store: LocalEventStore,
-    id: String,
-    model_id: Option<String>,
-    effort: Option<String>,
-    tx: mpsc::UnboundedSender<BgResult>,
-) {
-    tokio::spawn(async move {
-        let mut error = store
-            .set_harness_default_model(&id, model_id.as_deref())
-            .await
-            .err()
-            .map(|e| e.to_string());
-        if error.is_none()
-            && let (Some(model_id), Some(effort)) = (model_id.as_deref(), effort.as_deref())
-            && let Err(effort_error) = store.set_model_effort(&id, model_id, effort).await
-        {
-            error = Some(effort_error.to_string());
-        }
-        let snapshot = load_setup_snapshot(&store).await;
-        let _ = tx.send(BgResult::HarnessModelUpdated {
-            op_id,
-            id,
-            model_id,
-            snapshot,
-            error,
-        });
-    });
-}
-
-pub fn spawn_load_harness_models(
-    op_id: u64,
-    store: LocalEventStore,
-    harness_id: String,
-    tx: mpsc::UnboundedSender<BgResult>,
-) {
-    tokio::spawn(async move {
-        let outcome = store
-            .list_harness_models(&harness_id)
-            .await
-            .map_err(|error| error.to_string());
-        let _ = tx.send(BgResult::HarnessModelsLoaded {
-            op_id,
-            harness_id,
-            outcome,
-        });
-    });
-}
-
 pub fn spawn_reload_setup(
     op_id: Option<u64>,
     store: LocalEventStore,
@@ -506,25 +434,6 @@ pub fn spawn_load_sessions(store: LocalEventStore, tx: mpsc::UnboundedSender<BgR
             .await
             .map_err(|error| error.to_string());
         let _ = tx.send(BgResult::SessionsLoaded { sessions });
-    });
-}
-
-pub fn spawn_load_history(
-    op_id: u64,
-    store: LocalEventStore,
-    session_id: uuid::Uuid,
-    tx: mpsc::UnboundedSender<BgResult>,
-) {
-    tokio::spawn(async move {
-        let outcome = store
-            .history_page(session_id, None)
-            .await
-            .map_err(|error| error.to_string());
-        let _ = tx.send(BgResult::HistoryLoaded {
-            op_id,
-            session_id,
-            outcome,
-        });
     });
 }
 

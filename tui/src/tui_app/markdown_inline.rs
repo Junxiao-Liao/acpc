@@ -1,6 +1,6 @@
 use ratatui::style::{Modifier, Style};
-use unicode_width::UnicodeWidthChar;
 
+use crate::tui_app::selection::cell_width;
 use crate::tui_app::theme::{code_color, surface_bg, tool_color};
 
 #[derive(Clone, Copy)]
@@ -12,7 +12,7 @@ pub struct InlineAtom {
 }
 
 pub fn atom_width(ch: char) -> usize {
-    ch.width().unwrap_or(1).max(1)
+    cell_width(ch)
 }
 
 pub fn push_atom_run(atoms: &mut Vec<InlineAtom>, chars: &[(usize, char)], style: Style) {

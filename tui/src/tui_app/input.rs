@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::composer_commands::dispatch_composer_line;
 use crate::tui_app::input_overlays::handle_overlay_key;
-use crate::tui_app::overlay_state::{Overlay, SetupStep};
+use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::theme::ThemeId;
@@ -29,14 +29,13 @@ pub struct FusionApply {
     pub worker_effort: Option<String>,
     pub delegation_policy: DelegationPolicy,
     pub allow_automated_workers: bool,
+    pub harness_defaults: Vec<(String, Option<String>, Option<String>)>,
     pub apply_to_session: bool,
-    pub close_setup: bool,
 }
 
 pub enum UiAction {
     None,
     SubmitPrompt(String),
-    OpenSessionHistory(Uuid),
     ForkSession {
         up_to_seq: Option<i64>,
     },
@@ -49,10 +48,8 @@ pub enum UiAction {
     CancelTurn,
     ResolvePermission(Uuid, PermissionDecision),
     ResolveForm(Uuid, FormDecision),
-    OpenSetup(SetupStep),
-    OpenQuickCommand,
-    OpenQuickRegistry,
-    OpenModelPicker(String),
+    OpenTiers,
+    OpenConnect,
     OpenFormModelPicker,
     SyncRegistry,
     ProbeHarness {
@@ -76,40 +73,8 @@ pub enum UiAction {
         auto_detect: bool,
     },
     DeleteHarness(String),
-    SetHarnessDefaultModel {
-        id: String,
-        model_id: Option<String>,
-        effort: Option<String>,
-    },
     SelectDefaultHarness(String),
     ApplyFusion(FusionApply),
-    OpenSwitchOverlay,
-    SwitchHarness(String),
-    SelectModelAndSaveDefault {
-        harness_id: String,
-        model_id: String,
-        effort: Option<String>,
-    },
-    OpenTierModelPicker {
-        tier: acpc_protocol::orchestration::Tier,
-        query: String,
-    },
-    SelectTierModel {
-        tier: acpc_protocol::orchestration::Tier,
-        harness_id: String,
-        model_id: String,
-        effort: Option<String>,
-    },
-    OpenTierEffortPicker {
-        tier: acpc_protocol::orchestration::Tier,
-        typed: Option<String>,
-    },
-    SetTierEffort {
-        tier: acpc_protocol::orchestration::Tier,
-        harness_id: String,
-        model_id: Option<String>,
-        level: String,
-    },
     OpenModePicker,
     SetMode(String),
     CycleMode,
@@ -117,7 +82,7 @@ pub enum UiAction {
     OpenSessionsOverlay,
     ResumeSession(Uuid),
     NewSession,
-    StartLogin,
+    StartLogin(String),
     OpenFormOverlay,
     EnableBridge {
         origin: String,
@@ -138,7 +103,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             return UiAction::None;
         }
         if let Some(overlay) = &state.overlay {
-            if matches!(overlay, Overlay::Setup(setup) if setup.first_run && setup.configured.is_empty())
+            if matches!(overlay, Overlay::Connect(connect) if connect.first_run && connect.configured.is_empty())
             {
                 return UiAction::Quit;
             }
@@ -155,6 +120,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             state.editor.clear();
             state.slash_selected = 0;
             state.last_ctrl_c = None;
+            state.set_toast("Draft cleared (Ctrl+Z to undo)", ToastKind::Info);
             return UiAction::None;
         }
         let now = Instant::now();
@@ -255,11 +221,11 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 UiAction::None
             }
             KeyCode::Home => {
-                state.editor.move_line_start();
+                state.editor.set_cursor(0);
                 UiAction::None
             }
             KeyCode::End => {
-                state.editor.move_line_end();
+                state.editor.move_document_end();
                 UiAction::None
             }
             KeyCode::Backspace => {
@@ -269,6 +235,26 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
             KeyCode::Delete => {
                 state.editor.delete_word_forward();
+                state.slash_selected = 0;
+                UiAction::None
+            }
+            KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                state.editor.redo();
+                state.slash_selected = 0;
+                UiAction::None
+            }
+            KeyCode::Char('z') => {
+                state.editor.undo();
+                state.slash_selected = 0;
+                UiAction::None
+            }
+            KeyCode::Char('Z') => {
+                state.editor.redo();
+                state.slash_selected = 0;
+                UiAction::None
+            }
+            KeyCode::Char('y') => {
+                state.editor.redo();
                 state.slash_selected = 0;
                 UiAction::None
             }
@@ -371,7 +357,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
             KeyCode::Enter => {
                 let idx = state.slash_selected.min(slash_matches.len() - 1);
-                let chosen = slash_matches[idx];
+                let chosen = slash_matches[idx].command;
                 if chosen.completes_on_enter {
                     state.editor.set_text(format!("{} ", chosen.name));
                     state.slash_selected = 0;
@@ -384,7 +370,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             }
             KeyCode::Tab if key.modifiers.is_empty() => {
                 let idx = state.slash_selected.min(slash_matches.len() - 1);
-                let chosen = slash_matches[idx].name;
+                let chosen = slash_matches[idx].command.name;
                 state.editor.set_text(format!("{chosen} "));
                 state.slash_selected = 0;
                 return UiAction::None;

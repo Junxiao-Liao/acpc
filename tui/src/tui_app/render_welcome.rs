@@ -24,7 +24,7 @@ pub(super) fn render_welcome(
         format!("{} ({model})", state.harness)
     };
     let cwd = state.local_cwd.display().to_string();
-    let quick_items = ["/setup", "/model", "/tiers", "/resume", "/help"];
+    let quick_items = ["/connect", "/tiers", "/resume", "/help"];
     let mut quick_spans = vec![Span::raw("  ")];
     let mut chip_cols = Vec::new();
     let mut col = 2usize;

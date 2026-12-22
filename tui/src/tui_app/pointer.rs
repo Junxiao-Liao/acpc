@@ -138,7 +138,7 @@ fn pointer_drag(
             let pct = ((rel * 100) / div.container.width as u32) as u16;
             match div_id {
                 DividerId::MainWorkers => state.workers_split_pct = pct.clamp(35, 82),
-                DividerId::SetupSplit => state.setup_split_pct = pct.clamp(30, 70),
+                DividerId::ConnectSplit => state.connect_split_pct = pct.clamp(30, 70),
             }
             return (UiAction::None, true);
         }
@@ -343,25 +343,22 @@ fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics:
             state.scroll_transcript_by(metrics, delta);
         }
         ScrollZone::Workers => state.workers_scroll = apply(state.workers_scroll),
-        ScrollZone::SetupLeft => {
-            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                setup.left_scroll = apply(setup.left_scroll);
+        ScrollZone::ConnectLeft => {
+            if let Some(Overlay::Connect(connect)) = state.overlay.as_mut() {
+                connect.left_scroll = apply(connect.left_scroll);
             }
         }
-        ScrollZone::SetupRight => {
-            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                setup.right_scroll = apply(setup.right_scroll);
+        ScrollZone::ConnectRight => {
+            if let Some(Overlay::Connect(connect)) = state.overlay.as_mut() {
+                connect.right_scroll = apply(connect.right_scroll);
             }
         }
-        ScrollZone::SetupModels => {
-            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                setup.model_scroll = apply(setup.model_scroll);
-            }
+        ScrollZone::Tiers => {
+            crate::tui_app::pointer_tiers_clicks::scroll_tiers_focus(state, delta.signum());
         }
         ScrollZone::OverlayList => match state.overlay.as_mut() {
             Some(Overlay::Help { scroll })
             | Some(Overlay::ModePicker { scroll, .. })
-            | Some(Overlay::SwitchHarness { scroll, .. })
             | Some(Overlay::Sessions { scroll, .. })
             | Some(Overlay::WorkerInspector { scroll, .. }) => {
                 *scroll = apply(*scroll);
@@ -382,25 +379,22 @@ fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_of
             state.follow_tail = clamped >= max_offset;
         }
         ScrollZone::Workers => state.workers_scroll = clamped,
-        ScrollZone::SetupLeft => {
-            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                setup.left_scroll = clamped;
+        ScrollZone::ConnectLeft => {
+            if let Some(Overlay::Connect(connect)) = state.overlay.as_mut() {
+                connect.left_scroll = clamped;
             }
         }
-        ScrollZone::SetupRight => {
-            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                setup.right_scroll = clamped;
+        ScrollZone::ConnectRight => {
+            if let Some(Overlay::Connect(connect)) = state.overlay.as_mut() {
+                connect.right_scroll = clamped;
             }
         }
-        ScrollZone::SetupModels => {
-            if let Some(Overlay::Setup(setup)) = state.overlay.as_mut() {
-                setup.model_scroll = clamped;
-            }
+        ScrollZone::Tiers => {
+            let _ = clamped;
         }
         ScrollZone::OverlayList => match state.overlay.as_mut() {
             Some(Overlay::Help { scroll })
             | Some(Overlay::ModePicker { scroll, .. })
-            | Some(Overlay::SwitchHarness { scroll, .. })
             | Some(Overlay::Sessions { scroll, .. })
             | Some(Overlay::WorkerInspector { scroll, .. }) => {
                 *scroll = clamped;

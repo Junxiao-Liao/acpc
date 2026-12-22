@@ -19,15 +19,13 @@ pub enum HitTarget {
     WorkerInspector(String),
     TreeRow(usize),
     ToastDismiss,
-    SetupStep(usize),
-    SetupStartSession,
-    SetupAddCustom,
-    SetupSyncRegistry,
-    SetupFilterInput,
-    SetupConfiguredRow(usize),
-    SetupRegistryRow(usize),
-    SetupConsentConfirm,
-    SetupConsentCancel,
+    ConnectAddCustom,
+    ConnectSyncRegistry,
+    ConnectFilterInput,
+    ConnectConfiguredRow(usize),
+    ConnectRegistryRow(usize),
+    ConnectConsentConfirm,
+    ConnectConsentCancel,
     FormField(usize),
     FormTab(usize),
     FormOption(usize),
@@ -39,19 +37,14 @@ pub enum HitTarget {
     FormProbeButton,
     FormSaveButton,
     FormCancelButton,
-    TierCard(usize),
-    FusionRow(usize),
-    TierDropdownOption(usize),
-    FusionAction(&'static str),
-    ModelSetupRow(usize),
-    ModelSetupProbe(usize),
+    TiersRow(crate::tui_app::tiers_state::TiersRow),
+    TiersDropdownOption(usize),
     PickerSearchInput,
     PickerRow(usize),
     PickerAction(&'static str),
     BridgeField(usize),
     BridgeSubmit,
     BridgeSecondary,
-    NewSession,
     CloseOverlay,
 }
 
@@ -59,16 +52,16 @@ pub enum HitTarget {
 pub enum ScrollZone {
     Transcript,
     Workers,
-    SetupLeft,
-    SetupRight,
-    SetupModels,
+    ConnectLeft,
+    ConnectRight,
+    Tiers,
     OverlayList,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DividerId {
     MainWorkers,
-    SetupSplit,
+    ConnectSplit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

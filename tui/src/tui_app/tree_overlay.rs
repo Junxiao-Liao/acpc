@@ -16,12 +16,14 @@ use crate::tui_app::theme::{
     accent_style, surface_bg, text_faint_color, text_muted_style, text_strong_style,
 };
 
+#[derive(Clone)]
 pub struct TreeRow {
     pub seq: i64,
     pub preview: String,
     pub branch_labels: Vec<String>,
 }
 
+#[derive(Clone)]
 pub struct TreeState {
     pub rows: Vec<TreeRow>,
     pub selected: usize,

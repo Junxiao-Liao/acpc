@@ -4,6 +4,7 @@ use ratatui::text::Span;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::tui_app::theme::{accent_color, text_color, text_faint_color, user_color};
+use crate::tui_app::word_boundary::{boundary_left, boundary_right};
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct TextInput {
@@ -62,13 +63,6 @@ impl TextInput {
                 }
                 KeyCode::End => {
                     self.cursor = self.text.len();
-                    true
-                }
-                KeyCode::Char('u') => {
-                    if self.cursor > 0 {
-                        self.text.drain(..self.cursor);
-                        self.cursor = 0;
-                    }
                     true
                 }
                 KeyCode::Backspace => {
@@ -262,43 +256,15 @@ impl TextInput {
     }
 
     fn move_word_left(&mut self) {
-        let before = &self.text[..self.cursor];
-        let trimmed = before.trim_end_matches(char::is_whitespace);
-        self.cursor = trimmed
-            .char_indices()
-            .rev()
-            .find(|(_, c)| c.is_whitespace())
-            .map(|(idx, c)| idx + c.len_utf8())
-            .unwrap_or(0);
+        self.cursor = boundary_left(&self.text, self.cursor);
     }
 
     fn move_word_right(&mut self) {
-        let after = &self.text[self.cursor..];
-        let mut offset = 0usize;
-        for ch in after.chars() {
-            if !ch.is_whitespace() {
-                break;
-            }
-            offset += ch.len_utf8();
-        }
-        for ch in after[offset..].chars() {
-            if ch.is_whitespace() {
-                break;
-            }
-            offset += ch.len_utf8();
-        }
-        self.cursor = (self.cursor + offset).min(self.text.len());
+        self.cursor = boundary_right(&self.text, self.cursor);
     }
 
     fn delete_word_back(&mut self) {
-        let before = &self.text[..self.cursor];
-        let trimmed = before.trim_end_matches(char::is_whitespace);
-        let start = trimmed
-            .char_indices()
-            .rev()
-            .find(|(_, c)| c.is_whitespace())
-            .map(|(idx, c)| idx + c.len_utf8())
-            .unwrap_or(0);
+        let start = boundary_left(&self.text, self.cursor);
         if start < self.cursor {
             self.text.drain(start..self.cursor);
             self.cursor = start;
@@ -306,22 +272,8 @@ impl TextInput {
     }
 
     fn delete_word_forward(&mut self) {
-        let after = &self.text[self.cursor..];
-        let mut offset = 0usize;
-        for ch in after.chars() {
-            if !ch.is_whitespace() {
-                break;
-            }
-            offset += ch.len_utf8();
-        }
-        for ch in after[offset..].chars() {
-            if ch.is_whitespace() {
-                break;
-            }
-            offset += ch.len_utf8();
-        }
-        if offset > 0 {
-            let end = (self.cursor + offset).min(self.text.len());
+        let end = boundary_right(&self.text, self.cursor);
+        if end > self.cursor {
             self.text.drain(self.cursor..end);
         }
     }

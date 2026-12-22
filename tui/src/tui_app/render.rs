@@ -33,10 +33,26 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         area,
     );
 
-    let fullscreen_overlay = matches!(
-        state.overlay,
-        Some(Overlay::Setup(_) | Overlay::Help { .. } | Overlay::WorkerInspector { .. })
-    );
+    let picker_over_fullscreen = matches!(&state.overlay, Some(Overlay::ModelPicker(picker))
+    if matches!(
+        picker.return_overlay.as_deref(),
+        Some(
+            Overlay::Tiers(_)
+                | Overlay::Connect(_)
+                | Overlay::Help { .. }
+                | Overlay::WorkerInspector { .. },
+        )
+    ));
+    let fullscreen_overlay = picker_over_fullscreen
+        || matches!(
+            state.overlay,
+            Some(
+                Overlay::Tiers(_)
+                    | Overlay::Connect(_)
+                    | Overlay::Help { .. }
+                    | Overlay::WorkerInspector { .. },
+            )
+        );
     if !fullscreen_overlay {
         let approval_height = state
             .pending_permissions
@@ -142,7 +158,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         }
 
         let placeholder = if state.harness.is_empty() {
-            "Run /setup to configure a harness"
+            "Run /connect to configure a harness"
         } else if !state.session_connected {
             "Type a message to start the session"
         } else if state.active_turn.is_some() {

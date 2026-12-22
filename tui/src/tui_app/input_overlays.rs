@@ -4,9 +4,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::tui_app::form_input::{handle_form_esc, handle_form_key};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::model_picker_input::handle_model_picker_key;
-use crate::tui_app::overlay_state::{BridgeOverlay, Overlay, SetupStep, session_matches};
+use crate::tui_app::overlay_state::{BridgeOverlay, Overlay, session_matches};
 use crate::tui_app::render_worker_inspector::worker_inspector_line_count;
-use crate::tui_app::setup_input::handle_setup_key;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 
 pub fn handle_overlay_key(
@@ -14,8 +13,11 @@ pub fn handle_overlay_key(
     key: KeyEvent,
     metrics: &RenderMetrics,
 ) -> UiAction {
-    if matches!(state.overlay, Some(Overlay::Setup(_))) {
-        return handle_setup_key(state, key);
+    if matches!(state.overlay, Some(Overlay::Tiers(_))) {
+        return crate::tui_app::tiers_input::handle_tiers_key(state, key);
+    }
+    if matches!(state.overlay, Some(Overlay::Connect(_))) {
+        return crate::tui_app::connect_input::handle_connect_key(state, key);
     }
     if key.code == KeyCode::Esc {
         if state.cancel_pending_op() {
@@ -30,8 +32,8 @@ pub fn handle_overlay_key(
                     state.overlay = Some(Overlay::ModelPicker(picker));
                     return UiAction::None;
                 }
-                if let Some(setup) = picker.return_to_setup.take() {
-                    state.overlay = Some(Overlay::Setup(setup));
+                if let Some(return_overlay) = picker.return_overlay.take() {
+                    state.overlay = Some(*return_overlay);
                 }
                 UiAction::None
             }
@@ -68,37 +70,6 @@ pub fn handle_overlay_key(
         };
         let mut keep_overlay = true;
         let action = match &mut overlay {
-            Overlay::FirstRun { selected } => match key.code {
-                KeyCode::Up => {
-                    *selected = selected.saturating_sub(1);
-                    UiAction::None
-                }
-                KeyCode::Down => {
-                    *selected = (*selected + 1).min(2);
-                    UiAction::None
-                }
-                KeyCode::Char('c') | KeyCode::Char('C') => {
-                    keep_overlay = false;
-                    UiAction::OpenQuickCommand
-                }
-                KeyCode::Char('r') | KeyCode::Char('R') => {
-                    keep_overlay = false;
-                    UiAction::OpenQuickRegistry
-                }
-                KeyCode::Char('a') | KeyCode::Char('A') => {
-                    keep_overlay = false;
-                    UiAction::OpenSetup(SetupStep::Harnesses)
-                }
-                KeyCode::Enter => {
-                    keep_overlay = false;
-                    match *selected {
-                        0 => UiAction::OpenQuickCommand,
-                        1 => UiAction::OpenQuickRegistry,
-                        _ => UiAction::OpenSetup(SetupStep::Harnesses),
-                    }
-                }
-                _ => UiAction::None,
-            },
             Overlay::Help { scroll } => match key.code {
                 KeyCode::Up => {
                     *scroll = scroll.saturating_sub(1);
@@ -132,16 +103,10 @@ pub fn handle_overlay_key(
                 }
                 _ => UiAction::None,
             },
-            Overlay::Login { .. } => {
-                if key.code == KeyCode::Enter {
-                    keep_overlay = false;
-                }
-                UiAction::None
-            }
             Overlay::ModelPicker(picker) => {
                 let result = handle_model_picker_key(picker, key, &mut keep_overlay);
-                if !keep_overlay && let Some(setup) = picker.return_to_setup.take() {
-                    state.overlay = Some(Overlay::Setup(setup));
+                if !keep_overlay && let Some(return_overlay) = picker.return_overlay.take() {
+                    state.overlay = Some(*return_overlay);
                     return result;
                 }
                 result
@@ -203,149 +168,7 @@ pub fn handle_overlay_key(
                 }
                 _ => UiAction::None,
             },
-            Overlay::TierPicker {
-                command,
-                rows,
-                selected,
-                scroll,
-            } => match key.code {
-                KeyCode::Up => {
-                    *selected = selected.saturating_sub(1);
-                    if *selected < *scroll {
-                        *scroll = *selected;
-                    }
-                    UiAction::None
-                }
-                KeyCode::Down => {
-                    if *selected + 1 < rows.len() {
-                        *selected += 1;
-                    }
-                    UiAction::None
-                }
-                KeyCode::Home => {
-                    *selected = 0;
-                    *scroll = 0;
-                    UiAction::None
-                }
-                KeyCode::End => {
-                    *selected = rows.len().saturating_sub(1);
-                    UiAction::None
-                }
-                KeyCode::Enter => {
-                    let Some(row) = rows.get(*selected) else {
-                        return UiAction::None;
-                    };
-                    let tier = row.tier;
-                    keep_overlay = false;
-                    match command {
-                        crate::tui_app::overlay_state::TierCommand::Model { query } => {
-                            UiAction::OpenTierModelPicker {
-                                tier,
-                                query: query.clone(),
-                            }
-                        }
-                        crate::tui_app::overlay_state::TierCommand::Effort { level } => {
-                            UiAction::OpenTierEffortPicker {
-                                tier,
-                                typed: level.clone(),
-                            }
-                        }
-                    }
-                }
-                _ => UiAction::None,
-            },
-            Overlay::EffortPicker {
-                tier,
-                harness_id,
-                model_id,
-                options,
-                selected,
-                scroll,
-            } => match key.code {
-                KeyCode::Up | KeyCode::Left => {
-                    *selected = selected.saturating_sub(1);
-                    if *selected < *scroll {
-                        *scroll = *selected;
-                    }
-                    UiAction::None
-                }
-                KeyCode::Down | KeyCode::Right => {
-                    if *selected + 1 < options.len() {
-                        *selected += 1;
-                    }
-                    UiAction::None
-                }
-                KeyCode::Home => {
-                    *selected = 0;
-                    *scroll = 0;
-                    UiAction::None
-                }
-                KeyCode::End => {
-                    *selected = options.len().saturating_sub(1);
-                    UiAction::None
-                }
-                KeyCode::Enter => {
-                    let Some(choice) = options.get(*selected) else {
-                        return UiAction::None;
-                    };
-                    keep_overlay = false;
-                    UiAction::SetTierEffort {
-                        tier: *tier,
-                        harness_id: harness_id.clone(),
-                        model_id: model_id.clone(),
-                        level: choice.value.clone(),
-                    }
-                }
-                _ => UiAction::None,
-            },
-            Overlay::SwitchHarness {
-                harnesses,
-                selected,
-                scroll,
-            } => match key.code {
-                KeyCode::Up => {
-                    *selected = selected.saturating_sub(1);
-                    if *selected < *scroll {
-                        *scroll = *selected;
-                    }
-                    UiAction::None
-                }
-                KeyCode::Down => {
-                    if *selected + 1 < harnesses.len() {
-                        *selected += 1;
-                    }
-                    UiAction::None
-                }
-                KeyCode::PageUp => {
-                    *selected = selected.saturating_sub(8);
-                    *scroll = (*scroll).min(*selected);
-                    UiAction::None
-                }
-                KeyCode::PageDown => {
-                    *selected = selected
-                        .saturating_add(8)
-                        .min(harnesses.len().saturating_sub(1));
-                    UiAction::None
-                }
-                KeyCode::Home => {
-                    *selected = 0;
-                    *scroll = 0;
-                    UiAction::None
-                }
-                KeyCode::End => {
-                    *selected = harnesses.len().saturating_sub(1);
-                    UiAction::None
-                }
-                KeyCode::Enter => {
-                    if let Some(target) = harnesses.get(*selected) {
-                        keep_overlay = false;
-                        UiAction::SwitchHarness(target.clone())
-                    } else {
-                        UiAction::None
-                    }
-                }
-                _ => UiAction::None,
-            },
+            Overlay::Connect(_) => UiAction::None,
             Overlay::Sessions {
                 sessions,
                 selected,
@@ -355,84 +178,61 @@ pub fn handle_overlay_key(
                 let visible = sessions
                     .iter()
                     .filter(|item| session_matches(item, query.value()))
-                    .count();
-                let control_action = if key.modifiers.contains(KeyModifiers::CONTROL) {
-                    match key.code {
-                        KeyCode::Char('n') | KeyCode::Char('N') => {
-                            keep_overlay = false;
-                            Some(UiAction::NewSession)
+                    .count()
+                    + 1;
+                match key.code {
+                    KeyCode::Up => {
+                        *selected = selected.saturating_sub(1);
+                        if *selected < *scroll {
+                            *scroll = *selected;
                         }
-                        KeyCode::Char('o') | KeyCode::Char('O') => {
-                            let item = sessions
-                                .iter()
-                                .filter(|item| session_matches(item, query.value()))
-                                .nth(*selected);
-                            if let Some(item) = item {
-                                keep_overlay = false;
-                                Some(UiAction::OpenSessionHistory(item.id))
-                            } else {
-                                Some(UiAction::None)
-                            }
-                        }
-                        _ => None,
+                        UiAction::None
                     }
-                } else {
-                    None
-                };
-                if let Some(action) = control_action {
-                    action
-                } else {
-                    match key.code {
-                        KeyCode::Up => {
-                            *selected = selected.saturating_sub(1);
-                            if *selected < *scroll {
-                                *scroll = *selected;
-                            }
+                    KeyCode::Down => {
+                        if *selected + 1 < visible {
+                            *selected += 1;
+                        }
+                        UiAction::None
+                    }
+                    KeyCode::PageUp => {
+                        *selected = selected.saturating_sub(8);
+                        *scroll = (*scroll).min(*selected);
+                        UiAction::None
+                    }
+                    KeyCode::PageDown => {
+                        *selected = selected.saturating_add(8).min(visible.saturating_sub(1));
+                        UiAction::None
+                    }
+                    KeyCode::Home => {
+                        *selected = 0;
+                        *scroll = 0;
+                        UiAction::None
+                    }
+                    KeyCode::End => {
+                        *selected = visible.saturating_sub(1);
+                        UiAction::None
+                    }
+                    KeyCode::Enter => {
+                        if *selected == 0 {
+                            keep_overlay = false;
+                            UiAction::NewSession
+                        } else if let Some(item) = sessions
+                            .iter()
+                            .filter(|item| session_matches(item, query.value()))
+                            .nth(*selected - 1)
+                        {
+                            keep_overlay = false;
+                            UiAction::ResumeSession(item.id)
+                        } else {
                             UiAction::None
                         }
-                        KeyCode::Down => {
-                            if *selected + 1 < visible {
-                                *selected += 1;
-                            }
-                            UiAction::None
-                        }
-                        KeyCode::PageUp => {
-                            *selected = selected.saturating_sub(8);
-                            *scroll = (*scroll).min(*selected);
-                            UiAction::None
-                        }
-                        KeyCode::PageDown => {
-                            *selected = selected.saturating_add(8).min(visible.saturating_sub(1));
-                            UiAction::None
-                        }
-                        KeyCode::Home => {
+                    }
+                    _ => {
+                        if query.handle_key(key) {
                             *selected = 0;
                             *scroll = 0;
-                            UiAction::None
                         }
-                        KeyCode::End => {
-                            *selected = visible.saturating_sub(1);
-                            UiAction::None
-                        }
-                        KeyCode::Enter => {
-                            if let Some(item) = sessions
-                                .iter()
-                                .filter(|item| session_matches(item, query.value()))
-                                .nth(*selected)
-                            {
-                                keep_overlay = false;
-                                UiAction::ResumeSession(item.id)
-                            } else {
-                                UiAction::None
-                            }
-                        }
-                        _ => {
-                            if query.handle_key(key) {
-                                *selected = 0;
-                                *scroll = 0;
-                            }
-                            UiAction::None
-                        }
+                        UiAction::None
                     }
                 }
             }
@@ -471,7 +271,7 @@ pub fn handle_overlay_key(
             },
             Overlay::Bridge(ov) => handle_bridge_key(ov, key, &mut keep_overlay),
             Overlay::Form(form) => handle_form_key(form, state, key, &mut keep_overlay),
-            Overlay::Setup(_) => UiAction::None,
+            Overlay::Tiers(_) => UiAction::None,
         };
         if keep_overlay {
             state.overlay = Some(overlay);

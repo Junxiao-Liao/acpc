@@ -82,6 +82,16 @@ pub fn spawn_apply_fusion(
                     )
                     .await?;
             }
+            for (harness_id, default_model, default_effort) in &apply.harness_defaults {
+                store
+                    .set_harness_default_model(harness_id, default_model.as_deref())
+                    .await?;
+                if let (Some(model), Some(effort)) =
+                    (default_model.as_deref(), default_effort.as_deref())
+                {
+                    store.set_model_effort(harness_id, model, effort).await?;
+                }
+            }
             let mut switched_to = None;
             let mut controls = None;
             let mut model_error = None;
@@ -100,6 +110,12 @@ pub fn spawn_apply_fusion(
                     if should_set && let Err(error) = live.set_model(model_id.to_owned()).await {
                         model_error = Some(error.to_string());
                     }
+                }
+                if model_error.is_none()
+                    && let Some(effort) = apply.lead_effort.as_deref()
+                    && let Err(error) = live.set_thought_level(effort.to_owned()).await
+                {
+                    model_error = Some(format!("effort apply failed: {error}"));
                 }
                 controls = Some(live.controls().await);
             }

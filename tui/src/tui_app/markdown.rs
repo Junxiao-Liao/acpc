@@ -1,9 +1,9 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::markdown_inline::{InlineAtom, parse_inline_atoms, wrap_atoms};
-use crate::tui_app::selection::RenderedLine;
+use crate::tui_app::selection::{RenderedLine, cell_width};
 use crate::tui_app::theme::{
     accent_style, code_color, surface_bg, text_color, text_faint_color, text_muted_style,
     text_strong_style, tool_color,
@@ -122,7 +122,6 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                 heading,
                 width,
                 accent_style().add_modifier(Modifier::BOLD),
-                true,
             );
             continue;
         }
@@ -134,7 +133,6 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                 heading,
                 width,
                 accent_style().add_modifier(Modifier::BOLD),
-                true,
             );
             continue;
         }
@@ -146,7 +144,6 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                 heading,
                 width,
                 text_strong_style().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
-                true,
             );
             continue;
         }
@@ -158,7 +155,6 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                 quoted,
                 width,
                 text_muted_style().add_modifier(Modifier::ITALIC),
-                true,
             );
             continue;
         }
@@ -177,7 +173,6 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                 item,
                 width,
                 Style::default().fg(text_color()),
-                true,
             );
             continue;
         }
@@ -188,7 +183,6 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
             raw,
             width,
             Style::default().fg(text_color()),
-            true,
         );
     }
 
@@ -319,7 +313,7 @@ fn fit_table_cell(cell: &str, width: usize, right_align: bool) -> String {
     let mut clipped = String::new();
     let mut used = 0usize;
     for ch in cell.chars() {
-        let ch_w = ch.width().unwrap_or(1).max(1);
+        let ch_w = cell_width(ch);
         if used + ch_w > width {
             break;
         }
@@ -345,75 +339,23 @@ fn push_wrapped_styled(
     source: &str,
     max_width: usize,
     base: Style,
-    parse_md_inline: bool,
 ) {
     let prefix_w = first_prefix.width();
     let body_w = max_width.saturating_sub(prefix_w).max(8);
-    if parse_md_inline {
-        let atoms = parse_inline_atoms(source, base);
-        let rows = wrap_atoms(&atoms, body_w);
-        if rows.is_empty() {
-            let prefix_cols = first_prefix.width();
-            let prefix_style = Style::default().fg(text_faint_color());
-            out.push(RenderedLine::plain(
-                Line::from(vec![Span::styled(first_prefix.to_owned(), prefix_style)]),
-                String::new(),
-                prefix_cols,
-                None,
-            ));
-            return;
-        }
-        for (idx, row) in rows.into_iter().enumerate() {
-            let prefix = if idx == 0 { first_prefix } else { cont_prefix };
-            let prefix_cols = prefix.width();
-            let prefix_style = if prefix.contains('•') {
-                accent_style()
-            } else {
-                Style::default().fg(text_faint_color())
-            };
-            let mut spans = vec![Span::styled(prefix.to_owned(), prefix_style)];
-            let mut col_to_source_byte = vec![0; prefix_cols];
-            for atom in &row {
-                for _ in 0..atom.width.max(1) {
-                    col_to_source_byte.push(atom.byte);
-                }
-            }
-            let mut run = String::new();
-            let mut run_style = None;
-            for atom in &row {
-                if run_style != Some(atom.style) && !run.is_empty() {
-                    spans.push(Span::styled(
-                        std::mem::take(&mut run),
-                        run_style.unwrap_or(base),
-                    ));
-                }
-                if run_style != Some(atom.style) {
-                    run_style = Some(atom.style);
-                }
-                run.push(atom.ch);
-            }
-            if !run.is_empty() {
-                spans.push(Span::styled(run, run_style.unwrap_or(base)));
-            }
-            if spans.len() == 1 {
-                spans.push(Span::raw(""));
-            }
-            let source_text = row_source_slice(source, &row);
-            out.push(RenderedLine {
-                line: Line::from(spans),
-                source: source_text,
-                gutter_cols: prefix_cols,
-                join_with_previous: (idx > 0).then_some(" "),
-                col_to_source_byte,
-                copy_block: None,
-                fold_key: None,
-                worker_session: None,
-            });
-        }
+    let atoms = parse_inline_atoms(source, base);
+    let rows = wrap_atoms(&atoms, body_w);
+    if rows.is_empty() {
+        let prefix_cols = first_prefix.width();
+        let prefix_style = Style::default().fg(text_faint_color());
+        out.push(RenderedLine::plain(
+            Line::from(vec![Span::styled(first_prefix.to_owned(), prefix_style)]),
+            String::new(),
+            prefix_cols,
+            None,
+        ));
         return;
     }
-    let chunks = wrap_source_words(source, body_w);
-    for (idx, chunk) in chunks.into_iter().enumerate() {
+    for (idx, row) in rows.into_iter().enumerate() {
         let prefix = if idx == 0 { first_prefix } else { cont_prefix };
         let prefix_cols = prefix.width();
         let prefix_style = if prefix.contains('•') {
@@ -422,12 +364,41 @@ fn push_wrapped_styled(
             Style::default().fg(text_faint_color())
         };
         let mut spans = vec![Span::styled(prefix.to_owned(), prefix_style)];
-        spans.push(Span::styled(chunk.clone(), base));
-        out.push(RenderedLine::plain(
+        let base_byte = row.first().map(|atom| atom.byte).unwrap_or(0);
+        let mut col_to_source_byte = vec![0; prefix_cols];
+        for atom in &row {
+            let relative = atom.byte.saturating_sub(base_byte);
+            for _ in 0..atom.width {
+                col_to_source_byte.push(relative);
+            }
+        }
+        let mut run = String::new();
+        let mut run_style = None;
+        for atom in &row {
+            if run_style != Some(atom.style) && !run.is_empty() {
+                spans.push(Span::styled(
+                    std::mem::take(&mut run),
+                    run_style.unwrap_or(base),
+                ));
+            }
+            if run_style != Some(atom.style) {
+                run_style = Some(atom.style);
+            }
+            run.push(atom.ch);
+        }
+        if !run.is_empty() {
+            spans.push(Span::styled(run, run_style.unwrap_or(base)));
+        }
+        if spans.len() == 1 {
+            spans.push(Span::raw(""));
+        }
+        let source_text = row_source_slice(source, &row);
+        out.push(RenderedLine::mapped(
             Line::from(spans),
-            chunk,
+            source_text,
             prefix_cols,
             (idx > 0).then_some(" "),
+            col_to_source_byte,
         ));
     }
 }
@@ -455,7 +426,7 @@ pub fn wrap_source_plain(text: &str, max_width: usize) -> Vec<String> {
     let mut current = String::new();
     let mut used = 0usize;
     for ch in text.chars() {
-        let cw = ch.width().unwrap_or(1).max(1);
+        let cw = cell_width(ch);
         if !current.is_empty() && used + cw > max_width {
             rows.push(std::mem::take(&mut current));
             used = 0;
@@ -464,46 +435,5 @@ pub fn wrap_source_plain(text: &str, max_width: usize) -> Vec<String> {
         used += cw;
     }
     rows.push(current);
-    rows
-}
-
-fn wrap_source_words(text: &str, max_width: usize) -> Vec<String> {
-    if text.is_empty() {
-        return vec![String::new()];
-    }
-    let mut rows = Vec::new();
-    let mut current = String::new();
-    let mut used = 0usize;
-    for word in text.split_inclusive(' ') {
-        let w: usize = word.chars().map(|ch| ch.width().unwrap_or(1).max(1)).sum();
-        if !current.is_empty() && used + w > max_width {
-            rows.push(current.trim_end().to_owned());
-            current.clear();
-            used = 0;
-        }
-        if w > max_width && current.is_empty() {
-            let had_trailing_space = word.ends_with(' ');
-            let broken = wrap_source_plain(word.trim_end(), max_width);
-            let last_idx = broken.len().saturating_sub(1);
-            for (idx, part) in broken.into_iter().enumerate() {
-                if idx == last_idx {
-                    used = part.width();
-                    current = part;
-                    if had_trailing_space && used < max_width {
-                        current.push(' ');
-                        used += 1;
-                    }
-                } else {
-                    rows.push(part);
-                }
-            }
-        } else {
-            current.push_str(word);
-            used += w;
-        }
-    }
-    if !current.is_empty() || rows.is_empty() {
-        rows.push(current.trim_end().to_owned());
-    }
     rows
 }
