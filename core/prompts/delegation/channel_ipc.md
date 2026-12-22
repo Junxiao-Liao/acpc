@@ -1,0 +1,1 @@
+Use `{{command}} delegate --task <task>` (or `--tasks-json <json>`), `{{command}} resolve-review <ticket> <response-json>`, or `{{command}} cancel <handle>`. Delegation runs asynchronously; results and any review requests are delivered back to you automatically. End your turn when waiting for running children—never guess their output.

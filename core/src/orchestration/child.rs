@@ -123,9 +123,9 @@ impl ChildSession {
         })
     }
 
-    pub fn prompt_for_task(&mut self, task: &str) -> String {
+    pub fn prompt_for_task(&mut self, task: &str) -> anyhow::Result<String> {
         if self.bootstrapped || self.instructions.is_empty() {
-            return task.to_owned();
+            return Ok(task.to_owned());
         }
         self.bootstrapped = true;
         crate::orchestration::policy::first_prompt(&self.instructions, task)

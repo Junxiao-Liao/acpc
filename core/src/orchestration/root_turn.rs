@@ -105,22 +105,16 @@ async fn run_root_turn(
                         round <= MAX_FALLBACK_ROUNDS,
                         "orchestration fallback round limit"
                     );
-                    prompt = error_prompt(&error);
+                    prompt = error_prompt(&error)?;
                     continue;
                 }
                 FallbackDirective::Delegate(actions) => {
-                    let all_awaits = actions
-                        .iter()
-                        .all(|action| matches!(action, WorkerInvocation::Await { .. }));
+                    round += 1;
+                    ensure!(
+                        round <= MAX_FALLBACK_ROUNDS,
+                        "orchestration fallback round limit"
+                    );
                     let results = execute_fallback_actions(control, actions).await;
-                    if !crate::orchestration::operations::timeout_only_results(all_awaits, &results)
-                    {
-                        round += 1;
-                        ensure!(
-                            round <= MAX_FALLBACK_ROUNDS,
-                            "orchestration fallback round limit"
-                        );
-                    }
                     prompt = results_prompt(&results)?;
                     continue;
                 }
@@ -133,15 +127,9 @@ async fn run_root_turn(
             generation,
             &mut join_progress,
             &sender.cancellation,
-            fallback_enabled,
         )
         .await?
         {
-            round += 1;
-            ensure!(
-                round <= MAX_FALLBACK_ROUNDS,
-                "orchestration fallback round limit"
-            );
             prompt = join;
             continue;
         }

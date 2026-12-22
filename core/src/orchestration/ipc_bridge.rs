@@ -11,7 +11,7 @@ use crate::registry::Harness;
 
 pub(crate) const SOCKET_ENV: &str = "ACPC_SUBAGENT_SOCK";
 pub(crate) const TOKEN_ENV: &str = "ACPC_SUBAGENT_TOKEN";
-const MAX_REQUEST_BYTES: usize = 64 * 1024;
+const MAX_REQUEST_BYTES: usize = 256 * 1024;
 
 #[derive(Clone)]
 pub(crate) struct IpcEndpoint {
@@ -122,21 +122,17 @@ pub(crate) async fn invoke_once(
 pub(crate) fn invocation_request(invocation: &WorkerInvocation, token: &str) -> Value {
     let mut request = json!({"token":token});
     match invocation {
-        WorkerInvocation::Spawn { label, task } => {
-            request["action"] = json!("spawn");
-            if let Some(label) = label {
-                request["label"] = json!(label);
-            }
-            request["task"] = json!(task);
-        }
-        WorkerInvocation::Await {
-            handles,
-            timeout_seconds,
-        } => {
-            request["action"] = json!("await");
-            request["handles"] = json!(handles);
-            if let Some(timeout_seconds) = timeout_seconds {
-                request["timeout_seconds"] = json!(timeout_seconds);
+        WorkerInvocation::Delegate { tasks } => {
+            request["action"] = json!("delegate");
+            if tasks.len() == 1 {
+                if let Some(label) = tasks.first().and_then(|task| task.label.as_ref()) {
+                    request["label"] = json!(label);
+                }
+                if let Some(task) = tasks.first() {
+                    request["task"] = json!(task.task);
+                }
+            } else {
+                request["tasks"] = json!(tasks);
             }
         }
         WorkerInvocation::ResolveReview { ticket, response } => {
@@ -212,67 +208,16 @@ async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<S
     let action = request
         .get("action")
         .and_then(Value::as_str)
-        .unwrap_or_default();
-    let string = |key: &str| request.get(key).and_then(Value::as_str).map(str::to_owned);
-    let invocation = match action {
-        "spawn" => match string("task") {
-            Some(task) => Ok(WorkerInvocation::Spawn {
-                label: string("label").or_else(|| string("worker")),
-                task,
-            }),
-            None => Err("spawn requires a task".to_owned()),
-        },
-        "await" => {
-            let handles = match request.get("handles") {
-                None | Some(Value::Null) => Ok(None),
-                Some(Value::Array(items)) => items
-                    .iter()
-                    .map(|item| {
-                        item.as_str()
-                            .map(str::to_owned)
-                            .ok_or_else(|| "handles must contain only strings".to_owned())
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-                    .map(Some),
-                Some(_) => Err("handles must be an array".to_owned()),
-            };
-            let timeout_seconds = match request.get("timeout_seconds") {
-                None | Some(Value::Null) => Ok(None),
-                Some(value) => value
-                    .as_u64()
-                    .map(Some)
-                    .ok_or_else(|| "timeout_seconds must be an integer".to_owned()),
-            };
-            match (handles, timeout_seconds) {
-                (Ok(handles), Ok(timeout_seconds)) => crate::orchestration::control::await_handles(
-                    string("handle"),
-                    handles,
-                    timeout_seconds,
-                )
-                .map(|handles| WorkerInvocation::Await {
-                    handles,
-                    timeout_seconds,
-                }),
-                (Err(error), _) | (_, Err(error)) => Err(error),
-            }
-        }
-        "cancel" => match string("handle") {
-            Some(handle) => Ok(WorkerInvocation::Cancel { handle }),
-            None => Err("cancel requires a handle".to_owned()),
-        },
-        "resolve_review" => match (string("ticket"), request.get("response").cloned()) {
-            (Some(ticket), Some(encoded)) => {
-                match serde_json::from_value::<acpc_protocol::orchestration::ReviewResponse>(
-                    encoded,
-                ) {
-                    Ok(response) => Ok(WorkerInvocation::ResolveReview { ticket, response }),
-                    Err(_) => Err("resolve_review response must be typed JSON".to_owned()),
-                }
-            }
-            _ => Err("resolve_review requires a ticket and response".to_owned()),
-        },
-        _ => Err("invalid subagent action; use spawn, await, resolve_review, or cancel".to_owned()),
-    };
+        .unwrap_or_default()
+        .to_owned();
+    let mut arguments = request.as_object().cloned().unwrap_or_default();
+    arguments.remove("token");
+    arguments.remove("action");
+    let invocation = acpc_protocol::orchestration::parse_delegation_operation(
+        &action,
+        &Value::Object(arguments),
+    )
+    .map(WorkerInvocation::from);
     let invocation = match invocation {
         Ok(invocation) => invocation,
         Err(error) => {
@@ -382,7 +327,9 @@ pub(crate) async fn start_listener(
 async fn invoke_once_impl(endpoint: &str, invocation: &WorkerInvocation) -> anyhow::Result<String> {
     use tokio::net::UnixStream;
 
-    let stream = UnixStream::connect(endpoint).await?;
+    let stream = UnixStream::connect(endpoint)
+        .await
+        .map_err(|error| anyhow::anyhow!("subagent control socket is unavailable: {error}"))?;
     invoke_stream(stream, invocation).await
 }
 
@@ -391,7 +338,9 @@ async fn invoke_once_impl(endpoint: &str, invocation: &WorkerInvocation) -> anyh
     let address = endpoint
         .strip_prefix("tcp://")
         .ok_or_else(|| anyhow::anyhow!("invalid subagent endpoint"))?;
-    let stream = tokio::net::TcpStream::connect(address).await?;
+    let stream = tokio::net::TcpStream::connect(address)
+        .await
+        .map_err(|error| anyhow::anyhow!("subagent control socket is unavailable: {error}"))?;
     invoke_stream(stream, invocation).await
 }
 

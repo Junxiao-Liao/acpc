@@ -9,7 +9,6 @@ use crate::orchestration::answer::{collect_answer, redact_text};
 use crate::orchestration::child::ChildSession;
 use crate::orchestration::control::{
     ActiveContext, AssignmentLaunch, ControlShared, ParentLink, ParentReviewRouter,
-    WorkerInvocation,
 };
 use crate::orchestration::fallback::{
     FallbackDirective, error_prompt, parse_fallback, results_prompt,
@@ -176,7 +175,6 @@ pub(crate) async fn finalize_assignment(
     elapsed_ms: u64,
     status: AssignmentOutcomeStatus,
     report: String,
-    outcome_consumed: bool,
 ) {
     let report = redact_text(
         &report,
@@ -253,7 +251,6 @@ pub(crate) async fn finalize_assignment(
                 report,
                 elapsed_ms,
             },
-            outcome_consumed,
         )
         .await;
 }
@@ -319,7 +316,6 @@ pub(crate) async fn run_assignment(
         elapsed_ms,
         status,
         report,
-        false,
     )
     .await;
 }
@@ -427,7 +423,7 @@ pub(super) async fn run_child_prompt(
         )
         .await;
     let result = async {
-        let mut prompt = child.prompt_for_task(task);
+        let mut prompt = child.prompt_for_task(task)?;
         let meta = child_meta(child);
         let native = child
             .native
@@ -481,27 +477,20 @@ pub(super) async fn run_child_prompt(
                             round <= MAX_CHILD_FALLBACK_ROUNDS,
                             "orchestration fallback round limit"
                         );
-                        prompt = error_prompt(&error);
+                        prompt = error_prompt(&error)?;
                         continue;
                     }
                     FallbackDirective::Delegate(actions) => {
-                        let all_awaits = actions
-                            .iter()
-                            .all(|action| matches!(action, WorkerInvocation::Await { .. }));
+                        round += 1;
+                        anyhow::ensure!(
+                            round <= MAX_CHILD_FALLBACK_ROUNDS,
+                            "orchestration fallback round limit"
+                        );
                         let results = crate::orchestration::operations::invoke_batch(
                             child.control.shared(),
                             actions,
                         )
                         .await;
-                        if !crate::orchestration::operations::timeout_only_results(
-                            all_awaits, &results,
-                        ) {
-                            round += 1;
-                            anyhow::ensure!(
-                                round <= MAX_CHILD_FALLBACK_ROUNDS,
-                                "orchestration fallback round limit"
-                            );
-                        }
                         prompt = results_prompt(&results)?;
                         continue;
                     }
@@ -514,15 +503,9 @@ pub(super) async fn run_child_prompt(
                 generation,
                 &mut join_progress,
                 &cancellation,
-                child.fallback_enabled,
             )
             .await?
             {
-                round += 1;
-                anyhow::ensure!(
-                    round <= MAX_CHILD_FALLBACK_ROUNDS,
-                    "orchestration fallback round limit"
-                );
                 prompt = join;
                 continue;
             }

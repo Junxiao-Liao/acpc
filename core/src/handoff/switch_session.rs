@@ -136,14 +136,16 @@ pub(crate) async fn stage_switch(
                     .await?
             }
         };
-        let handoff_prompt = session
+        let handoff_prompt = match session
             .delegation
             .as_ref()
             .filter(|delegation| delegation.bootstrap_pending)
-            .map(|delegation| {
-                crate::orchestration::policy::first_prompt(&delegation.instructions, &handoff)
-            })
-            .unwrap_or_else(|| handoff.clone());
+        {
+            Some(delegation) => {
+                crate::orchestration::policy::first_prompt(&delegation.instructions, &handoff)?
+            }
+            None => handoff.clone(),
+        };
         let result = {
             let prompt: Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> = Box::pin(
                 session.prompt(&handoff_prompt, async |_| -> anyhow::Result<()> { Ok(()) }),

@@ -1,5 +1,5 @@
 use acpc_core::orchestration::{
-    MCP_PROTOCOL_VERSIONS, SubagentToolCall, WorkerInvocation, await_handles, invoke_subagent_once,
+    MCP_PROTOCOL_VERSIONS, SubagentToolCall, WorkerInvocation, invoke_subagent_once,
     subagent_tool_call, subagent_tool_definitions,
 };
 use anyhow::{anyhow, bail};
@@ -22,7 +22,11 @@ fn initialize_diagnostics() {
 
 pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
     initialize_diagnostics();
-    let usage = "usage: acpc-worker spawn [--label <slug>] [--stdin] [task] | await <handle>... [--timeout <seconds>] | resolve_review [--stdin] <ticket> [response-json] | cancel <handle>";
+    let usage = concat!(
+        "usage: acpc-worker delegate (--task <task> | --tasks-json <json> | --stdin) [--label <slug>]\n",
+        "       acpc-worker resolve-review [--stdin] <ticket> [response-json]\n",
+        "       acpc-worker cancel <handle>"
+    );
     if std::env::var("ACPC_SUBAGENT_TOKEN").is_err() {
         bail!("ACPC_SUBAGENT_TOKEN is not configured");
     }
@@ -31,8 +35,9 @@ pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
 
     let mut positional = Vec::new();
     let mut label = None;
+    let mut task = None;
+    let mut tasks_json = None;
     let mut use_stdin = false;
-    let mut timeout_seconds = None;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -40,23 +45,41 @@ pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
                 let Some(value) = args.get(index + 1) else {
                     bail!(usage);
                 };
+                if label.is_some() {
+                    bail!("duplicate --label option");
+                }
                 label = Some(value.clone());
                 index += 2;
             }
-            "--stdin" => {
-                use_stdin = true;
-                index += 1;
-            }
-            "--timeout" => {
+            "--task" => {
                 let Some(value) = args.get(index + 1) else {
                     bail!(usage);
                 };
-                timeout_seconds = Some(
-                    value
-                        .parse::<u64>()
-                        .map_err(|_| anyhow!("timeout seconds must be an integer"))?,
-                );
+                if task.is_some() {
+                    bail!("duplicate --task option");
+                }
+                task = Some(value.clone());
                 index += 2;
+            }
+            "--tasks-json" => {
+                let Some(value) = args.get(index + 1) else {
+                    bail!(usage);
+                };
+                if tasks_json.is_some() {
+                    bail!("duplicate --tasks-json option");
+                }
+                tasks_json = Some(value.clone());
+                index += 2;
+            }
+            "--stdin" => {
+                if use_stdin {
+                    bail!("duplicate --stdin option");
+                }
+                use_stdin = true;
+                index += 1;
+            }
+            option if option.starts_with("--") => {
+                bail!("unknown option '{option}'; {usage}");
             }
             _ => {
                 positional.push(args[index].clone());
@@ -72,53 +95,54 @@ pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
     };
 
     let invocation = match action {
-        "spawn" => {
-            if timeout_seconds.is_some() {
+        "delegate" => {
+            if use_stdin && (task.is_some() || tasks_json.is_some() || !positional.is_empty()) {
                 bail!(usage);
             }
-            if label
-                .as_deref()
-                .is_some_and(|value| value.trim().is_empty())
+            let arguments = if let Some(raw) = tasks_json {
+                if label.is_some() {
+                    bail!("label is only valid with 'task', not 'tasks'");
+                }
+                delegate_json_arguments(&raw)?
+            } else if use_stdin {
+                let mut arguments = delegate_json_arguments(&read_stdin()?)?;
+                if let (Some(label), Value::Object(object)) = (label.as_ref(), &mut arguments) {
+                    if object.contains_key("tasks") {
+                        bail!("label is only valid with 'task', not 'tasks'");
+                    }
+                    object
+                        .entry("label".to_owned())
+                        .or_insert_with(|| Value::String(label.clone()));
+                }
+                arguments
+            } else {
+                let task = match (task, positional.is_empty()) {
+                    (Some(task), true) => task,
+                    (None, false) => positional.join(" "),
+                    _ => bail!(usage),
+                };
+                let mut arguments = serde_json::Map::new();
+                if let Some(label) = label.as_ref() {
+                    arguments.insert("label".to_owned(), Value::String(label.clone()));
+                }
+                arguments.insert("task".to_owned(), Value::String(task));
+                Value::Object(arguments)
+            };
+            parse_worker_operation("delegate", &arguments)?
+        }
+        "cancel" => {
+            if label.is_some()
+                || task.is_some()
+                || tasks_json.is_some()
+                || use_stdin
+                || positional.len() != 1
             {
                 bail!(usage);
             }
-            let task = if use_stdin {
-                if !positional.is_empty() {
-                    bail!(usage);
-                }
-                read_stdin()?
-            } else {
-                if positional.len() != 1 {
-                    bail!(usage);
-                }
-                positional.remove(0)
-            };
-            if task.trim().is_empty() {
-                bail!(usage);
-            }
-            WorkerInvocation::Spawn { label, task }
+            parse_worker_operation("cancel", &json!({"handle": positional.remove(0)}))?
         }
-        "await" => {
-            if use_stdin || label.is_some() || positional.is_empty() {
-                bail!(usage);
-            }
-            let handles = await_handles(None, Some(positional), timeout_seconds)
-                .map_err(|error| anyhow!(error))?;
-            WorkerInvocation::Await {
-                handles,
-                timeout_seconds,
-            }
-        }
-        "cancel" => {
-            if use_stdin || label.is_some() || timeout_seconds.is_some() || positional.len() != 1 {
-                bail!(usage);
-            }
-            WorkerInvocation::Cancel {
-                handle: positional.remove(0),
-            }
-        }
-        "resolve_review" | "resolve" => {
-            if label.is_some() || timeout_seconds.is_some() {
+        "resolve_review" | "resolve-review" => {
+            if label.is_some() || task.is_some() || tasks_json.is_some() {
                 bail!(usage);
             }
             let (ticket, raw) = if use_stdin {
@@ -134,12 +158,15 @@ pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
                 let raw = positional.remove(0);
                 (ticket, raw)
             };
-            let response =
-                serde_json::from_str::<acpc_protocol::orchestration::ReviewResponse>(&raw)
-                    .map_err(|_| anyhow!("review response must be typed JSON"))?;
-            WorkerInvocation::ResolveReview { ticket, response }
+            let response = serde_json::from_str::<Value>(&raw).map_err(|_| {
+                anyhow!("{}", r#"malformed review response JSON; expected an object like {"decision":"allow_once"}"#)
+            })?;
+            parse_worker_operation(
+                "resolve_review",
+                &json!({"ticket": ticket, "response": response}),
+            )?
         }
-        _ => bail!(usage),
+        _ => bail!("invalid subcommand '{action}'; {usage}"),
     };
     match invoke_subagent_once(&endpoint, &invocation).await {
         Ok(result) => {
@@ -147,6 +174,33 @@ pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
             Ok(())
         }
         Err(error) => bail!(error.to_string()),
+    }
+}
+
+fn parse_worker_operation(operation: &str, arguments: &Value) -> anyhow::Result<WorkerInvocation> {
+    acpc_protocol::orchestration::parse_delegation_operation(operation, arguments)
+        .map(WorkerInvocation::from)
+        .map_err(|error| anyhow!(error))
+}
+
+fn delegate_json_arguments(raw: &str) -> anyhow::Result<Value> {
+    let value = serde_json::from_str::<Value>(raw).map_err(|_| {
+        anyhow!(
+            "{}",
+            r#"malformed delegate JSON; expected {"task":"inspect the parser"} or a tasks array"#
+        )
+    })?;
+    match value {
+        Value::Array(tasks) => Ok(json!({"tasks": tasks})),
+        Value::Object(mut object) => {
+            if let Some(action) = object.remove("action")
+                && action.as_str() != Some("delegate")
+            {
+                bail!("delegate stdin JSON action must be 'delegate'");
+            }
+            Ok(Value::Object(object))
+        }
+        _ => bail!("delegate JSON must be an object or a tasks array"),
     }
 }
 
@@ -264,15 +318,21 @@ async fn handle_message(message: Value) -> Option<Value> {
             let version = requested
                 .filter(|version| MCP_PROTOCOL_VERSIONS.contains(version))
                 .unwrap_or(MCP_PROTOCOL_VERSIONS[0]);
-            Some(json!({
-                "protocolVersion":version,
-                "capabilities":{"tools":{"listChanged":false}},
-                "serverInfo":{"name":"acpc-subagents","version":env!("CARGO_PKG_VERSION")},
-                "instructions":acpc_core::orchestration::SUBAGENT_SERVER_INSTRUCTIONS
-            }))
+            match acpc_core::orchestration::subagent_server_instructions() {
+                Ok(instructions) => Some(json!({
+                    "protocolVersion":version,
+                    "capabilities":{"tools":{"listChanged":false}},
+                    "serverInfo":{"name":"acpc-subagents","version":env!("CARGO_PKG_VERSION")},
+                    "instructions":instructions
+                })),
+                Err(error) => Some(json!({"error":{"code":-32603,"message":error.to_string()}})),
+            }
         }
         "ping" => Some(json!({})),
-        "tools/list" => Some(json!({"tools":subagent_tool_definitions()})),
+        "tools/list" => match subagent_tool_definitions() {
+            Ok(tools) => Some(json!({"tools":tools})),
+            Err(error) => Some(json!({"error":{"code":-32603,"message":error.to_string()}})),
+        },
         "tools/call" => {
             let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
             match subagent_tool_call(&params) {

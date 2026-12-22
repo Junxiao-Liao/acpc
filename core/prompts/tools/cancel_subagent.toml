@@ -1,0 +1,6 @@
+[tool]
+name = "cancel_subagent"
+description = "Cancel one owned assignment."
+
+[params.handle]
+description = "Assignment handle returned by delegate."

@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
-use acpc_protocol::orchestration::{AssignmentLifecycle, ReviewResponse, SubagentOperationOutput};
-use uuid::Uuid;
+use acpc_protocol::orchestration::{
+    AssignmentLifecycle, CancelSubagentOutput, CancelSubagentStatus, DelegateOutput, DelegatedTask,
+    ReviewResolutionOutput, ReviewResolutionStatus, ReviewResponse,
+};
+use serde::Serialize;
 
 use crate::approvals::elicitation_request::decision_reply;
 use crate::approvals::permission_request::reply as permission_reply;
@@ -20,41 +23,40 @@ fn sanitize_task(shared: &ControlShared, task: String) -> String {
     )
 }
 
-fn output(value: SubagentOperationOutput) -> Result<String, String> {
+fn output(value: impl Serialize) -> Result<String, String> {
     serde_json::to_string(&value).map_err(|_| "failed to encode subagent result".to_owned())
 }
 
-fn owned_entry<'a>(
-    state: &'a crate::orchestration::control::ControlState,
-    active: &ActiveContext,
-    handle: &str,
-) -> Option<&'a AssignmentEntry> {
-    state
-        .assignments
-        .get(handle)
-        .filter(|entry| entry.parent_scope == active.scope && entry.generation == active.generation)
-}
-
-pub(super) async fn spawn_subagent(
+pub(super) async fn delegate_subagents(
     shared: Arc<ControlShared>,
     active: ActiveContext,
-    requested_label: Option<String>,
-    task: String,
+    tasks: Vec<DelegatedTask>,
 ) -> Result<String, String> {
     if active.sender.cancellation.is_cancelled() {
         return Err("orchestration turn cancelled".to_owned());
     }
-    let task = sanitize_task(&shared, task);
-    if task.trim().is_empty() {
-        return Err("spawn_subagent requires a nonempty task".to_owned());
+    if tasks.is_empty() || tasks.len() > acpc_protocol::orchestration::DELEGATION_BATCH_LIMIT {
+        return Err(
+            "provide either 'task' (single) or 'tasks' (non-empty array), not both".to_owned(),
+        );
     }
-    if task.len() > 16384 {
-        return Err("spawn_subagent task exceeds the 16384 byte limit".to_owned());
+    let mut prepared = Vec::with_capacity(tasks.len());
+    for item in tasks {
+        let task = sanitize_task(&shared, item.task);
+        if task.trim().is_empty() {
+            return Err("task must be a non-empty string".to_owned());
+        }
+        if task.len() > acpc_protocol::orchestration::DELEGATION_TASK_LIMIT_BYTES {
+            return Err(format!(
+                "task exceeds {}-byte limit (got {} bytes); split into smaller assignments or pass file paths instead of pasting file contents",
+                acpc_protocol::orchestration::DELEGATION_TASK_LIMIT_BYTES,
+                task.len()
+            ));
+        }
+        prepared.push((item.label, task));
     }
-    let projection_id = Uuid::new_v4().to_string();
-    let assignment_token = active.sender.cancellation.child_token();
     let launch = crate::orchestration::assignment::resolve_downstream_assignment(&active).await;
-    let spawn_allocation = {
+    let specs = {
         let mut state = shared.state.lock().await;
         if state.active.as_ref().is_none_or(|current| {
             current.generation != active.generation || current.scope != active.scope
@@ -73,9 +75,9 @@ pub(super) async fn spawn_subagent(
                     && entry.live()
             })
             .count();
-        if live >= MAX_CHILDREN {
+        if live + prepared.len() > MAX_CHILDREN {
             return Err(format!(
-                "subagent live limit reached ({MAX_CHILDREN}); await or cancel active assignments"
+                "active child limit reached ({live}/{MAX_CHILDREN}); wait for running children to finish or cancel an unneeded child before delegating more"
             ));
         }
         let unconsumed = state
@@ -89,267 +91,143 @@ pub(super) async fn spawn_subagent(
             })
             .count();
         if unconsumed >= MAX_MAILBOX_RESULTS {
-            return Err("subagent result mailbox is full; await completed assignments".to_owned());
+            return Err(
+                "subagent result mailbox is full; wait for completed assignments to be delivered"
+                    .to_owned(),
+            );
         }
-        state.next_spawn_seq += 1;
-        let spawn_seq = state.next_spawn_seq;
-        let worker = requested_label
-            .as_deref()
-            .filter(|value| !value.trim().is_empty())
-            .map(normalize_worker)
-            .unwrap_or_else(|| format!("worker-{spawn_seq}"));
-        state.assignments.insert(
-            projection_id.clone(),
-            AssignmentEntry {
-                handle: projection_id.clone(),
-                worker: worker.clone(),
-                parent_scope: active.scope.clone(),
-                generation: active.generation,
-                state: AssignmentLifecycle::Starting,
-                cancellation: assignment_token.clone(),
-                cancel_requested: false,
-                outcome: None,
-                outcome_consumed: false,
-                outcome_joined: false,
-                reviews: Default::default(),
-            },
-        );
-        (spawn_seq, worker)
-    };
-    let (spawn_seq, worker) = spawn_allocation;
-    let started = std::time::Instant::now();
-    let opening = crate::orchestration::assignment::open_assignment(
-        Arc::clone(&shared),
-        active.clone(),
-        worker.clone(),
-        spawn_seq,
-        projection_id.clone(),
-        &task,
-        &launch,
-        assignment_token.clone(),
-    );
-    let opened = match tokio::time::timeout(std::time::Duration::from_secs(60), opening).await {
-        Ok(opened) => opened,
-        Err(_) => Err(crate::orchestration::assignment::StartupFailure {
-            error: anyhow::anyhow!("worker startup timed out after 60 seconds"),
-            cancelled: assignment_token.is_cancelled(),
-        }),
-    };
-    let opened = match opened {
-        Ok(opened) => opened,
-        Err(failure) => {
-            let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-            let cancelled = failure.cancelled
-                || assignment_token.is_cancelled()
-                || active.sender.cancellation.is_cancelled();
-            let detail = if cancelled {
-                format!("worker '{worker}' cancelled")
-            } else {
-                format!("worker '{worker}' failed to start: {:#}", failure.error)
-            };
-            let (status, report) = if cancelled {
-                (
-                    acpc_protocol::orchestration::AssignmentOutcomeStatus::Cancelled,
-                    crate::orchestration::messages::bounded_report(&detail),
-                )
-            } else {
-                (
-                    acpc_protocol::orchestration::AssignmentOutcomeStatus::Failed,
-                    crate::orchestration::messages::bounded_report(&detail),
-                )
-            };
-            crate::orchestration::assignment::finalize_assignment(
-                &shared,
-                &active,
-                &worker,
-                spawn_seq,
-                &projection_id,
-                &launch,
-                launch.model_id.as_deref(),
-                launch.effort.as_deref(),
-                elapsed_ms,
-                status,
-                report,
-                true,
-            )
-            .await;
-            shared.notify_changed();
-            return Err(detail);
+        let mut specs = Vec::with_capacity(prepared.len());
+        for (requested_label, task) in prepared {
+            state.next_spawn_seq += 1;
+            let spawn_seq = state.next_spawn_seq;
+            let worker = requested_label
+                .as_deref()
+                .filter(|value| !value.trim().is_empty())
+                .map(normalize_worker)
+                .unwrap_or_else(|| format!("worker-{spawn_seq}"));
+            let handle = uuid::Uuid::new_v4().to_string();
+            let cancellation = active.sender.cancellation.child_token();
+            state.assignments.insert(
+                handle.clone(),
+                AssignmentEntry {
+                    handle: handle.clone(),
+                    worker: worker.clone(),
+                    parent_scope: active.scope.clone(),
+                    generation: active.generation,
+                    state: AssignmentLifecycle::Starting,
+                    cancellation: cancellation.clone(),
+                    outcome: None,
+                    outcome_consumed: false,
+                    reviews: Default::default(),
+                },
+            );
+            specs.push((handle, worker, spawn_seq, task, cancellation));
         }
+        specs
     };
-    let task_shared = Arc::clone(&shared);
-    let task_active = active.clone();
-    let task_worker = worker.clone();
-    let task_handle = projection_id.clone();
-    let task_launch = launch.clone();
-    tokio::spawn(async move {
-        crate::orchestration::assignment::run_assignment(
-            task_shared,
-            task_active,
-            task_worker,
+    let mut delegated = Vec::with_capacity(specs.len());
+    for (handle, worker, spawn_seq, task, cancellation) in specs {
+        delegated.push(acpc_protocol::orchestration::SubagentDescriptor {
+            handle: handle.clone(),
+            label: worker.clone(),
+            state: AssignmentLifecycle::Running,
+        });
+        spawn_assignment_task(
+            Arc::clone(&shared),
+            active.clone(),
+            worker,
             spawn_seq,
-            task_handle,
+            handle,
             task,
-            assignment_token,
-            task_launch,
-            opened,
-            started,
-        )
-        .await;
-    });
+            launch.clone(),
+            cancellation,
+        );
+    }
     shared.notify_changed();
-    output(SubagentOperationOutput::Spawned {
-        handle: projection_id,
-        label: worker,
-        state: AssignmentLifecycle::Running,
-    })
+    output(DelegateOutput { delegated })
 }
 
-pub(super) async fn await_subagent(
+#[allow(clippy::too_many_arguments)]
+fn spawn_assignment_task(
     shared: Arc<ControlShared>,
     active: ActiveContext,
-    handles: Vec<String>,
-    timeout_seconds: Option<u64>,
-) -> Result<String, String> {
-    let wait = timeout_seconds.unwrap_or(120);
-    let started = std::time::Instant::now();
-    let deadline = started + std::time::Duration::from_secs(wait);
-    let mut unique = Vec::new();
-    for handle in handles {
-        if !unique.contains(&handle) {
-            unique.push(handle);
-        }
-    }
-    let handles = unique;
-    let mut errors = Vec::new();
-    let mut valid = Vec::new();
-    {
-        let state = shared.state.lock().await;
-        for handle in &handles {
-            match owned_entry(&state, &active, handle) {
-                None => errors.push(acpc_protocol::orchestration::AwaitHandleError {
-                    handle: handle.clone(),
-                    message: "unknown or inaccessible subagent handle".to_owned(),
-                }),
-                Some(entry) if entry.outcome.is_some() && entry.outcome_consumed => {
-                    let message = if entry.outcome_joined {
-                        "subagent result was already delivered in the join summary; use that outcome directly"
-                    } else {
-                        "subagent result was already consumed"
-                    };
-                    errors.push(acpc_protocol::orchestration::AwaitHandleError {
-                        handle: handle.clone(),
-                        message: message.to_owned(),
-                    });
-                }
-                Some(_) => valid.push(handle.clone()),
-            }
-        }
-    }
-    if valid.is_empty() {
-        let detail = errors
-            .iter()
-            .map(|error| format!("{}: {}", error.handle, error.message))
-            .collect::<Vec<_>>()
-            .join("; ");
-        return Err(format!(
-            "await_subagent cannot wait on any supplied handle: {detail}"
-        ));
-    }
-    loop {
-        let notified = shared.state_changed.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        let ready = {
-            let mut state = shared.state.lock().await;
-            let mut outcomes = Vec::new();
-            let mut reviews = Vec::new();
-            let mut pending = Vec::new();
-            let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-            for handle in &valid {
-                let Some(entry) = state.assignments.get(handle) else {
-                    continue;
+    worker: String,
+    spawn_seq: u64,
+    handle: String,
+    task: String,
+    launch: crate::orchestration::control::AssignmentLaunch,
+    cancellation: tokio_util::sync::CancellationToken,
+) {
+    tokio::spawn(async move {
+        let started = std::time::Instant::now();
+        let opening = crate::orchestration::assignment::open_assignment(
+            Arc::clone(&shared),
+            active.clone(),
+            worker.clone(),
+            spawn_seq,
+            handle.clone(),
+            &task,
+            &launch,
+            cancellation.clone(),
+        );
+        let opened = match tokio::time::timeout(std::time::Duration::from_secs(60), opening).await {
+            Ok(opened) => opened,
+            Err(_) => Err(crate::orchestration::assignment::StartupFailure {
+                error: anyhow::anyhow!("worker startup timed out after 60 seconds"),
+                cancelled: cancellation.is_cancelled(),
+            }),
+        };
+        match opened {
+            Err(failure) => {
+                let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+                let cancelled = failure.cancelled
+                    || cancellation.is_cancelled()
+                    || active.sender.cancellation.is_cancelled();
+                let detail = if cancelled {
+                    format!("worker '{worker}' cancelled")
+                } else {
+                    format!(
+                        "child '{worker}' failed to start within 60s: {:#}",
+                        failure.error
+                    )
                 };
-                let mut handle_ready = false;
-                for review in entry.reviews.values() {
-                    handle_ready = true;
-                    reviews.push(review.view());
-                }
-                if let Some(outcome) = entry.outcome.clone()
-                    && !entry.outcome_consumed
-                {
-                    handle_ready = true;
-                    outcomes.push(outcome);
-                }
-                if !handle_ready {
-                    pending.push(acpc_protocol::orchestration::PendingHandle {
-                        handle: handle.clone(),
-                        label: entry.worker.clone(),
-                        state: entry.state,
-                        elapsed_ms,
-                    });
-                }
-            }
-            if !outcomes.is_empty() || !reviews.is_empty() {
-                for outcome in &outcomes {
-                    if let Some(entry) = state.assignments.get_mut(&outcome.handle) {
-                        entry.outcome_consumed = true;
-                    }
-                }
-                let result = acpc_protocol::orchestration::AwaitResult {
-                    outcomes,
-                    reviews,
-                    pending,
-                    errors: errors.clone(),
+                let status = if cancelled {
+                    acpc_protocol::orchestration::AssignmentOutcomeStatus::Cancelled
+                } else {
+                    acpc_protocol::orchestration::AssignmentOutcomeStatus::Failed
                 };
-                Some(
-                    serde_json::to_string(&result)
-                        .map_err(|_| "failed to encode subagent result".to_owned()),
+                crate::orchestration::assignment::finalize_assignment(
+                    &shared,
+                    &active,
+                    &worker,
+                    spawn_seq,
+                    &handle,
+                    &launch,
+                    launch.model_id.as_deref(),
+                    launch.effort.as_deref(),
+                    elapsed_ms,
+                    status,
+                    crate::orchestration::messages::bounded_report(&detail),
                 )
-            } else {
-                None
+                .await;
+            }
+            Ok(opened) => {
+                crate::orchestration::assignment::run_assignment(
+                    shared,
+                    active,
+                    worker,
+                    spawn_seq,
+                    handle,
+                    task,
+                    cancellation,
+                    launch,
+                    opened,
+                    started,
+                )
+                .await;
             }
         };
-        if let Some(result) = ready {
-            return result;
-        }
-        let now = std::time::Instant::now();
-        if now >= deadline {
-            let state = shared.state.lock().await;
-            let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-            let pending = valid
-                .iter()
-                .map(|handle| {
-                    let (label, lifecycle) = state
-                        .assignments
-                        .get(handle)
-                        .map(|entry| (entry.worker.clone(), entry.state))
-                        .unwrap_or_else(|| ("unknown".to_owned(), AssignmentLifecycle::Running));
-                    acpc_protocol::orchestration::PendingHandle {
-                        handle: handle.clone(),
-                        label,
-                        state: lifecycle,
-                        elapsed_ms,
-                    }
-                })
-                .collect();
-            let result = acpc_protocol::orchestration::AwaitResult {
-                outcomes: Vec::new(),
-                reviews: Vec::new(),
-                pending,
-                errors: errors.clone(),
-            };
-            return serde_json::to_string(&result)
-                .map_err(|_| "failed to encode subagent result".to_owned());
-        }
-        tokio::select! {
-            _ = active.sender.cancellation.cancelled() => {
-                return Err("orchestration turn cancelled".to_owned());
-            }
-            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {}
-            _ = notified.as_mut() => {}
-        }
-    }
+    });
 }
 
 pub(super) async fn cancel_subagent(
@@ -357,24 +235,31 @@ pub(super) async fn cancel_subagent(
     active: ActiveContext,
     handle: String,
 ) -> Result<String, String> {
-    let (already_requested, worker) = {
+    let (label, already_finished, terminal_state) = {
         let mut state = shared.state.lock().await;
-        let Some(entry) = owned_entry(&state, &active, &handle) else {
-            return Err("unknown or inaccessible subagent handle".to_owned());
+        let Some(entry) = state.assignments.get_mut(&handle).filter(|entry| {
+            entry.parent_scope == active.scope && entry.generation == active.generation
+        }) else {
+            return Err(format!("unknown child handle '{handle}'"));
         };
-        let already_requested = entry.cancel_requested || entry.outcome.is_some();
-        let worker = entry.worker.clone();
+        let label = entry.worker.clone();
         if entry.live() {
-            let entry = state
-                .assignments
-                .get_mut(&handle)
-                .unwrap_or_else(|| unreachable!("assignment key reloaded"));
-            entry.cancel_requested = true;
             entry.cancellation.cancel();
+            (label, false, None)
+        } else {
+            (label, true, Some(entry.state))
         }
-        (already_requested, worker)
     };
     shared.notify_changed();
+    if already_finished {
+        return output(CancelSubagentOutput {
+            handle,
+            label,
+            status: CancelSubagentStatus::AlreadyFinished,
+            already_finished: true,
+            terminal_state,
+        });
+    }
     loop {
         let notified = shared.state_changed.notified();
         tokio::pin!(notified);
@@ -387,10 +272,12 @@ pub(super) async fn cancel_subagent(
                 .is_none_or(|entry| !entry.live())
         };
         if done {
-            return output(SubagentOperationOutput::Cancelled {
+            return output(CancelSubagentOutput {
                 handle,
-                label: worker,
-                already_requested,
+                label,
+                status: CancelSubagentStatus::Cancelled,
+                already_finished: false,
+                terminal_state: None,
             });
         }
         tokio::select! {
@@ -423,13 +310,34 @@ pub(super) async fn resolve_subagent_review(
         located.and_then(|(handle, review)| review.map(|review| (handle, review)))
     };
     let Some((handle, review)) = located else {
-        return Err("unknown, stale or inaccessible subagent review ticket".to_owned());
+        return Err(format!(
+            "review ticket '{ticket}' is not pending (already resolved or invalid)"
+        ));
     };
+    let decision = match &response {
+        ReviewResponse::AllowOnce => "allow_once",
+        ReviewResponse::Deny => "deny",
+        ReviewResponse::Escalate => "escalate",
+        ReviewResponse::Answer { .. } => "answer",
+        ReviewResponse::Cancel => "cancel",
+    };
+    let allowed = review.expectation.allowed_decisions();
+    if !allowed.contains(&decision) {
+        let message = format!(
+            "decision '{decision}' is not allowed for ticket '{ticket}'; allowed decisions: {}",
+            allowed.join(", ")
+        );
+        restore_review(&shared, &active, handle, review).await;
+        return Err(message);
+    }
     if matches!(response, ReviewResponse::Escalate) {
         match escalate_review(&shared, &handle, review, &active).await {
             Ok(()) => {
                 shared.notify_changed();
-                return output(SubagentOperationOutput::ReviewResolved { ticket });
+                return output(ReviewResolutionOutput {
+                    ticket,
+                    status: ReviewResolutionStatus::Resolved,
+                });
             }
             Err(failure) => {
                 if let Some(review) = failure.review {
@@ -465,10 +373,10 @@ pub(super) async fn resolve_subagent_review(
                 restore_review(&shared, &active, handle, review).await;
                 return Err("question answer must be a JSON object".to_owned());
             };
-            if let Some(error) = schema.content_error(&content) {
+            if let Some((field, error)) = schema.content_error(&content) {
                 restore_review(&shared, &active, handle, review).await;
                 return Err(format!(
-                    "question answer does not satisfy the requested form: {error}"
+                    "invalid answer for ticket '{ticket}' at field '{field}': {error}"
                 ));
             }
             decision_reply(review.rpc_id.clone(), "accept", Some(content))
@@ -500,42 +408,22 @@ pub(super) async fn resolve_subagent_review(
             .await;
     }
     shared.notify_changed();
-    output(SubagentOperationOutput::ReviewResolved { ticket })
+    output(ReviewResolutionOutput {
+        ticket,
+        status: ReviewResolutionStatus::Resolved,
+    })
 }
 
-pub(crate) fn timeout_only_results(all_awaits: bool, results: &[(String, String, bool)]) -> bool {
-    all_awaits
-        && !results.is_empty()
-        && results.iter().all(|(_, text, ok)| {
-            if !ok {
-                return false;
-            }
-            let Ok(parsed) = serde_json::from_str::<serde_json::Value>(text) else {
-                return false;
-            };
-            let empty = |key: &str| {
-                parsed
-                    .get(key)
-                    .and_then(serde_json::Value::as_array)
-                    .is_none_or(|items| items.is_empty())
-            };
-            empty("outcomes") && empty("reviews") && empty("errors")
-        })
-}
-
-pub(super) async fn invoke_batch(
+pub(crate) async fn invoke_batch(
     shared: Arc<ControlShared>,
     actions: Vec<WorkerInvocation>,
 ) -> Vec<(String, String, bool)> {
     let mut outcomes = Vec::new();
     for action in actions {
         let label = match &action {
-            WorkerInvocation::Spawn { label, .. } => {
-                format!("worker:{}", label.as_deref().unwrap_or("auto"))
-            }
-            WorkerInvocation::Await { handles, .. } => format!("handles:{}", handles.join(",")),
-            WorkerInvocation::Cancel { handle } => format!("handle:{handle}"),
-            WorkerInvocation::ResolveReview { ticket, .. } => format!("ticket:{ticket}"),
+            WorkerInvocation::Delegate { tasks } => format!("delegate:{}", tasks.len()),
+            WorkerInvocation::Cancel { handle } => format!("cancel:{handle}"),
+            WorkerInvocation::ResolveReview { ticket, .. } => format!("resolve_review:{ticket}"),
         };
         match shared.invoke(action).await {
             Ok(text) => outcomes.push((label, text, true)),
