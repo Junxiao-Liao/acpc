@@ -26,6 +26,7 @@ pub struct FakeCapabilities {
     pub list: bool,
     pub load: bool,
     pub system_prompt: bool,
+    pub additional_directories: bool,
     pub mcp_http: bool,
     pub mcp_stdio: bool,
     pub mcp_capabilities_null: bool,
@@ -360,6 +361,9 @@ pub enum Step {
         size: u64,
         #[serde(default)]
         cost: Option<CostSpec>,
+    },
+    Update {
+        update: Value,
     },
     Notice {
         severity: String,

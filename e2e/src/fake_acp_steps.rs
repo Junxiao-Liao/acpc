@@ -67,6 +67,7 @@ pub(crate) async fn run_step(
             }
             shared.notify(&context.session_id, update);
         }
+        Step::Update { update } => shared.notify(&context.session_id, update),
         Step::Notice {
             severity,
             title,

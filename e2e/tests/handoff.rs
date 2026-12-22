@@ -1,0 +1,285 @@
+use std::fs;
+
+use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl};
+use acpc_e2e::fake_acp_spec::{PromptScript, RpcErrorSpec, Scenario, Step, finish, text};
+use acpc_e2e::process::CliSession;
+use serde_json::{Value, json};
+
+const SECRET: &str = "synthetic-handoff-tool-input";
+const SOURCE_ANSWER: &str = "source answer";
+const TARGET_ANSWER: &str = "target answer";
+const FIXTURE_SUMMARY: &str = "fixture summary";
+const HANDOFF_PREFIX: &str = include_str!("../../core/prompts/handoff/handoff_prefix.md");
+const REPLAY_HEADER: &str = include_str!("../../core/prompts/handoff/replay_header.md");
+const NEXT_STEP: &str = include_str!("../../core/prompts/handoff/next_step.md");
+const SUMMARIZE_PREFIX: &str = include_str!("../../core/prompts/handoff/summarize_prefix.md");
+
+fn script(expected: Option<&str>, steps: Vec<Step>) -> PromptScript {
+    PromptScript {
+        expect_text: expected.map(str::to_owned),
+        ack: None,
+        steps,
+    }
+}
+
+fn record_harness(world: &AcpcWorld, id: &str, mut scenario: Scenario, default: bool) {
+    scenario.session_id = format!("{id}-native");
+    scenario.records_file = Some(world.path(&format!("{id}.jsonl")).display().to_string());
+    scenario.log_file = Some(world.path(&format!("{id}.log")).display().to_string());
+    scenario.record_prompts = true;
+    scenario.record_session_params = true;
+    scenario.expect_plain_mcp_boundary = true;
+    world.seed_fake_harness_as(id, &scenario, default);
+}
+
+fn records(world: &AcpcWorld, id: &str) -> anyhow::Result<Vec<Value>> {
+    let violations = world.path(&format!("{id}.log"));
+    let text = if violations.exists() {
+        fs::read_to_string(violations)?
+    } else {
+        String::new()
+    };
+    assert!(text.is_empty(), "{id} fixture violations: {text}");
+    Ok(parse_jsonl(&fs::read_to_string(
+        world.path(&format!("{id}.jsonl")),
+    )?))
+}
+
+fn messages<'a>(records: &'a [Value], kind: &str) -> Vec<&'a Value> {
+    records.iter().filter(|row| row["kind"] == kind).collect()
+}
+
+fn prepare_source(world: &AcpcWorld) {
+    let mut source = Scenario::v1();
+    source.prompts = vec![
+        script(
+            Some("hello"),
+            vec![
+                Step::Update {
+                    update: json!({"sessionUpdate":"tool_call","toolCallId":"synthetic-tool","title":"Fixture tool","status":"failed","rawInput":{"secret":SECRET}}),
+                },
+                text(SOURCE_ANSWER),
+                finish(),
+            ],
+        ),
+        script(Some("continue"), vec![text(SOURCE_ANSWER), finish()]),
+    ];
+    record_harness(world, "source", source, true);
+}
+
+async fn run_handoff(world: &AcpcWorld, succeeded: bool) -> anyhow::Result<Vec<Value>> {
+    let mut command = world.command();
+    command
+        .current_dir(&world.workspace)
+        .args(["--plain", "--harness", "source"]);
+    let mut terminal = CliSession::spawn_command(command)?;
+    terminal.wait_stderr("Session: ", 1, 10).await?;
+    terminal.send_line("hello").await?;
+    terminal.wait_stdout(SOURCE_ANSWER, 1, 10).await?;
+    terminal.send_line("/switch target").await?;
+    terminal
+        .wait_stderr(
+            if succeeded {
+                "Harness: target"
+            } else {
+                "Switch failed:"
+            },
+            1,
+            10,
+        )
+        .await?;
+    terminal.send_line("continue").await?;
+    if succeeded {
+        terminal.wait_stdout(TARGET_ANSWER, 1, 10).await?;
+    } else {
+        terminal.wait_stdout(SOURCE_ANSWER, 2, 10).await?;
+    }
+    let outcome = terminal.wait_exit(10).await?;
+    assert!(
+        outcome.success(),
+        "handoff process failed: {}",
+        outcome.stderr
+    );
+    let id = acpc_e2e::session_id_from_stderr(&outcome.stderr).expect("logical session ID");
+    let events = world.replay_events(&id, None).await;
+    assert!(events.iter().all(|event| event["logical_session_id"] == id));
+    let prompts: Vec<_> = events
+        .iter()
+        .filter(|row| row["kind"] == "prompt_submitted")
+        .map(|row| &row["text"])
+        .collect();
+    assert_eq!(prompts, [&json!("hello"), &json!("continue")]);
+    Ok(events)
+}
+
+fn evidence() -> Value {
+    json!({
+        "objective":"hello",
+        "recent_user_requests":["hello"],
+        "recent_agent_messages":[SOURCE_ANSWER],
+        "open_errors":["A tool call failed"],
+        "workspace_status":null,
+        "workspace_diff_summary":null,
+        "next_step":NEXT_STEP.trim(),
+    })
+}
+
+fn assert_evidence_boundary(input: &str, prefix: &str, expected: &Value) -> anyhow::Result<()> {
+    assert!(
+        !input.contains(SECRET),
+        "raw tool input leaked into handoff model context"
+    );
+    let Some(json) = input.strip_prefix(prefix) else {
+        anyhow::bail!("missing handoff template prefix: {input:?}");
+    };
+    assert_eq!(&serde_json::from_str::<Value>(json)?, expected);
+    Ok(())
+}
+
+async fn handoff_to_target(use_system_prompt: bool) -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    prepare_source(&world);
+    let shared = world.workspace.join("shared");
+    fs::create_dir(&shared)?;
+    let mut summarizer = Scenario::v1();
+    summarizer.prompts = vec![script(
+        None,
+        if use_system_prompt {
+            vec![text(FIXTURE_SUMMARY), finish()]
+        } else {
+            vec![finish()]
+        },
+    )];
+    record_harness(&world, "summarizer", summarizer, false);
+    let mut target = if use_system_prompt {
+        Scenario::v2()
+    } else {
+        Scenario::v1()
+    };
+    target.capabilities.system_prompt = use_system_prompt;
+    target.capabilities.additional_directories = !use_system_prompt;
+    if !use_system_prompt {
+        target.prompts.push(script(None, vec![finish()]));
+    }
+    target.prompts.push(script(
+        Some("continue"),
+        vec![text(TARGET_ANSWER), finish()],
+    ));
+    record_harness(&world, "target", target, false);
+    for args in [
+        &["config", "add-dir", "shared"][..],
+        &[
+            "config",
+            "handoff",
+            "--summarize-with",
+            "summarizer",
+            "--minimum-events",
+            "1",
+        ][..],
+    ] {
+        let configured = world.run_in(args, &world.workspace, 10).await;
+        assert!(
+            configured.success(),
+            "handoff fixture config failed: {configured:?}"
+        );
+    }
+    let events = run_handoff(&world, true).await?;
+    let target = records(&world, "target")?;
+    let [new] = messages(&target, "session_new")[..] else {
+        anyhow::bail!("expected one target session: {target:?}");
+    };
+    let prompts = messages(&target, "prompt");
+    let (artifact, summary) = if use_system_prompt {
+        assert_eq!(new["system_prompt_mode"], "append");
+        assert!(new["additional_directories"].is_null());
+        assert_eq!(new["mcp_servers_present"], false);
+        assert_eq!(prompts.len(), 1);
+        (
+            new["system_text"].as_str().expect("target system prompt"),
+            json!(FIXTURE_SUMMARY),
+        )
+    } else {
+        assert!(new["system_prompt_mode"].is_null());
+        let expected = shared.canonicalize()?;
+        assert_eq!(new["additional_directories"], json!([expected]));
+        assert_eq!(new["mcp_servers_present"], true);
+        assert_eq!(new["mcp_servers"], json!([]));
+        assert_eq!(prompts.len(), 2);
+        (
+            prompts[0]["text"]
+                .as_str()
+                .expect("target bootstrap prompt"),
+            Value::Null,
+        )
+    };
+    let continuation = prompts.last().expect("target continuation");
+    assert_eq!(continuation["session_id"], "target-native");
+    assert_eq!(continuation["text"], "continue");
+    assert_evidence_boundary(
+        artifact,
+        &format!("{HANDOFF_PREFIX}{REPLAY_HEADER}"),
+        &json!({"evidence":evidence(),"summary":summary}),
+    )?;
+    let summary_records = records(&world, "summarizer")?;
+    assert_eq!(messages(&summary_records, "session_new").len(), 1);
+    let [summarizer_prompt] = messages(&summary_records, "prompt")[..] else {
+        anyhow::bail!("expected one summary prompt: {summary_records:?}");
+    };
+    assert_eq!(summarizer_prompt["session_id"], "summarizer-native");
+    assert_evidence_boundary(
+        summarizer_prompt["text"].as_str().expect("summary prompt"),
+        SUMMARIZE_PREFIX,
+        &evidence(),
+    )?;
+    let handoff_index = events
+        .iter()
+        .position(|event| event["kind"] == "handoff_compiled")
+        .expect("handoff event");
+    assert_eq!(events[handoff_index]["from_harness"], "source");
+    assert_eq!(events[handoff_index]["to_harness"], "target");
+    assert_eq!(events[handoff_index]["summarized"], use_system_prompt);
+    assert_eq!(events[handoff_index + 1]["kind"], "harness_bound");
+    assert_eq!(events[handoff_index + 1]["harness_id"], "target");
+    assert_eq!(
+        events[handoff_index + 1]["native_session_id"],
+        "target-native"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn handoff_appends_a_summary_to_the_target_system_prompt() -> anyhow::Result<()> {
+    handoff_to_target(true).await
+}
+
+#[tokio::test]
+async fn handoff_bootstraps_v1_when_the_summarizer_returns_no_text() -> anyhow::Result<()> {
+    handoff_to_target(false).await
+}
+
+#[tokio::test]
+async fn rejected_handoff_keeps_the_source_bound() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    prepare_source(&world);
+    let mut target = Scenario::v1();
+    target.session_new_error = Some(RpcErrorSpec {
+        code: -32000,
+        message: "fixture refusal".into(),
+        data: None,
+    });
+    record_harness(&world, "target", target, false);
+    let events = run_handoff(&world, false).await?;
+    assert!(events.iter().all(|row| {
+        row["kind"] != "handoff_compiled"
+            && !(row["kind"] == "harness_bound" && row["harness_id"] == "target")
+    }));
+    let target = records(&world, "target")?;
+    assert_eq!(messages(&target, "session_new").len(), 1);
+    assert!(messages(&target, "prompt").is_empty());
+    let source = records(&world, "source")?;
+    let prompts = messages(&source, "prompt");
+    assert_eq!(prompts.len(), 2);
+    assert_eq!(prompts[1]["session_id"], "source-native");
+    assert_eq!(prompts[1]["text"], "continue");
+    Ok(())
+}

@@ -115,6 +115,9 @@ fn initialize_result(scenario: &Scenario) -> Value {
             if scenario.capabilities.system_prompt {
                 session["systemPrompt"] = json!({});
             }
+            if scenario.capabilities.additional_directories {
+                session["additionalDirectories"] = json!({});
+            }
             if scenario.capabilities.mcp_http {
                 session["mcp"] = json!({"http": true});
             } else if scenario.capabilities.mcp_stdio {
@@ -133,6 +136,9 @@ fn initialize_result(scenario: &Scenario) -> Value {
             }
             if scenario.capabilities.system_prompt {
                 session_capabilities["systemPrompt"] = json!({});
+            }
+            if scenario.capabilities.additional_directories {
+                session_capabilities["additionalDirectories"] = json!({});
             }
             let mut capabilities = json!({
                 "sessionCapabilities": session_capabilities,
@@ -224,6 +230,8 @@ fn session_params_record(params: &Value) -> Value {
         "mcp_servers_present": params.get("mcpServers").is_some(),
         "system_text": system_text,
         "has_system_prompt": params.get("systemPrompt").is_some(),
+        "system_prompt_mode": params.get("systemPrompt").and_then(|prompt| prompt.get("mode")),
+        "additional_directories": params.get("additionalDirectories"),
     })
 }
 
