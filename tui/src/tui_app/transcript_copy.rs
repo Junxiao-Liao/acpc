@@ -1,3 +1,6 @@
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 
 pub fn last_assistant_message(state: &TuiState) -> Option<String> {
@@ -114,8 +117,8 @@ fn render_item_text(item: &TranscriptItem, out: &mut String, include_detail: boo
                 return;
             }
             let label = match actor.as_deref().filter(|a| !a.is_empty()) {
-                Some(actor) => format!("Thinking ({actor}):"),
-                None => "Thinking:".to_owned(),
+                Some(actor) => t!(app::COPY_THINKING_ACTOR, actor = actor).into_owned(),
+                None => t!(app::COPY_THINKING).into_owned(),
             };
             push_block(out, &format!("{label}\n{}", text.trim_end()));
         }
@@ -149,7 +152,7 @@ fn render_item_text(item: &TranscriptItem, out: &mut String, include_detail: boo
                     }
                 }
                 if let Some(code) = exit_code {
-                    out.push_str(&format!("  exit code {code}\n"));
+                    out.push_str(&format!("  {}\n", t!(app::EXIT_CODE, code = code)));
                 }
             }
             out.push('\n');

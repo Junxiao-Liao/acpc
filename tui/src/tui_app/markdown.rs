@@ -2,6 +2,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::markdown_inline::{InlineAtom, parse_inline_atoms, wrap_atoms};
 use crate::tui_app::selection::{RenderedLine, cell_width};
 use crate::tui_app::theme::{
@@ -53,7 +56,7 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                 current_code.clear();
                 let lang = rest.trim();
                 let header_label = if lang.is_empty() {
-                    "code".to_owned()
+                    t!(app::CODE_FALLBACK).into_owned()
                 } else {
                     lang.to_owned()
                 };
@@ -65,7 +68,7 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                                 text_muted_style().add_modifier(Modifier::BOLD),
                             ),
                             Span::styled(
-                                "[copy]",
+                                t!(app::COPY_BUTTON),
                                 Style::default()
                                     .fg(tool_color())
                                     .bg(surface_bg())
