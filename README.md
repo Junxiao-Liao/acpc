@@ -121,3 +121,16 @@ Opt-in verbose diagnostics:
 - `--trace-acp` or `ACPC_LOG_ACP=1` — raw ACP wire frames per session in `<data-dir>/logs/acp-wire-<session-id>.jsonl`
 
 All diagnostic output is secret-redacted (bearer tokens, bridge tokens, credential fields) before it reaches any file or failure report, and never writes to the terminal.
+
+## Development checks
+
+Build the workspace (including the compiled ACP fixture) before running the Rust end-to-end suite:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --locked --all-targets -- -D warnings
+cargo build --workspace --locked
+cargo nextest run --locked -p acpc-e2e
+```
+
+CI runs the full Rust suite on Linux and the Rust static rules on all three platforms. Legacy checks remain enabled for coverage not yet migrated to Rust.
