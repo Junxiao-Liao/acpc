@@ -186,12 +186,21 @@ fn render_model_picker_dock(
     );
     let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
     let loading_label = match state.pending_op_kind() {
-        Some(PendingOpKind::ProbingHarness(label)) => Some(t!(tiers::PROBING_HARNESS, id = label).into_owned()),
+        Some(PendingOpKind::ProbingHarness(label)) => {
+            Some(t!(tiers::PROBING_HARNESS, id = label).into_owned())
+        }
         _ if picker.loading => Some(t!(tiers::PICKER_LOADING_MODELS, spin = spin).into_owned()),
         _ => None,
     };
     let desired = (result.matches.len().clamp(3, 12) + 6) as u16;
-    let inner = render_dock_chrome(frame, area, desired, &picker.title, t!(tiers::PICKER_ESC_CLOSE).as_ref(), hit_map);
+    let inner = render_dock_chrome(
+        frame,
+        area,
+        desired,
+        &picker.title,
+        t!(tiers::PICKER_ESC_CLOSE).as_ref(),
+        hit_map,
+    );
     if inner.height < 4 || inner.width < 16 {
         return;
     }
@@ -226,8 +235,12 @@ fn render_model_picker_dock(
         row_focus_bg(),
     ));
     let count_badge = if result.matches.len() < result.total_available {
-        t!(tiers::PICKER_SHOWING, shown = result.matches.len(), total = result.total_available)
-            .into_owned()
+        t!(
+            tiers::PICKER_SHOWING,
+            shown = result.matches.len(),
+            total = result.total_available
+        )
+        .into_owned()
     } else {
         t!(tiers::PICKER_TOTAL, total = result.total_available).into_owned()
     };

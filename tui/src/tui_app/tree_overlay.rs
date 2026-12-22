@@ -51,7 +51,10 @@ pub async fn open_tree_overlay(
     let turns = match turn_index(store, source).await {
         Ok(turns) => turns,
         Err(error) => {
-            state.set_toast(t!(overlays::TREE_UNAVAILABLE, error = error).into_owned(), ToastKind::Error);
+            state.set_toast(
+                t!(overlays::TREE_UNAVAILABLE, error = error).into_owned(),
+                ToastKind::Error,
+            );
             return;
         }
     };
@@ -65,7 +68,13 @@ pub async fn open_tree_overlay(
                 .filter(|node| {
                     node.parent_session_id == Some(source) && node.fork_seq == Some(mark.seq)
                 })
-                .map(|node| t!(overlays::BRANCH_LABEL, id = &node.logical_session_id.to_string()[..8]).into_owned())
+                .map(|node| {
+                    t!(
+                        overlays::BRANCH_LABEL,
+                        id = &node.logical_session_id.to_string()[..8]
+                    )
+                    .into_owned()
+                })
                 .collect();
             TreeRow {
                 seq: mark.seq,

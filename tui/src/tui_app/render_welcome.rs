@@ -56,15 +56,24 @@ pub(super) fn render_welcome(
         ]),
         Line::raw(""),
         Line::from(vec![
-            Span::styled(t!(app::WELCOME_HARNESS), Style::default().fg(text_faint_color())),
+            Span::styled(
+                t!(app::WELCOME_HARNESS),
+                Style::default().fg(text_faint_color()),
+            ),
             Span::styled(harness_label, text_strong_style()),
         ]),
         Line::from(vec![
-            Span::styled(t!(app::WELCOME_TIERS), Style::default().fg(text_faint_color())),
+            Span::styled(
+                t!(app::WELCOME_TIERS),
+                Style::default().fg(text_faint_color()),
+            ),
             Span::styled(state.tier_summary(), Style::default().fg(tool_color())),
         ]),
         Line::from(vec![
-            Span::styled(t!(app::WELCOME_WORKSPACE), Style::default().fg(text_faint_color())),
+            Span::styled(
+                t!(app::WELCOME_WORKSPACE),
+                Style::default().fg(text_faint_color()),
+            ),
             Span::styled(cwd, text_muted_style()),
         ]),
         Line::raw(""),

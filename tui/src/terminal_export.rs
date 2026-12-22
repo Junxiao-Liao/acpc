@@ -55,7 +55,11 @@ pub async fn render_transcript_markdown(
                     if let Some(answers) = answers {
                         out.push_str(&t!(app::EXPORT_QA_SECTION));
                         for answer in &answers {
-                            out.push_str(&t!(app::EXPORT_QA_LINE, question = answer.question, answer = answer.answer));
+                            out.push_str(&t!(
+                                app::EXPORT_QA_LINE,
+                                question = answer.question,
+                                answer = answer.answer
+                            ));
                             if let Some(note) = &answer.note {
                                 out.push_str(&t!(app::EXPORT_QA_NOTE, note = note));
                             }
@@ -63,7 +67,10 @@ pub async fn render_transcript_markdown(
                         }
                         out.push('\n');
                     } else {
-                        out.push_str(&t!(app::EXPORT_FORM_OUTCOME_SECTION, outcome = format!("{outcome:?}")));
+                        out.push_str(&t!(
+                            app::EXPORT_FORM_OUTCOME_SECTION,
+                            outcome = format!("{outcome:?}")
+                        ));
                     }
                 }
                 _ => {}

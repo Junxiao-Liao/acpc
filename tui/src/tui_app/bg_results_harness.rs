@@ -30,7 +30,10 @@ pub fn apply_harness_saved(
             screen.status_is_error = true;
         }
         if !handled {
-            state.set_toast(t!(app::SAVE_FAILED, error = err).into_owned(), ToastKind::Error);
+            state.set_toast(
+                t!(app::SAVE_FAILED, error = err).into_owned(),
+                ToastKind::Error,
+            );
         }
         return;
     }
@@ -85,7 +88,10 @@ pub fn apply_harness_deleted(
             screen.status = t!(app::DELETE_FAILED, error = err).into_owned();
             screen.status_is_error = true;
         } else {
-            state.set_toast(t!(app::DELETE_FAILED, error = err).into_owned(), ToastKind::Error);
+            state.set_toast(
+                t!(app::DELETE_FAILED, error = err).into_owned(),
+                ToastKind::Error,
+            );
         }
         return;
     }

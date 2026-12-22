@@ -312,8 +312,15 @@ fn pointer_up(
             state.screen_selection = None;
             if let Some(text) = extract_markdown(&metrics.transcript_cache.lines, &sel) {
                 let _ = copy_text(&text);
-                let label = if count == 2 { t!(app::WORD) } else { t!(app::LINE) };
-                state.set_toast(t!(app::COPIED_LABEL, label = label).into_owned(), ToastKind::Success);
+                let label = if count == 2 {
+                    t!(app::WORD)
+                } else {
+                    t!(app::LINE)
+                };
+                state.set_toast(
+                    t!(app::COPIED_LABEL, label = label).into_owned(),
+                    ToastKind::Success,
+                );
             }
         }
     }

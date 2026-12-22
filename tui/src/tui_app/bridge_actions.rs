@@ -104,7 +104,10 @@ pub async fn enable_bridge(
             }
             Err(error) => {
                 state.bridge_active = false;
-                state.set_toast(t!(bridge::CONNECT_FAILED, error = error).into_owned(), ToastKind::Error);
+                state.set_toast(
+                    t!(bridge::CONNECT_FAILED, error = error).into_owned(),
+                    ToastKind::Error,
+                );
             }
         }
     } else {
@@ -115,10 +118,7 @@ pub async fn enable_bridge(
                 ToastKind::Success,
             );
         } else {
-            state.set_toast(
-                t!(bridge::ENABLED_DEFERRED).into_owned(),
-                ToastKind::Info,
-            );
+            state.set_toast(t!(bridge::ENABLED_DEFERRED).into_owned(), ToastKind::Info);
         }
     }
 }
@@ -167,5 +167,8 @@ pub async fn clear_bridge(
         old.cancel.cancel();
     }
     state.bridge_active = false;
-    state.set_toast(t!(bridge::CREDENTIALS_CLEARED).into_owned(), ToastKind::Info);
+    state.set_toast(
+        t!(bridge::CREDENTIALS_CLEARED).into_owned(),
+        ToastKind::Info,
+    );
 }

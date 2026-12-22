@@ -434,7 +434,9 @@ pub(crate) fn build_tier_model_picker(
         .get(harness_id)
         .map(|default| default.model.as_str())
     {
-        Some(model) if !model.is_empty() => t!(tiers::INHERIT_HARNESS_DEFAULT_MODEL, model = model).into_owned(),
+        Some(model) if !model.is_empty() => {
+            t!(tiers::INHERIT_HARNESS_DEFAULT_MODEL, model = model).into_owned()
+        }
         _ => t!(tiers::INHERIT_HARNESS_DEFAULT).into_owned(),
     };
     models.insert(
@@ -467,7 +469,12 @@ pub(crate) fn build_tier_model_picker(
         model_efforts.insert(model, effort);
     }
     let mut picker = ModelPickerState {
-        title: t!(tiers::PICKER_TITLE_TIER, tier = tier.label(), harness = harness_id).into_owned(),
+        title: t!(
+            tiers::PICKER_TITLE_TIER,
+            tier = tier.label(),
+            harness = harness_id
+        )
+        .into_owned(),
         harness_id: harness_id.to_owned(),
         models,
         current_model: non_empty(current),

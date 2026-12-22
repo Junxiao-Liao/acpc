@@ -1,12 +1,12 @@
 use std::borrow::Cow;
 
 use acpc_core::RegistryResolution;
-use rust_i18n::t;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
+use rust_i18n::t;
 
 use crate::strings::{app, connect};
 use crate::tui_app::background::PendingOpKind;
@@ -111,8 +111,16 @@ fn build_connect_hints(
 ) -> Vec<(&'static str, Cow<'static, str>, Option<HitTarget>)> {
     if connect.pending_consent.is_some() {
         return vec![
-            ("Enter/y", t!(app::HINT_CONFIRM), Some(HitTarget::ConnectConsentConfirm)),
-            ("Esc/n", t!(app::HINT_CANCEL), Some(HitTarget::ConnectConsentCancel)),
+            (
+                "Enter/y",
+                t!(app::HINT_CONFIRM),
+                Some(HitTarget::ConnectConsentConfirm),
+            ),
+            (
+                "Esc/n",
+                t!(app::HINT_CANCEL),
+                Some(HitTarget::ConnectConsentCancel),
+            ),
         ];
     }
     if connect.login.is_some() {
@@ -122,8 +130,16 @@ fn build_connect_hints(
         return vec![
             ("↑↓", t!(app::HINT_MOVE), None),
             ("←→", t!(app::HINT_CURSOR_BUTTON), None),
-            ("Enter", t!(app::HINT_NEXT_SAVE), Some(HitTarget::FormSaveButton)),
-            ("Esc", t!(app::HINT_CANCEL), Some(HitTarget::FormCancelButton)),
+            (
+                "Enter",
+                t!(app::HINT_NEXT_SAVE),
+                Some(HitTarget::FormSaveButton),
+            ),
+            (
+                "Esc",
+                t!(app::HINT_CANCEL),
+                Some(HitTarget::FormCancelButton),
+            ),
         ];
     }
     if connect.filtering {
@@ -403,7 +419,11 @@ fn render_registry_pane(
     let focused = connect.active_pane == ConnectPane::Registry;
     hit_map.push_scroll_zone(area, ScrollZone::ConnectRight);
     let title = match connect.registry_synced_at_ms {
-        Some(_) => t!(connect::PANE_REGISTRY_COUNT, count = connect.registry_agents.len()).into_owned(),
+        Some(_) => t!(
+            connect::PANE_REGISTRY_COUNT,
+            count = connect.registry_agents.len()
+        )
+        .into_owned(),
         None => t!(connect::PANE_REGISTRY).into_owned(),
     };
     render_pane_header(
@@ -512,9 +532,11 @@ fn render_registry_pane(
         let abs_idx = scroll + offset;
         let selected = focused && !connect.filtering && abs_idx == connect.right_selected;
         let (badge, detail, color) = match &agent.resolution {
-            RegistryResolution::LocalBinary { command, args } => {
-                (t!(connect::BADGE_PATH), format_cmd_line(command, args), ok_color())
-            }
+            RegistryResolution::LocalBinary { command, args } => (
+                t!(connect::BADGE_PATH),
+                format_cmd_line(command, args),
+                ok_color(),
+            ),
             RegistryResolution::PackageRunner {
                 runner,
                 runner_available,

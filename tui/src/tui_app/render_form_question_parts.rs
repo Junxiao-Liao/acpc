@@ -216,7 +216,11 @@ pub(super) fn render_review_body(
     }
     lines.push((Line::raw(""), None));
     let actions = [
-        (t!(app::SUBMIT_ANSWERS), HitTarget::FormSubmit, accent_color()),
+        (
+            t!(app::SUBMIT_ANSWERS),
+            HitTarget::FormSubmit,
+            accent_color(),
+        ),
         (t!(app::DECLINE), HitTarget::FormDecline, text_muted_color()),
         (t!(app::CANCEL), HitTarget::FormCancel, text_muted_color()),
     ];

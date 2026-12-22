@@ -409,7 +409,10 @@ pub fn bounded_text(text: &str) -> String {
         .collect::<Vec<_>>();
     if filtered.len() > MAX_WORKER_TEXT_CHARS {
         let kept = filtered[..MAX_WORKER_TEXT_CHARS].iter().collect::<String>();
-        format!("{kept}\n{}", t!(app::TRUNCATED_DISPLAY_CAP, max = MAX_WORKER_TEXT_CHARS))
+        format!(
+            "{kept}\n{}",
+            t!(app::TRUNCATED_DISPLAY_CAP, max = MAX_WORKER_TEXT_CHARS)
+        )
     } else {
         filtered.into_iter().collect()
     }

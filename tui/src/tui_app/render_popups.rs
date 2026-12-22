@@ -206,6 +206,9 @@ pub(crate) fn render_file_popup(
         .border_type(BorderType::Rounded)
         .style(Style::default().bg(surface_bg()))
         .border_style(Style::default().fg(border_focus_color()).bg(surface_bg()))
-        .title(Span::styled(t!(commands::FILES_POPUP_TITLE), text_muted_style().bg(surface_bg())));
+        .title(Span::styled(
+            t!(commands::FILES_POPUP_TITLE),
+            text_muted_style().bg(surface_bg()),
+        ));
     frame.render_widget(Paragraph::new(lines).block(block), popup);
 }

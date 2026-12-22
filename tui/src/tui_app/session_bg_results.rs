@@ -47,10 +47,7 @@ pub async fn apply_session_bg_result(
                         if let Some(text) = initial_prompt {
                             state.editor.set_text(text);
                         }
-                        state.set_toast(
-                            t!(app::LAUNCH_DISCARDED).into_owned(),
-                            ToastKind::Error,
-                        );
+                        state.set_toast(t!(app::LAUNCH_DISCARDED).into_owned(), ToastKind::Error);
                         return;
                     }
                     if let Some(old_bridge) = bridge.take() {
@@ -65,7 +62,10 @@ pub async fn apply_session_bg_result(
                         && let Err(error) = started.live.submit(text.clone()).await
                     {
                         state.editor.set_text(text);
-                        state.set_toast(t!(app::PROMPT_ERROR, error = error).into_owned(), ToastKind::Error);
+                        state.set_toast(
+                            t!(app::PROMPT_ERROR, error = error).into_owned(),
+                            ToastKind::Error,
+                        );
                     }
                     let queued = std::mem::take(&mut state.queued_launch_prompts);
                     for text in queued {
@@ -102,7 +102,10 @@ pub async fn apply_session_bg_result(
                     if let Some(text) = initial_prompt {
                         state.editor.set_text(text);
                     }
-                    state.set_toast(t!(app::LAUNCH_FAILED, error = error).into_owned(), ToastKind::Error);
+                    state.set_toast(
+                        t!(app::LAUNCH_FAILED, error = error).into_owned(),
+                        ToastKind::Error,
+                    );
                     if active.is_none() && state.harness.is_empty() {
                         let snapshot = state.cached_setup.clone().unwrap_or_default();
                         let mut connect =
@@ -134,15 +137,22 @@ pub async fn apply_session_bg_result(
                     state.workers.clear();
                     if let Some(Err(error)) = post_model_outcome {
                         state.set_toast(
-                            t!(app::SWITCHED_MODEL_FAILED, target = target, error = error).into_owned(),
+                            t!(app::SWITCHED_MODEL_FAILED, target = target, error = error)
+                                .into_owned(),
                             ToastKind::Error,
                         );
                     } else {
-                        state.set_toast(t!(app::SWITCHED_TO, target = target).into_owned(), ToastKind::Success);
+                        state.set_toast(
+                            t!(app::SWITCHED_TO, target = target).into_owned(),
+                            ToastKind::Success,
+                        );
                     }
                 }
                 Err(error) => {
-                    state.set_toast(t!(app::SWITCH_FAILED, error = error).into_owned(), ToastKind::Error);
+                    state.set_toast(
+                        t!(app::SWITCH_FAILED, error = error).into_owned(),
+                        ToastKind::Error,
+                    );
                 }
             }
         }

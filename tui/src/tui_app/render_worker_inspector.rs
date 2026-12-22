@@ -42,7 +42,11 @@ pub fn render_worker_inspector(
     let body = render_screen_chrome(
         frame,
         area,
-        &["acpc", t!(app::BREADCRUMB_WORKERS).as_ref(), t!(app::BREADCRUMB_INSPECTOR).as_ref()],
+        &[
+            "acpc",
+            t!(app::BREADCRUMB_WORKERS).as_ref(),
+            t!(app::BREADCRUMB_INSPECTOR).as_ref(),
+        ],
         right_spans,
         &hints,
         hit_map,

@@ -67,7 +67,8 @@ pub(crate) fn open_tiers(
     screen.loading = true;
     state.overlay = Some(Overlay::Tiers(Box::new(screen)));
     let op_id = if state.pending_op.is_none() {
-        let (op_id, _) = state.start_pending_op(PendingOpKind::LoadingSetup, t!(tiers::LOADING_SETUP));
+        let (op_id, _) =
+            state.start_pending_op(PendingOpKind::LoadingSetup, t!(tiers::LOADING_SETUP));
         Some(op_id)
     } else {
         None

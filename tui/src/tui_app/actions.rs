@@ -55,7 +55,10 @@ pub async fn apply_idle_action(
             if let Some(live) = active.as_ref() {
                 if let Err(error) = live.live.submit(text.clone()).await {
                     state.editor.set_text(text);
-                    state.set_toast(t!(app::PROMPT_ERROR, error = error).into_owned(), ToastKind::Error);
+                    state.set_toast(
+                        t!(app::PROMPT_ERROR, error = error).into_owned(),
+                        ToastKind::Error,
+                    );
                 }
             } else if state.pending_op_blocks_launch() {
                 state.queued_launch_prompts.push(text);
@@ -87,8 +90,10 @@ pub async fn apply_idle_action(
             open_connect(store, bg_tx, state, false);
         }
         UiAction::SyncRegistry => {
-            let (op_id, cancel) =
-                state.start_pending_op(PendingOpKind::SyncingRegistry, t!(app::OP_SYNCING_REGISTRY).into_owned());
+            let (op_id, cancel) = state.start_pending_op(
+                PendingOpKind::SyncingRegistry,
+                t!(app::OP_SYNCING_REGISTRY).into_owned(),
+            );
             spawn_sync_registry(op_id, store.clone(), cancel, bg_tx.clone());
         }
         UiAction::ProbeHarness {
@@ -272,8 +277,10 @@ pub async fn apply_idle_action(
                 return;
             }
             history_actions::shutdown_replacement(active, bridge, state).await;
-            let (op_id, cancel) =
-                state.start_pending_op(PendingOpKind::ResumingSession, t!(app::OP_RESUMING).into_owned());
+            let (op_id, cancel) = state.start_pending_op(
+                PendingOpKind::ResumingSession,
+                t!(app::OP_RESUMING).into_owned(),
+            );
             spawn_resume_session(
                 op_id,
                 store.clone(),
@@ -332,7 +339,10 @@ pub async fn apply_idle_action(
                             }
                         }
                         Err(error) => {
-                            state.set_toast(t!(app::LOGIN_FAILED, error = error).into_owned(), ToastKind::Error);
+                            state.set_toast(
+                                t!(app::LOGIN_FAILED, error = error).into_owned(),
+                                ToastKind::Error,
+                            );
                         }
                     },
                     None => {
@@ -342,7 +352,10 @@ pub async fn apply_idle_action(
                         );
                     }
                 },
-                Err(error) => state.set_toast(t!(app::LOGIN_FAILED, error = error).into_owned(), ToastKind::Error),
+                Err(error) => state.set_toast(
+                    t!(app::LOGIN_FAILED, error = error).into_owned(),
+                    ToastKind::Error,
+                ),
             }
         }
         UiAction::OpenBridgeOverlay => open_bridge_overlay(store, bridge_config, state).await,
@@ -377,7 +390,10 @@ pub(crate) fn open_connect(
     connect.loading = true;
     state.overlay = Some(Overlay::Connect(Box::new(connect)));
     let op_id = if state.pending_op.is_none() {
-        let (op_id, _) = state.start_pending_op(PendingOpKind::LoadingSetup, t!(app::OP_LOADING_CLIENTS).into_owned());
+        let (op_id, _) = state.start_pending_op(
+            PendingOpKind::LoadingSetup,
+            t!(app::OP_LOADING_CLIENTS).into_owned(),
+        );
         Some(op_id)
     } else {
         None

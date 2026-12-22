@@ -29,8 +29,10 @@ pub async fn fork_session(
     let source = live.logical_session_id;
     let cwd = state.local_cwd.clone();
     history_actions::shutdown_replacement(active, bridge, state).await;
-    let (op_id, cancel) =
-        state.start_pending_op(PendingOpKind::ResumingSession, t!(app::OP_FORKING).into_owned());
+    let (op_id, cancel) = state.start_pending_op(
+        PendingOpKind::ResumingSession,
+        t!(app::OP_FORKING).into_owned(),
+    );
     spawn_fork_session(
         op_id,
         store.clone(),
@@ -81,7 +83,10 @@ pub async fn export_transcript(
         {
             Ok(rendered) => rendered,
             Err(error) => {
-                state.set_toast(t!(app::EXPORT_FAILED, error = error).into_owned(), ToastKind::Error);
+                state.set_toast(
+                    t!(app::EXPORT_FAILED, error = error).into_owned(),
+                    ToastKind::Error,
+                );
                 return;
             }
         };
@@ -94,7 +99,10 @@ pub async fn export_transcript(
             );
         }
         Err(error) => {
-            state.set_toast(t!(app::EXPORT_FAILED, error = error).into_owned(), ToastKind::Error);
+            state.set_toast(
+                t!(app::EXPORT_FAILED, error = error).into_owned(),
+                ToastKind::Error,
+            );
         }
     }
 }

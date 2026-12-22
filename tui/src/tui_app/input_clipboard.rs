@@ -76,7 +76,10 @@ pub(crate) fn copy_active_selection(state: &mut TuiState, metrics: &RenderMetric
     {
         let _ = copy_text(&text);
         let lines = text.lines().count().max(1);
-        state.set_toast(t!(app::COPIED_LINES, lines = lines).into_owned(), ToastKind::Success);
+        state.set_toast(
+            t!(app::COPIED_LINES, lines = lines).into_owned(),
+            ToastKind::Success,
+        );
         return true;
     }
     false

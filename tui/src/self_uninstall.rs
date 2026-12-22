@@ -23,7 +23,10 @@ pub fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
         println!("{}", t!(cli::UNINSTALL_REMOVE_HEADER));
         println!(
             "{}",
-            t!(cli::UNINSTALL_REMOVE_BINARY_LINE, path = target_exe.display())
+            t!(
+                cli::UNINSTALL_REMOVE_BINARY_LINE,
+                path = target_exe.display()
+            )
         );
         if purge {
             println!(
@@ -32,7 +35,10 @@ pub fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
             );
             println!(
                 "{}",
-                t!(cli::UNINSTALL_REMOVE_PATH_LINE, path = install_dir.display())
+                t!(
+                    cli::UNINSTALL_REMOVE_PATH_LINE,
+                    path = install_dir.display()
+                )
             );
         }
         print!("{}", t!(cli::UNINSTALL_CONFIRM_PROMPT));
@@ -46,18 +52,27 @@ pub fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
     }
 
     remove_executable(&target_exe)?;
-    println!("{}", t!(cli::UNINSTALL_BINARY_REMOVED, path = target_exe.display()));
+    println!(
+        "{}",
+        t!(cli::UNINSTALL_BINARY_REMOVED, path = target_exe.display())
+    );
 
     if purge {
         if data_dir.exists() {
             fs::remove_dir_all(data_dir).with_context(|| {
                 t!(cli::UNINSTALL_DATA_REMOVE_FAILED, path = data_dir.display()).into_owned()
             })?;
-            println!("{}", t!(cli::UNINSTALL_DATA_REMOVED, path = data_dir.display()));
+            println!(
+                "{}",
+                t!(cli::UNINSTALL_DATA_REMOVED, path = data_dir.display())
+            );
         }
         remove_path_entries(&install_dir);
     } else if data_dir.exists() {
-        println!("{}", t!(cli::UNINSTALL_DATA_KEPT, path = data_dir.display()));
+        println!(
+            "{}",
+            t!(cli::UNINSTALL_DATA_KEPT, path = data_dir.display())
+        );
     }
 
     println!("{}", t!(cli::UNINSTALL_DONE));
@@ -76,8 +91,13 @@ fn remove_executable(target_exe: &Path) -> anyhow::Result<()> {
     {
         let pending = target_exe.with_extension("exe.uninstall");
         let _ = fs::remove_file(&pending);
-        fs::rename(target_exe, &pending)
-            .with_context(|| t!(cli::UNINSTALL_CANNOT_REMOVE_PLAIN, path = target_exe.display()).into_owned())?;
+        fs::rename(target_exe, &pending).with_context(|| {
+            t!(
+                cli::UNINSTALL_CANNOT_REMOVE_PLAIN,
+                path = target_exe.display()
+            )
+            .into_owned()
+        })?;
         let escaped = pending.display().to_string().replace('"', "\"\"");
         let _ = std::process::Command::new("cmd")
             .args([
@@ -115,7 +135,10 @@ fn remove_path_entries(install_dir: &Path) {
             updated.push('\n');
         }
         if fs::write(&profile, updated).is_ok() {
-            println!("{}", t!(cli::UNINSTALL_PATH_ENTRY_REMOVED, path = profile.display()));
+            println!(
+                "{}",
+                t!(cli::UNINSTALL_PATH_ENTRY_REMOVED, path = profile.display())
+            );
         }
     }
 }
@@ -139,6 +162,12 @@ fn remove_path_entries(install_dir: &Path) {
         .status()
         && status.success()
     {
-        println!("{}", t!(cli::UNINSTALL_USER_PATH_REMOVED, path = install_dir.display()));
+        println!(
+            "{}",
+            t!(
+                cli::UNINSTALL_USER_PATH_REMOVED,
+                path = install_dir.display()
+            )
+        );
     }
 }

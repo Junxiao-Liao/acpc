@@ -7,10 +7,10 @@ use tokio::sync::mpsc;
 
 use rust_i18n::t;
 
-use crate::strings::{app, bridge};
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
 };
+use crate::strings::{app, bridge};
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::session_ops::SwitchHarnessRequest;
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, spawn_switch_harness};

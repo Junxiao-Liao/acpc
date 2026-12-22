@@ -44,7 +44,9 @@ impl PlatformAsset {
                 extension: "zip",
                 binary_name: "acpc.exe",
             }),
-            (os, arch) => bail!(t!(cli::UPDATE_NO_PREBUILT_ASSET, os = os, arch = arch).to_string()),
+            (os, arch) => {
+                bail!(t!(cli::UPDATE_NO_PREBUILT_ASSET, os = os, arch = arch).to_string())
+            }
         }
     }
 
@@ -98,7 +100,11 @@ pub async fn run(
         } else {
             println!(
                 "{}",
-                t!(cli::UPDATE_AVAILABLE, current = current_version, tag = resolved_tag)
+                t!(
+                    cli::UPDATE_AVAILABLE,
+                    current = current_version,
+                    tag = resolved_tag
+                )
             );
         }
         return Ok(());
@@ -117,12 +123,16 @@ pub async fn run(
 
     println!(
         "{}",
-        t!(cli::UPDATE_DOWNLOADING, tag = resolved_tag, target = asset.target)
+        t!(
+            cli::UPDATE_DOWNLOADING,
+            tag = resolved_tag,
+            target = asset.target
+        )
     );
     let archive_bytes = fetch_bytes(&client, &archive_url, MAX_ARCHIVE_BYTES).await?;
     let sums_bytes = fetch_bytes(&client, &sums_url, MAX_SUMS_BYTES).await?;
-    let sums_text =
-        String::from_utf8(sums_bytes).map_err(|_| anyhow!(t!(cli::UPDATE_SUMS_INVALID_UTF8).to_string()))?;
+    let sums_text = String::from_utf8(sums_bytes)
+        .map_err(|_| anyhow!(t!(cli::UPDATE_SUMS_INVALID_UTF8).to_string()))?;
 
     println!("{}", t!(cli::UPDATE_VERIFYING));
     verify_checksum(&sums_text, &archive_name, &archive_bytes)?;
@@ -133,14 +143,24 @@ pub async fn run(
         .parent()
         .ok_or_else(|| anyhow!(t!(cli::EXE_NO_PARENT_DIRECTORY).to_string()))?;
 
-    println!("{}", t!(cli::UPDATE_INSTALLING, path = target_exe.display()));
+    println!(
+        "{}",
+        t!(cli::UPDATE_INSTALLING, path = target_exe.display())
+    );
     let temp_dir = TempDir::create()?;
     let archive_path = temp_dir.path.join(&archive_name);
     fs::write(&archive_path, &archive_bytes)?;
     let extracted_bin = extract_binary(&archive_path, &temp_dir.path, &asset)?;
     replace_executable(&extracted_bin, &target_exe, install_dir)?;
 
-    println!("{}", t!(cli::UPDATE_UPDATED, current = current_version, tag = resolved_tag));
+    println!(
+        "{}",
+        t!(
+            cli::UPDATE_UPDATED,
+            current = current_version,
+            tag = resolved_tag
+        )
+    );
     Ok(())
 }
 
@@ -167,7 +187,14 @@ async fn fetch_latest_tag(client: &reqwest::Client, api_base: &str) -> anyhow::R
 async fn fetch_bytes(client: &reqwest::Client, url: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
     let response = client.get(url).send().await?;
     if !response.status().is_success() {
-        bail!(t!(cli::UPDATE_DOWNLOAD_FAILED, url = url, status = response.status()).to_string());
+        bail!(
+            t!(
+                cli::UPDATE_DOWNLOAD_FAILED,
+                url = url,
+                status = response.status()
+            )
+            .to_string()
+        );
     }
     let bytes = response.bytes().await?;
     ensure!(
@@ -250,7 +277,10 @@ fn extract_binary(
             .arg(&extract_dir)
             .status()
             .context(t!(cli::UPDATE_TAR_RUN_FAILED).to_string())?;
-        ensure!(status.success(), t!(cli::UPDATE_TAR_EXTRACTION_FAILED).to_string());
+        ensure!(
+            status.success(),
+            t!(cli::UPDATE_TAR_EXTRACTION_FAILED).to_string()
+        );
     }
     #[cfg(windows)]
     {
@@ -263,12 +293,19 @@ fn extract_binary(
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .status()
             .context(t!(cli::UPDATE_POWERSHELL_RUN_FAILED).to_string())?;
-        ensure!(status.success(), t!(cli::UPDATE_ZIP_EXTRACTION_FAILED).to_string());
+        ensure!(
+            status.success(),
+            t!(cli::UPDATE_ZIP_EXTRACTION_FAILED).to_string()
+        );
     }
     let binary = extract_dir.join(asset.binary_name);
     ensure!(
         binary.is_file(),
-        t!(cli::UPDATE_BINARY_MISSING_IN_ARCHIVE, binary = asset.binary_name).to_string()
+        t!(
+            cli::UPDATE_BINARY_MISSING_IN_ARCHIVE,
+            binary = asset.binary_name
+        )
+        .to_string()
     );
     Ok(binary)
 }
@@ -280,9 +317,8 @@ fn replace_executable(
 ) -> anyhow::Result<()> {
     let pid = std::process::id();
     let staged = install_dir.join(format!(".acpc.update.{pid}.tmp"));
-    fs::copy(new_binary, &staged).with_context(|| {
-        t!(cli::UPDATE_CANNOT_WRITE, path = install_dir.display()).into_owned()
-    })?;
+    fs::copy(new_binary, &staged)
+        .with_context(|| t!(cli::UPDATE_CANNOT_WRITE, path = install_dir.display()).into_owned())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

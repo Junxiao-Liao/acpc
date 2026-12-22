@@ -131,7 +131,8 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         let load_error = snapshot.load_error.clone();
                         connect.apply_snapshot(snapshot);
                         if let Some(error) = load_error {
-                            connect.status = t!(connect::DATA_LOAD_FAILED, error = error).into_owned();
+                            connect.status =
+                                t!(connect::DATA_LOAD_FAILED, error = error).into_owned();
                             connect.status_is_error = true;
                         } else {
                             connect.status = t!(app::SYNCED_AGENTS, count = count).into_owned();
@@ -141,7 +142,8 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         let load_error = snapshot.load_error.clone();
                         screen.apply_snapshot(snapshot, &state.harness);
                         if let Some(error) = load_error {
-                            screen.status = t!(tiers::CONFIG_LOAD_FAILED, error = error).into_owned();
+                            screen.status =
+                                t!(tiers::CONFIG_LOAD_FAILED, error = error).into_owned();
                             screen.status_is_error = true;
                         } else {
                             screen.status = t!(app::SYNCED_AGENTS, count = count).into_owned();
@@ -151,7 +153,10 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         handled = false;
                     }
                     if !handled {
-                        state.set_toast(t!(app::SYNCED_AGENTS, count = count).into_owned(), ToastKind::Success);
+                        state.set_toast(
+                            t!(app::SYNCED_AGENTS, count = count).into_owned(),
+                            ToastKind::Success,
+                        );
                     }
                 }
                 Err(error) => {
@@ -166,7 +171,10 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         handled = false;
                     }
                     if !handled {
-                        state.set_toast(t!(app::REGISTRY_SYNC_FAILED, error = error).into_owned(), ToastKind::Error);
+                        state.set_toast(
+                            t!(app::REGISTRY_SYNC_FAILED, error = error).into_owned(),
+                            ToastKind::Error,
+                        );
                     }
                 }
             }
@@ -236,7 +244,8 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                     } else if let Some(Overlay::Tiers(screen)) = state.overlay.as_mut() {
                         overlay_handled = true;
                         apply_probe_to_tiers(screen, harness_id.as_deref(), &resolved, &result);
-                        screen.status = t!(app::PROBE_RESULT, label = label, summary = summary).into_owned();
+                        screen.status =
+                            t!(app::PROBE_RESULT, label = label, summary = summary).into_owned();
                         screen.status_is_error = false;
                     } else if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut()
                         && harness_id.as_deref() == Some(picker.harness_id.as_str())
@@ -310,7 +319,10 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         picker.loading = picker.probing_model.is_some();
                     }
                     if !overlay_handled {
-                        state.set_toast(t!(app::PROBE_RESULT, label = label, summary = summary).into_owned(), ToastKind::Success);
+                        state.set_toast(
+                            t!(app::PROBE_RESULT, label = label, summary = summary).into_owned(),
+                            ToastKind::Success,
+                        );
                     }
                 }
                 Err(error) => {
@@ -321,11 +333,13 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                             form.probe_status = Some(Err(error.clone()));
                             return;
                         }
-                        connect.status = t!(app::PROBE_FAILED, label = label, error = error).into_owned();
+                        connect.status =
+                            t!(app::PROBE_FAILED, label = label, error = error).into_owned();
                         connect.status_is_error = true;
                     } else if let Some(Overlay::Tiers(screen)) = state.overlay.as_mut() {
                         overlay_handled = true;
-                        screen.status = t!(app::PROBE_FAILED, label = label, error = error).into_owned();
+                        screen.status =
+                            t!(app::PROBE_FAILED, label = label, error = error).into_owned();
                         screen.status_is_error = true;
                     }
                     if let Some(Overlay::ModelPicker(picker)) = state.overlay.as_mut()
@@ -411,7 +425,10 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         screen.status = t!(app::TIER_UPDATE_FAILED, error = error).into_owned();
                         screen.status_is_error = true;
                     } else {
-                        state.set_toast(t!(app::TIER_UPDATE_FAILED, error = error).into_owned(), ToastKind::Error);
+                        state.set_toast(
+                            t!(app::TIER_UPDATE_FAILED, error = error).into_owned(),
+                            ToastKind::Error,
+                        );
                     }
                     return;
                 }
@@ -451,7 +468,9 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             crate::tui_app::tiers_state::mark_tiers_saved(state, &apply);
             if let Some(error) = model_error {
                 let message = match switched_to {
-                    Some(target) => t!(app::SWITCHED_MODEL_FAILED, target = target, error = error).into_owned(),
+                    Some(target) => {
+                        t!(app::SWITCHED_MODEL_FAILED, target = target, error = error).into_owned()
+                    }
                     None => t!(app::TIER_MODEL_UPDATE_FAILED, error = error).into_owned(),
                 };
                 if let Some(Overlay::Tiers(screen)) = state.overlay.as_mut() {

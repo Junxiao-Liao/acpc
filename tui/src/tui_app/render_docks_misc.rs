@@ -46,7 +46,10 @@ pub(crate) fn render_sessions_dock(
         hit_map,
     );
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-    let mut search_spans = vec![Span::styled(t!(overlays::SESSIONS_SEARCH_LABEL), text_muted_style())];
+    let mut search_spans = vec![Span::styled(
+        t!(overlays::SESSIONS_SEARCH_LABEL),
+        text_muted_style(),
+    )];
     search_spans.extend(query.render_spans(
         true,
         t!(overlays::SESSIONS_SEARCH_PLACEHOLDER).as_ref(),

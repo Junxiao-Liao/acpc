@@ -173,12 +173,20 @@ pub(crate) fn render_compact_fields_dock(
         let req = if field.required { "*" } else { "" };
         let value_width = w.saturating_sub(24).max(8);
         let val_spans = match &field.kind {
-            FormFieldKind::Text(input) => {
-                input.render_spans(active, t!(app::FORM_EMPTY_PLACEHOLDER).as_ref(), false, value_width, bg)
-            }
-            FormFieldKind::Number { text, .. } => {
-                text.render_spans(active, t!(app::FORM_NUMBER_PLACEHOLDER).as_ref(), false, value_width, bg)
-            }
+            FormFieldKind::Text(input) => input.render_spans(
+                active,
+                t!(app::FORM_EMPTY_PLACEHOLDER).as_ref(),
+                false,
+                value_width,
+                bg,
+            ),
+            FormFieldKind::Number { text, .. } => text.render_spans(
+                active,
+                t!(app::FORM_NUMBER_PLACEHOLDER).as_ref(),
+                false,
+                value_width,
+                bg,
+            ),
             FormFieldKind::Boolean(b) => vec![Span::styled(
                 if *b {
                     format!("[x] {}", t!(app::BOOL_TRUE))

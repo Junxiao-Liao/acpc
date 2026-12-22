@@ -32,7 +32,12 @@ impl PasteChips {
         let token = if line_count > 1 {
             t!(app::PASTED_LINES, id = self.next_id, count = line_count).into_owned()
         } else {
-            t!(app::PASTED_CHARS, id = self.next_id, count = text.chars().count()).into_owned()
+            t!(
+                app::PASTED_CHARS,
+                id = self.next_id,
+                count = text.chars().count()
+            )
+            .into_owned()
         };
         self.entries
             .push((token.clone(), std::sync::Arc::from(text)));

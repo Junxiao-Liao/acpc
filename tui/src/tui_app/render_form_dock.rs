@@ -42,7 +42,14 @@ fn render_question_dock(
 ) {
     let max_h = ((area.height as usize) * 2 / 3).clamp(10, 26) as u16;
     let footer = question_footer(form, qform);
-    let inner = render_dock_chrome(frame, area, max_h, t!(app::FORM_QUESTIONS_TITLE).as_ref(), t!(app::CTRL_F_HIDE).as_ref(), hit_map);
+    let inner = render_dock_chrome(
+        frame,
+        area,
+        max_h,
+        t!(app::FORM_QUESTIONS_TITLE).as_ref(),
+        t!(app::CTRL_F_HIDE).as_ref(),
+        hit_map,
+    );
     if inner.height < 4 || inner.width < 16 {
         return;
     }
@@ -306,7 +313,13 @@ fn render_question_body(
                     text_muted_style().bg(bg)
                 },
             )];
-            spans.extend(input.render_spans(editing, t!(app::FORM_ANSWER_PLACEHOLDER).as_ref(), false, field_w, bg));
+            spans.extend(input.render_spans(
+                editing,
+                t!(app::FORM_ANSWER_PLACEHOLDER).as_ref(),
+                false,
+                field_w,
+                bg,
+            ));
             lines.push((padded_line(spans, w, bg, editing), None));
             if editing {
                 cursor_pos = Some(((4 + input.cursor_visual_col(field_w)) as u16, row_idx));
@@ -314,7 +327,11 @@ fn render_question_body(
         }
         QuestionKind::Boolean(val) => {
             let focused = focus == QuestionFocus::Options;
-            let label = if *val { t!(app::FORM_YES) } else { t!(app::FORM_NO) };
+            let label = if *val {
+                t!(app::FORM_YES)
+            } else {
+                t!(app::FORM_NO)
+            };
             let bg = if focused {
                 question_focus_bg()
             } else {
@@ -438,15 +455,9 @@ fn question_footer(form: &FormState, qform: &QuestionForm) -> String {
         QuestionKind::SingleChoice { .. } if qform.hide_submit_tab() => {
             t!(app::FORM_FOOTER_SINGLE_SUBMIT).into_owned()
         }
-        QuestionKind::SingleChoice { .. } => {
-            t!(app::FORM_FOOTER_SINGLE_SELECT).into_owned()
-        }
-        QuestionKind::MultiChoice { .. } => {
-            t!(app::FORM_FOOTER_MULTI).into_owned()
-        }
-        QuestionKind::Boolean(_) => {
-            t!(app::FORM_FOOTER_BOOLEAN).into_owned()
-        }
+        QuestionKind::SingleChoice { .. } => t!(app::FORM_FOOTER_SINGLE_SELECT).into_owned(),
+        QuestionKind::MultiChoice { .. } => t!(app::FORM_FOOTER_MULTI).into_owned(),
+        QuestionKind::Boolean(_) => t!(app::FORM_FOOTER_BOOLEAN).into_owned(),
         QuestionKind::Text(_) | QuestionKind::Number { .. } => {
             t!(app::FORM_FOOTER_TEXT).into_owned()
         }

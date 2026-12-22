@@ -127,7 +127,10 @@ pub fn dispatch_click(
             if let Some(code) = metrics.transcript_cache.code_blocks.get(idx) {
                 let _ = copy_text(code);
                 let lines = code.lines().count().max(1);
-                state.set_toast(t!(app::COPIED_CODE, lines = lines).into_owned(), ToastKind::Success);
+                state.set_toast(
+                    t!(app::COPIED_CODE, lines = lines).into_owned(),
+                    ToastKind::Success,
+                );
             }
             UiAction::None
         }

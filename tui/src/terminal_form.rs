@@ -5,7 +5,10 @@ use serde_json::{Map, Value};
 use crate::strings::cli;
 
 pub fn render_form(view: &FormView) {
-    eprintln!("{}", t!(cli::PLAIN_FORM_INPUT_REQUESTED, message = view.card.message));
+    eprintln!(
+        "{}",
+        t!(cli::PLAIN_FORM_INPUT_REQUESTED, message = view.card.message)
+    );
     eprintln!("{}", t!(cli::PLAIN_FORM_CREDENTIAL_WARNING));
     for field in &view.fields {
         let mut details = vec![field.kind.to_owned()];
@@ -18,7 +21,9 @@ pub fn render_form(view: &FormView) {
             details.push(title.clone());
         }
         if !field.options.is_empty() {
-            details.push(t!(cli::PLAIN_FORM_OPTIONS, options = field.options.join(" | ")).into_owned());
+            details.push(
+                t!(cli::PLAIN_FORM_OPTIONS, options = field.options.join(" | ")).into_owned(),
+            );
         }
         eprintln!("- {} ({})", field.name, details.join(", "));
     }

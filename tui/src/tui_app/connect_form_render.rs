@@ -1,10 +1,10 @@
 use acpc_protocol::capabilities::HarnessLoginStatus;
-use rust_i18n::t;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
 use crate::strings::{app, connect};
@@ -83,9 +83,13 @@ pub fn render_harness_form_view(
     } else {
         surface_bg()
     };
-    let mut cmd_spans =
-        form.command_line
-            .render_spans(cmd_focused, t!(connect::FORM_COMMAND_PLACEHOLDER).as_ref(), false, field_w, cmd_bg);
+    let mut cmd_spans = form.command_line.render_spans(
+        cmd_focused,
+        t!(connect::FORM_COMMAND_PLACEHOLDER).as_ref(),
+        false,
+        field_w,
+        cmd_bg,
+    );
     if !derived.is_empty() {
         cmd_spans.push(Span::styled(
             t!(connect::FORM_DERIVED_ID, id = derived),
@@ -115,7 +119,11 @@ pub fn render_harness_form_view(
         surface_bg()
     };
     let model_hint = if !form.probed_models.is_empty() {
-        t!(connect::FORM_PICK_DISCOVERED, count = form.probed_models.len()).into_owned()
+        t!(
+            connect::FORM_PICK_DISCOVERED,
+            count = form.probed_models.len()
+        )
+        .into_owned()
     } else {
         t!(connect::FORM_MODEL_HINT).into_owned()
     };
@@ -396,12 +404,20 @@ pub fn render_consent_view(
     let mut lines = vec![
         Line::raw(""),
         Line::from(Span::styled(
-            t!(connect::CONSENT_NOT_FOUND, id = consent.id, name = consent.name),
+            t!(
+                connect::CONSENT_NOT_FOUND,
+                id = consent.id,
+                name = consent.name
+            ),
             text_strong_style().add_modifier(Modifier::BOLD),
         )),
         Line::raw(""),
         Line::from(Span::styled(
-            t!(connect::CONSENT_PACKAGE_NOTICE, runner = consent.runner, package = consent.package),
+            t!(
+                connect::CONSENT_PACKAGE_NOTICE,
+                runner = consent.runner,
+                package = consent.package
+            ),
             warn_style(),
         )),
         Line::from(vec![
@@ -419,7 +435,11 @@ pub fn render_consent_view(
     lines.push(Line::raw(""));
     let btn_y = inner.y + lines.len() as u16;
     let confirm = button_span(t!(connect::CONSENT_CONFIRM).as_ref(), true, accent_color());
-    let cancel = button_span(t!(connect::CONSENT_CANCEL).as_ref(), false, text_muted_color());
+    let cancel = button_span(
+        t!(connect::CONSENT_CANCEL).as_ref(),
+        false,
+        text_muted_color(),
+    );
     let cw = confirm.content.as_ref().width() as u16;
     let nw = cancel.content.as_ref().width() as u16;
     hit_map.push_target(

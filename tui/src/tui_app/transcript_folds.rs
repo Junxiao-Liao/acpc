@@ -179,7 +179,9 @@ fn fold_summary_line(
                 .filter(|actor| !actor.is_empty());
             let summary = if count == 1 {
                 match actor {
-                    Some(actor) => t!(app::FOLD_THINKING_ACTOR, actor = actor, lines = line_count).into_owned(),
+                    Some(actor) => {
+                        t!(app::FOLD_THINKING_ACTOR, actor = actor, lines = line_count).into_owned()
+                    }
                     None => t!(app::FOLD_THINKING, lines = line_count).into_owned(),
                 }
             } else {

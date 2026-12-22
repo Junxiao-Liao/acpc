@@ -65,7 +65,8 @@ fn connect_request(
     let bearer = format!("Bearer {}", bearer_token.trim());
     request.headers_mut().insert(
         "Authorization",
-        HeaderValue::from_str(&bearer).map_err(|_| anyhow!(t!(bridge::INVALID_TOKEN_HEADER).to_string()))?,
+        HeaderValue::from_str(&bearer)
+            .map_err(|_| anyhow!(t!(bridge::INVALID_TOKEN_HEADER).to_string()))?,
     );
     Ok(request)
 }

@@ -289,7 +289,11 @@ async fn refresh_current(
                 choices.push("/cancel");
                 eprintln!(
                     "{}",
-                    t!(cli::PLAIN_APPROVAL_LINE, title = card.title, choices = choices.join(", "))
+                    t!(
+                        cli::PLAIN_APPROVAL_LINE,
+                        title = card.title,
+                        choices = choices.join(", ")
+                    )
                 );
             }
             BrokerCard::Form(view) => render_form(view),

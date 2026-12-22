@@ -40,8 +40,13 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 t!(app::HANDOFF_KIND_DIGEST)
             };
             state.push_system(
-                t!(app::HANDOFF_SWITCHED, from = from_harness, to = to_harness, kind = kind)
-                    .into_owned(),
+                t!(
+                    app::HANDOFF_SWITCHED,
+                    from = from_harness,
+                    to = to_harness,
+                    kind = kind
+                )
+                .into_owned(),
             );
         }
         Event::PromptQueued { turn_id, text } => {
@@ -114,7 +119,9 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 state.active_turn = None;
                 state.turn_started_at = None;
                 match reason.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                    Some(msg) => state.push_system(t!(app::TURN_FAILED_REASON, reason = msg).into_owned()),
+                    Some(msg) => {
+                        state.push_system(t!(app::TURN_FAILED_REASON, reason = msg).into_owned())
+                    }
                     None => state.push_system(t!(app::TURN_FAILED).into_owned()),
                 }
             }
@@ -185,9 +192,7 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
             {
                 state.overlay = None;
             }
-            if state.pending_forms.is_empty()
-                && state.notice == t!(app::FORM_INPUT_REQUIRED)
-            {
+            if state.pending_forms.is_empty() && state.notice == t!(app::FORM_INPUT_REQUIRED) {
                 state.notice.clear();
             }
             let message = state

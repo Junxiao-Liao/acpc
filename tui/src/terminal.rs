@@ -12,13 +12,13 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use crate::remote_bridge::BridgeCommand;
+use crate::strings::cli;
 use crate::terminal_bridge_commands::{
     handle_plain_bridge_command, handle_switch, open_plain_bridge, recv_bridge,
 };
 use crate::terminal_commands::{
     handle_login_command, handle_tier_effort_command, handle_tier_model_command, split_tier_prefix,
 };
-use crate::strings::cli;
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
 use crate::terminal_text::TerminalText;
@@ -492,7 +492,10 @@ async fn handle_effort_command(
                     .map(|choice| choice.value.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                eprintln!("{}", t!(cli::PLAIN_UNKNOWN_EFFORT, level = arg, valid = valid));
+                eprintln!(
+                    "{}",
+                    t!(cli::PLAIN_UNKNOWN_EFFORT, level = arg, valid = valid)
+                );
                 return;
             }
         }

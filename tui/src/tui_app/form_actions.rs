@@ -78,10 +78,7 @@ pub async fn resolve_form(
         }
         state.set_toast(message, ToastKind::Error);
     }
-    if !invalid
-        && state.pending_forms.len() <= 1
-        && state.notice == t!(app::FORM_INPUT_REQUIRED)
-    {
+    if !invalid && state.pending_forms.len() <= 1 && state.notice == t!(app::FORM_INPUT_REQUIRED) {
         state.notice.clear();
     }
 }

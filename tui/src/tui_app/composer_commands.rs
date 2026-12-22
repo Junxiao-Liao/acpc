@@ -11,9 +11,8 @@ fn dispatch_copy(state: &mut TuiState, arg: &str) -> UiAction {
     let copied: Option<(String, std::borrow::Cow<'static, str>)> = match arg {
         "" | "last" => crate::tui_app::transcript_copy::last_assistant_message(state)
             .map(|text| (text, t!(commands::LABEL_MESSAGE))),
-        "code" => {
-            crate::tui_app::transcript_copy::last_code_block(state).map(|text| (text, t!(commands::LABEL_CODE_BLOCK)))
-        }
+        "code" => crate::tui_app::transcript_copy::last_code_block(state)
+            .map(|text| (text, t!(commands::LABEL_CODE_BLOCK))),
         "all" => {
             let rendered = crate::tui_app::transcript_copy::transcript_text(state, None, false);
             (!rendered.is_empty()).then_some((rendered, t!(commands::LABEL_TRANSCRIPT)))
@@ -31,7 +30,13 @@ fn dispatch_copy(state: &mut TuiState, arg: &str) -> UiAction {
     let bytes = rendered.len();
     let _ = crate::tui_app::clipboard::copy_text(&rendered);
     state.set_toast(
-        t!(commands::COPIED, label = label, lines = lines, bytes = bytes).into_owned(),
+        t!(
+            commands::COPIED,
+            label = label,
+            lines = lines,
+            bytes = bytes
+        )
+        .into_owned(),
         ToastKind::Success,
     );
     UiAction::None

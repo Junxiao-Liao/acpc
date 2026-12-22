@@ -1,11 +1,11 @@
 use acpc_core::{DelegationPolicy, TierMode};
-use rust_i18n::t;
 use acpc_protocol::orchestration::Tier;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
 use crate::strings::{app, tiers};
@@ -344,11 +344,7 @@ fn render_assignments_section(
             t!(tiers::FIELD_HARNESS).as_ref(),
             LABEL_W,
             vec![value_span(&display, focused, !harness_id.is_empty())],
-            if focused {
-                pick_step_hint.as_ref()
-            } else {
-                ""
-            },
+            if focused { pick_step_hint.as_ref() } else { "" },
         ));
         note_focus(screen, harness_row, has_live, lines, focused_line);
         push_line_hit(hits, lines, HitTarget::TiersRow(harness_row));
@@ -557,7 +553,11 @@ fn render_actions_section(
     let mut apply_x = 0u16;
     let mut apply_width = 0u16;
     if has_live {
-        let apply_button = button_span(t!(tiers::SAVE_APPLY).as_ref(), apply_focused, accent_color());
+        let apply_button = button_span(
+            t!(tiers::SAVE_APPLY).as_ref(),
+            apply_focused,
+            accent_color(),
+        );
         apply_width = apply_button.content.as_ref().width() as u16;
         apply_x = 6 + save_width + 2;
         spans.push(Span::styled("  ", Style::default().bg(surface_bg())));

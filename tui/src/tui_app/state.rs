@@ -359,7 +359,10 @@ impl TuiState {
         }
         if let Some(op) = self.pending_op.take() {
             op.cancel.cancel();
-            self.set_toast(t!(app::OP_CANCELLED, label = op.label).into_owned(), ToastKind::Info);
+            self.set_toast(
+                t!(app::OP_CANCELLED, label = op.label).into_owned(),
+                ToastKind::Info,
+            );
             return true;
         }
         false
@@ -429,10 +432,12 @@ impl TuiState {
                     worker = active.worker
                 )
                 .into_owned(),
-                None => {
-                    t!(app::TIER_SUMMARY_TWO, lead = self.harness, worker = active.worker)
-                        .into_owned()
-                }
+                None => t!(
+                    app::TIER_SUMMARY_TWO,
+                    lead = self.harness,
+                    worker = active.worker
+                )
+                .into_owned(),
             },
         }
     }

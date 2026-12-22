@@ -43,7 +43,8 @@ pub(crate) const ABOUT_HARNESS_CATALOG: &str = "cli.about_harness_catalog";
 pub(crate) const ABOUT_HARNESS_INSTALL: &str = "cli.about_harness_install";
 pub(crate) const HELP_INSTALL_ID: &str = "cli.help_install_id";
 pub(crate) const HELP_INSTALL_CONSENT_RUNNER: &str = "cli.help_install_consent_runner";
-pub(crate) const HELP_INSTALL_CONSUMER_SUBSCRIPTION: &str = "cli.help_install_consumer_subscription";
+pub(crate) const HELP_INSTALL_CONSUMER_SUBSCRIPTION: &str =
+    "cli.help_install_consumer_subscription";
 pub(crate) const HELP_INSTALL_MODEL: &str = "cli.help_install_model";
 pub(crate) const HELP_INSTALL_DEFAULT: &str = "cli.help_install_default";
 pub(crate) const ABOUT_HARNESS_TEST: &str = "cli.about_harness_test";
@@ -69,7 +70,8 @@ pub(crate) const HELP_FUSION_MIDDLE: &str = "cli.help_fusion_middle";
 pub(crate) const HELP_FUSION_MIDDLE_MODEL: &str = "cli.help_fusion_middle_model";
 pub(crate) const HELP_FUSION_WORKER: &str = "cli.help_fusion_worker";
 pub(crate) const HELP_FUSION_WORKER_MODEL: &str = "cli.help_fusion_worker_model";
-pub(crate) const HELP_FUSION_ALLOW_AUTOMATED_WORKERS: &str = "cli.help_fusion_allow_automated_workers";
+pub(crate) const HELP_FUSION_ALLOW_AUTOMATED_WORKERS: &str =
+    "cli.help_fusion_allow_automated_workers";
 pub(crate) const HELP_FUSION_DELEGATION_POLICY: &str = "cli.help_fusion_delegation_policy";
 pub(crate) const ABOUT_CONFIG_HANDOFF: &str = "cli.about_config_handoff";
 pub(crate) const HELP_HANDOFF_SUMMARIZE_WITH: &str = "cli.help_handoff_summarize_with";

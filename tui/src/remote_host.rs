@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use anyhow::{anyhow, ensure};
 use reqwest::Client;
+use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use rust_i18n::t;
 use uuid::Uuid;
 
 use crate::strings::bridge;
@@ -50,7 +50,10 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
             let items: Vec<ProjectItem> =
                 authed_get(&client, &origin, "/api/cloud/projects", &token).await?;
             for item in items {
-                println!("{}", t!(bridge::CLOUD_PROJECT_LINE, id = item.id, title = item.title));
+                println!(
+                    "{}",
+                    t!(bridge::CLOUD_PROJECT_LINE, id = item.id, title = item.title)
+                );
             }
             continue;
         }
@@ -85,7 +88,11 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
             .await?;
             println!(
                 "{}",
-                t!(bridge::CLOUD_PROJECT_CREATED, id = created.id, title = created.title)
+                t!(
+                    bridge::CLOUD_PROJECT_CREATED,
+                    id = created.id,
+                    title = created.title
+                )
             );
             continue;
         }
@@ -101,7 +108,11 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
             active_chat = Some((created.id, 0));
             println!(
                 "{}",
-                t!(bridge::CLOUD_CHAT_CREATED, id = created.id, title = created.title)
+                t!(
+                    bridge::CLOUD_CHAT_CREATED,
+                    id = created.id,
+                    title = created.title
+                )
             );
             continue;
         }
@@ -161,7 +172,10 @@ async fn sign_in_otp(client: &Client, origin: &str) -> anyhow::Result<String> {
     let mut email = String::new();
     io::stdin().read_line(&mut email)?;
     let email = email.trim().to_owned();
-    ensure!(!email.is_empty(), t!(bridge::CLOUD_EMAIL_REQUIRED).to_string());
+    ensure!(
+        !email.is_empty(),
+        t!(bridge::CLOUD_EMAIL_REQUIRED).to_string()
+    );
     let response = client
         .post(format!("{origin}/api/auth/otp/request"))
         .json(&json!({"email":email}))

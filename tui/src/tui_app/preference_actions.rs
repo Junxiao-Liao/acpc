@@ -83,7 +83,10 @@ pub async fn apply_mode(
                     (actual, Vec::new())
                 }
                 Err(error) => {
-                    state.set_toast(t!(app::MODE_CHANGE_FAILED, error = error).into_owned(), ToastKind::Error);
+                    state.set_toast(
+                        t!(app::MODE_CHANGE_FAILED, error = error).into_owned(),
+                        ToastKind::Error,
+                    );
                     return;
                 }
             }
@@ -152,11 +155,21 @@ pub async fn apply_mode(
             snapshot.settings.approval_mode = applied_target.clone();
         }
     }
-    let suffix = if native { "".into() } else { t!(app::MODE_CLIENT_SUFFIX) };
+    let suffix = if native {
+        "".into()
+    } else {
+        t!(app::MODE_CLIENT_SUFFIX)
+    };
     let note = if skipped.is_empty() {
         t!(app::MODE_TOAST, display = display, suffix = suffix).into_owned()
     } else {
-        t!(app::MODE_TOAST_SKIPPED, display = display, suffix = suffix, skipped = skipped.join(", ")).into_owned()
+        t!(
+            app::MODE_TOAST_SKIPPED,
+            display = display,
+            suffix = suffix,
+            skipped = skipped.join(", ")
+        )
+        .into_owned()
     };
     state.set_toast(note, ToastKind::Success);
 }
@@ -171,10 +184,16 @@ pub async fn apply_set_theme(store: &LocalEventStore, state: &mut TuiState, them
                     if let Some(snapshot) = state.cached_setup.as_mut() {
                         snapshot.settings.theme = settings.theme.clone();
                     }
-                    state.set_toast(t!(app::THEME_TOAST, theme = theme.as_str()).into_owned(), ToastKind::Success);
+                    state.set_toast(
+                        t!(app::THEME_TOAST, theme = theme.as_str()).into_owned(),
+                        ToastKind::Success,
+                    );
                 }
                 Err(error) => {
-                    state.set_toast(t!(app::THEME_SAVE_FAILED, error = error).into_owned(), ToastKind::Error);
+                    state.set_toast(
+                        t!(app::THEME_SAVE_FAILED, error = error).into_owned(),
+                        ToastKind::Error,
+                    );
                 }
             }
         }

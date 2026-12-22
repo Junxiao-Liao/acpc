@@ -21,8 +21,10 @@ pub fn spawn_connect_current(
 ) -> bool {
     let model_id = None;
     if let Some(id) = state.logical_session_id {
-        let (op_id, cancel) =
-            state.start_pending_op(PendingOpKind::ConnectingSession, t!(connect::CONNECTING_SESSION));
+        let (op_id, cancel) = state.start_pending_op(
+            PendingOpKind::ConnectingSession,
+            t!(connect::CONNECTING_SESSION),
+        );
         spawn_resume_session(
             op_id,
             store.clone(),

@@ -272,8 +272,10 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         if let Some(model) = model_override.clone() {
             state.controls.current_model = Some(model);
         }
-        let (op_id, cancel) =
-            state.start_pending_op(PendingOpKind::ResumingSession, t!(app::OP_RESUMING).into_owned());
+        let (op_id, cancel) = state.start_pending_op(
+            PendingOpKind::ResumingSession,
+            t!(app::OP_RESUMING).into_owned(),
+        );
         crate::tui_app::session_ops::spawn_resume_session(
             op_id,
             store.clone(),

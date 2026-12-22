@@ -104,7 +104,10 @@ async fn run_harness(
                         );
                     }
                     if !runner_available {
-                        eprintln!("{}", t!(cli::HARNESS_RUNNER_MISSING_WARNING, runner = runner));
+                        eprintln!(
+                            "{}",
+                            t!(cli::HARNESS_RUNNER_MISSING_WARNING, runner = runner)
+                        );
                     }
                     (command, args)
                 }
@@ -332,7 +335,10 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
                 } else {
                     t!(cli::FUSION_WORKERS_NOT_AUTHORIZED)
                 };
-                println!("{}", t!(cli::FUSION_WORKERS_LINE, state = workers_state.as_ref()));
+                println!(
+                    "{}",
+                    t!(cli::FUSION_WORKERS_LINE, state = workers_state.as_ref())
+                );
             }
             Ok(())
         }
@@ -405,9 +411,8 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
             if clear {
                 settings.handoff = None;
             } else {
-                let target = summarize_with.ok_or_else(|| {
-                    anyhow!(t!(cli::CONFIG_SUMMARIZE_WITH_REQUIRED).to_string())
-                })?;
+                let target = summarize_with
+                    .ok_or_else(|| anyhow!(t!(cli::CONFIG_SUMMARIZE_WITH_REQUIRED).to_string()))?;
                 let registry = store.load_registry().await?;
                 registry.harness(&target)?;
                 settings.handoff = Some(HandoffPolicy {

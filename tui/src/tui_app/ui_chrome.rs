@@ -338,7 +338,10 @@ pub fn render_action_bar<L: AsRef<str>>(
             (*key).to_owned(),
             accent_style().add_modifier(Modifier::BOLD),
         ));
-        spans.push(Span::styled(format!(" {}", label.as_ref()), text_muted_style()));
+        spans.push(Span::styled(
+            format!(" {}", label.as_ref()),
+            text_muted_style(),
+        ));
         if let Some(target) = target {
             hit_map.push_target(Rect::new(start_col, area.y, item_w, 1), target.clone());
         }

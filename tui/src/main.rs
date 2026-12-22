@@ -228,10 +228,8 @@ fn build_headless_posture(
 ) -> anyhow::Result<acpc_core::approvals::HeadlessPosture> {
     let mut exec_rules = Vec::new();
     for spec in allow_exec {
-        let rule =
-            acpc_core::approvals::HeadlessPosture::parse_exec_rule(spec).ok_or_else(|| {
-                anyhow!(t!(cli::INVALID_ALLOW_EXEC_RULE, spec = spec).to_string())
-            })?;
+        let rule = acpc_core::approvals::HeadlessPosture::parse_exec_rule(spec)
+            .ok_or_else(|| anyhow!(t!(cli::INVALID_ALLOW_EXEC_RULE, spec = spec).to_string()))?;
         exec_rules.push(rule);
     }
     Ok(acpc_core::approvals::HeadlessPosture {

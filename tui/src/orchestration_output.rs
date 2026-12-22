@@ -156,7 +156,12 @@ impl PlainWorkerTracker {
                 .and_then(Value::as_str)
                 .unwrap_or("worker");
             return Some(
-                t!(cli::WORKER_REPORT_LINE, title = title, text = first_line(text)).into_owned(),
+                t!(
+                    cli::WORKER_REPORT_LINE,
+                    title = title,
+                    text = first_line(text)
+                )
+                .into_owned(),
             );
         }
         if update.get("sessionUpdate").and_then(Value::as_str) != Some("subagent_update") {
@@ -283,9 +288,9 @@ pub(crate) fn spawn_posture_supervisor(
                         continue;
                     }
                     denials += 1;
-                    let title = titles
-                        .remove(&decision_id)
-                        .unwrap_or_else(|| t!(cli::POSTURE_PERMISSION_REQUEST_FALLBACK).into_owned());
+                    let title = titles.remove(&decision_id).unwrap_or_else(|| {
+                        t!(cli::POSTURE_PERMISSION_REQUEST_FALLBACK).into_owned()
+                    });
                     eprintln!("{}", t!(cli::POSTURE_DENIED_LINE, title = title));
                     if denials >= acpc_core::approvals::posture::CIRCUIT_BREAKER_DENIAL_LIMIT
                         && !cancellation.is_cancelled()

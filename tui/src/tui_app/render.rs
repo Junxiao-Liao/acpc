@@ -403,7 +403,11 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
             .turn_started_at
             .map(|start| format!("{}s", start.elapsed().as_secs()))
             .unwrap_or_default();
-        (t!(app::WORKING, spin = spin, elapsed = elapsed).into_owned(), accent_color(), false)
+        (
+            t!(app::WORKING, spin = spin, elapsed = elapsed).into_owned(),
+            accent_color(),
+            false,
+        )
     } else if !state.session_connected {
         (t!(app::OFFLINE).into_owned(), warn_color(), false)
     } else {
@@ -461,7 +465,11 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
         ));
     }
     if state.queued_count > 0 {
-        items.push((t!(app::QUEUED_BADGE, count = state.queued_count).into_owned(), warn_color(), None));
+        items.push((
+            t!(app::QUEUED_BADGE, count = state.queued_count).into_owned(),
+            warn_color(),
+            None,
+        ));
     }
     if !state.session_connected && !offline_message {
         items.push((t!(app::OFFLINE).into_owned(), warn_color(), None));
@@ -476,9 +484,17 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
     if state.bridge_active {
         items.push((t!(bridge::BADGE).into_owned(), ok_color(), None));
     } else if state.bridge_reconnecting {
-        items.push((t!(bridge::BADGE_RECONNECTING).into_owned(), warn_color(), None));
+        items.push((
+            t!(bridge::BADGE_RECONNECTING).into_owned(),
+            warn_color(),
+            None,
+        ));
     } else if state.bridge_auth_failed {
-        items.push((t!(bridge::BADGE_AUTH_FAILED).into_owned(), err_color(), None));
+        items.push((
+            t!(bridge::BADGE_AUTH_FAILED).into_owned(),
+            err_color(),
+            None,
+        ));
     }
     if !state.usage_summary.is_empty() {
         items.push((state.usage_summary.clone(), text_muted_color(), None));
