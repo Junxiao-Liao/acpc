@@ -215,6 +215,7 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: Val
         prompt_text,
         session_id: session,
         cwd,
+        model: crate::fake_acp_runtime::current_model(shared),
     };
     let serial_shared = Arc::clone(shared);
     let serial = shared.scenario.validate_turn_serial;

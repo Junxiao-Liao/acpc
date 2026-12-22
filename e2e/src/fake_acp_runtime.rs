@@ -15,6 +15,7 @@ pub struct StepContext {
     pub task: String,
     pub session_id: String,
     pub cwd: String,
+    pub model: String,
 }
 
 pub fn expand(template: &str, context: &StepContext) -> String {
@@ -23,6 +24,16 @@ pub fn expand(template: &str, context: &StepContext) -> String {
         .replace("{{task}}", &context.task)
         .replace("{{session_id}}", &context.session_id)
         .replace("{{cwd}}", &context.cwd)
+        .replace("{{model}}", &context.model)
+}
+
+pub(crate) fn current_model(shared: &Shared) -> String {
+    shared
+        .control_state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .current_model
+        .clone()
 }
 
 fn variable_text(value: &Value) -> String {

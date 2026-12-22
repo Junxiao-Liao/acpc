@@ -365,6 +365,7 @@ async fn handle_session_list(shared: &Arc<Shared>, id: Option<Value>, params: Va
                 task: String::new(),
                 session_id: session.session_id.clone(),
                 cwd: cwd.clone(),
+                model: crate::fake_acp_runtime::current_model(shared),
             };
             let mut row = json!({"sessionId": session.session_id});
             row["cwd"] = json!(
@@ -470,6 +471,7 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: Value, method:
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned(),
+        model: crate::fake_acp_runtime::current_model(shared),
     };
     tokio::spawn(run_steps(
         Arc::clone(shared),
