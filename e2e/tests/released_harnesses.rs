@@ -11,6 +11,7 @@ use std::{
 use acpc_e2e::{
     acpc_world::{AcpcWorld, parse_jsonl, run_capture},
     fake_acp_spec::{ExtractPromptStep, McpCallStep, PromptScript, Scenario, Step, finish},
+    mock_http::MockServer,
     seed_harness,
 };
 use anyhow::Context;
@@ -117,6 +118,16 @@ input_image = false
     Ok(())
 }
 
+async fn prepare_workspace(world: &AcpcWorld, home: &Path, path: &OsString) -> anyhow::Result<()> {
+    fs::create_dir(home)?;
+    let mut git = Command::new("git");
+    clean_command(&mut git, home, path);
+    git.args(["init", "-q"]).current_dir(&world.workspace);
+    let initialized = run_capture(&mut git, 10).await;
+    assert!(initialized.success(), "fixture Git init: {initialized:?}");
+    Ok(())
+}
+
 fn lead_scenario(world: &AcpcWorld) -> Scenario {
     let mut lead = Scenario::v2();
     lead.capabilities.system_prompt = true;
@@ -168,12 +179,7 @@ async fn lh_workers_complete_in_parallel_and_report_to_lead() -> anyhow::Result<
     let path = std::env::var_os("PATH").context("PATH unavailable")?;
     let world = AcpcWorld::new();
     let home = world.path("home");
-    fs::create_dir(&home)?;
-    let mut git = Command::new("git");
-    clean_command(&mut git, &home, &path);
-    git.args(["init", "-q"]).current_dir(&world.workspace);
-    let initialized = run_capture(&mut git, 10).await;
-    assert!(initialized.success(), "fixture Git init: {initialized:?}");
+    prepare_workspace(&world, &home, &path).await?;
 
     let provider = Arc::new((Barrier::new(TASKS.len()), Mutex::new(Vec::new())));
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
@@ -304,5 +310,121 @@ async fn lh_workers_complete_in_parallel_and_report_to_lead() -> anyhow::Result<
             .count(),
         1
     );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires ACPC_LH_BIN pointing to a local or released lh executable"]
+async fn lh_native_session_lists_and_resumes_without_rewriting_replay() -> anyhow::Result<()> {
+    let lh = PathBuf::from(std::env::var_os("ACPC_LH_BIN").context("set ACPC_LH_BIN")?)
+        .canonicalize()?;
+    let path = std::env::var_os("PATH").context("PATH unavailable")?;
+    let world = AcpcWorld::new();
+    let home = world.path("home");
+    prepare_workspace(&world, &home, &path).await?;
+    let provider = MockServer::start().await?;
+    install_provider(&lh, &world, &home, &path, &provider.url).await?;
+    let command = || {
+        let mut command = world.command();
+        clean_command(&mut command, &home, &path);
+        command.current_dir(&world.workspace);
+        command
+    };
+    let register = run_capture(
+        command().args(["harness", "add", "lh"]).arg(&lh).args([
+            "--arg",
+            "acp",
+            "--default",
+            "--model",
+            MODEL,
+        ]),
+        15,
+    )
+    .await;
+    assert!(register.success(), "register real harness: {register:?}");
+    let opened = run_capture(
+        command()
+            .args(["--harness", "lh", "--prompt", "/session", "--cwd"])
+            .arg(&world.workspace),
+        20,
+    )
+    .await;
+    assert!(opened.success(), "new lh session: {opened:?}");
+    let id = opened.session_id().context("logical session ID missing")?;
+    let first = world.replay_events(&id, None).await;
+    let bindings: Vec<_> = first
+        .iter()
+        .filter(|row| row["kind"] == "harness_bound")
+        .collect();
+    assert_eq!(bindings.len(), 1);
+    assert_eq!(bindings[0]["harness_id"], "lh");
+    let native_id = bindings[0]["native_session_id"]
+        .as_str()
+        .context("native session binding missing")?;
+    assert!(
+        opened.stdout.starts_with(&format!("session {native_id} (")),
+        "v2 session response: {opened:?}"
+    );
+    assert_eq!(
+        first
+            .iter()
+            .filter(|row| row["kind"] == "prompt_finished")
+            .count(),
+        1
+    );
+    let listing = run_capture(
+        command()
+            .args(["--harness", "lh", "--list-native", "--cwd"])
+            .arg(&world.workspace),
+        20,
+    )
+    .await;
+    assert!(listing.success(), "list native lh sessions: {listing:?}");
+    let rows = parse_jsonl(&listing.stdout);
+    assert!(
+        rows.iter().any(|row| row["sessionId"] == native_id
+            && row["cwd"].as_str().map(Path::new) == Some(world.workspace.as_path())),
+        "native session not listed: {rows:?}"
+    );
+    let resumed = run_capture(
+        command().args(["--resume", &id, "--prompt", "/session"]),
+        20,
+    )
+    .await;
+    assert!(resumed.success(), "resume lh session: {resumed:?}");
+    assert_eq!(resumed.session_id().as_deref(), Some(id.as_str()));
+    assert_eq!(resumed.stdout, opened.stdout);
+    let replayed = world.replay_events(&id, None).await;
+    assert!(
+        replayed.starts_with(&first),
+        "resume rewrote prior replay: {replayed:?}"
+    );
+    assert_eq!(
+        replayed
+            .iter()
+            .filter(|row| row["kind"] == "harness_bound")
+            .count(),
+        1
+    );
+    assert_eq!(
+        replayed
+            .iter()
+            .filter(|row| row["kind"] == "prompt_finished")
+            .count(),
+        2
+    );
+    let replies: Vec<_> = replayed
+        .iter()
+        .filter(|row| {
+            row["kind"] == "agent_update" && row["update"]["sessionUpdate"] == "agent_message"
+        })
+        .map(|row| &row["update"]["content"][0]["text"])
+        .collect();
+    assert_eq!(replies, [&json!(opened.stdout), &json!(resumed.stdout)]);
+    assert!(
+        provider.log.all().is_empty(),
+        "session introspection must not call a model"
+    );
+    provider.shutdown().await;
     Ok(())
 }
