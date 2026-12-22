@@ -241,7 +241,14 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         overlay_handled = true;
                         let highlighted = picker.highlighted_model_id();
                         if !result.models.is_empty() {
-                            picker.models = result.models.clone();
+                            let mut preserved: Vec<_> = picker
+                                .models
+                                .iter()
+                                .filter(|model| model.id.is_empty())
+                                .cloned()
+                                .collect();
+                            preserved.extend(result.models.iter().cloned());
+                            picker.models = preserved;
                             if let Some(highlighted) = highlighted {
                                 let filtered = filter_models(
                                     &picker.models,
