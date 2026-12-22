@@ -201,7 +201,7 @@ impl TiersScreen {
     }
 
     pub fn apply_snapshot(&mut self, snapshot: SetupSnapshot, active_harness: &str) {
-        let adopt = self.loading;
+        let adopt = self.loading && !self.dirty();
         self.loading = false;
         self.configured = snapshot.harnesses;
         self.harness_models = snapshot.harness_models;
