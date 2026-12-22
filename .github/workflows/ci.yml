@@ -101,8 +101,11 @@ jobs:
           ' _ "$(id -u)" "$(id -g)" "$(command -v python)" "$vendor/lh"
           sudo --non-interactive unshare --net -- bash -eu -c '
             ip link set lo up
-            exec setpriv --reuid "$1" --regid "$2" --clear-groups -- "$3" checks/released_lh_parallel.py "$4"
-          ' _ "$(id -u)" "$(id -g)" "$(command -v python)" "$vendor/lh"
+            exec setpriv --reuid "$1" --regid "$2" --clear-groups -- "${@:3}"
+          ' _ "$(id -u)" "$(id -g)" env "PATH=$PATH" "HOME=$HOME" \
+            "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
+            "ACPC_LH_BIN=$vendor/lh" "$(command -v cargo)" nextest run --offline --locked -p acpc-e2e \
+            --test released_harnesses --run-ignored only -E 'test(=lh_workers_complete_in_parallel_and_report_to_lead)'
           printf 'RELEASED_LH=%s\n' "$vendor/lh" >> "$GITHUB_ENV"
       - name: Build acpc release for resource sampling
         if: matrix.os == 'ubuntu-latest' && inputs.resource_sample
