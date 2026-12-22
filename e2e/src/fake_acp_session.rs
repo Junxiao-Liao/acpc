@@ -433,10 +433,10 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: Value, method:
         shared.violation("replayFrom mismatch");
     }
     if shared.scenario.record_session_params {
-        shared.record(
-            "session_attach",
-            json!({"method":method,"session_id":params["sessionId"],"cwd":params["cwd"]}),
-        );
+        let mut record = session_params_record(&params);
+        record["method"] = json!(method);
+        record["session_id"] = params["sessionId"].clone();
+        shared.record("session_attach", record);
     }
     let servers = params.get("mcpServers").cloned();
     if shared.scenario.expect_plain_mcp_boundary {
