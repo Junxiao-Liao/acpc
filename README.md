@@ -14,7 +14,7 @@ This is a monorepo of:
 
 - **Zero-config, config-only ACP client**: no hardcoded harnesses; sync the official ACP Registry (local `PATH` first, explicit consent for `npx`/`uvx`) or add any custom local ACP command with ACP v2 preferred and v1 fallback
 - **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model/effort preferences, live worker inspection, and hybrid delegation (`Flexible` or `Coordinator` policy over native ACP MCP, shell IPC, or bounded text fallback). The three delegation operations are delegate, resolve review, and cancel: delegate starts one bounded assignment or a parallel batch and returns handles immediately, completed outcomes and pending review tickets are consumed once and automatically delivered back to the parent through the coalescing join loop, cancel is idempotent for terminal handles, and parents join every child before finishing, with resources released at completion
-- **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` resume, and semantic handoff across harnesses (`/switch`)
+- **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` resume, and semantic handoff when activating another harness in `/connect` (or `/switch` in `--plain` mode)
 - **Live remote control & hosted Web PWA**: optional cloud Chats/Projects with sandboxed previews and Web Push, ephemeral Secret Chats, and live-bridged local Agentic Works excluded from cloud persistence
 - **Single [Rust](https://www.rust-lang.org/) core**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/), [Axum](https://github.com/tokio-rs/axum), [React](https://react.dev/), and [Electron](https://www.electronjs.org/)
 
@@ -57,22 +57,19 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 
 | Command | Description |
 |---|---|
-| `/setup`, `/harnesses`, `/config` | Manage harnesses (ACP Registry sync or custom), tiers, and default models |
-| `/tiers`, `/tier`, `/fusion` | Configure 1/2/3-tier orchestration harnesses and per-tier model overrides; tiers and models edit one in-memory draft behind a single explicit save |
-| `/model [tier] [query]` | Fuzzy-search and select a model; in multi-tier setups a tier chooser scopes the selection (tier preferences apply to the next assignment) |
-| `/effort [tier] [level]` | Set model reasoning effort; tier-qualified in multi-tier setups, with Left/Right stepping inside pickers |
-| `/switch [harness]` | Switch the active harness mid-session with semantic handoff |
-| `/resume`, `/sessions` | Open the session picker and resume a previous session |
-| `/new`, `/clear` | Start a new session |
-| `/login` | Run the configured login command for the active harness |
-| `/detail` | Toggle concise/full transcript detail in `--plain` (`/detail concise|full`); in the TUI, `Ctrl+O` toggles detail |
+| `/connect` (`/harnesses`, `/login`) | Connect, configure, authenticate, probe, and activate local ACP clients; activating a client persists the default lead and hands off a live session |
+| `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Configure topology, delegation, per-tier harness/model/effort assignments, and harness defaults in one draft behind an explicit save |
+| `/theme [name]` | Switch the terminal color theme |
+| `/resume` (`/sessions`) | Open the session picker and resume a previous session |
+| `/new` (`/clear`) | Start a new session |
 | `/bridge` | Configure the persistent remote-control bridge (saved host/token, auto-attach & reconnect) |
 | `/copy [last\|code\|all]` | Copy the last assistant message, last code block, or full transcript to the clipboard |
-| `/tree`, `/rewind` | Browse conversation turns and branches; rewind conversation-only to an earlier turn or fork from it |
 | `/fork` | Fork the conversation into a new independent session seeded with the verbatim transcript prefix |
 | `/export [path]` | Write the session transcript as a Markdown file in the workspace |
-| `/theme [name]` | Switch the terminal color theme |
+| `/tree` (`/rewind`) | Browse conversation turns and branches; rewind conversation-only to an earlier turn or fork from it |
 | `/help` | Show commands and keybindings |
+
+The full-screen TUI has no `/setup`, `/switch`, or standalone `/login` command. `/login` is an alias of `/connect`, while `/model` and `/effort` are pure aliases of `/tiers` with no quick-argument forms. In `--plain` mode, compatibility commands remain available for harness switching, model/effort selection, detail control, and login.
 
 In the composer, typing `@` at the start or after whitespace completes workspace files (`.gitignore`-aware, no content expansion), large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls prompts persisted across restarts. The workers pane follows topology: always visible in multi-tier orchestration, hidden in solo mode.
 
@@ -80,7 +77,7 @@ In the composer, typing `@` at the start or after whitespace completes workspace
 
 | Command | Purpose |
 |---|---|
-| `acpc [<prompt>]` | Start the interactive TUI (or first-run setup), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
+| `acpc [<prompt>]` | Start the interactive TUI (opening `/connect` on first run), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
 | `acpc -c` / `acpc -r [uuid]` | Continue the latest workspace session, or pick / resume a logical session by UUID |
 | `acpc --worker <id> [--middle <id>]` | Run with 2-tier or 3-tier orchestration (`--allow-automated-workers`, `--delegation-policy`) |
 | `acpc --list-native` | List native harness sessions as JSONL |
