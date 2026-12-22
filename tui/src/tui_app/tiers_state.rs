@@ -4,6 +4,9 @@ use acpc_core::{DelegationPolicy, Harness, TierMode};
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::orchestration::Tier;
 
+use rust_i18n::t;
+
+use crate::strings::tiers;
 use crate::tui_app::background::SetupSnapshot;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -193,7 +196,7 @@ impl TiersScreen {
     pub fn from_snapshot(snapshot: SetupSnapshot, active_harness: &str) -> Self {
         let mut screen = Self::empty();
         if let Some(error) = snapshot.load_error.clone() {
-            screen.status = format!("Configuration load failed: {error}");
+            screen.status = t!(tiers::CONFIG_LOAD_FAILED, error = error).into_owned();
             screen.status_is_error = true;
         }
         screen.apply_snapshot(snapshot, active_harness);
