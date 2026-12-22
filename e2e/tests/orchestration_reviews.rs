@@ -301,3 +301,83 @@ async fn auto_worker_permission_and_typed_question_resolve_at_the_parent() -> an
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn plain_manual_worker_approval_keeps_origin_and_resolves_once() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (mut lead, lead_log, _) = orchestration_scenario(&world, "lead", FakeVersion::V2, true);
+    lead.prompts = vec![
+        script(
+            Some(ROOT),
+            vec![
+                Step::McpCall(McpCallStep {
+                    tool: "delegate".into(),
+                    arguments: json!({"task":TASK,"label":"helper"}),
+                    ..McpCallStep::default()
+                }),
+                finish(),
+            ],
+        ),
+        script(
+            None,
+            vec![
+                Step::ExpectPromptContains {
+                    text: ANSWER.into(),
+                },
+                text(FINAL),
+                finish(),
+            ],
+        ),
+    ];
+    let (mut worker, worker_log, _) =
+        orchestration_scenario(&world, "worker", FakeVersion::V1, false);
+    worker.reject_unmatched_responses = true;
+    worker.prompts = vec![script(
+        Some(TASK),
+        vec![
+            Step::Permission(PermissionStep {
+                id: "manual-worker-permission".into(),
+                title: PERMISSION.into(),
+                command: Some("echo fixture".into()),
+                expect_outcome: Some("selected".into()),
+                expect_option_id: Some("once".into()),
+                ..PermissionStep::default()
+            }),
+            text(ANSWER),
+            finish(),
+        ],
+    )];
+    world.seed_fake_harness_as("lead", &lead, true);
+    world.seed_fake_harness_as("worker", &worker, false);
+    acpc_e2e::db_fixtures::set_approval_mode(&world.data_dir, "manual").await?;
+    let mut command = world.command();
+    command.current_dir(&world.workspace).args([
+        "--plain",
+        "--harness",
+        "lead",
+        "--worker",
+        "worker",
+        "--allow-automated-workers",
+    ]);
+    let mut cli = CliSession::spawn_command(command)?;
+    let root = cli.wait_session_id(10).await?.to_string();
+    cli.send_line(ROOT).await?;
+    let marker = format!("Approval: {PERMISSION}");
+    cli.wait_stderr(&marker, 1, 10).await?;
+    cli.send_line("/approve").await?;
+    cli.wait_stdout(FINAL, 1, 10).await?;
+    let completed = cli.wait_exit(10).await?;
+    assert!(completed.success(), "{}", completed.stderr);
+    assert_eq!(completed.stderr.matches(&marker).count(), 1);
+    assert_logs_clean(&[lead_log, worker_log]);
+    assert!(harness_is_closed(&role_paths(&world, "worker").2));
+    let replay = world.replay_events(&root, None).await;
+    let request = record(&replay, "permission_requested")?;
+    let decision = record(&replay, "permission_resolved")?;
+    assert_eq!(request["card"]["title"], PERMISSION);
+    assert_eq!(request["card"]["origin"], "Worker \u{b7} helper");
+    assert_eq!(request["card"]["decision_id"], decision["decision_id"]);
+    assert_eq!(decision["decision"], "approve");
+    record(&replay, "prompt_finished")?;
+    Ok(())
+}
