@@ -6,6 +6,7 @@ use tokio::task::JoinHandle;
 
 use crate::orchestration::control::ControlShared;
 use crate::orchestration::tool_call::{SubagentToolCall, subagent_tool_call};
+use crate::orchestration::tool_copy::delegation_tool_copy;
 
 pub(crate) const MAX_HEADER_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_BODY_BYTES: usize = 256 * 1024;
@@ -16,59 +17,79 @@ pub(crate) struct McpEndpoint {
     pub url: String,
 }
 
-pub const SUBAGENT_SERVER_INSTRUCTIONS: &str = "Delegation tools for this session: spawn_subagent, await_subagent, resolve_subagent_review, cancel_subagent.";
+pub fn subagent_server_instructions() -> anyhow::Result<String> {
+    let copy = delegation_tool_copy()?;
+    copy.delegate
+        .server
+        .map(|server| server.instructions)
+        .ok_or_else(|| anyhow::anyhow!("delegate tool definition is missing server instructions"))
+}
 
-pub fn subagent_tool_definitions() -> Value {
-    json!([
+pub fn subagent_tool_definitions() -> anyhow::Result<Value> {
+    let copy = delegation_tool_copy()?;
+    let delegate = &copy.delegate;
+    let resolve = &copy.resolve_review;
+    let cancel = &copy.cancel;
+    let label = delegate.params["label"].description.as_str();
+    let task = delegate.params["task"].description.as_str();
+    let tasks = delegate.params["tasks"].description.as_str();
+    let ticket = resolve.params["ticket"].description.as_str();
+    let response = resolve.params["response"].description.as_str();
+    let decision = resolve.params["decision"].description.as_str();
+    let content = resolve.params["content"].description.as_str();
+    let handle = cancel.params["handle"].description.as_str();
+    Ok(json!([
         {
-            "name":"spawn_subagent",
-            "description":"Spawn a one-shot downstream worker for a bounded task and return its live handle once startup succeeds.",
+            "name":delegate.tool.name,
+            "description":delegate.tool.description,
             "inputSchema":{
                 "type":"object",
                 "properties":{
-                    "label":{"type":"string","description":"Optional short display slug (a-z, 0-9, -, max 32 chars) shown in the UI."},
-                    "task":{"type":"string","description":"Bounded independently checkable task with explicit inputs and expected result (max 16384 bytes)."}
+                    "label":{"type":"string","minLength":1,"maxLength":32,"description":label},
+                    "task":{"type":"string","minLength":1,"maxLength":16384,"description":task},
+                    "tasks":{
+                        "type":"array",
+                        "minItems":1,
+                        "maxItems":8,
+                        "items":{
+                            "type":"object",
+                            "properties":{
+                                "label":{"type":"string","minLength":1,"maxLength":32,"description":label},
+                                "task":{"type":"string","minLength":1,"maxLength":16384,"description":task}
+                            },
+                            "required":["task"],
+                            "additionalProperties":false
+                        },
+                        "description":tasks
+                    }
                 },
-                "required":["task"],
+                "anyOf":[{"required":["task"]},{"required":["tasks"]}],
+                "not":{"anyOf":[{"required":["task","tasks"]},{"required":["label","tasks"]}]},
                 "additionalProperties":false
             }
         },
         {
-            "name":"await_subagent",
-            "description":"Wait for terminal results or review tickets for one or more owned handles, returning ready items first or pending handles after the timeout.",
+            "name":resolve.tool.name,
+            "description":resolve.tool.description,
             "inputSchema":{
                 "type":"object",
                 "properties":{
-                    "handle":{"type":"string","minLength":1,"description":"Opaque assignment handle returned by spawn."},
-                    "handles":{"type":"array","minItems":1,"items":{"type":"string","minLength":1},"description":"Multiple opaque assignment handles returned by spawn."},
-                    "timeout_seconds":{"type":"integer","minimum":1,"maximum":300,"default":120,"description":"Maximum seconds to wait before returning pending handles."}
-                },
-                "anyOf":[{"required":["handle"]},{"required":["handles"]}],
-                "additionalProperties":false
-            }
-        },
-        {
-            "name":"resolve_subagent_review",
-            "description":"Resolve or escalate one owned review ticket exactly once. Check the ticket's allowed_decisions first: for decision='answer', pass content matching the ticket's answer_schema; omit content for allow_once/deny/escalate/cancel.",
-            "inputSchema":{
-                "type":"object",
-                "properties":{
-                    "ticket":{"type":"string","description":"Opaque review ticket returned by await."},
+                    "ticket":{"type":"string","minLength":1,"description":ticket},
                     "response":{
+                        "type":"object",
+                        "description":response,
                         "oneOf":[
                             {
-                                "type":"object",
                                 "properties":{
-                                    "decision":{"const":"answer"},
-                                    "content":{"type":"object"}
+                                    "decision":{"const":"answer","description":decision},
+                                    "content":{"type":"object","description":content}
                                 },
                                 "required":["decision","content"],
                                 "additionalProperties":false
                             },
                             {
-                                "type":"object",
                                 "properties":{
-                                    "decision":{"type":"string","enum":["allow_once","deny","escalate","cancel"]}
+                                    "decision":{"type":"string","enum":["allow_once","deny","escalate","cancel"],"description":decision}
                                 },
                                 "required":["decision"],
                                 "additionalProperties":false
@@ -81,16 +102,16 @@ pub fn subagent_tool_definitions() -> Value {
             }
         },
         {
-            "name":"cancel_subagent",
-            "description":"Cancel one owned assignment handle and wait for its cleanup.",
+            "name":cancel.tool.name,
+            "description":cancel.tool.description,
             "inputSchema":{
                 "type":"object",
-                "properties":{"handle":{"type":"string","description":"Opaque assignment handle returned by spawn."}},
+                "properties":{"handle":{"type":"string","minLength":1,"description":handle}},
                 "required":["handle"],
                 "additionalProperties":false
             }
         }
-    ])
+    ]))
 }
 
 pub(crate) async fn start_http(
@@ -161,15 +182,25 @@ pub(crate) async fn handle_mcp_message(
                 crate::diagnostics::LogFields::new()
                     .details(json!({"requested": requested, "negotiated": version})),
             );
-            Some(json!({
-                "protocolVersion":version,
-                "capabilities":{"tools":{"listChanged":false}},
-                "serverInfo":{"name":"acpc-subagents","version":env!("CARGO_PKG_VERSION")},
-                "instructions":SUBAGENT_SERVER_INSTRUCTIONS
-            }))
+            match subagent_server_instructions() {
+                Ok(instructions) => Some(json!({
+                    "protocolVersion":version,
+                    "capabilities":{"tools":{"listChanged":false}},
+                    "serverInfo":{"name":"acpc-subagents","version":env!("CARGO_PKG_VERSION")},
+                    "instructions":instructions
+                })),
+                Err(error) => Some(json!({
+                    "error":{"code":-32603,"message":error.to_string()}
+                })),
+            }
         }
         "ping" => Some(json!({})),
-        "tools/list" => Some(json!({"tools":subagent_tool_definitions()})),
+        "tools/list" => match subagent_tool_definitions() {
+            Ok(tools) => Some(json!({"tools":tools})),
+            Err(error) => Some(json!({
+                "error":{"code":-32603,"message":error.to_string()}
+            })),
+        },
         "tools/call" => {
             let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
             crate::diagnostics::log(

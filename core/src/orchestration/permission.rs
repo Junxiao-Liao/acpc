@@ -311,7 +311,9 @@ fn title_tool_name(title: &str) -> Option<String> {
 
 fn advertised_tool_names() -> Vec<String> {
     crate::orchestration::mcp_bridge::subagent_tool_definitions()
-        .as_array()
+        .ok()
+        .as_ref()
+        .and_then(Value::as_array)
         .map(|tools| {
             tools
                 .iter()
@@ -339,61 +341,71 @@ fn is_delegation_command(actual: &str, command: &str) -> bool {
     }
     let action = actual[expected.len()].as_str();
     let args = &actual[expected.len() + 1..];
-    fn flags<'a>(args: &'a [String], allowed: &[&str]) -> Option<Vec<&'a str>> {
-        let mut index = 0;
-        let mut positional = Vec::new();
-        while index < args.len() {
-            match args[index].as_str() {
-                "--label" if allowed.contains(&"--label") && index + 1 < args.len() => index += 2,
-                "--stdin" if allowed.contains(&"--stdin") => index += 1,
-                "--timeout" if allowed.contains(&"--timeout") && index + 1 < args.len() => {
-                    index += 2
-                }
+    fn positional_args(args: &[String], stdin_allowed: bool) -> Option<(usize, bool)> {
+        let mut positional = 0usize;
+        let mut stdin = false;
+        for arg in args {
+            match arg.as_str() {
+                "--stdin" if stdin_allowed && !stdin => stdin = true,
                 other if other.starts_with("--") => return None,
-                _ => {
-                    positional.push(args[index].as_str());
-                    index += 1;
-                }
+                _ => positional += 1,
             }
         }
-        Some(positional)
+        Some((positional, stdin))
     }
     match action {
-        "spawn" => {
-            let Some(positional) = flags(args, &["--label", "--stdin"]) else {
-                return false;
-            };
-            matches!(positional.len(), 0 | 1)
-                && !args.is_empty()
-                && (positional.len() == 1 || args.iter().any(|arg| arg == "--stdin"))
+        "delegate" => {
+            let mut index = 0;
+            let mut label = false;
+            let mut task = false;
+            let mut tasks_json = false;
+            let mut stdin = false;
+            let mut positional = 0usize;
+            while index < args.len() {
+                match args[index].as_str() {
+                    "--label" if !label && index + 1 < args.len() => {
+                        label = true;
+                        index += 2;
+                    }
+                    "--task" if !task && index + 1 < args.len() => {
+                        task = true;
+                        index += 2;
+                    }
+                    "--tasks-json" if !tasks_json && index + 1 < args.len() => {
+                        tasks_json = true;
+                        index += 2;
+                    }
+                    "--stdin" if !stdin => {
+                        stdin = true;
+                        index += 1;
+                    }
+                    other if other.starts_with("--") => return false,
+                    _ => {
+                        positional += 1;
+                        index += 1;
+                    }
+                }
+            }
+            let inputs = usize::from(task)
+                + usize::from(tasks_json)
+                + usize::from(stdin)
+                + usize::from(positional > 0);
+            inputs == 1
+                && (!stdin || !task && !tasks_json && positional == 0)
+                && (!tasks_json || !label)
+                && (task || tasks_json || stdin || positional > 0)
         }
         "cancel" => {
-            let Some(positional) = flags(args, &[]) else {
+            let Some((positional, stdin)) = positional_args(args, false) else {
                 return false;
             };
-            positional.len() == 1
+            !stdin && positional == 1
         }
-        "resolve_review" | "resolve" => {
-            let Some(positional) = flags(args, &["--stdin"]) else {
+        "resolve_review" | "resolve-review" => {
+            let Some((positional, stdin)) = positional_args(args, true) else {
                 return false;
             };
-            let expects_stdin = args.iter().any(|arg| arg == "--stdin");
-            positional.len() == usize::from(expects_stdin) + 1
-        }
-        "await" => {
-            let Some(positional) = flags(args, &["--timeout"]) else {
-                return false;
-            };
-            if positional.is_empty() {
-                return false;
-            }
-            match args.iter().position(|arg| arg == "--timeout") {
-                Some(index) => args
-                    .get(index + 1)
-                    .and_then(|value| value.parse::<u64>().ok())
-                    .is_some_and(|timeout| (1..=300).contains(&timeout)),
-                None => true,
-            }
+            positional == if stdin { 1 } else { 2 }
         }
         _ => false,
     }

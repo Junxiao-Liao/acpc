@@ -147,7 +147,6 @@ impl SubagentControl {
             state.shutting_down = true;
             for entry in state.assignments.values_mut() {
                 if entry.live() {
-                    entry.cancel_requested = true;
                     entry.cancellation.cancel();
                 }
             }

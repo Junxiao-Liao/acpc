@@ -240,10 +240,13 @@ impl ValidatedForm {
         self.content_error(content).is_none()
     }
 
-    pub(crate) fn content_error(&self, content: &Map<String, Value>) -> Option<String> {
+    pub(crate) fn content_error(&self, content: &Map<String, Value>) -> Option<(String, String)> {
         let serialized = serde_json::to_vec(content).ok()?;
         if serialized.len() > MAX_RESPONSE_BYTES {
-            return Some(t!(ANSWER_RESPONSE_LIMIT, max = MAX_RESPONSE_BYTES).to_string());
+            return Some((
+                "answer".to_owned(),
+                t!(ANSWER_RESPONSE_LIMIT, max = MAX_RESPONSE_BYTES).to_string(),
+            ));
         }
         for key in content.keys() {
             if !self
@@ -257,7 +260,7 @@ impl ValidatedForm {
                     .map(|field| field.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                return Some(t!(UNKNOWN_FIELD, key = key.as_str(), known = known).to_string());
+                return Some((key.clone(), t!(UNKNOWN_FIELD, known = known).to_string()));
             }
         }
         for field in &self.fields {
@@ -269,24 +272,21 @@ impl ValidatedForm {
                                 |companion| non_empty_string(content, &companion.name).is_some(),
                             );
                         if !satisfied_by_other {
-                            return Some(
-                                t!(MISSING_REQUIRED_FIELD, field = field.name.as_str()).to_string(),
-                            );
+                            return Some((
+                                field.name.clone(),
+                                t!(MISSING_REQUIRED_FIELD).to_string(),
+                            ));
                         }
                     }
                 }
                 Some(Value::Null) => {
-                    return Some(t!(FIELD_NOT_NULL, field = field.name.as_str()).to_string());
+                    return Some((field.name.clone(), t!(FIELD_NOT_NULL).to_string()));
                 }
                 Some(value) if !field.valid_value(value) => {
-                    return Some(
-                        t!(
-                            FIELD_INVALID,
-                            field = field.name.as_str(),
-                            expectation = field.expectation()
-                        )
-                        .to_string(),
-                    );
+                    return Some((
+                        field.name.clone(),
+                        t!(FIELD_INVALID, expectation = field.expectation()).to_string(),
+                    ));
                 }
                 Some(_) => {}
             }

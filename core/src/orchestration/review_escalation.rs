@@ -81,6 +81,72 @@ pub(super) async fn escalate_to_user(
     escalate_review_to_user(broker, review).await
 }
 
+pub(crate) async fn escalate_stalled_reviews(
+    shared: &Arc<ControlShared>,
+    scope: &str,
+    generation: uuid::Uuid,
+) -> usize {
+    let (active, drained) = {
+        let mut state = shared.state.lock().await;
+        let active = state
+            .active
+            .clone()
+            .filter(|active| active.scope == scope && active.generation == generation);
+        let mut drained = Vec::new();
+        for (handle, entry) in state.assignments.iter_mut() {
+            if entry.parent_scope != scope || entry.generation != generation {
+                continue;
+            }
+            let reviews = std::mem::take(&mut entry.reviews);
+            drained.extend(reviews.into_values().map(|review| (handle.clone(), review)));
+        }
+        (active, drained)
+    };
+    let mut escalated = 0usize;
+    for (handle, review) in drained {
+        let outcome = match active.as_ref() {
+            Some(active) => escalate_review(shared, &handle, review, active).await,
+            None => Err(ReviewEscalationFailure {
+                message: "subagent delegation is not active for the stalled review".to_owned(),
+                review: Some(Box::new(review)),
+            }),
+        };
+        match outcome {
+            Ok(()) => escalated += 1,
+            Err(failure) => {
+                if let Some(review) = failure.review {
+                    cancel_stalled_review(shared, active.as_ref(), &handle, *review).await;
+                }
+            }
+        }
+    }
+    shared.notify_changed();
+    escalated
+}
+
+async fn cancel_stalled_review(
+    shared: &Arc<ControlShared>,
+    active: Option<&ActiveContext>,
+    handle: &str,
+    review: AssignmentReview,
+) {
+    let reply = match &review.expectation {
+        ReviewExpectation::Permission { .. } => permission_reply(review.rpc_id.clone(), None),
+        ReviewExpectation::Form { .. } => decision_reply(review.rpc_id.clone(), "cancel", None),
+    };
+    let _ = review.response.send(reply);
+    if let Some(active) = active {
+        let mut state = shared.state.lock().await;
+        if let Some(entry) = state.assignments.get_mut(handle).filter(|entry| {
+            entry.parent_scope == active.scope
+                && entry.generation == active.generation
+                && entry.live()
+        }) {
+            entry.cancellation.cancel();
+        }
+    }
+}
+
 pub(crate) async fn escalate_review_to_user(
     broker: &crate::approvals::DecisionBroker,
     review: AssignmentReview,

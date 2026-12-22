@@ -380,7 +380,7 @@ impl OrchestrationSession {
             active: config.active.clone(),
             approval_mode: config.approval_mode.map(str::to_owned),
         };
-        let (prompt, bootstrap_attempt) = self.root_prompt(lead, config.active, text);
+        let (prompt, bootstrap_attempt) = self.root_prompt(lead, config.active, text)?;
         let fallback_enabled = lead
             .delegation
             .as_ref()
@@ -420,9 +420,9 @@ impl OrchestrationSession {
         lead: &Session,
         active: &ActiveOrchestration,
         text: &str,
-    ) -> (String, bool) {
+    ) -> anyhow::Result<(String, bool)> {
         if self.root_bootstrapped {
-            return (text.to_owned(), false);
+            return Ok((text.to_owned(), false));
         }
         self.root_bootstrapped = true;
         let instructions = match lead.delegation.as_ref() {
@@ -433,14 +433,14 @@ impl OrchestrationSession {
                 active,
                 DelegationChannel::Fallback,
                 "",
-            ),
+            )?,
         };
         let prompt = if instructions.is_empty() {
             text.to_owned()
         } else {
-            first_prompt(&instructions, text)
+            first_prompt(&instructions, text)?
         };
-        (prompt, true)
+        Ok((prompt, true))
     }
 
     pub async fn shutdown(self) {

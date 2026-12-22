@@ -1,0 +1,2 @@
+ACPC SUBAGENT REVIEWS ARE STILL OPEN {{payload}}
+You did not resolve these tickets. Resolve each exactly once using its allowed decisions and answer schema, or cancel the child. If you ignore them again they may be escalated automatically.

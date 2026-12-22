@@ -22,20 +22,21 @@ mod root_turn;
 mod shell_syntax;
 mod stream_filter;
 mod tool_call;
+mod tool_copy;
 mod usage_rollup;
 mod usage_update;
 mod worker_names;
 
 pub use answer::AnswerCollector;
 pub(crate) use answer::redact_update;
-pub use control::{SessionDelegation, WorkerInvocation, await_handles};
+pub use control::{SessionDelegation, WorkerInvocation};
 pub use delegated::{invoke_subagent_once, open_delegated_connection};
 pub use driver::{
     MAX_TURN_EVENTS, OrchestrationConfig, OrchestrationSession, consumer_subscription_warning,
     orchestrate_turn,
 };
 pub use mcp_bridge::{
-    MCP_PROTOCOL_VERSIONS, SUBAGENT_SERVER_INSTRUCTIONS, subagent_tool_definitions,
+    MCP_PROTOCOL_VERSIONS, subagent_server_instructions, subagent_tool_definitions,
 };
 pub use policy::OrchestrationTier;
 pub use projection::OrchestrationUpdate;
