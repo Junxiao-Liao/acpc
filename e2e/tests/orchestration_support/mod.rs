@@ -65,11 +65,13 @@ pub fn assert_logs_clean(paths: &[PathBuf]) {
     }
 }
 
+#[allow(dead_code)]
 pub fn prompt_file(path: &str) -> String {
     std::fs::read_to_string(acpc_e2e::workspace_root().join("core/prompts").join(path))
         .expect("prompt file")
 }
 
+#[allow(dead_code)]
 pub fn simple_join_worker(gate: &std::path::Path) -> acpc_e2e::fake_acp_spec::PromptScript {
     acpc_e2e::fake_acp_spec::PromptScript {
         expect_text: None,

@@ -1,0 +1,231 @@
+mod orchestration_support;
+
+use acpc_e2e::{
+    acpc_world::{AcpcWorld, harness_is_closed},
+    fake_acp_spec::{
+        ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, RpcErrorSpec, Step, finish, text,
+    },
+};
+use anyhow::Context;
+use orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl, role_paths};
+use serde_json::{Value, json};
+
+const FINAL_ANSWER: &str = "lead recovered from worker failure";
+const RPC_DETAIL: &str = "fixture model is unavailable";
+const ERROR_TITLE: &str = "fixture could not answer";
+const ERROR_DETAIL: &str = "no model configured for this worker";
+const INFO_NOTICE: &str = "fixture info notice should not enter the report";
+
+#[derive(Clone, Copy)]
+enum Failure {
+    Start,
+    Crash,
+    Empty,
+}
+
+async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (mut lead, lead_log, lead_records) =
+        orchestration_scenario(&world, "lead", FakeVersion::V2, true);
+    lead.prompts = vec![
+        PromptScript {
+            expect_text: Some("check a failing worker".into()),
+            ack: None,
+            steps: vec![
+                Step::McpCall(McpCallStep {
+                    tool: "delegate".into(),
+                    arguments: json!({"label":"helper","task":"check one fixture"}),
+                    record_as: Some("delegation".into()),
+                    ..McpCallStep::default()
+                }),
+                finish(),
+            ],
+        },
+        PromptScript {
+            expect_text: None,
+            ack: None,
+            steps: vec![
+                Step::ExpectPromptContains {
+                    text: "ACPC SUBAGENT UPDATE".into(),
+                },
+                Step::ExtractPrompt(ExtractPromptStep {
+                    pointer: "/".into(),
+                    save_as: "join".into(),
+                }),
+                Step::Record {
+                    kind: "join".into(),
+                    data: json!({"payload":"{{var:join}}"}),
+                },
+                text(FINAL_ANSWER),
+                finish(),
+            ],
+        },
+    ];
+    let (mut worker, worker_log, worker_records) =
+        orchestration_scenario(&world, "worker", FakeVersion::V2, false);
+    match failure {
+        Failure::Start => {
+            worker.session_new_error = Some(RpcErrorSpec {
+                code: -32000,
+                message: "fixture refused session startup".into(),
+                data: Some(json!({"detail":RPC_DETAIL})),
+            })
+        }
+        Failure::Crash => {
+            worker.prompts = vec![PromptScript {
+                expect_text: Some("check one fixture".into()),
+                ack: None,
+                steps: vec![Step::Exit { code: 9 }],
+            }]
+        }
+        Failure::Empty => {
+            worker.prompts = vec![PromptScript {
+                expect_text: Some("check one fixture".into()),
+                ack: None,
+                steps: vec![
+                    Step::Notice {
+                        severity: "info".into(),
+                        title: INFO_NOTICE.into(),
+                        description: None,
+                    },
+                    Step::Notice {
+                        severity: "error".into(),
+                        title: ERROR_TITLE.into(),
+                        description: Some(ERROR_DETAIL.into()),
+                    },
+                    finish(),
+                ],
+            }]
+        }
+    }
+    world.seed_fake_harness_as("lead", &lead, true);
+    world.seed_fake_harness_as("worker", &worker, false);
+    let completed = world
+        .prompt_extra(
+            "lead",
+            "check a failing worker",
+            &["--worker", "worker", "--allow-automated-workers"],
+        )
+        .await;
+    assert!(completed.success(), "lead did not recover: {completed:?}");
+    assert_eq!(completed.stdout.trim(), FINAL_ANSWER);
+    assert_logs_clean(&[lead_log, worker_log]);
+    let lead_rows = read_jsonl(&lead_records);
+    let delegation = lead_rows
+        .iter()
+        .find(|row| row["kind"] == "delegation")
+        .context("missing delegation response")?;
+    assert_eq!(delegation["is_error"], false);
+    assert!(delegation["rpc_error"].is_null());
+    let payload: Value = serde_json::from_str(
+        delegation["text"]
+            .as_str()
+            .context("missing delegate payload")?,
+    )?;
+    let delegates = payload["delegated"]
+        .as_array()
+        .context("missing delegated workers")?;
+    assert_eq!(delegates.len(), 1);
+    assert_eq!(delegates[0]["label"], "helper");
+    assert_eq!(delegates[0]["state"], "starting");
+    let handle = delegates[0]["handle"]
+        .as_str()
+        .context("missing worker handle")?;
+    let joins: Vec<_> = lead_rows
+        .iter()
+        .filter(|row| row["kind"] == "join")
+        .collect();
+    assert_eq!(joins.len(), 1);
+    let outcomes = joins[0]["payload"]["outcomes"]
+        .as_array()
+        .context("missing joined outcomes")?;
+    assert_eq!(outcomes.len(), 1);
+    let outcome = &outcomes[0];
+    assert_eq!(outcome["handle"], handle);
+    assert_eq!(outcome["label"], "helper");
+    assert_eq!(outcome["status"], "failed");
+    let report = outcome["report"]
+        .as_str()
+        .context("missing failure report")?;
+    match failure {
+        Failure::Start => {
+            for marker in [
+                "failed to start",
+                "fixture refused session startup",
+                RPC_DETAIL,
+            ] {
+                assert!(report.contains(marker), "missing {marker:?} in {report:?}");
+            }
+        }
+        Failure::Crash => {
+            assert!(report.contains("harness connection closed"), "{report}");
+            assert!(!report.contains("failed to start"), "{report}");
+        }
+        Failure::Empty => {
+            for marker in ["answer was empty", ERROR_TITLE, ERROR_DETAIL] {
+                assert!(report.contains(marker), "missing {marker:?} in {report:?}");
+            }
+            assert!(!report.contains(INFO_NOTICE), "{report}");
+        }
+    }
+    let worker_rows = read_jsonl(&worker_records);
+    assert_eq!(
+        worker_rows
+            .iter()
+            .filter(|row| row["kind"] == "session_new")
+            .count(),
+        1
+    );
+    let prompts: Vec<_> = worker_rows
+        .iter()
+        .filter(|row| row["kind"] == "prompt")
+        .collect();
+    assert_eq!(
+        prompts.len(),
+        if matches!(failure, Failure::Start) {
+            0
+        } else {
+            1
+        }
+    );
+    assert!(harness_is_closed(&role_paths(&world, "worker").2));
+    let id = completed
+        .session_id()
+        .context("missing logical session id")?;
+    let replay = world.replay_events(&id, None).await;
+    assert_eq!(
+        replay
+            .iter()
+            .filter(|row| row["kind"] == "prompt_finished")
+            .count(),
+        1
+    );
+    let failed: Vec<_> = replay
+        .iter()
+        .filter(|row| {
+            let event = &row["update"];
+            row["kind"] == "orchestration_update"
+                && event["sessionUpdate"] == "subagent_update"
+                && event["title"] == "helper"
+                && event["state"]["state"] == "idle"
+                && event["state"]["stopReason"] == "error"
+        })
+        .collect();
+    assert_eq!(failed.len(), 1, "expected one terminal failure: {replay:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn startup_rpc_error_reaches_lead_with_detail() -> anyhow::Result<()> {
+    verify_failure(Failure::Start).await
+}
+
+#[tokio::test]
+async fn worker_disconnect_reaches_lead_as_one_failure() -> anyhow::Result<()> {
+    verify_failure(Failure::Crash).await
+}
+
+#[tokio::test]
+async fn empty_worker_answer_reports_error_notice_but_not_info() -> anyhow::Result<()> {
+    verify_failure(Failure::Empty).await
+}
