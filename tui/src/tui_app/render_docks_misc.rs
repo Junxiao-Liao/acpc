@@ -6,6 +6,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::{bridge, overlays};
 use crate::tui_app::overlay_state::{BridgeOverlay, session_matches};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::text_input::TextInput;
@@ -38,15 +41,15 @@ pub(crate) fn render_sessions_dock(
         frame,
         area,
         desired,
-        "Sessions",
-        "Enter resume · Esc close",
+        t!(overlays::SESSIONS_TITLE).as_ref(),
+        t!(overlays::SESSIONS_HINT).as_ref(),
         hit_map,
     );
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-    let mut search_spans = vec![Span::styled("  search: ", text_muted_style())];
+    let mut search_spans = vec![Span::styled(t!(overlays::SESSIONS_SEARCH_LABEL), text_muted_style())];
     search_spans.extend(query.render_spans(
         true,
-        "type to filter sessions...",
+        t!(overlays::SESSIONS_SEARCH_PLACEHOLDER).as_ref(),
         false,
         inner.width.saturating_sub(14) as usize,
         row_focus_bg(),
@@ -78,7 +81,7 @@ pub(crate) fn render_sessions_dock(
             lines.push(full_row(
                 selected == 0,
                 content_w,
-                "+ New session",
+                t!(overlays::NEW_SESSION).as_ref(),
                 "",
                 accent_color(),
                 text_muted_color(),
@@ -91,7 +94,8 @@ pub(crate) fn render_sessions_dock(
                 .filter(|text| !text.trim().is_empty())
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("#{short}"));
-            let harness = item.harness.as_deref().unwrap_or("unknown");
+            let unknown_harness = t!(overlays::UNKNOWN_HARNESS);
+            let harness = item.harness.as_deref().unwrap_or(unknown_harness.as_ref());
             lines.push(full_row(
                 row == selected,
                 content_w,
@@ -113,7 +117,7 @@ pub(crate) fn render_sessions_dock(
     }
     if filtered.is_empty() {
         lines.push(Line::from(Span::styled(
-            "  No matching sessions.",
+            t!(overlays::NO_MATCHING_SESSIONS),
             text_muted_style(),
         )));
     }
@@ -148,21 +152,21 @@ pub(crate) fn render_bridge_dock(
         frame,
         area,
         9,
-        "Remote-Control Bridge",
-        "Tab move · Enter submit · Esc close",
+        t!(bridge::DOCK_TITLE).as_ref(),
+        t!(bridge::DOCK_HINT).as_ref(),
         hit_map,
     );
     let w = inner.width as usize;
     let field_w = w.saturating_sub(20).max(12);
     let mut lines = vec![Line::from(vec![
-        Span::styled("  Status: ", text_muted_style()),
+        Span::styled(t!(bridge::STATUS_LABEL), text_muted_style()),
         Span::styled(
             if ov.connected {
-                "Connected"
+                t!(bridge::STATE_CONNECTED)
             } else if ov.enabled {
-                "Enabled"
+                t!(bridge::STATE_ENABLED)
             } else {
-                "Disabled"
+                t!(bridge::STATE_DISABLED)
             },
             Style::default().fg(if ov.connected {
                 ok_color()
@@ -181,11 +185,11 @@ pub(crate) fn render_bridge_dock(
     lines.push(styled_field_row(
         ov.focused == 0,
         w,
-        "Host URL",
+        t!(bridge::FIELD_HOST_URL).as_ref(),
         14,
         ov.origin.render_spans(
             ov.focused == 0,
-            "https://acpc.example.com",
+            t!(bridge::HOST_PLACEHOLDER).as_ref(),
             false,
             field_w,
             bg0,
@@ -202,17 +206,19 @@ pub(crate) fn render_bridge_dock(
     } else {
         surface_bg()
     };
+    let token_placeholder_saved = t!(bridge::TOKEN_PLACEHOLDER_SAVED);
+    let token_placeholder = t!(bridge::TOKEN_PLACEHOLDER);
     lines.push(styled_field_row(
         ov.focused == 1,
         w,
-        "JWT Token",
+        t!(bridge::FIELD_JWT_TOKEN).as_ref(),
         14,
         ov.token.render_spans(
             ov.focused == 1,
             if ov.has_saved_token {
-                "saved token kept when unchanged"
+                token_placeholder_saved.as_ref()
             } else {
-                "paste bearer JWT"
+                token_placeholder.as_ref()
             },
             true,
             field_w,
@@ -225,7 +231,7 @@ pub(crate) fn render_bridge_dock(
         HitTarget::BridgeField(1),
     );
     lines.push(Line::raw(""));
-    let btn = button_span(ov.primary_label(), ov.focused == 2, accent_color());
+    let btn = button_span(ov.primary_label().as_ref(), ov.focused == 2, accent_color());
     let bw = btn.content.as_ref().width() as u16;
     hit_map.push_target(
         Rect::new(inner.x + 2, inner.y + 4, bw, 1),
@@ -233,7 +239,7 @@ pub(crate) fn render_bridge_dock(
     );
     let mut button_row = vec![Span::raw("  "), btn];
     if ov.slot_count() > 3 {
-        let secondary = button_span(ov.secondary_label(), ov.focused == 3, warn_color());
+        let secondary = button_span(ov.secondary_label().as_ref(), ov.focused == 3, warn_color());
         let sw = secondary.content.as_ref().width() as u16;
         hit_map.push_target(
             Rect::new(inner.x + 4 + bw, inner.y + 4, sw, 1),

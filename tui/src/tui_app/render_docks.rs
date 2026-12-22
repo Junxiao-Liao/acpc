@@ -3,6 +3,9 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::widgets::Paragraph;
 
+use rust_i18n::t;
+
+use crate::strings::overlays;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{ok_color, text_color, text_muted_color};
 use crate::tui_app::ui_chrome::{
@@ -22,16 +25,16 @@ pub fn render_mode_picker_dock(
 ) {
     let desired = (modes.len().clamp(3, 10) + 2) as u16;
     let title = if native {
-        "Execution Mode · Native ACP"
+        t!(overlays::MODE_TITLE_NATIVE)
     } else {
-        "Execution Mode · Client Policy"
+        t!(overlays::MODE_TITLE_CLIENT)
     };
     let inner = render_dock_chrome(
         frame,
         area,
         desired,
-        title,
-        "Enter select · Shift+Tab cycle · Esc close",
+        title.as_ref(),
+        t!(overlays::MODE_HINT).as_ref(),
         hit_map,
     );
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
