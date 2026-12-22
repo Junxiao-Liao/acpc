@@ -166,14 +166,6 @@ fn handle_question_form_key(form: &mut FormState, state: &mut TuiState, key: Key
             qform.prev_tab();
             UiAction::None
         }
-        KeyCode::Left if has_tabs && no_mod => {
-            qform.prev_tab();
-            UiAction::None
-        }
-        KeyCode::Right if has_tabs && no_mod => {
-            qform.next_tab();
-            UiAction::None
-        }
         KeyCode::Up => {
             if let Some(item) = qform.current_item_mut() {
                 item.cursor = item.cursor.saturating_sub(1);
@@ -186,6 +178,16 @@ fn handle_question_form_key(form: &mut FormState, state: &mut TuiState, key: Key
                 if item.cursor + 1 < rows {
                     item.cursor += 1;
                 }
+            }
+            UiAction::None
+        }
+        KeyCode::Home | KeyCode::End => {
+            if let Some(item) = qform.current_item_mut() {
+                item.cursor = if key.code == KeyCode::End {
+                    item.row_count().saturating_sub(1)
+                } else {
+                    0
+                };
             }
             UiAction::None
         }
@@ -221,7 +223,7 @@ fn handle_review_key(
         return UiAction::None;
     };
     match key.code {
-        KeyCode::Left | KeyCode::BackTab => {
+        KeyCode::BackTab => {
             qform.prev_tab();
             UiAction::None
         }
@@ -235,6 +237,14 @@ fn handle_review_key(
         }
         KeyCode::Down => {
             qform.review_selected = (qform.review_selected + 1).min(qform.items.len() + 2);
+            UiAction::None
+        }
+        KeyCode::Home | KeyCode::End => {
+            qform.review_selected = if key.code == KeyCode::End {
+                qform.items.len() + 2
+            } else {
+                0
+            };
             UiAction::None
         }
         KeyCode::Enter if !in_grace => {
@@ -265,18 +275,14 @@ fn handle_question_text_key(form: &mut FormState, state: &mut TuiState, key: Key
         return UiAction::None;
     };
     let focus = qform.focus;
-    let has_tabs = !qform.hide_submit_tab();
     match key.code {
-        KeyCode::Tab => {
-            if matches!(focus, QuestionFocus::Other | QuestionFocus::Note) {
-                qform.focus = QuestionFocus::Options;
-            } else if has_tabs {
-                qform.next_tab();
-            }
+        KeyCode::Tab | KeyCode::BackTab => return UiAction::None,
+        KeyCode::Up if focus != QuestionFocus::Options => {
+            qform.focus = QuestionFocus::Options;
             return UiAction::None;
         }
-        KeyCode::BackTab if has_tabs => {
-            qform.prev_tab();
+        KeyCode::Down if focus != QuestionFocus::Note => {
+            qform.focus = QuestionFocus::Note;
             return UiAction::None;
         }
         KeyCode::Enter => {
