@@ -21,6 +21,7 @@ enum Failure {
     Start,
     Crash,
     Empty,
+    ExitBeforeInitialize,
 }
 
 async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
@@ -64,6 +65,7 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
     let (mut worker, worker_log, worker_records) =
         orchestration_scenario(&world, "worker", FakeVersion::V2, false);
     match failure {
+        Failure::ExitBeforeInitialize => {}
         Failure::Start => {
             worker.session_new_error = Some(RpcErrorSpec {
                 code: -32000,
@@ -99,7 +101,22 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
         }
     }
     world.seed_fake_harness_as("lead", &lead, true);
-    world.seed_fake_harness_as("worker", &worker, false);
+    if matches!(failure, Failure::ExitBeforeInitialize) {
+        let absent = world.path("absent-worker-scenario.json");
+        acpc_e2e::seed_harness(
+            &world.data_dir,
+            "worker",
+            &acpc_e2e::resolve_fake_acp_bin(),
+            &[],
+            &[(
+                "ACPC_FAKE_SCENARIO_FILE".into(),
+                absent.display().to_string(),
+            )],
+            false,
+        )?;
+    } else {
+        world.seed_fake_harness_as("worker", &worker, false);
+    }
     let completed = world
         .prompt_extra(
             "lead",
@@ -161,6 +178,10 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
             assert!(report.contains("harness connection closed"), "{report}");
             assert!(!report.contains("failed to start"), "{report}");
         }
+        Failure::ExitBeforeInitialize => {
+            assert!(report.contains("failed to start"), "{report}");
+            assert!(report.contains("harness connection closed"), "{report}");
+        }
         Failure::Empty => {
             for marker in ["answer was empty", ERROR_TITLE, ERROR_DETAIL] {
                 assert!(report.contains(marker), "missing {marker:?} in {report:?}");
@@ -174,7 +195,7 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
             .iter()
             .filter(|row| row["kind"] == "session_new")
             .count(),
-        1
+        usize::from(!matches!(failure, Failure::ExitBeforeInitialize))
     );
     let prompts: Vec<_> = worker_rows
         .iter()
@@ -182,13 +203,11 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
         .collect();
     assert_eq!(
         prompts.len(),
-        if matches!(failure, Failure::Start) {
-            0
-        } else {
-            1
-        }
+        usize::from(matches!(failure, Failure::Crash | Failure::Empty))
     );
-    assert!(harness_is_closed(&role_paths(&world, "worker").2));
+    if !matches!(failure, Failure::ExitBeforeInitialize) {
+        assert!(harness_is_closed(&role_paths(&world, "worker").2));
+    }
     let id = completed
         .session_id()
         .context("missing logical session id")?;
@@ -228,4 +247,9 @@ async fn worker_disconnect_reaches_lead_as_one_failure() -> anyhow::Result<()> {
 #[tokio::test]
 async fn empty_worker_answer_reports_error_notice_but_not_info() -> anyhow::Result<()> {
     verify_failure(Failure::Empty).await
+}
+
+#[tokio::test]
+async fn worker_exit_before_initialize_is_reported_as_start_failure() -> anyhow::Result<()> {
+    verify_failure(Failure::ExitBeforeInitialize).await
 }
