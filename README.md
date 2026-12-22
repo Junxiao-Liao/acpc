@@ -118,7 +118,7 @@ Healthy runs write no log files. Genuine failures (harness crashes with their ca
 Opt-in verbose diagnostics:
 
 - `--log-file <path>` or `ACPC_LOG=error|warn|info|debug|trace` — full structured lifecycle logs (orchestration, approvals, MCP bridge) as JSONL; with `ACPC_LOG` alone the file is `<data-dir>/logs/acpc.jsonl`
-- `--trace-acp` or `ACPC_LOG_ACP=1` — raw ACP wire frames per session in `<data-dir>/logs/acp-wire-<session-id>.jsonl`
+- `--trace-acp` or `ACPC_LOG_ACP=1` — redacted ACP frames per connection in `<data-dir>/logs/acp-wire-<connection-id>.jsonl`; rows include the native session ID once known.
 
 All diagnostic output is secret-redacted (bearer tokens, bridge tokens, credential fields) before it reaches any file or failure report, and never writes to the terminal.
 

@@ -33,7 +33,7 @@ Examples:
 "cli.help_after_seq" = "Start replaying events strictly after this sequence number"
 "cli.help_data_dir" = "Override the local acpc Turso data directory"
 "cli.help_log_file" = "Write verbose structured diagnostic logs to this file (or set ACPC_LOG=error|warn|info|debug|trace)"
-"cli.help_trace_acp" = "Trace raw redacted ACP wire frames into <data-dir>/logs/acp-wire-<session-id>.jsonl (or set ACPC_LOG_ACP=1)"
+"cli.help_trace_acp" = "Trace redacted ACP wire frames per connection into <data-dir>/logs/acp-wire-<connection-id>.jsonl (or set ACPC_LOG_ACP=1)"
 "cli.help_plain" = "Force line-oriented terminal mode instead of full-screen TUI"
 "cli.help_remote_host" = "Connect to a hosted acpc server to open cloud Projects and Chats"
 "cli.help_bridge_host" = "Expose the live local session to a hosted acpc server as a remote-control work"

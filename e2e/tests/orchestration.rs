@@ -4,6 +4,8 @@ mod surface;
 #[path = "orchestration_support/validation.rs"]
 mod validation;
 
+use std::{fs, path::Path};
+
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
     ExtractPromptStep, FakeVersion, HttpHeaderSpec, McpCallStep, McpHttpProbeStep, PromptScript,
@@ -12,6 +14,7 @@ use acpc_e2e::fake_acp_spec::{
 use orchestration_support::{
     assert_logs_clean, orchestration_scenario, read_jsonl, simple_join_worker,
 };
+use regex::Regex;
 use serde_json::{Value, json};
 use surface::{assert_mcp_surface, surface_request};
 use validation::{assert_rpc_validation, assert_tool_error, validation_request};
@@ -200,6 +203,7 @@ async fn mcp_http_batch_cancel_join_and_projection() {
     worker.prompts = vec![simple_join_worker(&gate)];
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("fixture-downstream", &worker, false);
+    let verbose_log = world.path("orchestration-verbose.jsonl");
     let completed = world
         .prompt_extra(
             "lead",
@@ -208,6 +212,9 @@ async fn mcp_http_batch_cancel_join_and_projection() {
                 "--worker",
                 "fixture-downstream",
                 "--allow-automated-workers",
+                "--trace-acp",
+                "--log-file",
+                verbose_log.to_str().expect("UTF-8 log path"),
             ],
         )
         .await;
@@ -220,6 +227,7 @@ async fn mcp_http_batch_cancel_join_and_projection() {
     );
     assert_eq!(completed.stdout, "final plain answer");
     assert_logs_clean(&[lead_log, worker_log]);
+    assert_delegation_trace(&world.data_dir.join("logs"), &verbose_log);
     let lead_rows = read_jsonl(&lead_records);
     let worker_rows = read_jsonl(&worker_records);
     let join = lead_rows
@@ -408,5 +416,79 @@ async fn mcp_http_batch_cancel_join_and_projection() {
     assert!(
         serialized.contains("session_message"),
         "report routing projection missing: {serialized}"
+    );
+}
+
+fn assert_delegation_trace(logs_dir: &Path, verbose_log: &Path) {
+    let bearer = Regex::new(r"(?i)bearer\s+[0-9a-z._=+/\-]{8,}").expect("bearer pattern");
+    let verbose = fs::read_to_string(verbose_log).expect("verbose log");
+    assert!(
+        !bearer.is_match(&verbose),
+        "verbose log contains an unredacted bearer token"
+    );
+    let rows = acpc_e2e::acpc_world::parse_jsonl(&verbose);
+    for (component, event) in [
+        ("mcp_bridge", "server_started"),
+        ("mcp_bridge", "initialize"),
+        ("mcp_bridge", "tool_call"),
+        ("orchestration", "subagent_invoke"),
+        ("orchestration", "worker_spawned"),
+        ("orchestration", "worker_finished"),
+    ] {
+        assert!(
+            rows.iter()
+                .any(|row| row["component"] == component && row["event"] == event),
+            "missing diagnostic event {component}/{event}"
+        );
+    }
+    let mut redacted_http_init = false;
+    let mut traced_connections = 0;
+    for entry in fs::read_dir(logs_dir).expect("logs directory") {
+        let path = entry.expect("log entry").path();
+        if !path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("acp-wire-") && name.ends_with(".jsonl"))
+        {
+            continue;
+        }
+        let trace = fs::read_to_string(path).expect("wire trace");
+        assert!(
+            !bearer.is_match(&trace),
+            "wire trace contains an unredacted bearer token"
+        );
+        let frames = acpc_e2e::acpc_world::parse_jsonl(&trace);
+        if frames.iter().any(|row| {
+            row["session_id"] == "mock-session"
+                && row["direction"] == "out"
+                && row["frame"]["method"] == "session/prompt"
+        }) {
+            traced_connections += 1;
+        }
+        redacted_http_init |= frames.iter().any(|row| {
+            row["direction"] == "out"
+                && row["frame"]["method"] == "session/new"
+                && row["frame"]["params"]["mcpServers"]
+                    .as_array()
+                    .is_some_and(|servers| {
+                        servers.iter().any(|server| {
+                            server["type"] == "http"
+                                && server["headers"].as_array().is_some_and(|headers| {
+                                    headers.iter().any(|header| {
+                                        header["name"] == "Authorization"
+                                            && header["value"] == "Bearer [redacted]"
+                                    })
+                                })
+                        })
+                    })
+        });
+    }
+    assert!(
+        redacted_http_init,
+        "missing HTTP session/new frame with a redacted authorization header"
+    );
+    assert!(
+        traced_connections >= 2,
+        "distinct connections sharing the same native session ID must retain separate traces"
     );
 }

@@ -1,15 +1,14 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
+use uuid::Uuid;
 
-use super::redact::redact_json_value;
+use super::redact::{redact_json_value, redact_secrets};
 use super::sink::{JsonlSink, create_private_dirs};
 use super::{wire_logs_dir, wire_tracing_enabled};
 
 const MAX_WIRE_BYTES: u64 = 16 * 1024 * 1024;
-static CONNECTION_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub struct WireTracer {
     inner: Arc<Mutex<WireState>>,
@@ -30,12 +29,10 @@ impl WireTracer {
             return None;
         }
         let logs_dir = wire_logs_dir()?;
-        let counter = CONNECTION_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let tag = format!("pending-{}-{counter}", std::process::id());
         Some(Self {
             inner: Arc::new(Mutex::new(WireState {
                 logs_dir,
-                tag,
+                tag: Uuid::new_v4().to_string(),
                 sink: None,
                 session_id: None,
                 bytes: 0,
@@ -51,19 +48,7 @@ impl WireTracer {
         if state.session_id.is_some() || session_id.is_empty() {
             return;
         }
-        state.session_id = Some(session_id.to_owned());
-        if state.sink.is_none() {
-            return;
-        }
-        let target = state.logs_dir.join(format!("acp-wire-{session_id}.jsonl"));
-        let source = state.logs_dir.join(format!("acp-wire-{}.jsonl", state.tag));
-        if source != target {
-            let _ = std::fs::rename(&source, &target);
-            if let Ok(sink) = JsonlSink::open(&target) {
-                state.sink = Some(sink);
-            }
-        }
-        state.tag = session_id.to_owned();
+        state.session_id = Some(redact_secrets(session_id));
     }
 
     pub fn log_frame(&self, direction: &str, frame: &Value) {
@@ -86,6 +71,7 @@ impl WireTracer {
         let redacted = redact_json_value(frame);
         let entry = json!({
             "ts_ms": super::now_ms(),
+            "session_id": state.session_id,
             "direction": direction,
             "frame": redacted,
         });
@@ -95,6 +81,7 @@ impl WireTracer {
         if state.bytes + line.len() as u64 > MAX_WIRE_BYTES {
             let marker = json!({
                 "ts_ms": super::now_ms(),
+                "session_id": state.session_id,
                 "direction": "local",
                 "frame": {"truncated": "wire trace size cap reached"},
             });
