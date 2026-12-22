@@ -261,6 +261,49 @@ pub struct ExtractPromptStep {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HttpHeaderSpec {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct McpHttpProbeStep {
+    pub server_index: usize,
+    pub method: String,
+    pub path: String,
+    pub headers: Vec<HttpHeaderSpec>,
+    pub body: Option<String>,
+    pub use_config_auth: bool,
+    pub content_type: bool,
+    pub content_length: bool,
+    pub chunked: bool,
+    pub expect_status: u16,
+    pub expect_body_contains: Option<String>,
+    pub record_as: Option<String>,
+}
+
+impl Default for McpHttpProbeStep {
+    fn default() -> Self {
+        Self {
+            server_index: 0,
+            method: "POST".into(),
+            path: "/mcp".into(),
+            headers: Vec::new(),
+            body: None,
+            use_config_auth: true,
+            content_type: true,
+            content_length: true,
+            chunked: false,
+            expect_status: 200,
+            expect_body_contains: None,
+            record_as: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Step {
     State {
@@ -296,6 +339,7 @@ pub enum Step {
     Elicit(ElicitStep),
     McpCall(McpCallStep),
     McpRequest(McpRequestStep),
+    McpHttpProbe(McpHttpProbeStep),
     ExtractPrompt(ExtractPromptStep),
     WriteFile {
         path: String,

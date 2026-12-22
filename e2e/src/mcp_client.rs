@@ -54,6 +54,112 @@ pub async fn request(config: &Value, method: &str, params: Value) -> Result<Valu
     }
 }
 
+pub struct RawHttpOutcome {
+    pub status: u16,
+    pub body: String,
+}
+
+pub struct RawHttpFraming {
+    pub use_config_auth: bool,
+    pub content_type: bool,
+    pub content_length: bool,
+    pub chunked: bool,
+}
+
+pub async fn raw_http_request(
+    config: &Value,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &str,
+    framing: RawHttpFraming,
+) -> Result<RawHttpOutcome, String> {
+    let RawHttpFraming {
+        use_config_auth,
+        content_type,
+        content_length,
+        chunked,
+    } = framing;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let url = config
+        .get("url")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "http MCP config missing url".to_owned())?;
+    let parsed =
+        reqwest::Url::parse(url).map_err(|error| format!("http MCP url invalid: {error}"))?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "http MCP url missing host".to_owned())?
+        .to_owned();
+    let port = parsed
+        .port_or_known_default()
+        .ok_or_else(|| "http MCP url missing port".to_owned())?;
+    let mut stream = tokio::time::timeout(
+        std::time::Duration::from_secs(8),
+        tokio::net::TcpStream::connect((host.as_str(), port)),
+    )
+    .await
+    .map_err(|_| "http MCP raw connect timed out".to_owned())?
+    .map_err(|error| format!("http MCP raw connect failed: {error}"))?;
+    let mut request = format!(
+        "{} {} HTTP/1.1\r\nhost: {}:{}\r\nconnection: close\r\n",
+        method, path, host, port
+    );
+    if content_type {
+        request.push_str("content-type: application/json\r\n");
+    }
+    if use_config_auth && let Some(items) = config.get("headers").and_then(Value::as_array) {
+        for item in items {
+            if let (Some(name), Some(value)) = (
+                item.get("name").and_then(Value::as_str),
+                item.get("value").and_then(Value::as_str),
+            ) {
+                request.push_str(&format!("{name}: {value}\r\n"));
+            }
+        }
+    }
+    for (name, value) in headers {
+        request.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if chunked {
+        request.push_str("transfer-encoding: chunked\r\n");
+    } else if content_length {
+        request.push_str(&format!("content-length: {}\r\n", body.len()));
+    }
+    request.push_str("\r\n");
+    if chunked {
+        if !body.is_empty() {
+            request.push_str(&format!("{:x}\r\n{body}\r\n", body.len()));
+        }
+        request.push_str("0\r\n\r\n");
+    } else {
+        request.push_str(body);
+    }
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .map_err(|error| format!("http MCP raw write failed: {error}"))?;
+    let mut response = Vec::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(8),
+        stream.read_to_end(&mut response),
+    )
+    .await
+    .map_err(|_| "http MCP raw response timed out".to_owned())?
+    .map_err(|error| format!("http MCP raw read failed: {error}"))?;
+    let text = String::from_utf8_lossy(&response).into_owned();
+    let status = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|value| value.parse::<u16>().ok())
+        .ok_or_else(|| format!("http MCP raw response status missing: {text}"))?;
+    let body = text
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body.to_owned())
+        .unwrap_or_default();
+    Ok(RawHttpOutcome { status, body })
+}
+
 fn initialize_payload(id: &str) -> Value {
     json!({
         "jsonrpc": "2.0",

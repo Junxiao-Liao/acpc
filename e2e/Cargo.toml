@@ -22,3 +22,7 @@ nix = { version = "0.31", default-features = false, features = ["process", "sign
 portable-pty = "0.9"
 tempfile = "3"
 vt100 = "0.18"
+
+[dev-dependencies]
+jsonschema = "0.62"
+toml.workspace = true

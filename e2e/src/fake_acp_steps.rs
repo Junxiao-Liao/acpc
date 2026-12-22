@@ -7,8 +7,8 @@ use crate::fake_acp_engine::{
     json_pointer,
 };
 use crate::fake_acp_spec::{
-    ElicitStep, ExtractPromptStep, FakeVersion, McpCallStep, McpRequestStep, PermissionStep, Step,
-    standard_permission_options,
+    ElicitStep, ExtractPromptStep, FakeVersion, McpCallStep, McpHttpProbeStep, McpRequestStep,
+    PermissionStep, Step, standard_permission_options,
 };
 use crate::mcp_client;
 
@@ -86,6 +86,7 @@ pub(crate) async fn run_step(
         Step::Elicit(spec) => run_elicit(shared, spec, context).await,
         Step::McpCall(spec) => run_mcp_call(shared, spec, context).await,
         Step::McpRequest(spec) => run_mcp_request(shared, spec, context).await,
+        Step::McpHttpProbe(spec) => run_mcp_http_probe(shared, spec).await,
         Step::ExtractPrompt(spec) => run_extract_prompt(shared, spec, context),
         Step::WriteFile { path, content } => {
             let _ = std::fs::write(
@@ -456,6 +457,57 @@ async fn run_mcp_request(shared: &Arc<Shared>, spec: McpRequestStep, context: &S
                 );
             }
         }
+    }
+}
+
+async fn run_mcp_http_probe(shared: &Arc<Shared>, spec: McpHttpProbeStep) {
+    let Some(config) = mcp_server_config(shared, spec.server_index, "http_probe") else {
+        return;
+    };
+    let headers = spec
+        .headers
+        .iter()
+        .map(|header| (header.name.clone(), header.value.clone()))
+        .collect::<Vec<_>>();
+    let body = spec.body.clone().unwrap_or_default();
+    let outcome = mcp_client::raw_http_request(
+        &config,
+        &spec.method,
+        &spec.path,
+        &headers,
+        &body,
+        mcp_client::RawHttpFraming {
+            use_config_auth: spec.use_config_auth,
+            content_type: spec.content_type,
+            content_length: spec.content_length,
+            chunked: spec.chunked,
+        },
+    )
+    .await;
+    match outcome {
+        Ok(outcome) => {
+            if outcome.status != spec.expect_status {
+                shared.violation(format!(
+                    "http probe status mismatch: got {} expected {} body {}",
+                    outcome.status, spec.expect_status, outcome.body
+                ));
+            }
+            if let Some(needle) = spec.expect_body_contains.as_deref()
+                && !outcome.body.contains(needle)
+            {
+                shared.violation(format!(
+                    "http probe body missing {needle:?}: {}",
+                    outcome.body
+                ));
+            }
+            if let Some(kind) = spec.record_as.as_deref() {
+                shared.record(
+                    kind,
+                    json!({"status": outcome.status, "body": outcome.body}),
+                );
+            }
+        }
+        Err(error) => shared.violation(format!("http probe failed: {error}")),
     }
 }
 
