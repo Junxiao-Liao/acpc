@@ -257,6 +257,20 @@ async fn run_permission(shared: &Arc<Shared>, spec: PermissionStep, context: &St
     {
         shared.violation(format!("permission {} option mismatch: {outcome}", spec.id));
     }
+    if let Some(expected) = spec.expect_reason_contains.as_deref() {
+        let reason = response
+            .get("result")
+            .and_then(|result| result.get("_meta"))
+            .and_then(|meta| meta.get("reason"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !reason.contains(expected) {
+            shared.violation(format!(
+                "permission {} reason mismatch: {response}",
+                spec.id
+            ));
+        }
+    }
 }
 
 async fn run_elicit(shared: &Arc<Shared>, spec: ElicitStep, context: &StepContext) {

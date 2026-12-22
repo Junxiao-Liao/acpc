@@ -192,6 +192,7 @@ pub struct PermissionStep {
     pub expect_outcome: Option<String>,
     pub expect_option_id: Option<String>,
     pub expect_error_code: Option<i64>,
+    pub expect_reason_contains: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

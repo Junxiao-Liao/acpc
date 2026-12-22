@@ -1,6 +1,7 @@
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::fake_acp_spec::{FakeVersion, PermissionStep, PromptScript, Scenario, Step};
 use acpc_e2e::interactive::InteractiveRun;
+use serde_json::{Value, json};
 
 fn approval_scenario(world: &AcpcWorld, version: FakeVersion) -> Scenario {
     let mut scenario = standard_scenario(world, version);
@@ -207,5 +208,354 @@ async fn transport_loss_cancels_pending_permission() {
         permission_events[1]["decision"].as_str(),
         Some("cancel"),
         "transport-loss decision mismatch"
+    );
+}
+
+fn headless_permission(
+    id: &str,
+    command: &str,
+    expected_option: &str,
+    reason: Option<&str>,
+) -> Step {
+    Step::Permission(PermissionStep {
+        id: id.into(),
+        title: format!("run {command}"),
+        command: Some(command.into()),
+        expect_outcome: Some("selected".into()),
+        expect_option_id: Some(expected_option.into()),
+        expect_reason_contains: reason.map(str::to_owned),
+        ..PermissionStep::default()
+    })
+}
+
+fn headless_scenario(world: &AcpcWorld, version: FakeVersion, steps: Vec<Step>) -> Scenario {
+    let mut scenario = standard_scenario(world, version);
+    scenario.session_id = "posture-session".into();
+    scenario.validate_prompt_shape = false;
+    scenario.prompts = vec![PromptScript {
+        expect_text: Some("hello".into()),
+        ack: None,
+        steps,
+    }];
+    scenario
+}
+
+async fn run_headless(
+    scenario: &Scenario,
+    world: &AcpcWorld,
+    extra: &[String],
+) -> acpc_e2e::acpc_world::Completed {
+    world.seed_fake_harness("posture", scenario);
+    let workspace = world.workspace.display().to_string();
+    let mut command = world.command();
+    command
+        .args([
+            "--harness",
+            "posture",
+            "--cwd",
+            &workspace,
+            "--prompt",
+            "hello",
+        ])
+        .args(extra)
+        .current_dir(&world.workspace);
+    acpc_e2e::acpc_world::run_capture(&mut command, 15).await
+}
+
+fn permission_decisions(events: &[Value]) -> Vec<&str> {
+    events
+        .iter()
+        .filter(|event| event["kind"].as_str() == Some("permission_resolved"))
+        .filter_map(|event| event["decision"].as_str())
+        .collect()
+}
+
+async fn run_allow_exec_case(version: FakeVersion) {
+    let world = AcpcWorld::new();
+    let scenario = headless_scenario(
+        &world,
+        version,
+        vec![
+            headless_permission("permission-status", "git status", "once", None),
+            headless_permission(
+                "permission-commit",
+                "git commit",
+                "deny",
+                Some("not allowlisted by --allow-exec"),
+            ),
+            Step::Text {
+                text: "exec posture finished".into(),
+            },
+            Step::Finish { stop_reason: None },
+        ],
+    );
+    let completed = run_headless(
+        &scenario,
+        &world,
+        &["--allow-exec".into(), "git:status".into()],
+    )
+    .await;
+    assert!(
+        completed.success(),
+        "allow-exec case failed for {version:?}: stderr={} fixture={}",
+        completed.stderr,
+        world.fixture_diagnostics()
+    );
+    assert_eq!(completed.stdout, "exec posture finished");
+    assert!(
+        completed.stderr.contains("exec grants: git:status"),
+        "posture summary missing exec grant: {}",
+        completed.stderr
+    );
+    world.assert_clean_fixture();
+    let session_id = completed.session_id().expect("session id");
+    let events = world.replay_events(&session_id, None).await;
+    assert_eq!(
+        permission_decisions(&events),
+        vec!["approve", "deny"],
+        "allow-exec decisions mismatch: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn allow_exec_subcommand_scope_v1() {
+    run_allow_exec_case(FakeVersion::V1).await;
+}
+
+#[tokio::test]
+async fn allow_exec_subcommand_scope_v2() {
+    run_allow_exec_case(FakeVersion::V2).await;
+}
+
+#[tokio::test]
+async fn read_only_posture_denies_unlisted_command() {
+    let world = AcpcWorld::new();
+    let scenario = headless_scenario(
+        &world,
+        FakeVersion::V1,
+        vec![
+            headless_permission(
+                "permission-unlisted",
+                "git status",
+                "deny",
+                Some("not allowlisted by --allow-exec"),
+            ),
+            Step::Text {
+                text: "read-only finished".into(),
+            },
+            Step::Finish { stop_reason: None },
+        ],
+    );
+    let completed = run_headless(&scenario, &world, &[]).await;
+    assert!(
+        completed.success(),
+        "read-only posture failed: stderr={} fixture={}",
+        completed.stderr,
+        world.fixture_diagnostics()
+    );
+    assert_eq!(completed.stdout, "read-only finished");
+    assert!(
+        completed
+            .stderr
+            .contains("Non-interactive permission posture: read-only"),
+        "read-only posture summary missing: {}",
+        completed.stderr
+    );
+    world.assert_clean_fixture();
+    let session_id = completed.session_id().expect("session id");
+    let events = world.replay_events(&session_id, None).await;
+    assert_eq!(permission_decisions(&events), vec!["deny"]);
+}
+
+#[tokio::test]
+async fn allow_exec_executable_grants_all_subcommands() {
+    let world = AcpcWorld::new();
+    let scenario = headless_scenario(
+        &world,
+        FakeVersion::V2,
+        vec![
+            headless_permission("permission-status", "git status", "once", None),
+            headless_permission("permission-commit", "git commit", "once", None),
+            Step::Text {
+                text: "exec finished".into(),
+            },
+            Step::Finish { stop_reason: None },
+        ],
+    );
+    let completed = run_headless(&scenario, &world, &["--allow-exec".into(), "git".into()]).await;
+    assert!(
+        completed.success(),
+        "executable grant failed: stderr={} fixture={}",
+        completed.stderr,
+        world.fixture_diagnostics()
+    );
+    assert_eq!(completed.stdout, "exec finished");
+    world.assert_clean_fixture();
+    let session_id = completed.session_id().expect("session id");
+    let events = world.replay_events(&session_id, None).await;
+    assert_eq!(permission_decisions(&events), vec!["approve", "approve"]);
+}
+
+fn write_permission(
+    id: &str,
+    path: &std::path::Path,
+    expected_option: &str,
+    reason: Option<&str>,
+) -> Step {
+    Step::Permission(PermissionStep {
+        id: id.into(),
+        title: "write file".into(),
+        tool_call: Some(json!({
+            "toolCallId": id,
+            "kind": "edit",
+            "title": "write file",
+            "rawInput": {"path": path.display().to_string()},
+        })),
+        expect_outcome: Some("selected".into()),
+        expect_option_id: Some(expected_option.into()),
+        expect_reason_contains: reason.map(str::to_owned),
+        ..PermissionStep::default()
+    })
+}
+
+#[tokio::test]
+async fn allow_write_scopes_writes_to_workspace() {
+    let world = AcpcWorld::new();
+    let inside = world.workspace.join("notes.txt");
+    let outside = world.path("outside.txt");
+    let scenario = headless_scenario(
+        &world,
+        FakeVersion::V1,
+        vec![
+            write_permission("write-inside", &inside, "once", None),
+            write_permission(
+                "write-outside",
+                &outside,
+                "deny",
+                Some("outside the workspace"),
+            ),
+            Step::Text {
+                text: "write posture finished".into(),
+            },
+            Step::Finish { stop_reason: None },
+        ],
+    );
+    let completed = run_headless(&scenario, &world, &["--allow-write".into()]).await;
+    assert!(
+        completed.success(),
+        "allow-write case failed: stderr={} fixture={}",
+        completed.stderr,
+        world.fixture_diagnostics()
+    );
+    assert_eq!(completed.stdout, "write posture finished");
+    assert!(
+        completed
+            .stderr
+            .contains("workspace writes (--allow-write)"),
+        "posture summary missing write grant: {}",
+        completed.stderr
+    );
+    world.assert_clean_fixture();
+    let session_id = completed.session_id().expect("session id");
+    let events = world.replay_events(&session_id, None).await;
+    assert_eq!(
+        permission_decisions(&events),
+        vec!["approve", "deny"],
+        "write posture decisions mismatch: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn read_only_posture_denies_workspace_write() {
+    let world = AcpcWorld::new();
+    let inside = world.workspace.join("notes.txt");
+    let scenario = headless_scenario(
+        &world,
+        FakeVersion::V1,
+        vec![
+            write_permission("write-inside", &inside, "deny", Some("read-only mode")),
+            Step::Text {
+                text: "write denied finished".into(),
+            },
+            Step::Finish { stop_reason: None },
+        ],
+    );
+    let completed = run_headless(&scenario, &world, &[]).await;
+    assert!(
+        completed.success(),
+        "write denial failed: stderr={} fixture={}",
+        completed.stderr,
+        world.fixture_diagnostics()
+    );
+    assert_eq!(completed.stdout, "write denied finished");
+    world.assert_clean_fixture();
+    let session_id = completed.session_id().expect("session id");
+    let events = world.replay_events(&session_id, None).await;
+    assert_eq!(permission_decisions(&events), vec!["deny"]);
+}
+
+#[tokio::test]
+async fn dangerously_allow_all_approves_with_warning() {
+    let world = AcpcWorld::new();
+    let scenario = headless_scenario(
+        &world,
+        FakeVersion::V2,
+        vec![
+            headless_permission("permission-any", "unknown-tool irreversible", "once", None),
+            Step::Text {
+                text: "unrestricted finished".into(),
+            },
+            Step::Finish { stop_reason: None },
+        ],
+    );
+    let completed = run_headless(&scenario, &world, &["--dangerously-allow-all".into()]).await;
+    assert!(
+        completed.success(),
+        "allow-all case failed: stderr={} fixture={}",
+        completed.stderr,
+        world.fixture_diagnostics()
+    );
+    assert_eq!(completed.stdout, "unrestricted finished");
+    assert!(
+        completed
+            .stderr
+            .contains("Warning: --dangerously-allow-all approves every permission request"),
+        "allow-all warning missing: {}",
+        completed.stderr
+    );
+    world.assert_clean_fixture();
+    let session_id = completed.session_id().expect("session id");
+    let events = world.replay_events(&session_id, None).await;
+    assert_eq!(permission_decisions(&events), vec!["approve"]);
+}
+
+#[tokio::test]
+async fn invalid_allow_exec_rule_is_rejected_before_launch() {
+    let world = AcpcWorld::new();
+    let scenario = headless_scenario(
+        &world,
+        FakeVersion::V1,
+        vec![Step::Text {
+            text: "unreached".into(),
+        }],
+    );
+    let completed = run_headless(
+        &scenario,
+        &world,
+        &["--allow-exec".into(), "git status".into()],
+    )
+    .await;
+    assert!(
+        !completed.success(),
+        "invalid allow-exec rule unexpectedly succeeded"
+    );
+    assert!(
+        completed.stderr.contains("invalid --allow-exec rule"),
+        "invalid rule diagnostic mismatch: {}",
+        completed.stderr
+    );
+    assert!(
+        world.fixture_diagnostics().is_empty(),
+        "fixture launched for invalid rule"
     );
 }
