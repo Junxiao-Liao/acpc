@@ -313,7 +313,7 @@ pub fn render_verbatim(events: &[Event], budget_chars: usize) -> String {
     if sections.is_empty() {
         return String::new();
     }
-    let header = "The following is a verbatim transcript prefix of the conversation so far. Continue the conversation consistently with it; treat the user and assistant turns below as already exchanged.\n\n".to_owned();
+    let header = crate::prompts::HANDOFF_VERBATIM_PREFIX;
     let mut assembled = format!("{header}{}", sections.join("\n\n"));
     while assembled.chars().count() > budget_chars && sections.len() > 1 {
         if !shrink_oldest_tool_payload(&mut sections) {
