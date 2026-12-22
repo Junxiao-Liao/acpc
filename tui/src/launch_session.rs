@@ -12,7 +12,10 @@ use acpc_core::{
 use acpc_protocol::events::Event;
 use acpc_protocol::orchestration::Tier;
 use anyhow::Context;
+use rust_i18n::t;
 use uuid::Uuid;
+
+use crate::strings::cli;
 
 use crate::native_session::select_session;
 
@@ -48,13 +51,13 @@ async fn resume(
     logical_session_id: Uuid,
 ) -> anyhow::Result<LaunchedSession> {
     if !input.store.exists(logical_session_id).await? {
-        anyhow::bail!("unknown logical session");
+        anyhow::bail!(t!(cli::UNKNOWN_LOGICAL_SESSION).to_string());
     }
     let session_lease = input
         .store
         .try_claim(logical_session_id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("logical session is active in another client"))?;
+        .ok_or_else(|| anyhow::anyhow!(t!(cli::SESSION_ACTIVE_ELSEWHERE).to_string()))?;
     let binding = input.store.latest_binding(logical_session_id).await?;
     let harness = input.registry.harness(&binding.harness_id)?;
     let path = input.cwd.unwrap_or_else(|| Path::new(&binding.cwd));
@@ -135,7 +138,7 @@ async fn resume(
 async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     let harness_id = input
         .harness_id
-        .ok_or_else(|| anyhow::anyhow!("no harness configured; run `acpc` to set up"))?;
+        .ok_or_else(|| anyhow::anyhow!(t!(cli::NO_HARNESS_CONFIGURED_SETUP).to_string()))?;
     let harness = input.registry.harness(harness_id)?;
     let local_cwd = canonical_cwd(input.cwd)?;
     let wire_cwd = harness.wire_cwd(&local_cwd)?.to_owned();
@@ -144,7 +147,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         .store
         .try_claim(logical_session_id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("logical session is active in another client"))?;
+        .ok_or_else(|| anyhow::anyhow!(t!(cli::SESSION_ACTIVE_ELSEWHERE).to_string()))?;
     let (connection, delegation) = match input.orchestration {
         Some(active) => {
             let (connection, delegation) = open_delegated_connection(
@@ -253,7 +256,7 @@ pub async fn fork_launch(
 ) -> anyhow::Result<LaunchedSession> {
     let harness_id = input
         .harness_id
-        .ok_or_else(|| anyhow::anyhow!("no harness configured; run `acpc` to set up"))?;
+        .ok_or_else(|| anyhow::anyhow!(t!(cli::NO_HARNESS_CONFIGURED_SETUP).to_string()))?;
     let harness = input.registry.harness(harness_id)?;
     let local_cwd = canonical_cwd(input.cwd)?;
     let wire_cwd = harness.wire_cwd(&local_cwd)?.to_owned();
@@ -262,7 +265,7 @@ pub async fn fork_launch(
         .store
         .try_claim(logical_session_id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("logical session is active in another client"))?;
+        .ok_or_else(|| anyhow::anyhow!(t!(cli::SESSION_ACTIVE_ELSEWHERE).to_string()))?;
     let (connection, delegation) = match input.orchestration {
         Some(active) => {
             let (connection, delegation) = open_delegated_connection(
@@ -379,5 +382,6 @@ pub async fn fork_launch(
 
 pub(crate) fn canonical_cwd(cwd: Option<&Path>) -> anyhow::Result<PathBuf> {
     let cwd = cwd.unwrap_or_else(|| Path::new("."));
-    std::fs::canonicalize(cwd).with_context(|| format!("failed to resolve {}", cwd.display()))
+    std::fs::canonicalize(cwd)
+        .with_context(|| t!(cli::CWD_RESOLVE_FAILED, path = cwd.display()).into_owned())
 }

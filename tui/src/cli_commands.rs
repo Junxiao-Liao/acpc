@@ -7,9 +7,11 @@ use acpc_core::{
 };
 use acpc_protocol::capabilities::HarnessLoginConfig;
 use anyhow::{anyhow, bail};
+use rust_i18n::t;
 
 use crate::arguments::{CliCommand, ConfigCommand, FusionCommand, HarnessCommand};
 use crate::launch_session::canonical_cwd;
+use crate::strings::cli;
 
 pub async fn run(
     store: &LocalEventStore,
@@ -35,21 +37,19 @@ async fn run_harness(
             let harnesses = store.list_harnesses().await?;
             let settings = store.load_settings().await?;
             if harnesses.is_empty() {
-                println!(
-                    "No harnesses configured. Run `acpc` to set up interactively, `acpc harness sync`, or `acpc harness add <id> <command>`."
-                );
+                println!("{}", t!(cli::HARNESS_NONE_CONFIGURED));
                 return Ok(());
             }
             for (id, harness) in harnesses {
                 let marker = if settings.lead_harness.as_deref() == Some(id.as_str()) {
-                    " (default)"
+                    t!(cli::HARNESS_DEFAULT_MARKER).into_owned()
                 } else {
-                    ""
+                    String::new()
                 };
                 let args = format_args(&harness.args);
                 let model = harness
                     .default_model()
-                    .map(|m| format!("\tmodel={m}"))
+                    .map(|m| t!(cli::HARNESS_MODEL_SUFFIX, model = m).into_owned())
                     .unwrap_or_default();
                 println!("{id}{marker}\t{}{args}{model}", harness.command);
             }
@@ -57,19 +57,14 @@ async fn run_harness(
         }
         HarnessCommand::Sync => {
             let snapshot = sync_official_registry(store).await?;
-            println!(
-                "Synced {} agent(s) from the official ACP Registry.",
-                snapshot.agents.len()
-            );
+            println!("{}", t!(cli::HARNESS_SYNCED, count = snapshot.agents.len()));
             print_catalog(&snapshot.agents);
             Ok(())
         }
         HarnessCommand::Catalog => {
             let snapshot = cached_registry_catalog(store).await?;
             if snapshot.agents.is_empty() {
-                println!(
-                    "ACP Registry cache is empty. Run `acpc harness sync` to fetch the official registry."
-                );
+                println!("{}", t!(cli::HARNESS_CACHE_EMPTY));
                 return Ok(());
             }
             print_catalog(&snapshot.agents);
@@ -84,9 +79,7 @@ async fn run_harness(
         } => {
             let snapshot = cached_registry_catalog(store).await?;
             let Some(candidate) = snapshot.agents.into_iter().find(|entry| entry.id == id) else {
-                bail!(
-                    "agent '{id}' not found in cached ACP Registry; run `acpc harness sync` first or use `acpc harness add`"
-                );
+                bail!(t!(cli::HARNESS_AGENT_NOT_FOUND, id = id).to_string());
             };
             let (command, args) = match candidate.resolution {
                 RegistryResolution::LocalBinary { command, args } => (command, args),
@@ -99,14 +92,19 @@ async fn run_harness(
                 } => {
                     if !consent_runner {
                         bail!(
-                            "'{id}' is not on local PATH and requires {runner} ({command}{}). Re-run with --consent-runner to explicitly allow package-runner execution for '{package}'.",
-                            format_args(&args)
+                            t!(
+                                cli::HARNESS_RUNNER_CONSENT_REQUIRED,
+                                id = id,
+                                runner = runner,
+                                command = command,
+                                args = format_args(&args),
+                                package = package
+                            )
+                            .to_string()
                         );
                     }
                     if !runner_available {
-                        eprintln!(
-                            "Warning: '{runner}' was not detected on PATH; saving command anyway."
-                        );
+                        eprintln!("{}", t!(cli::HARNESS_RUNNER_MISSING_WARNING, runner = runner));
                     }
                     (command, args)
                 }
@@ -117,9 +115,15 @@ async fn run_harness(
                     let link = candidate
                         .website
                         .or(candidate.repository)
-                        .unwrap_or_else(|| "the agent's repository".to_owned());
+                        .unwrap_or_else(|| t!(cli::HARNESS_REPOSITORY_FALLBACK).into_owned());
                     bail!(
-                        "'{id}' requires local binary '{bin}' which was not found on PATH; install it from {link} or configure it with `acpc harness add`"
+                        t!(
+                            cli::HARNESS_BINARY_REQUIRED,
+                            id = id,
+                            bin = bin,
+                            link = link
+                        )
+                        .to_string()
                     );
                 }
             };
@@ -138,9 +142,13 @@ async fn run_harness(
                 store.save_settings(&settings).await?;
             }
             println!(
-                "Installed harness '{id}' ({}{}).",
-                harness.command,
-                format_args(&harness.args)
+                "{}",
+                t!(
+                    cli::HARNESS_INSTALLED,
+                    id = id,
+                    command = harness.command,
+                    args = format_args(&harness.args)
+                )
             );
             Ok(())
         }
@@ -154,7 +162,7 @@ async fn run_harness(
                     .replace_harness_models(&id, probe.models.clone())
                     .await;
             }
-            println!("{id}\tOK\t{}", probe.summary());
+            println!("{id}\t{}\t{}", t!(cli::HARNESS_TEST_OK), probe.summary());
             Ok(())
         }
         HarnessCommand::Add {
@@ -172,7 +180,7 @@ async fn run_harness(
             for pair in env {
                 let (key, value) = pair
                     .split_once('=')
-                    .ok_or_else(|| anyhow!("--env must be in KEY=VALUE format"))?;
+                    .ok_or_else(|| anyhow!(t!(cli::HARNESS_ENV_FORMAT_ERROR).to_string()))?;
                 env_map.insert(key.to_owned(), value.to_owned());
             }
             let login = login_command.map(|cmd| HarnessLoginConfig {
@@ -193,15 +201,15 @@ async fn run_harness(
                 settings.lead_harness = Some(id.clone());
                 store.save_settings(&settings).await?;
             }
-            println!("Saved harness '{id}'.");
+            println!("{}", t!(cli::HARNESS_SAVED, id = id));
             Ok(())
         }
         HarnessCommand::Remove { id } => {
             if store.delete_harness(&id).await? {
-                println!("Removed harness '{id}'.");
+                println!("{}", t!(cli::HARNESS_REMOVED, id = id));
                 Ok(())
             } else {
-                bail!("harness '{id}' not found");
+                bail!(t!(cli::HARNESS_NOT_FOUND, id = id).to_string());
             }
         }
     }
@@ -212,8 +220,9 @@ fn print_catalog(agents: &[RegistryAgentCandidate]) {
         match &item.resolution {
             RegistryResolution::LocalBinary { command, args } => {
                 println!(
-                    "{}\t[PATH]\t{}\t{}{}",
+                    "{}\t{}\t{}\t{}{}",
                     item.id,
+                    t!(cli::HARNESS_BADGE_PATH),
                     item.name,
                     command,
                     format_args(args)
@@ -227,9 +236,9 @@ fn print_catalog(agents: &[RegistryAgentCandidate]) {
                 ..
             } => {
                 let badge = if *runner_available {
-                    format!("[{runner}:consent]")
+                    t!(cli::HARNESS_BADGE_RUNNER_CONSENT, runner = runner).into_owned()
                 } else {
-                    format!("[{runner}:missing]")
+                    t!(cli::HARNESS_BADGE_RUNNER_MISSING, runner = runner).into_owned()
                 };
                 println!(
                     "{}\t{badge}\t{}\t{}{}",
@@ -247,7 +256,12 @@ fn print_catalog(agents: &[RegistryAgentCandidate]) {
                     .or(item.website.as_deref())
                     .or(item.repository.as_deref())
                     .unwrap_or("-");
-                println!("{}\t[install]\t{}\t{target}", item.id, item.name);
+                println!(
+                    "{}\t{}\t{}\t{target}",
+                    item.id,
+                    t!(cli::HARNESS_BADGE_INSTALL),
+                    item.name
+                );
             }
         }
     }
@@ -265,34 +279,60 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
     match action {
         FusionCommand::Show => {
             let settings = store.load_settings().await?;
-            println!("mode:    {}", settings.tier_mode.label());
+            let default_model = t!(cli::FUSION_DEFAULT_MODEL_LABEL);
             println!(
-                "lead:    {} ({})",
-                settings.lead_harness.as_deref().unwrap_or("-"),
-                settings.lead_model.as_deref().unwrap_or("default")
+                "{}",
+                t!(cli::FUSION_MODE_LINE, mode = settings.tier_mode.label())
+            );
+            println!(
+                "{}",
+                t!(
+                    cli::FUSION_LEAD_LINE,
+                    harness = settings.lead_harness.as_deref().unwrap_or("-"),
+                    model = settings
+                        .lead_model
+                        .as_deref()
+                        .unwrap_or(default_model.as_ref())
+                )
             );
             if settings.tier_mode == TierMode::ThreeTier {
                 println!(
-                    "middle:  {} ({})",
-                    settings.middle_harness.as_deref().unwrap_or("-"),
-                    settings.middle_model.as_deref().unwrap_or("default")
+                    "{}",
+                    t!(
+                        cli::FUSION_MIDDLE_LINE,
+                        harness = settings.middle_harness.as_deref().unwrap_or("-"),
+                        model = settings
+                            .middle_model
+                            .as_deref()
+                            .unwrap_or(default_model.as_ref())
+                    )
                 );
             }
             if settings.tier_mode != TierMode::Solo {
                 println!(
-                    "worker:  {} ({})",
-                    settings.worker_harness.as_deref().unwrap_or("-"),
-                    settings.worker_model.as_deref().unwrap_or("default")
+                    "{}",
+                    t!(
+                        cli::FUSION_WORKER_LINE,
+                        harness = settings.worker_harness.as_deref().unwrap_or("-"),
+                        model = settings
+                            .worker_model
+                            .as_deref()
+                            .unwrap_or(default_model.as_ref())
+                    )
                 );
-                println!("delegation: {}", settings.delegation_policy.as_str());
                 println!(
-                    "workers: {}",
-                    if settings.allow_automated_workers {
-                        "authorized"
-                    } else {
-                        "not authorized"
-                    }
+                    "{}",
+                    t!(
+                        cli::FUSION_DELEGATION_LINE,
+                        policy = settings.delegation_policy.as_str()
+                    )
                 );
+                let workers_state = if settings.allow_automated_workers {
+                    t!(cli::FUSION_WORKERS_AUTHORIZED)
+                } else {
+                    t!(cli::FUSION_WORKERS_NOT_AUTHORIZED)
+                };
+                println!("{}", t!(cli::FUSION_WORKERS_LINE, state = workers_state.as_ref()));
             }
             Ok(())
         }
@@ -311,7 +351,7 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
             let mut settings = store.load_settings().await?;
             if let Some(mode_str) = mode {
                 settings.tier_mode = TierMode::parse(&mode_str).ok_or_else(|| {
-                    anyhow!("invalid mode '{mode_str}'; use solo, 2-tier, or 3-tier")
+                    anyhow!(t!(cli::FUSION_INVALID_MODE, mode = mode_str).to_string())
                 })?;
             }
             if let Some(id) = lead {
@@ -341,11 +381,14 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
             if let Some(value) = delegation_policy {
                 settings.delegation_policy = acpc_core::DelegationPolicy::parse(&value)
                     .ok_or_else(|| {
-                        anyhow!("invalid delegation policy '{value}'; use flexible or coordinator")
+                        anyhow!(t!(cli::INVALID_DELEGATION_POLICY, value = value).to_string())
                     })?;
             }
             store.save_settings(&settings).await?;
-            println!("Saved Fusion settings ({}).", settings.tier_mode.label());
+            println!(
+                "{}",
+                t!(cli::FUSION_SAVED, mode = settings.tier_mode.label())
+            );
             Ok(())
         }
     }
@@ -362,8 +405,9 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
             if clear {
                 settings.handoff = None;
             } else {
-                let target = summarize_with
-                    .ok_or_else(|| anyhow!("--summarize-with is required unless --clear is set"))?;
+                let target = summarize_with.ok_or_else(|| {
+                    anyhow!(t!(cli::CONFIG_SUMMARIZE_WITH_REQUIRED).to_string())
+                })?;
                 let registry = store.load_registry().await?;
                 registry.harness(&target)?;
                 settings.handoff = Some(HandoffPolicy {
@@ -372,7 +416,7 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
                 });
             }
             store.save_settings(&settings).await?;
-            println!("Updated handoff configuration.");
+            println!("{}", t!(cli::CONFIG_HANDOFF_UPDATED));
             Ok(())
         }
         ConfigCommand::AddDir { path } => {
@@ -380,13 +424,13 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
                 settings.additional_directories.push(path);
             }
             store.save_settings(&settings).await?;
-            println!("Added workspace directory.");
+            println!("{}", t!(cli::CONFIG_DIR_ADDED));
             Ok(())
         }
         ConfigCommand::ClearDirs => {
             settings.additional_directories.clear();
             store.save_settings(&settings).await?;
-            println!("Cleared additional directories.");
+            println!("{}", t!(cli::CONFIG_DIRS_CLEARED));
             Ok(())
         }
     }
@@ -395,7 +439,7 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
 async fn run_sessions(store: &LocalEventStore) -> anyhow::Result<()> {
     let sessions = store.recent_sessions().await?;
     if sessions.is_empty() {
-        println!("No local sessions yet.");
+        println!("{}", t!(cli::SESSIONS_NONE));
         return Ok(());
     }
     for item in sessions {

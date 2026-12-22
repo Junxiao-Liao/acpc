@@ -11,6 +11,7 @@ mod replay;
 mod self_uninstall;
 mod self_update;
 mod session_output;
+mod strings;
 mod terminal;
 mod terminal_approvals;
 mod terminal_bridge_commands;
@@ -33,8 +34,11 @@ use anyhow::{anyhow, bail};
 use arguments::Arguments;
 use clap::Parser;
 use launch_session::{LaunchInput, canonical_cwd};
+use rust_i18n::t;
 use terminal_session::TerminalSessionContext;
 use uuid::Uuid;
+
+use crate::strings::cli;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -99,7 +103,7 @@ async fn main() -> anyhow::Result<()> {
             .harness
             .as_deref()
             .or_else(|| settings.effective_lead(&registry))
-            .ok_or_else(|| anyhow!("no harness configured; run `acpc harness add ...`"))?;
+            .ok_or_else(|| anyhow!(t!(cli::NO_HARNESS_CONFIGURED).to_string()))?;
         let harness = registry.harness(harness_id)?;
         let wire_cwd = harness.wire_cwd(&local_cwd)?.to_owned();
         let transport = connect(harness, &local_cwd).await?;
@@ -153,9 +157,7 @@ async fn main() -> anyhow::Result<()> {
         if let Some(middle_id) = active.middle.as_deref() {
             registry.harness(middle_id)?;
         }
-        eprintln!(
-            "Automated downstream agents may be restricted by their provider terms. Use only authorized credentials."
-        );
+        eprintln!("{}", t!(cli::AUTOMATED_WORKERS_TERMS_WARNING));
         if let Some(warning) =
             consumer_subscription_warning(&registry, active.middle.as_deref(), &active.worker)
         {
@@ -170,11 +172,7 @@ async fn main() -> anyhow::Result<()> {
             args.harness
                 .as_deref()
                 .or_else(|| settings.effective_lead(&registry))
-                .ok_or_else(|| {
-                    anyhow!(
-                        "no harnesses configured yet; run `acpc` in a terminal to set up interactively, or run `acpc harness sync` / `acpc harness add <id> <command>`"
-                    )
-                })?,
+                .ok_or_else(|| anyhow!(t!(cli::NO_HARNESSES_CONFIGURED).to_string()))?,
         )
     };
     let model_id = args.model.as_deref().or_else(|| {
@@ -199,7 +197,7 @@ async fn main() -> anyhow::Result<()> {
     let _session_lease = launched.session_lease;
     let mut session = launched.session;
     let logical_session_id = launched.logical_session_id;
-    eprintln!("Session: {logical_session_id}");
+    eprintln!("{}", t!(cli::SESSION_LABEL, id = logical_session_id));
     let mut context = TerminalSessionContext {
         local_cwd: launched.local_cwd,
         current_harness: launched.harness_id,
@@ -232,9 +230,7 @@ fn build_headless_posture(
     for spec in allow_exec {
         let rule =
             acpc_core::approvals::HeadlessPosture::parse_exec_rule(spec).ok_or_else(|| {
-                anyhow!(
-                    "invalid --allow-exec rule '{spec}'; use executable or executable:sub1,sub2"
-                )
+                anyhow!(t!(cli::INVALID_ALLOW_EXEC_RULE, spec = spec).to_string())
             })?;
         exec_rules.push(rule);
     }
@@ -258,7 +254,7 @@ fn build_cli_orchestration(
         return Ok(None);
     };
     if !allow_automated_workers {
-        bail!("automated workers require --allow-automated-workers");
+        bail!(t!(cli::AUTOMATED_WORKERS_REQUIRE_FLAG).to_string());
     }
     Ok(Some(ActiveOrchestration {
         middle,
@@ -270,7 +266,7 @@ fn build_cli_orchestration(
         delegation_policy: delegation_policy
             .map(|value| {
                 acpc_core::DelegationPolicy::parse(value).ok_or_else(|| {
-                    anyhow!("invalid delegation policy '{value}'; use flexible or coordinator")
+                    anyhow!(t!(cli::INVALID_DELEGATION_POLICY, value = value).to_string())
                 })
             })
             .transpose()?
@@ -287,11 +283,11 @@ async fn parse_resume_arg(
     if continue_latest {
         let cwd_str = local_cwd
             .to_str()
-            .ok_or_else(|| anyhow!("workspace path is not valid UTF-8"))?;
+            .ok_or_else(|| anyhow!(t!(cli::WORKSPACE_NOT_UTF8).to_string()))?;
         let latest = store
             .latest_session_for_cwd(cwd_str)
             .await?
-            .ok_or_else(|| anyhow!("no saved session exists for this workspace"))?;
+            .ok_or_else(|| anyhow!(t!(cli::NO_SAVED_SESSION).to_string()))?;
         return Ok((Some(latest), false));
     }
     match resume {

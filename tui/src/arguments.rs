@@ -1,123 +1,114 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use rust_i18n::t;
 use uuid::Uuid;
 
-const EXAMPLES: &str = "\
-Examples:
-  acpc                                   Start interactive TUI (or first-run setup)
-  acpc \"explain this repository\"         Run a one-shot prompt and exit
-  acpc -c                                Continue the latest session in this workspace
-  acpc -r                                Pick and resume a previous local session
-  acpc harness sync                      Sync the official ACP Registry catalog
-  acpc harness test <id>                 Verify a harness with an ACP handshake
-  acpc fusion set --mode 2-tier --lead claude --worker codex --allow-automated-workers true
-  acpc update                            Update acpc in place from GitHub Releases
-  acpc uninstall                         Remove the installed acpc binary";
+use crate::strings::cli;
 
 #[derive(Parser)]
 #[command(
     name = "acpc",
     version,
-    about = "Local ACP multi-harness client and 1/2/3-tier orchestrator",
-    after_help = EXAMPLES
+    about = t!(cli::ABOUT).into_owned(),
+    after_help = t!(cli::EXAMPLES).into_owned()
 )]
 pub struct Arguments {
     #[command(subcommand)]
     pub command: Option<CliCommand>,
 
-    #[arg(value_name = "PROMPT", help = "Run a one-shot prompt and exit")]
+    #[arg(value_name = "PROMPT", help = t!(cli::HELP_POSITIONAL_PROMPT).into_owned())]
     pub positional_prompt: Option<String>,
 
     #[arg(
         short = 'p',
         long = "prompt",
         conflicts_with_all = ["replay", "remote_host"],
-        help = "Run a one-shot prompt non-interactively and exit"
+        help = t!(cli::HELP_PROMPT).into_owned()
     )]
     pub prompt: Option<String>,
 
     #[arg(
         long,
         conflicts_with_all = ["replay", "resume", "continue_latest", "remote_host"],
-        help = "Override the configured default lead harness ID"
+        help = t!(cli::HELP_HARNESS).into_owned()
     )]
     pub harness: Option<String>,
 
-    #[arg(short = 'm', long, help = "Override the model ID for the lead harness")]
+    #[arg(short = 'm', long, help = t!(cli::HELP_MODEL).into_owned())]
     pub model: Option<String>,
 
     #[arg(
         short = 'C',
         long,
-        help = "Working directory for the session (defaults to current directory)"
+        help = t!(cli::HELP_CWD).into_owned()
     )]
     pub cwd: Option<PathBuf>,
 
     #[arg(
         long,
         conflicts_with_all = ["replay", "list_native", "remote_host"],
-        help = "Use a configured worker harness for automated delegation"
+        help = t!(cli::HELP_WORKER).into_owned()
     )]
     pub worker: Option<String>,
 
     #[arg(
         long,
         requires = "worker",
-        help = "Override the model ID for the worker harness"
+        help = t!(cli::HELP_WORKER_MODEL).into_owned()
     )]
     pub worker_model: Option<String>,
 
     #[arg(
         long,
         requires = "worker",
-        help = "Use a configured middle harness between the lead and worker"
+        help = t!(cli::HELP_MIDDLE).into_owned()
     )]
     pub middle: Option<String>,
 
     #[arg(
         long,
         requires = "middle",
-        help = "Override the model ID for the middle harness"
+        help = t!(cli::HELP_MIDDLE_MODEL).into_owned()
     )]
     pub middle_model: Option<String>,
 
     #[arg(
         long,
-        help = "Authorize automated downstream agent credentials for delegation"
+        help = t!(cli::HELP_ALLOW_AUTOMATED_WORKERS).into_owned()
     )]
     pub allow_automated_workers: bool,
 
     #[arg(
         long,
-        help = "Non-interactive runs: auto-approve writes whose targets stay inside the workspace"
+        help = t!(cli::HELP_ALLOW_WRITE).into_owned()
     )]
     pub allow_write: bool,
 
     #[arg(
         long,
         value_name = "EXECUTABLE[:SUB1,SUB2]",
-        help = "Non-interactive runs: auto-approve matching shell commands (repeatable; shell operators never match)"
+        help = t!(cli::HELP_ALLOW_EXEC).into_owned()
     )]
     pub allow_exec: Vec<String>,
 
     #[arg(
         long,
         conflicts_with_all = ["allow_write", "allow_exec"],
-        help = "Non-interactive runs: approve every permission request without scoping (dangerous)"
+        help = t!(cli::HELP_DANGEROUSLY_ALLOW_ALL).into_owned()
     )]
     pub dangerously_allow_all: bool,
     #[arg(
         long,
         requires = "worker",
-        help = "Delegation policy: flexible or coordinator"
+        help = t!(cli::HELP_DELEGATION_POLICY).into_owned()
     )]
     pub delegation_policy: Option<String>,
 
     #[arg(
         long,
         conflicts_with_all = ["replay", "prompt", "positional_prompt", "resume", "continue_latest", "remote_host"],
-        help = "List native sessions as JSONL without opening local history"
+        help = t!(cli::HELP_LIST_NATIVE).into_owned()
     )]
     pub list_native: bool,
 
@@ -125,7 +116,7 @@ pub struct Arguments {
         short = 'c',
         long = "continue",
         conflicts_with_all = ["replay", "list_native", "resume", "remote_host"],
-        help = "Continue the most recent session for the current workspace"
+        help = t!(cli::HELP_CONTINUE).into_owned()
     )]
     pub continue_latest: bool,
 
@@ -135,28 +126,28 @@ pub struct Arguments {
         num_args = 0..=1,
         default_missing_value = "pick",
         conflicts_with_all = ["replay", "list_native", "remote_host"],
-        help = "Resume a logical session by UUID, or pick interactively when omitted"
+        help = t!(cli::HELP_RESUME).into_owned()
     )]
     pub resume: Option<String>,
 
     #[arg(
         long,
         conflicts_with = "remote_host",
-        help = "Print stored canonical events for a logical session UUID as JSONL"
+        help = t!(cli::HELP_REPLAY).into_owned()
     )]
     pub replay: Option<Uuid>,
 
     #[arg(
         long,
         requires = "replay",
-        help = "Start replaying events strictly after this sequence number"
+        help = t!(cli::HELP_AFTER_SEQ).into_owned()
     )]
     pub after_seq: Option<i64>,
 
     #[arg(
         long,
         global = true,
-        help = "Override the local acpc Turso data directory"
+        help = t!(cli::HELP_DATA_DIR).into_owned()
     )]
     pub data_dir: Option<PathBuf>,
 
@@ -164,202 +155,202 @@ pub struct Arguments {
         long,
         global = true,
         value_name = "PATH",
-        help = "Write verbose structured diagnostic logs to this file (or set ACPC_LOG=error|warn|info|debug|trace)"
+        help = t!(cli::HELP_LOG_FILE).into_owned()
     )]
     pub log_file: Option<PathBuf>,
 
     #[arg(
         long,
         global = true,
-        help = "Trace raw redacted ACP wire frames into <data-dir>/logs/acp-wire-<session-id>.jsonl (or set ACPC_LOG_ACP=1)"
+        help = t!(cli::HELP_TRACE_ACP).into_owned()
     )]
     pub trace_acp: bool,
 
     #[arg(
         long,
-        help = "Force line-oriented terminal mode instead of full-screen TUI"
+        help = t!(cli::HELP_PLAIN).into_owned()
     )]
     pub plain: bool,
 
     #[arg(
         long,
-        help = "Connect to a hosted acpc server to open cloud Projects and Chats"
+        help = t!(cli::HELP_REMOTE_HOST).into_owned()
     )]
     pub remote_host: Option<String>,
 
     #[arg(
         long,
         conflicts_with_all = ["replay", "list_native", "prompt", "positional_prompt", "remote_host"],
-        help = "Expose the live local session to a hosted acpc server as a remote-control work"
+        help = t!(cli::HELP_BRIDGE_HOST).into_owned()
     )]
     pub bridge_host: Option<String>,
 
     #[arg(
         long,
-        help = "Bearer JWT for remote-control bridge or hosted cloud access (or set ACPC_BRIDGE_TOKEN)"
+        help = t!(cli::HELP_BRIDGE_TOKEN).into_owned()
     )]
     pub bridge_token: Option<String>,
 }
 
 #[derive(Subcommand)]
 pub enum CliCommand {
-    #[command(about = "Manage configured local ACP harnesses")]
+    #[command(about = t!(cli::ABOUT_HARNESS).into_owned())]
     Harness {
         #[command(subcommand)]
         action: HarnessCommand,
     },
-    #[command(about = "Inspect or configure 1/2/3-tier defaults")]
+    #[command(about = t!(cli::ABOUT_FUSION).into_owned())]
     Fusion {
         #[command(subcommand)]
         action: FusionCommand,
     },
-    #[command(about = "Configure handoff policy and workspace directories")]
+    #[command(about = t!(cli::ABOUT_CONFIG).into_owned())]
     Config {
         #[command(subcommand)]
         action: ConfigCommand,
     },
-    #[command(about = "List recent local sessions")]
+    #[command(about = t!(cli::ABOUT_SESSIONS).into_owned())]
     Sessions,
-    #[command(about = "Update the acpc binary in place from GitHub Releases")]
+    #[command(about = t!(cli::ABOUT_UPDATE).into_owned())]
     Update {
-        #[arg(long, help = "Install a specific release tag instead of latest")]
+        #[arg(long, help = t!(cli::HELP_UPDATE_VERSION).into_owned())]
         version: Option<String>,
-        #[arg(long, help = "Check for a newer release without modifying the binary")]
+        #[arg(long, help = t!(cli::HELP_UPDATE_CHECK).into_owned())]
         check: bool,
-        #[arg(long, help = "Reinstall even if already on the resolved version")]
+        #[arg(long, help = t!(cli::HELP_UPDATE_FORCE).into_owned())]
         force: bool,
     },
-    #[command(about = "Remove the installed acpc binary (use --purge to also delete local data)")]
+    #[command(about = t!(cli::ABOUT_UNINSTALL).into_owned())]
     Uninstall {
         #[arg(
             long,
-            help = "Also remove local acpc data (acpc.db) and installer PATH entries"
+            help = t!(cli::HELP_UNINSTALL_PURGE).into_owned()
         )]
         purge: bool,
-        #[arg(short = 'y', long, help = "Skip interactive confirmation prompt")]
+        #[arg(short = 'y', long, help = t!(cli::HELP_UNINSTALL_YES).into_owned())]
         yes: bool,
     },
 }
 
 #[derive(Subcommand)]
 pub enum HarnessCommand {
-    #[command(about = "List configured local ACP harnesses")]
+    #[command(about = t!(cli::ABOUT_HARNESS_LIST).into_owned())]
     List,
-    #[command(about = "Fetch the official ACP Registry and cache it locally")]
+    #[command(about = t!(cli::ABOUT_HARNESS_SYNC).into_owned())]
     Sync,
-    #[command(about = "Show cached ACP Registry entries resolved against local PATH")]
+    #[command(about = t!(cli::ABOUT_HARNESS_CATALOG).into_owned())]
     Catalog,
-    #[command(about = "Add a harness from the cached ACP Registry (local PATH first)")]
+    #[command(about = t!(cli::ABOUT_HARNESS_INSTALL).into_owned())]
     Install {
-        #[arg(help = "Agent ID from the synced ACP Registry")]
+        #[arg(help = t!(cli::HELP_INSTALL_ID).into_owned())]
         id: String,
         #[arg(
             long,
-            help = "Explicitly consent to running an npx/uvx package runner when no local binary is on PATH"
+            help = t!(cli::HELP_INSTALL_CONSENT_RUNNER).into_owned()
         )]
         consent_runner: bool,
-        #[arg(long, help = "Mark harness as a consumer-subscription CLI")]
+        #[arg(long, help = t!(cli::HELP_INSTALL_CONSUMER_SUBSCRIPTION).into_owned())]
         consumer_subscription: bool,
-        #[arg(short = 'm', long, help = "Default ACP model ID for this harness")]
+        #[arg(short = 'm', long, help = t!(cli::HELP_INSTALL_MODEL).into_owned())]
         model: Option<String>,
-        #[arg(long, help = "Set this harness as the default lead harness")]
+        #[arg(long, help = t!(cli::HELP_INSTALL_DEFAULT).into_owned())]
         default: bool,
     },
-    #[command(about = "Test a configured harness with an ACP initialize handshake")]
+    #[command(about = t!(cli::ABOUT_HARNESS_TEST).into_owned())]
     Test {
-        #[arg(help = "Configured harness ID to probe")]
+        #[arg(help = t!(cli::HELP_TEST_ID).into_owned())]
         id: String,
     },
-    #[command(about = "Add or update a custom local stdio ACP harness")]
+    #[command(about = t!(cli::ABOUT_HARNESS_ADD).into_owned())]
     Add {
-        #[arg(help = "Unique identifier for this harness (e.g. lh, codex)")]
+        #[arg(help = t!(cli::HELP_ADD_ID).into_owned())]
         id: String,
-        #[arg(help = "Executable path or binary name on PATH")]
+        #[arg(help = t!(cli::HELP_ADD_COMMAND).into_owned())]
         command: String,
         #[arg(
             long = "arg",
             allow_hyphen_values = true,
-            help = "Argument passed to the command (repeatable)"
+            help = t!(cli::HELP_ADD_ARG).into_owned()
         )]
         args: Vec<String>,
         #[arg(
             long = "env",
             value_name = "KEY=VALUE",
-            help = "Environment variable for this harness (repeatable)"
+            help = t!(cli::HELP_ADD_ENV).into_owned()
         )]
         env: Vec<String>,
-        #[arg(long, help = "Optional login executable for /login flows")]
+        #[arg(long, help = t!(cli::HELP_ADD_LOGIN_COMMAND).into_owned())]
         login_command: Option<String>,
         #[arg(
             long = "login-arg",
             allow_hyphen_values = true,
-            help = "Argument for login command (repeatable)"
+            help = t!(cli::HELP_ADD_LOGIN_ARGS).into_owned()
         )]
         login_args: Vec<String>,
-        #[arg(long, help = "Mark harness as a consumer-subscription CLI")]
+        #[arg(long, help = t!(cli::HELP_ADD_CONSUMER_SUBSCRIPTION).into_owned())]
         consumer_subscription: bool,
-        #[arg(short = 'm', long, help = "Default ACP model ID for this harness")]
+        #[arg(short = 'm', long, help = t!(cli::HELP_ADD_MODEL).into_owned())]
         model: Option<String>,
-        #[arg(long, help = "Set this harness as the default lead harness")]
+        #[arg(long, help = t!(cli::HELP_ADD_DEFAULT).into_owned())]
         default: bool,
     },
-    #[command(about = "Remove a configured harness from the local database")]
+    #[command(about = t!(cli::ABOUT_HARNESS_REMOVE).into_owned())]
     Remove {
-        #[arg(help = "Configured harness ID to remove")]
+        #[arg(help = t!(cli::HELP_REMOVE_ID).into_owned())]
         id: String,
     },
 }
 
 #[derive(Subcommand)]
 pub enum FusionCommand {
-    #[command(about = "Show the current 1/2/3-tier Fusion configuration")]
+    #[command(about = t!(cli::ABOUT_FUSION_SHOW).into_owned())]
     Show,
-    #[command(about = "Update saved 1/2/3-tier Fusion defaults")]
+    #[command(about = t!(cli::ABOUT_FUSION_SET).into_owned())]
     Set {
-        #[arg(long, help = "Orchestration topology: solo, 2-tier, or 3-tier")]
+        #[arg(long, help = t!(cli::HELP_FUSION_MODE).into_owned())]
         mode: Option<String>,
-        #[arg(long, help = "Lead harness ID")]
+        #[arg(long, help = t!(cli::HELP_FUSION_LEAD).into_owned())]
         lead: Option<String>,
-        #[arg(long, help = "Optional ACP model ID for the lead harness")]
+        #[arg(long, help = t!(cli::HELP_FUSION_LEAD_MODEL).into_owned())]
         lead_model: Option<String>,
-        #[arg(long, help = "Middle harness ID (for 3-tier mode)")]
+        #[arg(long, help = t!(cli::HELP_FUSION_MIDDLE).into_owned())]
         middle: Option<String>,
-        #[arg(long, help = "Optional ACP model ID for the middle harness")]
+        #[arg(long, help = t!(cli::HELP_FUSION_MIDDLE_MODEL).into_owned())]
         middle_model: Option<String>,
-        #[arg(long, help = "Worker harness ID (for 2-tier and 3-tier modes)")]
+        #[arg(long, help = t!(cli::HELP_FUSION_WORKER).into_owned())]
         worker: Option<String>,
-        #[arg(long, help = "Optional ACP model ID for the worker harness")]
+        #[arg(long, help = t!(cli::HELP_FUSION_WORKER_MODEL).into_owned())]
         worker_model: Option<String>,
-        #[arg(long, help = "Authorize automated downstream workers (true or false)")]
+        #[arg(long, help = t!(cli::HELP_FUSION_ALLOW_AUTOMATED_WORKERS).into_owned())]
         allow_automated_workers: Option<bool>,
-        #[arg(long, help = "Delegation policy: flexible or coordinator")]
+        #[arg(long, help = t!(cli::HELP_FUSION_DELEGATION_POLICY).into_owned())]
         delegation_policy: Option<String>,
     },
 }
 
 #[derive(Subcommand)]
 pub enum ConfigCommand {
-    #[command(about = "Configure optional LLM handoff summarization when switching harnesses")]
+    #[command(about = t!(cli::ABOUT_CONFIG_HANDOFF).into_owned())]
     Handoff {
         #[arg(
             long,
-            help = "Harness ID used to summarize long histories during /switch"
+            help = t!(cli::HELP_HANDOFF_SUMMARIZE_WITH).into_owned()
         )]
         summarize_with: Option<String>,
         #[arg(
             long,
             default_value_t = 0,
-            help = "Minimum event count before LLM summarization runs"
+            help = t!(cli::HELP_HANDOFF_MINIMUM_EVENTS).into_owned()
         )]
         minimum_events: u64,
-        #[arg(long, help = "Clear handoff summarization policy")]
+        #[arg(long, help = t!(cli::HELP_HANDOFF_CLEAR).into_owned())]
         clear: bool,
     },
-    #[command(about = "Add an extra workspace directory passed to ACP sessions")]
+    #[command(about = t!(cli::ABOUT_CONFIG_ADD_DIR).into_owned())]
     AddDir {
-        #[arg(help = "Directory path to include alongside the session cwd")]
+        #[arg(help = t!(cli::HELP_ADD_DIR_PATH).into_owned())]
         path: String,
     },
-    #[command(about = "Clear all configured additional workspace directories")]
+    #[command(about = t!(cli::ABOUT_CONFIG_CLEAR_DIRS).into_owned())]
     ClearDirs,
 }
