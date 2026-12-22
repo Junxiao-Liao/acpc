@@ -27,6 +27,8 @@ pub(crate) async fn dispatch(shared: &Arc<Shared>, message: Value) {
                 .remove(&key);
             if let Some(sender) = sender {
                 let _ = sender.send(message);
+            } else if shared.scenario.reject_unmatched_responses {
+                shared.violation(format!("unexpected or duplicate RPC response {key:?}"));
             }
         }
         return;

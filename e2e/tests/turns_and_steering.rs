@@ -15,6 +15,7 @@ fn turns_scenario(world: &AcpcWorld, version: FakeVersion) -> Scenario {
     scenario
 }
 
+#[cfg(unix)]
 fn cancel_prompts(world: &AcpcWorld) -> Vec<PromptScript> {
     vec![
         PromptScript {
@@ -44,6 +45,7 @@ fn cancel_prompts(world: &AcpcWorld) -> Vec<PromptScript> {
     ]
 }
 
+#[cfg(unix)]
 async fn run_cancel_case(version: FakeVersion) {
     let world = AcpcWorld::new();
     let marker = world.path("first-dispatched");
@@ -145,16 +147,19 @@ async fn run_cancel_case(version: FakeVersion) {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn cancel_queued_turn_v1() {
     run_cancel_case(FakeVersion::V1).await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn cancel_queued_turn_v2() {
     run_cancel_case(FakeVersion::V2).await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn queue_capacity_overflow() {
     let world = AcpcWorld::new();

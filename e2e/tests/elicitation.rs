@@ -43,6 +43,7 @@ fn elicitation_scenario(world: &AcpcWorld, headless: bool) -> Scenario {
     let mut scenario = standard_scenario(world, FakeVersion::V2);
     scenario.session_id = "elicitation-session".into();
     scenario.expect_elicitation_capability = Some(!headless);
+    scenario.reject_unmatched_responses = true;
     scenario.validate_prompt_shape = false;
     scenario
 }

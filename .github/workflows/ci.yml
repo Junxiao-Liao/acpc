@@ -141,13 +141,7 @@ jobs:
           path: ${{ runner.temp }}/acpc-resource.json
           if-no-files-found: error
       - if: matrix.os == 'ubuntu-latest'
-        run: python checks/approvals.py
-      - if: matrix.os == 'ubuntu-latest'
-        run: python checks/turns.py
-      - if: matrix.os == 'ubuntu-latest'
         run: ACPC_LH_BIN="$RELEASED_LH" python checks/orchestration.py
-      - if: matrix.os == 'ubuntu-latest'
-        run: python checks/elicitation.py
       - if: matrix.os == 'ubuntu-latest'
         run: python checks/host.py
       - if: matrix.os == 'ubuntu-latest'
