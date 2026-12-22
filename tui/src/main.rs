@@ -1,3 +1,5 @@
+rust_i18n::i18n!("locales");
+
 mod arguments;
 mod cli_commands;
 mod launch_session;

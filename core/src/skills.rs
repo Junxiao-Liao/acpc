@@ -1,6 +1,11 @@
 use std::path::{Path, PathBuf};
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
+
+use strings::FALLBACK_DESCRIPTION;
+
+mod strings;
 
 const MAX_SKILL_BYTES: u64 = 128 * 1024;
 const MAX_SKILLS: usize = 64;
@@ -89,11 +94,12 @@ fn parse_frontmatter(content: &str, fallback_name: &str) -> (String, String) {
         }
     }
     if description.is_empty() {
+        let fallback = t!(FALLBACK_DESCRIPTION).to_string();
         description = content
             .lines()
             .map(str::trim)
             .find(|line| !line.is_empty() && !line.starts_with('#') && *line != "---")
-            .unwrap_or("Skill pack")
+            .unwrap_or(fallback.as_str())
             .chars()
             .take(160)
             .collect();

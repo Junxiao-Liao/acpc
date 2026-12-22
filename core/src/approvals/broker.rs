@@ -5,10 +5,12 @@ use acpc_protocol::approval_mode::ApprovalPolicy;
 use acpc_protocol::approvals::{DecisionAcknowledgment, PermissionCard, PermissionDecision};
 use acpc_protocol::elicitation::{FormDecision, FormOutcome};
 use acpc_protocol::events::{Event, SessionEvent};
+use rust_i18n::t;
 use serde_json::Value;
 use tokio::sync::{Mutex, broadcast};
 use uuid::Uuid;
 
+use super::strings::{LEAD_ACTOR, UNREPRESENTABLE_REQUEST};
 pub(crate) use crate::approvals::broker_state::{ApprovalOpening, BrokerCard};
 use crate::approvals::broker_state::{
     DecisionState, GRANT_LIMIT, policy_allows, policy_strictness, push_resolved,
@@ -147,7 +149,7 @@ impl DecisionBroker {
             };
             let actor = pending.card.origin.clone().unwrap_or_else(|| {
                 if pending.scope == self.logical_session_id {
-                    "Lead".to_owned()
+                    t!(LEAD_ACTOR).to_string()
                 } else {
                     pending.scope.to_string()
                 }
@@ -486,7 +488,7 @@ impl DecisionBroker {
 
 pub(crate) fn bounded_detail(value: &Value) -> String {
     let encoded =
-        serde_json::to_string(value).unwrap_or_else(|_| "unrepresentable request".to_owned());
+        serde_json::to_string(value).unwrap_or_else(|_| t!(UNREPRESENTABLE_REQUEST).to_string());
     bounded_text(&encoded, 2048)
 }
 

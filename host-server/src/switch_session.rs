@@ -11,6 +11,10 @@ use uuid::Uuid;
 use crate::extract::{json_body, path_value};
 use crate::mutation::commit;
 use crate::sessions::live_session;
+use crate::strings::{
+    HARNESS_SWITCH_NOT_COMPLETED, INVALID_WORKSPACE, REGISTRY_UNAVAILABLE, SESSION_LOOKUP_FAILED,
+    UNKNOWN_OR_UNSUPPORTED_HARNESS,
+};
 use crate::workspace::stored_workspace_path;
 use crate::{ApiError, HostState};
 
@@ -29,27 +33,28 @@ pub(crate) async fn switch_session(
     let body = json_body(body)?;
     commit(async move {
         let live = live_session(&state, id).await?;
-        let binding =
-            state.store.latest_binding(id).await.map_err(|_| {
-                ApiError(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed")
-            })?;
+        let binding = state
+            .store
+            .latest_binding(id)
+            .await
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, SESSION_LOOKUP_FAILED))?;
         let cwd = stored_workspace_path(&state.workspace_root, &binding.cwd)
             .await
-            .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid workspace"))?;
+            .ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_WORKSPACE))?;
         let registry = state
             .store
             .load_registry()
             .await
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable"))?;
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, REGISTRY_UNAVAILABLE))?;
         if registry.harness(&body.harness).is_err() {
             return Err(ApiError(
                 StatusCode::BAD_REQUEST,
-                "unknown or unsupported harness",
+                UNKNOWN_OR_UNSUPPORTED_HARNESS,
             ));
         }
         live.switch_local_harness(Arc::new(registry), cwd, body.harness.clone())
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, "harness switch not completed"))?;
+            .map_err(|_| ApiError(StatusCode::CONFLICT, HARNESS_SWITCH_NOT_COMPLETED))?;
         Ok(Json(json!({"harness":body.harness})))
     })
     .await

@@ -1,7 +1,10 @@
 use acpc_protocol::approvals::PermissionCard;
 use acpc_protocol::negotiation::Version;
+use rust_i18n::t;
 use serde_json::{Value, json};
 use uuid::Uuid;
+
+use super::strings::PERMISSION_REQUESTED;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum SessionGrantKey {
@@ -160,7 +163,7 @@ pub(super) fn parse_request(
         .take(200)
         .collect();
     let title = if title.trim().is_empty() {
-        "Permission requested".to_owned()
+        t!(PERMISSION_REQUESTED).to_string()
     } else {
         title
     };

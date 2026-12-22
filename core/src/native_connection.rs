@@ -4,12 +4,20 @@ use acpc_protocol::native_sessions::{NativeSession, NativeSessionPage};
 use acpc_protocol::negotiation::{self, Capabilities, Negotiated, Version};
 use acpc_protocol::session_path::absolute_wire_path;
 use anyhow::{anyhow, bail, ensure};
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 use crate::orchestration::control::{SessionDelegation, delegation_bootstrap};
 use crate::peer::Peer;
 use crate::session::Session;
 use crate::session_delegation::redacted_delegation_error;
+use strings::{
+    ATTACH_UNSUPPORTED, CURSOR_REPEATED, CWD_NOT_ABSOLUTE, HANDOFF_UNSUPPORTED, INVALID_ATTACHMENT,
+    INVALID_LIST, INVALID_LIST_ENTRY, LIST_LIMIT, LIST_UNSUPPORTED, MCP_UNSUPPORTED,
+    MISSING_SESSION_ID, PAGE_LIMIT, SESSION_NOT_IDLE, SESSIONS_UNSUPPORTED, STATE_UNAVAILABLE,
+};
+
+mod strings;
 
 const MAX_LIST_PAGES: usize = 64;
 const MAX_LIST_SESSIONS: usize = 4096;
@@ -45,7 +53,7 @@ impl NativeConnection {
         };
         if !negotiated.capabilities.sessions {
             peer.shutdown().await;
-            bail!("agent does not support sessions");
+            bail!(t!(SESSIONS_UNSUPPORTED).to_string());
         }
         Ok(Self {
             peer,
@@ -69,11 +77,11 @@ impl NativeConnection {
     pub async fn list_sessions(&mut self, wire_cwd: &str) -> anyhow::Result<Vec<NativeSession>> {
         ensure!(
             self.negotiated.capabilities.list,
-            "agent does not support native session listing"
+            t!(LIST_UNSUPPORTED).to_string()
         );
         ensure!(
             absolute_wire_path(wire_cwd),
-            "session cwd must be an absolute wire path"
+            t!(CWD_NOT_ABSOLUTE).to_string()
         );
         let mut cursor = None;
         let mut cursors = HashSet::new();
@@ -85,14 +93,14 @@ impl NativeConnection {
             };
             let response = self.peer.call("session/list", params).await?;
             let page: NativeSessionPage = serde_json::from_value(response)
-                .map_err(|_| anyhow!("invalid native session list"))?;
+                .map_err(|_| anyhow!(t!(INVALID_LIST).to_string()))?;
             if sessions.len() + page.sessions.len() > MAX_LIST_SESSIONS {
-                bail!("native session list exceeds the local list limit");
+                bail!(t!(LIST_LIMIT).to_string());
             }
             for session in page.sessions {
                 ensure!(
                     !session.session_id.is_empty() && absolute_wire_path(&session.cwd),
-                    "native session list contains an invalid session"
+                    t!(INVALID_LIST_ENTRY).to_string()
                 );
                 sessions.push(session);
             }
@@ -101,11 +109,11 @@ impl NativeConnection {
             };
             ensure!(
                 cursors.insert(next_cursor.clone()),
-                "native session list repeated a cursor"
+                t!(CURSOR_REPEATED).to_string()
             );
             cursor = Some(next_cursor);
         }
-        bail!("native session list exceeds the local page limit")
+        bail!(t!(PAGE_LIMIT).to_string())
     }
 
     pub async fn new_session(self, wire_cwd: &str) -> anyhow::Result<Session> {
@@ -153,7 +161,7 @@ impl NativeConnection {
             || additional_dirs.iter().any(|path| !absolute_wire_path(path))
         {
             self.shutdown().await;
-            bail!("session cwd must be an absolute wire path");
+            bail!(t!(CWD_NOT_ABSOLUTE).to_string());
         }
         let bootstrap = delegation
             .as_ref()
@@ -162,11 +170,11 @@ impl NativeConnection {
         let system_prompt = combine_system_prompt(handoff, bootstrap.0.as_deref());
         if system_prompt.is_some() && !self.negotiated.capabilities.system_prompt {
             self.shutdown().await;
-            bail!("agent does not support handoff context");
+            bail!(t!(HANDOFF_UNSUPPORTED).to_string());
         }
         if !bootstrap.1.is_empty() && !self.negotiated.capabilities.supports_mcp() {
             self.shutdown().await;
-            bail!("agent does not support MCP servers");
+            bail!(t!(MCP_UNSUPPORTED).to_string());
         }
         let capabilities = self.negotiated.capabilities;
         let Self {
@@ -214,7 +222,7 @@ impl NativeConnection {
                     }
                     None => {
                         peer.shutdown().await;
-                        Err(anyhow!("session/new did not return a nonempty sessionId"))
+                        Err(anyhow!(t!(MISSING_SESSION_ID).to_string()))
                     }
                 }
             }
@@ -234,7 +242,7 @@ impl NativeConnection {
     ) -> anyhow::Result<(&'static str, Value)> {
         ensure!(
             absolute_wire_path(wire_cwd) && !native_id.is_empty(),
-            "invalid native session attachment"
+            t!(INVALID_ATTACHMENT).to_string()
         );
         let version = self.negotiated.version;
         let capabilities = self.negotiated.capabilities;
@@ -245,7 +253,7 @@ impl NativeConnection {
         } else if version == Version::V1 && capabilities.resume {
             ("session/resume", json!({}))
         } else {
-            bail!("agent cannot attach to native sessions");
+            bail!(t!(ATTACH_UNSUPPORTED).to_string());
         };
         params["cwd"] = json!(wire_cwd);
         params["sessionId"] = json!(native_id);
@@ -346,8 +354,8 @@ impl NativeConnection {
             Ok(_) if negotiated.version == Version::V2 && state.as_deref() != Some("idle") => {
                 peer.shutdown().await;
                 match state.as_deref() {
-                    Some(_) => Err(anyhow!("native session is not idle")),
-                    None => Err(anyhow!("native session state is unavailable")),
+                    Some(_) => Err(anyhow!(t!(SESSION_NOT_IDLE).to_string())),
+                    None => Err(anyhow!(t!(STATE_UNAVAILABLE).to_string())),
                 }
             }
             Ok(response) => {

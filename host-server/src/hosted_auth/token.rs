@@ -1,11 +1,13 @@
 use anyhow::anyhow;
 use hmac::{Hmac, Mac};
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
+use super::strings::INVALID_SIGNING_KEY;
 use crate::hosted_auth::state::SessionRecord;
 
 pub(crate) const SESSION_LIFETIME_SECONDS: u64 = 900;
@@ -24,7 +26,7 @@ pub(crate) struct Claims {
 
 pub(crate) fn derive_otp_key(signing_key: &[u8; 32]) -> anyhow::Result<[u8; 32]> {
     let mut mac = <HmacSha256 as Mac>::new_from_slice(signing_key)
-        .map_err(|_| anyhow!("invalid signing key"))?;
+        .map_err(|_| anyhow!(t!(INVALID_SIGNING_KEY).to_string()))?;
     mac.update(b"acpc-otp-key-v1");
     let output = mac.finalize().into_bytes();
     let mut key = [0_u8; 32];
@@ -33,8 +35,8 @@ pub(crate) fn derive_otp_key(signing_key: &[u8; 32]) -> anyhow::Result<[u8; 32]>
 }
 
 pub(crate) fn otp_digest(otp_key: &[u8; 32], email: &str, code: &str) -> anyhow::Result<[u8; 32]> {
-    let mut mac =
-        <HmacSha256 as Mac>::new_from_slice(otp_key).map_err(|_| anyhow!("invalid signing key"))?;
+    let mut mac = <HmacSha256 as Mac>::new_from_slice(otp_key)
+        .map_err(|_| anyhow!(t!(INVALID_SIGNING_KEY).to_string()))?;
     mac.update(b"acpc-otp-v1\0");
     mac.update(email.as_bytes());
     mac.update(b"\0");

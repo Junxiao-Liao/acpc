@@ -2,6 +2,7 @@ use axum::http::StatusCode;
 use futures_util::future::join_all;
 use tokio::sync::RwLockReadGuard;
 
+use crate::strings::LOCAL_HOST_SHUTTING_DOWN;
 use crate::{ApiError, HostState};
 
 impl HostState {
@@ -12,7 +13,7 @@ impl HostState {
         if *guard {
             return Err(ApiError(
                 StatusCode::SERVICE_UNAVAILABLE,
-                "local host is shutting down",
+                LOCAL_HOST_SHUTTING_DOWN,
             ));
         }
         Ok(guard)

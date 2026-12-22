@@ -12,6 +12,10 @@ use uuid::Uuid;
 use crate::extract::path_value;
 use crate::mutation::commit;
 use crate::sessions::{SESSION_LIMIT, apply_initial_mode};
+use crate::strings::{
+    INVALID_WORKSPACE, REGISTRY_UNAVAILABLE, SESSION_ACTIVE, SESSION_LOOKUP_FAILED,
+    SESSION_NOT_RESUMABLE, SESSION_RESUME_FAILED, SETTINGS_UNAVAILABLE, UNKNOWN_SESSION,
+};
 use crate::workspace::stored_workspace_path;
 use crate::{DetailedError, HostState};
 
@@ -31,18 +35,15 @@ async fn resume_session_inner(
     {
         let sessions = state.sessions.lock().await;
         if sessions.contains_key(&id) || sessions.len() >= SESSION_LIMIT {
-            return Err(DetailedError::message(
-                StatusCode::CONFLICT,
-                "session is active",
-            ));
+            return Err(DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE));
         }
     }
     if !state.store.exists(id).await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SESSION_LOOKUP_FAILED)
     })? {
         return Err(DetailedError::message(
             StatusCode::NOT_FOUND,
-            "unknown session",
+            UNKNOWN_SESSION,
         ));
     }
     let lease = state
@@ -50,31 +51,29 @@ async fn resume_session_inner(
         .try_claim(id)
         .await
         .map_err(|_| {
-            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "session resume failed")
+            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SESSION_RESUME_FAILED)
         })?
-        .ok_or_else(|| DetailedError::message(StatusCode::CONFLICT, "session is active"))?;
+        .ok_or_else(|| DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE))?;
     let binding = state.store.latest_binding(id).await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SESSION_LOOKUP_FAILED)
     })?;
     let registry = state.store.load_registry().await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, REGISTRY_UNAVAILABLE)
     })?;
     let settings = state.store.load_settings().await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "settings unavailable")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SETTINGS_UNAVAILABLE)
     })?;
     let orchestration = settings.active_orchestration();
     let harness = registry
         .harness(&binding.harness_id)
-        .map_err(|_| DetailedError::message(StatusCode::CONFLICT, "session is not resumable"))?;
+        .map_err(|_| DetailedError::message(StatusCode::CONFLICT, SESSION_NOT_RESUMABLE))?;
     let local_cwd = stored_workspace_path(&state.workspace_root, &binding.cwd)
         .await
-        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, "invalid workspace"))?;
+        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, INVALID_WORKSPACE))?;
     let mut session =
         resume_logical_session(harness, &local_cwd, &binding, true, orchestration.as_ref())
             .await
-            .map_err(|_| {
-                DetailedError::message(StatusCode::CONFLICT, "session is not resumable")
-            })?;
+            .map_err(|_| DetailedError::message(StatusCode::CONFLICT, SESSION_NOT_RESUMABLE))?;
     if !session.controls().models.is_empty() {
         let _ = state
             .store
@@ -153,10 +152,7 @@ async fn resume_session_inner(
     };
     if !inserted {
         live.stop().await;
-        return Err(DetailedError::message(
-            StatusCode::CONFLICT,
-            "session is active",
-        ));
+        return Err(DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE));
     }
     Ok((StatusCode::CREATED, Json(json!({"id":id}))))
 }

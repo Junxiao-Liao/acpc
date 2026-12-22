@@ -1,9 +1,13 @@
 use std::time::Duration;
 
 use anyhow::{anyhow, ensure};
+use rust_i18n::t;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+use super::strings::{
+    INVALID_SWITCH_SOURCE_TARGET, SESSION_CLOSED_DURING_SWITCH, SWITCH_TIMED_OUT,
+};
 use crate::approvals::DecisionBroker;
 use crate::handoff::{HandoffSource, record_switch, stage_switch};
 use crate::live_session::handle::Shared;
@@ -43,7 +47,7 @@ async fn replace_session(
     let binding = store.latest_binding(id).await?;
     ensure!(
         binding.native_session_id == session.native_id && binding.harness_id != request.target,
-        "invalid harness switch source or target"
+        t!(INVALID_SWITCH_SOURCE_TARGET).to_string()
     );
     let _ = request.registry.harness(&request.target)?;
     let prepared = stage_switch(
@@ -60,8 +64,12 @@ async fn replace_session(
     );
     let (replacement, events) = tokio::select! {
         biased;
-        _ = shared.cancellation.cancelled() => return Err(anyhow!("session closed during switch")),
-        result = timeout(Duration::from_secs(90), prepared) => result.map_err(|_| anyhow!("harness switch timed out"))??,
+        _ = shared.cancellation.cancelled() => {
+            return Err(anyhow!(t!(SESSION_CLOSED_DURING_SWITCH).to_string()));
+        }
+        result = timeout(Duration::from_secs(90), prepared) => {
+            result.map_err(|_| anyhow!(t!(SWITCH_TIMED_OUT).to_string()))??
+        }
     };
     let replacement = record_switch(store, id, replacement, events).await?;
     let next_mode = replacement

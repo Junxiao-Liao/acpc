@@ -8,12 +8,23 @@ use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::remote_work::{BridgeServerMessage, RemoteWorkOrigin, RemoteWorkSummary};
 use axum::http::StatusCode;
+use rust_i18n::t;
 use serde_json::Value;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use super::history::{BridgeEventRejection, BridgeHistory, BridgeSnapshot};
 use super::notifications::maybe_push_event;
+#[cfg(target_os = "linux")]
+use super::strings::{
+    BRIDGE_SNAPSHOT_UNAVAILABLE, HOSTED_WORK_LAUNCH_FAILED, HOSTED_WORK_RECORDING_FAILED,
+    WORK_REPLAY_FAILED,
+};
+use super::strings::{
+    FALLBACK_HOSTED_WORK_TITLE, FALLBACK_LOCAL_SESSION_TITLE, REMOTE_WORK_CLOSED,
+    REMOTE_WORK_COMMAND_REJECTED, REMOTE_WORK_LIMIT_REACHED, REMOTE_WORK_NOT_FOUND,
+    WORK_IDENTIFIER_UNAVAILABLE,
+};
 use crate::ApiError;
 #[cfg(target_os = "linux")]
 use crate::hosted_runtime::HostedRuntime;
@@ -75,7 +86,7 @@ impl WorkEntry {
                 let _ = state.outbound.try_send(BridgeServerMessage::Close);
                 let mut pending = state.pending.lock().await;
                 for (_, reply) in pending.drain() {
-                    let _ = reply.send(Err(ApiError(StatusCode::GONE, "remote work closed")));
+                    let _ = reply.send(Err(ApiError(StatusCode::GONE, REMOTE_WORK_CLOSED)));
                 }
             }
             #[cfg(target_os = "linux")]
@@ -124,25 +135,19 @@ impl RemoteWorks {
         let mut works = self.inner.works.lock().await;
         if let Some(existing) = works.get(&id) {
             if existing.owner != owner {
-                return Err(ApiError(
-                    StatusCode::CONFLICT,
-                    "work identifier unavailable",
-                ));
+                return Err(ApiError(StatusCode::CONFLICT, WORK_IDENTIFIER_UNAVAILABLE));
             }
             match &existing.backend {
                 WorkBackend::Bridged(_) => {}
                 #[cfg(target_os = "linux")]
                 WorkBackend::Hosted { .. } => {
-                    return Err(ApiError(
-                        StatusCode::CONFLICT,
-                        "work identifier unavailable",
-                    ));
+                    return Err(ApiError(StatusCode::CONFLICT, WORK_IDENTIFIER_UNAVAILABLE));
                 }
             }
         }
         let owner_count = works.values().filter(|entry| entry.owner == owner).count();
         if !works.contains_key(&id) && owner_count >= MAX_WORKS_PER_OWNER {
-            return Err(ApiError(StatusCode::CONFLICT, "remote work limit reached"));
+            return Err(ApiError(StatusCode::CONFLICT, REMOTE_WORK_LIMIT_REACHED));
         }
         let state = Arc::new(BridgedState {
             history: Mutex::new(BridgeHistory::default()),
@@ -151,7 +156,7 @@ impl RemoteWorks {
         });
         let summary = RemoteWorkSummary {
             id,
-            title: sanitize_title(&title, "Local session"),
+            title: sanitize_title(&title, &t!(FALLBACK_LOCAL_SESSION_TITLE)),
             harness: sanitize_title(&harness, "local"),
             cwd: sanitize_title(&cwd, "."),
             origin: RemoteWorkOrigin::Local,
@@ -198,22 +203,20 @@ impl RemoteWorks {
             let works = self.inner.works.lock().await;
             let owner_count = works.values().filter(|entry| entry.owner == owner).count();
             if owner_count >= MAX_WORKS_PER_OWNER {
-                return Err(ApiError(StatusCode::CONFLICT, "remote work limit reached"));
+                return Err(ApiError(StatusCode::CONFLICT, REMOTE_WORK_LIMIT_REACHED));
             }
         }
         let id = Uuid::new_v4();
         let store = LocalEventStore::open_ephemeral().await.map_err(|_| {
             ApiError(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "hosted work recording failed",
+                HOSTED_WORK_RECORDING_FAILED,
             )
         })?;
-        let session = runtime.start_secret_chat().await.map_err(|_| {
-            ApiError(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "hosted work launch failed",
-            )
-        })?;
+        let session = runtime
+            .start_secret_chat()
+            .await
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, HOSTED_WORK_LAUNCH_FAILED))?;
         let controls = session.controls().clone();
         let binding = Event::HarnessBound {
             harness_id: "hosted".to_owned(),
@@ -231,13 +234,13 @@ impl RemoteWorks {
             session.shutdown().await;
             return Err(ApiError(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "hosted work recording failed",
+                HOSTED_WORK_RECORDING_FAILED,
             ));
         }
         let session = LiveSession::start_ephemeral(session, store.clone(), id);
         let summary = RemoteWorkSummary {
             id,
-            title: sanitize_title(&title, "Hosted Agentic Work"),
+            title: sanitize_title(&title, &t!(FALLBACK_HOSTED_WORK_TITLE)),
             harness: "hosted".to_owned(),
             cwd: "/workspace".to_owned(),
             origin: RemoteWorkOrigin::Hosted,
@@ -361,10 +364,10 @@ impl RemoteWorks {
         let changes = {
             let mut works = self.inner.works.lock().await;
             let Some(entry) = works.get_mut(&id).filter(|entry| entry.owner == owner) else {
-                return Err(ApiError(StatusCode::NOT_FOUND, "remote work not found"));
+                return Err(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND));
             };
             if !matches!(&entry.backend, WorkBackend::Hosted { .. }) {
-                return Err(ApiError(StatusCode::NOT_FOUND, "remote work not found"));
+                return Err(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND));
             }
             entry.summary.controls = controls;
             entry.changes.clone()
@@ -400,10 +403,7 @@ impl RemoteWorks {
             let result = if ok {
                 Ok(payload)
             } else {
-                Err(ApiError(
-                    StatusCode::CONFLICT,
-                    "remote work command rejected",
-                ))
+                Err(ApiError(StatusCode::CONFLICT, REMOTE_WORK_COMMAND_REJECTED))
             };
             let _ = reply.send(result);
         }
@@ -450,7 +450,7 @@ impl RemoteWorks {
             .get(&id)
             .filter(|entry| entry.owner == owner)
             .map(|entry| entry.summary.clone())
-            .ok_or(ApiError(StatusCode::NOT_FOUND, "remote work not found"))
+            .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))
     }
 
     pub(super) async fn replay(
@@ -469,7 +469,7 @@ impl RemoteWorks {
             let entry = works
                 .get(&id)
                 .filter(|entry| entry.owner == owner)
-                .ok_or(ApiError(StatusCode::NOT_FOUND, "remote work not found"))?;
+                .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))?;
             match &entry.backend {
                 WorkBackend::Bridged(state) => Source::Bridged(Arc::clone(state)),
                 #[cfg(target_os = "linux")]
@@ -485,7 +485,7 @@ impl RemoteWorks {
             Source::Hosted(store) => store
                 .replay(id, after_seq)
                 .await
-                .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "work replay failed")),
+                .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, WORK_REPLAY_FAILED)),
         }
     }
 
@@ -495,15 +495,12 @@ impl RemoteWorks {
             let entry = works
                 .get(&id)
                 .filter(|entry| entry.owner == owner)
-                .ok_or(ApiError(StatusCode::NOT_FOUND, "remote work not found"))?;
+                .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))?;
             match &entry.backend {
                 WorkBackend::Bridged(state) => Arc::clone(state),
                 #[cfg(target_os = "linux")]
                 WorkBackend::Hosted { .. } => {
-                    return Err(ApiError(
-                        StatusCode::NOT_FOUND,
-                        "bridge snapshot unavailable",
-                    ));
+                    return Err(ApiError(StatusCode::NOT_FOUND, BRIDGE_SNAPSHOT_UNAVAILABLE));
                 }
             }
         };
@@ -520,7 +517,7 @@ impl RemoteWorks {
         let entry = works
             .get(&id)
             .filter(|entry| entry.owner == owner)
-            .ok_or(ApiError(StatusCode::NOT_FOUND, "remote work not found"))?;
+            .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))?;
         Ok((entry.changes.subscribe(), entry.closed.subscribe()))
     }
 
@@ -534,7 +531,7 @@ impl RemoteWorks {
             }
         };
         let Some(entry) = entry else {
-            return Err(ApiError(StatusCode::NOT_FOUND, "remote work not found"));
+            return Err(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND));
         };
         entry.stop().await;
         self.notify_live(owner);

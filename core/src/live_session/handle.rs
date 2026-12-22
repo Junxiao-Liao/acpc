@@ -2,11 +2,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use acpc_protocol::capabilities::SessionControls;
+use rust_i18n::t;
 use tokio::sync::{Mutex, Notify, RwLock, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::strings::{
+    ACTION_MODE, ACTION_MODEL, ACTION_THOUGHT_LEVEL, MODE_ID_EMPTY, SESSION_ACTIVE_OR_QUEUED,
+    SESSION_CANNOT_ACCEPT_PROMPTS, SESSION_CANNOT_CHANGE_ACTION, SESSION_CANNOT_SWITCH,
+    SESSION_CLOSED_DURING_ACTION_UPDATE, SESSION_CLOSED_DURING_SWITCH, SESSION_NOT_LOCAL,
+};
 use crate::approvals::DecisionBroker;
 use crate::live_session::driver::{self, OrchestrationOverride};
 use crate::live_session::switch_request::{
@@ -222,7 +228,7 @@ impl LiveSession {
         }
         anyhow::ensure!(
             !admission.closed && !admission.switching,
-            "session cannot accept prompts"
+            t!(SESSION_CANNOT_ACCEPT_PROMPTS).to_string()
         );
         let id = self.inner.queue.submit(text).await?;
         drop(admission);
@@ -254,7 +260,7 @@ impl LiveSession {
             .inner
             .switch_requests
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("session is not local"))?;
+            .ok_or_else(|| anyhow::anyhow!(t!(SESSION_NOT_LOCAL).to_string()))?;
         let (reply, outcome) = oneshot::channel();
         {
             let mut admission = self.inner.shared.admission.lock().await;
@@ -263,11 +269,11 @@ impl LiveSession {
                     && !admission.switching
                     && !self.inner.shared.cancellation.is_cancelled()
                     && !self.driver_finished().await,
-                "session cannot switch harnesses"
+                t!(SESSION_CANNOT_SWITCH).to_string()
             );
             anyhow::ensure!(
                 self.inner.queue.is_idle().await,
-                "session has active or queued prompts"
+                t!(SESSION_ACTIVE_OR_QUEUED).to_string()
             );
             requests
                 .try_send(SwitchRequest {
@@ -276,12 +282,12 @@ impl LiveSession {
                     target,
                     reply,
                 })
-                .map_err(|_| anyhow::anyhow!("session cannot switch harnesses"))?;
+                .map_err(|_| anyhow::anyhow!(t!(SESSION_CANNOT_SWITCH).to_string()))?;
             admission.switching = true;
         }
         outcome
             .await
-            .map_err(|_| anyhow::anyhow!("session closed during switch"))?
+            .map_err(|_| anyhow::anyhow!(t!(SESSION_CLOSED_DURING_SWITCH).to_string()))?
     }
 
     pub async fn is_idle(&self) -> bool {
@@ -297,14 +303,17 @@ impl LiveSession {
     }
 
     pub async fn set_model(&self, model_id: String) -> anyhow::Result<()> {
-        self.send_model_request(ModelConfigRequestKind::SelectModel(model_id), "model")
-            .await
+        self.send_model_request(
+            ModelConfigRequestKind::SelectModel(model_id),
+            t!(ACTION_MODEL).to_string(),
+        )
+        .await
     }
 
     pub async fn set_thought_level(&self, level: String) -> anyhow::Result<()> {
         self.send_model_request(
             ModelConfigRequestKind::SetThoughtLevel(level),
-            "thought level",
+            t!(ACTION_THOUGHT_LEVEL).to_string(),
         )
         .await
     }
@@ -324,10 +333,13 @@ impl LiveSession {
 
     pub async fn set_mode(&self, mode_id: String) -> anyhow::Result<()> {
         let mode_id = mode_id.trim().to_owned();
-        anyhow::ensure!(!mode_id.is_empty(), "mode id must not be empty");
+        anyhow::ensure!(!mode_id.is_empty(), t!(MODE_ID_EMPTY).to_string());
         if self.inner.queue.is_idle().await {
             match self
-                .send_model_request(ModelConfigRequestKind::SetMode(mode_id.clone()), "mode")
+                .send_model_request(
+                    ModelConfigRequestKind::SetMode(mode_id.clone()),
+                    t!(ACTION_MODE).to_string(),
+                )
                 .await
             {
                 Ok(()) => return Ok(()),
@@ -376,7 +388,7 @@ impl LiveSession {
     async fn send_model_request(
         &self,
         kind: ModelConfigRequestKind,
-        action: &str,
+        action: String,
     ) -> anyhow::Result<()> {
         let (reply, outcome) = oneshot::channel();
         {
@@ -386,11 +398,11 @@ impl LiveSession {
                     && !admission.switching
                     && !self.inner.shared.cancellation.is_cancelled()
                     && !self.driver_finished().await,
-                "session cannot change {action}"
+                t!(SESSION_CANNOT_CHANGE_ACTION, action = action.as_str()).to_string()
             );
             anyhow::ensure!(
                 self.inner.queue.is_idle().await,
-                "session has active or queued prompts"
+                t!(SESSION_ACTIVE_OR_QUEUED).to_string()
             );
             admission.switching = true;
             if self
@@ -400,12 +412,20 @@ impl LiveSession {
                 .is_err()
             {
                 admission.switching = false;
-                anyhow::bail!("session cannot change {action}");
+                anyhow::bail!(
+                    t!(SESSION_CANNOT_CHANGE_ACTION, action = action.as_str()).to_string()
+                );
             }
         }
-        outcome
-            .await
-            .map_err(|_| anyhow::anyhow!("session closed during {action} update"))?
+        outcome.await.map_err(|_| {
+            anyhow::anyhow!(
+                t!(
+                    SESSION_CLOSED_DURING_ACTION_UPDATE,
+                    action = action.as_str()
+                )
+                .to_string()
+            )
+        })?
     }
 
     pub async fn clear_orchestration_override(&self) {

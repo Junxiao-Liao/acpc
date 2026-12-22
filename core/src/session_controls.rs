@@ -1,13 +1,20 @@
 use acpc_protocol::negotiation::Version;
 use anyhow::{anyhow, ensure};
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 use crate::session::Session;
+use strings::{
+    CONFIG_OPTION_EMPTY, MODE_ID_EMPTY, MODE_NOT_ADVERTISED, MODEL_ECHO_MISMATCH, MODEL_ID_EMPTY,
+    THOUGHT_LEVEL_EMPTY, THOUGHT_LEVEL_OPTION_MISSING, THOUGHT_LEVEL_UNAVAILABLE,
+};
+
+mod strings;
 
 impl Session {
     pub async fn set_model(&mut self, model_id: &str) -> anyhow::Result<()> {
         let model_id = model_id.trim();
-        ensure!(!model_id.is_empty(), "model id must not be empty");
+        ensure!(!model_id.is_empty(), t!(MODEL_ID_EMPTY).to_string());
         let prefer_config = self.controls.model_config_id.is_some()
             || (self.controls.models.is_empty() && self.negotiated.version == Version::V2);
         if prefer_config {
@@ -21,9 +28,7 @@ impl Session {
                     if let Some(echo) = model_echo(&response)
                         && echo != model_id
                     {
-                        return Err(anyhow!(
-                            "harness reported current model {echo} instead of {model_id}"
-                        ));
+                        return Err(model_echo_mismatch(&echo, model_id));
                     }
                     self.controls.apply_session_response(&response);
                     self.controls.current_model = Some(model_id.to_owned());
@@ -56,9 +61,7 @@ impl Session {
                 if let Some(echo) = model_echo(&response)
                     && echo != model_id
                 {
-                    return Err(anyhow!(
-                        "harness reported current model {echo} instead of {model_id}"
-                    ));
+                    return Err(model_echo_mismatch(&echo, model_id));
                 }
                 self.controls.apply_session_response(&response);
                 self.controls.current_model = Some(model_id.to_owned());
@@ -134,7 +137,7 @@ impl Session {
         let value = value.trim();
         ensure!(
             !config_id.is_empty() && !value.is_empty(),
-            "config option id and value must not be empty"
+            t!(CONFIG_OPTION_EMPTY).to_string()
         );
         let response = self.call_config_option(config_id, value).await?;
         let returned_options = response.get("configOptions").and_then(Value::as_array);
@@ -147,15 +150,15 @@ impl Session {
 
     pub async fn set_thought_level(&mut self, level: &str) -> anyhow::Result<()> {
         let level = level.trim();
-        ensure!(!level.is_empty(), "thought level must not be empty");
+        ensure!(!level.is_empty(), t!(THOUGHT_LEVEL_EMPTY).to_string());
         let option = self
             .controls
             .thought_level_option()
             .cloned()
-            .ok_or_else(|| anyhow!("harness does not advertise a thought level option"))?;
+            .ok_or_else(|| anyhow!(t!(THOUGHT_LEVEL_OPTION_MISSING).to_string()))?;
         ensure!(
             option.has_select_value(level),
-            "thought level is not available for the active model"
+            t!(THOUGHT_LEVEL_UNAVAILABLE).to_string()
         );
         self.set_config_option(&option.id, level).await
     }
@@ -167,7 +170,7 @@ impl Session {
 
     pub async fn set_mode(&mut self, mode_id: &str) -> anyhow::Result<String> {
         let mode_id = mode_id.trim();
-        ensure!(!mode_id.is_empty(), "mode id must not be empty");
+        ensure!(!mode_id.is_empty(), t!(MODE_ID_EMPTY).to_string());
         let requested_policy = acpc_protocol::approval_mode::ApprovalPolicy::parse(mode_id);
         let Some(option) = self.controls.mode_option().cloned() else {
             let requested = requested_policy
@@ -188,7 +191,7 @@ impl Session {
             })
             .map(str::to_owned);
         if resolved.is_none() && requested_policy.is_none() {
-            anyhow::bail!("mode is not advertised by this harness");
+            anyhow::bail!(t!(MODE_NOT_ADVERTISED).to_string());
         }
         let requested_result = requested_policy
             .map(|policy| policy.as_str().to_owned())
@@ -243,6 +246,10 @@ impl Session {
         }
         Ok(self.note_approval_policy(requested_result))
     }
+}
+
+fn model_echo_mismatch(echo: &str, model_id: &str) -> anyhow::Error {
+    anyhow!(t!(MODEL_ECHO_MISMATCH, echo = echo, model_id = model_id).to_string())
 }
 
 fn model_echo(response: &Value) -> Option<String> {

@@ -5,8 +5,13 @@ use std::sync::Arc;
 
 use acpc_protocol::events::Event;
 use anyhow::{anyhow, ensure};
+use rust_i18n::t;
 use tokio::sync::mpsc;
 
+use super::strings::{
+    HISTORY_WRITE_FAILED, HISTORY_WRITER_CLOSED, INVALID_ORCHESTRATION_SETTINGS,
+    ORCHESTRATION_SESSION_UNAVAILABLE, STEERING_CHANNEL_CLOSED,
+};
 use crate::live_session::driver::{DriverInput, OrchestrationOverride};
 use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
 use crate::registry::{ActiveOrchestration, Registry, TierMode};
@@ -33,7 +38,7 @@ pub(super) async fn orchestration_plan(
             let active = settings.active_orchestration();
             ensure!(
                 settings.tier_mode == TierMode::Solo || active.is_some(),
-                "invalid orchestration settings"
+                t!(INVALID_ORCHESTRATION_SETTINGS).to_string()
             );
             active
         }
@@ -74,7 +79,7 @@ pub(super) async fn execute_turn(
             }
             *last_orch = Some(plan.active.clone());
             let Some(orchestration) = orch_session.as_mut() else {
-                return Err(anyhow!("orchestration session unavailable"));
+                return Err(anyhow!(t!(ORCHESTRATION_SESSION_UNAVAILABLE).to_string()));
             };
             let active_mode = input.shared.desired_mode.lock().await.clone();
             let steering_supported = session.negotiated.capabilities.supports_mid_turn_input();
@@ -256,9 +261,12 @@ pub(super) async fn execute_turn(
                     _ = input.shared.cancellation.cancelled() => Wait::Shutdown,
                     changed = writer_failure.changed() => {
                         let message = if changed.is_ok() {
-                            writer_failure.borrow().clone().unwrap_or_else(|| "session history write failed".to_owned())
+                            writer_failure
+                                .borrow()
+                                .clone()
+                                .unwrap_or_else(|| t!(HISTORY_WRITE_FAILED).to_string())
                         } else {
-                            "session history writer closed".to_owned()
+                            t!(HISTORY_WRITER_CLOSED).to_string()
                         };
                         Wait::WriterFailed(message)
                     }
@@ -400,7 +408,7 @@ async fn forward_waiting_steers(
     for text in waiting.into_iter().skip(forwarded.len()) {
         sender
             .send(text.clone())
-            .map_err(|_| anyhow!("steering channel closed"))?;
+            .map_err(|_| anyhow!(t!(STEERING_CHANNEL_CLOSED).to_string()))?;
         forwarded.push_back(text);
     }
     Ok(())

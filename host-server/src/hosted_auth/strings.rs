@@ -1,0 +1,12 @@
+pub(super) const INVALID_CONFIGURATION: &str = "auth.invalid_configuration";
+pub(super) const INVALID_ALLOWLIST: &str = "auth.invalid_allowlist";
+pub(super) const INVALID_PUBLIC_ORIGIN: &str = "auth.invalid_public_origin";
+pub(super) const INVALID_SENDER: &str = "auth.invalid_sender";
+pub(super) const INVALID_SIGNING_KEY: &str = "auth.invalid_signing_key";
+pub(super) const INVALID_DELIVERY_CONFIGURATION: &str = "auth.invalid_delivery_configuration";
+pub(super) const INVALID_SMTP_CONFIGURATION: &str = "auth.invalid_smtp_configuration";
+pub(super) const INVALID_SMTP_CA_CERTIFICATE: &str = "auth.invalid_smtp_ca_certificate";
+pub(super) const DELIVERY_FAILED: &str = "auth.delivery_failed";
+pub(super) const RESPONSE_ENCODING_FAILED: &str = "auth.response_encoding_failed";
+pub(super) const SIGN_IN_SUBJECT: &str = "email.sign_in_subject";
+pub(super) const SIGN_IN_BODY: &str = "email.sign_in_body";

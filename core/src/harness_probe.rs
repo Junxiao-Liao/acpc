@@ -5,6 +5,7 @@ use acpc_protocol::capabilities::{SessionConfigChoice, SessionControls, SessionM
 use acpc_protocol::negotiation::{self, Capabilities, Version};
 use acpc_protocol::rpc::RpcMessage;
 use anyhow::{anyhow, bail};
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::timeout;
@@ -12,6 +13,13 @@ use tokio::time::timeout;
 use crate::peer::{Peer, reject_agent_request};
 use crate::registry::Harness;
 use crate::transport::connect;
+use strings::{
+    AUTO_PROBE_FAILED, INITIALIZE_TIMED_OUT, MODEL_DISCOVERY_TIMED_OUT, MODEL_EFFORT_PROBE_FAILED,
+    MODELS_UNAVAILABLE, SESSIONS_UNSUPPORTED, SUMMARY_ACP_AGENT, SUMMARY_CAPABILITIES,
+    SUMMARY_MODEL_COUNT, SUMMARY_PROTOCOL,
+};
+
+mod strings;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(12);
 const SESSION_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -47,7 +55,7 @@ impl HarnessProbeResult {
         let identity = match (self.agent_name.as_deref(), self.agent_version.as_deref()) {
             (Some(name), Some(ver)) => format!("{name} {ver}"),
             (Some(name), None) => name.to_owned(),
-            (None, _) => "ACP agent".to_owned(),
+            (None, _) => t!(SUMMARY_ACP_AGENT).to_string(),
         };
         let mut caps = Vec::new();
         if self.capabilities.resume {
@@ -65,12 +73,12 @@ impl HarnessProbeResult {
         if self.capabilities.subagents {
             caps.push("subagents");
         }
-        let mut parts = vec![format!("ACP {proto} · {identity}")];
+        let mut parts = vec![t!(SUMMARY_PROTOCOL, proto = proto, identity = identity).to_string()];
         if !caps.is_empty() {
-            parts.push(format!("({})", caps.join(", ")));
+            parts.push(t!(SUMMARY_CAPABILITIES, capabilities = caps.join(", ")).to_string());
         }
         if !self.models.is_empty() {
-            parts.push(format!("{} model(s)", self.models.len()));
+            parts.push(t!(SUMMARY_MODEL_COUNT, count = self.models.len()).to_string());
         } else if let Some(note) = &self.session_note {
             parts.push(note.clone());
         }
@@ -101,9 +109,14 @@ pub async fn probe_harness_auto_for_model(
         Err(acp_err) => match probe_harness_for_model(harness, local_cwd, model_id).await {
             Ok(result) => Ok((harness.clone(), result)),
             Err(bare_err) => Err(anyhow!(
-                "'{} acp' failed ({acp_err}); '{}' failed ({bare_err})",
-                harness.command,
-                harness.command
+                t!(
+                    AUTO_PROBE_FAILED,
+                    acp_command = harness.command,
+                    acp_error = acp_err,
+                    bare_command = harness.command,
+                    bare_error = bare_err
+                )
+                .to_string()
             )),
         },
     }
@@ -136,7 +149,7 @@ pub async fn probe_harness_for_model(
         }
         Err(_) => {
             peer.shutdown().await;
-            bail!("ACP initialize handshake timed out after 12s");
+            bail!(t!(INITIALIZE_TIMED_OUT).to_string());
         }
     };
 
@@ -149,7 +162,7 @@ pub async fn probe_harness_for_model(
     };
     if !negotiated.capabilities.sessions {
         peer.shutdown().await;
-        bail!("agent responded to initialize but does not support sessions");
+        bail!(t!(SESSIONS_UNSUPPORTED).to_string());
     }
 
     let (controls, session_note) =
@@ -412,7 +425,7 @@ async fn probe_session_controls(
                 if let Err(error) =
                     set_probe_model(peer, &mut controls, session_id, version, target).await
                 {
-                    probe_note = Some(format!("model effort probe failed ({error})"));
+                    probe_note = Some(t!(MODEL_EFFORT_PROBE_FAILED, error = error).to_string());
                 } else if controls.thought_level_option().is_none() {
                     drain_probe_updates(peer, &mut controls, Some(session_id)).await;
                 }
@@ -430,11 +443,11 @@ async fn probe_session_controls(
         }
         Ok(Err(error)) => (
             SessionControls::default(),
-            Some(format!("models unavailable ({error})")),
+            Some(t!(MODELS_UNAVAILABLE, error = error).to_string()),
         ),
         Err(_) => (
             SessionControls::default(),
-            Some("model discovery timed out".to_owned()),
+            Some(t!(MODEL_DISCOVERY_TIMED_OUT).to_string()),
         ),
     }
 }

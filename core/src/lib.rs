@@ -1,3 +1,5 @@
+rust_i18n::i18n!("locales");
+
 pub mod acp_registry;
 pub mod approvals;
 pub mod diagnostics;

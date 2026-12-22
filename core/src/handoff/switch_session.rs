@@ -4,8 +4,10 @@ use std::pin::Pin;
 
 use acpc_protocol::events::Event;
 use anyhow::anyhow;
+use rust_i18n::t;
 use uuid::Uuid;
 
+use super::strings::{ADDITIONAL_DIRECTORY_NOT_UTF8, ADDITIONAL_DIRECTORY_UNRESOLVED};
 use crate::handoff::HandoffSource;
 use crate::handoff::compile::{compile_handoff, format_handoff};
 use crate::handoff::summary::summarize;
@@ -255,13 +257,13 @@ async fn target_directories(registry: &Registry, local_cwd: &Path) -> anyhow::Re
         };
         let path = tokio::fs::canonicalize(path)
             .await
-            .map_err(|_| anyhow!("additional directory cannot be resolved"))?;
+            .map_err(|_| anyhow!(t!(ADDITIONAL_DIRECTORY_UNRESOLVED).to_string()))?;
         if !path.is_dir() {
-            return Err(anyhow!("additional directory cannot be resolved"));
+            return Err(anyhow!(t!(ADDITIONAL_DIRECTORY_UNRESOLVED).to_string()));
         }
         directories.push(
             path.to_str()
-                .ok_or_else(|| anyhow!("additional directory is not valid UTF-8"))?
+                .ok_or_else(|| anyhow!(t!(ADDITIONAL_DIRECTORY_NOT_UTF8).to_string()))?
                 .to_owned(),
         );
     }

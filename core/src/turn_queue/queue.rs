@@ -3,10 +3,15 @@ use std::sync::Arc;
 
 use acpc_protocol::events::{Event, SessionEvent};
 use anyhow::ensure;
+use rust_i18n::t;
 use tokio::sync::{Mutex, broadcast};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::strings::{
+    QUEUED_PROMPT_CHANGED, QUEUED_PROMPT_DISAPPEARED, QUEUED_PROMPT_LIMIT,
+    QUEUED_PROMPT_SIZE_LIMIT, QUEUED_PROMPT_WHITESPACE, TURN_BECAME_ACTIVE, TURN_NOT_ACTIVE,
+};
 use crate::local_events::LocalEventStore;
 use crate::turn_queue::{QueuedTurn, TurnOutcome};
 
@@ -57,11 +62,11 @@ impl TurnQueue {
     pub async fn submit(&self, text: String) -> anyhow::Result<Uuid> {
         ensure!(
             !text.trim().is_empty(),
-            "queued prompt must not be whitespace"
+            t!(QUEUED_PROMPT_WHITESPACE).to_string()
         );
         ensure!(
             text.len() <= PROMPT_LIMIT_BYTES,
-            "queued prompt exceeds the local size limit"
+            t!(QUEUED_PROMPT_SIZE_LIMIT).to_string()
         );
         let id = Uuid::new_v4();
         let _mutation = self.mutation.lock().await;
@@ -69,7 +74,7 @@ impl TurnQueue {
             let state = self.state.lock().await;
             ensure!(
                 state.waiting.len() < WAITING_LIMIT,
-                "queued prompt limit reached"
+                t!(QUEUED_PROMPT_LIMIT).to_string()
             );
         }
         let committed = self
@@ -183,15 +188,12 @@ impl TurnQueue {
             )
             .await?;
         let mut state = self.state.lock().await;
-        ensure!(state.active.is_none(), "another turn became active");
+        ensure!(state.active.is_none(), t!(TURN_BECAME_ACTIVE).to_string());
         let popped = state
             .waiting
             .pop_front()
-            .ok_or_else(|| anyhow::anyhow!("queued prompt disappeared"))?;
-        ensure!(
-            popped.id == next.id,
-            "queued prompt changed during submission"
-        );
+            .ok_or_else(|| anyhow::anyhow!(t!(QUEUED_PROMPT_DISAPPEARED).to_string()))?;
+        ensure!(popped.id == next.id, t!(QUEUED_PROMPT_CHANGED).to_string());
         state.active = Some(popped.clone());
         let _ = self.events.send(committed);
         Ok(Some(popped))
@@ -213,14 +215,14 @@ impl TurnQueue {
             ensure!(
                 state.active.as_ref().is_some_and(|active| active.id == id)
                     && !state.finishing.contains(&id),
-                "turn is not active"
+                t!(TURN_NOT_ACTIVE).to_string()
             );
             state.finishing.insert(id);
             let active = state
                 .active
                 .as_ref()
                 .cloned()
-                .ok_or_else(|| anyhow::anyhow!("turn is not active"))?;
+                .ok_or_else(|| anyhow::anyhow!(t!(TURN_NOT_ACTIVE).to_string()))?;
             let outcome = if active.cancellation.is_cancelled() {
                 TurnOutcome::Cancelled
             } else {
@@ -250,7 +252,7 @@ impl TurnQueue {
                 .active
                 .as_ref()
                 .is_some_and(|current| current.id == active.id),
-            "turn is not active"
+            t!(TURN_NOT_ACTIVE).to_string()
         );
         state.active = None;
         let _ = self.events.send(committed);

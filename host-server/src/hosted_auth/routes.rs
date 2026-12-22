@@ -15,9 +15,11 @@ use super::HostedAuth;
 use super::config::normalize_email;
 use super::delivery::OtpDelivery;
 use super::state::ChallengeInspection;
+use super::strings::RESPONSE_ENCODING_FAILED;
 use super::token;
 use crate::ApiError;
 use crate::extract::json_body;
+use crate::strings::{INVALID_HOST, INVALID_ORIGIN, UNAUTHORIZED};
 
 const COOKIE_NAME: &str = "__Host-acpc";
 const CLEAR_COOKIE: &str = "__Host-acpc=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0";
@@ -143,12 +145,8 @@ async fn verify_otp(
     }
     let (session_token, record) =
         token::sign_session(&auth.signing_key, &email).map_err(|_| unauthorized())?;
-    let cookie = session_cookie(&session_token).map_err(|_| {
-        ApiError(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "response encoding failed",
-        )
-    })?;
+    let cookie = session_cookie(&session_token)
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, RESPONSE_ENCODING_FAILED))?;
     if !state.insert_session(record, jsonwebtoken::get_current_timestamp()) {
         return Err(unauthorized());
     }
@@ -252,24 +250,24 @@ fn bounded_credential(token: String) -> Result<String, ApiError> {
 fn validate_transport_boundary(auth: &HostedAuth, headers: &HeaderMap) -> Result<(), ApiError> {
     let host_values: Vec<_> = headers.get_all(HOST).iter().collect();
     if host_values.len() != 1 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid host"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_HOST));
     }
     let host = host_values[0]
         .to_str()
-        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid host"))?;
+        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, INVALID_HOST))?;
     if host != auth.authority.as_ref() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid host"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_HOST));
     }
     let origins: Vec<_> = headers.get_all(ORIGIN).iter().collect();
     if origins.len() > 1 {
-        return Err(ApiError(StatusCode::FORBIDDEN, "invalid origin"));
+        return Err(ApiError(StatusCode::FORBIDDEN, INVALID_ORIGIN));
     }
     if let Some(origin) = origins.first() {
         let origin = origin
             .to_str()
-            .map_err(|_| ApiError(StatusCode::FORBIDDEN, "invalid origin"))?;
+            .map_err(|_| ApiError(StatusCode::FORBIDDEN, INVALID_ORIGIN))?;
         if origin != auth.public_origin.as_ref() {
-            return Err(ApiError(StatusCode::FORBIDDEN, "invalid origin"));
+            return Err(ApiError(StatusCode::FORBIDDEN, INVALID_ORIGIN));
         }
     }
     Ok(())
@@ -280,7 +278,7 @@ fn accepted() -> (StatusCode, Json<Value>) {
 }
 
 fn unauthorized() -> ApiError {
-    ApiError(StatusCode::UNAUTHORIZED, "unauthorized")
+    ApiError(StatusCode::UNAUTHORIZED, UNAUTHORIZED)
 }
 
 fn session_cookie(token: &str) -> Result<HeaderValue, axum::http::header::InvalidHeaderValue> {

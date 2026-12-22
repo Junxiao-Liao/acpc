@@ -1,4 +1,5 @@
 use acpc_protocol::negotiation::Version;
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 use crate::orchestration::control::SessionDelegation;
@@ -8,6 +9,9 @@ use crate::orchestration::permission::{
 use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::redact_update;
 use crate::registry::DelegationPolicy;
+use strings::DELEGATED_OPERATION_FAILED;
+
+mod strings;
 
 pub(crate) fn delegation_permission_reply(
     delegation: Option<&SessionDelegation>,
@@ -128,16 +132,17 @@ pub(crate) fn redacted_delegation_error(
     let Some(delegation) = delegation else {
         return error;
     };
-    let text = redact_update(
+    let redacted = redact_update(
         &serde_json::Value::String(format!("{error:#}")),
         &[
             delegation.control.token().to_owned(),
             delegation.control.endpoint().location.clone(),
         ],
-    )
-    .as_str()
-    .unwrap_or("delegated session operation failed")
-    .to_owned();
+    );
+    let text = redacted
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| t!(DELEGATED_OPERATION_FAILED).to_string());
     anyhow::anyhow!(text)
 }
 

@@ -8,12 +8,18 @@ use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::extract::{json_body, path_value};
 use crate::mutation::commit;
+use crate::strings::{
+    INVALID_WORKSPACE, NO_HARNESS_CONFIGURED, REGISTRY_UNAVAILABLE, SESSION_ACTIVE_ELSEWHERE,
+    SESSION_LAUNCH_FAILED, SESSION_LAUNCH_FAILED_WITH_ERROR, SESSION_LIMIT_REACHED,
+    SESSION_RECORDING_FAILED, SETTINGS_UNAVAILABLE, UNKNOWN_HARNESS, UNKNOWN_SESSION,
+};
 use crate::workspace::workspace_path;
 use crate::{ApiError, DetailedError, HostState};
 
@@ -42,21 +48,21 @@ async fn create_session_inner(
     let _operation = state.local_session_operation().await?;
     let workspace = workspace_path(&state.workspace_root, &body.workspace)
         .await
-        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, "invalid workspace"))?;
+        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, INVALID_WORKSPACE))?;
     {
         let sessions = state.sessions.lock().await;
         if sessions.len() >= SESSION_LIMIT {
             return Err(DetailedError::message(
                 StatusCode::CONFLICT,
-                "session limit reached",
+                SESSION_LIMIT_REACHED,
             ));
         }
     }
     let harnesses = state.store.list_harnesses().await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, REGISTRY_UNAVAILABLE)
     })?;
     let settings = state.store.load_settings().await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "settings unavailable")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SETTINGS_UNAVAILABLE)
     })?;
     let harness_id = body
         .harness
@@ -70,14 +76,14 @@ async fn create_session_inner(
                 .filter(|id| harnesses.contains_key(*id))
                 .or_else(|| harnesses.keys().next().map(String::as_str))
         })
-        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, "no harness configured"))?
+        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, NO_HARNESS_CONFIGURED))?
         .to_owned();
     let harness = harnesses
         .get(&harness_id)
-        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, "unknown harness"))?;
+        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, UNKNOWN_HARNESS))?;
     let wire_cwd = harness
         .wire_cwd(&workspace)
-        .map_err(|_| DetailedError::message(StatusCode::BAD_REQUEST, "invalid workspace"))?
+        .map_err(|_| DetailedError::message(StatusCode::BAD_REQUEST, INVALID_WORKSPACE))?
         .to_owned();
     let logical_session_id = Uuid::new_v4();
     let lease = state
@@ -85,11 +91,9 @@ async fn create_session_inner(
         .try_claim(logical_session_id)
         .await
         .map_err(|_| {
-            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "session launch failed")
+            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SESSION_LAUNCH_FAILED)
         })?
-        .ok_or_else(|| {
-            DetailedError::message(StatusCode::CONFLICT, "session is active elsewhere")
-        })?;
+        .ok_or_else(|| DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE_ELSEWHERE))?;
     let orchestration = settings.active_orchestration();
     let opened = match orchestration.as_ref() {
         Some(active) => {
@@ -110,7 +114,7 @@ async fn create_session_inner(
     let (connection, delegation) = opened.map_err(|error| {
         DetailedError::message(
             StatusCode::INTERNAL_SERVER_ERROR,
-            format!("session launch failed: {error}"),
+            t!(SESSION_LAUNCH_FAILED_WITH_ERROR, error = error).into_owned(),
         )
     })?;
     let mut session = match delegation {
@@ -124,7 +128,7 @@ async fn create_session_inner(
     .map_err(|error| {
         DetailedError::message(
             StatusCode::INTERNAL_SERVER_ERROR,
-            format!("session launch failed: {error}"),
+            t!(SESSION_LAUNCH_FAILED_WITH_ERROR, error = error).into_owned(),
         )
     })?;
     if !session.controls().models.is_empty() {
@@ -202,7 +206,7 @@ async fn create_session_inner(
         session.shutdown().await;
         return Err(DetailedError::message(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "session recording failed",
+            SESSION_RECORDING_FAILED,
         ));
     }
     let live = LiveSession::start(
@@ -228,7 +232,7 @@ async fn create_session_inner(
         live.stop().await;
         return Err(DetailedError::message(
             StatusCode::CONFLICT,
-            "session limit reached",
+            SESSION_LIMIT_REACHED,
         ));
     }
     Ok((StatusCode::CREATED, Json(json!({"id":logical_session_id}))))
@@ -249,7 +253,7 @@ async fn delete_session_inner(state: HostState, id: Uuid) -> Result<StatusCode, 
         sessions.remove(&id)
     };
     let Some(session) = session else {
-        return Err(ApiError(StatusCode::NOT_FOUND, "unknown session"));
+        return Err(ApiError(StatusCode::NOT_FOUND, UNKNOWN_SESSION));
     };
     session.stop().await;
     Ok(StatusCode::NO_CONTENT)
@@ -277,5 +281,5 @@ pub(crate) async fn live_session(state: &HostState, id: Uuid) -> Result<LiveSess
         .await
         .get(&id)
         .cloned()
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "unknown session"))
+        .ok_or(ApiError(StatusCode::NOT_FOUND, UNKNOWN_SESSION))
 }

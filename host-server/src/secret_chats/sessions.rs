@@ -6,12 +6,18 @@ use acpc_core::approvals::BrokerCard;
 use acpc_core::{LiveSession, LocalEventStore};
 use acpc_protocol::events::Event;
 use axum::http::StatusCode;
+use rust_i18n::t;
 use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, oneshot, watch};
 use uuid::Uuid;
 
+use super::strings::{
+    SECRET_CHAT_LAUNCH_FAILED, SECRET_CHAT_LIMIT_REACHED, SECRET_CHAT_NOT_FOUND,
+    SECRET_CHAT_RECORDING_FAILED, SECRET_PUSH_APPROVAL_TITLE, SECRET_PUSH_INPUT_TITLE,
+};
 use crate::ApiError;
 use crate::hosted_runtime::HostedRuntime;
 use crate::live_changes::LiveChanges;
+use crate::strings::PUSH_REVIEW_BODY;
 use crate::web_push::WebPushService;
 
 const SECRET_CHAT_LIMIT: usize = 8;
@@ -71,20 +77,18 @@ impl SecretChats {
     pub(super) async fn create(&self, owner: String) -> Result<Uuid, ApiError> {
         let slot = Arc::clone(&self.inner.slots)
             .try_acquire_owned()
-            .map_err(|_| ApiError(StatusCode::CONFLICT, "secret chat limit reached"))?;
+            .map_err(|_| ApiError(StatusCode::CONFLICT, SECRET_CHAT_LIMIT_REACHED))?;
         let id = Uuid::new_v4();
         let store = LocalEventStore::open_ephemeral().await.map_err(|_| {
             ApiError(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "secret chat recording failed",
+                SECRET_CHAT_RECORDING_FAILED,
             )
         })?;
-        let session = self.inner.runtime.start_secret_chat().await.map_err(|_| {
-            ApiError(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "secret chat launch failed",
-            )
-        })?;
+        let session =
+            self.inner.runtime.start_secret_chat().await.map_err(|_| {
+                ApiError(StatusCode::INTERNAL_SERVER_ERROR, SECRET_CHAT_LAUNCH_FAILED)
+            })?;
         let binding = Event::HarnessBound {
             harness_id: "hosted".to_owned(),
             native_session_id: session.native_id.clone(),
@@ -101,7 +105,7 @@ impl SecretChats {
             session.shutdown().await;
             return Err(ApiError(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "secret chat recording failed",
+                SECRET_CHAT_RECORDING_FAILED,
             ));
         }
         let session = LiveSession::start_ephemeral(session, store.clone(), id);
@@ -134,16 +138,16 @@ impl SecretChats {
                                     Event::PermissionRequested { card } => {
                                         push.notify_owner(
                                             &push_owner,
-                                            "Approval needed in Secret Chat".to_owned(),
-                                            "Open acpc to review this request.".to_owned(),
+                                            t!(SECRET_PUSH_APPROVAL_TITLE).into_owned(),
+                                            t!(PUSH_REVIEW_BODY).into_owned(),
                                             format!("acpc-decision-{}", card.decision_id),
                                         );
                                     }
                                     Event::ElicitationRequested { card } => {
                                         push.notify_owner(
                                             &push_owner,
-                                            "Input requested in Secret Chat".to_owned(),
-                                            "Open acpc to review this request.".to_owned(),
+                                            t!(SECRET_PUSH_INPUT_TITLE).into_owned(),
+                                            t!(PUSH_REVIEW_BODY).into_owned(),
                                             format!("acpc-decision-{}", card.decision_id),
                                         );
                                     }
@@ -201,7 +205,7 @@ impl SecretChats {
             .get(&id)
             .filter(|chat| chat.owner.as_str() == owner)
         else {
-            return Err(ApiError(StatusCode::NOT_FOUND, "secret chat not found"));
+            return Err(ApiError(StatusCode::NOT_FOUND, SECRET_CHAT_NOT_FOUND));
         };
         Ok((chat.session.clone(), chat.store.clone()))
     }
@@ -216,7 +220,7 @@ impl SecretChats {
             .get(&id)
             .filter(|chat| chat.owner.as_str() == owner)
         else {
-            return Err(ApiError(StatusCode::NOT_FOUND, "secret chat not found"));
+            return Err(ApiError(StatusCode::NOT_FOUND, SECRET_CHAT_NOT_FOUND));
         };
         Ok((chat.store.clone(), chat.closed.subscribe()))
     }
@@ -227,7 +231,7 @@ impl SecretChats {
             .get(&id)
             .filter(|chat| chat.owner.as_str() == owner)
             .map(|chat| chat.expires_at_ms)
-            .ok_or(ApiError(StatusCode::NOT_FOUND, "secret chat not found"))
+            .ok_or(ApiError(StatusCode::NOT_FOUND, SECRET_CHAT_NOT_FOUND))
     }
 
     pub(crate) async fn attention(&self, owner: &str) -> Vec<serde_json::Value> {
@@ -275,7 +279,7 @@ impl SecretChats {
             }
         };
         let Some(entry) = entry else {
-            return Err(ApiError(StatusCode::NOT_FOUND, "secret chat not found"));
+            return Err(ApiError(StatusCode::NOT_FOUND, SECRET_CHAT_NOT_FOUND));
         };
         entry.stop().await;
         self.notify_live(owner);

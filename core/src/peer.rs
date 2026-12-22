@@ -2,11 +2,18 @@ use std::time::Duration;
 
 use acpc_protocol::rpc::{self, RpcError, RpcMessage};
 use anyhow::anyhow;
+use rust_i18n::t;
 use serde_json::Value;
 use tokio::time::timeout;
 
 use crate::diagnostics::{LogFields, StderrCapture, WireTracer, log_error};
 use crate::transport::WireTransport;
+use strings::{
+    CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, REQUEST_ID_OVERFLOW, REQUEST_TIMED_OUT, RPC_ERROR,
+    RPC_ERROR_DATA, STDERR_TAIL_LABEL, UNSERIALIZABLE_DATA,
+};
+
+mod strings;
 
 pub struct Peer {
     io: WireTransport,
@@ -35,13 +42,11 @@ impl Peer {
 
     fn enrich(&self, error: anyhow::Error) -> anyhow::Error {
         let tail = self.io.stderr.tail(crate::diagnostics::REPORT_TAIL_LINES);
-        if tail.trim().is_empty() || format!("{error:#}").contains("harness stderr tail:") {
+        let rendered = format!("{error:#}");
+        if tail.trim().is_empty() || rendered.contains(t!(STDERR_TAIL_LABEL).as_ref()) {
             error
         } else {
-            anyhow!(
-                "{error:#}
-harness stderr tail:\n{tail}"
-            )
+            anyhow!(t!(ERROR_WITH_STDERR_TAIL, error = rendered, tail = tail).to_string())
         }
     }
 
@@ -49,7 +54,7 @@ harness stderr tail:\n{tail}"
         let id = self
             .next_id
             .checked_add(1)
-            .ok_or_else(|| anyhow!("request id overflow"))?;
+            .ok_or_else(|| anyhow!(t!(REQUEST_ID_OVERFLOW).to_string()))?;
         let message = rpc::request(id, method, params);
         self.send(message).await?;
         self.next_id = id;
@@ -65,7 +70,7 @@ harness stderr tail:\n{tail}"
                 rpc::parse(value).map_err(anyhow::Error::msg)
             }
             Some(Err(error)) => Err(self.enrich(error)),
-            None => Err(self.enrich(anyhow!("harness connection closed"))),
+            None => Err(self.enrich(anyhow!(t!(CONNECTION_CLOSED).to_string()))),
         }
     }
 
@@ -77,7 +82,7 @@ harness stderr tail:\n{tail}"
             .outgoing
             .send(message)
             .await
-            .map_err(|_| self.enrich(anyhow!("harness connection closed")))
+            .map_err(|_| self.enrich(anyhow!(t!(CONNECTION_CLOSED).to_string())))
     }
 
     pub async fn call(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
@@ -123,7 +128,7 @@ harness stderr tail:\n{tail}"
         .await;
         match result {
             Ok(result) => result.map_err(|error| self.enrich(error)),
-            Err(_) => Err(self.enrich(anyhow!("request timed out"))),
+            Err(_) => Err(self.enrich(anyhow!(t!(REQUEST_TIMED_OUT).to_string()))),
         }
     }
 
@@ -141,21 +146,30 @@ harness stderr tail:\n{tail}"
 }
 
 pub fn format_rpc_error(error: &RpcError) -> String {
-    let base = format!(
-        "agent returned error code {}: {}",
-        error.code, error.message
-    );
+    let base = t!(
+        RPC_ERROR,
+        code = error.code,
+        message = error.message.as_str()
+    )
+    .to_string();
     let Some(data) = error.data.as_ref().filter(|data| !data.is_null()) else {
         return base;
     };
-    let rendered = serde_json::to_string(data).unwrap_or_else(|_| "<unserializable>".to_owned());
+    let rendered =
+        serde_json::to_string(data).unwrap_or_else(|_| t!(UNSERIALIZABLE_DATA).to_string());
     let bounded: String = rendered.chars().take(400).collect();
     let suffix = if rendered.chars().count() > 400 {
         "…"
     } else {
         ""
     };
-    format!("{base} (data: {bounded}{suffix})")
+    t!(
+        RPC_ERROR_DATA,
+        base = base,
+        bounded = bounded,
+        suffix = suffix
+    )
+    .to_string()
 }
 
 pub async fn reject_agent_request(peer: &Peer, id: Value, method: &str) -> anyhow::Result<()> {

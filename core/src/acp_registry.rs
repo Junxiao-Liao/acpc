@@ -6,10 +6,18 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, ensure};
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
+
+use strings::{
+    PATH_RESOLUTION_TASK_FAILED, REGISTRY_HTTP_FAILURE, REGISTRY_INVALID_JSON,
+    REGISTRY_PAYLOAD_TOO_LARGE,
+};
 
 use crate::local_events::LocalEventStore;
 use crate::registry::validate_harness_id;
+
+mod strings;
 
 pub const OFFICIAL_ACP_REGISTRY_URL: &str =
     "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
@@ -144,15 +152,15 @@ pub async fn sync_official_registry(
     let client = shared_http_client()?;
     let response = client.get(&url).send().await?;
     if !response.status().is_success() {
-        bail!("ACP registry returned HTTP {}", response.status());
+        bail!(t!(REGISTRY_HTTP_FAILURE, status = response.status()).to_string());
     }
     let body = response.bytes().await?;
     ensure!(
         body.len() <= MAX_REGISTRY_BYTES,
-        "ACP registry payload exceeds size limit"
+        t!(REGISTRY_PAYLOAD_TOO_LARGE).to_string()
     );
     let parsed: WireRegistry = serde_json::from_slice(&body)
-        .map_err(|error| anyhow!("invalid ACP registry JSON: {error}"))?;
+        .map_err(|error| anyhow!(t!(REGISTRY_INVALID_JSON, error = error).to_string()))?;
     let mut cached = Vec::new();
     for entry in parsed.agents {
         let id = entry.id.trim().to_owned();
@@ -229,7 +237,7 @@ pub async fn cached_registry_catalog(
         agents
     })
     .await
-    .map_err(|_| anyhow!("registry PATH resolution task failed"))?;
+    .map_err(|_| anyhow!(t!(PATH_RESOLUTION_TASK_FAILED).to_string()))?;
     Ok(RegistryCatalogSnapshot {
         synced_at_ms,
         agents,

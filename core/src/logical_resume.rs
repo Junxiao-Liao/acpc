@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use anyhow::ensure;
+use rust_i18n::t;
 
 use crate::local_events::StoredBinding;
 use crate::native_connection::NativeConnection;
@@ -9,6 +10,9 @@ use crate::peer::Peer;
 use crate::registry::{ActiveOrchestration, Harness};
 use crate::session::Session;
 use crate::transport::connect;
+use strings::WORKSPACE_BINDING_MISMATCH;
+
+mod strings;
 
 pub async fn resume_logical_session(
     harness: &Harness,
@@ -19,7 +23,7 @@ pub async fn resume_logical_session(
 ) -> anyhow::Result<Session> {
     ensure!(
         harness.wire_cwd(local_cwd)? == binding.cwd,
-        "registered harness workspace does not match stored binding"
+        t!(WORKSPACE_BINDING_MISMATCH).to_string()
     );
     let (connection, delegation) = match orchestration {
         Some(active) => {

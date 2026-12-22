@@ -1,0 +1,10 @@
+_version = 1
+
+"approvals.lead_actor" = "Lead"
+"approvals.unrepresentable_request" = "unrepresentable request"
+"approvals.permission_requested" = "Permission requested"
+"approvals.answer_response_limit" = "answer exceeds the %{max} byte response limit"
+"approvals.unknown_field" = "unknown field '%{key}' (expected fields: %{known})"
+"approvals.missing_required_field" = "missing required field '%{field}'"
+"approvals.field_not_null" = "field '%{field}' must not be null"
+"approvals.field_invalid" = "field '%{field}' is invalid (expected %{expectation})"

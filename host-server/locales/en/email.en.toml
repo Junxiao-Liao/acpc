@@ -1,0 +1,4 @@
+_version = 1
+
+"email.sign_in_subject" = "ACPC sign-in code"
+"email.sign_in_body" = "Your ACPC sign-in code is %{code}.\n\nIt expires in five minutes."

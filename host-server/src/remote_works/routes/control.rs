@@ -10,6 +10,8 @@ use uuid::Uuid;
 use crate::ApiError;
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
+use crate::remote_works::strings::REMOTE_PEER_NO_MODE_CONTROL;
+use crate::strings::{INVALID_MODE_ID, INVALID_THOUGHT_LEVEL};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,7 +62,7 @@ pub(super) async fn set_effort(
     let body = json_body(body)?;
     let thought_level = body.thought_level.trim().to_owned();
     if thought_level.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid thought level"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL));
     }
     let reply = auth
         .remote_works
@@ -94,7 +96,7 @@ pub(super) async fn set_mode(
     let body = json_body(body)?;
     let mode_id = body.mode_id.trim().to_owned();
     if mode_id.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid mode id"));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODE_ID));
     }
     let summary = auth.remote_works.summary(&owner, id).await?;
     let hosted = summary.origin == acpc_protocol::remote_work::RemoteWorkOrigin::Hosted;
@@ -106,7 +108,7 @@ pub(super) async fn set_mode(
     {
         return Err(ApiError(
             StatusCode::NOT_IMPLEMENTED,
-            "remote peer does not support mode control",
+            REMOTE_PEER_NO_MODE_CONTROL,
         ));
     }
     let reply = auth

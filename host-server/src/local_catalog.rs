@@ -6,10 +6,21 @@ use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::extract::{json_body, path_value};
+use crate::strings::{
+    EFFORT_PREFERENCE_SAVE_FAILED, EMPTY_TIER_CHANGE, HARNESS_COMMAND_EMPTY,
+    HARNESS_DELETION_FAILED, HARNESS_NOT_FOUND, HARNESSES_UNAVAILABLE,
+    INVALID_HARNESS_CONFIGURATION, INVALID_PROFILE, INVALID_SETTINGS,
+    LOCAL_SESSION_CATALOG_UNAVAILABLE, PREFERENCE_SAVE_FAILED, PREFERENCES_UNAVAILABLE,
+    PROFILE_DELETION_FAILED, PROFILE_NOT_FOUND, PROFILES_UNAVAILABLE, REGISTRY_CACHE_UNAVAILABLE,
+    REGISTRY_SYNC_FAILED, REGISTRY_UNAVAILABLE, SETTINGS_UNAVAILABLE, TIER_HARNESS_MISMATCH,
+    TIER_HARNESS_NOT_CONFIGURED, TIER_MODEL_REQUIRED_FOR_EFFORT, TIER_NOT_ACTIVE,
+    TIER_PREFERENCES_CHANGED, UNKNOWN_TIER, UNKNOWN_TIER_MODEL,
+};
 use crate::{DetailedError, HostState};
 
 #[derive(Deserialize)]
@@ -26,7 +37,7 @@ pub(crate) async fn local_sessions(
     let sessions = state.store.recent_sessions().await.map_err(|_| {
         DetailedError::message(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "local session catalog unavailable",
+            LOCAL_SESSION_CATALOG_UNAVAILABLE,
         )
     })?;
     let active_ids: Vec<_> = state.sessions.lock().await.keys().copied().collect();
@@ -48,7 +59,7 @@ pub(crate) async fn harnesses(
     State(state): State<HostState>,
 ) -> Result<Json<Value>, DetailedError> {
     let harnesses = state.store.list_harnesses().await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "harnesses unavailable")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, HARNESSES_UNAVAILABLE)
     })?;
     let mut cached_models = state
         .store
@@ -80,7 +91,7 @@ pub(crate) async fn registry_catalog(
     let snapshot = cached_registry_catalog(&state.store).await.map_err(|_| {
         DetailedError::message(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "registry cache unavailable",
+            REGISTRY_CACHE_UNAVAILABLE,
         )
     })?;
     Ok(Json(snapshot))
@@ -94,7 +105,7 @@ pub(crate) async fn sync_registry(
         .map_err(|error| {
             DetailedError::message(
                 StatusCode::BAD_GATEWAY,
-                format!("ACP registry sync failed: {error}"),
+                t!(REGISTRY_SYNC_FAILED, error = error).into_owned(),
             )
         })?;
     Ok(Json(snapshot))
@@ -108,7 +119,7 @@ pub(crate) async fn probe_harness_config(
     if request.harness.command.trim().is_empty() {
         return Err(DetailedError::message(
             StatusCode::BAD_REQUEST,
-            "harness command must not be empty",
+            HARNESS_COMMAND_EMPTY,
         ));
     }
     match probe_harness_auto(&request.harness, &state.workspace_root).await {
@@ -162,7 +173,7 @@ pub(crate) async fn upsert_harness(
         .map_err(|error| {
             DetailedError::message(
                 StatusCode::BAD_REQUEST,
-                format!("invalid harness configuration: {error}"),
+                t!(INVALID_HARNESS_CONFIGURATION, error = error).into_owned(),
             )
         })?;
     Ok(StatusCode::NO_CONTENT)
@@ -174,12 +185,12 @@ pub(crate) async fn delete_harness(
 ) -> Result<StatusCode, DetailedError> {
     let id = path_value(id)?;
     let deleted = state.store.delete_harness(&id).await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "harness deletion failed")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, HARNESS_DELETION_FAILED)
     })?;
     if !deleted {
         return Err(DetailedError::message(
             StatusCode::NOT_FOUND,
-            "harness not found",
+            HARNESS_NOT_FOUND,
         ));
     }
     Ok(StatusCode::NO_CONTENT)
@@ -189,7 +200,7 @@ pub(crate) async fn get_settings(
     State(state): State<HostState>,
 ) -> Result<Json<LocalSettings>, DetailedError> {
     let settings = state.store.load_settings().await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "settings unavailable")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SETTINGS_UNAVAILABLE)
     })?;
     Ok(Json(settings))
 }
@@ -206,7 +217,7 @@ pub(crate) async fn save_settings(
         .map_err(|error| {
             DetailedError::message(
                 StatusCode::BAD_REQUEST,
-                format!("invalid settings: {error}"),
+                t!(INVALID_SETTINGS, error = error).into_owned(),
             )
         })?;
     Ok(StatusCode::NO_CONTENT)
@@ -216,7 +227,7 @@ pub(crate) async fn list_profiles(
     State(state): State<HostState>,
 ) -> Result<Json<Vec<FusionProfile>>, DetailedError> {
     let profiles = state.store.list_profiles().await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "profiles unavailable")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, PROFILES_UNAVAILABLE)
     })?;
     Ok(Json(profiles))
 }
@@ -230,7 +241,10 @@ pub(crate) async fn save_profile(
     let mut profile = json_body(body)?;
     profile.name = name;
     state.store.save_profile(&profile).await.map_err(|error| {
-        DetailedError::message(StatusCode::BAD_REQUEST, format!("invalid profile: {error}"))
+        DetailedError::message(
+            StatusCode::BAD_REQUEST,
+            t!(INVALID_PROFILE, error = error).into_owned(),
+        )
     })?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -241,12 +255,12 @@ pub(crate) async fn delete_profile(
 ) -> Result<StatusCode, DetailedError> {
     let name = path_value(name)?;
     let deleted = state.store.delete_profile(&name).await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "profile deletion failed")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, PROFILE_DELETION_FAILED)
     })?;
     if !deleted {
         return Err(DetailedError::message(
             StatusCode::NOT_FOUND,
-            "profile not found",
+            PROFILE_NOT_FOUND,
         ));
     }
     Ok(StatusCode::NO_CONTENT)
@@ -302,10 +316,10 @@ pub(crate) async fn tier_targets(
 ) -> Result<Json<Value>, DetailedError> {
     use acpc_protocol::orchestration::Tier;
     let harnesses = state.store.list_harnesses().await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, REGISTRY_UNAVAILABLE)
     })?;
     let settings = state.store.load_settings().await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "settings unavailable")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SETTINGS_UNAVAILABLE)
     })?;
     let mut targets = Vec::new();
     for tier in [Tier::Lead, Tier::Middle, Tier::Worker] {
@@ -376,31 +390,26 @@ pub(crate) async fn set_tier_preferences_route(
 ) -> Result<Json<Value>, DetailedError> {
     use acpc_protocol::orchestration::Tier;
     let body = json_body(body)?;
-    let tier = Tier::parse(body.tier.trim()).ok_or_else(|| {
-        DetailedError::message(
-            StatusCode::BAD_REQUEST,
-            "unknown tier; use lead, middle or worker",
-        )
-    })?;
+    let tier = Tier::parse(body.tier.trim())
+        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, UNKNOWN_TIER))?;
     let harnesses = state.store.list_harnesses().await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, REGISTRY_UNAVAILABLE)
     })?;
     let settings = state.store.load_settings().await.map_err(|_| {
-        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "settings unavailable")
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SETTINGS_UNAVAILABLE)
     })?;
     if !tier_topology_active(&settings, tier) {
         return Err(DetailedError::message(
             StatusCode::CONFLICT,
-            "tier is not active in the current topology",
+            TIER_NOT_ACTIVE,
         ));
     }
-    let configured = tier_configured_harness(&settings, &harnesses, tier).ok_or_else(|| {
-        DetailedError::message(StatusCode::CONFLICT, "tier harness is not configured")
-    })?;
+    let configured = tier_configured_harness(&settings, &harnesses, tier)
+        .ok_or_else(|| DetailedError::message(StatusCode::CONFLICT, TIER_HARNESS_NOT_CONFIGURED))?;
     if body.harness_id.trim() != configured {
         return Err(DetailedError::message(
             StatusCode::CONFLICT,
-            "harness does not match the tier's configured harness; reload and retry",
+            TIER_HARNESS_MISMATCH,
         ));
     }
     let model = body
@@ -418,7 +427,7 @@ pub(crate) async fn set_tier_preferences_route(
     if model.is_none() && effort.is_none() {
         return Err(DetailedError::message(
             StatusCode::BAD_REQUEST,
-            "empty change; provide a model or thought level",
+            EMPTY_TIER_CHANGE,
         ));
     }
     if let Some(model) = model.as_deref() {
@@ -430,7 +439,7 @@ pub(crate) async fn set_tier_preferences_route(
         if !cached.is_empty() && !cached.iter().any(|entry| entry.id == model) {
             return Err(DetailedError::message(
                 StatusCode::BAD_REQUEST,
-                "unknown model for this harness; probe or refresh model choices",
+                UNKNOWN_TIER_MODEL,
             ));
         }
     }
@@ -439,7 +448,7 @@ pub(crate) async fn set_tier_preferences_route(
         .get_tier_preferences(tier, &configured)
         .await
         .map_err(|_| {
-            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "preferences unavailable")
+            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, PREFERENCES_UNAVAILABLE)
         })?;
     match model {
         Some(model) => {
@@ -456,7 +465,7 @@ pub(crate) async fn set_tier_preferences_route(
                 .map_err(|error| {
                     DetailedError::message(
                         StatusCode::CONFLICT,
-                        format!("preference save failed: {error}"),
+                        t!(PREFERENCE_SAVE_FAILED, error = error).into_owned(),
                     )
                 })?;
         }
@@ -464,7 +473,7 @@ pub(crate) async fn set_tier_preferences_route(
             let Some(effort) = effort else {
                 return Err(DetailedError::message(
                     StatusCode::BAD_REQUEST,
-                    "empty change; provide a model or thought level",
+                    EMPTY_TIER_CHANGE,
                 ));
             };
             let target_model = saved_before.model_id.clone().or_else(|| {
@@ -475,7 +484,7 @@ pub(crate) async fn set_tier_preferences_route(
             let Some(target_model) = target_model else {
                 return Err(DetailedError::message(
                     StatusCode::CONFLICT,
-                    "select a model for this tier before setting effort",
+                    TIER_MODEL_REQUIRED_FOR_EFFORT,
                 ));
             };
             if body
@@ -484,7 +493,7 @@ pub(crate) async fn set_tier_preferences_route(
             {
                 return Err(DetailedError::message(
                     StatusCode::CONFLICT,
-                    "tier preferences changed concurrently; reload and retry",
+                    TIER_PREFERENCES_CHANGED,
                 ));
             }
             state
@@ -492,7 +501,7 @@ pub(crate) async fn set_tier_preferences_route(
                 .set_tier_model_effort(tier, &configured, &target_model, &effort)
                 .await
                 .map_err(|_| {
-                    DetailedError::message(StatusCode::CONFLICT, "effort preference save failed")
+                    DetailedError::message(StatusCode::CONFLICT, EFFORT_PREFERENCE_SAVE_FAILED)
                 })?;
         }
     }
@@ -501,7 +510,7 @@ pub(crate) async fn set_tier_preferences_route(
         .get_tier_preferences(tier, &configured)
         .await
         .map_err(|_| {
-            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, "preferences unavailable")
+            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, PREFERENCES_UNAVAILABLE)
         })?;
     Ok(Json(json!({
         "tier": tier.as_str(),

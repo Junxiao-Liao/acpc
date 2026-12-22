@@ -4,10 +4,12 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{anyhow, ensure};
+use rust_i18n::t;
 use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::hosted_runtime::config::RuntimeConfig;
+use crate::hosted_runtime::strings::ROOTLESS_PODMAN_UNAVAILABLE;
 #[cfg(feature = "cloud-catalog")]
 use crate::hosted_runtime::workspace::WorkspaceLease;
 
@@ -62,13 +64,13 @@ impl ContainerCommands {
         cli.args(["info", "--format", "{{.Host.Security.Rootless}}"]);
         let output = tokio::time::timeout(Duration::from_secs(10), cli.output())
             .await
-            .map_err(|_| anyhow!("rootless Podman is unavailable"))?
-            .map_err(|_| anyhow!("rootless Podman is unavailable"))?;
+            .map_err(|_| anyhow!(t!(ROOTLESS_PODMAN_UNAVAILABLE).to_string()))?
+            .map_err(|_| anyhow!(t!(ROOTLESS_PODMAN_UNAVAILABLE).to_string()))?;
         let stdout = String::from_utf8(output.stdout)
-            .map_err(|_| anyhow!("rootless Podman is unavailable"))?;
+            .map_err(|_| anyhow!(t!(ROOTLESS_PODMAN_UNAVAILABLE).to_string()))?;
         ensure!(
             output.status.success() && stdout.trim() == "true",
-            "rootless Podman is unavailable"
+            t!(ROOTLESS_PODMAN_UNAVAILABLE).to_string()
         );
         Ok(())
     }
