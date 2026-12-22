@@ -134,9 +134,12 @@ pub(crate) fn json_pointer<'a>(value: &'a Value, pointer: &str) -> Option<&'a Va
 }
 
 pub(crate) fn extract_embedded_json(text: &str) -> Option<Value> {
-    let start = text.find('{')?;
-    let end = text.rfind('}')?;
-    serde_json::from_str(&text[start..=end]).ok()
+    text.match_indices(['[', '{']).find_map(|(start, _)| {
+        serde_json::Deserializer::from_str(&text[start..])
+            .into_iter::<Value>()
+            .next()
+            .and_then(Result::ok)
+    })
 }
 
 pub fn extract_task(text: &str) -> String {

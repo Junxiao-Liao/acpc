@@ -91,6 +91,15 @@ pub(crate) async fn run_step(
             crate::fake_acp_steps_worker::run_worker_command(shared, spec, context).await
         }
         Step::ExtractPrompt(spec) => run_extract_prompt(shared, spec, context),
+        Step::ExpectPromptContains { text } => {
+            let expected = expand_with_vars(shared, &text, context);
+            if !context.prompt_text.contains(&expected) {
+                shared.violation(format!(
+                    "prompt missing expected fragment {expected:?}: {:?}",
+                    context.prompt_text
+                ));
+            }
+        }
         Step::WriteFile { path, content } => {
             let _ = std::fs::write(
                 expand_with_vars(shared, &path, context),

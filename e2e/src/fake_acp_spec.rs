@@ -374,6 +374,9 @@ pub enum Step {
     McpHttpProbe(McpHttpProbeStep),
     WorkerCommand(WorkerCommandStep),
     ExtractPrompt(ExtractPromptStep),
+    ExpectPromptContains {
+        text: String,
+    },
     WriteFile {
         path: String,
         content: String,

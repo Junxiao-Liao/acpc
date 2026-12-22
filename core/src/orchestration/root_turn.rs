@@ -92,7 +92,7 @@ async fn run_root_turn(
             &meta,
             secrets,
             fallback_enabled,
-            fallback_enabled,
+            false,
             None,
             steering.as_deref_mut(),
         )
@@ -133,6 +133,10 @@ async fn run_root_turn(
             prompt = join;
             continue;
         }
+        ensure!(
+            !fallback_enabled || !answer.trim().is_empty(),
+            "orchestration answer was empty"
+        );
         return Ok(());
     }
 }
