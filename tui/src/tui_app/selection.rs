@@ -1,7 +1,6 @@
-use ratatui::buffer::Buffer;
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthChar;
 
 use crate::tui_app::theme::text_strong_style;
 
@@ -13,13 +12,17 @@ pub(crate) fn cell_width(ch: char) -> usize {
     }
 }
 
+pub(crate) fn text_width(text: &str) -> usize {
+    text.chars().map(cell_width).sum()
+}
+
 #[derive(Clone, Debug)]
 pub struct RenderedLine {
     pub line: Line<'static>,
     pub source: String,
     pub gutter_cols: usize,
     pub join_with_previous: Option<&'static str>,
-    pub col_to_source_byte: Vec<usize>,
+    pub col_to_source_range: Vec<(usize, usize)>,
     pub copy_block: Option<usize>,
     pub fold_key: Option<usize>,
     pub worker_session: Option<String>,
@@ -32,7 +35,7 @@ impl RenderedLine {
             source: String::new(),
             gutter_cols: 0,
             join_with_previous: None,
-            col_to_source_byte: Vec::new(),
+            col_to_source_range: Vec::new(),
             copy_block: None,
             fold_key: None,
             worker_session: None,
@@ -45,13 +48,13 @@ impl RenderedLine {
         gutter_cols: usize,
         join_with_previous: Option<&'static str>,
     ) -> Self {
-        let col_to_source_byte = build_linear_map(&source, gutter_cols);
+        let col_to_source_range = build_linear_map(&source, gutter_cols);
         Self {
-            line,
+            line: expand_line_tabs(line),
             source,
             gutter_cols,
             join_with_previous,
-            col_to_source_byte,
+            col_to_source_range,
             copy_block: None,
             fold_key: None,
             worker_session: None,
@@ -63,14 +66,14 @@ impl RenderedLine {
         source: String,
         gutter_cols: usize,
         join_with_previous: Option<&'static str>,
-        col_to_source_byte: Vec<usize>,
+        col_to_source_range: Vec<(usize, usize)>,
     ) -> Self {
         Self {
-            line,
+            line: expand_line_tabs(line),
             source,
             gutter_cols,
             join_with_previous,
-            col_to_source_byte,
+            col_to_source_range,
             copy_block: None,
             fold_key: None,
             worker_session: None,
@@ -106,40 +109,75 @@ impl RenderedLine {
             return "";
         }
         let width = self.visible_width();
-        if start_col <= self.gutter_cols && end_col >= width {
+        if start_col < self.gutter_cols && end_col >= width {
             return &self.source;
         }
-        let start_byte = self.byte_at_col(start_col, false);
-        let end_byte = self.byte_at_col(end_col, true);
+        let start_byte = self.range_start_at(start_col);
+        let end_byte = self.range_end_at(end_col.saturating_sub(1));
         if start_byte >= end_byte || end_byte > self.source.len() {
             return "";
         }
         &self.source[start_byte..end_byte]
     }
 
-    fn byte_at_col(&self, col: usize, is_end: bool) -> usize {
-        if self.col_to_source_byte.is_empty() {
-            return if is_end { self.source.len() } else { 0 };
+    fn range_start_at(&self, col: usize) -> usize {
+        if self.col_to_source_range.is_empty() {
+            return 0;
         }
         if col < self.gutter_cols {
             return 0;
         }
-        if col >= self.col_to_source_byte.len() {
+        let Some(&(start, _)) = self.col_to_source_range.get(col) else {
+            return self.source.len();
+        };
+        start.min(self.source.len())
+    }
+
+    fn range_end_at(&self, col: usize) -> usize {
+        if self.col_to_source_range.is_empty() {
             return self.source.len();
         }
-        let byte = self.col_to_source_byte[col].min(self.source.len());
-        if is_end
-            && col > self.gutter_cols
-            && self.col_to_source_byte[col - 1] == self.col_to_source_byte[col]
-        {
-            return self.source[byte..]
-                .chars()
-                .next()
-                .map(|ch| byte + ch.len_utf8())
-                .unwrap_or(byte);
+        if col < self.gutter_cols {
+            return 0;
         }
-        byte
+        let Some(&(_, end)) = self.col_to_source_range.get(col) else {
+            return self.source.len();
+        };
+        end.min(self.source.len())
     }
+}
+
+fn expand_line_tabs(mut line: Line<'static>) -> Line<'static> {
+    if !line.spans.iter().any(|span| span.content.contains('\t')) {
+        return line;
+    }
+    for span in line.spans.iter_mut() {
+        if span.content.contains('\t') {
+            let expanded = span.content.replace('\t', "    ");
+            span.content = expanded.into();
+        }
+    }
+    line
+}
+
+fn build_linear_map(source: &str, gutter_cols: usize) -> Vec<(usize, usize)> {
+    let mut map = vec![(0usize, 0usize); gutter_cols];
+    let mut last_content: Option<usize> = None;
+    for (byte_index, ch) in source.char_indices() {
+        let width = cell_width(ch);
+        let byte_end = byte_index + ch.len_utf8();
+        if width == 0 {
+            if let Some(index) = last_content {
+                map[index].1 = byte_end;
+            }
+            continue;
+        }
+        for _ in 0..width {
+            map.push((byte_index, byte_end));
+        }
+        last_content = Some(map.len() - 1);
+    }
+    map
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,72 +225,6 @@ impl DragSelection {
             (
                 (self.focus_line, self.focus_col),
                 (self.anchor_line, self.anchor_col),
-            )
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScreenSelection {
-    pub anchor_row: u16,
-    pub anchor_col: u16,
-    pub focus_row: u16,
-    pub focus_col: u16,
-    pub dragging: bool,
-    pub bounds: ratatui::layout::Rect,
-}
-
-impl ScreenSelection {
-    pub fn start(row: u16, col: u16, bounds: ratatui::layout::Rect) -> Self {
-        Self {
-            anchor_row: row,
-            anchor_col: col,
-            focus_row: row,
-            focus_col: col,
-            dragging: true,
-            bounds,
-        }
-    }
-
-    fn clamped(&self, row: u16, col: u16) -> (u16, u16) {
-        if self.bounds.width == 0 || self.bounds.height == 0 {
-            return (row, col);
-        }
-        let max_row = self.bounds.y + self.bounds.height - 1;
-        let max_col = self.bounds.x + self.bounds.width - 1;
-        (
-            row.clamp(self.bounds.y, max_row),
-            col.clamp(self.bounds.x, max_col),
-        )
-    }
-
-    pub fn update(&mut self, row: u16, col: u16) {
-        let (row, col) = self.clamped(row, col);
-        self.focus_row = row;
-        self.focus_col = col;
-    }
-
-    pub fn finish(&mut self, row: u16, col: u16) {
-        let (row, col) = self.clamped(row, col);
-        self.focus_row = row;
-        self.focus_col = col;
-        self.dragging = false;
-    }
-
-    pub fn is_non_empty(&self) -> bool {
-        self.anchor_row != self.focus_row || self.anchor_col != self.focus_col
-    }
-
-    pub fn ordered(&self) -> ((u16, u16), (u16, u16)) {
-        if (self.anchor_row, self.anchor_col) <= (self.focus_row, self.focus_col) {
-            (
-                (self.anchor_row, self.anchor_col),
-                (self.focus_row, self.focus_col),
-            )
-        } else {
-            (
-                (self.focus_row, self.focus_col),
-                (self.anchor_row, self.anchor_col),
             )
         }
     }
@@ -310,108 +282,6 @@ pub fn apply_transcript_highlight(
             highlight_line(&rendered.line, from, to)
         })
         .collect()
-}
-
-pub fn apply_screen_highlight(buffer: &mut Buffer, selection: Option<&ScreenSelection>) {
-    let Some(sel) = selection.filter(|s| s.is_non_empty()) else {
-        return;
-    };
-    let area = buffer.area;
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let ((start_row, start_col), (end_row, end_col)) = sel.ordered();
-    let bounds = sel.bounds;
-    let (region_y, region_height, region_x, region_width) =
-        if bounds.width == 0 || bounds.height == 0 {
-            (area.y, area.height, area.x, area.width)
-        } else {
-            (bounds.y, bounds.height, bounds.x, bounds.width)
-        };
-    let max_row = (region_y + region_height.saturating_sub(1)).min(area.y + area.height - 1);
-    let max_col = (region_x + region_width.saturating_sub(1)).min(area.x + area.width - 1);
-    let min_row = region_y.max(area.y);
-    let min_col = region_x.max(area.x);
-    let r_from = start_row.clamp(min_row, max_row);
-    let r_to = end_row.clamp(min_row, max_row);
-    for row in r_from..=r_to {
-        let c_from = if row == r_from {
-            start_col.clamp(min_col, max_col)
-        } else {
-            min_col
-        };
-        let c_to = if row == r_to {
-            end_col.clamp(min_col, max_col)
-        } else {
-            max_col
-        };
-        for col in c_from..=c_to {
-            if let Some(cell) = buffer.cell_mut((col, row)) {
-                cell.modifier.insert(Modifier::REVERSED);
-            }
-        }
-    }
-}
-
-pub fn extract_screen_text(buffer: &Buffer, selection: &ScreenSelection) -> Option<String> {
-    if !selection.is_non_empty() {
-        return None;
-    }
-    let area = buffer.area;
-    if area.width == 0 || area.height == 0 {
-        return None;
-    }
-    let ((start_row, start_col), (end_row, end_col)) = selection.ordered();
-    let bounds = selection.bounds;
-    let (region_y, region_height, region_x, region_width) =
-        if bounds.width == 0 || bounds.height == 0 {
-            (area.y, area.height, area.x, area.width)
-        } else {
-            (bounds.y, bounds.height, bounds.x, bounds.width)
-        };
-    let max_row = (region_y + region_height.saturating_sub(1)).min(area.y + area.height - 1);
-    let max_col = (region_x + region_width.saturating_sub(1)).min(area.x + area.width - 1);
-    let min_row = region_y.max(area.y);
-    let min_col = region_x.max(area.x);
-    let r_from = start_row.clamp(min_row, max_row);
-    let r_to = end_row.clamp(min_row, max_row);
-    if r_from > r_to {
-        return None;
-    }
-    let mut rows = Vec::with_capacity((r_to - r_from + 1) as usize);
-    for row in r_from..=r_to {
-        let c_from = if row == r_from {
-            start_col.clamp(min_col, max_col)
-        } else {
-            min_col
-        };
-        let c_to = if row == r_to {
-            end_col.clamp(min_col, max_col)
-        } else {
-            max_col
-        };
-        let mut line = String::new();
-        let mut skip_cols = 0usize;
-        for col in c_from..=c_to {
-            if skip_cols > 0 {
-                skip_cols -= 1;
-                continue;
-            }
-            if let Some(cell) = buffer.cell((col, row)) {
-                let sym = cell.symbol();
-                if !sym.is_empty() {
-                    let w = sym.width();
-                    if w > 1 {
-                        skip_cols = w - 1;
-                    }
-                    line.push_str(sym);
-                }
-            }
-        }
-        rows.push(line.trim_end().to_owned());
-    }
-    let trimmed = trim_copied_edges(&rows.join("\n"));
-    (!trimmed.is_empty()).then_some(trimmed)
 }
 
 pub fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(usize, usize)> {
@@ -528,15 +398,4 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize) -> Line<'static>
         }
     }
     Line::from(out_spans)
-}
-
-fn build_linear_map(source: &str, gutter_cols: usize) -> Vec<usize> {
-    let mut map = vec![0usize; gutter_cols];
-    for (byte_index, ch) in source.char_indices() {
-        let cw = cell_width(ch);
-        for _ in 0..cw {
-            map.push(byte_index);
-        }
-    }
-    map
 }

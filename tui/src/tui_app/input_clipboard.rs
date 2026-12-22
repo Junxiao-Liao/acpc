@@ -6,7 +6,8 @@ use crate::strings::app;
 use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::form_input::handle_form_paste;
 use crate::tui_app::overlay_state::{HarnessFormSlot, Overlay};
-use crate::tui_app::selection::{extract_markdown, extract_screen_text};
+use crate::tui_app::screen_selection::extract_screen_text;
+use crate::tui_app::selection::extract_markdown;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 
 pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
