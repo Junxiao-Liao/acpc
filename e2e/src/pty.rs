@@ -101,6 +101,7 @@ fn decode_base64(payload: &str) -> Option<String> {
 pub struct PtySession {
     parser: Arc<Mutex<vt100::Parser>>,
     tap: Arc<Mutex<Osc52Tap>>,
+    capture: Arc<Mutex<Vec<u8>>>,
     notify: Arc<Notify>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
@@ -110,6 +111,7 @@ pub struct PtySession {
 pub struct PtyOutcome {
     pub status: portable_pty::ExitStatus,
     pub screen: String,
+    pub output: Vec<u8>,
 }
 
 pub const DEFAULT_COLS: u16 = 100;
@@ -157,10 +159,12 @@ impl PtySession {
             2000,
         )));
         let tap = Arc::new(Mutex::new(Osc52Tap::new()));
+        let capture = Arc::new(Mutex::new(Vec::new()));
         let notify = Arc::new(Notify::new());
         let inner = PtySession {
             parser: Arc::clone(&parser),
             tap: Arc::clone(&tap),
+            capture: Arc::clone(&capture),
             notify: Arc::clone(&notify),
             writer: Arc::new(Mutex::new(writer)),
             child: Mutex::new(child),
@@ -169,6 +173,7 @@ impl PtySession {
         std::thread::spawn(move || {
             let parser_task = Arc::clone(&parser);
             let tap_task = Arc::clone(&tap);
+            let capture_task = Arc::clone(&capture);
             let notify_task = Arc::clone(&notify);
             let mut chunk = [0u8; 8192];
             loop {
@@ -179,6 +184,13 @@ impl PtySession {
                     }
                     Ok(read) => {
                         let bytes = &chunk[..read];
+                        let mut captured = capture_task
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        if captured.len() < 16 * 1024 * 1024 {
+                            captured.extend_from_slice(bytes);
+                        }
+                        drop(captured);
                         tap_task
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -227,6 +239,14 @@ impl PtySessionHandle {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .screen()
             .contents()
+    }
+
+    pub fn captured_output(&self) -> Vec<u8> {
+        self.inner
+            .capture
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     pub fn clipboard_sequences(&self) -> Vec<CapturedClipboard> {
@@ -334,6 +354,7 @@ impl PtySessionHandle {
         Ok(PtyOutcome {
             status,
             screen: self.screen_text(),
+            output: self.captured_output(),
         })
     }
 
