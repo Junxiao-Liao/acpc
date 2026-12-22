@@ -1,0 +1,363 @@
+use std::collections::HashMap;
+use std::io::Write;
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::{mpsc, oneshot, watch};
+
+use crate::fake_acp_session::dispatch;
+use crate::fake_acp_spec::{Scenario, Step};
+
+pub struct StepContext {
+    pub prompt_text: String,
+    pub task: String,
+    pub session_id: String,
+    pub cwd: String,
+}
+
+pub fn expand(template: &str, context: &StepContext) -> String {
+    template
+        .replace("{{prompt_text}}", &context.prompt_text)
+        .replace("{{task}}", &context.task)
+        .replace("{{session_id}}", &context.session_id)
+        .replace("{{cwd}}", &context.cwd)
+}
+
+fn variable_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
+pub(crate) fn expand_variables(template: &str, vars: &HashMap<String, Value>) -> String {
+    let mut output = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find("{{var:") {
+        output.push_str(&rest[..start]);
+        let after = &rest[start + 6..];
+        let Some(end) = after.find("}}") else {
+            output.push_str(&rest[start..]);
+            return output;
+        };
+        let name = &after[..end];
+        if let Some(value) = vars.get(name) {
+            output.push_str(&variable_text(value));
+        }
+        rest = &after[end + 2..];
+    }
+    output.push_str(rest);
+    output
+}
+
+pub(crate) fn expand_with_vars(shared: &Shared, template: &str, context: &StepContext) -> String {
+    let fixed = expand(template, context);
+    let vars = shared
+        .vars
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    expand_variables(&fixed, &vars)
+}
+
+pub(crate) fn expand_value_with_vars(
+    shared: &Shared,
+    value: &Value,
+    context: &StepContext,
+) -> Value {
+    match value {
+        Value::String(template) => {
+            let fixed = expand(template, context);
+            if let Some(name) = fixed
+                .strip_prefix("{{var:")
+                .and_then(|rest| rest.strip_suffix("}}"))
+            {
+                let vars = shared
+                    .vars
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                return vars.get(name).cloned().unwrap_or(Value::Null);
+            }
+            Value::String(expand_with_vars(shared, template, context))
+        }
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| expand_value_with_vars(shared, item, context))
+                .collect(),
+        ),
+        Value::Object(object) => Value::Object(
+            object
+                .iter()
+                .map(|(key, item)| (key.clone(), expand_value_with_vars(shared, item, context)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+pub(crate) fn json_pointer<'a>(value: &'a Value, pointer: &str) -> Option<&'a Value> {
+    if pointer.is_empty() || pointer == "/" {
+        return Some(value);
+    }
+    let mut current = value;
+    for part in pointer.strip_prefix('/')?.split('/') {
+        let part = part.replace("~1", "/").replace("~0", "~");
+        current = match current {
+            Value::Object(object) => object.get(&part)?,
+            Value::Array(items) => items.get(part.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(current)
+}
+
+pub(crate) fn extract_embedded_json(text: &str) -> Option<Value> {
+    let start = text.find('{')?;
+    let end = text.rfind('}')?;
+    serde_json::from_str(&text[start..=end]).ok()
+}
+
+pub fn extract_task(text: &str) -> String {
+    if let Some(rest) = text.split_once("<user_task>")
+        && let Some((inner, _)) = rest.1.split_once("</user_task>")
+    {
+        return inner.trim().to_owned();
+    }
+    text.trim().to_owned()
+}
+
+#[derive(Clone)]
+pub(crate) struct ControlRuntime {
+    pub(crate) current_model: String,
+    pub(crate) current_effort: String,
+    pub(crate) current_mode: String,
+}
+
+pub(crate) struct Shared {
+    pub(crate) scenario: Scenario,
+    pub(crate) outgoing: mpsc::UnboundedSender<Value>,
+    pub(crate) pending: Mutex<HashMap<String, oneshot::Sender<Value>>>,
+    pub(crate) cancel_watch: watch::Sender<u64>,
+    pub(crate) active_session: Mutex<Option<String>>,
+    pub(crate) prompt_count: AtomicUsize,
+    pub(crate) initialize_count: AtomicUsize,
+    pub(crate) list_pages_seen: AtomicUsize,
+    pub(crate) attach_seen: AtomicUsize,
+    pub(crate) cancel_count: AtomicUsize,
+    pub(crate) steer_count: AtomicUsize,
+    pub(crate) steer_watch: watch::Sender<u64>,
+    pub(crate) in_flight: AtomicUsize,
+    pub(crate) vars: Mutex<HashMap<String, Value>>,
+    pub(crate) control_state: Mutex<ControlRuntime>,
+    pub(crate) mcp_servers: Mutex<Vec<Value>>,
+    pub(crate) exit_watch: watch::Sender<Option<i32>>,
+}
+
+impl Shared {
+    pub(crate) fn violation(&self, message: impl AsRef<str>) {
+        if let Some(path) = self.scenario.log_file.as_deref()
+            && let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+        {
+            let _ = writeln!(file, "{}", message.as_ref());
+        }
+    }
+
+    pub(crate) fn record(&self, kind: &str, data: Value) {
+        if let Some(path) = self.scenario.records_file.as_deref()
+            && let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+        {
+            let mut row = json!({"kind": kind, "role": self.scenario.agent_name});
+            if let (Some(target), Some(source)) = (row.as_object_mut(), data.as_object()) {
+                for (key, value) in source {
+                    target.insert(key.clone(), value.clone());
+                }
+            }
+            let _ = writeln!(file, "{}", serde_json::to_string(&row).unwrap_or_default());
+        }
+    }
+
+    pub(crate) fn send(&self, message: Value) {
+        if self.outgoing.send(message).is_err() {
+            std::process::exit(0);
+        }
+    }
+
+    pub(crate) fn request_exit(&self, code: i32) {
+        let _ = self.exit_watch.send_replace(Some(code));
+    }
+
+    pub(crate) fn notify(&self, session: &str, update: Value) {
+        self.send(json!({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {"sessionId": session, "update": update},
+        }));
+    }
+
+    pub(crate) fn request(
+        &self,
+        id: &str,
+        method: &str,
+        params: Value,
+    ) -> oneshot::Receiver<Value> {
+        let (tx, rx) = oneshot::channel();
+        self.pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id.to_owned(), tx);
+        self.send(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        }));
+        rx
+    }
+}
+
+pub(crate) fn id_key(id: &Value) -> String {
+    match id {
+        Value::String(text) => text.clone(),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
+pub async fn run(scenario: Scenario) {
+    for step in scenario.startup.clone() {
+        run_startup_step(step).await;
+    }
+    let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
+    let exit_watch = watch::channel(None::<i32>).0;
+    let control_runtime = ControlRuntime {
+        current_model: scenario.controls.current_model.clone(),
+        current_effort: scenario.controls.current_effort.clone(),
+        current_mode: scenario.controls.current_mode.clone(),
+    };
+    let shared = Arc::new(Shared {
+        cancel_watch: watch::channel(0u64).0,
+        scenario,
+        outgoing: tx,
+        pending: Mutex::new(HashMap::new()),
+        active_session: Mutex::new(None),
+        prompt_count: AtomicUsize::new(0),
+        initialize_count: AtomicUsize::new(0),
+        list_pages_seen: AtomicUsize::new(0),
+        attach_seen: AtomicUsize::new(0),
+        cancel_count: AtomicUsize::new(0),
+        steer_count: AtomicUsize::new(0),
+        steer_watch: watch::channel(0u64).0,
+        in_flight: AtomicUsize::new(0),
+        vars: Mutex::new(HashMap::new()),
+        control_state: Mutex::new(control_runtime),
+        mcp_servers: Mutex::new(Vec::new()),
+        exit_watch,
+    });
+    check_environment(&shared);
+    let mut exit_receiver = shared.exit_watch.subscribe();
+    tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt;
+        let mut stdout = tokio::io::stdout();
+        loop {
+            tokio::select! {
+                received = rx.recv() => {
+                    match received {
+                        Some(message) => {
+                            let mut line = serde_json::to_string(&message).unwrap_or_default();
+                            line.push('\n');
+                            if stdout.write_all(line.as_bytes()).await.is_err() || stdout.flush().await.is_err() {
+                                std::process::exit(0);
+                            }
+                        }
+                        None => return,
+                    }
+                }
+                _ = exit_receiver.changed() => {}
+            }
+            let pending_exit = { *exit_receiver.borrow() };
+            if let Some(code) = pending_exit
+                && rx.is_empty()
+            {
+                let _ = stdout.flush().await;
+                std::process::exit(code);
+            }
+        }
+    });
+    if shared.scenario.open_delay_ms > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(
+            shared.scenario.open_delay_ms,
+        ))
+        .await;
+    }
+    let stdin = tokio::io::stdin();
+    let mut reader = BufReader::new(stdin);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line).await {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                match serde_json::from_str::<Value>(trimmed) {
+                    Ok(message) => dispatch(&shared, message).await,
+                    Err(_) => shared.violation(format!("invalid JSON frame: {trimmed}")),
+                }
+            }
+        }
+    }
+}
+
+async fn run_startup_step(step: Step) {
+    match step {
+        Step::Stderr { text } => {
+            eprintln!("{text}");
+        }
+        Step::CloseStdout => {
+            close_stdout();
+        }
+        Step::Delay { ms } => {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+        }
+        Step::Exit { code } => {
+            std::process::exit(code);
+        }
+        _ => {}
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn close_stdout_now() {
+    let _ = nix::unistd::close(1);
+}
+
+#[cfg(not(unix))]
+pub(crate) fn close_stdout_now() {}
+
+fn close_stdout() {
+    close_stdout_now();
+}
+
+fn check_environment(shared: &Shared) {
+    for expectation in &shared.scenario.expect_env {
+        match std::env::var(&expectation.name) {
+            Ok(value) if value == expectation.value => {}
+            _ => shared.violation(format!(
+                "registry credential was not visible inside the child: {}",
+                expectation.name
+            )),
+        }
+    }
+    if let Some(path) = shared.scenario.pid_file.as_deref() {
+        let _ = std::fs::write(path, std::process::id().to_string());
+    }
+}

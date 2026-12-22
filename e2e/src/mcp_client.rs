@@ -32,10 +32,25 @@ pub async fn call_tool(
     name: &str,
     arguments: Value,
 ) -> Result<McpToolOutcome, String> {
+    let response = request(
+        config,
+        "tools/call",
+        json!({"name": name, "arguments": arguments}),
+    )
+    .await?;
+    let (text, is_error, rpc_error) = tool_text(&response);
+    Ok(McpToolOutcome {
+        text,
+        is_error,
+        rpc_error,
+    })
+}
+
+pub async fn request(config: &Value, method: &str, params: Value) -> Result<Value, String> {
     if is_stdio_config(config) {
-        stdio_call_tool(config, name, arguments).await
+        stdio_request(config, method, params).await
     } else {
-        http_call_tool(config, name, arguments).await
+        http_request(config, method, params).await
     }
 }
 
@@ -91,40 +106,27 @@ async fn http_post(config: &Value, payload: &Value) -> Result<(u16, Option<Value
     Ok((status, parsed))
 }
 
-async fn http_call_tool(
-    config: &Value,
-    name: &str,
-    arguments: Value,
-) -> Result<McpToolOutcome, String> {
+async fn http_request(config: &Value, method: &str, params: Value) -> Result<Value, String> {
     let (status, initialized) = http_post(config, &initialize_payload("fake-init")).await?;
     if status != 200 || initialized.is_none() {
         return Err(format!("MCP initialize failed with HTTP {status}"));
     }
     let payload = json!({
         "jsonrpc": "2.0",
-        "id": "fake-tool",
-        "method": "tools/call",
-        "params": {"name": name, "arguments": arguments},
+        "id": "fake-request",
+        "method": method,
+        "params": params,
     });
     let (status, response) = http_post(config, &payload).await?;
     let Some(response) = response else {
         return Err(format!(
-            "MCP tools/call returned HTTP {status} without a body"
+            "MCP {method} returned HTTP {status} without a body"
         ));
     };
-    let (text, is_error, rpc_error) = tool_text(&response);
-    Ok(McpToolOutcome {
-        text,
-        is_error,
-        rpc_error,
-    })
+    Ok(response)
 }
 
-async fn stdio_call_tool(
-    config: &Value,
-    name: &str,
-    arguments: Value,
-) -> Result<McpToolOutcome, String> {
+async fn stdio_request(config: &Value, method: &str, params: Value) -> Result<Value, String> {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let command = config
         .get("command")
@@ -201,18 +203,12 @@ async fn stdio_call_tool(
     }
     let payload = json!({
         "jsonrpc": "2.0",
-        "id": "fake-tool",
-        "method": "tools/call",
-        "params": {"name": name, "arguments": arguments},
+        "id": "fake-request",
+        "method": method,
+        "params": params,
     });
     let response = exchange(payload).await;
     drop(stdin);
     let _ = child.kill().await;
-    let response = response?;
-    let (text, is_error, rpc_error) = tool_text(&response);
-    Ok(McpToolOutcome {
-        text,
-        is_error,
-        rpc_error,
-    })
+    response
 }

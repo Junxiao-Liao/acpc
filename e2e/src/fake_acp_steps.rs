@@ -2,9 +2,13 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::fake_acp_engine::{Shared, StepContext, expand};
+use crate::fake_acp_engine::{
+    Shared, StepContext, expand_value_with_vars, expand_with_vars, extract_embedded_json,
+    json_pointer,
+};
 use crate::fake_acp_spec::{
-    ElicitStep, FakeVersion, McpCallStep, PermissionStep, Step, standard_permission_options,
+    ElicitStep, ExtractPromptStep, FakeVersion, McpCallStep, McpRequestStep, PermissionStep, Step,
+    standard_permission_options,
 };
 use crate::mcp_client;
 
@@ -27,7 +31,7 @@ pub(crate) async fn run_step(
                 &context.session_id,
                 json!({
                     "sessionUpdate": "agent_message_chunk",
-                    "content": {"type": "text", "text": expand(&text, context)},
+                    "content": {"type": "text", "text": expand_with_vars(shared, &text, context)},
                 }),
             );
         }
@@ -35,10 +39,10 @@ pub(crate) async fn run_step(
             for piece in pieces {
                 let mut update = json!({
                     "sessionUpdate": "agent_message_chunk",
-                    "content": {"type": "text", "text": expand(&piece, context)},
+                    "content": {"type": "text", "text": expand_with_vars(shared, &piece, context)},
                 });
                 if let Some(message_id) = message_id.as_deref() {
-                    update["messageId"] = json!(expand(message_id, context));
+                    update["messageId"] = json!(expand_with_vars(shared, message_id, context));
                 }
                 shared.notify(&context.session_id, update);
             }
@@ -51,8 +55,8 @@ pub(crate) async fn run_step(
                 &context.session_id,
                 json!({
                     "sessionUpdate": "agent_message",
-                    "messageId": expand(&message_id, context),
-                    "content": content,
+                    "messageId": expand_with_vars(shared, &message_id, context),
+                    "content": expand_value_with_vars(shared, &Value::Array(content), context),
                 }),
             );
         }
@@ -71,21 +75,26 @@ pub(crate) async fn run_step(
             let mut update = json!({
                 "sessionUpdate": "notice",
                 "severity": severity,
-                "title": expand(&title, context),
+                "title": expand_with_vars(shared, &title, context),
             });
             if let Some(description) = description {
-                update["description"] = json!(expand(&description, context));
+                update["description"] = json!(expand_with_vars(shared, &description, context));
             }
             shared.notify(&context.session_id, update);
         }
         Step::Permission(spec) => run_permission(shared, spec, context).await,
         Step::Elicit(spec) => run_elicit(shared, spec, context).await,
-        Step::McpCall(spec) => run_mcp_call(shared, spec).await,
+        Step::McpCall(spec) => run_mcp_call(shared, spec, context).await,
+        Step::McpRequest(spec) => run_mcp_request(shared, spec, context).await,
+        Step::ExtractPrompt(spec) => run_extract_prompt(shared, spec, context),
         Step::WriteFile { path, content } => {
-            let _ = std::fs::write(expand(&path, context), expand(&content, context));
+            let _ = std::fs::write(
+                expand_with_vars(shared, &path, context),
+                expand_with_vars(shared, &content, context),
+            );
         }
         Step::WaitFile { path, timeout_ms } => {
-            let path = expand(&path, context);
+            let path = expand_with_vars(shared, &path, context);
             let timeout = timeout_ms.unwrap_or(15_000);
             let start = std::time::Instant::now();
             loop {
@@ -107,14 +116,31 @@ pub(crate) async fn run_step(
                         .await;
             }
         }
+        Step::WaitSteer { count } => {
+            let target = count.unwrap_or(1) as u64;
+            let mut receiver = shared.steer_watch.subscribe();
+            let wait = async {
+                while *receiver.borrow() < target {
+                    if receiver.changed().await.is_err() {
+                        return;
+                    }
+                }
+            };
+            if tokio::time::timeout(std::time::Duration::from_secs(30), wait)
+                .await
+                .is_err()
+            {
+                shared.violation(format!("session/steer count {target} was not reached"));
+            }
+        }
         Step::Stderr { text } => {
-            eprintln!("{}", expand(&text, context));
+            eprintln!("{}", expand_with_vars(shared, &text, context));
         }
         Step::Delay { ms } => {
             tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
         }
         Step::Record { kind, data } => {
-            shared.record(&kind, data);
+            shared.record(&kind, expand_value_with_vars(shared, &data, context));
         }
         Step::Exit { code } => {
             shared.request_exit(code);
@@ -138,7 +164,11 @@ fn permission_frame(shared: &Shared, spec: &PermissionStep, context: &StepContex
             json!({"optionId": option.option_id, "name": option.name, "kind": option.kind})
         })
         .collect();
-    let command = spec.command.clone().unwrap_or_default();
+    let command = spec
+        .command
+        .as_deref()
+        .map(|command| expand_with_vars(shared, command, context))
+        .unwrap_or_default();
     match shared.scenario.version {
         FakeVersion::V1 => {
             if spec.bare {
@@ -146,14 +176,18 @@ fn permission_frame(shared: &Shared, spec: &PermissionStep, context: &StepContex
                     "sessionId": context.session_id,
                 });
             }
-            let tool_call = spec.tool_call.clone().unwrap_or_else(|| {
-                json!({
-                    "toolCallId": format!("call-{}", spec.id),
-                    "kind": "execute",
-                    "title": spec.title,
-                    "rawInput": {"command": command, "shell": "sh"},
-                })
-            });
+            let tool_call = spec
+                .tool_call
+                .as_ref()
+                .map(|value| expand_value_with_vars(shared, value, context))
+                .unwrap_or_else(|| {
+                    json!({
+                        "toolCallId": format!("call-{}", spec.id),
+                        "kind": "execute",
+                        "title": expand_with_vars(shared, &spec.title, context),
+                        "rawInput": {"command": command, "shell": "sh"},
+                    })
+                });
             json!({
                 "sessionId": context.session_id,
                 "toolCall": tool_call,
@@ -161,12 +195,16 @@ fn permission_frame(shared: &Shared, spec: &PermissionStep, context: &StepContex
             })
         }
         FakeVersion::V2 => {
-            let subject = spec.subject.clone().unwrap_or_else(
-                || json!({"type": "command", "command": command, "cwd": context.cwd}),
-            );
+            let subject = spec
+                .subject
+                .as_ref()
+                .map(|value| expand_value_with_vars(shared, value, context))
+                .unwrap_or_else(
+                    || json!({"type": "command", "command": command, "cwd": context.cwd}),
+                );
             json!({
                 "sessionId": context.session_id,
-                "title": spec.title,
+                "title": expand_with_vars(shared, &spec.title, context),
                 "subject": subject,
                 "options": option_values,
             })
@@ -225,16 +263,17 @@ async fn run_elicit(shared: &Arc<Shared>, spec: ElicitStep, context: &StepContex
     let mut params = json!({
         "sessionId": context.session_id,
         "mode": spec.mode,
-        "message": spec.message,
+        "message": expand_with_vars(shared, &spec.message, context),
     });
-    if let Some(schema) = spec.requested_schema.clone() {
-        params["requestedSchema"] = schema;
+    if let Some(schema) = spec.requested_schema.as_ref() {
+        params["requestedSchema"] = expand_value_with_vars(shared, schema, context);
     }
-    if let Some(url) = spec.url.clone() {
-        params["url"] = serde_json::Value::String(url);
+    if let Some(url) = spec.url.as_deref() {
+        params["url"] = serde_json::Value::String(expand_with_vars(shared, url, context));
     }
-    if let Some(elicitation_id) = spec.elicitation_id.clone() {
-        params["elicitationId"] = serde_json::Value::String(elicitation_id);
+    if let Some(elicitation_id) = spec.elicitation_id.as_deref() {
+        params["elicitationId"] =
+            serde_json::Value::String(expand_with_vars(shared, elicitation_id, context));
     }
     let receiver = shared.request(&spec.id, "elicitation/create", params);
     let response = match tokio::time::timeout(std::time::Duration::from_secs(30), receiver).await {
@@ -277,20 +316,51 @@ async fn run_elicit(shared: &Arc<Shared>, spec: ElicitStep, context: &StepContex
     }
 }
 
-async fn run_mcp_call(shared: &Arc<Shared>, spec: McpCallStep) {
+fn mcp_server_config(shared: &Shared, index: usize, label: &str) -> Option<Value> {
     let configs = shared
         .mcp_servers
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    let Some(config) = configs.get(spec.server_index).cloned() else {
-        shared.violation(format!(
-            "mcp server {} missing for {}",
-            spec.server_index, spec.tool
-        ));
+    let config = configs.get(index).cloned();
+    if config.is_none() {
+        shared.violation(format!("mcp server {index} missing for {label}"));
+    }
+    config
+}
+
+fn store_var(shared: &Shared, name: &str, value: Value) {
+    shared
+        .vars
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(name.to_owned(), value);
+}
+
+fn extract_vars(
+    shared: &Shared,
+    source: &Value,
+    extractions: &[crate::fake_acp_spec::VarExtraction],
+    label: &str,
+) {
+    for extraction in extractions {
+        let Some(value) = json_pointer(source, &extraction.pointer) else {
+            shared.violation(format!(
+                "mcp extraction {} missing for {label}",
+                extraction.pointer
+            ));
+            continue;
+        };
+        store_var(shared, &extraction.save_as, value.clone());
+    }
+}
+
+async fn run_mcp_call(shared: &Arc<Shared>, spec: McpCallStep, context: &StepContext) {
+    let Some(config) = mcp_server_config(shared, spec.server_index, &spec.tool) else {
         return;
     };
-    let outcome = mcp_client::call_tool(&config, &spec.tool, spec.arguments.clone()).await;
+    let arguments = expand_value_with_vars(shared, &spec.arguments, context);
+    let outcome = mcp_client::call_tool(&config, &spec.tool, arguments).await;
     match outcome {
         Ok(outcome) => {
             if spec.expect_error != outcome.is_error {
@@ -300,11 +370,16 @@ async fn run_mcp_call(shared: &Arc<Shared>, spec: McpCallStep) {
                 ));
             }
             if let Some(name) = spec.save_text_as.as_deref() {
-                shared
-                    .vars
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .insert(name.to_owned(), outcome.text.clone());
+                store_var(shared, name, Value::String(outcome.text.clone()));
+            }
+            if !spec.extract.is_empty() {
+                match serde_json::from_str::<Value>(&outcome.text) {
+                    Ok(parsed) => extract_vars(shared, &parsed, &spec.extract, &spec.tool),
+                    Err(_) => shared.violation(format!(
+                        "mcp call {} output was not extractable JSON: {}",
+                        spec.tool, outcome.text
+                    )),
+                }
             }
             if let Some(kind) = spec.record_as.as_deref() {
                 shared.record(
@@ -327,4 +402,60 @@ async fn run_mcp_call(shared: &Arc<Shared>, spec: McpCallStep) {
             }
         }
     }
+}
+
+async fn run_mcp_request(shared: &Arc<Shared>, spec: McpRequestStep, context: &StepContext) {
+    let Some(config) = mcp_server_config(shared, spec.server_index, &spec.method) else {
+        return;
+    };
+    let params = expand_value_with_vars(shared, &spec.params, context);
+    let outcome = mcp_client::request(&config, &spec.method, params).await;
+    match outcome {
+        Ok(response) => {
+            let is_error = response.get("error").is_some()
+                || response
+                    .get("result")
+                    .and_then(|result| result.get("isError"))
+                    .and_then(Value::as_bool)
+                    == Some(true);
+            if spec.expect_error != is_error {
+                shared.violation(format!(
+                    "mcp request {} error expectation mismatch: {response}",
+                    spec.method
+                ));
+            }
+            if let Some(name) = spec.save_response_as.as_deref() {
+                store_var(shared, name, response.clone());
+            }
+            if let Some(kind) = spec.record_as.as_deref() {
+                shared.record(kind, json!({"method": spec.method, "response": response}));
+            }
+        }
+        Err(error) => {
+            if !spec.expect_error {
+                shared.violation(format!("mcp request {} failed: {error}", spec.method));
+            }
+            if let Some(kind) = spec.record_as.as_deref() {
+                shared.record(
+                    kind,
+                    json!({"method": spec.method, "transport_error": error}),
+                );
+            }
+        }
+    }
+}
+
+fn run_extract_prompt(shared: &Arc<Shared>, spec: ExtractPromptStep, context: &StepContext) {
+    let Some(payload) = extract_embedded_json(&context.prompt_text) else {
+        shared.violation("prompt did not contain an embedded JSON payload");
+        return;
+    };
+    let Some(value) = json_pointer(&payload, &spec.pointer) else {
+        shared.violation(format!(
+            "prompt extraction {} missing in {payload}",
+            spec.pointer
+        ));
+        return;
+    };
+    store_var(shared, &spec.save_as, value.clone());
 }

@@ -286,20 +286,27 @@ impl PtySessionHandle {
     pub async fn wait_exit(self, timeout_secs: u64) -> anyhow::Result<PtyOutcome> {
         let deadline = Instant::now() + Duration::from_secs(timeout_secs);
         let status = loop {
-            let mut child = self
-                .inner
-                .child
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Some(status) = child.try_wait()? {
+            let mut finished = None;
+            let mut expired = false;
+            {
+                let mut child = self
+                    .inner
+                    .child
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if let Some(status) = child.try_wait()? {
+                    finished = Some(status);
+                } else if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    expired = true;
+                }
+            }
+            if let Some(status) = finished {
                 break status;
             }
-            if Instant::now() >= deadline {
-                let _ = child.kill();
-                drop(child);
+            if expired {
                 anyhow::bail!("pty child did not exit within {timeout_secs}s");
             }
-            drop(child);
             tokio::time::sleep(Duration::from_millis(25)).await;
         };
         tokio::time::sleep(Duration::from_millis(150)).await;

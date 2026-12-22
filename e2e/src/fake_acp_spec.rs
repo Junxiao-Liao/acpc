@@ -1,17 +1,14 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FakeVersion {
+    #[default]
     V1,
     V2,
-}
-
-impl Default for FakeVersion {
-    fn default() -> Self {
-        Self::V1
-    }
 }
 
 impl FakeVersion {
@@ -32,6 +29,41 @@ pub struct FakeCapabilities {
     pub mcp_http: bool,
     pub mcp_stdio: bool,
     pub mcp_capabilities_null: bool,
+    pub mid_turn_steer: bool,
+    pub mid_turn_prompts: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FakeModelSpec {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FakeOptionSpec {
+    pub value: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub group: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FakeControlSpec {
+    pub models: Vec<FakeModelSpec>,
+    pub effort_options: Vec<FakeOptionSpec>,
+    pub model_effort_options: BTreeMap<String, Vec<FakeOptionSpec>>,
+    pub current_model: String,
+    pub current_effort: String,
+    pub available_commands: Vec<Value>,
+    pub modes: Vec<FakeOptionSpec>,
+    pub current_mode: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +117,16 @@ pub struct CancelConfig {
     pub validate_notification: bool,
     pub validate_session_params: bool,
     pub expect_prompt_count: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SteerConfig {
+    pub accept: bool,
+    pub count_file: Option<String>,
+    pub texts_file: Option<String>,
+    pub validate_session_params: bool,
+    pub response_delay_ms: u64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -167,12 +209,20 @@ pub struct ElicitStep {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VarExtraction {
+    pub pointer: String,
+    pub save_as: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct McpCallStep {
     pub tool: String,
     pub arguments: Value,
     pub server_index: usize,
     pub save_text_as: Option<String>,
+    pub extract: Vec<VarExtraction>,
     pub record_as: Option<String>,
     pub expect_error: bool,
 }
@@ -184,10 +234,29 @@ impl Default for McpCallStep {
             arguments: Value::Null,
             server_index: 0,
             save_text_as: None,
+            extract: Vec::new(),
             record_as: None,
             expect_error: false,
         }
     }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct McpRequestStep {
+    pub method: String,
+    pub params: Value,
+    pub server_index: usize,
+    pub save_response_as: Option<String>,
+    pub record_as: Option<String>,
+    pub expect_error: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ExtractPromptStep {
+    pub pointer: String,
+    pub save_as: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -225,6 +294,8 @@ pub enum Step {
     Permission(PermissionStep),
     Elicit(ElicitStep),
     McpCall(McpCallStep),
+    McpRequest(McpRequestStep),
+    ExtractPrompt(ExtractPromptStep),
     WriteFile {
         path: String,
         content: String,
@@ -235,6 +306,10 @@ pub enum Step {
         timeout_ms: Option<u64>,
     },
     WaitCancel,
+    WaitSteer {
+        #[serde(default)]
+        count: Option<usize>,
+    },
     Stderr {
         text: String,
     },
@@ -285,6 +360,8 @@ pub struct Scenario {
     pub prompts: Vec<PromptScript>,
     pub repeat_last_prompt: bool,
     pub cancel: CancelConfig,
+    pub steer: SteerConfig,
+    pub controls: FakeControlSpec,
     pub prompt_count_file: Option<String>,
 }
 
@@ -317,6 +394,8 @@ impl Default for Scenario {
             prompts: Vec::new(),
             repeat_last_prompt: false,
             cancel: CancelConfig::default(),
+            steer: SteerConfig::default(),
+            controls: FakeControlSpec::default(),
             prompt_count_file: None,
         }
     }
