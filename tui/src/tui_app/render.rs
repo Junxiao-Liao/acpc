@@ -33,15 +33,26 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         area,
     );
 
-    let fullscreen_overlay = matches!(
-        state.overlay,
+    let picker_over_fullscreen = matches!(&state.overlay, Some(Overlay::ModelPicker(picker))
+    if matches!(
+        picker.return_overlay.as_deref(),
         Some(
             Overlay::Tiers(_)
                 | Overlay::Connect(_)
                 | Overlay::Help { .. }
                 | Overlay::WorkerInspector { .. },
         )
-    );
+    ));
+    let fullscreen_overlay = picker_over_fullscreen
+        || matches!(
+            state.overlay,
+            Some(
+                Overlay::Tiers(_)
+                    | Overlay::Connect(_)
+                    | Overlay::Help { .. }
+                    | Overlay::WorkerInspector { .. },
+            )
+        );
     if !fullscreen_overlay {
         let approval_height = state
             .pending_permissions

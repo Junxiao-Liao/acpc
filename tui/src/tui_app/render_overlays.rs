@@ -39,6 +39,19 @@ pub fn render_overlay(
         }
         Overlay::Help { scroll } => render_help_screen(frame, area, state, *scroll, hit_map),
         Overlay::ModelPicker(picker) => {
+            let backdrop = picker.return_overlay.as_deref().filter(|base| {
+                matches!(
+                    base,
+                    Overlay::Tiers(_)
+                        | Overlay::Connect(_)
+                        | Overlay::Help { .. }
+                        | Overlay::WorkerInspector { .. }
+                )
+            });
+            if let Some(base) = backdrop {
+                let mut backdrop_hits = HitMap::default();
+                render_overlay(frame, area, state, base, &mut backdrop_hits);
+            }
             render_model_picker_dock(frame, area, state, picker, hit_map)
         }
         Overlay::ModePicker {
