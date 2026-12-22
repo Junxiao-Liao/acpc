@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["protocol", "core", "tui", "host-server"]
+members = ["protocol", "core", "tui", "host-server", "e2e"]
 
 [workspace.package]
 version = "0.0.1"
