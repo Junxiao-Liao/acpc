@@ -2,6 +2,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::render::truncate_width;
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::TuiState;
@@ -27,7 +30,7 @@ pub fn tier_label(tier: &str) -> String {
     let mut chars = tier.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => "Worker".to_owned(),
+        None => t!(app::TIER_FALLBACK).into_owned(),
     }
 }
 
@@ -96,7 +99,7 @@ pub fn worker_configuration(node: &WorkerNode, state: &TuiState) -> String {
         segments.push(effort.to_owned());
     }
     if segments.is_empty() {
-        "auto".to_owned()
+        t!(app::CONFIG_AUTO).into_owned()
     } else {
         segments.join("/")
     }
@@ -108,9 +111,13 @@ pub fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> 
         .values()
         .find(|worker| worker.session_id == session_id)
     else {
+        let unavailable = t!(app::WORKER_UNAVAILABLE);
         return vec![RenderedLine::plain(
-            Line::from(Span::styled("  ◌ worker unavailable", text_muted_style())),
-            "worker unavailable".to_owned(),
+            Line::from(Span::styled(
+                format!("  ◌ {unavailable}"),
+                text_muted_style(),
+            )),
+            unavailable.into_owned(),
             4,
             None,
         )];
@@ -126,15 +133,15 @@ pub fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> 
         parts.push(task);
     }
     if node.tool_count == 1 {
-        parts.push("1 tool".to_owned());
+        parts.push(t!(app::ONE_TOOL).into_owned());
     } else if node.tool_count > 0 {
-        parts.push(format!("{} tools", node.tool_count));
+        parts.push(t!(app::N_TOOLS, count = node.tool_count).into_owned());
     }
     let elapsed = node.elapsed_label();
     if !elapsed.is_empty() {
         parts.push(elapsed);
     }
-    parts.push(node.status.label().to_owned());
+    parts.push(node.status.label().into_owned());
     let summary = parts.join(" · ");
     let color = worker_status_color(node.status);
     let mut lines = vec![
@@ -156,7 +163,7 @@ pub fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> 
         .with_worker_session(session_id),
     ];
     let activity = if worker_needs_approval(state, node) {
-        "approval required".to_owned()
+        t!(app::APPROVAL_REQUIRED).into_owned()
     } else if node.status == WorkerStatus::Failed || node.status == WorkerStatus::Cancelled {
         first_nonempty_line(&node.report)
     } else {

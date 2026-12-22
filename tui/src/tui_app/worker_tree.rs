@@ -1,6 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Instant;
 
+use rust_i18n::t;
+
+use crate::strings::app;
+
 pub type WorkerKey = (String, u64, String);
 
 pub const MAX_WORKER_MESSAGES: usize = 64;
@@ -41,13 +45,13 @@ impl WorkerStatus {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> std::borrow::Cow<'static, str> {
         match self {
-            Self::Running => "running",
-            Self::Waiting => "waiting",
-            Self::Done => "done",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
+            Self::Running => t!(app::WORKER_STATUS_RUNNING),
+            Self::Waiting => t!(app::WORKER_STATUS_WAITING),
+            Self::Done => t!(app::WORKER_STATUS_DONE),
+            Self::Failed => t!(app::WORKER_STATUS_FAILED),
+            Self::Cancelled => t!(app::WORKER_STATUS_CANCELLED),
         }
     }
 
@@ -79,9 +83,9 @@ impl WorkerUsage {
     pub fn label(&self) -> String {
         let mut parts = Vec::new();
         if let (Some(used), Some(size)) = (self.used, self.size) {
-            parts.push(format!("ctx {used}/{size}"));
+            parts.push(t!(app::USAGE_CTX_RATIO, used = used, size = size).into_owned());
         } else if let Some(used) = self.used {
-            parts.push(format!("ctx {used}"));
+            parts.push(t!(app::USAGE_CTX, used = used).into_owned());
         }
         if let Some(amount) = self.cost_amount {
             let currency = if self.cost_currency.is_empty() {
@@ -100,7 +104,7 @@ impl WorkerUsage {
         if let (Some(used), Some(size)) = (self.used, self.size) {
             parts.push(format!("{used}/{size}"));
         } else if let Some(used) = self.used {
-            parts.push(format!("ctx {used}"));
+            parts.push(t!(app::USAGE_CTX, used = used).into_owned());
         }
         if let Some(amount) = self.cost_amount {
             let currency = if self.cost_currency.is_empty() {
@@ -405,7 +409,7 @@ pub fn bounded_text(text: &str) -> String {
         .collect::<Vec<_>>();
     if filtered.len() > MAX_WORKER_TEXT_CHARS {
         let kept = filtered[..MAX_WORKER_TEXT_CHARS].iter().collect::<String>();
-        format!("{kept}\n[truncated: display cap {MAX_WORKER_TEXT_CHARS} chars]")
+        format!("{kept}\n{}", t!(app::TRUNCATED_DISPLAY_CAP, max = MAX_WORKER_TEXT_CHARS))
     } else {
         filtered.into_iter().collect()
     }

@@ -4,6 +4,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::markdown::wrap_source_plain;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
@@ -27,19 +30,19 @@ pub fn render_worker_inspector(
     hit_map: &mut HitMap,
 ) {
     let hints = [
-        ("↑↓/Wheel", "scroll", None),
-        ("Esc", "back", Some(HitTarget::CloseOverlay)),
+        ("↑↓/Wheel", t!(app::HINT_SCROLL), None),
+        ("Esc", t!(app::HINT_BACK), Some(HitTarget::CloseOverlay)),
     ];
     let title = state
         .workers
         .get(worker_key)
         .map(|node| format!("{} · {} ", tier_label(&node.tier), node.name))
-        .unwrap_or_else(|| "Worker unavailable ".to_owned());
+        .unwrap_or_else(|| t!(app::WORKER_UNAVAILABLE_TITLE).into_owned());
     let right_spans = vec![Span::styled(title, accent_style())];
     let body = render_screen_chrome(
         frame,
         area,
-        &["acpc", "Workers", "Inspector"],
+        &["acpc", t!(app::BREADCRUMB_WORKERS).as_ref(), t!(app::BREADCRUMB_INSPECTOR).as_ref()],
         right_spans,
         &hints,
         hit_map,
@@ -52,7 +55,7 @@ pub fn render_worker_inspector(
         .map(|node| inspector_lines(state, node, width))
         .unwrap_or_else(|| {
             vec![Line::from(Span::styled(
-                "This worker is no longer available in the current session.",
+                t!(app::WORKER_GONE),
                 text_muted_style(),
             ))]
         });
@@ -93,7 +96,7 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
     let mut lines = Vec::new();
     let status_color = worker_status_color(node.status);
     let usage = if node.usage.label().is_empty() {
-        "no usage reported".to_owned()
+        t!(app::NO_USAGE).into_owned()
     } else {
         node.usage.label()
     };
@@ -109,38 +112,38 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
         compact_label(&header, width.saturating_sub(2)),
         text_strong_style().add_modifier(Modifier::BOLD),
     )));
-    let mut meta = vec![format!("status {}", node.status.label())];
+    let mut meta = vec![t!(app::META_STATUS, value = node.status.label()).into_owned()];
     if let Some(reason) = &node.stop_reason {
-        meta.push(format!("stop {reason}"));
+        meta.push(t!(app::META_STOP, reason = reason).into_owned());
     }
     let elapsed = node.elapsed_label();
     if !elapsed.is_empty() {
-        meta.push(format!("elapsed {elapsed}"));
+        meta.push(t!(app::META_ELAPSED, elapsed = elapsed).into_owned());
     }
     if !node.cwd.is_empty() {
-        meta.push(format!("cwd {}", node.cwd));
+        meta.push(t!(app::META_CWD, cwd = node.cwd).into_owned());
     }
     lines.push(Line::from(vec![
         Span::styled("  ● ", Style::default().fg(status_color)),
         Span::styled(meta.join(" · "), text_muted_style()),
     ]));
     lines.push(Line::raw(""));
-    push_section(&mut lines, "Task");
+    push_section(&mut lines, t!(app::SECTION_TASK).as_ref());
     if node.task.is_empty() {
-        lines.push(muted_line("  No dispatched task recorded."));
+        lines.push(muted_line(t!(app::NO_TASK).as_ref()));
     } else {
         push_wrapped(&mut lines, &node.task, width, "  ");
     }
     lines.push(Line::raw(""));
-    push_section(&mut lines, "Timeline");
+    push_section(&mut lines, t!(app::SECTION_TIMELINE).as_ref());
     if node.messages.is_empty() {
-        lines.push(muted_line("  No dispatch or report messages recorded."));
+        lines.push(muted_line(t!(app::NO_MESSAGES).as_ref()));
     } else {
         for message in &node.messages {
             let (arrow, label, color) = if message.dispatched {
-                ("→", "Dispatched", tool_color())
+                ("→", t!(app::DISPATCHED), tool_color())
             } else {
-                ("←", "Reported", ok_color())
+                ("←", t!(app::REPORTED), ok_color())
             };
             lines.push(Line::from(vec![
                 Span::styled(
@@ -153,9 +156,9 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
         }
     }
     lines.push(Line::raw(""));
-    push_section(&mut lines, "Live activity");
+    push_section(&mut lines, t!(app::SECTION_LIVE_ACTIVITY).as_ref());
     if node.activity.is_empty() {
-        lines.push(muted_line("  No streamed worker activity recorded."));
+        lines.push(muted_line(t!(app::NO_ACTIVITY).as_ref()));
     } else {
         for item in &node.activity {
             match item {
@@ -178,9 +181,9 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
                 }
                 WorkerActivity::Text { kind, text, .. } => {
                     let label = match kind {
-                        WorkerTextKind::Thought => "thinking",
-                        WorkerTextKind::Output => "output",
-                        WorkerTextKind::Plan => "plan",
+                        WorkerTextKind::Thought => t!(app::ACTIVITY_THINKING),
+                        WorkerTextKind::Output => t!(app::ACTIVITY_OUTPUT),
+                        WorkerTextKind::Plan => t!(app::ACTIVITY_PLAN),
                     };
                     lines.push(Line::from(Span::styled(
                         format!("  {label}"),
@@ -192,9 +195,9 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
         }
     }
     lines.push(Line::raw(""));
-    push_section(&mut lines, "Report");
+    push_section(&mut lines, t!(app::SECTION_REPORT).as_ref());
     if node.report.is_empty() {
-        lines.push(muted_line("  No final report yet."));
+        lines.push(muted_line(t!(app::NO_REPORT).as_ref()));
     } else {
         push_wrapped(&mut lines, &node.report, width, "  ");
     }
