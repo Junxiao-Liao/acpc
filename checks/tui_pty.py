@@ -881,26 +881,56 @@ def wait_harness_prompt(trace_path, pump, timeout=4.0):
 
 
 def check_first_run_onboarding(cwd, data_dir):
-    def interact(fd, pump, text):
-        pump(0.8)
-        os.write(fd, b"\r")
-        pump(0.5)
-        os.write(fd, b"\x03")
-        pump(0.3)
+    mock = cwd / "mock-acp"
+    mock.write_text(
+        f'#!/bin/sh\nexec "{sys.executable}" "{SCRIPT}" --mock-agent\n',
+        encoding="utf-8",
+    )
+    mock.chmod(0o755)
 
-    code, out = run_pty(
+    def interact(fd, pump, _text, screen):
+        wait_screen(screen, pump, "+ Add custom harness")
+        wait_screen(screen, pump, "Connect a Harness")
+        assert "Quick Start" not in screen(), f"legacy first-run quick start rendered:\n{screen()}"
+        assert "1 Harnesses" not in screen() and "2 Tiers" not in screen() and "3 Models" not in screen(), (
+            f"legacy advanced setup steps rendered:\n{screen()}"
+        )
+        assert "ACP Registry" in screen() and "Configured" in screen(), (
+            f"connect panes missing on first run:\n{screen()}"
+        )
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Command")
+        assert "Save" in screen() and "Cancel" in screen(), (
+            f"explicit harness command form missing:\n{screen()}"
+        )
+        os.write(fd, str(mock).encode())
+        pump(0.3)
+        for _ in range(5):
+            os.write(fd, b"\x1b[B")
+            pump(0.1)
+        os.write(fd, b"\r")
+        wait_screen_clear(screen, pump, ("Saving",), timeout=10.0)
+        wait_screen(screen, pump, "model:default", timeout=8.0)
+        os.write(fd, b"\x1b[B")
+        pump(0.15)
+        os.write(fd, b"\x1b[B")
+        pump(0.15)
+        os.write(fd, b"\r")
+        pump(1.2)
+        close_overlay_with_esc(fd, pump, screen, "Configured")
+        wait_screen(screen, pump, "mock-acp", timeout=4.0)
+        assert "Harness   mock-acp (default)" in screen(), (
+            f"activated harness missing after leaving connect:\n{screen()}"
+        )
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
         [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
         interact,
+        with_screen=True,
     )
-    assert code == 0, f"first-run quick start exited with {code}: {out[-400:]}"
-    assert "Quick Start" in out, f"missing first-run quick start: {out[-500:]}"
-    assert "Harness" in out and "command" in out and "ACP" in out and "Registry" in out and "Advanced" in out and "setup" in out, (
-        f"missing quick start choices: {out[-500:]}"
-    )
-    assert "1 Harnesses" in out and "2 Tiers" in out and "3 Models" in out, (
-        f"missing advanced 3-step Setup after quick command choice: {out[-500:]}"
-    )
-    assert "Command" in out and "Save" in out, f"missing explicit harness command form: {out[-500:]}"
+    assert code == 0, f"first-run connect flow exited with {code}: {out[-400:]}"
+    assert "Quick Start" not in out, f"legacy quick start text in output: {out[-500:]}"
 
 
 def check_registry_sync_consent_and_probe(cwd, data_dir, bin_dir):
@@ -1224,55 +1254,61 @@ def check_uninstall(base):
 
 
 def check_fullscreen_zero_arg_and_fusion(cwd, data_dir):
-    def interact(fd, pump, text):
+    def interact(fd, pump, _text, screen):
         pump(0.8)
         os.write(fd, b"hello tui\r")
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            pump(0.2)
-            if "echo(model-alpha)" in text():
-                break
+        wait_screen(screen, pump, "echo(model-alpha): hello tui")
         os.write(fd, b"/tiers\r")
-        pump(0.35)
+        wait_screen(screen, pump, "Topology & Delegation")
+        assert "1-tier (Solo)" in screen() and "2-tier (Lead + Workers)" in screen(), (
+            f"mode row missing tier options:\n{screen()}"
+        )
         os.write(fd, b"\x1b[C")
+        wait_screen(screen, pump, "unsaved changes")
+        assert "Worker" in screen(), f"right-arrow did not switch draft to 2-tier:\n{screen()}"
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "Discard unsaved changes?")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
+
+        os.write(fd, b"/harnesses\r")
+        wait_screen(screen, pump, "Configured")
+        assert "ACP Registry" in screen(), f"/harnesses alias did not open /connect:\n{screen()}"
+        close_overlay_with_esc(fd, pump, screen, "Configured")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
+
+        os.write(fd, b"/model\r")
+        wait_screen(screen, pump, "Topology & Delegation")
+        os.write(fd, b"\t")
         pump(0.2)
         os.write(fd, b"\x1b[B")
         pump(0.15)
         os.write(fd, b"\r")
-        pump(0.2)
+        wait_screen(screen, pump, "Tier Model")
+        assert "Alpha Fast" in screen() and "Beta Deep" in screen(), (
+            f"model picker rows missing:\n{screen()}"
+        )
         os.write(fd, b"\x1b")
-        pump(0.15)
-        os.write(fd, b"\x1b")
-        pump(0.15)
-        os.write(fd, b"\r")
-        pump(0.2)
-        os.write(fd, b"/harnesses\r")
-        pump(0.35)
-        os.write(fd, b"\x1b")
-        pump(0.2)
-        os.write(fd, b"/model\r")
-        pump(0.35)
-        os.write(fd, b"\x1b")
-        pump(0.2)
-        os.write(fd, b"/help\r")
-        pump(0.35)
-        os.write(fd, b"\x1b")
-        pump(0.2)
-        os.write(fd, b"\x03")
-        pump(0.15)
-        os.write(fd, b"\x03")
         pump(0.3)
+        close_overlay_with_esc(fd, pump, screen, "Topology & Delegation")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
 
-    code, out = run_pty(
+        os.write(fd, b"/help\r")
+        wait_screen(screen, pump, "Commands")
+        os.write(fd, b"\x1b")
+        pump(0.2)
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
         [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
         interact,
+        with_screen=True,
     )
     assert code == 0, f"fullscreen TUI exited with {code}: {out[-400:]}"
     assert "echo(model-alpha)" in out and "hello tui" in out, f"missing echoed response: {out[-400:]}"
-    assert "1-tier" in out and "2-tier (Lead" in out, f"missing /tiers step: {out[-500:]}"
-    assert "Worker" in out, f"keyboard right-arrow did not switch to 2-tier: {out[-500:]}"
-    assert "Harnesses" in out and "ACP Registry" in out, f"missing /harnesses step: {out[-500:]}"
-    assert "Alpha Fast" in out and "Beta Deep" in out, f"missing /model immediate list: {out[-500:]}"
+    assert "1-tier (Solo)" in out and "2-tier (Lead + Workers)" in out, f"missing /tiers mode row: {out[-500:]}"
+    assert "Configured" in out and "ACP Registry" in out, f"missing /connect panes: {out[-500:]}"
+    assert "Alpha Fast" in out and "Beta Deep" in out, f"missing model picker rows: {out[-500:]}"
     assert "local ACP meta-harness" not in out and "Quick actions" not in out, (
         f"hype wording still rendered: {out[:500]}"
     )
@@ -1658,6 +1694,15 @@ def wait_screen(screen, pump, marker, timeout=6.0):
     raise AssertionError(f"missing {marker!r} on screen:\n{screen()}")
 
 
+def close_overlay_with_esc(fd, pump, screen, marker):
+    for _ in range(5):
+        os.write(fd, b"\x1b")
+        pump(0.3)
+        if marker not in screen():
+            return
+    raise AssertionError(f"overlay did not close; {marker!r} still visible:\n{screen()}")
+
+
 def wait_screen_clear(screen, pump, markers, timeout=6.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -1716,26 +1761,50 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         mouse_drag(fd, 4, 24, echo_row)
         wait_screen(screen, pump, "Copied (1 line(s), 20 chars)")
 
-        os.write(fd, b"/model\r")
-        wait_screen(screen, pump, "Effort (ACP thought_level): ● Medium")
-        assert "Alpha Fast" in screen() and "Beta Deep" in screen(), (
-            f"model rows missing:\n{screen()}"
-        )
-        os.write(fd, b"\x1b[C")
-        wait_screen(screen, pump, "Effort (ACP thought_level): ● High")
-        os.write(fd, b"\x1b")
+        os.write(fd, b"/tiers\r")
+        wait_screen(screen, pump, "Topology & Delegation")
+        pump(0.5)
+        os.write(fd, b"\t")
         pump(0.2)
+        os.write(fd, b"\x1b[B")
+        pump(0.15)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Lead Tier Model")
+        os.write(fd, b"\x1b[B")
+        wait_screen(screen, pump, "Effort (ACP thought_level): ● Low")
+        os.write(fd, b"\x1b[C")
+        wait_screen(screen, pump, "Effort (ACP thought_level): ● Medium")
+        os.write(fd, b"\x1b[D")
+        wait_screen(screen, pump, "Effort (ACP thought_level): ● Low")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "unsaved changes")
+        assert "model-alpha" in screen(), f"draft lead model missing after picker choice:\n{screen()}"
+        os.write(fd, b"\t")
+        pump(0.15)
+        os.write(fd, b"\t")
+        pump(0.15)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
 
-        os.write(fd, b"/effort low\r")
-        wait_screen(screen, pump, "Lead effort: low")
         for _ in range(2):
             os.write(fd, b"\x1b.")
             pump(0.15)
             os.write(fd, b"\x1b,")
             pump(0.15)
-        assert "effort: medium" not in screen() and "effort: high" not in screen(), (
-            f"removed Alt effort bindings changed effort:\n{screen()}"
+        os.write(fd, b"/tiers\r")
+        wait_screen(screen, pump, "Topology & Delegation")
+        os.write(fd, b"\t")
+        pump(0.25)
+        effort_row = next(
+            (line for line in screen().splitlines() if "Effort" in line and "model" not in line.lower()),
+            "",
         )
+        assert " low" in effort_row and "medium" not in effort_row and "high" not in effort_row, (
+            f"removed Alt effort bindings changed saved effort: {effort_row!r}\n{screen()}"
+        )
+        close_overlay_with_esc(fd, pump, screen, "Topology & Delegation")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
+
         os.write(fd, b"/theme 16-color\r")
         wait_screen(screen, pump, "Theme: 16-color")
         os.write(fd, b"/theme high-contrast\r")
@@ -1745,31 +1814,24 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         os.write(fd, b"/theme light\r")
         wait_screen(screen, pump, "Theme: light")
 
-        os.write(fd, b"/setup\r")
+        os.write(fd, b"/connect\r")
         wait_screen(screen, pump, "● Configured")
         pump(0.6)
         os.write(fd, b"\x1b[C")
         wait_screen(screen, pump, "● ACP Registry")
         os.write(fd, b"\x1b[D")
         wait_screen(screen, pump, "● Configured")
-        os.write(fd, b"\t")
-        wait_screen(screen, pump, "Delegation")
+        close_overlay_with_esc(fd, pump, screen, "Configured")
+        wait_screen(screen, pump, "Type a message · / commands · @ files")
+
+        os.write(fd, b"/tiers\r")
+        wait_screen(screen, pump, "Topology & Delegation")
+        os.write(fd, b"\x1b[C")
+        wait_screen(screen, pump, "unsaved changes")
+        assert "Delegation" in screen(), f"delegation row missing in 2-tier draft:\n{screen()}"
         assert "Flexible" in screen() and "Coordinator" in screen(), (
             f"delegation policy toggle missing:\n{screen()}"
         )
-        os.write(fd, b"\t")
-        wait_screen(screen, pump, "Harness defaults")
-        os.write(fd, b"\x1b[Z")
-        wait_screen(screen, pump, "Delegation")
-        os.write(fd, b"3")
-        wait_screen(screen, pump, "Harness defaults")
-        os.write(fd, b"1")
-        wait_screen(screen, pump, "+ Add harness")
-        os.write(fd, b"2")
-        wait_screen(screen, pump, "Delegation")
-        os.write(fd, b"\r")
-        wait_screen(screen, pump, "Worker")
-        wait_screen(screen, pump, "● unsaved")
         os.write(fd, b"\x1b")
         wait_screen(screen, pump, "Discard unsaved changes?")
         os.write(fd, b"\x1b")
@@ -1781,13 +1843,11 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
         wait_screen(screen, pump, "Discard unsaved changes?")
         os.write(fd, b"\r")
         wait_screen(screen, pump, "Type a message · / commands · @ files")
-        os.write(fd, b"/setup\r")
-        wait_screen(screen, pump, "● Configured")
-        pump(0.3)
-        os.write(fd, b"2")
-        wait_screen(screen, pump, "harness(es) · 1-tier")
-        assert "\n  Worker" not in screen(), f"Esc silently saved the unsaved tier change:\n{screen()}"
-        os.write(fd, b"\x1b")
+        os.write(fd, b"/tiers\r")
+        wait_screen(screen, pump, "Topology & Delegation")
+        pump(0.4)
+        assert "\n    Worker" not in screen(), f"Esc silently saved the unsaved tier change:\n{screen()}"
+        close_overlay_with_esc(fd, pump, screen, "Topology & Delegation")
         wait_screen(screen, pump, "Type a message · / commands · @ files")
 
         mouse_click(fd, 106, 32)
@@ -1832,15 +1892,17 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
     connection.close()
     assert theme is not None and theme[0] == "light", f"theme was not persisted: {theme}"
     assert effort is not None and effort[0] == "low", f"effort was not persisted: {effort}"
-    loading_at = raw.find("Loading setup")
+    loading_at = raw.find("Loading clients")
     configured_at = raw.find("● Configured")
     assert loading_at >= 0 and configured_at > loading_at, (
-        "setup did not render its loading state before the loaded catalog"
+        "connect did not render its loading state before the loaded catalog"
     )
 
     def reopen_interact(fd, pump, _text, screen):
         pump(0.7)
-        assert "main/default" in screen(), f"persisted harness header missing:\n{screen()}"
+        assert "main/model-alpha" in screen(), (
+            f"tier-resolved harness header missing:\n{screen()}"
+        )
         os.write(fd, b"effort probe\r")
         wait_screen(screen, pump, "effort(low)")
         assert "main/model-alpha · low" in screen(), (
@@ -1858,12 +1920,11 @@ def check_a4_keyboard_effort_theme_mouse(cwd, data_dir):
     assert "48;2;248;246;239" in reopen_raw, "persisted light theme was not active on first repaint"
 
 
-
 def check_setup_split_mouse_selection(cwd, data_dir):
     def interact(fd, pump, text, screen):
         pump(0.8)
-        os.write(fd, b"/setup\r")
-        wait_screen(screen, pump, "+ Add harness")
+        os.write(fd, b"/connect\r")
+        wait_screen(screen, pump, "+ Add custom harness")
         lines = screen().splitlines()
         header = next(
             (row, line)
@@ -1872,19 +1933,19 @@ def check_setup_split_mouse_selection(cwd, data_dir):
         )
         divider_col = header[1].index("│") + 1
         add_row = next(
-            row + 1 for row, line in enumerate(lines) if "+ Add harness" in line
+            row + 1 for row, line in enumerate(lines) if "+ Add custom harness" in line
         )
-        add_col = lines[add_row - 1].index("+ Add harness") + 1
+        add_col = lines[add_row - 1].index("+ Add custom harness") + 1
         mouse_drag_rows(fd, add_col, add_row, divider_col + 14, add_row + 3)
         pump(0.6)
         payloads = re.findall(r"\x1b\]52;c;([A-Za-z0-9+/=]+)\x07", text())
-        assert payloads, f"setup split drag produced no OSC52 copy:\n{screen()}"
+        assert payloads, f"connect split drag produced no OSC52 copy:\n{screen()}"
         copied = base64.b64decode(payloads[-1]).decode("utf-8", errors="replace")
-        assert "+ Add harness" in copied and "Sync" in copied, (
-            f"setup split copy missing configured pane rows: {copied!r}\n{screen()}"
+        assert "+ Add custom harness" in copied and "Sync" in copied, (
+            f"connect split copy missing configured pane rows: {copied!r}\n{screen()}"
         )
         assert "Not synced" not in copied and "Filter (/)" not in copied and "│" not in copied, (
-            f"setup split copy leaked the divider or right pane: {copied!r}\n{screen()}"
+            f"connect split copy leaked the divider or right pane: {copied!r}\n{screen()}"
         )
         exit_tui(fd, pump)
 
@@ -1894,28 +1955,30 @@ def check_setup_split_mouse_selection(cwd, data_dir):
         include_raw=True,
         with_screen=True,
     )
-    assert code == 0, f"setup split selection TUI exited with {code}: {out[-500:]}"
+    assert code == 0, f"connect split selection TUI exited with {code}: {out[-500:]}"
 
 
 def check_setup_model_picker_per_model_effort(cwd, data_dir):
     def interact(fd, pump, _text, screen):
         pump(0.8)
-        os.write(fd, b"/setup\r")
-        wait_screen(screen, pump, "● Configured")
-        pump(0.8)
-        os.write(fd, b"\x1b[B")
-        pump(0.08)
-        os.write(fd, b"\x1b[B")
-        pump(0.08)
-        os.write(fd, b"m")
+        os.write(fd, b"/tiers\r")
+        wait_screen(screen, pump, "Topology & Delegation")
+        pump(0.6)
+        os.write(fd, b"\t")
+        pump(0.15)
+        os.write(fd, b"\t")
+        wait_screen(screen, pump, "Harness Defaults")
+        os.write(fd, b"\r")
         wait_screen(screen, pump, "Default Model for 'main'", timeout=3.0)
-        wait_screen(screen, pump, "Effort (ACP thought_level): ● Medium", timeout=5.0)
+        wait_screen(screen, pump, "Beta Deep", timeout=5.0)
         assert "Alpha Fast" in screen() and "Beta Deep" in screen() and "Orchestrator" in screen(), (
-            f"probed model rows missing from setup picker:\n{screen()}"
+            f"probed model rows missing from tiers picker:\n{screen()}"
         )
         os.write(fd, b"\x1b[B")
+        pump(0.3)
+        os.write(fd, b"\x1b[B")
         wait_screen_clear(screen, pump, ("Probing 'main'", "Loading models"), timeout=6.0)
-        wait_screen(screen, pump, "Effort (ACP thought_level): ● Medium", timeout=2.0)
+        wait_screen(screen, pump, "Effort (ACP thought_level): ● Medium", timeout=3.0)
         for _ in range(2):
             os.write(fd, b"\x1b[C")
             pump(0.08)
@@ -1926,7 +1989,11 @@ def check_setup_model_picker_per_model_effort(cwd, data_dir):
         os.write(fd, b"\x1b[A")
         wait_screen(screen, pump, "Effort (ACP thought_level): ● Xhigh", timeout=2.0)
         os.write(fd, b"\r")
-        wait_screen(screen, pump, "'main' default model: model-beta", timeout=5.0)
+        wait_screen(screen, pump, "unsaved changes", timeout=3.0)
+        os.write(fd, b"\t")
+        pump(0.15)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Type a message to start the session", timeout=6.0)
         exit_tui(fd, pump)
 
     code, out, _final = run_pty(
@@ -1934,7 +2001,7 @@ def check_setup_model_picker_per_model_effort(cwd, data_dir):
         interact,
         with_screen=True,
     )
-    assert code == 0, f"setup model picker TUI exited with {code}: {out[-500:]}"
+    assert code == 0, f"tiers model picker TUI exited with {code}: {out[-500:]}"
     connection = sqlite3.connect(data_dir / "acpc.db")
     default_model = connection.execute(
         "SELECT default_model FROM harnesses WHERE harness_id = 'main'"
@@ -2316,6 +2383,8 @@ def check_mid_turn_steering(cwd, data_dir):
         os.write(fd, b"/resume\r")
         wait_screen(screen, pump, "Enter resume")
         pump(0.3)
+        os.write(fd, b"\x1b[B")
+        pump(0.2)
         os.write(fd, b"\r")
         pump(1.2)
         os.write(fd, b"\x1b[H")
@@ -2475,6 +2544,281 @@ def check_mid_turn_orchestration(cwd, data_dir):
     assert not cancelled, f"orchestrated native steering cancelled the active turn: {rows}"
 
 
+def slash_popup_row(lines, cmd):
+    for line in lines:
+        stripped = line.strip().lstrip("\u2502\u25b8").strip()
+        if stripped.startswith(cmd + " ") or stripped == cmd:
+            return stripped
+    return ""
+
+
+def check_connect_login_flow(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"/connect\r")
+        wait_screen(screen, pump, "Configured")
+        pump(0.5)
+        for _ in range(3):
+            os.write(fd, b"\x1b[B")
+            pump(0.1)
+        os.write(fd, b"l")
+        wait_screen(screen, pump, "Harness login completed", timeout=6.0)
+        os.write(fd, b"\x1b")
+        pump(0.3)
+        os.write(fd, b"\x1b")
+        pump(0.3)
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"connect login TUI exited with {code}: {out[-500:]}"
+    assert "https://auth.example.invalid/device" in out and "ABCD-1234" in out, (
+        f"device flow details never rendered in the login view: {out[-600:]}"
+    )
+
+
+def check_tiers_inline_controls(cwd, data_dir):
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"warm up\r")
+        wait_screen(screen, pump, "echo(model-alpha): warm up")
+        os.write(fd, b"/tiers\r")
+        wait_screen(screen, pump, "Topology & Delegation")
+        wait_screen(screen, pump, "Harness Defaults")
+        pump(0.4)
+        os.write(fd, b"\t")
+        pump(0.25)
+        os.write(fd, b"\r")
+        pump(0.4)
+        assert "● main" in screen(), f"harness dropdown did not open inline:\n{screen()}"
+        os.write(fd, b"\x1b[B")
+        pump(0.12)
+        os.write(fd, b"\r")
+        pump(0.3)
+        harness_row = next(
+            (line for line in screen().splitlines() if "Harness" in line and "Enter pick" in line),
+            "",
+        )
+        assert "worker" in harness_row, f"dropdown pick did not retarget the tier harness: {harness_row!r}\n{screen()}"
+        assert "unsaved changes" in screen(), f"dirty badge missing after harness pick:\n{screen()}"
+        os.write(fd, b"\r")
+        pump(0.3)
+        os.write(fd, b"\x1b[A")
+        pump(0.1)
+        os.write(fd, b"\r")
+        pump(0.3)
+        assert "unsaved changes" not in screen(), (
+            f"reselecting the original harness should restore the clean draft:\n{screen()}"
+        )
+        harness_row = next(
+            (line for line in screen().splitlines() if "Harness" in line and "Enter pick" in line),
+            "",
+        )
+        assert "main" in harness_row, f"roundtrip did not restore main: {harness_row!r}\n{screen()}"
+
+        os.write(fd, b"\x1b[B")
+        pump(0.12)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Tier Model", timeout=3.0)
+        wait_screen(screen, pump, "Alpha Fast", timeout=4.0)
+        os.write(fd, b"\x1b[B")
+        wait_screen_clear(screen, pump, ("Probing 'main'", "Loading models"), timeout=6.0)
+        os.write(fd, b"\r")
+        pump(0.4)
+        assert "unsaved changes" in screen(), f"dirty badge missing after model pick:\n{screen()}"
+        os.write(fd, b"\x1b[B")
+        pump(0.15)
+        effort_row = next(
+            (line for line in screen().splitlines() if "Effort" in line and "step" in line),
+            "",
+        )
+        assert effort_row and "inherit" not in effort_row, (
+            f"effort row did not adopt the picker effort: {effort_row!r}\n{screen()}"
+        )
+        for _ in range(4):
+            os.write(fd, b"\x1b[D")
+            pump(0.1)
+        effort_row = next(
+            (line for line in screen().splitlines() if "Effort" in line and "step" in line),
+            "",
+        )
+        assert " low" in effort_row and "medium" not in effort_row, (
+            f"inline effort stepping did not clamp at low: {effort_row!r}\n{screen()}"
+        )
+        os.write(fd, b"\t")
+        pump(0.15)
+        os.write(fd, b"\t")
+        pump(0.15)
+        for _ in range(3):
+            os.write(fd, b"\x1b[A")
+            pump(0.08)
+        os.write(fd, b"\x1b[B")
+        pump(0.1)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Type a message · / commands · @ files", timeout=6.0)
+        os.write(fd, b"effort probe\r")
+        wait_screen(screen, pump, "effort(low)", timeout=8.0)
+
+        os.write(fd, b"/connect\r")
+        wait_screen(screen, pump, "Configured")
+        pump(0.5)
+        os.write(fd, b"\x1b[B")
+        pump(0.1)
+        os.write(fd, b"\x1b[B")
+        pump(0.1)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "\u25cf lead", timeout=6.0)
+        os.write(fd, b"\x1b")
+        pump(0.3)
+        os.write(fd, b"\x1b")
+        wait_screen(screen, pump, "lead/", timeout=8.0)
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"tiers inline controls TUI exited with {code}: {out[-500:]}"
+    connection = sqlite3.connect(data_dir / "acpc.db")
+    effort = connection.execute(
+        "SELECT thought_level FROM tier_model_effort WHERE tier = 'lead' AND harness_id = 'main' AND model_id = 'model-alpha'"
+    ).fetchone()
+    lead = connection.execute("SELECT lead_harness_id FROM local_settings LIMIT 1").fetchone()
+    connection.close()
+    assert effort is not None and effort[0] == "low", f"inline effort was not persisted: {effort}"
+    assert lead is not None and lead[0] == "lead", f"connect activation did not persist lead harness: {lead}"
+
+
+def check_slash_command_aliases(cwd, data_dir):
+    def type_text(fd, pump, text):
+        for ch in text:
+            os.write(fd, ch.encode())
+            pump(0.04)
+
+    def clear_composer(fd, pump, count):
+        for _ in range(count):
+            os.write(fd, b"\x7f")
+            pump(0.03)
+
+    def interact(fd, pump, _text, screen):
+        pump(0.8)
+        os.write(fd, b"seed turn\r")
+        wait_screen(screen, pump, "echo(model-alpha): seed turn")
+
+        os.write(fd, b"/")
+        wait_screen(screen, pump, "Connect, configure, and authenticate")
+        for cmd in ("/connect", "/tiers", "/theme", "/resume", "/new", "/bridge", "/copy", "/fork"):
+            assert slash_popup_row(screen().splitlines(), cmd), (
+                f"canonical {cmd} missing from slash popup rows:\n{screen()}"
+            )
+        for _ in range(10):
+            os.write(fd, b"\x1b[B")
+            pump(0.06)
+        for cmd in ("/export", "/tree", "/help"):
+            assert slash_popup_row(screen().splitlines(), cmd), (
+                f"canonical {cmd} missing after scrolling slash popup:\n{screen()}"
+            )
+        assert "/setup" not in screen() and "/switch" not in screen(), (
+            f"retired commands still visible in slash popup:\n{screen()}"
+        )
+        assert "Alias for" not in screen(), (
+            f"legacy alias-copy rows still visible in slash popup:\n{screen()}"
+        )
+        assert "(alias" not in screen(), (
+            f"bare slash popup should not render alias badges:\n{screen()}"
+        )
+        clear_composer(fd, pump, 1)
+        pump(0.2)
+
+        type_text(fd, pump, "/fusion")
+        wait_screen(screen, pump, "(alias /fusion)")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Topology & Delegation")
+        close_overlay_with_esc(fd, pump, screen, "Topology & Delegation")
+
+        type_text(fd, pump, "/effort")
+        wait_screen(screen, pump, "(alias /effort)")
+        clear_composer(fd, pump, 7)
+        pump(0.2)
+        type_text(fd, pump, "/model")
+        wait_screen(screen, pump, "(alias /model)")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Topology & Delegation")
+        close_overlay_with_esc(fd, pump, screen, "Topology & Delegation")
+
+        type_text(fd, pump, "/harnesses")
+        wait_screen(screen, pump, "(alias /harnesses)")
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Configured")
+        close_overlay_with_esc(fd, pump, screen, "Configured")
+        type_text(fd, pump, "/login")
+        wait_screen(screen, pump, "(alias /login)")
+        rows = [line for line in screen().splitlines() if "(alias /login)" in line]
+        assert rows and "/connect" in rows[0], (
+            f"/login alias did not resolve to /connect:\n{screen()}"
+        )
+        clear_composer(fd, pump, 6)
+        pump(0.2)
+
+        type_text(fd, pump, "/rewind")
+        wait_screen(screen, pump, "(alias /rewind)")
+        rows = [line for line in screen().splitlines() if "(alias /rewind)" in line]
+        assert rows and "/tree" in rows[0], (
+            f"/rewind alias did not resolve to /tree:\n{screen()}"
+        )
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, "Conversation tree", timeout=4.0)
+        close_overlay_with_esc(fd, pump, screen, "Conversation tree")
+
+        type_text(fd, pump, "/config")
+        pump(0.5)
+        assert "(alias" not in screen(), f"/config produced a bogus alias match:\n{screen()}"
+        assert "Configure 1/2/3-tier" not in screen(), (
+            f"/config bogusly matched the /tiers row:\n{screen()}"
+        )
+        clear_composer(fd, pump, 7)
+        pump(0.2)
+
+        type_text(fd, pump, "/e")
+        wait_screen(screen, pump, "Export transcript as Markdown")
+        lines = screen().splitlines()
+        export_row = next(
+            idx for idx, line in enumerate(lines) if "Export transcript as Markdown" in line
+        )
+        tiers_row = next(
+            (idx for idx, line in enumerate(lines) if "(alias /effort)" in line),
+            len(lines),
+        )
+        assert export_row < tiers_row, (
+            f"/e ranked the /effort alias above canonical /export:\n{screen()}"
+        )
+        clear_composer(fd, pump, 2)
+        pump(0.2)
+
+        os.write(fd, b"/help\r")
+        wait_screen(screen, pump, "Ctrl+C")
+        assert "/connect" in screen() and "/tiers" in screen(), (
+            f"dynamic help missing canonical commands:\n{screen()}"
+        )
+        assert "/setup" not in screen() and "/switch" not in screen(), (
+            f"dynamic help still lists retired commands:\n{screen()}"
+        )
+        os.write(fd, b"\x1b")
+        pump(0.3)
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
+        [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
+        interact,
+        with_screen=True,
+    )
+    assert code == 0, f"slash alias TUI exited with {code}: {out[-500:]}"
+
+
 def check_conversation_commands(cwd, data_dir):
     def interact(fd, pump, _text, screen):
         pump(0.8)
@@ -2631,6 +2975,8 @@ def check_module05_acceptance(cwd, data_dir):
         os.write(fd, b"/resume\r")
         wait_screen(screen, pump, "Enter resume")
         pump(0.3)
+        os.write(fd, b"\x1b[B")
+        pump(0.2)
         os.write(fd, b"\r")
         pump(1.2)
         assert "Bee question?" in screen() and "bee note" in screen(), (
@@ -2767,6 +3113,8 @@ def check_persistent_bridge(cwd, data_dir):
             pump(0.4)
             os.write(fd, b"/resume\r")
             pump(0.6)
+            os.write(fd, b"\x1b[B")
+            pump(0.2)
             os.write(fd, b"\x1b[B")
             pump(0.2)
             os.write(fd, b"\r")
@@ -3241,33 +3589,32 @@ def check_bare_command_autodetect(cwd, data_dir, bin_dir):
 
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
 
-    def interact(fd, pump, text):
-        pump(0.5)
+    def add_harness(fd, pump, screen, command):
         os.write(fd, b"\r")
-        pump(0.2)
-        os.write(fd, b"mock-subcmd\t\t\t\t\r")
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            pump(0.15)
-            if "Saved 'mock-subcmd'" in text():
-                break
-        os.write(fd, b"n")
-        pump(0.2)
-        os.write(fd, b"mock-bare\t\t\t\t\r")
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            pump(0.15)
-            if "Saved 'mock-bare'" in text():
-                break
-        os.write(fd, b"\x03")
-        pump(0.15)
-        os.write(fd, b"\x03")
-        pump(0.2)
+        wait_screen(screen, pump, "Command", timeout=3.0)
+        os.write(fd, command.encode())
+        pump(0.3)
+        for _ in range(5):
+            os.write(fd, b"\x1b[B")
+            pump(0.1)
+        os.write(fd, b"\r")
+        wait_screen(screen, pump, f"Saved '{command}'", timeout=10.0)
 
-    code, out = run_pty(
+    def interact(fd, pump, _text, screen):
+        wait_screen(screen, pump, "+ Add custom harness", timeout=5.0)
+        pump(0.4)
+        add_harness(fd, pump, screen, "mock-subcmd")
+        for _ in range(6):
+            os.write(fd, b"\x1b[A")
+            pump(0.08)
+        add_harness(fd, pump, screen, "mock-bare")
+        exit_tui(fd, pump)
+
+    code, out, _final = run_pty(
         [str(acpc_binary()), "--cwd", str(cwd), "--data-dir", str(data_dir)],
         interact,
         extra_env={"PATH": env["PATH"]},
+        with_screen=True,
     )
     assert code == 0, f"autodetect TUI exited with {code}: {out[-600:]}"
 
@@ -3390,7 +3737,7 @@ def main():
         check_self_update(base)
         check_uninstall(base)
 
-        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision", "data-a4", "data-a4-form", "data-ux", "data-m05", "data-a5", "data-a5-3", "data-a5-fail", "data-a5-batch", "data-a5-approval"):
+        for folder in ("data-pty", "data-plain", "data-orch", "data-failed", "data-large", "data-stale", "data-poison", "data-lazy", "data-decision", "data-a4", "data-a4-form", "data-ux", "data-m05", "data-a5", "data-a5-3", "data-a5-fail", "data-a5-batch", "data-a5-approval", "data-slash", "data-inline", "data-login"):
             data_dir = base / folder
             seed_harness(
                 acpc_binary(),
@@ -3565,6 +3912,9 @@ def main():
         check_mid_turn_cancel_fallback(workspace, base / "data-steer-fallback")
         check_mid_turn_orchestration(workspace, base / "data-orch-steer")
         check_module05_acceptance(workspace, base / "data-m05")
+        check_connect_login_flow(workspace, base / "data-login")
+        check_tiers_inline_controls(workspace, base / "data-inline")
+        check_slash_command_aliases(workspace, base / "data-slash")
         check_conversation_commands(workspace, base / "data-ux")
         check_lazy_launch_and_failed_draft(workspace, base / "data-lazy", base / "data-failed", base)
         check_large_history_paging_and_checkpoint(workspace, base / "data-large")
