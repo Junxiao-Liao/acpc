@@ -10,6 +10,7 @@ mod logical_resume;
 pub mod model_effort;
 pub mod orchestration;
 pub mod peer;
+pub mod prompts;
 pub mod registry;
 pub mod session;
 mod session_controls;
