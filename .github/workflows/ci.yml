@@ -159,7 +159,7 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: ACPC_E2E_CLOUD_CATALOG=1 cargo nextest run --locked -p acpc-e2e --test hosted_cloud
       - if: matrix.os == 'ubuntu-latest'
-        run: python checks/remote_works.py
+        run: ACPC_E2E_CLOUD_CATALOG=1 cargo nextest run --locked -p acpc-e2e --test remote_works
       - if: matrix.os == 'ubuntu-latest'
         run: bash checks/tunnel_template.sh
       - if: matrix.os == 'ubuntu-latest'
