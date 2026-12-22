@@ -149,7 +149,7 @@ pub(crate) fn render_bridge_dock(
         area,
         9,
         "Remote-Control Bridge",
-        "Tab move · Enter submit · Esc close",
+        "↑↓ move · ←→ cursor/buttons · Enter submit · Esc close",
         hit_map,
     );
     let w = inner.width as usize;

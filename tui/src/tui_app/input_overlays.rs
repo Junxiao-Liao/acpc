@@ -283,12 +283,25 @@ pub fn handle_overlay_key(
 fn handle_bridge_key(ov: &mut BridgeOverlay, key: KeyEvent, keep_overlay: &mut bool) -> UiAction {
     let slots = ov.slot_count();
     match key.code {
-        KeyCode::Tab | KeyCode::Down => {
+        KeyCode::Down => {
             ov.focused = (ov.focused + 1) % slots;
             UiAction::None
         }
-        KeyCode::BackTab | KeyCode::Up => {
+        KeyCode::Up => {
             ov.focused = (ov.focused + slots - 1) % slots;
+            UiAction::None
+        }
+        KeyCode::Left | KeyCode::Right
+            if ov.focused >= 2
+                && !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
+            ov.focused = if key.code == KeyCode::Left || slots == 3 {
+                2
+            } else {
+                3
+            };
             UiAction::None
         }
         KeyCode::Enter => {
