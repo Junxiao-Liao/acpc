@@ -6,6 +6,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::markdown::wrap_source_plain;
 use crate::tui_app::render::{render_hairline, truncate_width};
 use crate::tui_app::text_sanitize::sanitize_single_line;
@@ -39,15 +42,16 @@ pub fn render_approval_card(
         Rect::new(area.x, area.y, area.width, 1),
         warn_color(),
     );
-    let origin = card.origin.as_deref().unwrap_or("Lead");
+    let lead_fallback = t!(app::LEAD_LABEL);
+    let origin = card.origin.as_deref().unwrap_or(lead_fallback.as_ref());
     let origin_with_actor = match actor_label.filter(|a| !a.is_empty()) {
         Some(actor) => format!("{origin} · {actor}"),
         None => origin.to_owned(),
     };
     let header = if in_grace {
-        format!(" Approval needed · {origin_with_actor} · waiting")
+        t!(app::APPROVAL_NEEDED_WAITING, origin = origin_with_actor).into_owned()
     } else {
-        format!(" Approval needed · {origin_with_actor}")
+        t!(app::APPROVAL_NEEDED, origin = origin_with_actor).into_owned()
     };
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
@@ -97,17 +101,19 @@ pub fn render_approval_card(
     preserve_inner_spaces(frame, area);
 }
 
-pub fn approval_choices(card: &PermissionCard) -> Vec<(&'static str, &'static str)> {
+pub fn approval_choices(
+    card: &PermissionCard,
+) -> Vec<(&'static str, std::borrow::Cow<'static, str>)> {
     let mut list = Vec::new();
     if card.can_approve {
-        list.push(("y", "Allow once"));
+        list.push(("y", t!(app::APPROVAL_ALLOW_ONCE)));
     }
     if card.can_always_this_session {
-        list.push(("a", "Always"));
+        list.push(("a", t!(app::APPROVAL_ALWAYS)));
     }
     if card.can_deny {
-        list.push(("n", "Deny"));
+        list.push(("n", t!(app::APPROVAL_DENY)));
     }
-    list.push(("Esc", "Cancel"));
+    list.push(("Esc", t!(app::CANCEL)));
     list
 }

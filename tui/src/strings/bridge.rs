@@ -42,3 +42,6 @@ pub(crate) const PRIMARY_CONNECT: &str = "bridge.primary_connect";
 pub(crate) const SECONDARY_DISABLE: &str = "bridge.secondary_disable";
 pub(crate) const SECONDARY_CLEAR: &str = "bridge.secondary_clear";
 pub(crate) const ATTACH_FAILED: &str = "bridge.attach_failed";
+pub(crate) const BADGE: &str = "bridge.badge";
+pub(crate) const BADGE_RECONNECTING: &str = "bridge.badge_reconnecting";
+pub(crate) const BADGE_AUTH_FAILED: &str = "bridge.badge_auth_failed";

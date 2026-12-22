@@ -43,3 +43,6 @@ _version = 1
 "bridge.secondary_disable" = "Disable Bridge"
 "bridge.secondary_clear" = "Clear saved"
 "bridge.attach_failed" = "Bridge attach failed: %{error}"
+"bridge.badge" = "bridge"
+"bridge.badge_reconnecting" = "bridge: reconnecting"
+"bridge.badge_auth_failed" = "bridge: auth failed"
