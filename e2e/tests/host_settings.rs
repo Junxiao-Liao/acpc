@@ -1,0 +1,384 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use acpc_core::LocalEventStore;
+use acpc_e2e::{
+    acpc_world::{AcpcWorld, parse_jsonl},
+    fake_acp_spec::{
+        AttachScript, FakeModelSpec, FakeOptionSpec, PromptScript, Scenario, finish, text,
+    },
+    host_client::{HostClient, HostResponse, launch_host},
+};
+use anyhow::Context;
+use serde_json::{Value, json};
+
+const MODEL: &str = "fixture-model";
+const NATIVE: &str = "host-fixture-session";
+
+fn seed(world: &AcpcWorld) -> anyhow::Result<PathBuf> {
+    let project = world.workspace.join("project");
+    fs::create_dir(&project)?;
+    let mut fixture = Scenario::v1().session(NATIVE);
+    fixture.capabilities.load = true;
+    fixture.records_file = Some(world.path("fixture.jsonl").display().to_string());
+    fixture.log_file = Some(world.fixture_log.display().to_string());
+    fixture.record_session_params = true;
+    fixture.record_config_options = true;
+    fixture.record_prompts = true;
+    fixture.expect_plain_mcp_boundary = true;
+    fixture.controls.models = ["initial-model", MODEL]
+        .into_iter()
+        .map(|id| FakeModelSpec {
+            id: id.into(),
+            name: id.into(),
+            description: None,
+        })
+        .collect();
+    fixture.controls.current_model = "initial-model".into();
+    fixture.controls.current_effort = "low".into();
+    fixture.controls.effort_options = ["low", "medium", "high"]
+        .into_iter()
+        .map(|value| FakeOptionSpec {
+            value: value.into(),
+            name: value.into(),
+            description: None,
+            group: None,
+        })
+        .collect();
+    fixture.controls.booleans.insert("brave_mode".into(), false);
+    fixture.attach = Some(AttachScript {
+        expect_session_id: Some(NATIVE.into()),
+        forbid_replay_from: true,
+        steps: vec![
+            text("native replay marker must not enter canonical history"),
+            finish(),
+        ],
+        ..AttachScript::default()
+    });
+    fixture.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![text("session fixture answer"), finish()],
+    }];
+    fixture.repeat_last_prompt = true;
+    world.seed_fake_harness("fixture", &fixture);
+    Ok(project.canonicalize()?)
+}
+
+fn require(response: HostResponse, expected: u16) -> Value {
+    assert_eq!(response.status, expected, "{response:?}");
+    response.body
+}
+
+async fn create(client: &HostClient) -> anyhow::Result<String> {
+    let body = require(
+        client
+            .create_session(json!({"harness":"fixture","workspace":"project"}))
+            .await?,
+        201,
+    );
+    Ok(body["id"]
+        .as_str()
+        .context("missing logical session ID")?
+        .to_owned())
+}
+
+async fn controls(client: &HostClient, id: &str) -> anyhow::Result<Value> {
+    Ok(require(
+        client.get(&format!("/api/sessions/{id}/controls")).await?,
+        200,
+    ))
+}
+
+fn control<'a>(controls: &'a Value, id: &str) -> anyhow::Result<&'a Value> {
+    controls["config_options"]
+        .as_array()
+        .context("missing session configOptions")?
+        .iter()
+        .find(|option| option["id"] == id)
+        .context("missing control")
+}
+
+async fn lead_target(client: &HostClient) -> anyhow::Result<Value> {
+    let targets = require(client.get("/api/tier-targets").await?, 200);
+    let tiers = targets["targets"].as_array().context("tier targets")?;
+    let lead = tiers
+        .iter()
+        .find(|tier| tier["tier"] == "lead")
+        .context("lead target")?;
+    assert_eq!(lead["active"], true);
+    assert_eq!(lead["harness_id"], "fixture");
+    for id in ["middle", "worker"] {
+        let inactive = tiers
+            .iter()
+            .find(|tier| tier["tier"] == id)
+            .context("inactive tier missing")?;
+        assert_eq!(inactive["active"], false);
+    }
+    Ok(lead.clone())
+}
+
+#[tokio::test]
+async fn host_tier_changes_check_revision_and_apply_to_new_session() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed(&world)?;
+    let store = LocalEventStore::open(&world.data_dir).await?;
+    store.set_model_effort("fixture", MODEL, "high").await?;
+    drop(store);
+    let (host, client, _) = launch_host(&world, true).await?;
+    assert_eq!(
+        require(client.get("/api/settings").await?, 200)["tier_mode"],
+        "solo"
+    );
+    let initial = lead_target(&client).await?;
+    assert!(initial["model_id"].is_null());
+    assert_eq!(initial["revision"], 0);
+    for (status, body) in [
+        (
+            409,
+            json!({"tier":"worker","harness_id":"fixture","model_id":MODEL}),
+        ),
+        (
+            409,
+            json!({"tier":"lead","harness_id":"wrong","model_id":MODEL}),
+        ),
+        (400, json!({"tier":"lead","harness_id":"fixture"})),
+    ] {
+        require(
+            client.post_json("/api/tier-preferences", body).await?,
+            status,
+        );
+    }
+    assert_eq!(lead_target(&client).await?, initial);
+    let saved = require(
+        client
+            .post_json(
+                "/api/tier-preferences",
+                json!({"tier":"lead","harness_id":"fixture","model_id":MODEL}),
+            )
+            .await?,
+        200,
+    );
+    let revision = saved["revision"].as_i64().context("preference revision")?;
+    assert!(revision > 0);
+    assert_eq!(saved["model_id"], MODEL);
+    require(client.post_json("/api/tier-preferences", json!({"tier":"lead","harness_id":"fixture","model_id":"initial-model","expected_revision":revision + 1})).await?, 409);
+    let saved = require(client.post_json("/api/tier-preferences", json!({"tier":"lead","harness_id":"fixture","thought_level":"medium","expected_revision":revision})).await?, 200);
+    assert_eq!(saved["model_id"], MODEL);
+    assert_eq!(saved["effort"], "medium");
+    let effective = lead_target(&client).await?;
+    assert_eq!(effective["model_id"], MODEL);
+    assert_eq!(effective["effort"], "medium");
+    assert_eq!(effective["effective_model"], MODEL);
+    assert_eq!(effective["effective_effort"], "medium");
+    let id = create(&client).await?;
+    let options = controls(&client, &id).await?;
+    assert_eq!(control(&options, "model")?["kind"]["current_value"], MODEL);
+    assert_eq!(
+        control(&options, "effort")?["kind"]["current_value"],
+        "medium"
+    );
+    assert_eq!(
+        control(&options, "brave_mode")?["kind"],
+        json!({"type":"boolean","current_value":false})
+    );
+    let closed = host.wait_exit(15).await?;
+    assert!(closed.success(), "host did not stop: {}", closed.stderr);
+    let records = parse_jsonl(&fs::read_to_string(world.path("fixture.jsonl"))?);
+    let applied: Vec<_> = records
+        .iter()
+        .filter(|row| row["kind"] == "set_config")
+        .map(|row| (row["config"].as_str(), row["value"].as_str()))
+        .collect();
+    assert_eq!(
+        applied,
+        [
+            (Some("model"), Some(MODEL)),
+            (Some("effort"), Some("medium"))
+        ]
+    );
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+async fn completed_turn(client: &HostClient, id: &str, prompt: &str) -> anyhow::Result<Vec<Value>> {
+    let mut feed = client.stream_sse(id).await?;
+    let submitted = require(client.submit_prompt(id, prompt).await?, 202);
+    let turn = submitted["turn_id"].as_str().context("missing turn ID")?;
+    tokio::time::timeout(std::time::Duration::from_secs(12), async {
+        loop {
+            let event = feed.next_event(10).await?.context("turn stream closed")?;
+            let row: Value = serde_json::from_str(&event.data)?;
+            if row["kind"] == "prompt_finished" && row["turn_id"] == turn {
+                return Ok::<_, anyhow::Error>(());
+            }
+        }
+    })
+    .await??;
+    Ok(serde_json::from_value(require(
+        client.events(id, Some(0)).await?,
+        200,
+    ))?)
+}
+
+async fn assert_listed(client: &HostClient, id: &str, project: &Path) -> anyhow::Result<()> {
+    let listed = require(client.get("/api/sessions").await?, 200);
+    let rows = listed.as_array().context("session list")?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], id);
+    assert_eq!(rows[0]["cwd"].as_str().map(Path::new), Some(project));
+    assert!(
+        rows[0]["created_at_ms"]
+            .as_i64()
+            .is_some_and(|value| value > 0)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effort()
+-> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let project = seed(&world)?;
+    let store = LocalEventStore::open(&world.data_dir).await?;
+    store
+        .set_harness_default_model("fixture", Some(MODEL))
+        .await?;
+    store.set_model_effort("fixture", MODEL, "high").await?;
+    drop(store);
+    let (host, client, _) = launch_host(&world, true).await?;
+    let id = create(&client).await?;
+    let base = format!("/api/sessions/{id}");
+    let resume = format!("{base}/resume");
+    assert_listed(&client, &id, &project).await?;
+    assert_eq!(
+        control(&controls(&client, &id).await?, "effort")?["kind"]["current_value"],
+        "high"
+    );
+    assert_eq!(
+        require(
+            client
+                .post_json(&format!("{base}/effort"), json!({"thought_level":"medium"}))
+                .await?,
+            200
+        ),
+        json!({"thought_level":"medium"})
+    );
+    assert_eq!(
+        control(&controls(&client, &id).await?, "effort")?["kind"]["current_value"],
+        "medium"
+    );
+    let saved = completed_turn(&client, &id, "before release").await?;
+    require(client.post_json(&resume, json!({})).await?, 409);
+    let colliding = world
+        .run(&["--resume", &id, "--prompt", "unexpected collision"], 10)
+        .await;
+    assert!(
+        !colliding.success(),
+        "another process acquired the live lease: {colliding:?}"
+    );
+    assert!(
+        colliding
+            .stderr
+            .contains("logical session is active in another client"),
+        "{colliding:?}"
+    );
+    let records = || -> anyhow::Result<Vec<Value>> {
+        Ok(parse_jsonl(&fs::read_to_string(
+            world.path("fixture.jsonl"),
+        )?))
+    };
+    assert!(!records()?.iter().any(|row| row["kind"] == "session_attach"));
+    require(client.delete(&base).await?, 204);
+    assert_listed(&client, &id, &project).await?;
+    assert_eq!(
+        require(client.events(&id, Some(0)).await?, 200),
+        json!(saved)
+    );
+    assert_eq!(
+        require(client.post_json(&resume, json!({})).await?, 201),
+        json!({"id":id})
+    );
+    require(client.post_json(&resume, json!({})).await?, 409);
+    assert_eq!(
+        require(client.events(&id, Some(0)).await?, 200),
+        json!(saved)
+    );
+    let resumed = completed_turn(&client, &id, "after resume").await?;
+    assert!(resumed.starts_with(&saved));
+    assert_eq!(
+        resumed
+            .iter()
+            .filter(|row| row["kind"] == "harness_bound")
+            .count(),
+        1
+    );
+    assert_eq!(
+        resumed
+            .iter()
+            .filter(|row| row["kind"] == "prompt_finished")
+            .count(),
+        2
+    );
+    assert!(
+        !resumed
+            .iter()
+            .any(|row| row.to_string().contains("native replay marker"))
+    );
+    let before_restart = records()?;
+    let opened: Vec<_> = before_restart
+        .iter()
+        .filter(|row| row["kind"] == "session_new")
+        .collect();
+    let attached: Vec<_> = before_restart
+        .iter()
+        .filter(|row| row["kind"] == "session_attach")
+        .collect();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(attached.len(), 1);
+    assert_eq!(attached[0]["method"], "session/load");
+    assert_eq!(attached[0]["session_id"], NATIVE);
+    assert_eq!(
+        attached[0]["cwd"].as_str().map(Path::new),
+        Some(project.as_path())
+    );
+    require(client.delete(&base).await?, 204);
+    let closed = host.wait_exit(15).await?;
+    assert!(closed.success(), "host did not stop: {}", closed.stderr);
+    let store = LocalEventStore::open(&world.data_dir).await?;
+    assert_eq!(
+        store.get_model_effort("fixture", MODEL).await?.as_deref(),
+        Some("medium")
+    );
+    drop(store);
+    let restarted = world
+        .run_in(
+            &["--harness", "fixture", "--prompt", "fresh command"],
+            &project,
+            15,
+        )
+        .await;
+    assert!(restarted.success(), "fresh acpc process: {restarted:?}");
+    let all = records()?;
+    assert!(all.starts_with(&before_restart));
+    let fresh = &all[before_restart.len()..];
+    assert_eq!(
+        fresh.first().context("missing fresh native session")?["kind"],
+        "session_new"
+    );
+    let updated = fresh
+        .iter()
+        .position(|row| {
+            row["kind"] == "set_config" && row["config"] == "effort" && row["value"] == "medium"
+        })
+        .context("fresh process did not apply stored effort")?;
+    let submitted = fresh
+        .iter()
+        .position(|row| row["kind"] == "prompt" && row["text"] == "fresh command")
+        .context("fresh prompt was not submitted")?;
+    assert!(updated < submitted);
+    world.assert_clean_fixture();
+    Ok(())
+}

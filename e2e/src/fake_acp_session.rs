@@ -417,6 +417,12 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: Value, method:
     {
         shared.violation("replayFrom mismatch");
     }
+    if shared.scenario.record_session_params {
+        shared.record(
+            "session_attach",
+            json!({"method":method,"session_id":params["sessionId"],"cwd":params["cwd"]}),
+        );
+    }
     let servers = params.get("mcpServers").cloned();
     if shared.scenario.expect_plain_mcp_boundary {
         let valid = match shared.scenario.version {

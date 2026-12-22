@@ -74,6 +74,12 @@ pub(crate) fn fake_config_options(shared: &Shared) -> Vec<Value> {
             "options": fake_select_options(&shared.scenario.controls.modes),
         }));
     }
+    options.extend(shared.scenario.controls.booleans.iter().map(|(id, value)| {
+        json!({
+            "configId": id, "name": id, "type":"boolean", "currentValue":value,
+        })
+    }));
+
     options
 }
 
@@ -150,6 +156,9 @@ pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, 
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
+    if shared.scenario.record_config_options {
+        shared.record("set_config", json!({"config": config_id, "value": value}));
+    }
     {
         let mut runtime = shared
             .control_state

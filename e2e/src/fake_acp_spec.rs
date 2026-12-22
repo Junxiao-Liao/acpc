@@ -65,6 +65,7 @@ pub struct FakeControlSpec {
     pub available_commands: Vec<Value>,
     pub modes: Vec<FakeOptionSpec>,
     pub current_mode: String,
+    pub booleans: BTreeMap<String, bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -434,6 +435,7 @@ pub struct Scenario {
     pub expect_plain_mcp_boundary: bool,
     pub expect_delegation_env: Option<bool>,
     pub record_session_params: bool,
+    pub record_config_options: bool,
     pub record_prompts: bool,
     pub record_environment: bool,
     pub forbid_session_new: bool,
@@ -474,6 +476,7 @@ impl Default for Scenario {
             expect_plain_mcp_boundary: false,
             expect_delegation_env: None,
             record_session_params: false,
+            record_config_options: false,
             record_prompts: false,
             record_environment: false,
             forbid_session_new: false,
