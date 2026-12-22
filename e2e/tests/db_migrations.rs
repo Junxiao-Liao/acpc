@@ -1,0 +1,107 @@
+use acpc_e2e::{acpc_world::AcpcWorld, db_fixtures as db};
+use acpc_protocol::events::Event;
+use uuid::Uuid;
+
+const LEGACY_SESSION: &str = "00000000-0000-4000-8000-000000000001";
+
+#[tokio::test]
+async fn fresh_local_database_uses_v1_and_reopens() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let id = Uuid::new_v4();
+    let store = db::open_store(&world.data_dir).await?;
+    store
+        .create(id, world.workspace.to_str().expect("UTF-8 workspace"))
+        .await?;
+    drop(store);
+    assert_eq!(db::user_version(&world.data_dir).await?, 1);
+    let store = db::open_store(&world.data_dir).await?;
+    assert_eq!(store.head(id).await?, 1);
+    assert_eq!(store.load_settings().await?.approval_mode, "manual");
+    Ok(())
+}
+
+async fn assert_legacy_preserved(world: &AcpcWorld) -> anyhow::Result<()> {
+    assert_eq!(db::user_version(&world.data_dir).await?, 1);
+    let store = db::open_store(&world.data_dir).await?;
+    let rows = store.replay(LEGACY_SESSION.parse()?, 0).await?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].seq, 1);
+    assert!(matches!(rows[0].event, Event::SessionCreated));
+    let harnesses = store.list_harnesses().await?;
+    let harness = &harnesses["legacy-harness"];
+    assert_eq!(harness.command, "/bin/legacy");
+    assert_eq!(
+        harness.env.get("LEGACY_FLAG").map(String::as_str),
+        Some("keep-me")
+    );
+    let settings = store.load_settings().await?;
+    assert_eq!(settings.lead_harness.as_deref(), Some("legacy-harness"));
+    assert_eq!(settings.approval_mode, "manual");
+    assert!(!settings.bridge_enabled);
+    Ok(())
+}
+
+#[tokio::test]
+async fn legacy_database_backfills_columns_without_data_loss() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    db::seed_legacy_v0(&world.data_dir).await?;
+    assert_eq!(db::user_version(&world.data_dir).await?, 0);
+    let output = world.run(&["harness", "list"], 15).await;
+    assert!(output.success(), "{}", output.stderr);
+    assert_legacy_preserved(&world).await
+}
+
+#[tokio::test]
+async fn future_and_corrupt_databases_are_not_reinitialized() -> anyhow::Result<()> {
+    let future = AcpcWorld::new();
+    db::seed_future_version(&future.data_dir).await?;
+    let output = future.run(&["harness", "list"], 15).await;
+    assert!(!output.success());
+    assert!(
+        output
+            .stderr
+            .contains("schema version 99 is newer than supported version 1"),
+        "{}",
+        output.stderr
+    );
+    assert_eq!(db::user_version(&future.data_dir).await?, 99);
+    assert_eq!(db::table_names(&future.data_dir).await?, vec!["sessions"]);
+    let corrupt = AcpcWorld::new();
+    db::seed_corrupted(&corrupt.data_dir)?;
+    let path = corrupt.data_dir.join("acpc.db");
+    let original = std::fs::read(&path)?;
+    let output = corrupt.run(&["harness", "list"], 15).await;
+    assert!(!output.success());
+    assert_eq!(std::fs::read(path)?, original);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn stress_eight_processes_migrate_fresh_and_legacy_databases() -> anyhow::Result<()> {
+    for legacy in [false, true] {
+        let world = AcpcWorld::new();
+        if legacy {
+            db::seed_legacy_v0(&world.data_dir).await?;
+        }
+        let outcomes =
+            futures_util::future::join_all((0..8).map(|_| world.run(&["harness", "list"], 30)))
+                .await;
+        for output in outcomes {
+            assert!(output.success(), "legacy={legacy}: {}", output.stderr);
+        }
+        assert_eq!(db::user_version(&world.data_dir).await?, 1);
+        if legacy {
+            assert_legacy_preserved(&world).await?;
+        }
+        assert_eq!(
+            db::scalar_count(
+                &world.data_dir,
+                "SELECT COUNT(*) FROM local_settings WHERE id = 1"
+            )
+            .await?,
+            1
+        );
+    }
+    Ok(())
+}

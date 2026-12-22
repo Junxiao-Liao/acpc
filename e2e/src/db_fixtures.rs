@@ -61,19 +61,20 @@ pub async fn seed_legacy_v0(data_dir: &Path) -> anyhow::Result<()> {
     let connection = connect(data_dir).await?;
     connection
         .execute_batch(
-            "CREATE TABLE IF NOT EXISTS sessions (
+            "CREATE TABLE sessions (
                 logical_session_id TEXT PRIMARY KEY NOT NULL,
                 cwd TEXT NOT NULL,
                 created_at_ms INTEGER NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS session_events (
+            CREATE TABLE session_events (
                 logical_session_id TEXT NOT NULL,
                 seq INTEGER NOT NULL CHECK (seq > 0),
                 kind TEXT NOT NULL,
                 payload TEXT NOT NULL,
-                PRIMARY KEY (logical_session_id, seq)
+                PRIMARY KEY (logical_session_id, seq),
+                FOREIGN KEY (logical_session_id) REFERENCES sessions (logical_session_id) ON DELETE CASCADE
             );
-            CREATE TABLE IF NOT EXISTS harnesses (
+            CREATE TABLE harnesses (
                 harness_id TEXT PRIMARY KEY NOT NULL,
                 command TEXT NOT NULL,
                 consumer_subscription INTEGER NOT NULL DEFAULT 0,
@@ -81,17 +82,40 @@ pub async fn seed_legacy_v0(data_dir: &Path) -> anyhow::Result<()> {
                 created_at_ms INTEGER NOT NULL,
                 updated_at_ms INTEGER NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS local_settings (
-                id INTEGER PRIMARY KEY NOT NULL,
-                tier_mode TEXT
+            CREATE TABLE harness_env (
+                harness_id TEXT NOT NULL,
+                env_key TEXT NOT NULL,
+                env_value TEXT NOT NULL,
+                PRIMARY KEY (harness_id, env_key),
+                FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
             );
-            INSERT OR IGNORE INTO local_settings (id, tier_mode) VALUES (1, 'solo');
-            INSERT OR IGNORE INTO sessions (logical_session_id, cwd, created_at_ms)
-                VALUES ('legacy-session-0000-0000-000000000000', '/tmp/legacy', 1000);
-            INSERT OR IGNORE INTO session_events (logical_session_id, seq, kind, payload)
-                VALUES ('legacy-session-0000-0000-000000000000', 1, 'session_created', '{}');
-            INSERT OR IGNORE INTO harnesses (harness_id, command, created_at_ms, updated_at_ms)
-                VALUES ('legacy-harness', '/bin/legacy', 1000, 1000);",
+            CREATE TABLE local_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                tier_mode TEXT NOT NULL DEFAULT 'solo',
+                lead_harness_id TEXT,
+                lead_model_id TEXT,
+                middle_harness_id TEXT,
+                middle_model_id TEXT,
+                worker_harness_id TEXT,
+                worker_model_id TEXT,
+                allow_automated_workers INTEGER NOT NULL DEFAULT 0,
+                handoff_summarize_harness_id TEXT,
+                handoff_minimum_events INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (lead_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
+                FOREIGN KEY (middle_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
+                FOREIGN KEY (worker_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
+                FOREIGN KEY (handoff_summarize_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL
+            );
+            INSERT INTO sessions (logical_session_id, cwd, created_at_ms)
+                VALUES ('00000000-0000-4000-8000-000000000001', '/tmp/legacy', 1000);
+            INSERT INTO session_events (logical_session_id, seq, kind, payload)
+                VALUES ('00000000-0000-4000-8000-000000000001', 1, 'session_created', '{\"kind\":\"session_created\"}');
+            INSERT INTO harnesses (harness_id, command, created_at_ms, updated_at_ms)
+                VALUES ('legacy-harness', '/bin/legacy', 1000, 1000);
+            INSERT INTO harness_env (harness_id, env_key, env_value)
+                VALUES ('legacy-harness', 'LEGACY_FLAG', 'keep-me');
+            INSERT INTO local_settings (id, tier_mode, lead_harness_id)
+                VALUES (1, 'solo', 'legacy-harness');",
         )
         .await?;
     connection.execute_batch("PRAGMA user_version = 0").await?;
@@ -124,7 +148,7 @@ pub async fn harness_env(
     let connection = connect(data_dir).await?;
     let mut rows = connection
         .query(
-            "SELECT name, value FROM harness_env WHERE harness_id = ? ORDER BY position",
+            "SELECT env_key, env_value FROM harness_env WHERE harness_id = ? ORDER BY env_key",
             [harness_id],
         )
         .await?;
