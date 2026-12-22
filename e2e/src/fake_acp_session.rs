@@ -168,6 +168,65 @@ fn initialize_result(scenario: &Scenario) -> Value {
     result
 }
 
+fn sanitized_mcp_server(config: &Value) -> Value {
+    let headers = config
+        .get("headers")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.get("name").cloned())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let env = config
+        .get("env")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.get("name").cloned())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    json!({
+        "name": config.get("name").cloned().unwrap_or(Value::Null),
+        "type": config.get("type").cloned().unwrap_or(Value::Null),
+        "has_url": config.get("url").is_some_and(Value::is_string),
+        "header_names": headers,
+        "command_absolute": config.get("command").and_then(Value::as_str).is_some_and(|command| std::path::Path::new(command).is_absolute()),
+        "args": config.get("args").cloned().unwrap_or(Value::Null),
+        "env_names": env,
+    })
+}
+
+fn session_params_record(params: &Value) -> Value {
+    let servers = params
+        .get("mcpServers")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().map(sanitized_mcp_server).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let system_text = params
+        .get("systemPrompt")
+        .and_then(|prompt| prompt.get("content"))
+        .and_then(Value::as_array)
+        .map(|parts| {
+            parts
+                .iter()
+                .filter_map(|part| part.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .unwrap_or_default();
+    json!({
+        "cwd": params.get("cwd").cloned().unwrap_or(Value::Null),
+        "mcp_servers": servers,
+        "mcp_servers_present": params.get("mcpServers").is_some(),
+        "system_text": system_text,
+        "has_system_prompt": params.get("systemPrompt").is_some(),
+    })
+}
+
 async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: Value) {
     let marker = shared.scenario.forbid_new_when_file.as_deref();
     let marker_hit = marker.is_some_and(|path| std::path::Path::new(path).exists());
@@ -200,6 +259,9 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: Val
             .mcp_servers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = configs;
+    }
+    if shared.scenario.record_session_params {
+        shared.record("session_new", session_params_record(&params));
     }
     for line in &shared.scenario.session_new_stderr {
         eprintln!("{line}");

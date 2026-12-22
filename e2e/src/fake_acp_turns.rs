@@ -110,6 +110,11 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: Val
     if shared.scenario.prompt_at_most_once && count > 1 {
         shared.violation("prompt was sent more than once");
     }
+    let session = params
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
     let prompt_text = params
         .get("prompt")
         .and_then(Value::as_array)
@@ -121,6 +126,12 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: Val
                 .join("")
         })
         .unwrap_or_default();
+    if shared.scenario.record_prompts {
+        shared.record(
+            "prompt",
+            json!({"count": count, "text": prompt_text, "session_id": session}),
+        );
+    }
     if shared.scenario.validate_prompt_shape {
         let shape_valid = params
             .get("prompt")
@@ -135,11 +146,6 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: Val
             shared.violation("prompt shape mismatch");
         }
     }
-    let session = params
-        .get("sessionId")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
     let scripts = shared.scenario.prompts.clone();
     let script = scripts.get(count - 1).cloned().or_else(|| {
         if shared.scenario.repeat_last_prompt {

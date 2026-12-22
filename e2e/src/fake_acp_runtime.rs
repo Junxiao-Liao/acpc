@@ -357,6 +357,16 @@ fn check_environment(shared: &Shared) {
             )),
         }
     }
+    if let Some(expected) = shared.scenario.expect_delegation_env {
+        let socket = std::env::var_os("ACPC_SUBAGENT_SOCK").is_some();
+        let token = std::env::var_os("ACPC_SUBAGENT_TOKEN").is_some();
+        if expected && !(socket && token) {
+            shared.violation("delegation IPC environment was not injected");
+        }
+        if !expected && (socket || token) {
+            shared.violation("delegation transport environment leaked into the harness");
+        }
+    }
     if let Some(path) = shared.scenario.pid_file.as_deref() {
         let _ = std::fs::write(path, std::process::id().to_string());
     }
