@@ -86,11 +86,7 @@ pub fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     }
 
     if key.code == KeyCode::Esc {
-        if screen.loading {
-            state.overlay = Some(Overlay::Tiers(screen));
-            return UiAction::None;
-        }
-        if state.cancel_pending_op() {
+        if !screen.loading && state.cancel_pending_op() {
             state.overlay = Some(Overlay::Tiers(screen));
             return UiAction::None;
         }
@@ -106,11 +102,6 @@ pub fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             state.overlay = Some(Overlay::Tiers(screen));
             return UiAction::None;
         }
-        return UiAction::None;
-    }
-
-    if screen.loading {
-        state.overlay = Some(Overlay::Tiers(screen));
         return UiAction::None;
     }
 
