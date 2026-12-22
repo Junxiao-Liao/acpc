@@ -1,6 +1,7 @@
 use crate::approvals::permission_request::SessionGrantKey;
 
 pub const CIRCUIT_BREAKER_DENIAL_LIMIT: usize = 20;
+pub const HEADLESS_FORM_DENIED: &str = "blocked: interactive user questions are unavailable in non-interactive runs; proceed with best-effort assumptions or report the blocker";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeadlessPosture {
@@ -67,7 +68,7 @@ impl HeadlessPosture {
                     if !path_within(root, path) {
                         return PostureDecision::Deny {
                             reason: format!(
-                                "denied: write target '{path}' escapes the workspace root; only writes inside the workspace are granted in this headless run"
+                                "blocked: write target '{path}' is outside the workspace; only writes inside the workspace are permitted in this non-interactive run, so do not retry this path"
                             ),
                         };
                     }
@@ -87,11 +88,11 @@ impl HeadlessPosture {
             return PostureDecision::Approve;
         }
         let reason = if workspace_edit {
-            "denied: workspace writes are not granted in this headless run (operator did not pass --allow-write); do not retry the same write".to_owned()
+            "blocked: workspace edits are disabled in this non-interactive run (read-only mode); do not retry edits".to_owned()
         } else if matches!(grant_key, Some(SessionGrantKey::CommandPrefix { .. })) {
-            "denied: this command matches no --allow-exec rule in this headless run; do not retry the same command".to_owned()
+            "blocked: this command is not allowlisted by --allow-exec in this non-interactive run; only explicitly granted commands are permitted, so do not retry it".to_owned()
         } else {
-            "denied: outside the granted scope of this headless run; do not retry the same action"
+            "blocked: this action is outside the granted scope of this non-interactive run; do not retry it"
                 .to_owned()
         };
         PostureDecision::Deny { reason }

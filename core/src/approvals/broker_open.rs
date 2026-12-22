@@ -11,7 +11,9 @@ use crate::approvals::broker_state::{
     PENDING_LIMIT, PendingDecision, PendingForm, duplicate_rpc, next_sequence, pending_count,
     policy_allows, push_resolved,
 };
-use crate::approvals::elicitation_request::{cancel_reply, invalid_params, parse_form};
+use crate::approvals::elicitation_request::{
+    cancel_reply, cancel_reply_with_reason, invalid_params, parse_form,
+};
 use crate::approvals::permission_request::{PermissionRequest, parse_request, reply};
 use crate::approvals::review_routing::{RoutedFormReview, RoutedPermissionReview};
 
@@ -399,6 +401,37 @@ impl DecisionBroker {
                     Ok(ApprovalOpening::Reply(cancel_reply(rpc_id)))
                 }
             };
+        }
+        if self.posture.is_some() {
+            state.opening_rpc.remove(&(self.scope, rpc_key));
+            drop(state);
+            log_broker_event(
+                "headless_form_cancel",
+                crate::approvals::posture::HEADLESS_FORM_DENIED,
+                serde_json::json!({"title": card.message}),
+            );
+            let decision_id = card.decision_id;
+            let events = self
+                .store
+                .append_batch(
+                    self.logical_session_id,
+                    vec![
+                        Event::ElicitationRequested { card },
+                        Event::ElicitationResolved {
+                            decision_id,
+                            outcome: acpc_protocol::elicitation::FormOutcome::Cancelled,
+                            answers: None,
+                        },
+                    ],
+                )
+                .await?;
+            for event in events {
+                let _ = self.notifications.send(event);
+            }
+            return Ok(ApprovalOpening::Reply(cancel_reply_with_reason(
+                rpc_id,
+                crate::approvals::posture::HEADLESS_FORM_DENIED,
+            )));
         }
         drop(state);
         let event = self

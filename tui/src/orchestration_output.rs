@@ -275,9 +275,7 @@ pub(crate) fn spawn_posture_supervisor(
                     }
                 }
                 Event::ElicitationRequested { card } => {
-                    eprintln!(
-                        "Blocked: a form requires human input unavailable in non-interactive mode; cancelling."
-                    );
+                    eprintln!("{}", acpc_core::approvals::posture::HEADLESS_FORM_DENIED);
                     let _ = broker
                         .resolve_form(
                             card.decision_id,
