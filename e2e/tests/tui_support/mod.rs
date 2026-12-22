@@ -82,9 +82,17 @@ pub async fn close_overlay_with_esc(pty: &PtySessionHandle, marker: &str) -> any
 }
 
 pub async fn exit_tui(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    for _ in 0..3 {
+    for _ in 0..6 {
+        if pty.has_exited() {
+            return Ok(());
+        }
         pty.write(CTRL_C)?;
-        settle(150).await;
+        for _ in 0..10 {
+            settle(50).await;
+            if pty.has_exited() {
+                return Ok(());
+            }
+        }
     }
     Ok(())
 }

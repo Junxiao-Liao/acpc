@@ -358,6 +358,15 @@ impl PtySessionHandle {
         })
     }
 
+    pub fn has_exited(&self) -> bool {
+        let mut child = self
+            .inner
+            .child
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        matches!(child.try_wait(), Ok(Some(_)))
+    }
+
     pub fn kill(&self) {
         let mut child = self
             .inner
