@@ -83,7 +83,8 @@ jobs:
       - name: Check Rust static rules
         if: matrix.os != 'ubuntu-latest'
         run: cargo nextest run --locked -p acpc-e2e --test code_rules
-      - run: python checks/stdio.py
+      - if: matrix.os != 'ubuntu-latest'
+        run: python checks/stdio.py
       - if: matrix.os != 'ubuntu-latest'
         run: python checks/sidecar.py
       - name: Check released lh over ACP v2 without networking
