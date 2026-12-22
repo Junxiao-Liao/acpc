@@ -78,14 +78,14 @@ jobs:
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - run: cargo build --workspace --locked
       - name: Run Rust end-to-end tests
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os != 'windows-latest'
         run: cargo nextest run --locked -p acpc-e2e --no-fail-fast
       - name: Check Rust static rules
-        if: matrix.os != 'ubuntu-latest'
+        if: matrix.os == 'windows-latest'
         run: cargo nextest run --locked -p acpc-e2e --test code_rules
-      - if: matrix.os != 'ubuntu-latest'
+      - if: matrix.os == 'windows-latest'
         run: python checks/stdio.py
-      - if: matrix.os != 'ubuntu-latest'
+      - if: matrix.os == 'windows-latest'
         run: python checks/sidecar.py
       - name: Check released lh over ACP v2 without networking
         if: matrix.os == 'ubuntu-latest'
