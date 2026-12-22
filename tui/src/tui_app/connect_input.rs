@@ -56,7 +56,6 @@ pub fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             state.overlay = Some(Overlay::Connect(connect));
             return UiAction::Quit;
         }
-        state.overlay = Some(Overlay::Connect(connect));
         return UiAction::None;
     }
 
