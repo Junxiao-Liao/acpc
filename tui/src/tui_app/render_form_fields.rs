@@ -4,6 +4,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::form_state::{FormFieldKind, FormState};
 use crate::tui_app::theme::{
     err_style, row_focus_bg, surface_bg, text_faint_color, text_strong_style, user_color,
@@ -26,8 +29,8 @@ pub(crate) fn render_raw_json_dock(
         frame,
         area,
         desired,
-        "ACP Structured Form",
-        "Ctrl+F hide",
+        t!(app::FORM_RAW_JSON_TITLE).as_ref(),
+        t!(app::CTRL_F_HIDE).as_ref(),
         hit_map,
     );
     let w = inner.width as usize;
@@ -43,12 +46,12 @@ pub(crate) fn render_raw_json_dock(
     }
     if form.confirm_cancel {
         header.push(Line::from(Span::styled(
-            "  Cancel form? Enter/Y cancel · Esc/N keep editing",
+            t!(app::FORM_CANCEL_CONFIRM),
             warn_style().add_modifier(Modifier::BOLD),
         )));
     } else if form.resolving {
         header.push(Line::from(Span::styled(
-            "  Resolving…",
+            t!(app::FORM_RESOLVING),
             Style::default().fg(text_faint_color()),
         )));
     }
@@ -60,7 +63,7 @@ pub(crate) fn render_raw_json_dock(
         Rect::new(inner.x, inner.y, inner.width, content_height.min(header_h)),
     );
     if content_height <= header_h {
-        render_dock_footer(frame, inner, form_footer(form));
+        render_dock_footer(frame, inner, form_footer(form).as_ref());
         return;
     }
     let list_area = Rect::new(
@@ -84,7 +87,7 @@ pub(crate) fn render_raw_json_dock(
     if cursor_x < inner.x.saturating_add(inner.width) {
         frame.set_cursor_position((cursor_x, list_area.y));
     }
-    render_dock_footer(frame, inner, form_footer(form));
+    render_dock_footer(frame, inner, form_footer(form).as_ref());
 }
 
 pub(crate) fn render_compact_fields_dock(
@@ -101,8 +104,8 @@ pub(crate) fn render_compact_fields_dock(
         frame,
         area,
         desired,
-        "ACP v2 Structured Form",
-        "Ctrl+F hide",
+        t!(app::FORM_COMPACT_TITLE).as_ref(),
+        t!(app::CTRL_F_HIDE).as_ref(),
         hit_map,
     );
     let w = inner.width as usize;
@@ -112,7 +115,7 @@ pub(crate) fn render_compact_fields_dock(
             text_strong_style().add_modifier(Modifier::BOLD),
         )),
         Line::from(Span::styled(
-            "  Do not enter credentials, tokens, or secrets.",
+            t!(app::FORM_NO_SECRETS),
             Style::default().fg(text_faint_color()),
         )),
     ];
@@ -124,12 +127,12 @@ pub(crate) fn render_compact_fields_dock(
     }
     if form.confirm_cancel {
         header.push(Line::from(Span::styled(
-            "  Cancel form? Enter/Y cancel · Esc/N keep editing",
+            t!(app::FORM_CANCEL_CONFIRM),
             warn_style().add_modifier(Modifier::BOLD),
         )));
     } else if form.resolving {
         header.push(Line::from(Span::styled(
-            "  Resolving…",
+            t!(app::FORM_RESOLVING),
             Style::default().fg(text_faint_color()),
         )));
     }
@@ -141,7 +144,7 @@ pub(crate) fn render_compact_fields_dock(
         Rect::new(inner.x, inner.y, inner.width, content_height.min(header_h)),
     );
     if content_height <= header_h {
-        render_dock_footer(frame, inner, form_footer(form));
+        render_dock_footer(frame, inner, form_footer(form).as_ref());
         return;
     }
     let list_area = Rect::new(
@@ -171,13 +174,17 @@ pub(crate) fn render_compact_fields_dock(
         let value_width = w.saturating_sub(24).max(8);
         let val_spans = match &field.kind {
             FormFieldKind::Text(input) => {
-                input.render_spans(active, "(empty)", false, value_width, bg)
+                input.render_spans(active, t!(app::FORM_EMPTY_PLACEHOLDER).as_ref(), false, value_width, bg)
             }
             FormFieldKind::Number { text, .. } => {
-                text.render_spans(active, "(number)", false, value_width, bg)
+                text.render_spans(active, t!(app::FORM_NUMBER_PLACEHOLDER).as_ref(), false, value_width, bg)
             }
             FormFieldKind::Boolean(b) => vec![Span::styled(
-                if *b { "[x] true" } else { "[ ] false" },
+                if *b {
+                    format!("[x] {}", t!(app::BOOL_TRUE))
+                } else {
+                    format!("[ ] {}", t!(app::BOOL_FALSE))
+                },
                 Style::default().fg(user_color()).bg(bg),
             )],
             FormFieldKind::Enum { options, selected } => {
@@ -245,13 +252,13 @@ pub(crate) fn render_compact_fields_dock(
             }
         }
     }
-    render_dock_footer(frame, inner, form_footer(form));
+    render_dock_footer(frame, inner, form_footer(form).as_ref());
 }
 
-fn form_footer(form: &FormState) -> &'static str {
+fn form_footer(form: &FormState) -> std::borrow::Cow<'static, str> {
     if form.confirm_cancel {
-        "Enter/Y cancel · Esc/N keep editing · Ctrl+F hide"
+        t!(app::FORM_FOOTER_CANCEL)
     } else {
-        "Enter submit · Ctrl+D decline · Ctrl+F hide · Esc cancel"
+        t!(app::FORM_FOOTER_FIELDS)
     }
 }

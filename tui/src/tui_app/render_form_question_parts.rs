@@ -5,6 +5,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::form_state::{QuestionFocus, QuestionForm, QuestionItem, QuestionKind};
 use crate::tui_app::markdown::wrap_source_plain;
 use crate::tui_app::theme::{
@@ -13,13 +16,13 @@ use crate::tui_app::theme::{
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, button_span};
 
-pub(super) fn question_kind_badge(kind: &QuestionKind) -> &'static str {
+pub(super) fn question_kind_badge(kind: &QuestionKind) -> std::borrow::Cow<'static, str> {
     match kind {
-        QuestionKind::SingleChoice { .. } => "Single choice",
-        QuestionKind::MultiChoice { .. } => "Multiple choice",
-        QuestionKind::Text(_) => "Text answer",
-        QuestionKind::Number { .. } => "Number answer",
-        QuestionKind::Boolean(_) => "Yes or no",
+        QuestionKind::SingleChoice { .. } => t!(app::KIND_SINGLE_CHOICE),
+        QuestionKind::MultiChoice { .. } => t!(app::KIND_MULTI_CHOICE),
+        QuestionKind::Text(_) => t!(app::KIND_TEXT),
+        QuestionKind::Number { .. } => t!(app::KIND_NUMBER),
+        QuestionKind::Boolean(_) => t!(app::KIND_BOOLEAN),
     }
 }
 
@@ -58,8 +61,9 @@ pub(super) fn push_other_row(
         || (focus == QuestionFocus::Options && item.cursor == other_idx);
     let editing = focus == QuestionFocus::Other;
     let row_idx = lines.len();
+    let other_label = t!(app::OTHER_LABEL);
     let prefix = format!(
-        "  {} [{}] Other: ",
+        "  {} [{}] {other_label}: ",
         if focused { "▸" } else { " " },
         other_idx + 1
     );
@@ -180,7 +184,7 @@ pub(super) fn render_review_body(
         .count();
     lines.push((
         Line::from(Span::styled(
-            "  Review answers",
+            t!(app::REVIEW_ANSWERS),
             text_strong_style().add_modifier(Modifier::BOLD),
         )),
         None,
@@ -188,7 +192,7 @@ pub(super) fn render_review_body(
     if unanswered > 0 {
         lines.push((
             Line::from(Span::styled(
-                format!("  {unanswered} question(s) still unanswered."),
+                t!(app::QUESTIONS_UNANSWERED, count = unanswered),
                 warn_style(),
             )),
             None,
@@ -212,16 +216,16 @@ pub(super) fn render_review_body(
     }
     lines.push((Line::raw(""), None));
     let actions = [
-        ("Submit answers", HitTarget::FormSubmit, accent_color()),
-        ("Decline", HitTarget::FormDecline, text_muted_color()),
-        ("Cancel", HitTarget::FormCancel, text_muted_color()),
+        (t!(app::SUBMIT_ANSWERS), HitTarget::FormSubmit, accent_color()),
+        (t!(app::DECLINE), HitTarget::FormDecline, text_muted_color()),
+        (t!(app::CANCEL), HitTarget::FormCancel, text_muted_color()),
     ];
     let action_lines: Vec<(Line<'static>, Option<HitTarget>)> = actions
         .into_iter()
         .enumerate()
         .map(|(idx, (label, target, color))| {
             let focused = qform.review_selected == qform.items.len() + idx;
-            let btn = button_span(label, focused, color);
+            let btn = button_span(label.as_ref(), focused, color);
             (Line::from(vec![Span::raw("  "), btn]), Some(target))
         })
         .collect();

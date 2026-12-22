@@ -5,6 +5,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
+use rust_i18n::t;
+
+use crate::strings::app;
 use crate::tui_app::theme::{
     CRUMB_SEP, DIVIDER_ACTIVE, DIVIDER_IDLE, EMPTY_GUTTER, FOCUS_GUTTER, HAIRLINE, SCROLL_THUMB,
     SCROLL_TRACK, accent_color, accent_style, border_color, border_focus_color, canvas_bg,
@@ -243,13 +246,13 @@ pub fn render_dock_chrome(
             title_spans.push(Span::raw(" ".repeat(dock.width as usize - left_w - hint_w)));
             title_spans.push(Span::styled(format!(" {right_hint} "), text_muted_style()));
             let hint_x = dock.x + dock.width.saturating_sub(hint_w as u16) + 1;
-            if let Some(pos) = right_hint.find("Ctrl+F hide") {
+            if let Some(pos) = right_hint.find(t!(app::CTRL_F_HIDE).as_ref()) {
                 let col_offset = right_hint[..pos].width() as u16;
                 hit_map.push_target(
                     Rect::new(
                         hint_x.saturating_add(col_offset),
                         dock.y + 1,
-                        "Ctrl+F hide".width() as u16,
+                        t!(app::CTRL_F_HIDE).width() as u16,
                         1,
                     ),
                     HitTarget::CloseOverlay,
