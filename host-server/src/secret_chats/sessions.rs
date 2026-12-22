@@ -34,6 +34,7 @@ struct Inner {
     slots: Arc<Semaphore>,
     sessions: Mutex<BTreeMap<Uuid, Chat>>,
     live: LiveChanges,
+    lifetime: Duration,
 }
 
 struct Chat {
@@ -63,6 +64,12 @@ impl SecretChats {
     }
 
     pub(crate) fn new(runtime: HostedRuntime, web_push: Option<WebPushService>) -> Self {
+        let lifetime = std::env::var("ACPC_SECRET_CHAT_LIFETIME_MS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|milliseconds| *milliseconds > 0)
+            .map(Duration::from_millis)
+            .unwrap_or(SECRET_CHAT_LIFETIME);
         Self {
             inner: Arc::new(Inner {
                 runtime,
@@ -70,6 +77,7 @@ impl SecretChats {
                 slots: Arc::new(Semaphore::new(SECRET_CHAT_LIMIT)),
                 sessions: Mutex::new(BTreeMap::new()),
                 live: LiveChanges::default(),
+                lifetime,
             }),
         }
     }
@@ -165,6 +173,7 @@ impl SecretChats {
             });
         }
         let owner_key = owner.clone();
+        let lifetime = self.inner.lifetime;
         let chat = Chat {
             owner,
             session,
@@ -172,7 +181,7 @@ impl SecretChats {
             _slot: slot,
             _expiry: expiry,
             closed,
-            expires_at_ms: now_ms() + SECRET_CHAT_LIFETIME.as_millis() as i64,
+            expires_at_ms: now_ms() + lifetime.as_millis() as i64,
         };
         self.inner.sessions.lock().await.insert(id, chat);
         self.notify_live(&owner_key);
@@ -180,7 +189,7 @@ impl SecretChats {
         tokio::spawn(async move {
             tokio::select! {
                 _ = expiry_closed => return,
-                _ = tokio::time::sleep(SECRET_CHAT_LIFETIME) => {}
+                _ = tokio::time::sleep(lifetime) => {}
             }
             let Some(inner) = Weak::upgrade(&inner) else {
                 return;

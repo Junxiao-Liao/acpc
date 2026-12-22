@@ -46,7 +46,7 @@ pub fn resolve_fake_acp_bin() -> PathBuf {
     target_binary("fake_acp")
 }
 
-fn target_binary(name: &str) -> PathBuf {
+pub fn target_binary(name: &str) -> PathBuf {
     let suffix = if cfg!(windows) { ".exe" } else { "" };
     let file = format!("{name}{suffix}");
     let mut candidates = Vec::new();

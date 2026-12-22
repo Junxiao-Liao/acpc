@@ -164,7 +164,29 @@ async fn deliver(acceptor: TlsAcceptor, socket: TcpStream) -> anyhow::Result<Str
 }
 
 impl HostedHost {
+    #[allow(dead_code)]
     pub async fn start_and_login(root: &Path) -> anyhow::Result<(Self, String)> {
+        Self::launch(root, &[], &[]).await
+    }
+
+    #[allow(dead_code)]
+    pub async fn start_secret_chat_host(
+        root: &Path,
+        runtime_config: &Path,
+        extra_env: &[(String, String)],
+    ) -> anyhow::Result<(Self, String)> {
+        let args = vec![
+            "--secret-chat-runtime".to_owned(),
+            runtime_config.display().to_string(),
+        ];
+        Self::launch(root, &args, extra_env).await
+    }
+
+    async fn launch(
+        root: &Path,
+        extra_args: &[String],
+        extra_env: &[(String, String)],
+    ) -> anyhow::Result<(Self, String)> {
         let mut smtp = Smtp::start(root).await?;
         let config = root.join("hosted-auth.json");
         std::fs::write(
@@ -179,12 +201,16 @@ impl HostedHost {
             .arg("--auth-config")
             .arg(config)
             .args(["--port", "0"])
+            .args(extra_args)
             .env(
                 "ACPC_E2E_SIGNING_KEY",
                 format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
             )
             .env("ACPC_E2E_SMTP_USER", SMTP_USER)
             .env("ACPC_E2E_SMTP_PASSWORD", SMTP_PASSWORD);
+        for (name, value) in extra_env {
+            command.env(name, value);
+        }
         let process = CliSession::spawn_command(command)?;
         process.wait_stdout("\n", 1, 10).await?;
         let stdout = process.stdout_so_far();
@@ -236,6 +262,29 @@ impl HostedHost {
 
     pub fn url(&self, path: &str) -> String {
         format!("{}{path}", self.base)
+    }
+
+    #[allow(dead_code)]
+    pub async fn api_json(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        token: &str,
+        body: Option<&Value>,
+    ) -> anyhow::Result<(StatusCode, Value)> {
+        let mut request = self
+            .client
+            .request(method, self.url(path))
+            .bearer_auth(token)
+            .timeout(Duration::from_secs(10));
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let response = request.send().await?;
+        let status = response.status();
+        let text = response.text().await?;
+        let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
+        Ok((status, value))
     }
 
     async fn verify(&self, body: &Value) -> anyhow::Result<Response> {
