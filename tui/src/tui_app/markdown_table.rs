@@ -1,7 +1,8 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
+use unicode_segmentation::UnicodeSegmentation;
 
-use crate::tui_app::selection::{RenderedLine, cell_width, text_width};
+use crate::tui_app::selection::{RenderedLine, extend_source_map, grapheme_width, text_width};
 use crate::tui_app::theme::{text_color, text_faint_color, text_strong_style};
 
 pub(crate) fn render_table_rows(rows: &[String], max_width: usize) -> Vec<RenderedLine> {
@@ -96,24 +97,8 @@ pub(crate) fn render_table_rows(rows: &[String], max_width: usize) -> Vec<Render
             for _ in 0..fitted.leading_pad {
                 col_map.push((content_base, content_base));
             }
-            let mut content_end = content_base;
-            for (byte_rel, ch) in fitted.content.char_indices() {
-                let byte = content_base + byte_rel;
-                let byte_end = byte + ch.len_utf8();
-                let width = cell_width(ch);
-                if width == 0 {
-                    if let Some(last) = col_map.last_mut()
-                        && last.1 > last.0
-                    {
-                        last.1 = byte_end;
-                    }
-                    continue;
-                }
-                for _ in 0..width {
-                    col_map.push((byte, byte_end));
-                }
-                content_end = byte_end;
-            }
+            extend_source_map(&mut col_map, &fitted.content, content_base);
+            let content_end = content_base + fitted.content.len();
             source.push_str(&fitted.content);
             for _ in 0..fitted.trailing_pad {
                 col_map.push((content_end, content_end));
@@ -162,16 +147,18 @@ struct FittedCell {
 fn fit_table_cell(cell: &str, width: usize, right_align: bool) -> FittedCell {
     let mut clipped = String::new();
     let mut used = 0usize;
-    for ch in cell.chars() {
-        let ch_w = cell_width(ch);
+    for grapheme in cell.graphemes(true) {
+        let ch_w = grapheme_width(grapheme);
         if used + ch_w > width {
             break;
         }
-        clipped.push(ch);
+        clipped.push_str(grapheme);
         used += ch_w;
     }
     if text_width(cell) > width && width > 0 {
-        clipped.pop();
+        if let Some((offset, _)) = clipped.grapheme_indices(true).next_back() {
+            clipped.truncate(offset);
+        }
         clipped.push('…');
     }
     let padding = width.saturating_sub(text_width(&clipped));

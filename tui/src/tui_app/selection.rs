@@ -1,6 +1,7 @@
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
-use unicode_width::UnicodeWidthChar;
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::tui_app::theme::text_strong_style;
 
@@ -12,8 +13,36 @@ pub(crate) fn cell_width(ch: char) -> usize {
     }
 }
 
+pub(crate) fn grapheme_width(grapheme: &str) -> usize {
+    if grapheme == "\t" {
+        4
+    } else if grapheme.contains(char::is_control) {
+        0
+    } else {
+        UnicodeWidthStr::width(grapheme)
+    }
+}
+
 pub(crate) fn text_width(text: &str) -> usize {
-    text.chars().map(cell_width).sum()
+    text.graphemes(true).map(grapheme_width).sum()
+}
+
+pub(crate) fn extend_source_map(map: &mut Vec<(usize, usize)>, text: &str, source_offset: usize) {
+    let mut last_width = 0;
+    for (offset, grapheme) in text.grapheme_indices(true) {
+        let start = source_offset + offset;
+        let end = start + grapheme.len();
+        let width = grapheme_width(grapheme);
+        if width == 0 {
+            let start_index = map.len() - last_width;
+            for (_, end_byte) in &mut map[start_index..] {
+                *end_byte = end;
+            }
+        } else {
+            map.extend(std::iter::repeat_n((start, end), width));
+            last_width = width;
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -99,8 +128,7 @@ impl RenderedLine {
         self.line
             .spans
             .iter()
-            .flat_map(|span| span.content.chars())
-            .map(cell_width)
+            .map(|span| text_width(&span.content))
             .sum()
     }
 
@@ -161,22 +189,8 @@ fn expand_line_tabs(mut line: Line<'static>) -> Line<'static> {
 }
 
 fn build_linear_map(source: &str, gutter_cols: usize) -> Vec<(usize, usize)> {
-    let mut map = vec![(0usize, 0usize); gutter_cols];
-    let mut last_content: Option<usize> = None;
-    for (byte_index, ch) in source.char_indices() {
-        let width = cell_width(ch);
-        let byte_end = byte_index + ch.len_utf8();
-        if width == 0 {
-            if let Some(index) = last_content {
-                map[index].1 = byte_end;
-            }
-            continue;
-        }
-        for _ in 0..width {
-            map.push((byte_index, byte_end));
-        }
-        last_content = Some(map.len() - 1);
-    }
+    let mut map = vec![(0, 0); gutter_cols];
+    extend_source_map(&mut map, source, 0);
     map
 }
 
@@ -288,23 +302,18 @@ pub fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(usize, 
     if column < rendered.gutter_cols {
         return None;
     }
-    let text: String = rendered
-        .line
-        .spans
-        .iter()
-        .map(|span| span.content.as_ref())
-        .collect();
-    if text.is_empty() {
-        return None;
-    }
-    let mut col = 0usize;
+    let mut col = 0;
     let mut cells = Vec::new();
-    for ch in text.chars() {
-        let w = cell_width(ch);
-        if w > 0 {
-            cells.push((col, col + w, ch));
+    for span in &rendered.line.spans {
+        for grapheme in span.content.graphemes(true) {
+            let width = grapheme_width(grapheme);
+            if width > 0
+                && let Some(ch) = grapheme.chars().next()
+            {
+                cells.push((col, col + width, ch));
+            }
+            col += width;
         }
-        col += w;
     }
     let index = cells
         .iter()
@@ -366,8 +375,8 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize) -> Line<'static>
     for span in &line.spans {
         let mut normal_buf = String::new();
         let mut selected_buf = String::new();
-        for ch in span.content.chars() {
-            let cw = cell_width(ch);
+        for grapheme in span.content.graphemes(true) {
+            let cw = grapheme_width(grapheme);
             let inside = if cw == 0 {
                 prev_inside
             } else {
@@ -378,7 +387,7 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize) -> Line<'static>
                 if !normal_buf.is_empty() {
                     out_spans.push(Span::styled(std::mem::take(&mut normal_buf), span.style));
                 }
-                selected_buf.push(ch);
+                selected_buf.push_str(grapheme);
             } else {
                 if !selected_buf.is_empty() {
                     out_spans.push(Span::styled(
@@ -386,7 +395,7 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize) -> Line<'static>
                         selected_style,
                     ));
                 }
-                normal_buf.push(ch);
+                normal_buf.push_str(grapheme);
             }
             col += cw;
         }

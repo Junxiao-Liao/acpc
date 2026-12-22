@@ -19,7 +19,9 @@ pub(crate) fn pad_display_width(text: &str, target: usize) -> String {
 }
 
 pub(crate) fn sanitize_single_line(text: &str) -> String {
-    sanitize_terminal_text(text).replace('\n', " ")
+    sanitize_terminal_text(text)
+        .replace('\n', " ")
+        .replace('\t', "    ")
 }
 
 pub(crate) fn sanitize_terminal_text(text: &str) -> String {
@@ -48,9 +50,8 @@ pub(crate) fn sanitize_terminal_text(text: &str) -> String {
             continue;
         }
         match ch {
-            '\t' => out.push_str("    "),
+            '\t' | '\n' => out.push(ch),
             '\r' => {}
-            '\n' => out.push('\n'),
             c if c.is_control() => {}
             c => out.push(c),
         }

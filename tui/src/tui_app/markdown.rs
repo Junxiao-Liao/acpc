@@ -1,13 +1,13 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use unicode_width::UnicodeWidthStr;
+use unicode_segmentation::UnicodeSegmentation;
 
 use rust_i18n::t;
 
 use crate::strings::app;
 use crate::tui_app::markdown_inline::{InlineAtom, parse_inline_atoms, wrap_atoms};
 use crate::tui_app::markdown_table::render_table_rows;
-use crate::tui_app::selection::{RenderedLine, cell_width, text_width};
+use crate::tui_app::selection::{RenderedLine, grapheme_width, text_width};
 use crate::tui_app::theme::{
     accent_style, code_color, surface_bg, text_color, text_faint_color, text_muted_style,
     text_strong_style, tool_color,
@@ -166,7 +166,7 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
             .strip_prefix("- ")
             .or_else(|| trimmed.strip_prefix("* "))
         {
-            let indent_len = raw[..raw.len() - trimmed.len()].width();
+            let indent_len = text_width(&raw[..raw.len() - trimmed.len()]);
             let indent = " ".repeat(indent_len.min(8));
             let first_prefix = format!("  {indent}• ");
             let cont_prefix = format!("  {indent}  ");
@@ -236,20 +236,19 @@ fn push_wrapped_styled(
         let mut spans = vec![Span::styled(prefix.to_owned(), prefix_style)];
         let base_byte = row.first().map(|atom| atom.byte).unwrap_or(0);
         let mut col_to_source_range = vec![(0usize, 0usize); prefix_cols];
+        let mut last_width = 0;
         for atom in &row {
             let start = atom.byte.saturating_sub(base_byte);
-            let end = start + atom.ch.len_utf8();
+            let end = start + atom.text.len();
             if atom.width == 0 {
-                if let Some(last) = col_to_source_range.last_mut()
-                    && last.1 > last.0
-                {
-                    last.1 = end;
+                let previous_start = col_to_source_range.len() - last_width;
+                for (_, last_end) in &mut col_to_source_range[previous_start..] {
+                    *last_end = end;
                 }
                 continue;
             }
-            for _ in 0..atom.width {
-                col_to_source_range.push((start, end));
-            }
+            last_width = atom.width;
+            col_to_source_range.extend(std::iter::repeat_n((start, end), atom.width));
         }
         let mut run = String::new();
         let mut run_style = None;
@@ -263,7 +262,7 @@ fn push_wrapped_styled(
             if run_style != Some(atom.style) {
                 run_style = Some(atom.style);
             }
-            run.push(atom.ch);
+            run.push_str(atom.text);
         }
         if !run.is_empty() {
             spans.push(Span::styled(run, run_style.unwrap_or(base)));
@@ -282,7 +281,7 @@ fn push_wrapped_styled(
     }
 }
 
-fn row_source_slice(source: &str, row: &[InlineAtom]) -> String {
+fn row_source_slice(source: &str, row: &[InlineAtom<'_>]) -> String {
     let Some(first) = row.first() else {
         return String::new();
     };
@@ -290,7 +289,7 @@ fn row_source_slice(source: &str, row: &[InlineAtom]) -> String {
         return String::new();
     };
     let start = first.byte.min(source.len());
-    let end = (last.byte + last.ch.len_utf8()).min(source.len());
+    let end = (last.byte + last.text.len()).min(source.len());
     if start >= end {
         return String::new();
     }
@@ -304,13 +303,13 @@ pub fn wrap_source_plain(text: &str, max_width: usize) -> Vec<String> {
     let mut rows = Vec::new();
     let mut current = String::new();
     let mut used = 0usize;
-    for ch in text.chars() {
-        let cw = cell_width(ch);
+    for grapheme in text.graphemes(true) {
+        let cw = grapheme_width(grapheme);
         if !current.is_empty() && used + cw > max_width {
             rows.push(std::mem::take(&mut current));
             used = 0;
         }
-        current.push(ch);
+        current.push_str(grapheme);
         used += cw;
     }
     rows.push(current);

@@ -261,6 +261,9 @@ impl PtySessionHandle {
     pub async fn wait_for_text(&self, needle: &str, timeout_secs: u64) -> anyhow::Result<()> {
         let deadline = Instant::now() + Duration::from_secs(timeout_secs);
         loop {
+            let notified = self.inner.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             if self.screen_text().contains(needle) {
                 return Ok(());
             }
@@ -271,16 +274,34 @@ impl PtySessionHandle {
                     self.screen_text()
                 );
             }
-            if tokio::time::timeout(remaining, self.inner.notify.notified())
-                .await
-                .is_err()
-            {
+            if tokio::time::timeout(remaining, notified).await.is_err() {
                 anyhow::bail!(
                     "timed out waiting for screen text {needle:?}; screen:\n{}",
                     self.screen_text()
                 );
             }
         }
+    }
+
+    pub async fn wait_for_clipboard(&self, previous: usize) -> anyhow::Result<String> {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let notified = self.inner.notify.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                if let Some(payload) = self.clipboard_decoded().into_iter().nth(previous) {
+                    return payload;
+                }
+                notified.await;
+            }
+        })
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "timed out waiting for clipboard copy after {previous} payloads; screen:\n{}",
+                self.screen_text()
+            )
+        })
     }
 
     pub async fn wait_exit(self, timeout_secs: u64) -> anyhow::Result<PtyOutcome> {

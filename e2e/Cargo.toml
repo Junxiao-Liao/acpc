@@ -25,4 +25,5 @@ vt100 = "0.18"
 
 [dev-dependencies]
 jsonschema = "0.62"
+unicode-width = "0.2"
 toml.workspace = true
