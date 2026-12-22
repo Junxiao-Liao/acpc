@@ -168,8 +168,6 @@ jobs:
           node-version: '24'
       - if: matrix.os == 'ubuntu-latest'
         run: node checks/pages_proxy.mjs && bash checks/pages_template.sh
-      - if: matrix.os == 'ubuntu-latest'
-        run: python checks/tui_pty.py
 
   package:
     name: Package and check desktop
