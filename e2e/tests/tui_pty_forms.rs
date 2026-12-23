@@ -662,16 +662,13 @@ async fn question_form_acceptance() -> anyhow::Result<()> {
 
     pty.write_str("question test\r")?;
     wait_screen(&pty, "Which storage engine?", 6).await?;
+    wait_screen(&pty, "1-9/Enter select", 6).await?;
     let screen = pty.screen_text();
     assert!(
         screen.contains("Single choice"),
         "single-choice badge missing:\n{screen}"
     );
     assert!(screen.contains("○"), "radio glyphs missing:\n{screen}");
-    assert!(
-        screen.contains("1-9/Enter select"),
-        "single-choice footer missing:\n{screen}"
-    );
     pty.write_str("n")?;
     pty.write_str("storage note")?;
     pty.write_str("\r")?;
