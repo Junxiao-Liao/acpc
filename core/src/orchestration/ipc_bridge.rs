@@ -254,7 +254,11 @@ async fn write_response(
 
 #[cfg(unix)]
 fn endpoint() -> IpcEndpoint {
-    let directory = std::env::temp_dir().join(format!("acpc-subagent-{}", Uuid::new_v4()));
+    let token = format!("acpc-subagent-{}", Uuid::new_v4());
+    let mut directory = std::env::temp_dir().join(&token);
+    if directory.join("control.sock").as_os_str().len() > 96 {
+        directory = std::path::Path::new("/tmp").join(&token);
+    }
     if std::fs::create_dir(&directory).is_ok() {
         use std::os::unix::fs::PermissionsExt;
         if let Ok(metadata) = std::fs::metadata(&directory) {
