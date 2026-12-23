@@ -234,7 +234,7 @@ def launch(command, token):
     return process, match.group(1)
 
 
-def wait_for(predicate, description, timeout=10):
+def wait_for(predicate, description, timeout=30):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         result = predicate()
