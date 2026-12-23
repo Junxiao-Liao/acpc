@@ -7,6 +7,9 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::orchestration::control::{ControlShared, WorkerInvocation};
+use crate::orchestration::temp_artifacts::{
+    SHIM_DIRECTORY_PREFIX, SOCKET_DIRECTORY_PREFIX, write_pid_marker,
+};
 use crate::registry::Harness;
 
 pub(crate) const SOCKET_ENV: &str = "ACPC_SUBAGENT_SOCK";
@@ -30,7 +33,7 @@ impl IpcEndpoint {
             let _ = std::fs::remove_file(path);
         }
         if let Some(path) = &self.cleanup_directory {
-            let _ = std::fs::remove_dir(path);
+            let _ = std::fs::remove_dir_all(path);
         }
     }
 }
@@ -43,8 +46,12 @@ pub(crate) struct PreparedShim {
 
 pub(crate) fn prepare_shim() -> anyhow::Result<Option<PreparedShim>> {
     let executable = std::env::current_exe()?;
-    let directory = std::env::temp_dir().join(format!("acpc-worker-bin-{}", Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("{SHIM_DIRECTORY_PREFIX}{}", Uuid::new_v4()));
     std::fs::create_dir_all(&directory)?;
+    if let Err(error) = write_pid_marker(&directory) {
+        let _ = std::fs::remove_dir(&directory);
+        return Err(error.into());
+    }
     #[cfg(windows)]
     {
         let path = directory.join("acpc-worker.cmd");
@@ -254,18 +261,10 @@ async fn write_response(
 
 #[cfg(unix)]
 fn endpoint() -> IpcEndpoint {
-    let token = format!("acpc-subagent-{}", Uuid::new_v4());
-    let mut directory = std::env::temp_dir().join(&token);
+    let name = format!("{SOCKET_DIRECTORY_PREFIX}{}", Uuid::new_v4());
+    let mut directory = std::env::temp_dir().join(&name);
     if directory.join("control.sock").as_os_str().len() > 96 {
-        directory = std::path::Path::new("/tmp").join(&token);
-    }
-    if std::fs::create_dir(&directory).is_ok() {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(metadata) = std::fs::metadata(&directory) {
-            let mut permissions = metadata.permissions();
-            permissions.set_mode(0o700);
-            let _ = std::fs::set_permissions(&directory, permissions);
-        }
+        directory = std::path::Path::new("/tmp").join(&name);
     }
     let path = directory.join("control.sock");
     IpcEndpoint {
@@ -289,6 +288,21 @@ pub(crate) async fn start_listener(
     endpoint: &IpcEndpoint,
     shared: Arc<ControlShared>,
 ) -> anyhow::Result<(IpcEndpoint, JoinHandle<()>)> {
+    if let Some(directory) = &endpoint.cleanup_directory {
+        std::fs::create_dir_all(directory)?;
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(metadata) = std::fs::metadata(directory) {
+                let mut permissions = metadata.permissions();
+                permissions.set_mode(0o700);
+                let _ = std::fs::set_permissions(directory, permissions);
+            }
+        }
+        if let Err(error) = write_pid_marker(directory) {
+            let _ = std::fs::remove_dir(directory);
+            return Err(error.into());
+        }
+    }
     let listener = tokio::net::UnixListener::bind(&endpoint.location)?;
     {
         use std::os::unix::fs::PermissionsExt;

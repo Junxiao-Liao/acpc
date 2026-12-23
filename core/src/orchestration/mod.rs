@@ -22,6 +22,7 @@ mod root_turn;
 mod shell_syntax;
 mod stream_filter;
 mod strings;
+mod temp_artifacts;
 mod tool_call;
 mod tool_copy;
 mod usage_rollup;

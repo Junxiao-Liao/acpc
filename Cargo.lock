@@ -39,6 +39,7 @@ dependencies = [
  "dirs",
  "futures-util",
  "hex",
+ "nix 0.31.4",
  "reqwest",
  "rust-i18n",
  "serde",

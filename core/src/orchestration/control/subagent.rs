@@ -7,6 +7,7 @@ impl SubagentControl {
     }
 
     pub(crate) fn new() -> Self {
+        crate::orchestration::temp_artifacts::scavenge_orphans_once();
         let endpoint = IpcEndpoint::new();
         Self {
             owner: Arc::new(ControlOwner {
