@@ -314,7 +314,7 @@ async fn secret_chat_expiry_stops_active_turn_stream_and_releases_slot() -> anyh
         })],
     }];
     let fixture = write_fixture(prompts)?;
-    let env = vec![("ACPC_SECRET_CHAT_LIFETIME_MS".to_owned(), "700".to_owned())];
+    let env = vec![("ACPC_SECRET_CHAT_LIFETIME_MS".to_owned(), "3000".to_owned())];
     let (host, token) =
         HostedHost::start_secret_chat_host(fixture.root.path(), &fixture.runtime, &env).await?;
     let (status, body) = create_chat(&host, &token).await?;
@@ -325,8 +325,8 @@ async fn secret_chat_expiry_stops_active_turn_stream_and_releases_slot() -> anyh
         .context("missing expires_at_ms")?;
     let lifetime = expires_at_ms - now_ms();
     assert!(
-        (0..2000).contains(&lifetime),
-        "expires_at_ms did not reflect the 700ms override: {lifetime}"
+        (2000..4000).contains(&lifetime),
+        "expires_at_ms did not reflect the 3000ms override: {lifetime}"
     );
     let (status, body) = host
         .api_json(
