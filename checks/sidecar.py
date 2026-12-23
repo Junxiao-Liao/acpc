@@ -156,11 +156,11 @@ def fixture():
                 if prompt_count == 1:
                     if scenario == "approvals":
                         answer_prompt(request_id, session, dispatch([
-                            {"action": "spawn", "worker": "alpha", "task": "alpha-task"},
-                            {"action": "spawn", "worker": "beta", "task": "beta-task"},
+                            {"action": "delegate", "label": "alpha", "task": "alpha-task"},
+                            {"action": "delegate", "label": "beta", "task": "beta-task"},
                         ]))
                     elif scenario == "stop":
-                        answer_prompt(request_id, session, dispatch([{"action": "spawn", "worker": "helper", "task": "hold-task"}]))
+                        answer_prompt(request_id, session, dispatch([{"action": "delegate", "label": "helper", "task": "hold-task"}]))
                     else:
                         answer_prompt(request_id, session, "lead final")
                 else:
