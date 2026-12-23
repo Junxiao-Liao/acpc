@@ -175,13 +175,14 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
             }
         }
         Failure::Crash => {
-            assert!(report.contains("harness connection closed"), "{report}");
+            assert!(report.contains("exited with code 9"), "{report}");
             assert!(!report.contains("failed to start"), "{report}");
         }
         Failure::ExitBeforeInitialize => {
             assert!(report.contains("failed to start"), "{report}");
             assert!(
                 report.contains("harness connection closed")
+                    || report.contains("exited with code")
                     || report.contains("failed to write harness input"),
                 "{report}"
             );

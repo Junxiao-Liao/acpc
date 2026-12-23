@@ -182,9 +182,7 @@ async fn supervise_process(parts: Supervision) {
     };
     let failed = end.failed();
     let output_closed = end.output_closed();
-    if let Some(error) = end.into_error() {
-        let _ = incoming.send(Err(error)).await;
-    }
+    let end_error = end.into_error();
     let exited_before_kill = child.try_wait().ok().flatten();
     let _ = child.start_kill();
     let status = child.wait().await.ok();
@@ -197,6 +195,15 @@ async fn supervise_process(parts: Supervision) {
     if failed || spontaneous_status.is_some() {
         stderr_capture.note_exit(exit_code);
     }
+    let process_lost = output_closed || exited_before_kill.is_some();
+    let terminal = if process_lost {
+        Some(anyhow!(exit_message(&command_label, exit_code)))
+    } else {
+        end_error
+    };
+    if let Some(error) = terminal {
+        let _ = incoming.try_send(Err(error));
+    }
     if tokio::time::timeout(std::time::Duration::from_secs(2), drain)
         .await
         .is_err()
@@ -207,23 +214,7 @@ async fn supervise_process(parts: Supervision) {
     let closed_output_without_clean_exit = output_closed && exit_code != Some(0);
     if exited_with_error || closed_output_without_clean_exit {
         let tail = stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES);
-        let message = exit_code.map_or_else(
-            || {
-                t!(
-                    PROCESS_OUTPUT_CLOSED,
-                    command_label = command_label.as_str()
-                )
-                .to_string()
-            },
-            |code| {
-                t!(
-                    PROCESS_EXITED,
-                    command_label = command_label.as_str(),
-                    code = code
-                )
-                .to_string()
-            },
-        );
+        let message = exit_message(&command_label, exit_code);
         log_error(
             "harness",
             "unexpected_exit",
@@ -236,6 +227,13 @@ async fn supervise_process(parts: Supervision) {
             })),
         );
     }
+}
+
+fn exit_message(command_label: &str, exit_code: Option<i32>) -> String {
+    exit_code.map_or_else(
+        || t!(PROCESS_OUTPUT_CLOSED, command_label = command_label).to_string(),
+        |code| t!(PROCESS_EXITED, command_label = command_label, code = code).to_string(),
+    )
 }
 
 async fn write_frames(

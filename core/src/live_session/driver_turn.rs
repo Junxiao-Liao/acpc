@@ -427,6 +427,9 @@ fn remove_forwarded_steer(forwarded: &mut VecDeque<String>, text: &str) {
 fn is_fatal_driver_error(error: &anyhow::Error) -> bool {
     let text = format!("{error:#}").to_ascii_lowercase();
     text.contains("harness connection closed")
+        || (text.contains("harness process")
+            && (text.contains("exited with code")
+                || text.contains("closed its output before shutdown")))
         || text.contains("session history write failed")
         || text.contains("session history writer closed")
         || text.contains("failed to write harness input")

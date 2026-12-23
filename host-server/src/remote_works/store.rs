@@ -32,6 +32,8 @@ use crate::web_push::WebPushService;
 
 const MAX_WORKS_PER_OWNER: usize = 16;
 const MAX_BUFFERED_EVENTS: usize = 4096;
+#[cfg(target_os = "linux")]
+const HOSTED_DEATH_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 
 type PendingReply = oneshot::Sender<Result<Value, ApiError>>;
 
@@ -255,11 +257,14 @@ impl RemoteWorks {
         let push_owner = owner.clone();
         let live = self.inner.live.clone();
         let live_owner = owner.clone();
+        let watcher_session = session.clone();
+        let watcher_works = Arc::clone(&self.inner);
         tokio::spawn(async move {
             let Ok(mut subscription) = watcher_store.subscribe(id, 0).await else {
                 return;
             };
             let mut closed_watch = closed_rx;
+            let mut death_poll = tokio::time::interval(HOSTED_DEATH_POLL_INTERVAL);
             loop {
                 tokio::select! {
                     batch = subscription.next_batch() => {
@@ -280,6 +285,21 @@ impl RemoteWorks {
                         if *closed_watch.borrow() {
                             break;
                         }
+                    }
+                    _ = death_poll.tick() => {
+                        if !watcher_session.is_finished().await {
+                            continue;
+                        }
+                        {
+                            let mut works = watcher_works.works.lock().await;
+                            if let Some(entry) = works.get_mut(&id) {
+                                entry.summary.active = false;
+                                entry.changes.send_replace(());
+                                entry.closed.send_replace(true);
+                            }
+                        }
+                        live.notify(&live_owner);
+                        break;
                     }
                 }
             }

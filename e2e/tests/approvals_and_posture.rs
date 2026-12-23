@@ -172,7 +172,7 @@ async fn transport_loss_cancels_pending_permission() {
     command.args(["--harness", "approval", "--cwd", &workspace]);
     let mut run = InteractiveRun::spawn(&mut command).expect("spawn interactive acpc");
     run.write_line("hello").await.expect("write hello");
-    run.wait_stderr_count("harness connection closed", 1, 15)
+    run.wait_stderr_count("exited with code 0", 1, 15)
         .await
         .expect("transport error surfaced");
     run.close_stdin();
@@ -180,7 +180,7 @@ async fn transport_loss_cancels_pending_permission() {
     assert_ne!(code, Some(0), "transport loss unexpectedly succeeded");
     let stderr = run.stderr_text();
     assert!(
-        stderr.contains("harness connection closed"),
+        stderr.contains("exited with code 0"),
         "actual transport error missing: {stderr}"
     );
     world.assert_clean_fixture();

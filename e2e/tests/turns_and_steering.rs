@@ -303,7 +303,7 @@ async fn transport_loss_discards_waiting_prompts() {
         .await
         .expect("second prompt queued");
     std::fs::write(&release, b"close").expect("release marker");
-    run.wait_stderr_count("harness connection closed", 1, 15)
+    run.wait_stderr_count("exited with code 0", 1, 15)
         .await
         .expect("transport-loss error surfaced");
     run.close_stdin();
@@ -311,7 +311,7 @@ async fn transport_loss_discards_waiting_prompts() {
     assert_ne!(code, Some(0), "transport-loss run unexpectedly succeeded");
     let stderr = run.stderr_text();
     assert!(
-        stderr.contains("harness connection closed"),
+        stderr.contains("exited with code 0"),
         "transport-loss error missing: {stderr}"
     );
     world.assert_clean_fixture();
@@ -350,5 +350,56 @@ async fn transport_loss_discards_waiting_prompts() {
         turn_events[2]["turn_id"].as_str(),
         turn_events[4]["turn_id"].as_str(),
         "discarded turn id mismatch"
+    );
+}
+
+#[tokio::test]
+async fn idle_harness_exit_is_reported_without_input() {
+    let world = AcpcWorld::new();
+    let release = world.path("exit-now");
+    let mut scenario = turns_scenario(&world, FakeVersion::V1);
+    scenario.prompts = vec![PromptScript {
+        expect_text: Some("first".into()),
+        ack: None,
+        steps: vec![
+            Step::Text {
+                text: "first answer".into(),
+            },
+            Step::Finish { stop_reason: None },
+            Step::WaitFile {
+                path: release.display().to_string(),
+                timeout_ms: Some(30_000),
+            },
+            Step::Exit { code: 3 },
+        ],
+    }];
+    world.seed_fake_harness("turns", &scenario);
+    let workspace = world.workspace.display().to_string();
+    let mut command = world.command();
+    command.args(["--harness", "turns", "--cwd", &workspace]);
+    let mut run = InteractiveRun::spawn(&mut command).expect("spawn interactive acpc");
+    run.write_line("first").await.expect("write first");
+    run.wait_stdout_text("first answer", 10)
+        .await
+        .expect("first answer streamed");
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    std::fs::write(&release, b"exit").expect("release marker");
+    run.wait_stderr_count("Session ended:", 1, 15)
+        .await
+        .expect("idle harness exit reported without further input");
+    let code = run.wait_exit(15).await.expect("exit");
+    assert_ne!(code, Some(0), "idle harness exit unexpectedly succeeded");
+    let stderr = run.stderr_text();
+    assert!(
+        stderr.contains("exited with code 3"),
+        "exit detail missing: {stderr}"
+    );
+    world.assert_clean_fixture();
+    let session_id = acpc_e2e::session_id_from_stderr(&stderr).expect("session id");
+    let events = world.replay_events(&session_id, None).await;
+    assert_eq!(
+        events.last().and_then(|event| event["kind"].as_str()),
+        Some("prompt_finished"),
+        "idle-exit replay did not end in prompt_finished: {events:?}"
     );
 }

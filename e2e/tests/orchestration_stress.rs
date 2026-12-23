@@ -620,7 +620,7 @@ async fn sigkill_middle_tier_cascades_cleanup_to_leaf_workers() -> anyhow::Resul
     assert_eq!(outcome.label, "coordinator");
     assert_eq!(outcome.status, AssignmentOutcomeStatus::Failed);
     assert!(
-        outcome.report.contains("harness connection closed"),
+        outcome.report.contains("closed its output before shutdown"),
         "middle failure report missing connection detail: {outcome:?}"
     );
     assert!(join.complete, "join payload was not terminal: {join:?}");

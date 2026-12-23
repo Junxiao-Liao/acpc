@@ -247,15 +247,30 @@ pub async fn run_plain_or_oneshot(
             Line(Option<String>),
             Bridge(BridgeCommand),
             Interrupt,
+            HarnessIdle(anyhow::Result<Option<serde_json::Value>>),
         }
         let next = tokio::select! {
             biased;
             Some(cmd) = recv_bridge(&mut bridge) => IdleInput::Bridge(cmd),
             _ = tokio::signal::ctrl_c() => IdleInput::Interrupt,
+            idle = session.receive_idle_update() => IdleInput::HarnessIdle(idle),
             line = lines.next_line() => IdleInput::Line(line?),
         };
         match next {
             IdleInput::Interrupt => break Ok(()),
+            IdleInput::HarnessIdle(Err(error)) => {
+                eprintln!(
+                    "{}",
+                    t!(cli::PLAIN_SESSION_ENDED, error = format!("{error:#}"))
+                );
+                break Err(error);
+            }
+            IdleInput::HarnessIdle(Ok(Some(update))) => {
+                let _ = store
+                    .append(logical_session_id, Event::AgentUpdate { update })
+                    .await;
+            }
+            IdleInput::HarnessIdle(Ok(None)) => {}
             IdleInput::Bridge(cmd) => {
                 let previous_harness = context.current_harness.clone();
                 handle_plain_bridge_command(

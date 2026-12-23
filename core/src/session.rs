@@ -102,7 +102,7 @@ impl Session {
         self.delegation = None;
     }
 
-    pub(crate) async fn receive_idle_update(&mut self) -> anyhow::Result<Option<Value>> {
+    pub async fn receive_idle_update(&mut self) -> anyhow::Result<Option<Value>> {
         match self.peer.receive().await? {
             RpcMessage::Notification { method, params }
                 if method == "session/update"

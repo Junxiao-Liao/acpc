@@ -250,6 +250,7 @@ Examples:
 "cli.plain.form_actions_line" = "Use /answer <JSON object>, /decline, or /cancel."
 "cli.plain.message_cleared" = "\n[message cleared]\n"
 "cli.plain.message_replaced" = "\n[message replaced]\n%{text}"
+"cli.plain.session_ended" = "Session ended: %{error}"
 
 "cli.worker.report_line" = "%{title} report: %{text}"
 "cli.worker.subagent_line" = "Subagent %{title}: %{state}%{suffix}"

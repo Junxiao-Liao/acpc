@@ -550,8 +550,8 @@ async fn exit_during_prompt_v2() {
         "acpc unexpectedly succeeded when the child exited during an active prompt"
     );
     assert!(
-        completed.stderr.contains("harness connection closed"),
-        "exit-during-prompt stderr lacked connection closure: {}",
+        completed.stderr.contains("exited with code 0"),
+        "exit-during-prompt stderr lacked process exit detail: {}",
         completed.stderr
     );
     world.assert_clean_fixture();
