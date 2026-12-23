@@ -353,7 +353,13 @@ pub fn read_jsonl(path: &Path) -> anyhow::Result<Vec<Value>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error.into()),
     };
-    text.lines()
+    let complete = match text.rfind('\n') {
+        Some(end) if end + 1 < text.len() => &text[..end],
+        Some(_) => &text[..],
+        None => "",
+    };
+    complete
+        .lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| serde_json::from_str(line).map_err(Into::into))
         .collect()

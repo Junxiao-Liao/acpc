@@ -50,8 +50,14 @@ pub fn orchestration_capability_scenario(
 }
 
 pub fn read_jsonl(path: &PathBuf) -> Vec<Value> {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
+    let content = std::fs::read_to_string(path).unwrap_or_default();
+    let complete = match content.rfind('\n') {
+        Some(end) if end + 1 < content.len() => &content[..end],
+        Some(_) => &content[..],
+        None if content.trim().is_empty() => "",
+        None => "",
+    };
+    complete
         .lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| serde_json::from_str(line).expect("fixture record json"))
