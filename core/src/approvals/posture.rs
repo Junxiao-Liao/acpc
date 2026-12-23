@@ -163,7 +163,31 @@ fn path_within(root: &std::path::Path, target: &str) -> bool {
     } else {
         root.join(target_path)
     };
-    normalize_lexically(&absolute).starts_with(normalize_lexically(root))
+    let resolved_target = resolve_symlinks(&absolute);
+    let resolved_root = resolve_symlinks(root);
+    resolved_target.starts_with(&resolved_root)
+}
+
+fn resolve_symlinks(path: &std::path::Path) -> std::path::PathBuf {
+    let mut missing = Vec::new();
+    let mut cursor = path;
+    loop {
+        if cursor.exists() {
+            let mut resolved =
+                std::fs::canonicalize(cursor).unwrap_or_else(|_| cursor.to_path_buf());
+            for component in missing.iter().rev() {
+                resolved.push(component);
+            }
+            return normalize_lexically(&resolved);
+        }
+        match (cursor.file_name(), cursor.parent()) {
+            (Some(name), Some(parent)) => {
+                missing.push(name.to_os_string());
+                cursor = parent;
+            }
+            _ => return normalize_lexically(path),
+        }
+    }
 }
 
 fn normalize_lexically(path: &std::path::Path) -> std::path::PathBuf {
