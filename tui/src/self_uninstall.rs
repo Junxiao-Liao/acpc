@@ -117,18 +117,35 @@ fn remove_path_entries(install_dir: &Path) {
     let Some(dir_str) = install_dir.to_str() else {
         return;
     };
+    let canonical_install =
+        fs::canonicalize(install_dir).unwrap_or_else(|_| install_dir.to_path_buf());
     let exact_line = format!("export PATH=\"{dir_str}:$PATH\"");
+    let refers_to_install = |line: &str| {
+        let trimmed = line.trim();
+        if trimmed == exact_line {
+            return true;
+        }
+        let Some(dir) = trimmed
+            .strip_prefix("export PATH=\"")
+            .and_then(|rest| rest.strip_suffix(":$PATH\""))
+        else {
+            return false;
+        };
+        fs::canonicalize(dir)
+            .map(|resolved| resolved == canonical_install)
+            .unwrap_or(false)
+    };
     for name in [".zshrc", ".bashrc", ".profile"] {
         let profile = home.join(name);
         let Ok(content) = fs::read_to_string(&profile) else {
             continue;
         };
-        if !content.lines().any(|line| line.trim() == exact_line) {
+        if !content.lines().any(&refers_to_install) {
             continue;
         }
         let filtered: Vec<&str> = content
             .lines()
-            .filter(|line| line.trim() != exact_line)
+            .filter(|line| !refers_to_install(line))
             .collect();
         let mut updated = filtered.join("\n");
         if content.ends_with('\n') && !updated.is_empty() {
