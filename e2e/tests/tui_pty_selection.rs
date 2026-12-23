@@ -1,8 +1,12 @@
+mod tui_support;
+
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, finish, text};
 use acpc_e2e::pty::PtySession;
 use acpc_e2e::resolve_acpc_bin;
 use unicode_width::UnicodeWidthStr;
+
+use tui_support::exit_tui;
 
 const CJK_TARGET: &str = "\u{89e3}\u{51b3}\u{201c}\u{8282}\u{7701}\u{4ee3}\u{5e01} vs \u{9a8c}\u{8bc1}\u{8f93}\u{51fa}\u{201d}";
 
@@ -84,10 +88,10 @@ async fn transcript_copy_matches_mouse_columns_and_keeps_tabs() -> anyhow::Resul
             "copy of {displayed:?}"
         );
     }
-    pty.write(b"\x1b[27u\x03")?;
-    pty.wait_for_text("Press Ctrl+C again to exit.", 5).await?;
-    pty.write(b"\x03")?;
-    assert!(pty.wait_exit(5).await?.status.success());
+    pty.write(b"\x1b[27u")?;
+    exit_tui(&pty).await?;
+    let outcome = pty.wait_exit(10).await?;
+    assert!(outcome.status.success());
     world.assert_clean_fixture();
     Ok(())
 }
