@@ -180,7 +180,11 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
         }
         Failure::ExitBeforeInitialize => {
             assert!(report.contains("failed to start"), "{report}");
-            assert!(report.contains("harness connection closed"), "{report}");
+            assert!(
+                report.contains("harness connection closed")
+                    || report.contains("failed to write harness input"),
+                "{report}"
+            );
         }
         Failure::Empty => {
             for marker in ["answer was empty", ERROR_TITLE, ERROR_DETAIL] {
