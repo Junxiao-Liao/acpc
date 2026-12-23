@@ -7,9 +7,9 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::orchestration::control::{ControlShared, WorkerInvocation};
-use crate::orchestration::temp_artifacts::{
-    SHIM_DIRECTORY_PREFIX, SOCKET_DIRECTORY_PREFIX, write_pid_marker,
-};
+#[cfg(unix)]
+use crate::orchestration::temp_artifacts::SOCKET_DIRECTORY_PREFIX;
+use crate::orchestration::temp_artifacts::{SHIM_DIRECTORY_PREFIX, write_pid_marker};
 use crate::registry::Harness;
 
 pub(crate) const SOCKET_ENV: &str = "ACPC_SUBAGENT_SOCK";
