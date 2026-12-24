@@ -1,7 +1,7 @@
 pub mod surface;
 pub mod validation;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::acpc_world::{AcpcWorld, standard_scenario};
 use crate::fake_acp_spec::{FakeVersion, Scenario, Step};
@@ -52,7 +52,7 @@ pub fn orchestration_capability_scenario(
     (scenario, log, records)
 }
 
-pub fn read_jsonl(path: &PathBuf) -> Vec<Value> {
+pub fn read_jsonl(path: &Path) -> Vec<Value> {
     let content = std::fs::read_to_string(path).unwrap_or_default();
     let complete = match content.rfind('\n') {
         Some(end) if end + 1 < content.len() => &content[..end],
