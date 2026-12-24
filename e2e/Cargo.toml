@@ -13,7 +13,6 @@ acpc-protocol.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 base64.workspace = true
-flate2.workspace = true
 futures-util.workspace = true
 process-wrap.workspace = true
 rcgen.workspace = true
@@ -40,6 +39,7 @@ vt100.workspace = true
 nix = { workspace = true, features = ["fs", "process", "signal", "user"] }
 
 [dev-dependencies]
+flate2.workspace = true
 tar.workspace = true
 unicode-width.workspace = true
 zip.workspace = true
