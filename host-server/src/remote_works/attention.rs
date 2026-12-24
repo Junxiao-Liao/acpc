@@ -19,7 +19,7 @@ enum Source {
 #[cfg(target_os = "linux")]
 fn attention_source_of(entry: &super::store::WorkEntry) -> Source {
     match &entry.backend {
-        WorkBackend::Bridged(state) => Source::Bridged(std::sync::Arc::clone(state)),
+        WorkBackend::Bridged(state) => Source::Bridged(Arc::clone(state)),
         WorkBackend::Hosted { session, .. } => Source::Hosted(session.clone()),
     }
 }
@@ -27,7 +27,7 @@ fn attention_source_of(entry: &super::store::WorkEntry) -> Source {
 #[cfg(not(target_os = "linux"))]
 fn attention_source_of(entry: &super::store::WorkEntry) -> Source {
     let WorkBackend::Bridged(state) = &entry.backend;
-    Source::Bridged(state.clone())
+    Source::Bridged(Arc::clone(state))
 }
 
 #[cfg(target_os = "linux")]
