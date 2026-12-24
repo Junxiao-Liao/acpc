@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use acpc_core::{
-    Harness, HarnessProbeResult, LocalEventStore, LocalSettings, RegistryCatalogSnapshot,
-    TierPreferenceValues, cached_registry_catalog, probe_harness_auto,
+    DEFAULT_MODEL_EFFORT_KEY, Harness, HarnessProbeResult, LocalEventStore, LocalSettings,
+    RegistryCatalogSnapshot, TierPreferenceValues, cached_registry_catalog, probe_harness_auto,
     probe_harness_auto_for_model, record_model_effort_options, sync_official_registry,
 };
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
@@ -121,7 +121,7 @@ async fn load_tier_preferences<'a>(
     for harness_id in harness_ids {
         for tier in [Tier::Lead, Tier::Middle, Tier::Worker] {
             if let Ok(preference) = store.get_tier_preferences(tier, harness_id).await
-                && preference.model_id.is_some()
+                && (preference.model_id.is_some() || preference.effort.is_some())
             {
                 values.insert((tier, harness_id.clone()), preference);
             }
@@ -281,6 +281,10 @@ pub fn spawn_probe_harness(
                                 result.effort_options.clone(),
                             )
                             .await;
+                        } else if !result.effort_options.is_empty() {
+                            let _ = store
+                                .replace_harness_effort_options(id, result.effort_options.clone())
+                                .await;
                         }
                         if resolved.default_model.as_deref() == Some("default")
                             && !result
@@ -336,8 +340,8 @@ pub fn spawn_save_harness(
         mut harness,
         local_cwd,
         mut discovered_models,
-        discovered_effort_model,
-        discovered_effort_options,
+        mut discovered_effort_model,
+        mut discovered_effort_options,
         default_effort,
         auto_detect,
     } = req;
@@ -363,6 +367,17 @@ pub fn spawn_save_harness(
                 if discovered_models.is_empty() && !probe.models.is_empty() {
                     discovered_models = probe.models;
                 }
+                if discovered_effort_options.is_empty() {
+                    let probe_effort_model = probe.current_model;
+                    if discovered_effort_model.is_none()
+                        || discovered_effort_model == probe_effort_model
+                    {
+                        if discovered_effort_model.is_none() {
+                            discovered_effort_model = probe_effort_model;
+                        }
+                        discovered_effort_options = probe.effort_options;
+                    }
+                }
             }
         }
         if let Some(old_id) = original_id
@@ -383,10 +398,16 @@ pub fn spawn_save_harness(
                         discovered_effort_options.clone(),
                     )
                     .await;
+                } else if !discovered_effort_options.is_empty() {
+                    let _ = store
+                        .replace_harness_effort_options(&id, discovered_effort_options.clone())
+                        .await;
                 }
-                if let (Some(model_id), Some(effort)) =
-                    (harness.default_model.as_deref(), default_effort.as_deref())
-                {
+                if let Some(effort) = default_effort.as_deref() {
+                    let model_id = harness
+                        .default_model
+                        .as_deref()
+                        .unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
                     let _ = store.set_model_effort(&id, model_id, effort).await;
                 }
                 None

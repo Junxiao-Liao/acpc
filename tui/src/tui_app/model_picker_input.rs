@@ -24,18 +24,13 @@ pub fn apply_model_picker_choice(
                 && let crate::tui_app::overlay_state::Overlay::Tiers(screen) =
                     return_overlay.as_mut()
             {
-                if chosen_id.is_empty() {
-                    screen.draft.set_model(tier, String::new());
+                let changed = screen.draft.model(tier) != chosen_id;
+                screen.draft.set_model(tier, chosen_id);
+                if changed {
                     screen.draft.set_effort(tier, String::new());
-                } else {
-                    let changed = screen.draft.model(tier) != chosen_id;
-                    screen.draft.set_model(tier, chosen_id);
-                    if changed {
-                        screen.draft.set_effort(tier, String::new());
-                    }
-                    if let Some(effort) = effort {
-                        screen.draft.set_effort(tier, effort);
-                    }
+                }
+                if let Some(effort) = effort {
+                    screen.draft.set_effort(tier, effort);
                 }
             }
             UiAction::None
@@ -53,18 +48,13 @@ pub fn apply_model_picker_choice(
                         effort: String::new(),
                     }
                 });
-                if chosen_id.is_empty() {
-                    entry.model = String::new();
+                let changed = entry.model != chosen_id;
+                entry.model = chosen_id;
+                if changed {
                     entry.effort = String::new();
-                } else {
-                    let changed = entry.model != chosen_id;
-                    entry.model = chosen_id;
-                    if changed {
-                        entry.effort = String::new();
-                    }
-                    if let Some(effort) = effort {
-                        entry.effort = effort;
-                    }
+                }
+                if let Some(effort) = effort {
+                    entry.effort = effort;
                 }
             }
             UiAction::None

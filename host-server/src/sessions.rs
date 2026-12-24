@@ -1,7 +1,7 @@
 use acpc_core::orchestration::{OrchestrationTier, open_delegated_connection};
 use acpc_core::{
     LiveSession, NativeConnection, Peer, clear_placeholder_default_model, connect,
-    record_session_model_effort_options, restore_remembered_thought_level,
+    record_session_model_effort_options, restore_remembered_thought_level_for_tier,
 };
 use acpc_protocol::events::Event;
 use axum::Json;
@@ -165,30 +165,14 @@ async fn create_session_inner(
     {
         record_session_model_effort_options(&session, &state.store, &harness_id).await;
     }
-    let tier_effort = match requested_model.as_deref() {
-        Some(model_id) => state
-            .store
-            .get_tier_model_effort(
-                acpc_protocol::orchestration::Tier::Lead,
-                &harness_id,
-                model_id,
-            )
-            .await
-            .ok()
-            .flatten(),
-        None => None,
-    };
-    if let Some(level) = tier_effort {
-        let _ = session.set_thought_level(&level).await;
-    } else {
-        restore_remembered_thought_level(
-            &mut session,
-            &state.store,
-            &harness_id,
-            requested_model.as_deref(),
-        )
-        .await;
-    }
+    restore_remembered_thought_level_for_tier(
+        &mut session,
+        &state.store,
+        &harness_id,
+        requested_model.as_deref(),
+        Some(acpc_protocol::orchestration::Tier::Lead),
+    )
+    .await;
     let initial_mode = match apply_initial_mode(&mut session, &settings.approval_mode).await {
         Ok(mode) => mode,
         Err(error) => {

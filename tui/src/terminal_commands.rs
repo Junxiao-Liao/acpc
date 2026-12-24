@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use acpc_core::LocalEventStore;
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore};
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_protocol::capabilities::HarnessLoginStatus;
 use rust_i18n::t;
@@ -93,27 +93,37 @@ pub(super) async fn handle_tier_effort_command(
         .await
         .ok()
         .and_then(|values| values.model_id);
-    let Some(model_id) = model_id else {
-        eprintln!(
-            "{}",
-            t!(cli::PLAIN_SELECT_MODEL_BEFORE_EFFORT, tier = tier.as_str())
-        );
-        return;
-    };
+    let effort_model_id = model_id
+        .clone()
+        .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
     match store
-        .set_tier_model_effort(tier, &harness_id, &model_id, level)
+        .set_tier_model_effort(tier, &harness_id, &effort_model_id, level)
         .await
     {
-        Ok(()) => eprintln!(
-            "{}",
-            t!(
-                cli::PLAIN_TIER_EFFORT_SAVED,
-                tier = tier.as_str(),
-                level = level,
-                harness = harness_id,
-                model = model_id
-            )
-        ),
+        Ok(()) => {
+            if let Some(model) = model_id {
+                eprintln!(
+                    "{}",
+                    t!(
+                        cli::PLAIN_TIER_EFFORT_SAVED,
+                        tier = tier.as_str(),
+                        level = level,
+                        harness = harness_id,
+                        model = model
+                    )
+                );
+            } else {
+                eprintln!(
+                    "{}",
+                    t!(
+                        cli::PLAIN_TIER_DEFAULT_EFFORT_SAVED,
+                        tier = tier.as_str(),
+                        level = level,
+                        harness = harness_id
+                    )
+                );
+            }
+        }
         Err(error) => eprintln!("{}", t!(cli::PLAIN_EFFORT_SAVE_FAILED, error = error)),
     }
 }

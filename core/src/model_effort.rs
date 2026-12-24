@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::local_events::LocalEventStore;
 use crate::session::Session;
+use crate::tier_preferences::{DEFAULT_MODEL_EFFORT_KEY, resolve_model_effort};
 
 pub async fn record_model_effort_options(
     store: &LocalEventStore,
@@ -26,15 +27,18 @@ pub async fn record_session_model_effort_options(
     store: &LocalEventStore,
     harness_id: &str,
 ) {
-    let Some(model_id) = session.controls().current_model.clone() else {
-        return;
-    };
     let options = session
         .controls()
         .thought_level_option()
         .and_then(|option| option.select_options().map(<[SessionConfigChoice]>::to_vec))
         .unwrap_or_default();
-    record_model_effort_options(store, harness_id, &model_id, options).await;
+    if let Some(model_id) = session.controls().current_model.clone() {
+        record_model_effort_options(store, harness_id, &model_id, options).await;
+    } else if !options.is_empty() {
+        let _ = store
+            .replace_harness_effort_options(harness_id, options)
+            .await;
+    }
 }
 
 pub async fn apply_thought_level_if_available(session: &mut Session, level: &str) -> bool {
@@ -46,16 +50,6 @@ pub async fn apply_thought_level_if_available(session: &mut Session, level: &str
         return false;
     }
     session.set_thought_level(level).await.is_ok()
-}
-
-pub async fn restore_remembered_thought_level(
-    session: &mut Session,
-    store: &LocalEventStore,
-    harness_id: &str,
-    requested_model: Option<&str>,
-) {
-    restore_remembered_thought_level_for_tier(session, store, harness_id, requested_model, None)
-        .await;
 }
 
 pub async fn restore_remembered_thought_level_for_tier(
@@ -73,27 +67,7 @@ pub async fn restore_remembered_thought_level_for_tier(
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
         .or_else(|| session.controls().current_model.clone());
-    let Some(model_id) = model_id else {
-        return;
-    };
-    let saved = match tier {
-        Some(tier) => match store
-            .get_tier_model_effort(tier, harness_id, &model_id)
-            .await
-        {
-            Ok(Some(saved)) => Some(saved),
-            _ => store
-                .get_model_effort(harness_id, &model_id)
-                .await
-                .ok()
-                .flatten(),
-        },
-        None => store
-            .get_model_effort(harness_id, &model_id)
-            .await
-            .ok()
-            .flatten(),
-    };
+    let saved = resolve_model_effort(store, harness_id, model_id.as_deref(), tier).await;
     let Some(saved) = saved else {
         return;
     };
@@ -109,12 +83,20 @@ pub async fn persist_remembered_thought_level(
     logical_session_id: Uuid,
     level: &str,
 ) {
-    let Some(model_id) = session.controls().current_model.clone() else {
-        return;
-    };
     let Ok(binding) = store.latest_binding(logical_session_id).await else {
         return;
     };
+    let preference_model = store
+        .get_tier_preferences(Tier::Lead, &binding.harness_id)
+        .await
+        .ok()
+        .and_then(|values| values.model_id);
+    let model_id = session
+        .controls()
+        .current_model
+        .clone()
+        .or(preference_model)
+        .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
     let _ = store
         .set_model_effort(&binding.harness_id, &model_id, level)
         .await;

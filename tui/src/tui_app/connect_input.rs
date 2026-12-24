@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{Harness, RegistryResolution};
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, Harness, RegistryResolution};
 use crossterm::event::{KeyCode, KeyEvent};
 
 use rust_i18n::t;
@@ -219,11 +219,12 @@ fn handle_connect_list_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiActi
                 .map(|(id, harness)| (id.clone(), harness.clone()));
             if let Some((id, harness)) = selected {
                 let models = connect.harness_models.get(&id).cloned().unwrap_or_default();
-                let default_effort = harness.default_model.as_ref().and_then(|model| {
-                    connect
-                        .harness_model_efforts
-                        .get(&id)
-                        .and_then(|efforts| efforts.get(model))
+                let default_effort = connect.harness_model_efforts.get(&id).and_then(|efforts| {
+                    harness
+                        .default_model
+                        .as_ref()
+                        .and_then(|model| efforts.get(model))
+                        .or_else(|| efforts.get(DEFAULT_MODEL_EFFORT_KEY))
                         .cloned()
                 });
                 connect.form = Some(Box::new(HarnessForm::from_existing(

@@ -39,8 +39,7 @@ pub use local_events::{EventSubscription, LocalEventStore, SessionLease, TierPre
 pub use logical_resume::resume_logical_session;
 pub use model_effort::{
     apply_thought_level_if_available, record_model_effort_options,
-    record_session_model_effort_options, restore_remembered_thought_level,
-    restore_remembered_thought_level_for_tier,
+    record_session_model_effort_options, restore_remembered_thought_level_for_tier,
 };
 pub use native_connection::NativeConnection;
 pub use peer::Peer;
@@ -50,5 +49,5 @@ pub use registry::{
 };
 pub use session::Session;
 pub use stdio::connect_process;
-pub use tier_preferences::clear_placeholder_default_model;
+pub use tier_preferences::{DEFAULT_MODEL_EFFORT_KEY, clear_placeholder_default_model};
 pub use transport::connect;

@@ -5,6 +5,8 @@ use crate::local_events::LocalEventStore;
 use crate::orchestration::OrchestrationTier;
 use crate::registry::Harness;
 
+pub const DEFAULT_MODEL_EFFORT_KEY: &str = "";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelPreferenceSource {
     ExplicitOverride,
@@ -46,6 +48,40 @@ pub async fn clear_placeholder_default_model(
         .await;
 }
 
+pub async fn resolve_model_effort(
+    store: &LocalEventStore,
+    harness_id: &str,
+    model_id: Option<&str>,
+    tier: Option<Tier>,
+) -> Option<String> {
+    let model_id = model_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if let Some(tier) = tier {
+        if let Some(model) = model_id
+            && let Ok(Some(level)) = store.get_tier_model_effort(tier, harness_id, model).await
+        {
+            return Some(level);
+        }
+        if let Ok(Some(level)) = store
+            .get_tier_model_effort(tier, harness_id, DEFAULT_MODEL_EFFORT_KEY)
+            .await
+        {
+            return Some(level);
+        }
+    }
+    if let Some(model) = model_id
+        && let Ok(Some(level)) = store.get_model_effort(harness_id, model).await
+    {
+        return Some(level);
+    }
+    store
+        .get_model_effort(harness_id, DEFAULT_MODEL_EFFORT_KEY)
+        .await
+        .ok()
+        .flatten()
+}
+
 pub async fn resolve_tier_model(
     store: &LocalEventStore,
     harness: &Harness,
@@ -84,17 +120,7 @@ pub async fn resolve_tier_model(
     } else {
         (None, ModelPreferenceSource::NativeCurrent)
     };
-    let effort = match model_id.as_deref() {
-        Some(model) => match store.get_tier_model_effort(tier, harness_id, model).await {
-            Ok(Some(level)) => Some(level),
-            _ => store
-                .get_model_effort(harness_id, model)
-                .await
-                .ok()
-                .flatten(),
-        },
-        None => None,
-    };
+    let effort = resolve_model_effort(store, harness_id, model_id.as_deref(), Some(tier)).await;
     TierModelResolution {
         model_id,
         effort,

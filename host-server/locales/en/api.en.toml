@@ -56,7 +56,6 @@ _version = 1
 "api.preferences_unavailable" = "preferences unavailable"
 "api.preference_save_failed" = "preference save failed: %{error}"
 "api.effort_preference_save_failed" = "effort preference save failed"
-"api.tier_model_required_for_effort" = "select a model for this tier before setting effort"
 "api.tier_preferences_changed" = "tier preferences changed concurrently; reload and retry"
 "api.invalid_model_id" = "invalid model id"
 "api.model_preference_save_failed" = "model preference save failed"

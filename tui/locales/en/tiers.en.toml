@@ -28,7 +28,6 @@ _version = 1
 "tiers.field_model" = "Model"
 "tiers.hint_pick" = "Enter pick"
 "tiers.inherit" = "(inherit)"
-"tiers.hint_needs_model" = "needs explicit model"
 "tiers.field_effort" = "Effort"
 "tiers.consumer_warning" = "    warning: %{harnesses} use consumer subscriptions; heavy fan-out may hit rate limits"
 "tiers.section_defaults" = "Harness Defaults"

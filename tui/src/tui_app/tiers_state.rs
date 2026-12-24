@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{DelegationPolicy, Harness, TierMode};
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, Harness, TierMode};
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::orchestration::Tier;
 
@@ -277,7 +277,11 @@ impl TiersScreen {
                     let effort = self
                         .harness_model_efforts
                         .get(id)
-                        .and_then(|efforts| efforts.get(&model))
+                        .and_then(|efforts| {
+                            efforts
+                                .get(&model)
+                                .or_else(|| efforts.get(DEFAULT_MODEL_EFFORT_KEY))
+                        })
                         .cloned()
                         .unwrap_or_default();
                     (id.clone(), HarnessDefaultDraft { model, effort })

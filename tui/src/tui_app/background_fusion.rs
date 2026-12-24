@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, LocalSettings};
+use acpc_core::{
+    ActiveOrchestration, DEFAULT_MODEL_EFFORT_KEY, LiveSession, LocalEventStore, LocalSettings,
+};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::orchestration::Tier;
 use tokio::sync::mpsc;
@@ -89,9 +91,10 @@ pub fn spawn_apply_fusion(
                 store
                     .set_harness_default_model(harness_id, default_model.as_deref())
                     .await?;
-                if let (Some(model), Some(effort)) =
-                    (default_model.as_deref(), default_effort.as_deref())
-                {
+                if let Some(effort) = default_effort.as_deref() {
+                    let model = default_model
+                        .as_deref()
+                        .unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
                     store.set_model_effort(harness_id, model, effort).await?;
                 }
             }

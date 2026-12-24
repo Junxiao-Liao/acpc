@@ -1,6 +1,7 @@
 use acpc_core::{
-    FusionProfile, Harness, LocalSettings, RegistryCatalogSnapshot, cached_registry_catalog,
-    probe_harness_auto, sync_official_registry,
+    DEFAULT_MODEL_EFFORT_KEY, FusionProfile, Harness, LocalSettings, RegistryCatalogSnapshot,
+    cached_registry_catalog, probe_harness_auto, record_model_effort_options,
+    sync_official_registry,
 };
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -18,8 +19,8 @@ use crate::strings::{
     LOCAL_SESSION_CATALOG_UNAVAILABLE, PREFERENCE_SAVE_FAILED, PREFERENCES_UNAVAILABLE,
     PROFILE_DELETION_FAILED, PROFILE_NOT_FOUND, PROFILES_UNAVAILABLE, REGISTRY_CACHE_UNAVAILABLE,
     REGISTRY_SYNC_FAILED, REGISTRY_UNAVAILABLE, SETTINGS_UNAVAILABLE, TIER_HARNESS_MISMATCH,
-    TIER_HARNESS_NOT_CONFIGURED, TIER_MODEL_REQUIRED_FOR_EFFORT, TIER_NOT_ACTIVE,
-    TIER_PREFERENCES_CHANGED, UNKNOWN_TIER, UNKNOWN_TIER_MODEL,
+    TIER_HARNESS_NOT_CONFIGURED, TIER_NOT_ACTIVE, TIER_PREFERENCES_CHANGED, UNKNOWN_TIER,
+    UNKNOWN_TIER_MODEL,
 };
 use crate::{DetailedError, HostState};
 
@@ -129,12 +130,27 @@ pub(crate) async fn probe_harness_config(
                 .as_deref()
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
-                && !result.models.is_empty()
             {
-                let _ = state
-                    .store
-                    .replace_harness_models(id, result.models.clone())
+                if !result.models.is_empty() {
+                    let _ = state
+                        .store
+                        .replace_harness_models(id, result.models.clone())
+                        .await;
+                }
+                if let Some(model_id) = result.current_model.as_deref() {
+                    record_model_effort_options(
+                        &state.store,
+                        id,
+                        model_id,
+                        result.effort_options.clone(),
+                    )
                     .await;
+                } else if !result.effort_options.is_empty() {
+                    let _ = state
+                        .store
+                        .replace_harness_effort_options(id, result.effort_options.clone())
+                        .await;
+                }
             }
             Ok(Json(json!({
                 "ok": true,
@@ -476,17 +492,10 @@ pub(crate) async fn set_tier_preferences_route(
                     EMPTY_TIER_CHANGE,
                 ));
             };
-            let target_model = saved_before.model_id.clone().or_else(|| {
-                harnesses
-                    .get(&configured)
-                    .and_then(|harness| harness.default_model().map(str::to_owned))
-            });
-            let Some(target_model) = target_model else {
-                return Err(DetailedError::message(
-                    StatusCode::CONFLICT,
-                    TIER_MODEL_REQUIRED_FOR_EFFORT,
-                ));
-            };
+            let target_model = saved_before
+                .model_id
+                .clone()
+                .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
             if body
                 .expected_revision
                 .is_some_and(|expected| expected != saved_before.revision)

@@ -1,3 +1,4 @@
+use acpc_core::DEFAULT_MODEL_EFFORT_KEY;
 use acpc_protocol::capabilities::filter_models;
 
 use rust_i18n::t;
@@ -7,6 +8,17 @@ use crate::tui_app::background::{BgResult, FusionOutcome};
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::overlay_state::{Overlay, format_cmd_line};
 use crate::tui_app::state::{ToastKind, TuiState};
+
+fn cache_probe_effort(
+    efforts: &mut std::collections::BTreeMap<String, String>,
+    model_id: String,
+    effort: String,
+) {
+    if model_id != DEFAULT_MODEL_EFFORT_KEY && efforts.contains_key(DEFAULT_MODEL_EFFORT_KEY) {
+        return;
+    }
+    efforts.entry(model_id).or_insert(effort);
+}
 
 fn apply_probe_to_connect(
     connect: &mut ConnectScreen,
@@ -34,15 +46,18 @@ fn apply_probe_to_connect(
                 .entry(id.to_owned())
                 .or_default()
                 .insert(model_id.clone(), result.effort_options.clone());
-            if let Some(effort) = result.current_effort.clone() {
-                connect
-                    .harness_model_efforts
-                    .entry(id.to_owned())
-                    .or_default()
-                    .entry(model_id.clone())
-                    .or_insert_with(|| effort.clone());
-                connect.harness_current_effort.insert(id.to_owned(), effort);
-            }
+        }
+        if let Some(effort) = result.current_effort.clone() {
+            let model_id = result
+                .current_model
+                .clone()
+                .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
+            cache_probe_effort(
+                connect.harness_model_efforts.entry(id.to_owned()).or_default(),
+                model_id,
+                effort.clone(),
+            );
+            connect.harness_current_effort.insert(id.to_owned(), effort);
         }
         if let Some((_, existing)) = connect.configured.iter_mut().find(|(hid, _)| hid == id) {
             *existing = resolved.clone();
@@ -93,15 +108,18 @@ fn apply_probe_to_tiers(
                 .entry(id.to_owned())
                 .or_default()
                 .insert(model_id.clone(), result.effort_options.clone());
-            if let Some(effort) = result.current_effort.clone() {
-                screen
-                    .harness_model_efforts
-                    .entry(id.to_owned())
-                    .or_default()
-                    .entry(model_id.clone())
-                    .or_insert_with(|| effort.clone());
-                screen.harness_current_effort.insert(id.to_owned(), effort);
-            }
+        }
+        if let Some(effort) = result.current_effort.clone() {
+            let model_id = result
+                .current_model
+                .clone()
+                .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
+            cache_probe_effort(
+                screen.harness_model_efforts.entry(id.to_owned()).or_default(),
+                model_id,
+                effort.clone(),
+            );
+            screen.harness_current_effort.insert(id.to_owned(), effort);
         }
         if let Some((_, existing)) = screen.configured.iter_mut().find(|(hid, _)| hid == id) {
             *existing = resolved.clone();
@@ -211,15 +229,18 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                                 .entry(id.to_owned())
                                 .or_default()
                                 .insert(model_id.clone(), result.effort_options.clone());
-                            if let Some(effort) = result.current_effort.clone() {
-                                cached
-                                    .harness_model_efforts
-                                    .entry(id.to_owned())
-                                    .or_default()
-                                    .entry(model_id.clone())
-                                    .or_insert_with(|| effort.clone());
-                                cached.harness_current_effort.insert(id.to_owned(), effort);
-                            }
+                        }
+                        if let Some(effort) = result.current_effort.clone() {
+                            let model_id = result
+                                .current_model
+                                .clone()
+                                .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
+                            cache_probe_effort(
+                                cached.harness_model_efforts.entry(id.to_owned()).or_default(),
+                                model_id,
+                                effort.clone(),
+                            );
+                            cached.harness_current_effort.insert(id.to_owned(), effort);
                         }
                         if let Some((_, existing)) =
                             cached.harnesses.iter_mut().find(|(hid, _)| hid == id)
@@ -283,12 +304,13 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                             picker
                                 .model_effort_options
                                 .insert(model_id.clone(), result.effort_options.clone());
-                            if let Some(effort) = result.current_effort.clone() {
-                                picker
-                                    .model_efforts
-                                    .entry(model_id.clone())
-                                    .or_insert(effort);
-                            }
+                        }
+                        if let Some(effort) = result.current_effort.clone() {
+                            let model_id = result
+                                .current_model
+                                .clone()
+                                .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
+                            cache_probe_effort(&mut picker.model_efforts, model_id, effort);
                         }
                         picker.probing_model = None;
                         if let Some(return_overlay) = picker.return_overlay.as_mut() {

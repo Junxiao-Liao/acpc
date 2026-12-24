@@ -91,9 +91,6 @@ pub fn dispatch_tiers_click(state: &mut TuiState, target: HitTarget) -> UiAction
                     UiAction::None
                 }
                 TiersRow::TierEffort(tier) => {
-                    if screen.draft.model(tier).is_empty() {
-                        return UiAction::None;
-                    }
                     let options = screen.effort_options_for_tier(tier);
                     if options.is_empty() {
                         return UiAction::None;

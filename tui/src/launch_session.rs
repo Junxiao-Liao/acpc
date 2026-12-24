@@ -7,7 +7,7 @@ use acpc_core::tier_preferences::resolve_tier_model;
 use acpc_core::{
     NativeConnection, Peer, Session, SessionLease, apply_thought_level_if_available,
     clear_placeholder_default_model, connect, record_session_model_effort_options,
-    restore_remembered_thought_level, resume_logical_session,
+    restore_remembered_thought_level_for_tier, resume_logical_session,
 };
 use acpc_protocol::events::Event;
 use acpc_protocol::orchestration::Tier;
@@ -112,11 +112,12 @@ async fn resume(
         None => false,
     };
     if !applied_effort {
-        restore_remembered_thought_level(
+        restore_remembered_thought_level_for_tier(
             &mut session,
             input.store,
             &binding.harness_id,
             requested_model.as_deref(),
+            Some(Tier::Lead),
         )
         .await;
     }
@@ -214,11 +215,12 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         None => false,
     };
     if !applied_effort {
-        restore_remembered_thought_level(
+        restore_remembered_thought_level_for_tier(
             &mut session,
             input.store,
             harness_id,
             requested_model.as_deref(),
+            Some(Tier::Lead),
         )
         .await;
     }
@@ -352,11 +354,12 @@ pub async fn fork_launch(
         None => false,
     };
     if !applied_effort {
-        restore_remembered_thought_level(
+        restore_remembered_thought_level_for_tier(
             &mut session,
             input.store,
             harness_id,
             requested_model.as_deref(),
+            Some(Tier::Lead),
         )
         .await;
     }

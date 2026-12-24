@@ -1,3 +1,4 @@
+use acpc_core::DEFAULT_MODEL_EFFORT_KEY;
 use crossterm::event::{KeyCode, KeyEvent};
 
 use rust_i18n::t;
@@ -158,12 +159,16 @@ pub fn take_connect_form_model_picker(
         model_effort_options.insert(model_id.clone(), form.probed_effort_options.clone());
     }
     let mut model_efforts = std::collections::BTreeMap::new();
-    if let (Some(model_id), Some(effort)) = (current_model.clone(), form.default_effort.clone()) {
+    if let Some(effort) = form.default_effort.clone() {
+        let model_id = current_model
+            .clone()
+            .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
         model_efforts.insert(model_id, effort);
-    } else if let (Some(model_id), Some(effort)) = (
-        form.probed_effort_model.clone(),
-        form.probed_current_effort.clone(),
-    ) {
+    } else if let Some(effort) = form.probed_current_effort.clone() {
+        let model_id = form
+            .probed_effort_model
+            .clone()
+            .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
         model_efforts.insert(model_id, effort);
     }
     let mut picker = ModelPickerState {

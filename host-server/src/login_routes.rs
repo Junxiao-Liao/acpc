@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use acpc_core::DEFAULT_MODEL_EFFORT_KEY;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::skills::discover_skills_async;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
@@ -20,7 +21,7 @@ use crate::strings::{
     LOGIN_ATTEMPT_NOT_FOUND, LOGIN_LAUNCH_FAILED, MODE_UPDATE_REJECTED,
     MODEL_PREFERENCE_SAVE_FAILED, MODEL_UPDATE_REJECTED, PREFERENCES_UNAVAILABLE,
     REGISTRY_UNAVAILABLE, SETTINGS_UNAVAILABLE, THOUGHT_LEVEL_UPDATE_REJECTED,
-    TIER_HARNESS_NOT_CONFIGURED, TIER_MODEL_REQUIRED_FOR_EFFORT, TIER_NOT_ACTIVE, UNKNOWN_TIER,
+    TIER_HARNESS_NOT_CONFIGURED, TIER_NOT_ACTIVE, UNKNOWN_TIER,
 };
 use crate::{ApiError, HostState};
 
@@ -193,12 +194,10 @@ pub(crate) async fn set_session_effort(
             .get_tier_preferences(tier, &harness_id)
             .await
             .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, PREFERENCES_UNAVAILABLE))?;
-        let Some(model_id) = saved.model_id.clone() else {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                TIER_MODEL_REQUIRED_FOR_EFFORT,
-            ));
-        };
+        let model_id = saved
+            .model_id
+            .clone()
+            .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
         state
             .store
             .set_tier_model_effort(tier, &harness_id, &model_id, &thought_level)

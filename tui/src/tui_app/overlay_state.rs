@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use acpc_core::DEFAULT_MODEL_EFFORT_KEY;
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel, filter_models};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 
@@ -67,7 +68,11 @@ impl ModelPickerState {
             .get(&model_id)
             .cloned()
             .unwrap_or_else(|| self.fallback_effort_options.clone());
-        let preferred = self.model_efforts.get(&model_id).cloned();
+        let preferred = self
+            .model_efforts
+            .get(&model_id)
+            .or_else(|| self.model_efforts.get(DEFAULT_MODEL_EFFORT_KEY))
+            .cloned();
         self.effort_selected = preferred
             .as_deref()
             .and_then(|current| {

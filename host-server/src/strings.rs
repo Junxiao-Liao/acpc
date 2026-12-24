@@ -55,7 +55,6 @@ pub(crate) const UNKNOWN_TIER_MODEL: &str = "api.unknown_tier_model";
 pub(crate) const PREFERENCES_UNAVAILABLE: &str = "api.preferences_unavailable";
 pub(crate) const PREFERENCE_SAVE_FAILED: &str = "api.preference_save_failed";
 pub(crate) const EFFORT_PREFERENCE_SAVE_FAILED: &str = "api.effort_preference_save_failed";
-pub(crate) const TIER_MODEL_REQUIRED_FOR_EFFORT: &str = "api.tier_model_required_for_effort";
 pub(crate) const TIER_PREFERENCES_CHANGED: &str = "api.tier_preferences_changed";
 pub(crate) const INVALID_MODEL_ID: &str = "api.invalid_model_id";
 pub(crate) const MODEL_PREFERENCE_SAVE_FAILED: &str = "api.model_preference_save_failed";

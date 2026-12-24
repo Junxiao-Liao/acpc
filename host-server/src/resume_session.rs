@@ -1,6 +1,6 @@
 use acpc_core::{
     LiveSession, clear_placeholder_default_model, record_session_model_effort_options,
-    restore_remembered_thought_level, resume_logical_session,
+    restore_remembered_thought_level_for_tier, resume_logical_session,
 };
 use axum::Json;
 use axum::extract::rejection::PathRejection;
@@ -114,30 +114,14 @@ async fn resume_session_inner(
     {
         record_session_model_effort_options(&session, &state.store, &binding.harness_id).await;
     }
-    let tier_effort = match requested_model.as_deref() {
-        Some(model_id) => state
-            .store
-            .get_tier_model_effort(
-                acpc_protocol::orchestration::Tier::Lead,
-                &binding.harness_id,
-                model_id,
-            )
-            .await
-            .ok()
-            .flatten(),
-        None => None,
-    };
-    if let Some(level) = tier_effort {
-        let _ = session.set_thought_level(&level).await;
-    } else {
-        restore_remembered_thought_level(
-            &mut session,
-            &state.store,
-            &binding.harness_id,
-            requested_model.as_deref(),
-        )
-        .await;
-    }
+    restore_remembered_thought_level_for_tier(
+        &mut session,
+        &state.store,
+        &binding.harness_id,
+        requested_model.as_deref(),
+        Some(acpc_protocol::orchestration::Tier::Lead),
+    )
+    .await;
     let initial_mode = match apply_initial_mode(&mut session, &settings.approval_mode).await {
         Ok(mode) => mode,
         Err(error) => {
