@@ -393,12 +393,18 @@ pub(super) async fn handle_plain_bridge_command(
             request_id,
             q,
             limit,
-        } => match workspace_files_payload(&context.local_cwd, &q, limit).await {
-            Ok(payload) => reply_bridge(&cmd.reply, request_id, true, payload).await,
-            Err(error) => {
-                reply_bridge(&cmd.reply, request_id, false, error_payload(&error)).await
-            }
-        },
+        } => {
+            let reply = cmd.reply;
+            let root = context.local_cwd.clone();
+            tokio::spawn(async move {
+                match workspace_files_payload(&root, &q, limit).await {
+                    Ok(payload) => reply_bridge(&reply, request_id, true, payload).await,
+                    Err(error) => {
+                        reply_bridge(&reply, request_id, false, error_payload(&error)).await
+                    }
+                }
+            });
+        }
         BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => {}
     }
 }

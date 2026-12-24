@@ -8,7 +8,7 @@ use acpc_core::workspace_files::{
     WorkspaceFileIndex, scan_workspace_files, search_workspace_files,
 };
 use acpc_protocol::capabilities::SessionControls;
-use acpc_protocol::events::SessionEvent;
+use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
 use anyhow::anyhow;
 use futures_util::{SinkExt, StreamExt};
@@ -25,6 +25,7 @@ use crate::remote_host::validate_origin;
 use crate::strings::bridge;
 use rust_i18n::t;
 
+#[derive(Clone)]
 pub struct BridgeRegistration {
     pub host_origin: String,
     pub bearer_token: String,
@@ -124,7 +125,7 @@ pub async fn start_bridge(
     let (status_tx, status_rx) = tokio::sync::watch::channel(BridgeStatus::Connected);
     let cancel = CancellationToken::new();
     let task_cancel = cancel.clone();
-    let task_registration = BridgeRegistration {
+    let task_registration = Arc::new(tokio::sync::RwLock::new(BridgeRegistration {
         controls: registration.controls.clone(),
         title: registration.title.clone(),
         harness: registration.harness.clone(),
@@ -132,8 +133,10 @@ pub async fn start_bridge(
         host_origin: registration.host_origin.clone(),
         bearer_token: registration.bearer_token.clone(),
         logical_session_id: registration.logical_session_id,
-    };
+    }));
     let session_id = registration.logical_session_id;
+    let task_host_origin = registration.host_origin.clone();
+    let task_bearer_token = registration.bearer_token.clone();
     tokio::spawn(async move {
         let mut stream = stream;
         let mut retry_attempt = 0_u32;
@@ -146,6 +149,7 @@ pub async fn start_bridge(
                 &out_tx,
                 &mut out_rx,
                 &task_cancel,
+                &task_registration,
             )
             .await;
             let _ = status_tx.send(BridgeStatus::Reconnecting);
@@ -157,7 +161,7 @@ pub async fn start_bridge(
                     let retry = tokio::select! {
                         _ = task_cancel.cancelled() => break 'outer,
                         _ = tokio::time::sleep(reconnect_delay(retry_attempt)) => connect_async(
-                            match connect_request(&task_registration.host_origin, &task_registration.bearer_token) {
+                            match connect_request(&task_host_origin, &task_bearer_token) {
                                 Ok(request) => request,
                                 Err(_) => break 'outer,
                             }
@@ -165,7 +169,8 @@ pub async fn start_bridge(
                     };
                     match retry {
                         Ok((mut fresh, _)) => {
-                            if register_stream(&mut fresh, &task_registration)
+                            let registration = task_registration.read().await.clone();
+                            if register_stream(&mut fresh, &registration)
                                 .await
                                 .is_ok()
                             {
@@ -194,6 +199,32 @@ pub async fn start_bridge(
     })
 }
 
+fn apply_registration_event(registration: &mut BridgeRegistration, event: &SessionEvent) {
+    let root_id = registration.logical_session_id.to_string();
+    match &event.event {
+        Event::HarnessBound {
+            harness_id,
+            model_id,
+            ..
+        } => {
+            if registration.harness != *harness_id {
+                registration.controls.commands.clear();
+            }
+            registration.harness = harness_id.clone();
+            registration.title =
+                t!(bridge::WORK_TITLE, harness = harness_id.as_str()).into_owned();
+            if let Some(model) = model_id {
+                registration.controls.current_model = Some(model.clone());
+            }
+        }
+        Event::AgentUpdate { update } => registration.controls.apply_session_update(update),
+        Event::OrchestrationUpdate { session_id, update } if session_id == &root_id => {
+            registration.controls.apply_session_update(update);
+        }
+        _ => {}
+    }
+}
+
 async fn serve_connection(
     stream: &mut WsStream,
     store: &LocalEventStore,
@@ -202,6 +233,7 @@ async fn serve_connection(
     out_tx: &mpsc::Sender<BridgeClientMessage>,
     out_rx: &mut mpsc::Receiver<BridgeClientMessage>,
     task_cancel: &CancellationToken,
+    registration: &Arc<tokio::sync::RwLock<BridgeRegistration>>,
 ) -> bool {
     let (mut sink, mut source) = stream.split();
     let mut subscription: Option<acpc_core::EventSubscription> = None;
@@ -214,6 +246,9 @@ async fn serve_connection(
                 return false;
             }
             Some(message) = out_rx.recv() => {
+                if let BridgeClientMessage::Controls { controls } = &message {
+                    registration.write().await.controls = controls.clone();
+                }
                 let sent = match serde_json::to_string(&message) {
                     Ok(text) => send_bounded(&mut sink, Message::Text(text.into())).await,
                     Err(_) => false,
@@ -232,6 +267,12 @@ async fn serve_connection(
                 let Ok(batch) = batch else {
                     return true;
                 };
+                {
+                    let mut registration = registration.write().await;
+                    for event in batch.iter() {
+                        apply_registration_event(&mut registration, event);
+                    }
+                }
                 let mut sent = true;
                 for event in batch.iter() {
                     let packet = BridgeClientMessage::Event { event: event.clone() };
