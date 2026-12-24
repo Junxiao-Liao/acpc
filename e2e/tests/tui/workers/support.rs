@@ -4,13 +4,16 @@ pub use acpc_e2e::acpc_world::AcpcWorld;
 pub use acpc_e2e::db_fixtures::connect;
 pub use acpc_e2e::fake_acp_spec::{
     AttachScript, CostSpec, FakeCapabilities, FakeControlSpec, FakeModelSpec, FakeOptionSpec,
-    McpCallStep, PromptScript, Scenario, Step, finish, text,
+    McpCallStep, PromptScript, RpcErrorSpec, Scenario, Step, finish, text,
 };
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::resolve_acpc_bin;
 pub use anyhow::{Context, ensure};
 pub use serde_json::{Value, json};
-pub use acpc_e2e::tui_support::{DOWN, ENTER, ESC, exit_tui, mouse_click, mouse_drag_rows, settle, wait_screen};
+pub use acpc_e2e::tui_support::{
+    DOWN, ENTER, ESC, UP, assert_screen, assert_screen_absent, exit_tui, mouse_click,
+    mouse_drag_rows, settle, wait_screen, wait_screen_clear,
+};
 pub const COLS: u16 = 110;
 pub const ROWS: u16 = 32;
 pub const COMPOSER: &str = "Type a message · / commands · @ files";

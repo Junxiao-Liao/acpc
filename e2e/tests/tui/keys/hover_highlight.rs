@@ -42,7 +42,7 @@ async fn hover_highlight() -> anyhow::Result<()> {
     let row_zero = pty
         .screen_text()
         .lines()
-        .position(|line| line.contains("▸ Thinking"))
+        .position(|line| line.contains("▸ Thought"))
         .expect("thinking fold row before hover");
     pty.write(&mouse_move(12, row_zero as u16 + 1))?;
     settle(350).await;
@@ -64,7 +64,7 @@ async fn hover_highlight() -> anyhow::Result<()> {
         .collect();
     assert!(
         !visible.is_empty(),
-        "thinking fold row became blank after hover: {line:?}\n{contents}"
+        "thought fold row became blank after hover: {line:?}\n{contents}"
     );
     let first = visible[0];
     let last = visible[visible.len() - 1];
@@ -99,6 +99,10 @@ async fn hover_highlight() -> anyhow::Result<()> {
     assert!(
         final_screen.contains("detail done"),
         "detail output missing:\n{final_screen}"
+    );
+    assert!(
+        final_screen.contains("▸ Thought") && !final_screen.contains("[+ expand]"),
+        "committed thought header did not use clean disclosure chrome:\n{final_screen}"
     );
     world.assert_clean_fixture();
     Ok(())

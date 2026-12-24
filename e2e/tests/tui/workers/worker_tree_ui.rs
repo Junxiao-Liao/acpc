@@ -114,11 +114,12 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
         "Reported",
         "worker inspects the task",
         "worker tool",
-        "[completed]",
+        "completed",
         "worker-done",
     ] {
         acpc_e2e::tui_support::assert_screen(&pty, marker);
     }
+    acpc_e2e::tui_support::assert_screen_absent(&pty, "[completed]");
     pty.write(ESC)?;
     wait_screen(&pty, COMPOSER, 5).await?;
 

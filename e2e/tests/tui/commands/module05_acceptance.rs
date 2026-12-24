@@ -42,6 +42,17 @@ pub fn question_bare_schema() -> serde_json::Value {
 }
 
 pub fn module05_scenario(world: &AcpcWorld) -> Scenario {
+    let detail_output = (1..=8)
+        .map(|index| {
+            if index == 1 {
+                "DETAIL_OUTPUT_LINE_01 detail-output-visible-only-in-full-mode out-end-01"
+                    .to_owned()
+            } else {
+                format!("DETAIL_OUTPUT_LINE_{index:02} out-end-{index:02}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let mut scenario = pty_mock_scenario(world);
     scenario.expect_elicitation_capability = Some(true);
     scenario.attach = Some(AttachScript {
@@ -68,7 +79,7 @@ pub fn module05_scenario(world: &AcpcWorld) -> Scenario {
                         "title": "run shell",
                         "status": "completed",
                         "rawInput": {"command": "echo detail-output"},
-                        "rawOutput": {"output": "detail-output-visible-only-in-full-mode"},
+                        "rawOutput": {"output": detail_output},
                     }),
                 },
                 text("detail done"),
@@ -122,14 +133,22 @@ async fn module05_acceptance() -> anyhow::Result<()> {
     type_line(&pty, "detail test").await?;
     wait_screen(&pty, "detail done", 8).await?;
     settle(400).await;
-    assert_screen_absent(&pty, "detail-output-visible-only-in-full-mode");
+    assert_screen(&pty, "detail-output-visible-only-in-full-mode");
+    assert_screen(&pty, "out-end-01");
+    assert_screen(&pty, "$ echo detail-output");
+    let hidden_detail = (1..=8)
+        .map(|index| format!("DETAIL_OUTPUT_LINE_{index:02}"))
+        .find(|needle| !pty.screen_text().contains(needle))
+        .expect("concise tool output was not bounded");
     assert_screen_absent(&pty, "thinking deeply about the detail test");
     pty.write(b"\x0f")?;
-    wait_screen(&pty, "detail-output-visible-only-in-full-mode", 5).await?;
-    assert_screen(&pty, "thinking deeply about the detail test");
+    wait_screen(&pty, "thinking deeply about the detail test", 5).await?;
+    assert_screen(&pty, &hidden_detail);
     pty.write(b"\x0f")?;
     settle(500).await;
-    assert_screen_absent(&pty, "detail-output-visible-only-in-full-mode");
+    assert_screen_absent(&pty, "thinking deeply about the detail test");
+    assert_screen_absent(&pty, &hidden_detail);
+    assert_screen(&pty, "detail-output-visible-only-in-full-mode");
 
     type_line(&pty, "markdown link").await?;
     wait_screen(&pty, "preserving @ on accept", 8).await?;
