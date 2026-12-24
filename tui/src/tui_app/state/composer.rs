@@ -1,0 +1,25 @@
+use std::sync::Arc;
+use std::time::Instant;
+
+use acpc_core::LocalEventStore;
+use acpc_core::workspace_files::WorkspaceFileIndex;
+use tokio_util::sync::CancellationToken;
+
+use crate::tui_app::editor::ComposerEditor;
+
+#[derive(Default)]
+pub struct ComposerState {
+    pub editor: ComposerEditor,
+    pub slash_selected: usize,
+    pub slash_popup_dismissed: Option<String>,
+    pub history: Vec<String>,
+    pub history_index: Option<usize>,
+    pub history_store: Option<LocalEventStore>,
+    pub file_index: Option<Arc<WorkspaceFileIndex>>,
+    pub file_index_loading: bool,
+    pub file_index_loaded_at: Option<Instant>,
+    pub file_scan_cancel: Option<CancellationToken>,
+    pub file_scan_generation: u64,
+    pub file_popup_selected: usize,
+    pub file_popup_dismissed: Option<(usize, String)>,
+}
