@@ -66,10 +66,22 @@ pub(crate) async fn harnesses(
         .list_all_harness_models()
         .await
         .unwrap_or_default();
+    let mut cached_effort_options = state
+        .store
+        .list_all_harness_effort_options()
+        .await
+        .unwrap_or_default();
+    let mut cached_model_effort_options = state
+        .store
+        .list_all_harness_model_effort_options()
+        .await
+        .unwrap_or_default();
     let items: Vec<Value> = harnesses
         .into_iter()
         .map(|(id, harness)| {
             let models = cached_models.remove(&id).unwrap_or_default();
+            let effort_options = cached_effort_options.remove(&id).unwrap_or_default();
+            let model_effort_options = cached_model_effort_options.remove(&id).unwrap_or_default();
             json!({
                 "id": id,
                 "command": harness.command,
@@ -79,6 +91,8 @@ pub(crate) async fn harnesses(
                 "consumer_subscription": harness.consumer_subscription,
                 "default_model": harness.default_model,
                 "models": models,
+                "effort_options": effort_options,
+                "model_effort_options": model_effort_options,
             })
         })
         .collect();
@@ -129,12 +143,29 @@ pub(crate) async fn probe_harness_config(
                 .as_deref()
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
-                && !result.models.is_empty()
             {
-                let _ = state
-                    .store
-                    .replace_harness_models(id, result.models.clone())
-                    .await;
+                if !result.models.is_empty() {
+                    let _ = state
+                        .store
+                        .replace_harness_models(id, result.models.clone())
+                        .await;
+                }
+                if !result.effort_options.is_empty() {
+                    if let Some(model_id) = result.current_model.as_deref() {
+                        acpc_core::record_model_effort_options(
+                            &state.store,
+                            id,
+                            model_id,
+                            result.effort_options.clone(),
+                        )
+                        .await;
+                    } else {
+                        let _ = state
+                            .store
+                            .replace_harness_effort_options(id, result.effort_options.clone())
+                            .await;
+                    }
+                }
             }
             Ok(Json(json!({
                 "ok": true,
