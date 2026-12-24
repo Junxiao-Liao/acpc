@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fs::{DirBuilder, OpenOptions, TryLockError};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use uuid::Uuid;
@@ -8,13 +8,22 @@ use uuid::Uuid;
 use crate::db::{restrict_dir_mode, restrict_file_mode};
 
 pub struct SessionLease {
-    _lock: std::fs::File,
+    lock: Option<std::fs::File>,
+    path: PathBuf,
     id: Uuid,
     owners: Arc<Mutex<HashSet<Uuid>>>,
 }
 
 impl Drop for SessionLease {
     fn drop(&mut self) {
+        if let Some(lock) = self.lock.take() {
+            drop(lock);
+        }
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => {}
+        }
         self.owners
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -35,7 +44,8 @@ pub(super) fn try_claim(
     restrict_dir_mode(&mut builder);
     restrict_file_mode(&mut options);
     builder.create(&directory)?;
-    let file = options.open(directory.join(id.to_string()))?;
+    let path = directory.join(id.to_string());
+    let file = options.open(&path)?;
     match file.try_lock() {
         Ok(()) => {
             owners
@@ -43,12 +53,29 @@ pub(super) fn try_claim(
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .insert(id);
             Ok(Some(SessionLease {
-                _lock: file,
+                lock: Some(file),
+                path,
                 id,
                 owners,
             }))
         }
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
+pub(super) fn remove_if_unlocked(path: &Path) {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    if !metadata.is_file() {
+        return;
+    }
+    let Ok(file) = OpenOptions::new().read(true).write(true).open(path) else {
+        return;
+    };
+    if file.try_lock().is_ok() {
+        drop(file);
+        let _ = std::fs::remove_file(path);
     }
 }

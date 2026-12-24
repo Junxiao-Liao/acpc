@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::local_sessions::LocalSessionSummary;
@@ -51,6 +51,7 @@ impl LocalEventStore {
         let db = connect_file(&database_path, orm::models()).await?;
         let store = Self::from_database(db, Some(canonical));
         store.initialize().await?;
+        store.sweep_session_leases().await;
         Ok(store)
     }
 
@@ -93,6 +94,43 @@ impl LocalEventStore {
         .exec(&mut db)
         .await?;
         Ok(())
+    }
+
+    async fn sweep_session_leases(&self) {
+        let Some(root) = self.data_dir.as_deref() else {
+            return;
+        };
+        let mut entries = match tokio::fs::read_dir(root.join("session-leases")).await {
+            Ok(entries) => entries,
+            Err(_) => return,
+        };
+        let now = SystemTime::now();
+        let mut db = self.db.clone();
+        while let Some(entry) = entries.next_entry().await.ok().flatten() {
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let Ok(id) = Uuid::parse_str(&name) else {
+                continue;
+            };
+            let expired = entry
+                .metadata()
+                .await
+                .ok()
+                .and_then(|metadata| metadata.modified().ok())
+                .and_then(|modified| now.duration_since(modified).ok())
+                .is_some_and(|age| age >= Duration::from_secs(60 * 60));
+            let deleted = !session_exists(&mut db, &id.to_string())
+                .await
+                .unwrap_or(false);
+            if expired || deleted {
+                let path = entry.path();
+                let _ = tokio::task::spawn_blocking(move || {
+                    session_lease::remove_if_unlocked(&path);
+                })
+                .await;
+            }
+        }
     }
 
     pub(super) fn db(&self) -> toasty::Db {
