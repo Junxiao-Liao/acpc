@@ -208,6 +208,7 @@ impl Session {
             let mut acknowledged = false;
             let mut completion = None::<TurnOutcome>;
             let mut prompt_evidence = false;
+            let mut failure_notices = Vec::<String>::new();
             let immediate_steer_ack = !self.negotiated.capabilities.mid_turn_steer
                 && self.negotiated.capabilities.mid_turn_prompts;
             let steer_method = if self.negotiated.capabilities.mid_turn_steer {
@@ -521,18 +522,39 @@ impl Session {
                             .get("sessionUpdate")
                             .and_then(Value::as_str)
                             .unwrap_or("");
+                        if let Some(notice) = failure_notice(update)
+                            && !failure_notices.iter().any(|existing| existing == &notice)
+                        {
+                            failure_notices.push(notice);
+                            if failure_notices.len() > 4 {
+                                failure_notices.remove(0);
+                            }
+                        }
                         if kind == "state_update" {
                             match update.get("state").and_then(Value::as_str) {
                                 Some("running" | "requires_action") => {
                                     prompt_evidence = true;
                                 }
                                 Some("idle")
-                                    if update.get("stopReason").and_then(Value::as_str)
-                                        == Some("error") =>
+                                    if matches!(
+                                        update.get("stopReason").and_then(Value::as_str),
+                                        Some("error" | "refusal")
+                                    ) =>
                                 {
-                                    return Err(DriverError::transient(
-                                        t!(AGENT_PROMPT_ERROR).to_string(),
-                                    ));
+                                    let stop_reason = update
+                                        .get("stopReason")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("error");
+                                    let fallback = if stop_reason == "refusal" {
+                                        t!(AGENT_REFUSED_PROMPT).to_string()
+                                    } else {
+                                        t!(AGENT_PROMPT_ERROR).to_string()
+                                    };
+                                    return Err(DriverError::transient(stop_failure_detail(
+                                        update,
+                                        &failure_notices,
+                                        fallback,
+                                    )));
                                 }
                                 Some("idle") if prompt_evidence => {
                                     match update.get("stopReason").and_then(Value::as_str) {
@@ -617,6 +639,45 @@ fn report_steer(sender: &Option<mpsc::UnboundedSender<SteerOutcome>>, outcome: S
 
 async fn wait_for_decision(response: oneshot::Receiver<Value>) -> anyhow::Result<Option<Value>> {
     Ok(response.await.ok())
+}
+
+fn failure_notice(update: &Value) -> Option<String> {
+    if update.get("sessionUpdate").and_then(Value::as_str) != Some("notice") {
+        return None;
+    }
+    if update.get("severity").and_then(Value::as_str) == Some("info") {
+        return None;
+    }
+    let title = update
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if title.is_empty() {
+        return None;
+    }
+    let description = update
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if description.is_empty() {
+        Some(title.to_owned())
+    } else {
+        Some(format!("{title} — {description}"))
+    }
+}
+
+fn stop_failure_detail(update: &Value, notices: &[String], fallback: String) -> String {
+    if let Some(notice) = notices.last() {
+        return notice.clone();
+    }
+    if let Some(error) = update.get("error")
+        && let Ok(error) = serde_json::from_value::<rpc::RpcError>(error.clone())
+    {
+        return crate::peer::format_rpc_error(&error);
+    }
+    fallback
 }
 
 fn is_prompt_evidence(kind: &str) -> bool {
