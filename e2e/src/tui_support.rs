@@ -46,8 +46,8 @@ pub async fn focus_row_down(
         return Ok(row);
     }
     anyhow::bail!(
-        "row {label:?} did not receive focus after {max_steps} down steps; screen:\n{}",
-        pty.screen_text()
+        "row {label:?} did not receive focus after {max_steps} down steps\n{}",
+        pty.diagnostic_report()
     )
 }
 
@@ -71,7 +71,10 @@ pub async fn wait_screen_clear(
             return Ok(());
         }
         if Instant::now() >= deadline {
-            anyhow::bail!("timed out waiting for screen to clear {markers:?}; screen:\n{screen}");
+            anyhow::bail!(
+                "timed out waiting for screen to clear {markers:?}\n{}",
+                pty.diagnostic_report()
+            );
         }
         settle(25).await;
     }
@@ -81,7 +84,8 @@ pub fn assert_screen(pty: &PtySessionHandle, needle: &str) {
     let screen = pty.screen_text();
     assert!(
         screen.contains(needle),
-        "missing {needle:?} on screen; screen:\n{screen}"
+        "missing {needle:?} on screen\n{}",
+        pty.diagnostic_report()
     );
 }
 
@@ -89,7 +93,8 @@ pub fn assert_screen_absent(pty: &PtySessionHandle, needle: &str) {
     let screen = pty.screen_text();
     assert!(
         !screen.contains(needle),
-        "unexpected {needle:?} on screen; screen:\n{screen}"
+        "unexpected {needle:?} on screen\n{}",
+        pty.diagnostic_report()
     );
 }
 
@@ -103,8 +108,8 @@ pub async fn close_overlay_with_esc(pty: &PtySessionHandle, marker: &str) -> any
     }
     if pty.screen_text().contains(marker) {
         anyhow::bail!(
-            "overlay marker {marker:?} still visible after Esc attempts; screen:\n{}",
-            pty.screen_text()
+            "overlay marker {marker:?} still visible after Esc attempts\n{}",
+            pty.diagnostic_report()
         );
     }
     Ok(())

@@ -6,6 +6,33 @@ use base64::Engine as _;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use tokio::sync::Notify;
 
+struct CursorQueryScanner {
+    matched: usize,
+}
+
+impl CursorQueryScanner {
+    fn new() -> Self {
+        Self { matched: 0 }
+    }
+
+    fn feed(&mut self, bytes: &[u8]) -> usize {
+        const QUERY: [u8; 4] = [b'\x1b', b'[', b'6', b'n'];
+        let mut found = 0;
+        for &byte in bytes {
+            if byte == QUERY[self.matched] {
+                self.matched += 1;
+                if self.matched == QUERY.len() {
+                    found += 1;
+                    self.matched = 0;
+                }
+            } else {
+                self.matched = usize::from(byte == b'\x1b');
+            }
+        }
+        found
+    }
+}
+
 struct Osc52Tap {
     sequences: Vec<Vec<u8>>,
     current: Vec<u8>,
@@ -87,6 +114,9 @@ pub struct PtySession {
     notify: Arc<Notify>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
+    cols: u16,
+    rows: u16,
+    started: Instant,
     _master: Box<dyn portable_pty::MasterPty + Send>,
 }
 
@@ -134,7 +164,7 @@ impl PtySession {
         let child = pair.slave.spawn_command(command)?;
         drop(pair.slave);
         let mut reader = pair.master.try_clone_reader()?;
-        let writer = pair.master.take_writer()?;
+        let writer = Arc::new(Mutex::new(pair.master.take_writer()?));
         let parser = Arc::new(Mutex::new(vt100::Parser::new(
             nonzero(rows),
             nonzero(cols),
@@ -148,8 +178,11 @@ impl PtySession {
             tap: Arc::clone(&tap),
             capture: Arc::clone(&capture),
             notify: Arc::clone(&notify),
-            writer: Arc::new(Mutex::new(writer)),
+            writer: Arc::clone(&writer),
             child: Mutex::new(child),
+            cols,
+            rows,
+            started: Instant::now(),
             _master: pair.master,
         };
         std::thread::spawn(move || {
@@ -157,6 +190,8 @@ impl PtySession {
             let tap_task = Arc::clone(&tap);
             let capture_task = Arc::clone(&capture);
             let notify_task = Arc::clone(&notify);
+            let writer_task = Arc::clone(&writer);
+            let mut query_scanner = CursorQueryScanner::new();
             let mut chunk = [0u8; 8192];
             loop {
                 match reader.read(&mut chunk) {
@@ -166,6 +201,7 @@ impl PtySession {
                     }
                     Ok(read) => {
                         let bytes = &chunk[..read];
+                        let queries = query_scanner.feed(bytes);
                         let mut captured = capture_task
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -177,10 +213,26 @@ impl PtySession {
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner())
                             .feed(bytes);
-                        parser_task
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                            .process(bytes);
+                        let mut reply = None;
+                        {
+                            let mut terminal = parser_task
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            terminal.process(bytes);
+                            if queries > 0 {
+                                let (row, col) = terminal.screen().cursor_position();
+                                reply = Some(
+                                    format!("\x1b[{};{}R", row + 1, col + 1).repeat(queries),
+                                );
+                            }
+                        }
+                        if let Some(reply) = reply {
+                            let mut writer = writer_task
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            let _ = writer.write_all(reply.as_bytes());
+                            let _ = writer.flush();
+                        }
                         notify_task.notify_waiters();
                     }
                     Err(_) => {
@@ -221,6 +273,63 @@ impl PtySessionHandle {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .screen()
             .contents()
+    }
+
+    fn child_status(&self) -> String {
+        let mut child = self
+            .inner
+            .child
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match child.try_wait() {
+            Ok(Some(status)) => format!("exited {status:?}"),
+            Ok(None) => "running".to_owned(),
+            Err(error) => format!("status error: {error}"),
+        }
+    }
+
+    pub fn diagnostic_report(&self) -> String {
+        let (screen, cursor) = {
+            let parser = self
+                .inner
+                .parser
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let terminal = parser.screen();
+            (terminal.contents(), terminal.cursor_position())
+        };
+        let capture = self
+            .inner
+            .capture
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let capture_len = capture.len();
+        let tail_start = capture_len.saturating_sub(2048);
+        let raw_tail: String = String::from_utf8_lossy(&capture[tail_start..])
+            .escape_default()
+            .collect();
+        let numbered = screen
+            .lines()
+            .enumerate()
+            .map(|(index, line)| format!("{:>4} {line}", index + 1))
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!(
+            concat!(
+                "pty diagnostics: size={}x{} cursor=(row {}, col {}) elapsed={:?} child={}",
+                "\nnumbered screen:\n{}\nraw output tail ({} bytes captured):\n{}"
+            ),
+            self.inner.cols,
+            self.inner.rows,
+            cursor.0,
+            cursor.1,
+            self.inner.started.elapsed(),
+            self.child_status(),
+            numbered,
+            capture_len,
+            raw_tail
+        )
     }
 
     pub fn captured_output(&self) -> Vec<u8> {
@@ -272,14 +381,14 @@ impl PtySessionHandle {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 anyhow::bail!(
-                    "timed out waiting for screen text {needle:?}; screen:\n{}",
-                    self.screen_text()
+                    "timed out waiting for screen text {needle:?}\n{}",
+                    self.diagnostic_report()
                 );
             }
             if tokio::time::timeout(remaining, notified).await.is_err() {
                 anyhow::bail!(
-                    "timed out waiting for screen text {needle:?}; screen:\n{}",
-                    self.screen_text()
+                    "timed out waiting for screen text {needle:?}\n{}",
+                    self.diagnostic_report()
                 );
             }
         }
@@ -300,8 +409,8 @@ impl PtySessionHandle {
         .await
         .map_err(|_| {
             anyhow::anyhow!(
-                "timed out waiting for clipboard copy after {previous} payloads; screen:\n{}",
-                self.screen_text()
+                "timed out waiting for clipboard copy after {previous} payloads\n{}",
+                self.diagnostic_report()
             )
         })
     }
@@ -328,7 +437,10 @@ impl PtySessionHandle {
                 break status;
             }
             if expired {
-                anyhow::bail!("pty child did not exit within {timeout_secs}s");
+                anyhow::bail!(
+                    "pty child did not exit within {timeout_secs}s\n{}",
+                    self.diagnostic_report()
+                );
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         };
