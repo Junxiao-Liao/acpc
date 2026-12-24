@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -241,59 +241,14 @@ pub(crate) enum HarnessCommand {
     #[command(about = t!(cli::ABOUT_HARNESS_CATALOG).into_owned())]
     Catalog,
     #[command(about = t!(cli::ABOUT_HARNESS_INSTALL).into_owned())]
-    Install {
-        #[arg(help = t!(cli::HELP_INSTALL_ID).into_owned())]
-        id: String,
-        #[arg(
-            long,
-            help = t!(cli::HELP_INSTALL_CONSENT_RUNNER).into_owned()
-        )]
-        consent_runner: bool,
-        #[arg(long, help = t!(cli::HELP_INSTALL_CONSUMER_SUBSCRIPTION).into_owned())]
-        consumer_subscription: bool,
-        #[arg(short = 'm', long, help = t!(cli::HELP_INSTALL_MODEL).into_owned())]
-        model: Option<String>,
-        #[arg(long, help = t!(cli::HELP_INSTALL_DEFAULT).into_owned())]
-        default: bool,
-    },
+    Install(InstallHarnessArguments),
     #[command(about = t!(cli::ABOUT_HARNESS_TEST).into_owned())]
     Test {
         #[arg(help = t!(cli::HELP_TEST_ID).into_owned())]
         id: String,
     },
     #[command(about = t!(cli::ABOUT_HARNESS_ADD).into_owned())]
-    Add {
-        #[arg(help = t!(cli::HELP_ADD_ID).into_owned())]
-        id: String,
-        #[arg(help = t!(cli::HELP_ADD_COMMAND).into_owned())]
-        command: String,
-        #[arg(
-            long = "arg",
-            allow_hyphen_values = true,
-            help = t!(cli::HELP_ADD_ARG).into_owned()
-        )]
-        args: Vec<String>,
-        #[arg(
-            long = "env",
-            value_name = "KEY=VALUE",
-            help = t!(cli::HELP_ADD_ENV).into_owned()
-        )]
-        env: Vec<String>,
-        #[arg(long, help = t!(cli::HELP_ADD_LOGIN_COMMAND).into_owned())]
-        login_command: Option<String>,
-        #[arg(
-            long = "login-arg",
-            allow_hyphen_values = true,
-            help = t!(cli::HELP_ADD_LOGIN_ARGS).into_owned()
-        )]
-        login_args: Vec<String>,
-        #[arg(long, help = t!(cli::HELP_ADD_CONSUMER_SUBSCRIPTION).into_owned())]
-        consumer_subscription: bool,
-        #[arg(short = 'm', long, help = t!(cli::HELP_ADD_MODEL).into_owned())]
-        model: Option<String>,
-        #[arg(long, help = t!(cli::HELP_ADD_DEFAULT).into_owned())]
-        default: bool,
-    },
+    Add(AddHarnessArguments),
     #[command(about = t!(cli::ABOUT_HARNESS_REMOVE).into_owned())]
     Remove {
         #[arg(help = t!(cli::HELP_REMOVE_ID).into_owned())]
@@ -301,35 +256,89 @@ pub(crate) enum HarnessCommand {
     },
 }
 
+#[derive(Args)]
+pub(crate) struct InstallHarnessArguments {
+    #[arg(help = t!(cli::HELP_INSTALL_ID).into_owned())]
+    pub id: String,
+    #[arg(
+        long,
+        help = t!(cli::HELP_INSTALL_CONSENT_RUNNER).into_owned()
+    )]
+    pub consent_runner: bool,
+    #[arg(long, help = t!(cli::HELP_INSTALL_CONSUMER_SUBSCRIPTION).into_owned())]
+    pub consumer_subscription: bool,
+    #[arg(short = 'm', long, help = t!(cli::HELP_INSTALL_MODEL).into_owned())]
+    pub model: Option<String>,
+    #[arg(long, help = t!(cli::HELP_INSTALL_DEFAULT).into_owned())]
+    pub default: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct AddHarnessArguments {
+    #[arg(help = t!(cli::HELP_ADD_ID).into_owned())]
+    pub id: String,
+    #[arg(help = t!(cli::HELP_ADD_COMMAND).into_owned())]
+    pub command: String,
+    #[arg(
+        long = "arg",
+        allow_hyphen_values = true,
+        help = t!(cli::HELP_ADD_ARG).into_owned()
+    )]
+    pub args: Vec<String>,
+    #[arg(
+        long = "env",
+        value_name = "KEY=VALUE",
+        help = t!(cli::HELP_ADD_ENV).into_owned()
+    )]
+    pub env: Vec<String>,
+    #[arg(long, help = t!(cli::HELP_ADD_LOGIN_COMMAND).into_owned())]
+    pub login_command: Option<String>,
+    #[arg(
+        long = "login-arg",
+        allow_hyphen_values = true,
+        help = t!(cli::HELP_ADD_LOGIN_ARGS).into_owned()
+    )]
+    pub login_args: Vec<String>,
+    #[arg(long, help = t!(cli::HELP_ADD_CONSUMER_SUBSCRIPTION).into_owned())]
+    pub consumer_subscription: bool,
+    #[arg(short = 'm', long, help = t!(cli::HELP_ADD_MODEL).into_owned())]
+    pub model: Option<String>,
+    #[arg(long, help = t!(cli::HELP_ADD_DEFAULT).into_owned())]
+    pub default: bool,
+}
+
 #[derive(Subcommand)]
 pub(crate) enum FusionCommand {
     #[command(about = t!(cli::ABOUT_FUSION_SHOW).into_owned())]
     Show,
     #[command(about = t!(cli::ABOUT_FUSION_SET).into_owned())]
-    Set {
-        #[arg(long, help = t!(cli::HELP_FUSION_MODE).into_owned())]
-        mode: Option<String>,
-        #[arg(long, help = t!(cli::HELP_FUSION_LEAD).into_owned())]
-        lead: Option<String>,
-        #[arg(long, help = t!(cli::HELP_FUSION_LEAD_MODEL).into_owned())]
-        lead_model: Option<String>,
-        #[arg(long, help = t!(cli::HELP_FUSION_MIDDLE).into_owned())]
-        middle: Option<String>,
-        #[arg(long, help = t!(cli::HELP_FUSION_MIDDLE_MODEL).into_owned())]
-        middle_model: Option<String>,
-        #[arg(long, help = t!(cli::HELP_FUSION_WORKER).into_owned())]
-        worker: Option<String>,
-        #[arg(long, help = t!(cli::HELP_FUSION_WORKER_MODEL).into_owned())]
-        worker_model: Option<String>,
-        #[arg(long, help = t!(cli::HELP_FUSION_ALLOW_AUTOMATED_WORKERS).into_owned())]
-        allow_automated_workers: Option<bool>,
-        #[arg(long, help = t!(cli::HELP_FUSION_DELEGATION_POLICY).into_owned())]
-        delegation_policy: Option<String>,
-        #[arg(long, help = t!(cli::HELP_FUSION_DELEGATION_TIMEOUT).into_owned())]
-        delegation_timeout_secs: Option<u64>,
-        #[arg(long, help = t!(cli::HELP_FUSION_INCLUDE_SESSION_BRIEF).into_owned())]
-        include_session_brief: Option<bool>,
-    },
+    Set(SetFusionArguments),
+}
+
+#[derive(Args)]
+pub(crate) struct SetFusionArguments {
+    #[arg(long, help = t!(cli::HELP_FUSION_MODE).into_owned())]
+    pub mode: Option<String>,
+    #[arg(long, help = t!(cli::HELP_FUSION_LEAD).into_owned())]
+    pub lead: Option<String>,
+    #[arg(long, help = t!(cli::HELP_FUSION_LEAD_MODEL).into_owned())]
+    pub lead_model: Option<String>,
+    #[arg(long, help = t!(cli::HELP_FUSION_MIDDLE).into_owned())]
+    pub middle: Option<String>,
+    #[arg(long, help = t!(cli::HELP_FUSION_MIDDLE_MODEL).into_owned())]
+    pub middle_model: Option<String>,
+    #[arg(long, help = t!(cli::HELP_FUSION_WORKER).into_owned())]
+    pub worker: Option<String>,
+    #[arg(long, help = t!(cli::HELP_FUSION_WORKER_MODEL).into_owned())]
+    pub worker_model: Option<String>,
+    #[arg(long, help = t!(cli::HELP_FUSION_ALLOW_AUTOMATED_WORKERS).into_owned())]
+    pub allow_automated_workers: Option<bool>,
+    #[arg(long, help = t!(cli::HELP_FUSION_DELEGATION_POLICY).into_owned())]
+    pub delegation_policy: Option<String>,
+    #[arg(long, help = t!(cli::HELP_FUSION_DELEGATION_TIMEOUT).into_owned())]
+    pub delegation_timeout_secs: Option<u64>,
+    #[arg(long, help = t!(cli::HELP_FUSION_INCLUDE_SESSION_BRIEF).into_owned())]
+    pub include_session_brief: Option<bool>,
 }
 
 #[derive(Subcommand)]

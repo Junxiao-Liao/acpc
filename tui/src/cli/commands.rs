@@ -15,7 +15,9 @@ pub(crate) async fn run(
     cwd: Option<&Path>,
 ) -> anyhow::Result<()> {
     match command {
-        CliCommand::Harness { action } => super::harness_cmd::run_harness(store, action, cwd).await,
+        CliCommand::Harness { action } => {
+            Box::pin(super::harness_cmd::run_harness(store, action, cwd)).await
+        }
         CliCommand::Fusion { action } => super::fusion_cmd::run_fusion(store, action).await,
         CliCommand::Config { action } => run_config(store, action).await,
         CliCommand::Sessions => run_sessions(store).await,
