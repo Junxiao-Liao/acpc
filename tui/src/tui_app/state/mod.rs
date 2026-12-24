@@ -8,4 +8,6 @@ pub(crate) mod session;
 pub(crate) mod state_events;
 pub(crate) mod state_updates;
 pub(crate) mod streaming;
+mod terminal_output;
+mod tool_calls;
 pub(crate) mod viewport;
