@@ -63,84 +63,106 @@ pub(crate) async fn enable_bridge(
     token: Option<String>,
     ctx: EnableBridgeContext<'_>,
 ) {
-    let EnableBridgeContext {
-        active,
-        store,
-        local_cwd,
-        bridge,
-        bridge_config,
-        sess_tx,
-        state,
-    } = ctx;
-    let token = match token {
-        Some(token) if !token.is_empty() => Some(token),
-        _ => match bridge_config.as_ref().map(|(_, saved)| saved.clone()) {
-            Some(saved) => Some(saved),
-            None => store.load_bridge_token().await.ok().flatten(),
-        },
-    };
-    let Some(token) = token else {
-        state.set_toast(t!(bridge::TOKEN_MISSING).into_owned(), ToastKind::Error);
+    let Some(token) = resolve_bridge_token(token, ctx.bridge_config.as_ref(), ctx.store).await
+    else {
+        ctx.state
+            .set_toast(t!(bridge::TOKEN_MISSING).into_owned(), ToastKind::Error);
         return;
     };
+    if let Err(message) = save_enabled_bridge(ctx.store, &origin, &token).await {
+        ctx.state.set_toast(message, ToastKind::Error);
+        return;
+    }
+    *ctx.bridge_config = Some((origin.clone(), token.clone()));
+    match ctx.active.as_ref() {
+        Some(live) => reopen_bridge(live, origin, token, ctx).await,
+        None => connect_session_for_bridge(ctx),
+    }
+}
+
+async fn resolve_bridge_token(
+    entered: Option<String>,
+    bridge_config: Option<&(String, String)>,
+    store: &LocalEventStore,
+) -> Option<String> {
+    if let Some(token) = entered.filter(|token| !token.is_empty()) {
+        return Some(token);
+    }
+    match bridge_config {
+        Some((_, saved)) => Some(saved.clone()),
+        None => store.load_bridge_token().await.ok().flatten(),
+    }
+}
+
+async fn save_enabled_bridge(
+    store: &LocalEventStore,
+    origin: &str,
+    token: &str,
+) -> Result<(), String> {
     let mut settings = store
         .load_settings()
         .await
         .unwrap_or_else(|_| Default::default());
-    settings.bridge_origin = Some(origin.clone());
+    settings.bridge_origin = Some(origin.to_owned());
     settings.bridge_enabled = true;
-    if let Err(error) = store.save_settings(&settings).await {
-        state.set_toast(
-            t!(bridge::SETTINGS_SAVE_FAILED, error = error).into_owned(),
-            ToastKind::Error,
-        );
-        return;
-    }
-    if let Err(error) = store.save_bridge_token(&token).await {
-        state.set_toast(
-            t!(bridge::TOKEN_SAVE_FAILED, error = error).into_owned(),
-            ToastKind::Error,
-        );
-        return;
-    }
-    *bridge_config = Some((origin.clone(), token.clone()));
-    if let Some(live) = active.as_ref() {
-        if let Some(old) = bridge.take() {
-            old.cancel.cancel();
-        }
-        match open_bridge(
-            live,
-            store,
-            local_cwd,
-            &state.session.harness,
-            origin,
-            token,
-        )
+    store
+        .save_settings(&settings)
         .await
-        {
-            Ok(opened) => {
-                *bridge = Some(opened);
-                state.notifications.bridge_active = true;
-                state.set_toast(t!(bridge::CONNECTED_TOAST).into_owned(), ToastKind::Success);
-            }
-            Err(error) => {
-                state.notifications.bridge_active = false;
-                state.set_toast(
-                    t!(bridge::CONNECT_FAILED, error = error).into_owned(),
-                    ToastKind::Error,
-                );
-            }
+        .map_err(|error| t!(bridge::SETTINGS_SAVE_FAILED, error = error).into_owned())?;
+    store
+        .save_bridge_token(token)
+        .await
+        .map_err(|error| t!(bridge::TOKEN_SAVE_FAILED, error = error).into_owned())
+}
+
+async fn reopen_bridge(
+    live: &ActiveSession,
+    origin: String,
+    token: String,
+    ctx: EnableBridgeContext<'_>,
+) {
+    if let Some(old) = ctx.bridge.take() {
+        old.cancel.cancel();
+    }
+    let opened = open_bridge(
+        live,
+        ctx.store,
+        ctx.local_cwd,
+        &ctx.state.session.harness,
+        origin,
+        token,
+    )
+    .await;
+    ctx.state.notifications.bridge_active = opened.is_ok();
+    match opened {
+        Ok(opened) => {
+            *ctx.bridge = Some(opened);
+            ctx.state
+                .set_toast(t!(bridge::CONNECTED_TOAST).into_owned(), ToastKind::Success);
         }
+        Err(error) => ctx.state.set_toast(
+            t!(bridge::CONNECT_FAILED, error = error).into_owned(),
+            ToastKind::Error,
+        ),
+    }
+}
+
+fn connect_session_for_bridge(ctx: EnableBridgeContext<'_>) {
+    let EnableBridgeContext {
+        store,
+        local_cwd,
+        sess_tx,
+        state,
+        ..
+    } = ctx;
+    state.notifications.bridge_active = false;
+    if spawn_connect_current(store, local_cwd, state, sess_tx, None) {
+        state.set_toast(
+            t!(bridge::ENABLED_CONNECTING).into_owned(),
+            ToastKind::Success,
+        );
     } else {
-        state.notifications.bridge_active = false;
-        if spawn_connect_current(store, local_cwd, state, sess_tx, None) {
-            state.set_toast(
-                t!(bridge::ENABLED_CONNECTING).into_owned(),
-                ToastKind::Success,
-            );
-        } else {
-            state.set_toast(t!(bridge::ENABLED_DEFERRED).into_owned(), ToastKind::Info);
-        }
+        state.set_toast(t!(bridge::ENABLED_DEFERRED).into_owned(), ToastKind::Info);
     }
 }
 
