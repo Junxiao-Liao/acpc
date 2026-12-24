@@ -4,44 +4,7 @@ pub fn char_suffix(line: &str, skip: usize) -> String {
     line.chars().skip(skip).collect()
 }
 
-#[tokio::test]
-async fn worker_tree_ui() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    let lead = lead_scenario(
-        &world,
-        lead_scripts_single("check pty", "lead-final: results synthesis"),
-    );
-    let worker = worker_scenario(&world, worker_success_steps(800));
-    let main = main_scenario(&world);
-    seed_harnesses(
-        &world,
-        &[
-            ("main", &main, true),
-            ("lead", &lead, false),
-            ("worker", &worker, false),
-        ],
-    );
-    mark_worker_consumer(&world).await?;
-    let flags = &[
-        "--harness",
-        "lead",
-        "--worker",
-        "worker",
-        "--worker-model",
-        "model-beta",
-        "--allow-automated-workers",
-    ];
-    let pty = spawn_tui(&world, flags, COLS)?;
-    type_prompt(&pty, "a5 tree").await?;
-    wait_screen(&pty, "worker tool", 8).await?;
-    acpc_e2e::tui_support::assert_screen(&pty, "running");
-    wait_screen(&pty, "lead-final:", 8).await?;
-    wait_for(&pty, "worker anchor terminal state", 8, |screen| {
-        screen
-            .lines()
-            .any(|line| line.contains('✓') && line.contains("Worker · helper"))
-    })
-    .await?;
+fn assert_tree_and_hud(pty: &PtySessionHandle) {
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
     let left: Vec<String> = lines.iter().map(|line| char_prefix(line, 74)).collect();
@@ -92,7 +55,9 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
         screen.contains("0.0120 USD"),
         "rolled-up tree cost missing from footer:\n{screen}"
     );
+}
 
+async fn exercise_inspector(pty: &PtySessionHandle) -> anyhow::Result<()> {
     settle(9000).await;
     let screen = pty.screen_text();
     assert!(
@@ -101,9 +66,9 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
     );
 
     pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "Workers · focused", 5).await?;
+    wait_screen(pty, "Workers · focused", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Live activity", 5).await?;
+    wait_screen(pty, "Live activity", 5).await?;
     for marker in [
         "Worker · helper",
         "worker/model-beta/medium",
@@ -117,12 +82,15 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
         "completed",
         "worker-done",
     ] {
-        acpc_e2e::tui_support::assert_screen(&pty, marker);
+        acpc_e2e::tui_support::assert_screen(pty, marker);
     }
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "[completed]");
+    acpc_e2e::tui_support::assert_screen_absent(pty, "[completed]");
     pty.write(ESC)?;
-    wait_screen(&pty, COMPOSER, 5).await?;
+    wait_screen(pty, COMPOSER, 5).await?;
+    Ok(())
+}
 
+async fn exercise_mouse_probe(pty: &PtySessionHandle) -> anyhow::Result<()> {
     let screen = pty.screen_text();
     let mut target: Option<(u16, u16)> = None;
     for (row, line) in screen.lines().enumerate() {
@@ -135,9 +103,9 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
     }
     let (click_col, click_row) = target.context("clickable inline worker anchor missing")?;
     pty.write(&mouse_click(click_col, click_row))?;
-    wait_screen(&pty, "Live activity", 5).await?;
+    wait_screen(pty, "Live activity", 5).await?;
     pty.write(ESC)?;
-    wait_screen(&pty, COMPOSER, 5).await?;
+    wait_screen(pty, COMPOSER, 5).await?;
 
     let screen = pty.screen_text();
     let mut worker_row: Option<u16> = None;
@@ -167,8 +135,10 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
         "dragged text leaked outside the workers pane: {}\n{screen}",
         &copied[0]
     );
-    exit_success(pty, "A5 worker tree TUI").await?;
+    Ok(())
+}
 
+async fn verify_replayed_worker_tree(world: &AcpcWorld) -> anyhow::Result<()> {
     let replay_flags = &[
         "--worker",
         "worker",
@@ -177,7 +147,7 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
         "--allow-automated-workers",
         "--continue",
     ];
-    let pty = spawn_tui(&world, replay_flags, COLS)?;
+    let pty = spawn_tui(world, replay_flags, COLS)?;
     wait_screen(&pty, "Worker · helper", 6).await?;
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "Workers · focused", 5).await?;
@@ -189,6 +159,52 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
     pty.write(ESC)?;
     settle(200).await;
     exit_success(pty, "A5 replayed worker tree TUI").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn worker_tree_ui() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let lead = lead_scenario(
+        &world,
+        lead_scripts_single("check pty", "lead-final: results synthesis"),
+    );
+    let worker = worker_scenario(&world, worker_success_steps(800));
+    let main = main_scenario(&world);
+    seed_harnesses(
+        &world,
+        &[
+            ("main", &main, true),
+            ("lead", &lead, false),
+            ("worker", &worker, false),
+        ],
+    );
+    mark_worker_consumer(&world).await?;
+    let flags = &[
+        "--harness",
+        "lead",
+        "--worker",
+        "worker",
+        "--worker-model",
+        "model-beta",
+        "--allow-automated-workers",
+    ];
+    let pty = spawn_tui(&world, flags, COLS)?;
+    type_prompt(&pty, "a5 tree").await?;
+    wait_screen(&pty, "worker tool", 8).await?;
+    acpc_e2e::tui_support::assert_screen(&pty, "running");
+    wait_screen(&pty, "lead-final:", 8).await?;
+    wait_for(&pty, "worker anchor terminal state", 8, |screen| {
+        screen
+            .lines()
+            .any(|line| line.contains('✓') && line.contains("Worker · helper"))
+    })
+    .await?;
+    assert_tree_and_hud(&pty);
+    exercise_inspector(&pty).await?;
+    exercise_mouse_probe(&pty).await?;
+    exit_success(pty, "A5 worker tree TUI").await?;
+    verify_replayed_worker_tree(&world).await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())
 }

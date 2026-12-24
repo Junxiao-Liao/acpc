@@ -56,9 +56,8 @@ fn decision_schema() -> Value {
     })
 }
 
-#[tokio::test]
-async fn handoff_carries_tool_errors_files_plan_and_decisions() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
+
+fn seed_handoff_harnesses(world: &AcpcWorld) {
     let mut source = Scenario::v1();
     source.prompts = vec![
         script(
@@ -115,36 +114,17 @@ async fn handoff_carries_tool_errors_files_plan_and_decisions() -> anyhow::Resul
         ),
         script(Some("continue"), vec![text(SOURCE_ANSWER), finish()]),
     ];
-    record_harness(&world, "source", source, true);
+    record_harness(world, "source", source, true);
     let mut target = Scenario::v1();
     target.prompts = vec![
         script(None, vec![finish()]),
         script(Some("continue"), vec![text(TARGET_ANSWER), finish()]),
     ];
-    record_harness(&world, "target", target, false);
-    let mut command = world.command();
-    command
-        .current_dir(&world.workspace)
-        .args(["--plain", "--harness", "source"]);
-    let mut terminal = CliSession::spawn_command(command)?;
-    terminal.wait_stderr("Session: ", 1, 10).await?;
-    terminal.send_line("hello").await?;
-    terminal.wait_stderr("Input requested:", 1, 10).await?;
-    terminal
-        .send_line("/answer {\"approach\":\"use sqlite\"}")
-        .await?;
-    terminal.wait_stdout(SOURCE_ANSWER, 1, 10).await?;
-    terminal.send_line("/switch target").await?;
-    terminal.wait_stderr("Harness: target", 1, 10).await?;
-    terminal.send_line("continue").await?;
-    terminal.wait_stdout(TARGET_ANSWER, 1, 10).await?;
-    let outcome = terminal.wait_exit(10).await?;
-    assert!(
-        outcome.success(),
-        "enriched handoff process failed: {}",
-        outcome.stderr
-    );
-    let target = records(&world, "target")?;
+    record_harness(world, "target", target, false);
+}
+
+fn assert_handoff_artifact(world: &AcpcWorld) -> anyhow::Result<()> {
+    let target = records(world, "target")?;
     let prompts = messages(&target, "prompt");
     assert_eq!(prompts.len(), 2, "{target:?}");
     let bootstrap = prompts[0]["text"]
@@ -209,5 +189,35 @@ async fn handoff_carries_tool_errors_files_plan_and_decisions() -> anyhow::Resul
         "generic tool error placeholder survived: {evidence}"
     );
     assert_eq!(prompts[1]["text"], "continue");
+    Ok(())
+}
+
+#[tokio::test]
+async fn handoff_carries_tool_errors_files_plan_and_decisions() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_handoff_harnesses(&world);
+    let mut command = world.command();
+    command
+        .current_dir(&world.workspace)
+        .args(["--plain", "--harness", "source"]);
+    let mut terminal = CliSession::spawn_command(command)?;
+    terminal.wait_stderr("Session: ", 1, 10).await?;
+    terminal.send_line("hello").await?;
+    terminal.wait_stderr("Input requested:", 1, 10).await?;
+    terminal
+        .send_line("/answer {\"approach\":\"use sqlite\"}")
+        .await?;
+    terminal.wait_stdout(SOURCE_ANSWER, 1, 10).await?;
+    terminal.send_line("/switch target").await?;
+    terminal.wait_stderr("Harness: target", 1, 10).await?;
+    terminal.send_line("continue").await?;
+    terminal.wait_stdout(TARGET_ANSWER, 1, 10).await?;
+    let outcome = terminal.wait_exit(10).await?;
+    assert!(
+        outcome.success(),
+        "enriched handoff process failed: {}",
+        outcome.stderr
+    );
+    assert_handoff_artifact(&world)?;
     Ok(())
 }

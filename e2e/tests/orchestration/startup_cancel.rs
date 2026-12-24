@@ -23,16 +23,13 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-#[tokio::test]
-async fn cancellation_during_session_open_never_prompts_the_worker() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
-    let requested = world.path("cancel-requested");
-    let arrived = world.path("session-new-arrived");
-    let returned = world.path("cancel-returned");
-    let (mut lead, lead_log, lead_records) =
-        orchestration_scenario(&world, "lead", FakeVersion::V2, true);
-    lead.prompts = vec![
+
+fn cancel_lead_prompts(
+    arrived: &std::path::Path,
+    requested: &std::path::Path,
+    returned: &std::path::Path,
+) -> Vec<PromptScript> {
+    vec![
         PromptScript {
             expect_text: Some("cancel while opening".into()),
             ack: None,
@@ -84,7 +81,19 @@ async fn cancellation_during_session_open_never_prompts_the_worker() -> anyhow::
                 finish(),
             ],
         },
-    ];
+    ]
+}
+
+#[tokio::test]
+async fn cancellation_during_session_open_never_prompts_the_worker() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let requested = world.path("cancel-requested");
+    let arrived = world.path("session-new-arrived");
+    let returned = world.path("cancel-returned");
+    let (mut lead, lead_log, lead_records) =
+        orchestration_scenario(&world, "lead", FakeVersion::V2, true);
+    lead.prompts = cancel_lead_prompts(&arrived, &requested, &returned);
     let (mut worker, worker_log, worker_records) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
     worker.session_new_gate = Some(listener.local_addr()?);

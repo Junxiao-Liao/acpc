@@ -1,34 +1,15 @@
 use super::support::*;
 
-#[tokio::test]
-async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
-    let boot = boot_cloud(true, true).await?;
-    let host = &boot.host;
-    let token = &boot.token;
-    let project = create_project(host, token, json!({"title":"compact project"})).await?;
-    let chat = create_chat(
-        host,
-        token,
-        json!({"title":"compact chat","project_id":id_text(&project)?}),
-    )
-    .await?;
-    let chat = id_text(&chat)?;
-    let (status, response) = host
-        .api_json(
-            Method::POST,
-            &format!("/api/cloud/chats/{chat}/switch"),
-            token,
-            Some(&json!({"harness":"alpha","model":"tiny"})),
-        )
-        .await?;
-    ensure!(status == StatusCode::OK, "{status} {response}");
+async fn drive_compaction_reuse(
+    host: &CloudHost,
+    chat: &str,
+    token: &str,
+    runtime_dir: &std::path::Path,
+) -> anyhow::Result<i64> {
     let mut head = 0;
     for index in 0..16 {
         let text = format!("compact turn {index} {}", "word ".repeat(60));
-        let (status, turn) = post_turn(host, &chat, token, &text, head, None, TURN_TIMEOUT).await?;
+        let (status, turn) = post_turn(host, chat, token, &text, head, None, TURN_TIMEOUT).await?;
         if status == StatusCode::PAYLOAD_TOO_LARGE {
             break;
         }
@@ -36,7 +17,7 @@ async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Re
         head += turn_len(&turn);
     }
     ensure!(head > 0, "no compaction turn committed");
-    let entries = read_jsonl(&boot.runtime_dir.join("prompts.jsonl"))?;
+    let entries = read_jsonl(&runtime_dir.join("prompts.jsonl"))?;
     let conversation_entries: Vec<&Value> = entries
         .iter()
         .filter(|entry| entry.get("conversation_summary").is_some())
@@ -60,7 +41,7 @@ async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Re
         .count();
     let (status, reuse_turn) = post_turn(
         host,
-        &chat,
+        chat,
         token,
         "reuse compacted context",
         head,
@@ -70,7 +51,7 @@ async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Re
     .await?;
     ensure!(status == StatusCode::OK, "{status} {reuse_turn}");
     head += turn_len(&reuse_turn);
-    let entries = read_jsonl(&boot.runtime_dir.join("prompts.jsonl"))?;
+    let entries = read_jsonl(&runtime_dir.join("prompts.jsonl"))?;
     let later_summaries: Vec<&Value> = entries
         .iter()
         .filter(|entry| entry.get("message") == Some(&json!("summary")))
@@ -105,7 +86,7 @@ async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Re
     ensure!(status == StatusCode::OK, "{status} {response}");
     let (status, cross_turn) = post_turn(
         host,
-        &chat,
+        chat,
         token,
         "cross harness compacted context",
         head,
@@ -115,7 +96,7 @@ async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Re
     .await?;
     ensure!(status == StatusCode::OK, "{status} {cross_turn}");
     head += turn_len(&cross_turn);
-    let entries = read_jsonl(&boot.runtime_dir.join("prompts.jsonl"))?;
+    let entries = read_jsonl(&runtime_dir.join("prompts.jsonl"))?;
     let cross_summaries = entries
         .iter()
         .filter(|entry| entry.get("message") == Some(&json!("summary")))
@@ -132,10 +113,19 @@ async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Re
             .is_some_and(|summary| !summary.is_empty()),
         "cross-harness prompt omitted the cached summary: {entries:?}"
     );
+    Ok(head)
+}
+
+async fn assert_oversized_rejected(
+    host: &CloudHost,
+    chat: &str,
+    token: &str,
+    head: i64,
+) -> anyhow::Result<()> {
     let oversized_text = format!("oversized input {}", "x".repeat(20_000));
     let (status, oversized) = post_turn(
         host,
-        &chat,
+        chat,
         token,
         &oversized_text,
         head,
@@ -148,10 +138,13 @@ async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Re
         "{status} {oversized}"
     );
     ensure!(
-        current_head(host, &chat, token).await? == head,
+        current_head(host, chat, token).await? == head,
         "oversized input committed"
     );
+    Ok(())
+}
 
+async fn assert_failed_compaction_atomic(host: &CloudHost, token: &str) -> anyhow::Result<()> {
     let no_progress = create_chat(host, token, json!({"title":"no progress chat"})).await?;
     let no_progress = id_text(&no_progress)?;
     let (status, response) = host
@@ -203,5 +196,36 @@ async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Re
         events(host, &no_progress, token, 0).await?.len() as i64 == large_head,
         "failed compaction partially committed"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Result<()> {
+    if !cloud_enabled() {
+        return Ok(());
+    }
+    let boot = boot_cloud(true, true).await?;
+    let host = &boot.host;
+    let token = &boot.token;
+    let project = create_project(host, token, json!({"title":"compact project"})).await?;
+    let chat = create_chat(
+        host,
+        token,
+        json!({"title":"compact chat","project_id":id_text(&project)?}),
+    )
+    .await?;
+    let chat = id_text(&chat)?;
+    let (status, response) = host
+        .api_json(
+            Method::POST,
+            &format!("/api/cloud/chats/{chat}/switch"),
+            token,
+            Some(&json!({"harness":"alpha","model":"tiny"})),
+        )
+        .await?;
+    ensure!(status == StatusCode::OK, "{status} {response}");
+    let head = drive_compaction_reuse(host, &chat, token, &boot.runtime_dir).await?;
+    assert_oversized_rejected(host, &chat, token, head).await?;
+    assert_failed_compaction_atomic(host, token).await?;
     Ok(())
 }

@@ -130,16 +130,11 @@ async fn fallback_delegates_asynchronously_and_delivers_one_join() {
     );
 }
 
-#[tokio::test]
-async fn fallback_cancel_reaps_running_worker_and_joins_once() -> anyhow::Result<()> {
-    const TASK: &str = "hold fixture work";
-    const FINAL: &str = "lead finished after fallback cancellation";
-    let world = AcpcWorld::new();
-    let ready = world.path("worker-ready");
-    let gate = world.path("worker-must-not-pass");
-    let (mut lead, lead_log, lead_records) =
-        orchestration_capability_scenario(&world, "lead", FakeVersion::V1, true, false, false);
-    lead.expect_delegation_env = None;
+
+fn fallback_cancel_lead_prompts(
+    ready: &std::path::Path,
+    final_text: &str,
+) -> Vec<PromptScript> {
     let mut cancel = capture_prompt("ACPC SUBAGENT OPERATION RESULTS", "delegated");
     cancel.extend([
         Step::ExtractPrompt(ExtractPromptStep {
@@ -156,8 +151,8 @@ async fn fallback_cancel_reaps_running_worker_and_joins_once() -> anyhow::Result
     let mut settled = capture_prompt("ACPC SUBAGENT OPERATION RESULTS", "cancelled");
     settled.push(finish());
     let mut joined = capture_prompt("ACPC SUBAGENT UPDATE", "joined");
-    joined.extend([text(FINAL), finish()]);
-    lead.prompts = vec![
+    joined.extend([text(final_text), finish()]);
+    vec![
         PromptScript {
             expect_text: Some("cancel from fallback".into()),
             ack: None,
@@ -183,7 +178,20 @@ async fn fallback_cancel_reaps_running_worker_and_joins_once() -> anyhow::Result
             ack: None,
             steps: joined,
         },
-    ];
+    ]
+}
+
+#[tokio::test]
+async fn fallback_cancel_reaps_running_worker_and_joins_once() -> anyhow::Result<()> {
+    const TASK: &str = "hold fixture work";
+    const FINAL: &str = "lead finished after fallback cancellation";
+    let world = AcpcWorld::new();
+    let ready = world.path("worker-ready");
+    let gate = world.path("worker-must-not-pass");
+    let (mut lead, lead_log, lead_records) =
+        orchestration_capability_scenario(&world, "lead", FakeVersion::V1, true, false, false);
+    lead.expect_delegation_env = None;
+    lead.prompts = fallback_cancel_lead_prompts(&ready, FINAL);
     let (mut worker, worker_log, worker_records) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
     let mut held = simple_join_worker(&gate);

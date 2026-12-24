@@ -1,7 +1,7 @@
 use super::support::*;
 
-#[tokio::test]
-async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyhow::Result<()> {
+
+fn tool_copy_scenario(world: &AcpcWorld) -> Scenario {
     let world = AcpcWorld::new();
     let command = "cargo test COPY_TOOL_COMMAND -- --exact";
     let output = (1..=8)
@@ -12,7 +12,7 @@ async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyho
         "WRAP_COPY_ALPHA {} WRAP_COPY_OMEGA wrap-end",
         "wrap filler token ".repeat(12)
     );
-    let mut scenario = pty_mock_scenario(&world);
+    let mut scenario = pty_mock_scenario(world);
     scenario.prompts = vec![PromptScript {
         expect_text: Some("tool card fixture".into()),
         ack: None,
@@ -74,6 +74,13 @@ async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyho
             finish(),
         ],
     }];
+    scenario
+}
+
+#[tokio::test]
+async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let scenario = tool_copy_scenario(&world);
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;

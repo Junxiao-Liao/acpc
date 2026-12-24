@@ -143,6 +143,77 @@ async fn idle_harness_death_semantically_recovers_on_next_prompt_v1() -> anyhow:
     idle_recovery_case(FakeVersion::V1).await
 }
 
+fn dangling_events(
+    session: Uuid,
+    completed_turn: Uuid,
+    submitted_turn: Uuid,
+    queued_turn: Uuid,
+    permission: Uuid,
+    elicitation: Uuid,
+) -> Vec<Event> {
+    vec![
+        Event::PromptSubmitted {
+            text: "completed".into(),
+            turn_id: Some(completed_turn),
+            source_turn_id: None,
+            steered: false,
+        },
+        Event::PromptFinished {
+            turn_id: Some(completed_turn),
+        },
+        Event::PromptSubmitted {
+            text: "interrupted".into(),
+            turn_id: Some(submitted_turn),
+            source_turn_id: None,
+            steered: false,
+        },
+        Event::PromptSubmitted {
+            text: "anonymous".into(),
+            turn_id: None,
+            source_turn_id: None,
+            steered: false,
+        },
+        Event::PromptQueued {
+            turn_id: queued_turn,
+            text: "queued".into(),
+        },
+        Event::PermissionRequested {
+            card: PermissionCard {
+                decision_id: permission,
+                title: "run command".into(),
+                can_approve: true,
+                can_deny: true,
+                can_always_this_session: true,
+                origin: None,
+            },
+        },
+        Event::ElicitationRequested {
+            card: ElicitationCard {
+                decision_id: elicitation,
+                message: "answer needed".into(),
+            },
+        },
+        Event::OrchestrationUpdate {
+            session_id: session.to_string(),
+            update: json!({
+                "sessionUpdate":"subagent_update",
+                "sessionId":"finished-worker",
+                "title":"finished worker",
+                "state":{"state":"idle","stopReason":"completed"},
+            }),
+        },
+        Event::OrchestrationUpdate {
+            session_id: session.to_string(),
+            update: json!({
+                "sessionUpdate":"subagent_update",
+                "sessionId":"orphaned-worker",
+                "title":"orphaned worker",
+                "state":{"state":"running"},
+            }),
+        },
+    ]
+}
+
 #[tokio::test]
 async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed_history(
 ) -> anyhow::Result<()> {
@@ -167,67 +238,14 @@ async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed
     store
         .append_batch(
             session,
-            vec![
-                Event::PromptSubmitted {
-                    text: "completed".into(),
-                    turn_id: Some(completed_turn),
-                    source_turn_id: None,
-                    steered: false,
-                },
-                Event::PromptFinished {
-                    turn_id: Some(completed_turn),
-                },
-                Event::PromptSubmitted {
-                    text: "interrupted".into(),
-                    turn_id: Some(submitted_turn),
-                    source_turn_id: None,
-                    steered: false,
-                },
-                Event::PromptSubmitted {
-                    text: "anonymous".into(),
-                    turn_id: None,
-                    source_turn_id: None,
-                    steered: false,
-                },
-                Event::PromptQueued {
-                    turn_id: queued_turn,
-                    text: "queued".into(),
-                },
-                Event::PermissionRequested {
-                    card: PermissionCard {
-                        decision_id: permission,
-                        title: "run command".into(),
-                        can_approve: true,
-                        can_deny: true,
-                        can_always_this_session: true,
-                        origin: None,
-                    },
-                },
-                Event::ElicitationRequested {
-                    card: ElicitationCard {
-                        decision_id: elicitation,
-                        message: "answer needed".into(),
-                    },
-                },
-                Event::OrchestrationUpdate {
-                    session_id: session.to_string(),
-                    update: json!({
-                        "sessionUpdate":"subagent_update",
-                        "sessionId":"finished-worker",
-                        "title":"finished worker",
-                        "state":{"state":"idle","stopReason":"completed"},
-                    }),
-                },
-                Event::OrchestrationUpdate {
-                    session_id: session.to_string(),
-                    update: json!({
-                        "sessionUpdate":"subagent_update",
-                        "sessionId":"orphaned-worker",
-                        "title":"orphaned worker",
-                        "state":{"state":"running"},
-                    }),
-                },
-            ],
+            dangling_events(
+                session,
+                completed_turn,
+                submitted_turn,
+                queued_turn,
+                permission,
+                elicitation,
+            ),
         )
         .await?;
     let lease = store

@@ -1,15 +1,14 @@
 use super::support::*;
 
-#[tokio::test]
-async fn interactive_ux_upgrades() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
+
+fn seed_ux_scenario(world: &AcpcWorld) -> anyhow::Result<()> {
     std::fs::create_dir_all(world.workspace.join("src"))?;
     std::fs::write(
         world.workspace.join("src").join("main.rs"),
         "fn main() {}\n",
     )?;
     std::fs::write(world.workspace.join("README.md"), "seed\n")?;
-    let mut scenario = base_scenario(&world);
+    let mut scenario = base_scenario(world);
     scenario.expect_elicitation_capability = Some(true);
     scenario.prompts = vec![
         PromptScript {
@@ -53,6 +52,13 @@ async fn interactive_ux_upgrades() -> anyhow::Result<()> {
         },
     ];
     world.seed_fake_harness("main", &scenario);
+    Ok(())
+}
+
+#[tokio::test]
+async fn interactive_ux_upgrades() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_ux_scenario(&world)?;
 
     let pty = spawn_tui(&world, &[], ROWS)?;
     wait_screen(&pty, "Type a message", 10).await?;

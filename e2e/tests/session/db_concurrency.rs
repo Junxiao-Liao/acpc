@@ -76,6 +76,112 @@ fn assert_contiguous(rows: &[Value], session_id: &str, label: &str) {
     }
 }
 
+
+fn assert_writer_outcomes(writer_outcomes: &[acpc_e2e::process::CliOutcome]) {
+    for (index, outcome) in writer_outcomes.iter().enumerate() {
+        let label = format!("session writer {index}");
+        assert!(
+            outcome.success(),
+            "{label} exited nonzero: {}",
+            outcome.stderr
+        );
+        assert_no_busy_text(&outcome.stderr, &label);
+        let expected = pieces_for(index).concat();
+        assert!(
+            outcome.stdout == expected,
+            "{label} lost streamed text (got {} bytes, expected {})",
+            outcome.stdout.len(),
+            expected.len()
+        );
+    }
+}
+
+fn assert_config_outcomes(config_outcomes: &[Vec<(String, acpc_e2e::acpc_world::Completed)>]) {
+    for outcomes in &config_outcomes {
+        for (id, outcome) in outcomes {
+            assert!(
+                outcome.success(),
+                "config writer for {id} exited nonzero: {}",
+                outcome.stderr
+            );
+            assert_no_busy_text(&outcome.stderr, id);
+        }
+    }
+}
+
+fn assert_replay_outcomes(replay_outcomes: &[Vec<(String, acpc_e2e::acpc_world::Completed)>]) {
+    for (reader, outcomes) in replay_outcomes.iter().enumerate() {
+        for (iteration, (target, outcome)) in outcomes.iter().enumerate() {
+            let label = format!("replay reader {reader} iteration {iteration}");
+            assert!(
+                outcome.success(),
+                "{label} exited nonzero: {}",
+                outcome.stderr
+            );
+            assert_no_busy_text(&outcome.stderr, &label);
+            assert_contiguous(&parse_jsonl(&outcome.stdout), target, &label);
+        }
+    }
+}
+
+async fn assert_persisted_replays(world: &AcpcWorld, session_ids: &[String]) {
+    for (index, session_id) in session_ids.iter().enumerate() {
+        let label = format!("session writer {index} replay");
+        let events = world.replay_events(session_id, None).await;
+        assert_contiguous(&events, session_id, &label);
+        let persisted: String = events
+            .iter()
+            .filter(|event| {
+                event["kind"] == "agent_update"
+                    && event["update"]["sessionUpdate"] == "agent_message_chunk"
+            })
+            .filter_map(|event| event["update"]["content"]["text"].as_str())
+            .collect();
+        let expected = pieces_for(index).concat();
+        assert!(
+            persisted == expected,
+            "{label} lost burst text (got {} bytes, expected {})",
+            persisted.len(),
+            expected.len()
+        );
+        assert_eq!(
+            events.last().expect("committed events")["kind"],
+            "prompt_finished",
+            "{label} did not commit the finishing boundary"
+        );
+    }
+}
+
+async fn assert_config_rows(world: &AcpcWorld) -> anyhow::Result<()> {
+    let store = open_store(&world.data_dir).await?;
+    let harnesses = store.list_harnesses().await?;
+    for writer in 0..CONFIG_WRITERS {
+        for iteration in 0..CONFIG_ITERATIONS {
+            let id = config_harness(writer, iteration);
+            let harness = harnesses
+                .get(&id)
+                .unwrap_or_else(|| panic!("harness config row {id} was lost"));
+            assert_eq!(harness.command, "/bin/true");
+            assert_eq!(
+                harness
+                    .env
+                    .get(&config_env_key(writer, iteration))
+                    .map(String::as_str),
+                Some(config_env_value(writer, iteration).as_str())
+            );
+        }
+    }
+    for index in 0..SESSION_WRITERS {
+        assert!(
+            harnesses.contains_key(&writer_harness(index)),
+            "seeded writer harness {} was lost",
+            writer_harness(index)
+        );
+    }
+    drop(store);
+    Ok(())
+}
+
 #[tokio::test]
 async fn multiprocess_wal_writes_keep_zero_busy_errors_and_monotonic_seqs() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -165,99 +271,11 @@ async fn multiprocess_wal_writes_keep_zero_busy_errors_and_monotonic_seqs() -> a
         tokio::join!(writer_waits, config_runs, replay_runs);
     let writer_outcomes = writer_outcomes?;
 
-    for (index, outcome) in writer_outcomes.iter().enumerate() {
-        let label = format!("session writer {index}");
-        assert!(
-            outcome.success(),
-            "{label} exited nonzero: {}",
-            outcome.stderr
-        );
-        assert_no_busy_text(&outcome.stderr, &label);
-        let expected = pieces_for(index).concat();
-        assert!(
-            outcome.stdout == expected,
-            "{label} lost streamed text (got {} bytes, expected {})",
-            outcome.stdout.len(),
-            expected.len()
-        );
-    }
-
-    for outcomes in &config_outcomes {
-        for (id, outcome) in outcomes {
-            assert!(
-                outcome.success(),
-                "config writer for {id} exited nonzero: {}",
-                outcome.stderr
-            );
-            assert_no_busy_text(&outcome.stderr, id);
-        }
-    }
-
-    for (reader, outcomes) in replay_outcomes.iter().enumerate() {
-        for (iteration, (target, outcome)) in outcomes.iter().enumerate() {
-            let label = format!("replay reader {reader} iteration {iteration}");
-            assert!(
-                outcome.success(),
-                "{label} exited nonzero: {}",
-                outcome.stderr
-            );
-            assert_no_busy_text(&outcome.stderr, &label);
-            assert_contiguous(&parse_jsonl(&outcome.stdout), target, &label);
-        }
-    }
-
-    for (index, session_id) in session_ids.iter().enumerate() {
-        let label = format!("session writer {index} replay");
-        let events = world.replay_events(session_id, None).await;
-        assert_contiguous(&events, session_id, &label);
-        let persisted: String = events
-            .iter()
-            .filter(|event| {
-                event["kind"] == "agent_update"
-                    && event["update"]["sessionUpdate"] == "agent_message_chunk"
-            })
-            .filter_map(|event| event["update"]["content"]["text"].as_str())
-            .collect();
-        let expected = pieces_for(index).concat();
-        assert!(
-            persisted == expected,
-            "{label} lost burst text (got {} bytes, expected {})",
-            persisted.len(),
-            expected.len()
-        );
-        assert_eq!(
-            events.last().expect("committed events")["kind"],
-            "prompt_finished",
-            "{label} did not commit the finishing boundary"
-        );
-    }
-
-    let store = open_store(&world.data_dir).await?;
-    let harnesses = store.list_harnesses().await?;
-    for writer in 0..CONFIG_WRITERS {
-        for iteration in 0..CONFIG_ITERATIONS {
-            let id = config_harness(writer, iteration);
-            let harness = harnesses
-                .get(&id)
-                .unwrap_or_else(|| panic!("harness config row {id} was lost"));
-            assert_eq!(harness.command, "/bin/true");
-            assert_eq!(
-                harness
-                    .env
-                    .get(&config_env_key(writer, iteration))
-                    .map(String::as_str),
-                Some(config_env_value(writer, iteration).as_str())
-            );
-        }
-    }
-    for index in 0..SESSION_WRITERS {
-        assert!(
-            harnesses.contains_key(&writer_harness(index)),
-            "seeded writer harness {} was lost",
-            writer_harness(index)
-        );
-    }
-    drop(store);
+    assert_writer_outcomes(&writer_outcomes);
+    assert_config_outcomes(&config_outcomes);
+    assert_replay_outcomes(&replay_outcomes);
+    assert_persisted_replays(&world, &session_ids).await;
+    assert_config_rows(&world).await?;
     world.assert_clean_fixture();
     Ok(())
 }

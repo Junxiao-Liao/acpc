@@ -169,6 +169,172 @@ fn finished(row: &Value, turn: &str) -> bool {
     row["kind"] == "prompt_finished" && row["turn_id"] == turn
 }
 
+async fn reject_busy_and_invalid_switches(
+    world: &AcpcWorld,
+    client: &HostClient,
+    token: &str,
+    id: &str,
+    feed: &mut SseStream,
+) -> anyhow::Result<()> {
+    let base = format!("/api/sessions/{id}");
+    let switch = format!("{base}/switch");
+    let turn = submit(client, id, "first source prompt").await?;
+    let pending = until(feed, |row| row["kind"] == "permission_requested").await?;
+    let decision = pending["card"]["decision_id"]
+        .as_str()
+        .context("busy permission id")?;
+    require(
+        client
+            .post_json(&switch, json!({"harness":"target"}))
+            .await?,
+        409,
+    );
+    assert!(records(world, "target")?.is_empty());
+    let approved = require(
+        client
+            .post_json(
+                &format!("{base}/permissions/{decision}"),
+                json!({"decision":"approve"}),
+            )
+            .await?,
+        200,
+    );
+    assert_eq!(approved["status"], "resolved");
+    until(feed, |row| finished(row, &turn)).await?;
+    let before_failure = replay(client, id, 0).await?;
+    let unknown = format!("/api/sessions/{}/switch", uuid::Uuid::new_v4());
+    require(
+        client
+            .post_json(&unknown, json!({"harness":"target"}))
+            .await?,
+        404,
+    );
+    for (status, body) in [
+        (400, json!({"harness":"absent"})),
+        (400, json!({"harness":"target","extra":true})),
+        (409, json!({"harness":"fixture"})),
+        (409, json!({"harness":"target-error"})),
+    ] {
+        require(client.post_json(&switch, body).await?, status);
+    }
+    let wrong = HostClient::new(&client.base_url)?;
+    require(
+        wrong
+            .post_json(&switch, json!({"harness":"target"}))
+            .await?,
+        401,
+    );
+    let response = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(10))
+        .build()?
+        .post(format!("{}{}", client.base_url, switch))
+        .bearer_auth(token)
+        .header("origin", "https://invalid.test")
+        .json(&json!({"harness":"target"}))
+        .send()
+        .await?;
+    assert_eq!(response.status().as_u16(), 403);
+    assert!(records(world, "target")?.is_empty());
+    assert_eq!(
+        records(world, "target-error")?
+            .iter()
+            .filter(|row| row["kind"] == "session_new")
+            .count(),
+        1
+    );
+    assert_eq!(replay(client, id, 0).await?, before_failure);
+    Ok(())
+}
+
+async fn complete_gated_switch(
+    client: &HostClient,
+    gate: &TcpListener,
+    id: &str,
+    switch: &str,
+    project: &Path,
+    feed: &mut SseStream,
+) -> anyhow::Result<()> {
+    let surviving = submit(client, id, "source still works").await?;
+    until(feed, |row| finished(row, &surviving)).await?;
+    let original = replay(client, id, 0).await?;
+    let cursor = original.last().context("missing prior history")?["seq"]
+        .as_i64()
+        .context("missing sequence")?;
+    let request = client.post_json(switch, json!({"harness":"target"}));
+    let admission = async {
+        let (mut release, _) = timeout(Duration::from_secs(6), gate.accept()).await??;
+        require(
+            client
+                .submit_prompt(id, "must not reach either harness")
+                .await?,
+            409,
+        );
+        assert_eq!(replay(client, id, 0).await?, original);
+        release.write_u8(1).await?;
+        Ok::<_, anyhow::Error>(())
+    };
+    let (switched, ()) = tokio::try_join!(request, admission)?;
+    assert_eq!(require(switched, 200), json!({"harness":"target"}));
+    let compiled = next_event(feed).await?;
+    let binding = next_event(feed).await?;
+    assert_eq!(
+        compiled,
+        json!({"seq":cursor+1,"logical_session_id":id,"kind":"handoff_compiled","from_harness":"fixture","to_harness":"target","summarized":false})
+    );
+    assert_eq!(binding["seq"], cursor + 2);
+    assert_eq!(binding["logical_session_id"], id);
+    assert_eq!(binding["kind"], "harness_bound");
+    assert_eq!(binding["harness_id"], "target");
+    assert_eq!(binding["native_session_id"], "target-native");
+    assert_eq!(
+        binding["cwd"].as_str().map(Path::new),
+        Some(project)
+    );
+    assert_eq!(replay(client, id, cursor).await?, [compiled, binding]);
+    Ok(())
+}
+
+fn assert_handoff_records(world: &AcpcWorld, project: &Path) -> anyhow::Result<()> {
+    let records = records(world, "target")?;
+    let opened: Vec<_> = records
+        .iter()
+        .filter(|row| row["kind"] == "session_new")
+        .collect();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0]["system_prompt_mode"], "append");
+    assert_eq!(
+        opened[0]["cwd"].as_str().map(Path::new),
+        Some(project)
+    );
+    assert!(
+        opened[0]["additional_directories"].is_null()
+            || opened[0]["additional_directories"] == json!([])
+    );
+    let artifact = opened[0]["system_text"]
+        .as_str()
+        .context("missing handoff artifact")?;
+    assert!(artifact.contains("first source prompt") && artifact.contains("source still works"));
+    let prompts: Vec<_> = records
+        .iter()
+        .filter(|row| row["kind"] == "prompt")
+        .collect();
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0]["text"], "after switch");
+    assert_eq!(prompts[0]["session_id"], "target-native");
+    let source = self::records(world, "fixture")?;
+    let prompts: Vec<_> = source
+        .iter()
+        .filter(|row| row["kind"] == "prompt")
+        .map(|row| row["text"].as_str())
+        .collect();
+    assert_eq!(
+        prompts,
+        [Some("first source prompt"), Some("source still works")]
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn local_host_commits_handoff_only_after_target_is_ready() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -232,150 +398,14 @@ async fn local_host_commits_handoff_only_after_target_is_ready() -> anyhow::Resu
     let base = format!("/api/sessions/{id}");
     let switch = format!("{base}/switch");
     let mut feed = client.stream_sse(id).await?;
-    let turn = submit(&client, id, "first source prompt").await?;
-    let pending = until(&mut feed, |row| row["kind"] == "permission_requested").await?;
-    let decision = pending["card"]["decision_id"]
-        .as_str()
-        .context("busy permission id")?;
-    require(
-        client
-            .post_json(&switch, json!({"harness":"target"}))
-            .await?,
-        409,
-    );
-    assert!(records(&world, "target")?.is_empty());
-    let approved = require(
-        client
-            .post_json(
-                &format!("{base}/permissions/{decision}"),
-                json!({"decision":"approve"}),
-            )
-            .await?,
-        200,
-    );
-    assert_eq!(approved["status"], "resolved");
-    until(&mut feed, |row| finished(row, &turn)).await?;
-    let before_failure = replay(&client, id, 0).await?;
-    let unknown = format!("/api/sessions/{}/switch", uuid::Uuid::new_v4());
-    require(
-        client
-            .post_json(&unknown, json!({"harness":"target"}))
-            .await?,
-        404,
-    );
-    for (status, body) in [
-        (400, json!({"harness":"absent"})),
-        (400, json!({"harness":"target","extra":true})),
-        (409, json!({"harness":"fixture"})),
-        (409, json!({"harness":"target-error"})),
-    ] {
-        require(client.post_json(&switch, body).await?, status);
-    }
-    let wrong = HostClient::new(&client.base_url)?;
-    require(
-        wrong
-            .post_json(&switch, json!({"harness":"target"}))
-            .await?,
-        401,
-    );
-    let response = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(10))
-        .build()?
-        .post(format!("{}{}", client.base_url, switch))
-        .bearer_auth(&token)
-        .header("origin", "https://invalid.test")
-        .json(&json!({"harness":"target"}))
-        .send()
-        .await?;
-    assert_eq!(response.status().as_u16(), 403);
-    assert!(records(&world, "target")?.is_empty());
-    assert_eq!(
-        records(&world, "target-error")?
-            .iter()
-            .filter(|row| row["kind"] == "session_new")
-            .count(),
-        1
-    );
-    assert_eq!(replay(&client, id, 0).await?, before_failure);
-    let surviving = submit(&client, id, "source still works").await?;
-    until(&mut feed, |row| finished(row, &surviving)).await?;
-    let original = replay(&client, id, 0).await?;
-    let cursor = original.last().context("missing prior history")?["seq"]
-        .as_i64()
-        .context("missing sequence")?;
-    let request = client.post_json(&switch, json!({"harness":"target"}));
-    let admission = async {
-        let (mut release, _) = timeout(Duration::from_secs(6), gate.accept()).await??;
-        require(
-            client
-                .submit_prompt(id, "must not reach either harness")
-                .await?,
-            409,
-        );
-        assert_eq!(replay(&client, id, 0).await?, original);
-        release.write_u8(1).await?;
-        Ok::<_, anyhow::Error>(())
-    };
-    let (switched, ()) = tokio::try_join!(request, admission)?;
-    assert_eq!(require(switched, 200), json!({"harness":"target"}));
-    let compiled = next_event(&mut feed).await?;
-    let binding = next_event(&mut feed).await?;
-    assert_eq!(
-        compiled,
-        json!({"seq":cursor+1,"logical_session_id":id,"kind":"handoff_compiled","from_harness":"fixture","to_harness":"target","summarized":false})
-    );
-    assert_eq!(binding["seq"], cursor + 2);
-    assert_eq!(binding["logical_session_id"], id);
-    assert_eq!(binding["kind"], "harness_bound");
-    assert_eq!(binding["harness_id"], "target");
-    assert_eq!(binding["native_session_id"], "target-native");
-    assert_eq!(
-        binding["cwd"].as_str().map(Path::new),
-        Some(project.as_path())
-    );
-    assert_eq!(replay(&client, id, cursor).await?, [compiled, binding]);
+    reject_busy_and_invalid_switches(&world, &client, &token, id, &mut feed).await?;
+    complete_gated_switch(&client, &gate, id, &switch, &project, &mut feed).await?;
     let follow_up = submit(&client, id, "after switch").await?;
     until(&mut feed, |row| finished(row, &follow_up)).await?;
     drop(feed);
     require(client.delete(&base).await?, 204);
     let outcome = host.wait_exit(15).await?;
     assert!(outcome.success(), "host did not stop: {}", outcome.stderr);
-    let records = records(&world, "target")?;
-    let opened: Vec<_> = records
-        .iter()
-        .filter(|row| row["kind"] == "session_new")
-        .collect();
-    assert_eq!(opened.len(), 1);
-    assert_eq!(opened[0]["system_prompt_mode"], "append");
-    assert_eq!(
-        opened[0]["cwd"].as_str().map(Path::new),
-        Some(project.as_path())
-    );
-    assert!(
-        opened[0]["additional_directories"].is_null()
-            || opened[0]["additional_directories"] == json!([])
-    );
-    let artifact = opened[0]["system_text"]
-        .as_str()
-        .context("missing handoff artifact")?;
-    assert!(artifact.contains("first source prompt") && artifact.contains("source still works"));
-    let prompts: Vec<_> = records
-        .iter()
-        .filter(|row| row["kind"] == "prompt")
-        .collect();
-    assert_eq!(prompts.len(), 1);
-    assert_eq!(prompts[0]["text"], "after switch");
-    assert_eq!(prompts[0]["session_id"], "target-native");
-    let source = self::records(&world, "fixture")?;
-    let prompts: Vec<_> = source
-        .iter()
-        .filter(|row| row["kind"] == "prompt")
-        .map(|row| row["text"].as_str())
-        .collect();
-    assert_eq!(
-        prompts,
-        [Some("first source prompt"), Some("source still works")]
-    );
+    assert_handoff_records(&world, &project)?;
     Ok(())
 }

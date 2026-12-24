@@ -63,6 +63,68 @@ pub async fn keyboard_stage(
     Ok(())
 }
 
+async fn exercise_multiline_editing(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    let before = echo_count(&pty.screen_text());
+    for chunk in [
+        &b"l1"[..],
+        b"\x1b\r",
+        b"l2",
+        b"\x1b[1;5H",
+        b"S",
+        b"\x1b[1;5F",
+        b"E",
+    ] {
+        pty.write(chunk)?;
+        settle(150).await;
+    }
+    pty.write(ENTER)?;
+    wait_echo_increase(pty, before, 6).await?;
+    assert_screen(pty, "Sl1");
+    assert_screen(pty, "l2E");
+
+    let before = echo_count(&pty.screen_text());
+    for chunk in [&b"k1"[..], b"\x1b\r", b"k2", b"\x1b[H", b"X"] {
+        pty.write(chunk)?;
+        settle(150).await;
+    }
+    pty.write(ENTER)?;
+    wait_echo_increase(pty, before, 6).await?;
+    assert_screen(pty, "Xk2");
+    Ok(())
+}
+
+async fn exercise_resume_filter_editing(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    type_line(pty, "/resume").await?;
+    wait_screen(pty, "Enter resume", 5).await?;
+    pty.write_str("alpha beta")?;
+    settle(300).await;
+    pty.write(b"\x1b[127;5u")?;
+    settle(300).await;
+    pty.write_str("gamma")?;
+    settle(300).await;
+    assert_screen(pty, "alpha gamma");
+    pty.write(b"\x17")?;
+    settle(300).await;
+    pty.write_str("delta")?;
+    settle(300).await;
+    pty.write(b"\x08")?;
+    settle(300).await;
+    pty.write_str("epsilon")?;
+    settle(300).await;
+    assert_screen(pty, "alpha epsilon");
+    pty.write(b"\x1b[H")?;
+    settle(150).await;
+    pty.write(b"\x1b[1;5C")?;
+    settle(150).await;
+    pty.write(b"\x1bd")?;
+    settle(300).await;
+    assert_screen_absent(pty, "alpha epsilon");
+    assert_screen(pty, "alpha");
+    pty.write(ESC)?;
+    settle(300).await;
+    Ok(())
+}
+
 #[tokio::test]
 async fn composer_keyboard_parity() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -154,61 +216,8 @@ async fn composer_keyboard_parity() -> anyhow::Result<()> {
         completed += 1;
     }
 
-    let before = echo_count(&pty.screen_text());
-    for chunk in [
-        &b"l1"[..],
-        b"\x1b\r",
-        b"l2",
-        b"\x1b[1;5H",
-        b"S",
-        b"\x1b[1;5F",
-        b"E",
-    ] {
-        pty.write(chunk)?;
-        settle(150).await;
-    }
-    pty.write(ENTER)?;
-    wait_echo_increase(&pty, before, 6).await?;
-    assert_screen(&pty, "Sl1");
-    assert_screen(&pty, "l2E");
-
-    let before = echo_count(&pty.screen_text());
-    for chunk in [&b"k1"[..], b"\x1b\r", b"k2", b"\x1b[H", b"X"] {
-        pty.write(chunk)?;
-        settle(150).await;
-    }
-    pty.write(ENTER)?;
-    wait_echo_increase(&pty, before, 6).await?;
-    assert_screen(&pty, "Xk2");
-
-    type_line(&pty, "/resume").await?;
-    wait_screen(&pty, "Enter resume", 5).await?;
-    pty.write_str("alpha beta")?;
-    settle(300).await;
-    pty.write(b"\x1b[127;5u")?;
-    settle(300).await;
-    pty.write_str("gamma")?;
-    settle(300).await;
-    assert_screen(&pty, "alpha gamma");
-    pty.write(b"\x17")?;
-    settle(300).await;
-    pty.write_str("delta")?;
-    settle(300).await;
-    pty.write(b"\x08")?;
-    settle(300).await;
-    pty.write_str("epsilon")?;
-    settle(300).await;
-    assert_screen(&pty, "alpha epsilon");
-    pty.write(b"\x1b[H")?;
-    settle(150).await;
-    pty.write(b"\x1b[1;5C")?;
-    settle(150).await;
-    pty.write(b"\x1bd")?;
-    settle(300).await;
-    assert_screen_absent(&pty, "alpha epsilon");
-    assert_screen(&pty, "alpha");
-    pty.write(ESC)?;
-    settle(300).await;
+    exercise_multiline_editing(&pty).await?;
+    exercise_resume_filter_editing(&pty).await?;
 
     let outcome = exit_success(pty, "keyboard parity TUI").await?;
     let output = String::from_utf8_lossy(&outcome.output);

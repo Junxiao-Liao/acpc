@@ -13,30 +13,16 @@ pub async fn submit_turn(
     Ok(turn)
 }
 
-#[tokio::test]
-async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
-    let mut boot = boot_cloud(true, false).await?;
-    let host = &boot.host;
-    let token = boot.token.clone();
-    let project = create_project(
-        host,
-        &token,
-        json!({"title":"mock project","instructions":"be exact","default_harness":"beta","default_model":"beta-deep"}),
-    )
-    .await?;
-    let chat = create_chat(
-        host,
-        &token,
-        json!({"title":"mock chat","project_id":id_text(&project)?}),
-    )
-    .await?;
-    let chat = id_text(&chat)?;
-    let targets_path = format!("/api/cloud/chats/{chat}/targets");
+async fn assert_target_catalog_and_foreign_scope(
+    host: &CloudHost,
+    chat: &str,
+    targets_path: &str,
+    token: &str,
+    foreign: &str,
+    launches: &std::path::Path,
+) -> anyhow::Result<()> {
     let (status, targets) = host
-        .api_json(Method::GET, &targets_path, &token, None)
+        .api_json(Method::GET, targets_path, token, None)
         .await?;
     ensure!(status == StatusCode::OK, "{status} {targets}");
     let target_items = targets
@@ -59,48 +45,45 @@ async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
             && targets.get("source") == Some(&json!("project")),
         "{targets}"
     );
-    let foreign = native_login(host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
     let (status, response) = host
-        .api_json(Method::GET, &targets_path, &foreign, None)
+        .api_json(Method::GET, targets_path, foreign, None)
         .await?;
     ensure!(status == StatusCode::NOT_FOUND, "{status} {response}");
-    let launches = boot.runtime_dir.join("launches.txt");
-    let before = read_text_or_empty(&launches);
+    let before = read_text_or_empty(launches);
     let (status, response) = host
         .api_json(
             Method::POST,
             &format!("/api/cloud/chats/{chat}/switch"),
-            &foreign,
+            foreign,
             Some(&json!({"harness":"alpha","model":"alpha-fast"})),
         )
         .await?;
     ensure!(status == StatusCode::NOT_FOUND, "{status} {response}");
     ensure!(
-        read_text_or_empty(&launches) == before,
+        read_text_or_empty(launches) == before,
         "foreign switch probed the runtime"
     );
-    let first = submit_turn(host, &chat, &token, "first question", 0).await?;
-    ensure!(
-        answer_text(&first)?.starts_with("answer:sha256:02020:beta-deep:first question:h0"),
-        "{}",
-        answer_text(&first)?
-    );
-    let (status, stale) = post_turn(host, &chat, &token, "stale", 0, None, TURN_TIMEOUT).await?;
-    ensure!(
-        status == StatusCode::CONFLICT && stale == json!("cloud chat cursor changed"),
-        "{status} {stale}"
-    );
+    Ok(())
+}
+
+async fn exercise_switch_and_effort(
+    host: &CloudHost,
+    chat: &str,
+    targets_path: &str,
+    token: &str,
+    foreign: &str,
+) -> anyhow::Result<()> {
     let (status, response) = host
         .api_json(
             Method::POST,
             &format!("/api/cloud/chats/{chat}/switch"),
-            &token,
+            token,
             Some(&json!({"harness":"beta","model":"missing"})),
         )
         .await?;
     ensure!(status == StatusCode::CONFLICT, "{status} {response}");
     let (status, targets_after) = host
-        .api_json(Method::GET, &targets_path, &token, None)
+        .api_json(Method::GET, targets_path, token, None)
         .await?;
     ensure!(
         status == StatusCode::OK
@@ -113,13 +96,13 @@ async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
         .api_json(
             Method::POST,
             &format!("/api/cloud/chats/{chat}/switch"),
-            &token,
+            token,
             Some(&json!({"harness":"alpha","model":"alpha-fast"})),
         )
         .await?;
     ensure!(status == StatusCode::OK, "{status} {response}");
     let (status, targets_after) = host
-        .api_json(Method::GET, &targets_path, &token, None)
+        .api_json(Method::GET, targets_path, token, None)
         .await?;
     ensure!(
         status == StatusCode::OK
@@ -145,7 +128,7 @@ async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
         .api_json(
             Method::POST,
             &format!("/api/cloud/chats/{chat}/effort"),
-            &token,
+            token,
             Some(&json!({"thought_level":"high"})),
         )
         .await?;
@@ -157,20 +140,29 @@ async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
         .api_json(
             Method::POST,
             &format!("/api/cloud/chats/{chat}/effort"),
-            &foreign,
+            foreign,
             Some(&json!({"thought_level":"high"})),
         )
         .await?;
     ensure!(status == StatusCode::NOT_FOUND, "{status} {response}");
     let (status, targets_effort) = host
-        .api_json(Method::GET, &targets_path, &token, None)
+        .api_json(Method::GET, targets_path, token, None)
         .await?;
     ensure!(
         status == StatusCode::OK && targets_effort.get("effort") == Some(&json!("high")),
         "{status} {targets_effort}"
     );
-    let head = current_head(host, &chat, &token).await?;
-    let turn = submit_turn(host, &chat, &token, "tool heavy", head).await?;
+    Ok(())
+}
+
+async fn assert_tool_heavy_turn(
+    host: &CloudHost,
+    chat: &str,
+    token: &str,
+    head: i64,
+    runtime_dir: &std::path::Path,
+) -> anyhow::Result<Value> {
+    let turn = submit_turn(host, chat, token, "tool heavy", head).await?;
     let events = turn.as_array().context("turn is not an array")?;
     let tool_updates: Vec<&Value> = events
         .iter()
@@ -195,7 +187,7 @@ async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
         "{}",
         answer_text(&turn)?
     );
-    let entries = read_jsonl(&boot.runtime_dir.join("prompts.jsonl"))?;
+    let entries = read_jsonl(&runtime_dir.join("prompts.jsonl"))?;
     let writes: Vec<&Value> = entries
         .iter()
         .filter(|entry| {
@@ -212,16 +204,26 @@ async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
         }),
         "{entries:?}"
     );
+    Ok(turn)
+}
+
+async fn assert_history_window(
+    host: &CloudHost,
+    chat: &str,
+    token: &str,
+    head: i64,
+    turn: &Value,
+) -> anyhow::Result<()> {
     let (status, history) = host
         .api_json(
             Method::GET,
             &format!("/api/cloud/chats/{chat}/history"),
-            &token,
+            token,
             None,
         )
         .await?;
     ensure!(status == StatusCode::OK, "{status} {history}");
-    let expected_head = head + turn_len(&turn);
+    let expected_head = head + turn_len(turn);
     ensure!(
         history.get("version") == Some(&json!(1))
             && history.get("logical_session_id") == Some(&json!(chat))
@@ -254,7 +256,7 @@ async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
         .api_json(
             Method::GET,
             &format!("/api/cloud/chats/{chat}/history?before={floor}"),
-            &token,
+            token,
             None,
         )
         .await?;
@@ -264,5 +266,49 @@ async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
             && older.get("head") == Some(&json!(floor - 1)),
         "{status} {older}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
+    if !cloud_enabled() {
+        return Ok(());
+    }
+    let mut boot = boot_cloud(true, false).await?;
+    let host = &boot.host;
+    let token = boot.token.clone();
+    let project = create_project(
+        host,
+        &token,
+        json!({"title":"mock project","instructions":"be exact","default_harness":"beta","default_model":"beta-deep"}),
+    )
+    .await?;
+    let chat = create_chat(
+        host,
+        &token,
+        json!({"title":"mock chat","project_id":id_text(&project)?}),
+    )
+    .await?;
+    let chat = id_text(&chat)?;
+    let targets_path = format!("/api/cloud/chats/{chat}/targets");
+    let foreign = native_login(host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
+    let launches = boot.runtime_dir.join("launches.txt");
+    assert_target_catalog_and_foreign_scope(host, &chat, &targets_path, &token, &foreign, &launches)
+        .await?;
+    let first = submit_turn(host, &chat, &token, "first question", 0).await?;
+    ensure!(
+        answer_text(&first)?.starts_with("answer:sha256:02020:beta-deep:first question:h0"),
+        "{}",
+        answer_text(&first)?
+    );
+    let (status, stale) = post_turn(host, &chat, &token, "stale", 0, None, TURN_TIMEOUT).await?;
+    ensure!(
+        status == StatusCode::CONFLICT && stale == json!("cloud chat cursor changed"),
+        "{status} {stale}"
+    );
+    exercise_switch_and_effort(host, &chat, &targets_path, &token, &foreign).await?;
+    let head = current_head(host, &chat, &token).await?;
+    let turn = assert_tool_heavy_turn(host, &chat, &token, head, &boot.runtime_dir).await?;
+    assert_history_window(host, &chat, &token, head, &turn).await?;
     Ok(())
 }
