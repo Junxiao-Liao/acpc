@@ -93,6 +93,45 @@ async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Re
             .is_some_and(|summary| !summary.is_empty()),
         "reuse prompt omitted compaction summary: {entries:?}"
     );
+    let summaries_after_reuse = later_summaries.len();
+    let (status, response) = host
+        .api_json(
+            Method::POST,
+            &format!("/api/cloud/chats/{chat}/switch"),
+            token,
+            Some(&json!({"harness":"beta","model":"beta-deep"})),
+        )
+        .await?;
+    ensure!(status == StatusCode::OK, "{status} {response}");
+    let (status, cross_turn) = post_turn(
+        host,
+        &chat,
+        token,
+        "cross harness compacted context",
+        head,
+        None,
+        TURN_TIMEOUT,
+    )
+    .await?;
+    ensure!(status == StatusCode::OK, "{status} {cross_turn}");
+    head += turn_len(&cross_turn);
+    let entries = read_jsonl(&boot.runtime_dir.join("prompts.jsonl"))?;
+    let cross_summaries = entries
+        .iter()
+        .filter(|entry| entry.get("message") == Some(&json!("summary")))
+        .count();
+    ensure!(
+        cross_summaries == summaries_after_reuse,
+        "harness/model switch invalidated the cached summary: {entries:?}"
+    );
+    ensure!(
+        entries
+            .last()
+            .and_then(|entry| entry.get("conversation_summary"))
+            .and_then(Value::as_str)
+            .is_some_and(|summary| !summary.is_empty()),
+        "cross-harness prompt omitted the cached summary: {entries:?}"
+    );
     let oversized_text = format!("oversized input {}", "x".repeat(20_000));
     let (status, oversized) = post_turn(
         host,

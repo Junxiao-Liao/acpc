@@ -6,4 +6,5 @@ pub mod effort_defaults;
 pub mod elicitation;
 pub mod handoff;
 pub mod recovery;
+pub mod semantic_handoff;
 pub mod turns_and_steering;

@@ -57,13 +57,7 @@ fn prepare_source(world: &AcpcWorld) {
     source.prompts = vec![
         script(
             Some("hello"),
-            vec![
-                Step::Update {
-                    update: json!({"sessionUpdate":"tool_call","toolCallId":"synthetic-tool","title":"Fixture tool","status":"failed","rawInput":{"secret":SECRET}}),
-                },
-                text(SOURCE_ANSWER),
-                finish(),
-            ],
+            vec![text(SOURCE_ANSWER), finish()],
         ),
         script(Some("continue"), vec![text(SOURCE_ANSWER), finish()]),
     ];
@@ -125,7 +119,11 @@ fn evidence() -> Value {
         "objective":"hello",
         "recent_user_requests":["hello"],
         "recent_agent_messages":[SOURCE_ANSWER],
-        "open_errors":["A tool call failed"],
+        "open_errors":[],
+        "touched_files":[],
+        "active_plan":[],
+        "decisions":[],
+        "worker_outcomes":[],
         "workspace_status":null,
         "workspace_diff_summary":null,
         "next_step":NEXT_STEP.trim(),
@@ -409,6 +407,20 @@ async fn orchestrated_handoff_preserves_the_worker_report_and_target_delegation(
             .filter_map(Value::as_str)
             .any(|message| message.starts_with("Worker ")
                 && message.ends_with(": orchestration worker report"))
+    );
+    let outcomes = artifact["evidence"]["worker_outcomes"]
+        .as_array()
+        .expect("handoff worker outcomes");
+    assert!(
+        outcomes.iter().any(|outcome| {
+            outcome["worker"] == "helper"
+                && outcome["status"].is_string()
+                && outcome["summary"]
+                    .as_str()
+                    .is_some_and(|summary| summary.contains("orchestration worker report"))
+        }),
+        "worker outcome missing from handoff evidence: {}",
+        artifact["evidence"]
     );
     let report_index = events
         .iter()
