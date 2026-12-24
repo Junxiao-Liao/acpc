@@ -1,45 +1,43 @@
+use acpc_core::slash_commands::SlashCommandSource;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use rust_i18n::t;
-
+use super::completion_popup::{
+    CompletionRowStyle, detail_lines, muted_line, open_popup, pad_width, popup_width, popup_window,
+    render_popup_lines, rule_line,
+};
 use crate::strings::commands;
 use crate::tui_app::commands::SlashMatch;
-use crate::tui_app::markdown::wrap_source_plain;
 use crate::tui_app::render::truncate_width;
-use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    accent_color, accent_style, border_focus_color, row_focus_bg, surface_bg, text_faint_color,
-    text_muted_style, text_strong_color,
+    accent_color, surface_bg, text_faint_color, text_muted_style, text_strong_color,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
-fn pad_width(text: &str, width: usize) -> String {
-    let used = text.width();
-    if used >= width {
-        return text.to_owned();
-    }
-    format!("{}{}", text, " ".repeat(width - used))
+struct SlashRow<'a> {
+    item: &'a SlashMatch,
+    label: String,
+    source: String,
 }
 
-fn popup_width(frame: &Frame<'_>, anchor: Rect, natural: usize) -> (u16, u16) {
-    let area = frame.area();
-    let maximum = area.width.saturating_sub(4).max(1);
-    let minimum = 24.min(maximum);
-    let width = (natural.min(u16::MAX as usize) as u16)
-        .min(maximum)
-        .max(minimum);
-    let preferred = anchor.x.saturating_add(2);
-    let x = if preferred.saturating_add(width) <= area.right() {
-        preferred
-    } else {
-        area.right().saturating_sub(width)
-    };
-    (x, width.max(1))
+impl SlashRow<'_> {
+    fn description(&self) -> &str {
+        self.item.unified.description.as_deref().unwrap_or("")
+    }
+
+    fn natural_width(&self) -> usize {
+        2 + self.label.width() + 2 + self.source.width() + 2 + 2 + self.description().width() + 4
+    }
+}
+
+struct SlashColumns {
+    row: usize,
+    label: usize,
+    badge: usize,
 }
 
 fn slash_label(item: &SlashMatch) -> String {
@@ -63,10 +61,8 @@ fn slash_label(item: &SlashMatch) -> String {
 
 fn slash_source(item: &SlashMatch) -> String {
     match &item.unified.source {
-        acpc_core::slash_commands::SlashCommandSource::BuiltIn { .. } => {
-            t!(commands::SOURCE_ACPC).into_owned()
-        }
-        acpc_core::slash_commands::SlashCommandSource::Harness { harness, .. } => harness.clone(),
+        SlashCommandSource::BuiltIn { .. } => t!(commands::SOURCE_ACPC).into_owned(),
+        SlashCommandSource::Harness { harness, .. } => harness.clone(),
     }
 }
 
@@ -76,25 +72,6 @@ fn slash_detail(item: &SlashMatch) -> Vec<String> {
         && !description.trim().is_empty()
     {
         lines.push(description.trim().to_owned());
-    }
-    lines
-}
-
-fn detail_lines(details: &[String], width: usize, maximum: usize) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    if width == 0 {
-        return lines;
-    }
-    for detail in details {
-        for row in wrap_source_plain(detail, width) {
-            if lines.len() >= maximum {
-                return lines;
-            }
-            lines.push(Line::from(Span::styled(
-                row,
-                text_muted_style().bg(surface_bg()),
-            )));
-        }
     }
     lines
 }
@@ -110,6 +87,37 @@ fn section_line(label: &str, width: usize) -> Line<'static> {
     ))
 }
 
+fn is_harness_command(item: &SlashMatch) -> bool {
+    matches!(&item.unified.source, SlashCommandSource::Harness { .. })
+}
+
+fn harness_section_start(input: &str, matches: &[SlashMatch]) -> Option<usize> {
+    if input != "/" || matches.iter().all(is_harness_command) {
+        return None;
+    }
+    matches.iter().position(is_harness_command)
+}
+
+fn slash_columns(rows: &[SlashRow<'_>], row_width: usize) -> SlashColumns {
+    let natural_label = rows.iter().map(|row| row.label.width()).max().unwrap_or(0);
+    let natural_badge = rows
+        .iter()
+        .map(|row| row.source.width() + 2)
+        .max()
+        .unwrap_or(0);
+    let flexible = row_width.saturating_sub(6);
+    let badge = if flexible == 0 {
+        0
+    } else {
+        natural_badge.min((flexible / 3).max(1)).min(flexible)
+    };
+    SlashColumns {
+        row: row_width,
+        label: natural_label.min(flexible.saturating_sub(badge)),
+        badge,
+    }
+}
+
 pub(crate) fn render_slash_popup(
     frame: &mut Frame<'_>,
     anchor: Rect,
@@ -118,356 +126,104 @@ pub(crate) fn render_slash_popup(
     selected: usize,
     hit_map: &mut HitMap,
 ) {
-    if matches.is_empty() {
-        return;
-    }
-    let labels = matches.iter().map(slash_label).collect::<Vec<_>>();
-    let sources = matches.iter().map(slash_source).collect::<Vec<_>>();
-    let label_width_natural = labels.iter().map(|label| label.width()).max().unwrap_or(0);
-    let badge_width_natural = sources
+    let rows = matches
         .iter()
-        .map(|source| source.width() + 2)
-        .max()
-        .unwrap_or(0);
-    let natural = matches
-        .iter()
-        .enumerate()
-        .map(|(index, item)| {
-            2 + labels[index].width()
-                + 2
-                + sources[index].width()
-                + 2
-                + 2
-                + item.unified.description.as_deref().unwrap_or("").width()
-                + 4
+        .map(|item| SlashRow {
+            item,
+            label: slash_label(item),
+            source: slash_source(item),
         })
-        .max()
-        .unwrap_or(32);
+        .collect::<Vec<_>>();
+    let focused = selected.min(matches.len().saturating_sub(1));
+    let Some(focused_item) = matches.get(focused) else {
+        return;
+    };
+    let natural = rows.iter().map(SlashRow::natural_width).max().unwrap_or(32);
     let (x, width) = popup_width(frame, anchor, natural.max(32));
     let row_width = width.saturating_sub(2) as usize;
     if row_width < 8 {
         return;
     }
-    let flexible_width = row_width.saturating_sub(6);
-    let badge_width = if flexible_width == 0 {
-        0
-    } else {
-        badge_width_natural
-            .min((flexible_width / 3).max(1))
-            .min(flexible_width)
-    };
-    let label_width = label_width_natural.min(flexible_width.saturating_sub(badge_width));
-    let focused = selected.min(matches.len().saturating_sub(1));
-    let details = slash_detail(&matches[focused]);
-    let has_builtins = matches.iter().any(|item| {
-        matches!(
-            &item.unified.source,
-            acpc_core::slash_commands::SlashCommandSource::BuiltIn { .. }
-        )
-    });
-    let has_harness = matches.iter().any(|item| {
-        matches!(
-            &item.unified.source,
-            acpc_core::slash_commands::SlashCommandSource::Harness { .. }
-        )
-    });
-    let use_sections = input == "/" && has_builtins && has_harness;
-    let first_harness = matches.iter().position(|item| {
-        matches!(
-            &item.unified.source,
-            acpc_core::slash_commands::SlashCommandSource::Harness { .. }
-        )
-    });
+    let columns = slash_columns(&rows, row_width);
+    let section_start = harness_section_start(input, matches);
     let detail_capacity =
-        (anchor.y as usize).saturating_sub(5 + (if use_sections { 1 } else { 0 }));
-    let detail_rows = detail_lines(&details, row_width, detail_capacity);
-    let mut visible = matches.len().min(8).max(1);
-    let mut height;
-    let mut start;
-    let mut section_count;
-    loop {
-        start = focused.saturating_sub(visible.saturating_sub(1));
-        section_count = if use_sections
-            && first_harness.is_some_and(|index| index >= start && index < start + visible)
-        {
-            1
-        } else {
-            0
-        };
-        let content = visible + section_count + 1 + detail_rows.len() + 1;
-        height = content as u16 + 2;
-        if height <= anchor.y || visible == 1 {
-            break;
-        }
-        visible -= 1;
-    }
-    if anchor.y < height || width == 0 {
+        (anchor.y as usize).saturating_sub(5 + usize::from(section_start.is_some()));
+    let detail_rows = detail_lines(&slash_detail(focused_item), row_width, detail_capacity);
+    let window = popup_window(
+        anchor.y,
+        matches.len(),
+        focused,
+        detail_rows.len(),
+        |start, visible| {
+            usize::from(
+                section_start.is_some_and(|index| index >= start && index < start + visible),
+            )
+        },
+    );
+    if anchor.y < window.height {
         return;
     }
-    let popup = Rect::new(x, anchor.y - height, width, height);
-    frame.render_widget(Clear, popup);
-    hit_map.mask_rect(popup);
+    let popup = Rect::new(x, anchor.y - window.height, width, window.height);
+    open_popup(frame, popup, hit_map);
 
     let mut lines = Vec::new();
-    let mut target_y = popup.y + 1;
-    let mut section_inserted = false;
-    for (offset, item) in matches[start..(start + visible).min(matches.len())]
+    for (index, row) in rows
         .iter()
         .enumerate()
+        .skip(window.start)
+        .take(window.visible)
     {
-        let abs = start + offset;
-        if use_sections && !section_inserted && first_harness == Some(abs) {
-            let source = t!(commands::HARNESS_SECTION, harness = slash_source(item)).into_owned();
-            lines.push(section_line(&source, row_width));
-            target_y += 1;
-            section_inserted = true;
+        if section_start == Some(index) {
+            let section = t!(commands::HARNESS_SECTION, harness = row.source).into_owned();
+            lines.push(section_line(&section, row_width));
         }
-        let is_sel = abs == focused;
-        let bg = if is_sel { row_focus_bg() } else { surface_bg() };
-        let focus = if is_sel {
-            crate::tui_app::theme::focus_modifier()
-        } else {
-            Modifier::empty()
-        };
-        let marker = if is_sel { "▸ " } else { "  " };
-        let label = pad_width(&truncate_width(&labels[abs], label_width), label_width);
-        let badge = pad_width(
-            &truncate_width(&format!("[{}]", sources[abs]), badge_width),
-            badge_width,
-        );
-        let fixed = 2 + label_width + 2 + badge_width + 2;
-        let description_width = row_width.saturating_sub(fixed);
-        let description = item
-            .unified
-            .description
-            .as_deref()
-            .map_or_default(|description| truncate_width(description, description_width));
-        let mut spans = vec![
-            Span::styled(
-                marker,
-                accent_style().bg(bg).add_modifier(Modifier::BOLD | focus),
-            ),
-            Span::styled(
-                label,
-                Style::default()
-                    .fg(if is_sel {
-                        accent_color()
-                    } else {
-                        text_strong_color()
-                    })
-                    .bg(bg)
-                    .add_modifier(Modifier::BOLD | focus),
-            ),
-            Span::styled("  ", Style::default().bg(bg).add_modifier(focus)),
-            Span::styled(badge, text_muted_style().bg(bg).add_modifier(focus)),
-            Span::styled("  ", Style::default().bg(bg).add_modifier(focus)),
-            Span::styled(description, text_muted_style().bg(bg).add_modifier(focus)),
-        ];
-        let used: usize = spans.iter().map(|span| span.content.as_ref().width()).sum();
-        if used < row_width {
-            spans.push(Span::styled(
-                " ".repeat(row_width - used),
-                Style::default().bg(bg).add_modifier(focus),
-            ));
-        }
-        lines.push(Line::from(spans));
-        hit_map.push_target(
-            Rect::new(popup.x + 1, target_y, popup.width.saturating_sub(2), 1),
-            HitTarget::SlashItem(abs),
-        );
-        target_y += 1;
-    }
-    lines.push(Line::from(Span::styled(
-        "─".repeat(row_width),
-        Style::default().fg(text_faint_color()).bg(surface_bg()),
-    )));
-    lines.extend(detail_rows);
-    lines.push(Line::from(Span::styled(
-        t!(commands::POPUP_HINTS).into_owned(),
-        text_muted_style().bg(surface_bg()),
-    )));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .style(Style::default().bg(surface_bg()))
-        .border_style(Style::default().fg(border_focus_color()).bg(surface_bg()))
-        .title(Span::styled(
-            t!(commands::POPUP_TITLE),
-            text_muted_style().bg(surface_bg()),
-        ));
-    frame.render_widget(Paragraph::new(lines).block(block), popup);
-}
-
-fn truncate_path_start(path: &str, width: usize) -> String {
-    if width == 0 {
-        return String::new();
-    }
-    if path.width() <= width {
-        return path.to_owned();
-    }
-    if width == 1 {
-        return "…".to_owned();
-    }
-    let mut suffix = String::new();
-    let mut used = 0usize;
-    for ch in path.chars().rev() {
-        let ch_width = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
-        if used + ch_width + 1 > width {
-            break;
-        }
-        suffix.insert(0, ch);
-        used += ch_width;
-    }
-    format!("…{suffix}")
-}
-
-pub(crate) fn render_file_popup(
-    frame: &mut Frame<'_>,
-    anchor: Rect,
-    state: &TuiState,
-    hit_map: &mut HitMap,
-) {
-    let Some(token) = crate::tui_app::file_completion::at_token_at_cursor(
-        state.composer.editor.text(),
-        state.composer.editor.cursor(),
-    ) else {
-        return;
-    };
-    if state
-        .composer
-        .file_popup_dismissed
-        .as_ref()
-        .is_some_and(|dismissed| dismissed.0 == token.start && dismissed.1 == token.query)
-    {
-        return;
-    }
-    let loading = state.composer.file_index_loading && state.composer.file_index.is_none();
-    let candidates = state.composer.file_index.as_ref().map_or_default(|index| {
-        crate::tui_app::file_completion::match_files(&token.query, index, 8)
-    });
-    if !loading && candidates.is_empty() {
-        return;
-    }
-    let natural = candidates
-        .iter()
-        .map(|candidate| candidate.path.width() + 6)
-        .max()
-        .unwrap_or(32)
-        .max(t!(commands::FILES_SCANNING).as_ref().width() + 6);
-    let (x, width) = popup_width(frame, anchor, natural.max(32));
-    let row_width = width.saturating_sub(2) as usize;
-    let focused = state
-        .composer
-        .file_popup_selected
-        .min(candidates.len().saturating_sub(1));
-    let detail_capacity = (anchor.y as usize).saturating_sub(5);
-    let detail_rows = if candidates.is_empty() {
-        Vec::new()
-    } else {
-        detail_lines(
-            &[candidates[focused].path.clone()],
-            row_width,
-            detail_capacity,
-        )
-    };
-    let mut visible = candidates.len().min(8).max(1);
-    let loading_extra = usize::from(loading && !candidates.is_empty());
-    let mut height;
-    loop {
-        let content = visible + loading_extra + 1 + detail_rows.len() + 1;
-        height = content as u16 + 2;
-        if height <= anchor.y || visible == 1 {
-            break;
-        }
-        visible -= 1;
-    }
-    if anchor.y < height {
-        return;
-    }
-    let popup = Rect::new(x, anchor.y - height, width, height);
-    frame.render_widget(Clear, popup);
-    hit_map.mask_rect(popup);
-
-    let start = focused.saturating_sub(visible.saturating_sub(1));
-    let mut lines = Vec::with_capacity(visible);
-    for (offset, candidate) in candidates[start..(start + visible).min(candidates.len())]
-        .iter()
-        .enumerate()
-    {
-        let abs = start + offset;
-        let is_sel = abs == focused;
-        let bg = if is_sel { row_focus_bg() } else { surface_bg() };
-        let focus = if is_sel {
-            crate::tui_app::theme::focus_modifier()
-        } else {
-            Modifier::empty()
-        };
-        let marker = if is_sel { "▸ " } else { "  " };
-        let path_text = truncate_path_start(&candidate.path, row_width.saturating_sub(2));
-        let mut spans = vec![
-            Span::styled(
-                marker,
-                accent_style().bg(bg).add_modifier(Modifier::BOLD | focus),
-            ),
-            Span::styled(
-                path_text,
-                Style::default()
-                    .fg(if is_sel {
-                        accent_color()
-                    } else if candidate.deprioritized {
-                        text_faint_color()
-                    } else {
-                        text_strong_color()
-                    })
-                    .bg(bg)
-                    .add_modifier(if is_sel {
-                        Modifier::BOLD | focus
-                    } else {
-                        Modifier::empty()
-                    }),
-            ),
-        ];
-        let used: usize = spans.iter().map(|span| span.content.as_ref().width()).sum();
-        if used < row_width {
-            spans.push(Span::styled(
-                " ".repeat(row_width - used),
-                Style::default().bg(bg).add_modifier(focus),
-            ));
-        }
-        lines.push(Line::from(spans));
         hit_map.push_target(
             Rect::new(
                 popup.x + 1,
-                popup.y + 1 + offset as u16,
+                popup.y + 1 + lines.len() as u16,
                 popup.width.saturating_sub(2),
                 1,
             ),
-            HitTarget::FileCompletion(abs),
+            HitTarget::SlashItem(index),
         );
+        lines.push(slash_row_line(row, index == focused, &columns));
     }
-    if loading {
-        lines.push(Line::from(Span::styled(
-            pad_width(t!(commands::FILES_SCANNING).as_ref(), row_width),
-            text_muted_style().bg(surface_bg()),
-        )));
-    }
-    lines.push(Line::from(Span::styled(
-        "─".repeat(row_width),
-        Style::default().fg(text_faint_color()).bg(surface_bg()),
-    )));
+    lines.push(rule_line(row_width));
     lines.extend(detail_rows);
-    lines.push(Line::from(Span::styled(
-        t!(commands::FILES_POPUP_HINTS).into_owned(),
-        text_muted_style().bg(surface_bg()),
-    )));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .style(Style::default().bg(surface_bg()))
-        .border_style(Style::default().fg(border_focus_color()).bg(surface_bg()))
-        .title(Span::styled(
-            t!(commands::FILES_POPUP_TITLE),
-            text_muted_style().bg(surface_bg()),
-        ));
-    frame.render_widget(Paragraph::new(lines).block(block), popup);
+    lines.push(muted_line(t!(commands::POPUP_HINTS).into_owned()));
+    render_popup_lines(frame, popup, t!(commands::POPUP_TITLE), lines);
+}
+
+fn slash_row_line(row: &SlashRow<'_>, selected: bool, columns: &SlashColumns) -> Line<'static> {
+    let style = CompletionRowStyle::new(selected);
+    let label_color = if selected {
+        accent_color()
+    } else {
+        text_strong_color()
+    };
+    let muted = text_muted_style()
+        .bg(style.background)
+        .add_modifier(style.focus);
+    let label = pad_width(&truncate_width(&row.label, columns.label), columns.label);
+    let badge = pad_width(
+        &truncate_width(&format!("[{}]", row.source), columns.badge),
+        columns.badge,
+    );
+    let fixed_width = 2 + columns.label + 2 + columns.badge + 2;
+    let description = truncate_width(row.description(), columns.row.saturating_sub(fixed_width));
+    let spans = vec![
+        style.marker_span(),
+        Span::styled(
+            label,
+            Style::default()
+                .fg(label_color)
+                .bg(style.background)
+                .add_modifier(Modifier::BOLD | style.focus),
+        ),
+        style.blank_span(2),
+        Span::styled(badge, muted),
+        style.blank_span(2),
+        Span::styled(description, muted),
+    ];
+    style.filled_line(spans, columns.row)
 }

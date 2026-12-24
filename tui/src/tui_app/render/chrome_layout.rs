@@ -145,3 +145,20 @@ pub(crate) fn preserve_inner_spaces(frame: &mut Frame<'_>, area: Rect) {
         }
     }
 }
+
+pub(crate) fn scroll_to_selection(
+    scroll: usize,
+    selected: usize,
+    total_rows: usize,
+    viewport_rows: usize,
+) -> usize {
+    let max_scroll = total_rows.saturating_sub(viewport_rows);
+    let start = scroll.min(max_scroll);
+    if selected < start {
+        selected
+    } else if viewport_rows > 0 && selected >= start + viewport_rows {
+        (selected + 1).saturating_sub(viewport_rows).min(max_scroll)
+    } else {
+        start
+    }
+}

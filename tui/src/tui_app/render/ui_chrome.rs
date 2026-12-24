@@ -1,4 +1,6 @@
-pub(crate) use super::chrome_layout::{compose_lr_line, preserve_inner_spaces, styled_field_row};
+pub(crate) use super::chrome_layout::{
+    compose_lr_line, preserve_inner_spaces, scroll_to_selection, styled_field_row,
+};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -9,12 +11,14 @@ use unicode_width::UnicodeWidthStr;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::state::ToastKind;
 pub(super) use crate::tui_app::theme::{
     CRUMB_SEP, DIVIDER_ACTIVE, DIVIDER_IDLE, EMPTY_GUTTER, FOCUS_GUTTER, HAIRLINE, SCROLL_THUMB,
     SCROLL_TRACK, accent_color, accent_style, border_color, border_focus_color, canvas_bg,
     row_focus_bg, scroll_thumb_color, scroll_track_color, surface_bg, text_faint_color,
     text_muted_color, text_muted_style, text_strong_style,
 };
+use crate::tui_app::theme::{err_color, ok_color, tool_color};
 
 pub(crate) use crate::tui_app::hit_targets::{
     DividerId, DividerMetrics, HitMap, HitTarget, ScrollZone, ScrollbarMetrics,
@@ -28,15 +32,10 @@ pub(crate) fn render_scrollbar(
     offset: usize,
     dragging: bool,
 ) -> Option<ScrollbarMetrics> {
-    render_scrollbar_impl(
-        frame,
-        area,
-        total_items,
-        viewport_items,
-        offset,
-        dragging,
-        false,
-    )
+    if total_items <= viewport_items {
+        return None;
+    }
+    render_scrollbar_always(frame, area, total_items, viewport_items, offset, dragging)
 }
 
 pub(crate) fn render_scrollbar_always(
@@ -47,27 +46,7 @@ pub(crate) fn render_scrollbar_always(
     offset: usize,
     dragging: bool,
 ) -> Option<ScrollbarMetrics> {
-    render_scrollbar_impl(
-        frame,
-        area,
-        total_items,
-        viewport_items,
-        offset,
-        dragging,
-        true,
-    )
-}
-
-fn render_scrollbar_impl(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    total_items: usize,
-    viewport_items: usize,
-    offset: usize,
-    dragging: bool,
-    always: bool,
-) -> Option<ScrollbarMetrics> {
-    if (!always && total_items <= viewport_items) || area.width == 0 || area.height == 0 {
+    if area.width == 0 || area.height == 0 {
         return None;
     }
     let x = area.x + area.width - 1;
@@ -404,6 +383,14 @@ pub(crate) fn full_row(
         ));
     }
     Line::from(spans)
+}
+
+pub(crate) fn toast_color(kind: ToastKind) -> Color {
+    match kind {
+        ToastKind::Info => tool_color(),
+        ToastKind::Success => ok_color(),
+        ToastKind::Error => err_color(),
+    }
 }
 
 pub(crate) fn button_span(label: &str, focused: bool, accent: Color) -> Span<'static> {

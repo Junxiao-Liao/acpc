@@ -3,6 +3,7 @@ pub(crate) use core::*;
 mod chrome_bars;
 mod chrome_layout;
 pub(crate) mod docks;
+mod main_screen;
 pub(crate) mod markdown;
 pub(crate) mod markdown_inline;
 pub(crate) mod markdown_parse;
