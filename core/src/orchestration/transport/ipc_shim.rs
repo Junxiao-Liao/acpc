@@ -63,11 +63,9 @@ pub(crate) fn inject_harness_env(
             .map(std::ffi::OsString::from)
             .or_else(|| std::env::var_os("PATH"))
             .unwrap_or_default();
-        let mut components = vec![shim.directory.clone().into_os_string()];
-        if !existing.is_empty() {
-            components.push(existing);
-        }
-        if let Ok(path) = std::env::join_paths(components)
+        let search_directories = std::iter::once(shim.directory.clone())
+            .chain(std::env::split_paths(&existing).filter(|path| !path.as_os_str().is_empty()));
+        if let Ok(path) = std::env::join_paths(search_directories)
             && let Some(path) = path.to_str()
         {
             harness.env.insert("PATH".to_owned(), path.to_owned());
