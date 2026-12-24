@@ -13,7 +13,8 @@ use crate::tui_app::theme::{
     tool_color, warn_color,
 };
 use crate::tui_app::worker_tree::{
-    WorkerKey, WorkerNode, WorkerStatus, first_nonempty_line, worker_tree_keys,
+    WorkerKey, WorkerNode, WorkerStatus, first_nonempty_line, worker_error_detail,
+    worker_tree_keys,
 };
 
 pub fn worker_status_color(status: WorkerStatus) -> ratatui::style::Color {
@@ -144,6 +145,7 @@ pub fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> 
     parts.push(node.status.label().into_owned());
     let summary = parts.join(" · ");
     let color = worker_status_color(node.status);
+    let shown_summary = truncate_width(&summary, width.saturating_sub(4).max(8));
     let mut lines = vec![
         RenderedLine::plain(
             Line::from(vec![
@@ -151,12 +153,9 @@ pub fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> 
                     format!("  {} ", node.status.glyph()),
                     Style::default().fg(color).add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(
-                    truncate_width(&parts.join(" · "), width.saturating_sub(4).max(8)),
-                    text_muted_style(),
-                ),
+                Span::styled(shown_summary.clone(), text_muted_style()),
             ]),
-            summary.clone(),
+            shown_summary,
             4,
             None,
         )
@@ -165,7 +164,12 @@ pub fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> 
     let activity = if worker_needs_approval(state, node) {
         t!(app::APPROVAL_REQUIRED).into_owned()
     } else if node.status == WorkerStatus::Failed || node.status == WorkerStatus::Cancelled {
-        first_nonempty_line(&node.report)
+        let error = worker_error_detail(node);
+        if error.is_empty() {
+            first_nonempty_line(&node.report)
+        } else {
+            first_nonempty_line(&error)
+        }
     } else {
         node.latest_activity_label()
     };
@@ -177,7 +181,7 @@ pub fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> 
                     Span::styled("    ↳ ", Style::default().fg(text_faint_color())),
                     Span::styled(detail.clone(), accent_style()),
                 ]),
-                activity,
+                detail.clone(),
                 6,
                 None,
             )
@@ -209,13 +213,32 @@ impl TuiState {
         self.orchestration.is_some()
     }
 
+    pub fn focus_workers_badge(&mut self) {
+        if self.workers_pane_visible() {
+            self.workers_focus = crate::tui_app::state::WorkersFocus::Badge;
+        }
+    }
+
+    pub fn focus_workers_list(&mut self) {
+        if !self.workers_pane_visible() {
+            return;
+        }
+        self.workers_focus = crate::tui_app::state::WorkersFocus::List;
+        let _ = self.selected_worker_key();
+    }
+
+    pub fn unfocus_workers(&mut self) {
+        self.workers_focus = crate::tui_app::state::WorkersFocus::None;
+    }
+
     pub fn toggle_workers_focus(&mut self) {
         if !self.workers_pane_visible() {
             return;
         }
-        self.workers_focused = !self.workers_focused;
-        if self.workers_focused {
-            let _ = self.selected_worker_key();
+        if self.workers_focus == crate::tui_app::state::WorkersFocus::None {
+            self.focus_workers_list();
+        } else {
+            self.unfocus_workers();
         }
     }
 

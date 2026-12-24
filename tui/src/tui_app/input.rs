@@ -16,7 +16,7 @@ use crate::tui_app::composer_commands::dispatch_composer_line;
 use crate::tui_app::input_overlays::handle_overlay_key;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render_approval::approval_choices;
-use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState, WorkersFocus};
 use crate::tui_app::theme::ThemeId;
 
 pub struct FusionApply {
@@ -267,7 +267,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
 
     if key.modifiers.contains(KeyModifiers::ALT) {
         return match key.code {
-            KeyCode::Char('w') => {
+            KeyCode::Char('w') | KeyCode::Char('W') => {
                 state.toggle_workers_focus();
                 UiAction::None
             }
@@ -297,7 +297,46 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         };
     }
 
-    if state.workers_focused {
+    if let Some(call_id) = state.focused_tool_card.clone() {
+        match key.code {
+            KeyCode::Enter => {
+                if !state.expanded_tool_cards.remove(&call_id) {
+                    state.expanded_tool_cards.insert(call_id);
+                }
+                state.bump_transcript();
+                return UiAction::None;
+            }
+            KeyCode::Esc => {
+                state.focused_tool_card = None;
+                state.bump_transcript();
+                return UiAction::None;
+            }
+            KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete => {
+                state.focused_tool_card = None;
+                state.bump_transcript();
+            }
+            _ => {}
+        }
+    }
+
+    if state.workers_focus == WorkersFocus::Badge {
+        match key.code {
+            KeyCode::Up | KeyCode::Esc => {
+                state.unfocus_workers();
+                return UiAction::None;
+            }
+            KeyCode::Enter | KeyCode::Down => {
+                state.focus_workers_list();
+                return UiAction::None;
+            }
+            KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete => {
+                state.unfocus_workers();
+            }
+            _ => return UiAction::None,
+        }
+    }
+
+    if state.workers_focus == WorkersFocus::List {
         match key.code {
             KeyCode::Up => {
                 state.move_worker_selection(-1);
@@ -330,13 +369,13 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 return UiAction::None;
             }
             KeyCode::Esc => {
-                state.workers_focused = false;
+                state.unfocus_workers();
                 return UiAction::None;
             }
             KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete => {
-                state.workers_focused = false;
+                state.unfocus_workers();
             }
-            _ => {}
+            _ => return UiAction::None,
         }
     }
 
@@ -509,6 +548,8 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         KeyCode::Down => {
             if !state.editor.is_on_last_line() {
                 state.editor.move_down();
+            } else if state.history_index.is_none() && state.workers_pane_visible() {
+                state.focus_workers_badge();
             } else if let Some(index) = state.history_index {
                 if index + 1 < state.history.len() {
                     state.history_index = Some(index + 1);

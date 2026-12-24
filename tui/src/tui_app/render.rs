@@ -15,7 +15,7 @@ use crate::tui_app::render_overlays::render_overlay;
 use crate::tui_app::render_popups::{render_file_popup, render_slash_popup};
 use crate::tui_app::render_transcript::render_body;
 use crate::tui_app::screen_selection::apply_screen_highlight;
-use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState, WorkersFocus};
 use crate::tui_app::theme::{
     SPINNER, accent_color, accent_style, border_color, border_focus_color, err_color, ok_color,
     text_faint_color, text_muted_color, text_muted_style, text_strong_style, tool_color,
@@ -509,7 +509,14 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
         spans.push(Span::styled(" · ", Style::default().fg(text_faint_color())));
         x = x.saturating_add(3);
         let item_x = x;
-        spans.push(Span::styled(text, Style::default().fg(color)));
+        let workers_badge_focused = matches!(&target, Some(HitTarget::StatusWorkers))
+            && state.workers_focus == WorkersFocus::Badge;
+        let item_style = if workers_badge_focused {
+            accent_style().add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(color)
+        };
+        spans.push(Span::styled(text, item_style));
         if let Some(target) = target {
             hit_map.push_target(Rect::new(item_x, area.y, item_w as u16, 1), target);
         }
