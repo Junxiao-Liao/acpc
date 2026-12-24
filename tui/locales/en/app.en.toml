@@ -90,7 +90,6 @@ _version = 1
 "app.delete_failed" = "Delete failed: %{error}"
 "app.removed" = "Removed '%{id}'."
 "app.launch_discarded" = "Existing session has active or queued work; launch discarded."
-"app.queued_prompt_error" = "Queued prompt error: %{error}"
 "app.launch_failed" = "Launch failed: %{error}"
 "app.switch_failed" = "Switch failed: %{error}"
 "app.connection_cancelled" = "Connection cancelled."

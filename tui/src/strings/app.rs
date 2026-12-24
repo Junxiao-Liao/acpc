@@ -89,7 +89,6 @@ pub(crate) const SAVED_ID: &str = "app.saved_id";
 pub(crate) const DELETE_FAILED: &str = "app.delete_failed";
 pub(crate) const REMOVED: &str = "app.removed";
 pub(crate) const LAUNCH_DISCARDED: &str = "app.launch_discarded";
-pub(crate) const QUEUED_PROMPT_ERROR: &str = "app.queued_prompt_error";
 pub(crate) const LAUNCH_FAILED: &str = "app.launch_failed";
 pub(crate) const SWITCH_FAILED: &str = "app.switch_failed";
 pub(crate) const CONNECTION_CANCELLED: &str = "app.connection_cancelled";

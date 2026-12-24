@@ -68,3 +68,45 @@ async fn lazy_launch_and_failed_draft() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn failed_launch_returns_every_unsent_prompt_to_the_composer() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("main", &echo_scenario(&world));
+    acpc_e2e::seed_harness(
+        &world.data_dir,
+        "failing",
+        Path::new("/bin/sh"),
+        &["-c".to_owned(), "sleep 3; exit 1".to_owned()],
+        &[],
+        true,
+    )?;
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("first request\r")?;
+    wait_screen(&pty, "Connecting", 5).await?;
+    pty.write_str("second request\r")?;
+    wait_screen(&pty, "Prompt queued until the session connects.", 5).await?;
+    pty.write_str("unfinished draft")?;
+    wait_screen(&pty, "Launch failed", 10).await?;
+    for text in ["first request", "second request", "unfinished draft"] {
+        assert_screen(&pty, text);
+    }
+
+    pty.write(CTRL_C)?;
+    wait_screen_clear(&pty, &["unfinished draft"], 5).await?;
+    pty.write_str("/connect\r")?;
+    wait_screen(&pty, "2 client(s)", 5).await?;
+    focus_row_down(&pty, "main", 4).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "● main", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Type a message", 5).await?;
+    pty.write_str("third request\r")?;
+    wait_output(&pty, "echo(model-alpha): third request", 6).await?;
+    settle(800).await;
+    assert_screen_absent(&pty, "second request");
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(10).await?.status.success());
+    Ok(())
+}
