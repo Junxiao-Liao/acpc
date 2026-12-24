@@ -379,11 +379,7 @@ async fn commit_events(
                     .details(serde_json::json!({"operation": "append_batch"})),
             );
             shared
-                .fail(
-                    logical_session_id,
-                    &error,
-                    !transient_sqlite_error(&error),
-                )
+                .fail(logical_session_id, &error, !transient_sqlite_error(&error))
                 .await;
             Err(error)
         }
