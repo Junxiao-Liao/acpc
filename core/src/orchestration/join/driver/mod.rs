@@ -163,55 +163,27 @@ impl OrchestrationSession {
             essential_overflow: 0,
             truncation_notice_sent: false,
         };
-        let mut output_error = None::<anyhow::Error>;
         let cycle = run_root(lead, prepared, root_scope, sender, None);
-        tokio::pin!(cycle);
-        loop {
-            tokio::select! {
-                biased;
-                event = receiver.recv() => match event {
-                    Some(event) => {
-                        let updates = capped_updates(event, usage, &mut budget);
-                        if output_error.is_none()
-                            && let Err(error) = output_updates(updates, &mut output).await
-                        {
-                            turn_cancellation.cancel();
-                            output_error = Some(error);
-                        }
-                    }
-                    None => {
-                        let result = cycle.await;
-                        let result = match output_error {
-                            Some(error) => Err(error),
-                            None => result,
-                        };
-                        if result.is_err() && bootstrap_attempt {
-                            self.root_bootstrapped = false;
-                        }
-                        return result;
-                    }
-                },
-                result = &mut cycle => {
-                    while let Ok(event) = receiver.try_recv() {
-                        let updates = capped_updates(event, usage, &mut budget);
-                        if output_error.is_none()
-                            && let Err(error) = output_updates(updates, &mut output).await
-                        {
-                            turn_cancellation.cancel();
-                            output_error = Some(error);
-                        }
-                    }
-                    let result = match output_error {
-                        Some(error) => Err(error),
-                        None => result,
-                    };
-                    if result.is_err() && bootstrap_attempt {
-                        self.root_bootstrapped = false;
-                    }
-                    return result;
+        let turn_over = CancellationToken::new();
+        let delivery = async {
+            let mut failure = None;
+            while let Some(event) = next_projection(&mut receiver, &turn_over).await {
+                let updates = capped_updates(event, usage, &mut budget);
+                if failure.is_none()
+                    && let Err(error) = output_updates(updates, &mut output).await
+                {
+                    turn_cancellation.cancel();
+                    failure = Some(error);
                 }
             }
+            failure
+        };
+        let (result, failure) = tokio::join!(announce_end(cycle, &turn_over), delivery);
+        let result = failure.map_or(result, Err);
+        if result.is_err() && bootstrap_attempt {
+            self.root_bootstrapped = false;
         }
+        result
     }
 
     pub(crate) async fn run_turn_to_store(
@@ -246,62 +218,55 @@ impl OrchestrationSession {
             essential_overflow: 0,
             truncation_notice_sent: false,
         };
-        let mut write_failure = None::<anyhow::Error>;
         let cycle = run_root(lead, prepared, &root_scope, sender, steering);
-        tokio::pin!(cycle);
-        loop {
-            tokio::select! {
-                biased;
-                event = receiver.recv() => match event {
-                    Some(event) => {
-                        let events = capped_events(event, usage, &mut budget);
-                        apply_control_events(&events, &root_scope, &shared_controls).await;
-                        if write_failure.is_none() && !events.is_empty()
-                            && let Err(error) = write_orchestration_events(store, logical_session_id, events).await
-                        {
-                            turn_cancellation.cancel();
-                            write_failure = Some(error);
-                        }
-                    }
-                    None => {
-                        let result = cycle.await;
-                        let result = match write_failure {
-                            Some(error) => Err(error),
-                            None => result,
-                        };
-                        if result.is_err() && bootstrap_attempt {
-                            self.root_bootstrapped = false;
-                        }
-                        return result;
-                    }
-                },
-                result = &mut cycle => {
-                    while let Ok(event) = receiver.try_recv() {
-                        let events = capped_events(event, usage, &mut budget);
-                        apply_control_events(&events, &root_scope, &shared_controls).await;
-                        if write_failure.is_none() && !events.is_empty()
-                            && let Err(error) = write_orchestration_events(store, logical_session_id, events).await
-                        {
-                            write_failure = Some(error);
-                        }
-                    }
-                    let result = match write_failure {
-                        Some(error) => Err(error),
-                        None => result,
-                    };
-                    if result.is_err() && bootstrap_attempt {
-                        self.root_bootstrapped = false;
-                    }
-                    return result;
+        let turn_over = CancellationToken::new();
+        let delivery = async {
+            let mut failure = None;
+            while let Some(event) = next_projection(&mut receiver, &turn_over).await {
+                let events = capped_events(event, usage, &mut budget);
+                apply_control_events(&events, &root_scope, &shared_controls).await;
+                if failure.is_none()
+                    && let Err(error) =
+                        write_orchestration_events(store, logical_session_id, events).await
+                {
+                    turn_cancellation.cancel();
+                    failure = Some(error);
                 }
             }
+            failure
+        };
+        let (result, failure) = tokio::join!(announce_end(cycle, &turn_over), delivery);
+        let result = failure.map_or(result, Err);
+        if result.is_err() && bootstrap_attempt {
+            self.root_bootstrapped = false;
         }
+        result
     }
 
     pub async fn shutdown(self) {
         if let Some(control) = self.control {
             control.shutdown_children().await;
         }
+    }
+}
+
+async fn announce_end(
+    turn: impl Future<Output = anyhow::Result<()>>,
+    turn_over: &CancellationToken,
+) -> anyhow::Result<()> {
+    let result = turn.await;
+    turn_over.cancel();
+    result
+}
+
+async fn next_projection(
+    receiver: &mut tokio::sync::mpsc::Receiver<ProjectionMessage>,
+    turn_over: &CancellationToken,
+) -> Option<ProjectionMessage> {
+    tokio::select! {
+        biased;
+        event = receiver.recv() => event,
+        _ = turn_over.cancelled() => receiver.try_recv().ok(),
     }
 }
 
