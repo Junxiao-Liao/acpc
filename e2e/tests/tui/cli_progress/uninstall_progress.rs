@@ -124,7 +124,7 @@ async fn uninstall_piped_no_color_uses_plain_step_lines() -> anyhow::Result<()> 
         removed.stdout
     );
     assert!(
-        !removed.stderr.contains('\r') && !removed.stderr.contains("\x1b["),
+        !has_redraw_carriage_return(&removed.stderr) && !removed.stderr.contains("\x1b["),
         "piped uninstall emitted redraw or ANSI spam:\n{}",
         removed.stderr
     );

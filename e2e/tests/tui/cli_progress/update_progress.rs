@@ -187,7 +187,7 @@ async fn update_piped_no_color_uses_clean_stage_lines() -> anyhow::Result<()> {
         );
     }
     assert!(
-        !updated.stderr.contains('\r') && !updated.stderr.contains("\x1b["),
+        !has_redraw_carriage_return(&updated.stderr) && !updated.stderr.contains("\x1b["),
         "piped update emitted redraw or ANSI spam:\n{}",
         updated.stderr
     );

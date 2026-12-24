@@ -134,7 +134,9 @@ async fn install_sh_noninteractive_stays_clean_and_silent() -> anyhow::Result<()
         );
     }
     assert!(
-        !combined.contains('\r') && !combined.contains("\x1b[") && !combined.contains('%'),
+        !has_redraw_carriage_return(&combined)
+            && !combined.contains("\x1b[")
+            && !combined.contains('%'),
         "non-interactive install.sh emitted progress noise:\n{combined}"
     );
     let binary = install_dir.join("acpc");
@@ -282,7 +284,9 @@ async fn install_ps1_noninteractive_uses_clean_stage_lines() -> anyhow::Result<(
         );
     }
     assert!(
-        !combined.contains('\r') && !combined.contains("\x1b[") && !combined.contains('%'),
+        !has_redraw_carriage_return(&combined)
+            && !combined.contains("\x1b[")
+            && !combined.contains('%'),
         "non-interactive install.ps1 emitted progress noise:\n{combined}"
     );
     let binary = install_dir.join("acpc.exe");
