@@ -162,6 +162,8 @@ pub struct WorkerNode {
     pub stop_reason: Option<String>,
     pub task: String,
     pub report: String,
+    pub error: String,
+    pub warning: String,
     pub summary: String,
     pub messages: VecDeque<WorkerMessage>,
     pub activity: VecDeque<WorkerActivity>,
@@ -190,6 +192,8 @@ impl WorkerNode {
             stop_reason: None,
             task: String::new(),
             report: String::new(),
+            error: String::new(),
+            warning: String::new(),
             summary: String::new(),
             messages: VecDeque::new(),
             activity: VecDeque::new(),
@@ -332,14 +336,67 @@ impl WorkerNode {
         if self.status.terminal()
             && let Some(elapsed_ms) = self.elapsed_ms
         {
-            return format!("{}s", elapsed_ms / 1000);
+            return elapsed_ms_label(elapsed_ms);
         }
         let Some(started) = self.started_at else {
             return String::new();
         };
         let end = self.finished_at.unwrap_or_else(Instant::now);
-        format!("{}s", end.saturating_duration_since(started).as_secs())
+        elapsed_ms_label(end.saturating_duration_since(started).as_millis() as u64)
     }
+}
+
+pub fn elapsed_ms_label(elapsed_ms: u64) -> String {
+    if elapsed_ms < 1_000 {
+        return t!(app::DURATION_MS, ms = elapsed_ms).into_owned();
+    }
+    if elapsed_ms < 10_000 {
+        let tenths = elapsed_ms / 100;
+        let seconds = tenths / 10;
+        let fraction = tenths % 10;
+        if fraction == 0 {
+            return t!(app::DURATION_SECONDS, seconds = seconds).into_owned();
+        }
+        return t!(
+            app::DURATION_SECONDS_TENTHS,
+            seconds = seconds,
+            fraction = fraction
+        )
+        .into_owned();
+    }
+    t!(app::DURATION_SECONDS, seconds = elapsed_ms / 1000).into_owned()
+}
+
+pub fn worker_error_detail(node: &WorkerNode) -> String {
+    let explicit = node.error.trim();
+    if !explicit.is_empty() {
+        return explicit.to_owned();
+    }
+    if node.status != WorkerStatus::Failed {
+        return String::new();
+    }
+    worker_failure_detail_from_report(&node.report, &node.name)
+}
+
+pub fn worker_failure_detail_from_report(report: &str, worker_name: &str) -> String {
+    let report = report.trim();
+    if report.is_empty() {
+        return String::new();
+    }
+    let prefixes = [
+        format!("worker '{worker_name}' failed: "),
+        format!("child '{worker_name}' failed to start within 60s: "),
+        format!("child '{worker_name}' failed to start: "),
+    ];
+    for prefix in prefixes {
+        if let Some(detail) = report.strip_prefix(&prefix) {
+            let detail = detail.trim();
+            if !detail.is_empty() {
+                return detail.to_owned();
+            }
+        }
+    }
+    report.to_owned()
 }
 
 pub fn worker_tree_keys(
@@ -396,9 +453,7 @@ pub fn first_nonempty_line(text: &str) -> String {
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or("")
-        .chars()
-        .take(160)
-        .collect()
+        .to_owned()
 }
 
 pub fn bounded_text(text: &str) -> String {

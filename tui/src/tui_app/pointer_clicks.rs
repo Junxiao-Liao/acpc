@@ -55,7 +55,10 @@ pub fn dispatch_click(
     }
     match target {
         HitTarget::Composer => {
-            state.workers_focused = false;
+            state.unfocus_workers();
+            if state.focused_tool_card.take().is_some() {
+                state.bump_transcript();
+            }
             let area = metrics.composer_area;
             state.editor.move_to_visual_position(
                 area.width as usize,
@@ -104,9 +107,7 @@ pub fn dispatch_click(
         HitTarget::StatusModel => UiAction::OpenTiers,
         HitTarget::StatusMode => UiAction::OpenModePicker,
         HitTarget::StatusWorkers => {
-            if !state.workers_focused {
-                state.toggle_workers_focus();
-            }
+            state.toggle_workers_focus();
             UiAction::None
         }
         HitTarget::StatusHelp => {
@@ -123,9 +124,22 @@ pub fn dispatch_click(
         }
         HitTarget::WelcomeAction(cmd) => dispatch_composer_line(state, cmd),
         HitTarget::TranscriptFold(key) => {
-            if !state.expanded_transcript_folds.remove(&key) {
-                state.expanded_transcript_folds.insert(key);
+            toggle_thought_fold(state, key);
+            state.bump_transcript();
+            UiAction::None
+        }
+        HitTarget::StreamingThought(key) => {
+            if !state.expanded_streaming_thoughts.remove(&key) {
+                state.expanded_streaming_thoughts.insert(key);
             }
+            state.bump_transcript();
+            UiAction::None
+        }
+        HitTarget::ToolCard(key) => {
+            if !state.expanded_tool_cards.remove(&key) {
+                state.expanded_tool_cards.insert(key.clone());
+            }
+            state.focused_tool_card = Some(key);
             state.bump_transcript();
             UiAction::None
         }
@@ -438,5 +452,38 @@ pub fn dispatch_click(
             UiAction::None
         }
         _ => UiAction::None,
+    }
+}
+
+fn toggle_thought_fold(state: &mut TuiState, key: usize) {
+    let Some(crate::tui_app::state::TranscriptItem::Thought { actor, .. }) =
+        state.transcript.get(key)
+    else {
+        return;
+    };
+    let actor = actor.clone();
+    let same_actor = |item: &crate::tui_app::state::TranscriptItem| {
+        matches!(
+            item,
+            crate::tui_app::state::TranscriptItem::Thought { actor: item_actor, .. }
+                if item_actor == &actor
+        )
+    };
+    let mut start = key;
+    while start > 0 && same_actor(&state.transcript[start - 1]) {
+        start -= 1;
+    }
+    let mut end = key + 1;
+    while end < state.transcript.len() && same_actor(&state.transcript[end]) {
+        end += 1;
+    }
+    if (start..end).any(|index| state.expanded_transcript_folds.contains(&index)) {
+        for index in start..end {
+            state.expanded_transcript_folds.remove(&index);
+        }
+    } else {
+        for index in start..end {
+            state.expanded_transcript_folds.insert(index);
+        }
     }
 }

@@ -91,6 +91,10 @@ pub fn handle_overlay_key(
                     UiAction::ResolveForm(form.decision_id, FormDecision::Cancel)
                 }
             }
+            Some(Overlay::WorkerInspector { .. }) => {
+                state.focus_workers_list();
+                UiAction::None
+            }
             _ => UiAction::None,
         }
     } else {

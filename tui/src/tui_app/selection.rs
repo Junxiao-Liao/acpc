@@ -53,7 +53,10 @@ pub struct RenderedLine {
     pub join_with_previous: Option<&'static str>,
     pub col_to_source_range: Vec<(usize, usize)>,
     pub copy_block: Option<usize>,
+    pub copyable: bool,
     pub fold_key: Option<usize>,
+    pub streaming_thought_key: Option<String>,
+    pub tool_card_key: Option<String>,
     pub worker_session: Option<String>,
 }
 
@@ -66,7 +69,10 @@ impl RenderedLine {
             join_with_previous: None,
             col_to_source_range: Vec::new(),
             copy_block: None,
+            copyable: true,
             fold_key: None,
+            streaming_thought_key: None,
+            tool_card_key: None,
             worker_session: None,
         }
     }
@@ -77,15 +83,47 @@ impl RenderedLine {
         gutter_cols: usize,
         join_with_previous: Option<&'static str>,
     ) -> Self {
+        let line = expand_line_tabs(line);
+        let source = if source.is_empty() && line_visible_width(&line) > gutter_cols {
+            rendered_source_after_gutter(&line, gutter_cols)
+        } else {
+            source
+        };
         let col_to_source_range = build_linear_map(&source, gutter_cols);
         Self {
-            line: expand_line_tabs(line),
+            line,
             source,
             gutter_cols,
             join_with_previous,
             col_to_source_range,
             copy_block: None,
+            copyable: true,
             fold_key: None,
+            streaming_thought_key: None,
+            tool_card_key: None,
+            worker_session: None,
+        }
+    }
+
+    pub fn from_styled_spans(
+        gutter_cols: usize,
+        spans: Vec<Span<'static>>,
+        join_with_previous: Option<&'static str>,
+    ) -> Self {
+        let line = expand_line_tabs(Line::from(spans));
+        let source = rendered_source_after_gutter(&line, gutter_cols);
+        let col_to_source_range = build_linear_map(&source, gutter_cols);
+        Self {
+            line,
+            source,
+            gutter_cols,
+            join_with_previous,
+            col_to_source_range,
+            copy_block: None,
+            copyable: true,
+            fold_key: None,
+            streaming_thought_key: None,
+            tool_card_key: None,
             worker_session: None,
         }
     }
@@ -104,7 +142,10 @@ impl RenderedLine {
             join_with_previous,
             col_to_source_range,
             copy_block: None,
+            copyable: true,
             fold_key: None,
+            streaming_thought_key: None,
+            tool_card_key: None,
             worker_session: None,
         }
     }
@@ -114,8 +155,25 @@ impl RenderedLine {
         self
     }
 
+    pub fn non_copyable(mut self) -> Self {
+        self.copyable = false;
+        self.source.clear();
+        self.col_to_source_range.clear();
+        self
+    }
+
     pub fn with_fold_key(mut self, key: usize) -> Self {
         self.fold_key = Some(key);
+        self
+    }
+
+    pub fn with_streaming_thought_key(mut self, key: &str) -> Self {
+        self.streaming_thought_key = Some(key.to_owned());
+        self
+    }
+
+    pub fn with_tool_card_key(mut self, key: &str) -> Self {
+        self.tool_card_key = Some(key.to_owned());
         self
     }
 
@@ -133,7 +191,7 @@ impl RenderedLine {
     }
 
     pub fn slice_source(&self, start_col: usize, end_col: usize) -> &str {
-        if self.source.is_empty() || start_col >= end_col {
+        if !self.copyable || self.source.is_empty() || start_col >= end_col {
             return "";
         }
         let width = self.visible_width();
@@ -173,6 +231,43 @@ impl RenderedLine {
         };
         end.min(self.source.len())
     }
+}
+
+
+fn line_visible_width(line: &Line<'static>) -> usize {
+    line.spans
+        .iter()
+        .map(|span| text_width(&span.content))
+        .sum()
+}
+
+fn rendered_source_after_gutter(line: &Line<'static>, gutter_cols: usize) -> String {
+    if gutter_cols == 0 {
+        return line
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+    }
+    let rendered: String = line
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    let mut width = 0usize;
+    let mut start_byte = rendered.len();
+    for (index, grapheme) in rendered.grapheme_indices(true) {
+        if width >= gutter_cols {
+            start_byte = index;
+            break;
+        }
+        width += grapheme_width(grapheme);
+        start_byte = index + grapheme.len();
+    }
+    if width < gutter_cols {
+        return String::new();
+    }
+    rendered[start_byte..].to_owned()
 }
 
 fn expand_line_tabs(mut line: Line<'static>) -> Line<'static> {

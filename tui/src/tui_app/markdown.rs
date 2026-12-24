@@ -5,9 +5,9 @@ use unicode_segmentation::UnicodeSegmentation;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::markdown_inline::{InlineAtom, atom_spans, parse_inline_atoms, wrap_atoms};
+use crate::tui_app::markdown_inline::{atom_spans, parse_inline_atoms, wrap_atoms};
 use crate::tui_app::markdown_table::render_table_rows;
-use crate::tui_app::selection::{RenderedLine, grapheme_width, text_width};
+use crate::tui_app::selection::{RenderedLine, extend_source_map, grapheme_width, text_width};
 use crate::tui_app::theme::{
     accent_style, code_color, surface_bg, text_color, text_faint_color, text_muted_style,
     text_strong_style, tool_color,
@@ -50,7 +50,8 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                     String::new(),
                     2,
                     None,
-                ));
+                )
+                .non_copyable());
             } else {
                 in_code_block = true;
                 let current_block_idx = code_blocks.len();
@@ -80,7 +81,8 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
                         2,
                         None,
                     )
-                    .with_copy_block(current_block_idx),
+                    .with_copy_block(current_block_idx)
+                    .non_copyable(),
                 );
             }
             continue;
@@ -107,15 +109,18 @@ pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown
         }
         if trimmed == "---" || trimmed == "***" || trimmed == "___" {
             let bar = "─".repeat(width.saturating_sub(4).min(48));
-            lines.push(RenderedLine::plain(
-                Line::from(Span::styled(
-                    format!("  {bar}"),
-                    Style::default().fg(text_faint_color()),
-                )),
-                "---".to_owned(),
-                2,
-                None,
-            ));
+            lines.push(
+                RenderedLine::plain(
+                    Line::from(Span::styled(
+                        format!("  {bar}"),
+                        Style::default().fg(text_faint_color()),
+                    )),
+                    String::new(),
+                    2,
+                    None,
+                )
+                .non_copyable(),
+            );
             continue;
         }
         if let Some(heading) = trimmed.strip_prefix("### ") {
@@ -234,27 +239,13 @@ fn push_wrapped_styled(
             Style::default().fg(text_faint_color())
         };
         let mut spans = vec![Span::styled(prefix.to_owned(), prefix_style)];
-        let base_byte = row.first().map(|atom| atom.byte).unwrap_or(0);
+        let source_text = row.iter().map(|atom| atom.text).collect::<String>();
         let mut col_to_source_range = vec![(0usize, 0usize); prefix_cols];
-        let mut last_width = 0;
-        for atom in &row {
-            let start = atom.byte.saturating_sub(base_byte);
-            let end = start + atom.text.len();
-            if atom.width == 0 {
-                let previous_start = col_to_source_range.len() - last_width;
-                for (_, last_end) in &mut col_to_source_range[previous_start..] {
-                    *last_end = end;
-                }
-                continue;
-            }
-            last_width = atom.width;
-            col_to_source_range.extend(std::iter::repeat_n((start, end), atom.width));
-        }
+        extend_source_map(&mut col_to_source_range, &source_text, 0);
         spans.extend(atom_spans(&row));
         if spans.len() == 1 {
             spans.push(Span::raw(""));
         }
-        let source_text = row_source_slice(source, &row);
         out.push(RenderedLine::mapped(
             Line::from(spans),
             source_text,
@@ -263,21 +254,6 @@ fn push_wrapped_styled(
             col_to_source_range,
         ));
     }
-}
-
-fn row_source_slice(source: &str, row: &[InlineAtom<'_>]) -> String {
-    let Some(first) = row.first() else {
-        return String::new();
-    };
-    let Some(last) = row.last() else {
-        return String::new();
-    };
-    let start = first.byte.min(source.len());
-    let end = (last.byte + last.text.len()).min(source.len());
-    if start >= end {
-        return String::new();
-    }
-    source[start..end].to_owned()
 }
 
 pub fn wrap_source_plain(text: &str, max_width: usize) -> Vec<String> {

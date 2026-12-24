@@ -60,7 +60,8 @@ pub(crate) fn render_table_rows(rows: &[String], max_width: usize) -> Vec<Render
                 String::new(),
                 GUTTER_WIDTH,
                 None,
-            ));
+            )
+            .non_copyable());
         }
     }
     out.push(RenderedLine::empty());

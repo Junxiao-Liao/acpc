@@ -791,13 +791,11 @@ pub(super) async fn publish_terminal(
     message: &str,
     elapsed_ms: Option<u64>,
 ) -> anyhow::Result<()> {
+    let mut terminal_message = session_message(projection_id, parent_scope, message);
+    terminal_message["terminalStopReason"] = serde_json::json!(stop_reason);
     publish(
         sender,
-        scoped_with_meta(
-            parent_scope,
-            meta,
-            session_message(projection_id, parent_scope, message),
-        ),
+        scoped_with_meta(parent_scope, meta, terminal_message),
     )
     .await?;
     publish(

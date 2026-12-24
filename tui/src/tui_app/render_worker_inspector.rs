@@ -16,10 +16,10 @@ use crate::tui_app::theme::{
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, render_screen_chrome, render_scrollbar,
 };
-use crate::tui_app::worker_display::{
-    compact_label, tier_label, worker_configuration, worker_status_color,
+use crate::tui_app::worker_display::{tier_label, worker_configuration, worker_status_color};
+use crate::tui_app::worker_tree::{
+    WorkerActivity, WorkerKey, WorkerNode, WorkerTextKind, worker_error_detail,
 };
-use crate::tui_app::worker_tree::{WorkerActivity, WorkerKey, WorkerNode, WorkerTextKind};
 
 pub fn render_worker_inspector(
     frame: &mut Frame<'_>,
@@ -112,10 +112,13 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
         node.status.label(),
         usage
     );
-    lines.push(Line::from(Span::styled(
-        compact_label(&header, width.saturating_sub(2)),
-        text_strong_style().add_modifier(Modifier::BOLD),
-    )));
+    let header = header.split_whitespace().collect::<Vec<_>>().join(" ");
+    for chunk in wrap_source_plain(&header, width.saturating_sub(2).max(12)) {
+        lines.push(Line::from(Span::styled(
+            chunk,
+            text_strong_style().add_modifier(Modifier::BOLD),
+        )));
+    }
     let mut meta = vec![t!(app::META_STATUS, value = node.status.label()).into_owned()];
     if let Some(reason) = &node.stop_reason {
         meta.push(t!(app::META_STOP, reason = reason).into_owned());
@@ -127,10 +130,23 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
     if !node.cwd.is_empty() {
         meta.push(t!(app::META_CWD, cwd = node.cwd).into_owned());
     }
-    lines.push(Line::from(vec![
-        Span::styled("  ● ", Style::default().fg(status_color)),
-        Span::styled(meta.join(" · "), text_muted_style()),
-    ]));
+    for (index, chunk) in wrap_source_plain(&meta.join(" · "), width.saturating_sub(4).max(12))
+        .into_iter()
+        .enumerate()
+    {
+        let prefix = if index == 0 { "  ● " } else { "    " };
+        lines.push(Line::from(vec![
+            Span::styled(prefix, Style::default().fg(status_color)),
+            Span::styled(chunk, text_muted_style()),
+        ]));
+    }
+    let error = worker_error_detail(node);
+    if !error.is_empty() {
+        push_notice(&mut lines, &error, width, "×", err_color());
+    }
+    if !node.warning.is_empty() {
+        push_notice(&mut lines, &node.warning, width, "!", warn_color());
+    }
     lines.push(Line::raw(""));
     push_section(&mut lines, t!(app::SECTION_TASK).as_ref());
     if node.task.is_empty() {
@@ -206,6 +222,31 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
         push_wrapped(&mut lines, &node.report, width, "  ");
     }
     lines
+}
+
+
+fn push_notice(
+    lines: &mut Vec<Line<'static>>,
+    text: &str,
+    width: usize,
+    glyph: &str,
+    color: ratatui::style::Color,
+) {
+    let body_width = width.saturating_sub(4).max(12);
+    let clean = crate::tui_app::text_sanitize::sanitize_terminal_text(text);
+    for raw in clean.lines() {
+        for (index, chunk) in wrap_source_plain(raw, body_width).into_iter().enumerate() {
+            let prefix = if index == 0 {
+                format!("  {glyph} ")
+            } else {
+                "    ".to_owned()
+            };
+            lines.push(Line::from(vec![
+                Span::styled(prefix, Style::default().fg(color)),
+                Span::styled(chunk, Style::default().fg(color)),
+            ]));
+        }
+    }
 }
 
 fn push_section(lines: &mut Vec<Line<'static>>, title: &str) {
