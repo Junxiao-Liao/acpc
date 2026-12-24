@@ -1,8 +1,10 @@
 pub(crate) mod actions;
 pub(crate) mod background;
 pub(crate) mod bg_results;
-mod bg_results_apply;
+mod bg_results_fusion;
 pub(crate) mod bg_results_harness;
+mod bg_results_probe;
+mod bg_results_setup;
 pub(crate) mod conversation_actions;
 pub(crate) mod frame_scheduler;
 pub(crate) mod preference_actions;
