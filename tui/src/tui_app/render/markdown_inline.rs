@@ -28,9 +28,10 @@ pub(crate) type WrappedAtoms = (Vec<InlineAtom>, Option<&'static str>);
 pub(crate) fn atom_spans<'a>(atoms: &'a [InlineAtom]) -> impl Iterator<Item = Span<'static>> + 'a {
     atoms
         .chunk_by(|left, right| left.style == right.style)
-        .map(|run| {
+        .filter_map(|run| {
+            let style = run.first()?.style;
             let content: String = run.iter().map(|atom| atom.text.as_str()).collect();
-            Span::styled(content, run[0].style)
+            Some(Span::styled(content, style))
         })
 }
 
@@ -43,8 +44,7 @@ pub(crate) fn wrap_atoms(atoms: &[InlineAtom], max_width: usize) -> Vec<WrappedA
     let mut used = 0usize;
     let mut pending_join: Option<&'static str> = None;
     let mut idx = 0usize;
-    while idx < atoms.len() {
-        let atom = atoms[idx].clone();
+    while let Some(atom) = atoms.get(idx).cloned() {
         if used + atom.width > max_width && !current.is_empty() {
             if atom.text != " "
                 && let Some(space_idx) = current.iter().rposition(|tail| tail.text == " ")

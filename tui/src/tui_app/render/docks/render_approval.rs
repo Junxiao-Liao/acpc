@@ -27,6 +27,7 @@ pub(crate) fn approval_height_for(width: u16, card: &PermissionCard) -> u16 {
     rows + 3
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct ApprovalRenderState {
     pub selected: usize,
     pub in_grace: bool,

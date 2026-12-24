@@ -312,10 +312,10 @@ impl WorkerNode {
         }
         for item in self.activity.iter().rev() {
             match item {
-                WorkerActivity::Tool { title, status, .. }
-                    if matches!(status.as_str(), "running" | "in_progress" | "pending") =>
-                {
-                    return title.clone();
+                WorkerActivity::Tool { title, status, .. } => {
+                    if matches!(status.as_str(), "running" | "in_progress" | "pending") {
+                        return title.clone();
+                    }
                 }
                 WorkerActivity::Text { text, .. } => {
                     let label = first_nonempty_line(text);
@@ -323,7 +323,6 @@ impl WorkerNode {
                         return label;
                     }
                 }
-                _ => {}
             }
         }
         if !self.summary.is_empty() {
@@ -463,7 +462,10 @@ pub(crate) fn bounded_text(text: &str) -> String {
         .take(MAX_WORKER_TEXT_CHARS + 1)
         .collect::<Vec<_>>();
     if filtered.len() > MAX_WORKER_TEXT_CHARS {
-        let kept = filtered[..MAX_WORKER_TEXT_CHARS].iter().collect::<String>();
+        let kept = filtered
+            .iter()
+            .take(MAX_WORKER_TEXT_CHARS)
+            .collect::<String>();
         format!(
             "{kept}\n{}",
             t!(app::TRUNCATED_DISPLAY_CAP, max = MAX_WORKER_TEXT_CHARS)

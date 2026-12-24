@@ -88,7 +88,7 @@ fn render_block(
         }
         MarkdownBlock::Rule => render_rule(&mut output.lines, width),
         MarkdownBlock::Html(text) => {
-            render_html_text(output, first_prefix, cont_prefix, width, text)
+            render_html_text(output, first_prefix, cont_prefix, width, text);
         }
     }
 }

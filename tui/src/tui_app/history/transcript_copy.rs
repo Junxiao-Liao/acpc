@@ -65,7 +65,7 @@ pub(crate) fn transcript_text(state: &TuiState, count: Option<usize>, turn_only:
                 .binding_start_index
                 .min(state.streaming.transcript.len()),
         };
-        &state.streaming.transcript[start..]
+        state.streaming.transcript.get(start..).unwrap_or_default()
     };
     let mut out = String::new();
     for item in items {
@@ -91,7 +91,7 @@ fn last_turn_items(state: &TuiState) -> &[TranscriptItem] {
             .binding_start_index
             .min(state.streaming.transcript.len());
     }
-    &state.streaming.transcript[start..]
+    state.streaming.transcript.get(start..).unwrap_or_default()
 }
 
 fn push_block(out: &mut String, text: &str) {

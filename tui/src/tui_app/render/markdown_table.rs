@@ -97,10 +97,10 @@ fn column_widths(rows: &[Vec<Vec<InlineAtom>>], cols: usize, available: usize) -
     let mut natural = vec![1; cols];
     let mut minimum = vec![1; cols];
     for row in rows {
-        for (col, atoms) in row.iter().enumerate() {
+        for ((natural, minimum), atoms) in natural.iter_mut().zip(&mut minimum).zip(row) {
             let width = atoms.iter().map(|atom| atom.width).sum::<usize>();
-            natural[col] = natural[col].max(width.min(available));
-            minimum[col] = minimum[col].max(atoms.iter().map(|atom| atom.width).max().unwrap_or(0));
+            *natural = (*natural).max(width.min(available));
+            *minimum = (*minimum).max(atoms.iter().map(|atom| atom.width).max().unwrap_or(0));
         }
     }
     let mut widths: Vec<_> = natural
@@ -110,15 +110,15 @@ fn column_widths(rows: &[Vec<Vec<InlineAtom>>], cols: usize, available: usize) -
         .collect();
     let mut used = widths.iter().sum::<usize>();
     while used > available {
-        let Some((col, _)) = widths
-            .iter()
-            .enumerate()
-            .filter(|(col, width)| **width > minimum[*col])
-            .max_by_key(|(col, width)| (**width, **width - minimum[*col]))
+        let Some((widest, _)) = widths
+            .iter_mut()
+            .zip(&minimum)
+            .filter(|(width, floor)| **width > **floor)
+            .max_by_key(|(width, floor)| (**width, **width - **floor))
         else {
             break;
         };
-        widths[col] -= 1;
+        *widest -= 1;
         used -= 1;
     }
     widths
@@ -136,12 +136,12 @@ fn render_cells(
     let mut spans = vec![Span::styled(GUTTER, faint)];
     let mut source = String::new();
     let mut map = vec![(0, 0); GUTTER_WIDTH];
-    let join = if row.len() == 1 {
-        row[0].get(sub_row).and_then(|(_, join)| *join)
+    let join = if let [cell] = row {
+        cell.get(sub_row).and_then(|(_, join)| *join)
     } else {
         None
     };
-    for (col, cell) in row.iter().enumerate() {
+    for (col, (cell, width)) in row.iter().zip(widths).enumerate() {
         if col > 0 {
             let offset = source.len();
             map.extend(std::iter::repeat_n((offset, offset), SEPARATOR_WIDTH));
@@ -150,9 +150,9 @@ fn render_cells(
         }
         let atoms = cell
             .get(sub_row)
-            .map_or(&[][..], |(atoms, _)| atoms.as_slice());
+            .map_or_default(|(atoms, _)| atoms.as_slice());
         let used = atoms.iter().map(|atom| atom.width).sum::<usize>();
-        let padding = widths[col].saturating_sub(used);
+        let padding = width.saturating_sub(used);
         let alignment = effective_alignment(alignments, numeric, col, row_index);
         let (before, after) = padding_parts(alignment, padding);
         push_padding(&mut spans, &mut map, source.len(), before);

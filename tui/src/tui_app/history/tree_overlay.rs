@@ -179,12 +179,12 @@ pub(crate) fn render_tree_overlay(
         .title(t!(overlays::TREE_TITLE));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
-    let chunks = Layout::vertical([
+    let [subtitle_area, list_area, footer_area] = Layout::vertical([
         Constraint::Length(2),
         Constraint::Min(3),
         Constraint::Length(1),
     ])
-    .split(inner);
+    .areas(inner);
     let subtitle = if tree.branch_count == 0 {
         t!(overlays::TREE_SUBTITLE_NONE).into_owned()
     } else {
@@ -192,9 +192,9 @@ pub(crate) fn render_tree_overlay(
     };
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(subtitle, text_muted_style()))),
-        chunks[0],
+        subtitle_area,
     );
-    let view_height = chunks[1].height as usize;
+    let view_height = list_area.height as usize;
     let scroll = tree.scroll.min(tree.rows.len().saturating_sub(1));
     let mut lines: Vec<Line<'static>> = Vec::new();
     for (idx, row) in tree.rows.iter().enumerate().skip(scroll).take(view_height) {
@@ -230,12 +230,12 @@ pub(crate) fn render_tree_overlay(
             text_muted_style(),
         )));
     }
-    frame.render_widget(Paragraph::new(lines), chunks[1]);
+    frame.render_widget(Paragraph::new(lines), list_area);
     for offset in 0..view_height {
         let idx = scroll + offset;
         if idx < tree.rows.len() {
             hit_map.push_target(
-                Rect::new(chunks[1].x, chunks[1].y + offset as u16, chunks[1].width, 1),
+                Rect::new(list_area.x, list_area.y + offset as u16, list_area.width, 1),
                 HitTarget::TreeRow(idx),
             );
         }
@@ -245,6 +245,6 @@ pub(crate) fn render_tree_overlay(
             t!(overlays::TREE_FOOTER).as_ref(),
             Style::default().fg(text_faint_color()),
         ))),
-        chunks[2],
+        footer_area,
     );
 }
