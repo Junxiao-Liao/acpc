@@ -177,12 +177,8 @@ Examples:
 "cli.update.insecure_url" = "refusing insecure or unsupported URL: %{url} (HTTPS is required)"
 "cli.update.checksum_missing" = "checksum entry for %{asset} not found in SHA256SUMS.txt"
 "cli.update.checksum_mismatch" = "checksum mismatch for %{asset} (expected %{expected}, got %{actual})"
-"cli.update.tar_run_failed" = "failed to run tar to extract update archive"
-"cli.update.tar_extraction_failed" = "tar extraction failed"
-"cli.update.powershell_run_failed" = "failed to run PowerShell Expand-Archive"
-"cli.update.zip_extraction_failed" = "zip extraction failed"
+"cli.update.archive_extraction_failed" = "release archive extraction failed"
 "cli.update.binary_missing_in_archive" = "release archive did not contain %{binary}"
-"cli.update.cannot_write" = "cannot write to %{path} (check permissions or re-run with sudo)"
 
 "cli.uninstall.requires_yes" = "refusing to uninstall non-interactively without --yes"
 "cli.uninstall.remove_header" = "This will remove:"
@@ -206,7 +202,6 @@ Examples:
 "cli.uninstall.data_kept" = "Kept local data at %{path} (re-run with --purge or delete it manually to remove)."
 "cli.uninstall.done" = "acpc has been uninstalled."
 "cli.uninstall.cannot_remove" = "cannot remove %{path} (check permissions or re-run with sudo)"
-"cli.uninstall.cannot_remove_plain" = "cannot remove %{path}"
 "cli.uninstall.path_entry_removed" = "Removed PATH entry from %{path}"
 "cli.uninstall.user_path_removed" = "Removed %{path} from user PATH"
 

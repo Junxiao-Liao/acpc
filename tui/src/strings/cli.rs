@@ -168,16 +168,9 @@ pub(crate) const UPDATE_INVALID_TAG: &str = "cli.update.invalid_tag";
 pub(crate) const UPDATE_INSECURE_URL: &str = "cli.update.insecure_url";
 pub(crate) const UPDATE_CHECKSUM_MISSING: &str = "cli.update.checksum_missing";
 pub(crate) const UPDATE_CHECKSUM_MISMATCH: &str = "cli.update.checksum_mismatch";
-#[cfg(unix)]
-pub(crate) const UPDATE_TAR_RUN_FAILED: &str = "cli.update.tar_run_failed";
-#[cfg(unix)]
-pub(crate) const UPDATE_TAR_EXTRACTION_FAILED: &str = "cli.update.tar_extraction_failed";
-#[cfg(windows)]
-pub(crate) const UPDATE_POWERSHELL_RUN_FAILED: &str = "cli.update.powershell_run_failed";
-#[cfg(windows)]
-pub(crate) const UPDATE_ZIP_EXTRACTION_FAILED: &str = "cli.update.zip_extraction_failed";
+pub(crate) const UPDATE_ARCHIVE_EXTRACTION_FAILED: &str =
+    "cli.update.archive_extraction_failed";
 pub(crate) const UPDATE_BINARY_MISSING_IN_ARCHIVE: &str = "cli.update.binary_missing_in_archive";
-pub(crate) const UPDATE_CANNOT_WRITE: &str = "cli.update.cannot_write";
 
 pub(crate) const UNINSTALL_REQUIRES_YES: &str = "cli.uninstall.requires_yes";
 pub(crate) const UNINSTALL_REMOVE_HEADER: &str = "cli.uninstall.remove_header";
@@ -200,10 +193,7 @@ pub(crate) const UNINSTALL_DATA_REMOVE_FAILED: &str = "cli.uninstall.data_remove
 pub(crate) const UNINSTALL_DATA_REMOVED: &str = "cli.uninstall.data_removed";
 pub(crate) const UNINSTALL_DATA_KEPT: &str = "cli.uninstall.data_kept";
 pub(crate) const UNINSTALL_DONE: &str = "cli.uninstall.done";
-#[cfg(unix)]
 pub(crate) const UNINSTALL_CANNOT_REMOVE: &str = "cli.uninstall.cannot_remove";
-#[cfg(windows)]
-pub(crate) const UNINSTALL_CANNOT_REMOVE_PLAIN: &str = "cli.uninstall.cannot_remove_plain";
 #[cfg(unix)]
 pub(crate) const UNINSTALL_PATH_ENTRY_REMOVED: &str = "cli.uninstall.path_entry_removed";
 #[cfg(windows)]

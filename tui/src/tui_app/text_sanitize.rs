@@ -25,36 +25,13 @@ pub(crate) fn sanitize_single_line(text: &str) -> String {
 }
 
 pub(crate) fn sanitize_terminal_text(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '\x1b' {
-            if matches!(chars.peek(), Some('[')) {
-                chars.next();
-                for next in chars.by_ref() {
-                    if ('@'..='~').contains(&next) {
-                        break;
-                    }
-                }
-            } else if matches!(chars.peek(), Some(']')) {
-                chars.next();
-                while let Some(next) = chars.next() {
-                    if next == '\x07' || (next == '\x1b' && matches!(chars.peek(), Some('\\'))) {
-                        if next == '\x1b' {
-                            chars.next();
-                        }
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        match ch {
-            '\t' | '\n' => out.push(ch),
-            '\r' => {}
-            c if c.is_control() => {}
-            c => out.push(c),
-        }
-    }
-    out
+    strip_ansi_escapes::strip_str(text)
+        .chars()
+        .filter_map(|ch| match ch {
+            '\t' | '\n' => Some(ch),
+            '\r' => None,
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect()
 }

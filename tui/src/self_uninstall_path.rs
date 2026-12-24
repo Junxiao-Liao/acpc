@@ -1,0 +1,110 @@
+#[cfg(unix)]
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use rust_i18n::t;
+
+use crate::strings::cli;
+
+#[cfg(unix)]
+pub(crate) fn print_removed_path_entries(removed_paths: &[PathBuf], _install_dir: &Path) {
+    for profile in removed_paths {
+        println!(
+            "{}",
+            t!(cli::UNINSTALL_PATH_ENTRY_REMOVED, path = profile.display())
+        );
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn print_removed_path_entries(removed_paths: &[PathBuf], install_dir: &Path) {
+    if !removed_paths.is_empty() {
+        println!(
+            "{}",
+            t!(
+                cli::UNINSTALL_USER_PATH_REMOVED,
+                path = install_dir.display()
+            )
+        );
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
+    let mut removed_profiles = Vec::new();
+    let Some(home) = dirs::home_dir() else {
+        return removed_profiles;
+    };
+    let Some(dir_str) = install_dir.to_str() else {
+        return removed_profiles;
+    };
+    let canonical_install =
+        fs::canonicalize(install_dir).unwrap_or_else(|_| install_dir.to_path_buf());
+    let exact_line = format!("export PATH=\"{dir_str}:$PATH\"");
+    let refers_to_install = |line: &str| {
+        let trimmed = line.trim();
+        if trimmed == exact_line {
+            return true;
+        }
+        let Some(dir) = trimmed
+            .strip_prefix("export PATH=\"")
+            .and_then(|rest| rest.strip_suffix(":$PATH\""))
+        else {
+            return false;
+        };
+        fs::canonicalize(dir)
+            .map(|resolved| resolved == canonical_install)
+            .unwrap_or(false)
+    };
+    for name in [".zshrc", ".bashrc", ".profile"] {
+        let profile = home.join(name);
+        let Ok(content) = fs::read_to_string(&profile) else {
+            continue;
+        };
+        if !content.lines().any(&refers_to_install) {
+            continue;
+        }
+        let filtered: Vec<&str> = content
+            .lines()
+            .filter(|line| !refers_to_install(line))
+            .collect();
+        let mut updated = filtered.join("\n");
+        if content.ends_with('\n') && !updated.is_empty() {
+            updated.push('\n');
+        }
+        if fs::write(&profile, updated).is_ok() {
+            removed_profiles.push(profile);
+        }
+    }
+    removed_profiles
+}
+
+#[cfg(windows)]
+pub(crate) fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+    use winreg::RegKey;
+
+    let Some(dir_str) = install_dir.to_str() else {
+        return Vec::new();
+    };
+    let target = dir_str.trim_end_matches('\\');
+    let Ok(environment) = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey_with_flags("Environment", KEY_READ | KEY_WRITE)
+    else {
+        return Vec::new();
+    };
+    let Ok(current_path) = environment.get_value::<String, _>("Path") else {
+        return Vec::new();
+    };
+    let retained = current_path
+        .split(';')
+        .filter(|entry| {
+            !entry.is_empty() && !entry.trim_end_matches('\\').eq_ignore_ascii_case(target)
+        })
+        .collect::<Vec<_>>()
+        .join(";");
+    if retained != current_path && environment.set_value("Path", &retained).is_ok() {
+        return vec![install_dir.to_path_buf()];
+    }
+    Vec::new()
+}

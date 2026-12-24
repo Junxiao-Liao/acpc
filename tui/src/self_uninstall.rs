@@ -7,6 +7,7 @@ use anyhow::{Context, anyhow, bail};
 use rust_i18n::t;
 
 use crate::cli_progress::{CliStatusBar, format_bytes};
+use crate::self_uninstall_path::{print_removed_path_entries, remove_path_entries};
 use crate::strings::cli;
 
 pub fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
@@ -16,133 +17,30 @@ pub fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
         .parent()
         .ok_or_else(|| anyhow!(t!(cli::EXE_NO_PARENT_DIRECTORY).to_string()))?
         .to_path_buf();
-
-    if !yes {
-        if !io::stdin().is_terminal() {
-            bail!(t!(cli::UNINSTALL_REQUIRES_YES).to_string());
-        }
-        println!("{}", t!(cli::UNINSTALL_REMOVE_HEADER));
-        println!(
-            "{}",
-            t!(
-                cli::UNINSTALL_REMOVE_BINARY_LINE,
-                path = target_exe.display()
-            )
-        );
-        if purge {
-            println!(
-                "{}",
-                t!(cli::UNINSTALL_REMOVE_DATA_LINE, path = data_dir.display())
-            );
-            println!(
-                "{}",
-                t!(
-                    cli::UNINSTALL_REMOVE_PATH_LINE,
-                    path = install_dir.display()
-                )
-            );
-        }
-        print!("{}", t!(cli::UNINSTALL_CONFIRM_PROMPT));
-        io::stdout().flush()?;
-        let mut answer = String::new();
-        io::stdin().read_line(&mut answer)?;
-        if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-            println!("{}", t!(cli::UNINSTALL_CANCELLED));
-            return Ok(());
-        }
+    if !yes && !confirm_uninstall(&target_exe, data_dir, &install_dir, purge)? {
+        return Ok(());
     }
-
     let remove_data = purge && data_dir.exists();
     let stage_total = 2
         + (if remove_data { 1 } else { 0 })
         + (if purge { 1 } else { 0 });
     let mut stage_index = 1;
-
-    let binary_bar = CliStatusBar::start(
-        stage_index,
-        stage_total,
-        t!(cli::UNINSTALL_STAGE_BINARY).to_string(),
-    );
-    match remove_executable(&target_exe) {
-        Ok(()) => {
-            binary_bar.finish_ok(t!(cli::UNINSTALL_STAGE_BINARY_DONE).to_string());
-        }
-        Err(error) => {
-            binary_bar.finish_err();
-            return Err(error);
-        }
-    }
-    println!(
-        "{}",
-        t!(cli::UNINSTALL_BINARY_REMOVED, path = target_exe.display())
-    );
+    remove_binary_stage(&target_exe, stage_index, stage_total)?;
     stage_index += 1;
-
     if remove_data {
-        let mut data_bar = CliStatusBar::start(
-            stage_index,
-            stage_total,
-            t!(cli::UNINSTALL_STAGE_DATA).to_string(),
-        );
-        let removal_result = remove_data_dir_with_progress(data_dir, &mut data_bar)
-            .with_context(|| {
-                t!(cli::UNINSTALL_DATA_REMOVE_FAILED, path = data_dir.display()).into_owned()
-            });
-        match removal_result {
-            Ok(()) => {
-                data_bar.finish_ok(t!(cli::UNINSTALL_STAGE_DATA_DONE).to_string());
-            }
-            Err(error) => {
-                data_bar.finish_err();
-                return Err(error);
-            }
-        }
-        println!(
-            "{}",
-            t!(cli::UNINSTALL_DATA_REMOVED, path = data_dir.display())
-        );
+        remove_data_stage(data_dir, stage_index, stage_total)?;
         stage_index += 1;
     }
-
     if purge {
-        let path_bar = CliStatusBar::start(
-            stage_index,
-            stage_total,
-            t!(cli::UNINSTALL_STAGE_PATH).to_string(),
-        );
-        let removed_paths = remove_path_entries(&install_dir);
-        path_bar.finish_ok(t!(cli::UNINSTALL_STAGE_PATH_DONE).to_string());
-        #[cfg(unix)]
-        {
-            for profile in removed_paths {
-                println!(
-                    "{}",
-                    t!(cli::UNINSTALL_PATH_ENTRY_REMOVED, path = profile.display())
-                );
-            }
-        }
-        #[cfg(windows)]
-        {
-            if !removed_paths.is_empty() {
-                println!(
-                    "{}",
-                    t!(
-                        cli::UNINSTALL_USER_PATH_REMOVED,
-                        path = install_dir.display()
-                    )
-                );
-            }
-        }
-        stage_index += 1;
+        remove_path_stage(&install_dir, stage_index, stage_total);
     } else if data_dir.exists() {
         println!(
             "{}",
             t!(cli::UNINSTALL_DATA_KEPT, path = data_dir.display())
         );
     }
-
     let complete_bar = CliStatusBar::start(
-        stage_index,
+        stage_total,
         stage_total,
         t!(cli::UNINSTALL_STAGE_COMPLETE).to_string(),
     );
@@ -151,34 +49,116 @@ pub fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn remove_executable(target_exe: &Path) -> anyhow::Result<()> {
-    #[cfg(unix)]
-    {
-        fs::remove_file(target_exe).with_context(|| {
-            t!(cli::UNINSTALL_CANNOT_REMOVE, path = target_exe.display()).into_owned()
-        })?;
-        Ok(())
+fn confirm_uninstall(
+    target_exe: &Path,
+    data_dir: &Path,
+    install_dir: &Path,
+    purge: bool,
+) -> anyhow::Result<bool> {
+    if !io::stdin().is_terminal() {
+        bail!(t!(cli::UNINSTALL_REQUIRES_YES).to_string());
     }
-    #[cfg(windows)]
-    {
-        let pending = target_exe.with_extension("exe.uninstall");
-        let _ = fs::remove_file(&pending);
-        fs::rename(target_exe, &pending).with_context(|| {
+    println!("{}", t!(cli::UNINSTALL_REMOVE_HEADER));
+    println!(
+        "{}",
+        t!(
+            cli::UNINSTALL_REMOVE_BINARY_LINE,
+            path = target_exe.display()
+        )
+    );
+    if purge {
+        println!(
+            "{}",
+            t!(cli::UNINSTALL_REMOVE_DATA_LINE, path = data_dir.display())
+        );
+        println!(
+            "{}",
             t!(
-                cli::UNINSTALL_CANNOT_REMOVE_PLAIN,
-                path = target_exe.display()
+                cli::UNINSTALL_REMOVE_PATH_LINE,
+                path = install_dir.display()
             )
-            .into_owned()
-        })?;
-        let escaped = pending.display().to_string().replace('"', "\"\"");
-        let _ = std::process::Command::new("cmd")
-            .args([
-                "/C",
-                &format!("ping 127.0.0.1 -n 2 >NUL & del /F /Q \"{escaped}\""),
-            ])
-            .spawn();
-        Ok(())
+        );
     }
+    print!("{}", t!(cli::UNINSTALL_CONFIRM_PROMPT));
+    io::stdout().flush()?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+        Ok(true)
+    } else {
+        println!("{}", t!(cli::UNINSTALL_CANCELLED));
+        Ok(false)
+    }
+}
+
+fn remove_binary_stage(
+    target_exe: &Path,
+    stage_index: usize,
+    stage_total: usize,
+) -> anyhow::Result<()> {
+    let binary_bar = CliStatusBar::start(
+        stage_index,
+        stage_total,
+        t!(cli::UNINSTALL_STAGE_BINARY).to_string(),
+    );
+    let removal = self_replace::self_delete().with_context(|| {
+        t!(cli::UNINSTALL_CANNOT_REMOVE, path = target_exe.display()).into_owned()
+    });
+    match removal {
+        Ok(()) => {
+            binary_bar.finish_ok(t!(cli::UNINSTALL_STAGE_BINARY_DONE).to_string());
+            println!(
+                "{}",
+                t!(cli::UNINSTALL_BINARY_REMOVED, path = target_exe.display())
+            );
+            Ok(())
+        }
+        Err(error) => {
+            binary_bar.finish_err();
+            Err(error)
+        }
+    }
+}
+
+fn remove_data_stage(
+    data_dir: &Path,
+    stage_index: usize,
+    stage_total: usize,
+) -> anyhow::Result<()> {
+    let mut data_bar = CliStatusBar::start(
+        stage_index,
+        stage_total,
+        t!(cli::UNINSTALL_STAGE_DATA).to_string(),
+    );
+    let removal_result = remove_data_dir_with_progress(data_dir, &mut data_bar)
+        .with_context(|| {
+            t!(cli::UNINSTALL_DATA_REMOVE_FAILED, path = data_dir.display()).into_owned()
+        });
+    match removal_result {
+        Ok(()) => {
+            data_bar.finish_ok(t!(cli::UNINSTALL_STAGE_DATA_DONE).to_string());
+            println!(
+                "{}",
+                t!(cli::UNINSTALL_DATA_REMOVED, path = data_dir.display())
+            );
+            Ok(())
+        }
+        Err(error) => {
+            data_bar.finish_err();
+            Err(error)
+        }
+    }
+}
+
+fn remove_path_stage(install_dir: &Path, stage_index: usize, stage_total: usize) {
+    let path_bar = CliStatusBar::start(
+        stage_index,
+        stage_total,
+        t!(cli::UNINSTALL_STAGE_PATH).to_string(),
+    );
+    let removed_paths = remove_path_entries(install_dir);
+    path_bar.finish_ok(t!(cli::UNINSTALL_STAGE_PATH_DONE).to_string());
+    print_removed_path_entries(&removed_paths, install_dir);
 }
 
 struct RemovalPlan {
@@ -268,76 +248,3 @@ fn update_data_progress(
     bar.set_items(completed, total_items, &detail);
 }
 
-#[cfg(unix)]
-fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
-    let mut removed_profiles = Vec::new();
-    let Some(home) = dirs::home_dir() else {
-        return removed_profiles;
-    };
-    let Some(dir_str) = install_dir.to_str() else {
-        return removed_profiles;
-    };
-    let canonical_install =
-        fs::canonicalize(install_dir).unwrap_or_else(|_| install_dir.to_path_buf());
-    let exact_line = format!("export PATH=\"{dir_str}:$PATH\"");
-    let refers_to_install = |line: &str| {
-        let trimmed = line.trim();
-        if trimmed == exact_line {
-            return true;
-        }
-        let Some(dir) = trimmed
-            .strip_prefix("export PATH=\"")
-            .and_then(|rest| rest.strip_suffix(":$PATH\""))
-        else {
-            return false;
-        };
-        fs::canonicalize(dir)
-            .map(|resolved| resolved == canonical_install)
-            .unwrap_or(false)
-    };
-    for name in [".zshrc", ".bashrc", ".profile"] {
-        let profile = home.join(name);
-        let Ok(content) = fs::read_to_string(&profile) else {
-            continue;
-        };
-        if !content.lines().any(&refers_to_install) {
-            continue;
-        }
-        let filtered: Vec<&str> = content
-            .lines()
-            .filter(|line| !refers_to_install(line))
-            .collect();
-        let mut updated = filtered.join("\n");
-        if content.ends_with('\n') && !updated.is_empty() {
-            updated.push('\n');
-        }
-        if fs::write(&profile, updated).is_ok() {
-            removed_profiles.push(profile);
-        }
-    }
-    removed_profiles
-}
-
-#[cfg(windows)]
-fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
-    let Some(dir_str) = install_dir.to_str() else {
-        return Vec::new();
-    };
-    let escaped = dir_str.replace('\'', "''");
-    let script = format!(
-        "$p = [Environment]::GetEnvironmentVariable('Path', 'User'); \
-         if ($p) {{ \
-           $target = '{escaped}'.TrimEnd('\\'); \
-           $parts = $p.Split(';') | Where-Object {{ $_ -and ($_.TrimEnd('\\') -ine $target) }}; \
-           [Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User') \
-         }}"
-    );
-    if let Ok(status) = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .status()
-        && status.success()
-    {
-        return vec![install_dir.to_path_buf()];
-    }
-    Vec::new()
-}
