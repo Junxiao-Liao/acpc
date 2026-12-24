@@ -9,22 +9,29 @@ acpc-core = { path = "../core" }
 acpc-protocol = { path = "../protocol" }
 anyhow.workspace = true
 axum.workspace = true
+base64.workspace = true
+flate2.workspace = true
 futures-util.workspace = true
+process-wrap.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
+sysinfo.workspace = true
+tar.workspace = true
 tokio-util.workspace = true
 turso.workspace = true
 uuid.workspace = true
-nix = { version = "0.31", default-features = false, features = ["process", "signal"] }
 portable-pty = "0.9"
 tempfile = "3"
 vt100 = "0.18"
 
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31", default-features = false, features = ["process", "signal"] }
+
 [dev-dependencies]
-base64.workspace = true
 rcgen = "0.14"
 rustls.workspace = true
 tokio-rustls = { version = "0.26", default-features = false }

@@ -1,9 +1,8 @@
-mod hosted_support;
 
 use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
 use anyhow::{Context, ensure};
 use futures_util::{SinkExt, StreamExt, future::join_all};
-use hosted_support::{HOSTNAME, HostedHost};
+use acpc_e2e::hosted_support::{HOSTNAME, HostedHost};
 use reqwest::{Response, StatusCode, header};
 use std::time::Duration;
 use tempfile::TempDir;

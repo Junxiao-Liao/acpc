@@ -96,7 +96,7 @@ async fn interactive_form_validation_and_schema_redaction() {
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
     command.args(["--harness", "elicit", "--cwd", &workspace]);
-    let mut run = InteractiveRun::spawn(&mut command).expect("spawn interactive acpc");
+    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
     run.write_line("hello").await.expect("write prompt");
     run.wait_stderr_count(
         "Input requested: Choose ordinary non-secret implementation details",
@@ -259,7 +259,7 @@ async fn malformed_form_is_rejected_before_rendering() {
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
     command.args(["--harness", "elicit", "--cwd", &workspace]);
-    let mut run = InteractiveRun::spawn(&mut command).expect("spawn interactive acpc");
+    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
     run.write_line("hello").await.expect("write prompt");
     run.close_stdin();
     let code = run.wait_exit(15).await.expect("exit");

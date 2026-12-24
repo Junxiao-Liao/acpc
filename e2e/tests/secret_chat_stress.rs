@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 
-mod hosted_support;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -11,7 +10,7 @@ use acpc_e2e::fake_acp_spec::{
 };
 use acpc_e2e::target_binary;
 use anyhow::{Context, ensure};
-use hosted_support::HostedHost;
+use acpc_e2e::hosted_support::HostedHost;
 use reqwest::{Method, Response, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;

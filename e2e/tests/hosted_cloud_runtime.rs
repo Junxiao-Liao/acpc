@@ -1,7 +1,3 @@
-mod hosted_support;
-
-#[path = "hosted_support/cloud_runtime.rs"]
-mod cloud_runtime;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -9,12 +5,12 @@ use std::time::Duration;
 
 use acpc_e2e::resolve_acpc_host_bin;
 use anyhow::{Context, ensure};
-use cloud_runtime::{
+use acpc_e2e::hosted_support::cloud_runtime::{
     CloudFixture, CloudHost, SseReader, answer_text, attempt, connect_cloud_database, current_head,
     events, native_login, post_turn, read_jsonl, read_text_or_empty, spawn_post_turn,
     wait_attempt_finished, write_runtime_fixture,
 };
-use hosted_support::{EMAIL, SECOND_EMAIL};
+use acpc_e2e::hosted_support::{EMAIL, SECOND_EMAIL};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;

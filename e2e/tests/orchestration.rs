@@ -1,8 +1,3 @@
-mod orchestration_support;
-#[path = "orchestration_support/surface.rs"]
-mod surface;
-#[path = "orchestration_support/validation.rs"]
-mod validation;
 
 use std::{fs, path::Path};
 
@@ -16,13 +11,13 @@ use acpc_protocol::orchestration::{
     DelegateOutput, SubagentOutcome,
 };
 use anyhow::Context;
-use orchestration_support::{
+use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_scenario, read_jsonl, simple_join_worker,
 };
 use regex::Regex;
 use serde_json::{Value, json};
-use surface::{assert_mcp_surface, surface_request};
-use validation::{assert_rpc_validation, assert_tool_error, validation_request};
+use acpc_e2e::orchestration_support::surface::{assert_mcp_surface, surface_request};
+use acpc_e2e::orchestration_support::validation::{assert_rpc_validation, assert_tool_error, validation_request};
 
 #[tokio::test]
 async fn mcp_http_batch_cancel_join_and_projection() {

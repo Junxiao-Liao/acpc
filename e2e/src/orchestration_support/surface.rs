@@ -1,4 +1,4 @@
-use acpc_e2e::fake_acp_spec::{McpRequestStep, Step};
+use crate::fake_acp_spec::{McpRequestStep, Step};
 use serde_json::{Value, json};
 
 use crate::orchestration_support::prompt_file;

@@ -1,4 +1,3 @@
-mod hosted_support;
 
 use std::time::Duration;
 
@@ -9,7 +8,7 @@ use acpc_e2e::{
     resolve_acpc_bin, resolve_acpc_host_bin, resolve_fake_acp_bin, workspace_root,
 };
 use anyhow::{Context, ensure};
-use hosted_support::{
+use acpc_e2e::hosted_support::{
     bridge::{BridgeSocket, OWNER_EMAIL, TEST_AUTH_B64, TEST_P256_PUB_B64, VapidFixture},
     push::PushReceiver,
 };
@@ -278,7 +277,7 @@ async fn verify_hosted_bridge_push_and_projects() -> anyhow::Result<()> {
     let mut fixture = VapidFixture::open(root.path()).await?;
     let host = fixture.start().await?;
 
-    let token = hosted_support::native_auth(&host, &mut fixture.smtp, OWNER_EMAIL).await?;
+    let token = acpc_e2e::hosted_support::native_auth(&host, &mut fixture.smtp, OWNER_EMAIL).await?;
 
     let vapid = authed(&host, &token, "GET", "/api/push/vapid-key", None).await?;
     ensure!(
@@ -447,19 +446,19 @@ async fn verify_hosted_bridge_push_and_projects() -> anyhow::Result<()> {
 }
 
 async fn authed(
-    host: &hosted_support::HostedHost,
+    host: &acpc_e2e::hosted_support::HostedHost,
     token: &str,
     method: &str,
     path: &str,
     body: Option<&Value>,
-) -> anyhow::Result<hosted_support::RawResponse> {
+) -> anyhow::Result<acpc_e2e::hosted_support::RawResponse> {
     let bearer = format!("Bearer {token}");
     host.raw_request(method, path, &[("Authorization", bearer.as_str())], body)
         .await
 }
 
 async fn snapshot_at_head(
-    host: &hosted_support::HostedHost,
+    host: &acpc_e2e::hosted_support::HostedHost,
     token: &str,
     work_id: Uuid,
     expected_head: i64,
@@ -508,7 +507,7 @@ fn agent_update_event(work_id: Uuid, seq: i64, text: &str) -> Value {
 }
 
 async fn run_bridge_scenario(
-    host: &hosted_support::HostedHost,
+    host: &acpc_e2e::hosted_support::HostedHost,
     token: &str,
     pushes: &mut PushReceiver,
 ) -> anyhow::Result<()> {
@@ -823,7 +822,7 @@ async fn handle_command(
 }
 
 fn spawn_post(
-    host: &hosted_support::HostedHost,
+    host: &acpc_e2e::hosted_support::HostedHost,
     token: &str,
     path: &str,
     body: Value,

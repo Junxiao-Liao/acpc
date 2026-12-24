@@ -2,6 +2,7 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use tokio::sync::Notify;
 
@@ -73,28 +74,9 @@ impl CapturedClipboard {
 }
 
 fn decode_base64(payload: &str) -> Option<String> {
-    fn value_of(byte: u8) -> Option<u8> {
-        match byte {
-            b'A'..=b'Z' => Some(byte - b'A'),
-            b'a'..=b'z' => Some(byte - b'a' + 26),
-            b'0'..=b'9' => Some(byte - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    }
-    let mut bytes = Vec::new();
-    let mut accumulator = 0u32;
-    let mut bits = 0u32;
-    for byte in payload.bytes().filter(|byte| *byte != b'=') {
-        let value = value_of(byte)?;
-        accumulator = (accumulator << 6) | u32::from(value);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            bytes.push((accumulator >> bits) as u8);
-        }
-    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload)
+        .ok()?;
     String::from_utf8(bytes).ok()
 }
 

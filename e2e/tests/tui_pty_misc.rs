@@ -12,10 +12,9 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
-use tui_support::{DOWN, ENTER, SHIFT_TAB, UP, exit_tui, settle, wait_screen};
+use acpc_e2e::tui_support::{DOWN, ENTER, SHIFT_TAB, UP, exit_tui, settle, wait_screen};
 use uuid::Uuid;
 
-mod tui_support;
 
 fn demo_models() -> Vec<FakeModelSpec> {
     [

@@ -49,7 +49,7 @@ async fn run_positive(version: FakeVersion) {
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
     command.args(["--harness", "approval", "--cwd", &workspace]);
-    let mut run = InteractiveRun::spawn(&mut command).expect("spawn interactive acpc");
+    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
     run.write_line("hello").await.expect("write hello");
     run.wait_stderr_count("Approval: Update notes", 1, 10)
         .await
@@ -170,7 +170,7 @@ async fn transport_loss_cancels_pending_permission() {
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
     command.args(["--harness", "approval", "--cwd", &workspace]);
-    let mut run = InteractiveRun::spawn(&mut command).expect("spawn interactive acpc");
+    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
     run.write_line("hello").await.expect("write hello");
     run.wait_stderr_count("exited with code 0", 1, 15)
         .await

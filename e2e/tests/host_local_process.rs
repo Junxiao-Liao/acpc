@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -18,9 +16,9 @@ use acpc_e2e::{process_alive, resolve_fake_acp_bin};
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
-fn seed_sidecar(world: &AcpcWorld, id: &str, default: bool) -> PathBuf {
+fn seed_local_process(world: &AcpcWorld, id: &str, default: bool) -> PathBuf {
     let pid = world.path(&format!("{id}.pid"));
-    let mut fixture = Scenario::v1().named("sidecar-fixture").session(id);
+    let mut fixture = Scenario::v1().named("local-process-fixture").session(id);
     fixture.capabilities.load = true;
     fixture.pid_file = Some(pid.display().to_string());
     fixture.attach = Some(AttachScript {
@@ -74,13 +72,13 @@ async fn wait_history(
 }
 
 #[tokio::test]
-async fn sidecar_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> anyhow::Result<()> {
+async fn host_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     for name in ["active", "idle"] {
         fs::create_dir(world.workspace.join(name))?;
     }
-    let active_pid = seed_sidecar(&world, "active-fixture", true);
-    let idle_pid = seed_sidecar(&world, "idle-fixture", false);
+    let active_pid = seed_local_process(&world, "active-fixture", true);
+    let idle_pid = seed_local_process(&world, "idle-fixture", false);
     let (host, client, token) = launch_host(&world, true).await?;
     let unauthenticated = HostClient::new(&client.base_url)?;
     assert_eq!(unauthenticated.get("/api/sessions").await?.status, 401);
@@ -98,12 +96,12 @@ async fn sidecar_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> a
     let registry = client.get("/api/harnesses/registry").await?;
     assert_eq!(registry.status, 200);
     assert_eq!(registry.body, json!({"synced_at_ms":null,"agents":[]}));
-    let fixture = Scenario::v1().named("sidecar-fixture");
+    let fixture = Scenario::v1().named("local-process-fixture");
     let probe = client.post_json("/api/harnesses/probe", json!({"command":resolve_fake_acp_bin(),"env":{"ACPC_FAKE_SCENARIO":fixture.to_json()}})).await?;
     assert_eq!(probe.status, 200, "{probe:?}");
     assert_eq!(probe.body["ok"], true, "{probe:?}");
     assert_eq!(probe.body["protocol_version"], "v1");
-    assert_eq!(probe.body["agent_name"], "sidecar-fixture");
+    assert_eq!(probe.body["agent_name"], "local-process-fixture");
 
     let active = client
         .create_session(json!({"harness":"active-fixture","workspace":"active"}))
@@ -164,7 +162,7 @@ async fn sidecar_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> a
         "SSE stream did not start"
     );
     let stopped = host.wait_exit(15).await?;
-    assert!(stopped.success(), "sidecar exit failed: {}", stopped.stderr);
+    assert!(stopped.success(), "host exit failed: {}", stopped.stderr);
     timeout(Duration::from_secs(5), async {
         while pids.into_iter().any(process_alive) {
             sleep(Duration::from_millis(20)).await;
@@ -305,7 +303,7 @@ mod delegation {
         let outcome = host.wait_exit(15).await?;
         assert!(
             outcome.success(),
-            "orchestrated sidecar failed to stop: {}",
+            "orchestrated host failed to stop: {}",
             outcome.stderr
         );
         let mut pids = vec![read_pid(&world.path("lead.pid"))?];

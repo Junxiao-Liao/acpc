@@ -1,4 +1,3 @@
-mod orchestration_support;
 
 use acpc_e2e::{
     acpc_world::{AcpcWorld, harness_is_closed},
@@ -7,7 +6,7 @@ use acpc_e2e::{
     },
 };
 use anyhow::Context;
-use orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl, role_paths};
+use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl, role_paths};
 use serde_json::{Value, json};
 
 const FINAL_ANSWER: &str = "lead recovered from worker failure";

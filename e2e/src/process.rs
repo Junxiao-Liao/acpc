@@ -7,17 +7,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 
 pub struct ChildGuard {
-    child: tokio::process::Child,
+    child: Box<dyn process_wrap::tokio::ChildWrapper>,
 }
 
 impl ChildGuard {
-    pub fn spawn(mut command: tokio::process::Command) -> anyhow::Result<(Self, u32)> {
-        command.kill_on_drop(true);
-        #[cfg(unix)]
-        {
-            command.process_group(0);
-        }
-        let child = command.spawn()?;
+    pub fn spawn(command: tokio::process::Command) -> anyhow::Result<(Self, u32)> {
+        let mut wrapped = crate::process_control::wrapped_command(command);
+        let child = wrapped.spawn()?;
         let pid = child.id().unwrap_or(0);
         Ok((Self { child }, pid))
     }
@@ -29,52 +25,37 @@ impl ChildGuard {
     pub fn signal(&self, signal: ProcessSignal) {
         #[cfg(unix)]
         {
-            let pid = self.child.id().unwrap_or(0);
-            if pid != 0 {
-                let _ = nix::sys::signal::killpg(
-                    nix::unistd::Pid::from_raw(pid as i32),
-                    signal.native(),
-                );
-            }
+            let _ = self.child.signal(signal.native() as i32);
         }
         #[cfg(not(unix))]
         {
-            let _ = signal;
+            if signal == ProcessSignal::Kill {
+                let _ = self.child.start_kill();
+            }
         }
     }
 
     pub async fn terminate(&mut self) {
-        #[cfg(unix)]
-        {
-            self.signal(ProcessSignal::Terminate);
-            let deadline = Instant::now() + Duration::from_millis(800);
-            loop {
-                if self.child.try_wait().ok().flatten().is_some() {
-                    return;
-                }
-                if Instant::now() >= deadline {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
+        self.signal(ProcessSignal::Terminate);
+        let deadline = Instant::now() + Duration::from_millis(800);
+        loop {
+            if self.child.try_wait().ok().flatten().is_some() {
+                return;
             }
-            self.signal(ProcessSignal::Kill);
+            if Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let _ = self.child.kill().await;
+        self.signal(ProcessSignal::Kill);
+        let _ = self.child.start_kill();
+        let _ = self.child.wait().await;
     }
 }
 
 impl Drop for ChildGuard {
     fn drop(&mut self) {
-        #[cfg(unix)]
-        {
-            let pid = self.child.id().unwrap_or(0);
-            if pid != 0 {
-                let _ = nix::sys::signal::killpg(
-                    nix::unistd::Pid::from_raw(pid as i32),
-                    nix::sys::signal::Signal::SIGKILL,
-                );
-            }
-        }
+        self.signal(ProcessSignal::Kill);
         let _ = self.child.start_kill();
     }
 }
@@ -248,17 +229,17 @@ impl CliSession {
     fn from_guard(mut guard: ChildGuard) -> anyhow::Result<Self> {
         let stdin = guard
             .child
-            .stdin
+            .stdin()
             .take()
             .ok_or_else(|| anyhow::anyhow!("stdin unavailable"))?;
         let stdout = guard
             .child
-            .stdout
+            .stdout()
             .take()
             .ok_or_else(|| anyhow::anyhow!("stdout unavailable"))?;
         let stderr = guard
             .child
-            .stderr
+            .stderr()
             .take()
             .ok_or_else(|| anyhow::anyhow!("stderr unavailable"))?;
         let stdout_capture = Arc::new(StreamCapture::new());
@@ -443,68 +424,16 @@ pub fn acpc_session_args(data_dir: &Path, harness: &str, workspace: &Path) -> Ve
     args
 }
 
-#[cfg(target_os = "linux")]
 pub fn fd_count(pid: u32) -> Option<usize> {
-    std::fs::read_dir(format!("/proc/{pid}/fd"))
-        .ok()
-        .map(|entries| entries.count())
+    crate::process_control::fd_count(pid)
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn fd_count(_pid: u32) -> Option<usize> {
-    None
-}
-
-#[cfg(target_os = "linux")]
 pub fn rss_bytes(pid: u32) -> Option<u64> {
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-    for line in status.lines() {
-        if let Some(rest) = line.strip_prefix("VmRSS:") {
-            let kb: u64 = rest.trim().trim_end_matches("kB").trim().parse().ok()?;
-            return Some(kb * 1024);
-        }
-    }
-    None
+    crate::process_control::rss_bytes(pid)
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn rss_bytes(_pid: u32) -> Option<u64> {
-    None
-}
-
-#[cfg(target_os = "linux")]
 pub fn descendant_pids(pid: u32) -> Vec<u32> {
-    let mut parents = std::collections::HashMap::new();
-    if let Ok(entries) = std::fs::read_dir("/proc") {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(child_pid) = name.to_str().and_then(|text| text.parse::<u32>().ok()) else {
-                continue;
-            };
-            if let Ok(stat) = std::fs::read_to_string(format!("/proc/{child_pid}/stat")) {
-                let parts: Vec<&str> = stat.split_whitespace().collect();
-                if let Some(parent) = parts.get(3).and_then(|text| text.parse::<u32>().ok()) {
-                    parents.insert(child_pid, parent);
-                }
-            }
-        }
-    }
-    let mut result = Vec::new();
-    let mut frontier = vec![pid];
-    while let Some(root) = frontier.pop() {
-        for (child, parent) in &parents {
-            if *parent == root && !result.contains(child) {
-                result.push(*child);
-                frontier.push(*child);
-            }
-        }
-    }
-    result
-}
-
-#[cfg(not(target_os = "linux"))]
-pub fn descendant_pids(_pid: u32) -> Vec<u32> {
-    Vec::new()
+    crate::process_control::descendant_pids(pid)
 }
 
 pub async fn wait_for_path(path: &Path, timeout_secs: u64) -> anyhow::Result<()> {

@@ -56,7 +56,7 @@ async fn run_cancel_case(version: FakeVersion) {
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
     command.args(["--harness", "turns", "--cwd", &workspace]);
-    let mut run = InteractiveRun::spawn(&mut command).expect("spawn interactive acpc");
+    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
     run.write_line("first").await.expect("write first");
     wait_for_file(&marker, 10)
         .await
@@ -196,7 +196,7 @@ async fn queue_capacity_overflow() {
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
     command.args(["--harness", "turns", "--cwd", &workspace]);
-    let mut run = InteractiveRun::spawn(&mut command).expect("spawn interactive acpc");
+    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
     let mut payload = String::from("first\n");
     for index in 1..18 {
         payload.push_str(&format!("queued-{index}\n"));
@@ -293,7 +293,7 @@ async fn transport_loss_discards_waiting_prompts() {
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
     command.args(["--harness", "turns", "--cwd", &workspace]);
-    let mut run = InteractiveRun::spawn(&mut command).expect("spawn interactive acpc");
+    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
     run.write_line("first").await.expect("write first");
     wait_for_file(&world.path("first-dispatched"), 10)
         .await
@@ -377,7 +377,7 @@ async fn idle_harness_exit_is_reported_without_input() {
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
     command.args(["--harness", "turns", "--cwd", &workspace]);
-    let mut run = InteractiveRun::spawn(&mut command).expect("spawn interactive acpc");
+    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
     run.write_line("first").await.expect("write first");
     run.wait_stdout_text("first answer", 10)
         .await

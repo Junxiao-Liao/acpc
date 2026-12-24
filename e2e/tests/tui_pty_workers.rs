@@ -1,4 +1,3 @@
-mod tui_support;
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -13,7 +12,7 @@ use acpc_e2e::pty::{PtySession, PtySessionHandle};
 use acpc_e2e::resolve_acpc_bin;
 use anyhow::{Context, ensure};
 use serde_json::{Value, json};
-use tui_support::{DOWN, ENTER, ESC, exit_tui, mouse_click, mouse_drag_rows, settle, wait_screen};
+use acpc_e2e::tui_support::{DOWN, ENTER, ESC, exit_tui, mouse_click, mouse_drag_rows, settle, wait_screen};
 
 const COLS: u16 = 110;
 const ROWS: u16 = 32;
@@ -480,7 +479,7 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
     let pty = spawn_tui(&world, flags, COLS)?;
     type_prompt(&pty, "a5 tree").await?;
     wait_screen(&pty, "worker tool", 8).await?;
-    tui_support::assert_screen(&pty, "running");
+    acpc_e2e::tui_support::assert_screen(&pty, "running");
     wait_screen(&pty, "lead-final:", 8).await?;
     wait_for(&pty, "worker anchor terminal state", 8, |screen| {
         screen
@@ -563,7 +562,7 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
         "[completed]",
         "worker-done",
     ] {
-        tui_support::assert_screen(&pty, marker);
+        acpc_e2e::tui_support::assert_screen(&pty, marker);
     }
     pty.write(ESC)?;
     wait_screen(&pty, COMPOSER, 5).await?;
@@ -626,11 +625,11 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
     wait_screen(&pty, "Worker · helper", 6).await?;
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "Workers · focused", 5).await?;
-    tui_support::assert_screen(&pty, "Worker · hel");
+    acpc_e2e::tui_support::assert_screen(&pty, "Worker · hel");
     pty.write(ENTER)?;
     wait_screen(&pty, "worker/model-beta/medium", 5).await?;
-    tui_support::assert_screen(&pty, "check pty");
-    tui_support::assert_screen(&pty, "worker-done(model-beta): ok");
+    acpc_e2e::tui_support::assert_screen(&pty, "check pty");
+    acpc_e2e::tui_support::assert_screen(&pty, "worker-done(model-beta): ok");
     pty.write(ESC)?;
     settle(200).await;
     exit_success(pty, "A5 replayed worker tree TUI").await?;
@@ -697,7 +696,7 @@ async fn failure_status() -> anyhow::Result<()> {
     wait_screen(&pty, "Workers · focused", 5).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "orchestration answer was empty", 5).await?;
-    tui_support::assert_screen(&pty, "failed");
+    acpc_e2e::tui_support::assert_screen(&pty, "failed");
     pty.write(ESC)?;
     wait_screen(&pty, COMPOSER, 5).await?;
     exit_success(pty, "A5 failure TUI").await?;
@@ -743,8 +742,8 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
     )?;
     type_prompt(&pty, "a5 approval").await?;
     wait_screen(&pty, "Approval needed · Worker · helper", 8).await?;
-    tui_support::assert_screen(&pty, "worker mutating tool");
-    tui_support::assert_screen(&pty, "approval required");
+    acpc_e2e::tui_support::assert_screen(&pty, "worker mutating tool");
+    acpc_e2e::tui_support::assert_screen(&pty, "approval required");
     settle(350).await;
     pty.write_str("y")?;
     wait_screen(&pty, "lead-final:", 8).await?;
@@ -988,7 +987,7 @@ async fn three_tier_and_narrow_strip() -> anyhow::Result<()> {
     settle(150).await;
     pty.write(ENTER)?;
     wait_screen(&pty, "worker/model-beta/medium", 5).await?;
-    tui_support::assert_screen(&pty, "nested check");
+    acpc_e2e::tui_support::assert_screen(&pty, "nested check");
     pty.write(ESC)?;
     wait_screen(&pty, COMPOSER, 5).await?;
     exit_success(pty, "A5 narrow 3-tier TUI").await?;

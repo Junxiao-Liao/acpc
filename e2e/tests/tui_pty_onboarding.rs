@@ -1,4 +1,3 @@
-mod tui_support;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -9,7 +8,7 @@ use acpc_e2e::fake_acp_spec::{
 };
 use acpc_e2e::pty::{PtySession, PtySessionHandle};
 use serde_json::json;
-use tui_support::{
+use acpc_e2e::tui_support::{
     DOWN, ENTER, ESC, RIGHT, StaticHttpServer, TAB, UP, add_harness_command, assert_screen,
     assert_screen_absent, close_overlay_with_esc, create_tar_gz, exit_tui, settle, sha256_hex,
     wait_screen, wait_screen_clear,
@@ -151,7 +150,7 @@ async fn first_run_onboarding() -> anyhow::Result<()> {
         "first-run connect flow exited with {:?}",
         outcome.status
     );
-    let out = tui_support::plain_text(&outcome.output);
+    let out = acpc_e2e::tui_support::plain_text(&outcome.output);
     assert!(
         !out.contains("Quick Start"),
         "legacy quick start text in output"
@@ -652,7 +651,7 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
         outcome.status
     );
 
-    let out = tui_support::plain_text(&outcome.output);
+    let out = acpc_e2e::tui_support::plain_text(&outcome.output);
     assert!(
         out.contains("echo(model-alpha)") && out.contains("hello tui"),
         "missing echoed response"

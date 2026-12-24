@@ -1,4 +1,3 @@
-mod orchestration_support;
 
 use acpc_e2e::{
     acpc_world::{AcpcWorld, harness_is_closed},
@@ -9,7 +8,7 @@ use acpc_e2e::{
 };
 use acpc_protocol::orchestration::{AssignmentOutcomeStatus, DelegateOutput, SubagentOutcome};
 use anyhow::Context;
-use orchestration_support::{
+use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, read_jsonl,
     role_paths,
 };

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::fake_acp_engine::{
+use crate::fake_acp_runtime::{
     Shared, StepContext, expand_value_with_vars, expand_with_vars, extract_embedded_json,
     json_pointer,
 };
@@ -160,7 +160,7 @@ pub(crate) async fn run_step(
             shared.request_exit(code);
         }
         Step::CloseStdout => {
-            crate::fake_acp_engine::close_stdout_now();
+            crate::fake_acp_runtime::close_stdout_now();
         }
         Step::Finish { .. } => {}
     }

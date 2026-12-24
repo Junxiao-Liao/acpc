@@ -1,4 +1,3 @@
-mod orchestration_support;
 
 use acpc_e2e::{
     acpc_world::AcpcWorld,
@@ -8,7 +7,7 @@ use acpc_e2e::{
     },
 };
 use anyhow::Context;
-use orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl};
+use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl};
 use serde_json::{Value, json};
 
 const WORKER_REPORT: &str = "leaf replied through automatic join";

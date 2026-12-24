@@ -1,4 +1,3 @@
-mod orchestration_support;
 
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{ExtractPromptStep, FakeVersion, PromptScript, Step, finish, text};
@@ -7,7 +6,7 @@ use acpc_protocol::orchestration::{
     SubagentOutcome,
 };
 use anyhow::Context;
-use orchestration_support::{
+use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, prompt_file,
     read_jsonl, role_paths, simple_join_worker,
 };

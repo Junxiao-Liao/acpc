@@ -1,9 +1,8 @@
-mod hosted_support;
 
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
-use hosted_support::{EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, native_auth};
+use acpc_e2e::hosted_support::{EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, native_auth};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -33,7 +32,7 @@ async fn authed(
     path: &str,
     token: &str,
     body: Option<&Value>,
-) -> anyhow::Result<hosted_support::RawResponse> {
+) -> anyhow::Result<acpc_e2e::hosted_support::RawResponse> {
     let bearer = format!("Bearer {token}");
     host.raw_request(method, path, &[("Authorization", bearer.as_str())], body)
         .await

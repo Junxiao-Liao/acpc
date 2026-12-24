@@ -1,4 +1,3 @@
-mod orchestration_support;
 
 use std::path::Path;
 
@@ -10,7 +9,7 @@ use acpc_e2e::{
     },
 };
 use anyhow::Context;
-use orchestration_support::{
+use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, read_jsonl,
     role_paths,
 };

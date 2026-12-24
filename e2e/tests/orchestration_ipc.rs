@@ -1,11 +1,10 @@
-mod orchestration_support;
 
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
     EnvExpectation, ExtractPromptStep, FakeVersion, PermissionStep, PromptScript, Step,
     VarExtraction, WorkerCommandStep,
 };
-use orchestration_support::{
+use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, prompt_file,
     read_jsonl, simple_join_worker,
 };

@@ -5,7 +5,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 
 pub struct InteractiveRun {
-    child: tokio::process::Child,
+    child: Box<dyn process_wrap::tokio::ChildWrapper>,
     stdin: Option<tokio::process::ChildStdin>,
     stdout: Arc<Mutex<Vec<u8>>>,
     stderr: Arc<Mutex<Vec<u8>>>,
@@ -13,15 +13,16 @@ pub struct InteractiveRun {
 }
 
 impl InteractiveRun {
-    pub fn spawn(command: &mut tokio::process::Command) -> anyhow::Result<Self> {
+    pub fn spawn(mut command: tokio::process::Command) -> anyhow::Result<Self> {
         command
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
-        let mut child = command.spawn()?;
-        let stdin = child.stdin.take();
-        let stdout_pipe = child.stdout.take();
-        let stderr_pipe = child.stderr.take();
+        let mut wrapped = crate::process_control::wrapped_command(command);
+        let mut child = wrapped.spawn()?;
+        let stdin = child.stdin().take();
+        let stdout_pipe = child.stdout().take();
+        let stderr_pipe = child.stderr().take();
         let stdout = Arc::new(Mutex::new(Vec::new()));
         let stderr = Arc::new(Mutex::new(Vec::new()));
         let notify = Arc::new(Notify::new());
@@ -136,21 +137,15 @@ impl InteractiveRun {
 
     #[cfg(unix)]
     pub fn send_sigint(&self) {
-        if let Some(pid) = self.child.id() {
-            let _ = nix::sys::signal::kill(
-                nix::unistd::Pid::from_raw(pid as i32),
-                nix::sys::signal::Signal::SIGINT,
-            );
+        if self.child.id().is_some() {
+            let _ = self.child.signal(nix::sys::signal::Signal::SIGINT as i32);
         }
     }
 
     #[cfg(unix)]
     pub fn send_sigterm(&self) {
-        if let Some(pid) = self.child.id() {
-            let _ = nix::sys::signal::kill(
-                nix::unistd::Pid::from_raw(pid as i32),
-                nix::sys::signal::Signal::SIGTERM,
-            );
+        if self.child.id().is_some() {
+            let _ = self.child.signal(nix::sys::signal::Signal::SIGTERM as i32);
         }
     }
 
@@ -161,14 +156,16 @@ impl InteractiveRun {
             Ok(Ok(status)) => Ok(status.code()),
             Ok(Err(error)) => anyhow::bail!("wait failed: {error}"),
             Err(_) => {
-                let _ = self.child.kill().await;
+                let _ = self.child.start_kill();
+                let _ = self.child.wait().await;
                 anyhow::bail!("process timed out after {timeout_secs}s")
             }
         }
     }
 
     pub async fn kill(&mut self) {
-        let _ = self.child.kill().await;
+        let _ = self.child.start_kill();
+        let _ = self.child.wait().await;
     }
 }
 

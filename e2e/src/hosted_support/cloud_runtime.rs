@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use acpc_e2e::{process::CliSession, resolve_acpc_host_bin, target_binary};
+use crate::{process::CliSession, resolve_acpc_host_bin, target_binary};
 use anyhow::{Context, ensure};
 use reqwest::header::{CONTENT_TYPE, HOST, HeaderMap, HeaderValue};
 use reqwest::{Client, Method, Response, StatusCode};

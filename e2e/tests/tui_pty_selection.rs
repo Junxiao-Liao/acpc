@@ -1,4 +1,3 @@
-mod tui_support;
 
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, finish, text};
@@ -6,7 +5,7 @@ use acpc_e2e::pty::PtySession;
 use acpc_e2e::resolve_acpc_bin;
 use unicode_width::UnicodeWidthStr;
 
-use tui_support::exit_tui;
+use acpc_e2e::tui_support::exit_tui;
 
 const CJK_TARGET: &str = "\u{89e3}\u{51b3}\u{201c}\u{8282}\u{7701}\u{4ee3}\u{5e01} vs \u{9a8c}\u{8bc1}\u{8f93}\u{51fa}\u{201d}";
 

@@ -1,4 +1,3 @@
-mod tui_support;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -11,7 +10,7 @@ use acpc_e2e::fake_acp_spec::{
 };
 use acpc_e2e::pty::{PtyOutcome, PtySession, PtySessionHandle};
 use serde_json::json;
-use tui_support::{
+use acpc_e2e::tui_support::{
     DOWN, ENTER, ESC, LEFT, TAB, UP, assert_screen, assert_screen_absent, close_overlay_with_esc,
     exit_tui, plain_text, settle, wait_screen, wait_screen_clear,
 };

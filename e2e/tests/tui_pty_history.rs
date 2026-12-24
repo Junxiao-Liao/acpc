@@ -1,4 +1,3 @@
-mod tui_support;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -9,7 +8,7 @@ use acpc_e2e::fake_acp_spec::{
 };
 use acpc_e2e::pty::{PtySession, PtySessionHandle};
 use serde_json::{Value, json};
-use tui_support::{exit_tui, plain_output, plain_text, settle, wait_screen};
+use acpc_e2e::tui_support::{exit_tui, plain_output, plain_text, settle, wait_screen};
 use uuid::Uuid;
 
 const PAGE_UP: &[u8] = b"\x1b[5~";

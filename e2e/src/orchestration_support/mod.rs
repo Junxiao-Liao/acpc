@@ -1,7 +1,10 @@
+pub mod surface;
+pub mod validation;
+
 use std::path::PathBuf;
 
-use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
-use acpc_e2e::fake_acp_spec::{FakeVersion, Scenario, Step};
+use crate::acpc_world::{AcpcWorld, standard_scenario};
+use crate::fake_acp_spec::{FakeVersion, Scenario, Step};
 use serde_json::Value;
 
 pub fn role_paths(world: &AcpcWorld, role: &str) -> (PathBuf, PathBuf, PathBuf) {
@@ -73,13 +76,13 @@ pub fn assert_logs_clean(paths: &[PathBuf]) {
 
 #[allow(dead_code)]
 pub fn prompt_file(path: &str) -> String {
-    std::fs::read_to_string(acpc_e2e::workspace_root().join("core/prompts").join(path))
+    std::fs::read_to_string(crate::workspace_root().join("core/prompts").join(path))
         .expect("prompt file")
 }
 
 #[allow(dead_code)]
-pub fn simple_join_worker(gate: &std::path::Path) -> acpc_e2e::fake_acp_spec::PromptScript {
-    acpc_e2e::fake_acp_spec::PromptScript {
+pub fn simple_join_worker(gate: &std::path::Path) -> crate::fake_acp_spec::PromptScript {
+    crate::fake_acp_spec::PromptScript {
         expect_text: None,
         ack: None,
         steps: vec![
@@ -93,7 +96,7 @@ pub fn simple_join_worker(gate: &std::path::Path) -> acpc_e2e::fake_acp_spec::Pr
             Step::Usage {
                 used: 41,
                 size: 1000,
-                cost: Some(acpc_e2e::fake_acp_spec::CostSpec {
+                cost: Some(crate::fake_acp_spec::CostSpec {
                     amount: 2.0,
                     currency: "USD".into(),
                 }),

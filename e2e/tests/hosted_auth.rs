@@ -1,10 +1,9 @@
-mod hosted_support;
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
-use hosted_support::{
+use acpc_e2e::hosted_support::{
     CAPPED_EMAIL, EMAIL, HostedFixture, HostedHost, ORIGIN, RACE_EMAIL, SECOND_EMAIL, SMTP_USER,
     extract_otp, native_auth, otp_request, otp_verify, raw_request_at,
 };

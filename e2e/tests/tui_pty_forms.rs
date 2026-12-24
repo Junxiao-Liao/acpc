@@ -1,4 +1,3 @@
-mod tui_support;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,7 +10,7 @@ use acpc_e2e::fake_acp_spec::{
 use acpc_e2e::interactive::wait_for_file;
 use acpc_e2e::pty::{PtySession, PtySessionHandle};
 use serde_json::{Value, json};
-use tui_support::{DOWN, RIGHT, SHIFT_TAB, TAB, exit_tui, plain_text, settle, wait_screen};
+use acpc_e2e::tui_support::{DOWN, RIGHT, SHIFT_TAB, TAB, exit_tui, plain_text, settle, wait_screen};
 
 const COLS: u16 = 110;
 const ROWS: u16 = 32;

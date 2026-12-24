@@ -1,8 +1,9 @@
 #![allow(dead_code)]
 
-pub(crate) mod bridge;
+pub mod bridge;
+pub mod cloud_runtime;
 mod feed;
-pub(crate) mod push;
+pub mod push;
 mod raw;
 mod smtp;
 
@@ -10,7 +11,7 @@ pub use feed::EventFeed;
 pub use raw::RawResponse;
 pub use smtp::{SmtpDelivery, SmtpServer, extract_otp};
 
-use acpc_e2e::{process::CliSession, resolve_acpc_host_bin};
+use crate::{process::CliSession, resolve_acpc_host_bin};
 use anyhow::{Context, ensure};
 use reqwest::{
     Client, Response, StatusCode,
