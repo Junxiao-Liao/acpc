@@ -54,6 +54,6 @@ pub fn accept_completion(text: &str, cursor: usize, path: &str) -> Option<(Strin
     result.push_str(path);
     result.push(' ');
     let cursor_after = result.len();
-    result.push_str(&text[token.end..]);
+    result.push_str(text[token.end..].trim_start());
     Some((result, cursor_after))
 }

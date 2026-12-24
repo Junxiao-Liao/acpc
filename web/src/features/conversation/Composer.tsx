@@ -90,7 +90,8 @@ function slashLabel(item: SlashCommandMatch): string {
 }
 
 function slashSource(item: SlashCommandMatch): string {
-  return item.source.kind === 'builtin' ? STRINGS.common.brand : item.source.harness
+  const source = item.source
+  return source.kind === 'builtin' ? STRINGS.common.brand : source.harness
 }
 
 export function Composer({
@@ -269,7 +270,8 @@ export function Composer({
   const acceptFile = (path: string) => {
     if (atToken === undefined) return
     const insertion = `@${path} `
-    const value = `${draft.slice(0, atToken.start)}${insertion}${draft.slice(atToken.end)}`
+    const suffix = draft.slice(atToken.end).replace(/^\s+/u, '')
+    const value = `${draft.slice(0, atToken.start)}${insertion}${suffix}`
     const position = atToken.start + insertion.length
     setFileDismissed(undefined)
     setDraftAtCursor(value, position)
@@ -314,7 +316,7 @@ export function Composer({
   }
 
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (completionKind !== undefined) {
+    if (completionKind !== undefined && !composing && !event.nativeEvent.isComposing) {
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
@@ -395,12 +397,10 @@ export function Composer({
                 )
               })}
               <div className="completion-footer">
-                {(selectedSlash?.description ?? selectedSlash?.inputHint) !== undefined && (
+                {selectedSlash !== undefined && (
                   <div className="completion-detail">
-                    {selectedSlash?.description ?? ''}
-                    {selectedSlash?.inputHint !== undefined && (
-                      <div>{selectedSlash?.displayToken} {selectedSlash?.inputHint}</div>
-                    )}
+                    {slashLabel(selectedSlash)}
+                    {selectedSlash.description !== undefined && <div>{selectedSlash.description}</div>}
                   </div>
                 )}
                 <div className="popover-hint">{STRINGS.chat.composer.slashHint}</div>

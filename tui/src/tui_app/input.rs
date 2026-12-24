@@ -430,9 +430,10 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                             state.file_popup_dismissed = Some((token.start, token.query.clone()));
                             return UiAction::None;
                         }
-                        KeyCode::Enter | KeyCode::Tab
-                            if key.modifiers.is_empty() && !candidates.is_empty() =>
-                        {
+                        KeyCode::Enter | KeyCode::Tab if key.modifiers.is_empty() => {
+                            if candidates.is_empty() {
+                                return UiAction::None;
+                            }
                             let idx = state.file_popup_selected.min(candidates.len() - 1);
                             let path = candidates[idx].path.clone();
                             if let Some((text, cursor)) =

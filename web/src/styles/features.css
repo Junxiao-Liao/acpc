@@ -359,7 +359,7 @@
 
 .completion-row {
   display: grid;
-  grid-template-columns: minmax(max-content, auto) max-content minmax(0, 1fr);
+  grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr);
   align-items: baseline;
   gap: 0.65rem;
   width: 100%;
@@ -376,7 +376,9 @@
 }
 
 .completion-token {
+  overflow: hidden;
   font-weight: 650;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

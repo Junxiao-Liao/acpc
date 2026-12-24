@@ -69,19 +69,11 @@ fn slash_source(item: &SlashMatch) -> String {
 }
 
 fn slash_detail(item: &SlashMatch) -> Vec<String> {
-    let mut lines = Vec::new();
+    let mut lines = vec![slash_label(item)];
     if let Some(description) = &item.unified.description
         && !description.trim().is_empty()
     {
         lines.push(description.trim().to_owned());
-    }
-    if let Some(hint) = &item.unified.input_hint
-        && !hint.trim().is_empty()
-    {
-        lines.push(format!("{} {}", item.unified.display_token, hint.trim()));
-    }
-    if lines.is_empty() {
-        lines.push(item.unified.display_token.clone());
     }
     lines
 }
@@ -153,10 +145,18 @@ pub(crate) fn render_slash_popup(
         .unwrap_or(32);
     let (x, width) = popup_width(frame, anchor, natural.max(32));
     let row_width = width.saturating_sub(2) as usize;
-    let badge_width = badge_width_natural.min(row_width / 4).max(4);
-    let label_width = label_width_natural
-        .min(row_width.saturating_sub(badge_width + 14))
-        .max(6);
+    if row_width < 8 {
+        return;
+    }
+    let flexible_width = row_width.saturating_sub(6);
+    let badge_width = if flexible_width == 0 {
+        0
+    } else {
+        badge_width_natural
+            .min((flexible_width / 3).max(1))
+            .min(flexible_width)
+    };
+    let label_width = label_width_natural.min(flexible_width.saturating_sub(badge_width));
     let focused = selected.min(matches.len().saturating_sub(1));
     let details = slash_detail(&matches[focused]);
     let has_builtins = matches.iter().any(|item| {
