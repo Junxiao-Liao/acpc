@@ -46,12 +46,15 @@ pub(super) fn try_claim(
     builder.create(&directory)?;
     let path = directory.join(id.to_string());
     let file = options.open(&path)?;
+    let mut owned = owners
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if owned.contains(&id) {
+        return Ok(None);
+    }
     match file.try_lock() {
         Ok(()) => {
-            owners
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .insert(id);
+            owned.insert(id);
             Ok(Some(SessionLease {
                 lock: Some(file),
                 path,
