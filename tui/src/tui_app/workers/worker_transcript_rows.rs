@@ -1,6 +1,10 @@
 use crate::strings::app;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::state_updates::{apply_terminal_event, link_terminal_calls, message_text};
+use crate::tui_app::tool_detail::{
+    ToolDetailPatch, apply_patch, chunk_call_id, patch_from_chunk, patch_from_update,
+    patch_text_field, replace_bounded,
+};
 
 use rust_i18n::t;
 use serde_json::Value;
@@ -88,201 +92,237 @@ pub(crate) fn mirror_worker_stream_row(
     update: &Value,
 ) {
     match kind {
-        "agent_thought_chunk" | "agent_thought" => {
-            let Some(text) = update.get("content").and_then(message_text) else {
-                return;
-            };
-            let flush_message = state
-                .streaming
-                .worker_streaming
-                .get(session_id)
-                .is_some_and(|buffer| !buffer.assistant.is_empty());
-            if flush_message {
-                flush_worker_message_row(state, session_id);
-            }
-            let buffer = worker_buffer(state, session_id);
-            if kind == "agent_thought" {
-                buffer.thought = text;
-            } else {
-                buffer.thought.push_str(&text);
-            }
-        }
-        "agent_message_chunk" | "agent_message" => {
-            let id = update
-                .get("messageId")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            if matches!(update.get("content"), Some(Value::Null)) {
-                let mut clear_buffer = false;
-                if let Some(buffer) = state.streaming.worker_streaming.get_mut(session_id)
-                    && (id.is_empty() || buffer.message_id.as_deref() == Some(id.as_str()))
-                {
-                    buffer.assistant.clear();
-                    buffer.message_id = None;
-                    clear_buffer = true;
-                }
-                if clear_buffer {
-                    state.streaming.worker_streaming.remove(session_id);
-                }
-                if !id.is_empty() {
-                    let scoped = scoped_stream_key(session_id, &id);
-                    if let Some(index) = state.streaming.message_positions.get(&scoped).copied() {
-                        state.remove_transcript_item(index);
-                    }
-                    state.streaming.message_positions.remove(&scoped);
-                }
-                return;
-            }
-            let Some(text) = update.get("content").and_then(message_text) else {
-                return;
-            };
-            let flush_thought = state
-                .streaming
-                .worker_streaming
-                .get(session_id)
-                .is_some_and(|buffer| !buffer.thought.is_empty());
-            if flush_thought {
-                flush_worker_thought_row(state, session_id);
-            }
-            let scoped = scoped_stream_key(session_id, &id);
-            let same_stream = state
-                .streaming
-                .worker_streaming
-                .get(session_id)
-                .is_some_and(|buffer| {
-                    !buffer.assistant.is_empty()
-                        && (id.is_empty() || buffer.message_id.as_deref() == Some(id.as_str()))
-                });
-            if kind == "agent_message_chunk" {
-                if same_stream {
-                    let buffer = worker_buffer(state, session_id);
-                    buffer.assistant.push_str(&text);
-                    return;
-                }
-                if !id.is_empty()
-                    && let Some(index) = state.streaming.message_positions.get(&scoped).copied()
-                    && let Some(TranscriptItem::Assistant { text: existing, .. }) =
-                        state.streaming.transcript.get_mut(index)
-                {
-                    existing.push_str(&text);
-                    return;
-                }
-                flush_worker_message_row(state, session_id);
-                let buffer = worker_buffer(state, session_id);
-                buffer.message_id = (!id.is_empty()).then_some(id);
-                buffer.assistant.push_str(&text);
-                return;
-            }
-            if same_stream {
-                let buffer = worker_buffer(state, session_id);
-                buffer.assistant = text;
-                return;
-            }
-            if !id.is_empty()
-                && let Some(index) = state.streaming.message_positions.get(&scoped).copied()
-                && let Some(TranscriptItem::Assistant { text: existing, .. }) =
-                    state.streaming.transcript.get_mut(index)
-            {
-                *existing = text;
-                return;
-            }
-            flush_worker_message_row(state, session_id);
-            let actor = worker_row_actor(state, session_id);
-            let actor = if actor.is_empty() { None } else { Some(actor) };
-            let index = state.streaming.transcript.len();
-            state
-                .streaming
-                .transcript
-                .push(TranscriptItem::Assistant { text, actor });
-            if !id.is_empty() {
-                state.streaming.message_positions.insert(scoped, index);
-            }
-        }
-        "tool_call" | "tool_call_update" => {
-            flush_worker_streaming(state, session_id);
-            let call_id = update
-                .get("toolCallId")
-                .or_else(|| update.get("id"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let fallback_title = t!(app::TOOL_FALLBACK).into_owned();
-            let title = crate::tui_app::tool_detail::patch_text_field(
-                update,
-                &["title", "name"],
-                &fallback_title,
-            );
-            let status =
-                crate::tui_app::tool_detail::patch_text_field(update, &["status"], "pending");
-            let removed = status.as_deref() == Some("deleted")
-                || update.get("deleted").and_then(Value::as_bool) == Some(true);
-            let scoped = scoped_stream_key(session_id, call_id);
-            if removed && !call_id.is_empty() {
-                state.streaming.transcript.retain(|item| {
-                    !matches!(item, TranscriptItem::Tool { call_id: cid, .. } if cid == &scoped)
-                });
-                state.streaming.expanded_tool_cards.remove(&scoped);
-                if state.streaming.focused_tool_card.as_deref() == Some(scoped.as_str()) {
-                    state.streaming.focused_tool_card = None;
-                }
-                return;
-            }
-            let patch = crate::tui_app::tool_detail::patch_from_update(update);
-            let terminals = patch.terminals.clone();
-            if !call_id.is_empty()
-                && let Some(existing) = state.streaming.transcript.iter_mut().rev().find(
-                    |item| matches!(item, TranscriptItem::Tool { call_id: cid, .. } if cid == &scoped),
-                )
-            {
-                crate::tui_app::tool_detail::apply_patch(
-                    existing,
-                    patch,
-                    title.as_deref(),
-                    status.as_deref(),
-                );
-                link_terminal_calls(state, session_id, &scoped, &terminals);
-                return;
-            }
-            let actor = worker_row_actor(state, session_id);
-            let actor = if actor.is_empty() { None } else { Some(actor) };
-            let mut output = String::new();
-            if let Some(text) = patch.output_replace.as_deref() {
-                crate::tui_app::tool_detail::replace_bounded(&mut output, text);
-            }
-            state.streaming.transcript.push(TranscriptItem::Tool {
-                call_id: scoped.clone(),
-                title: title.unwrap_or_else(|| t!(app::TOOL_FALLBACK).into_owned()),
-                status: status.unwrap_or_else(|| "pending".to_owned()),
-                actor,
-                kind: patch.kind,
-                input: patch.input,
-                output,
-                exit_code: patch.exit_code,
-                command: patch.command,
-                target: patch.target,
-                locations: patch.locations,
-                diffs: patch.diffs,
-            });
-            link_terminal_calls(state, session_id, &scoped, &terminals);
-        }
+        "agent_thought_chunk" => mirror_thought(state, session_id, update, TextWrite::Append),
+        "agent_thought" => mirror_thought(state, session_id, update, TextWrite::Replace),
+        "agent_message_chunk" => mirror_message(state, session_id, update, TextWrite::Append),
+        "agent_message" => mirror_message(state, session_id, update, TextWrite::Replace),
+        "tool_call" | "tool_call_update" => mirror_tool_call(state, session_id, update),
         "terminal_update" | "terminal_output_chunk" => {
             apply_terminal_event(state, session_id, update);
         }
-        "tool_call_content_chunk" => {
-            let Some(call_id) = crate::tui_app::tool_detail::chunk_call_id(update) else {
-                return;
-            };
-            let scoped = scoped_stream_key(session_id, &call_id);
-            let patch = crate::tui_app::tool_detail::patch_from_chunk(update);
-            let terminals = patch.terminals.clone();
-            if let Some(existing) = state.streaming.transcript.iter_mut().rev().find(
-                |item| matches!(item, TranscriptItem::Tool { call_id: cid, .. } if cid == &scoped),
-            ) {
-                crate::tui_app::tool_detail::apply_patch(existing, patch, None, None);
-                link_terminal_calls(state, session_id, &scoped, &terminals);
-            }
-        }
+        "tool_call_content_chunk" => mirror_tool_content_chunk(state, session_id, update),
         _ => {}
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TextWrite {
+    Append,
+    Replace,
+}
+
+impl TextWrite {
+    fn apply(self, target: &mut String, text: &str) {
+        if self == Self::Replace {
+            target.clear();
+        }
+        target.push_str(text);
+    }
+}
+
+fn mirror_thought(state: &mut TuiState, session_id: &str, update: &Value, write: TextWrite) {
+    let Some(text) = update.get("content").and_then(message_text) else {
+        return;
+    };
+    flush_worker_message_row(state, session_id);
+    write.apply(&mut worker_buffer(state, session_id).thought, &text);
+}
+
+fn mirror_message(state: &mut TuiState, session_id: &str, update: &Value, write: TextWrite) {
+    let id = update
+        .get("messageId")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if matches!(update.get("content"), Some(Value::Null)) {
+        retract_message(state, session_id, id);
+        return;
+    }
+    let Some(text) = update.get("content").and_then(message_text) else {
+        return;
+    };
+    flush_worker_thought_row(state, session_id);
+    let continues_buffer = state
+        .streaming
+        .worker_streaming
+        .get(session_id)
+        .is_some_and(|buffer| {
+            !buffer.assistant.is_empty()
+                && (id.is_empty() || buffer.message_id.as_deref() == Some(id))
+        });
+    if continues_buffer {
+        write.apply(&mut worker_buffer(state, session_id).assistant, &text);
+        return;
+    }
+    if let Some(existing) = finished_message_mut(state, session_id, id) {
+        write.apply(existing, &text);
+        return;
+    }
+    flush_worker_message_row(state, session_id);
+    match write {
+        TextWrite::Append => {
+            let buffer = worker_buffer(state, session_id);
+            buffer.message_id = (!id.is_empty()).then(|| id.to_owned());
+            buffer.assistant.push_str(&text);
+        }
+        TextWrite::Replace => push_finished_message(state, session_id, id, text),
+    }
+}
+
+fn retract_message(state: &mut TuiState, session_id: &str, id: &str) {
+    let clears_buffer = state
+        .streaming
+        .worker_streaming
+        .get(session_id)
+        .is_some_and(|buffer| id.is_empty() || buffer.message_id.as_deref() == Some(id));
+    if clears_buffer {
+        state.streaming.worker_streaming.remove(session_id);
+    }
+    if id.is_empty() {
+        return;
+    }
+    let scoped = scoped_stream_key(session_id, id);
+    if let Some(index) = state.streaming.message_positions.get(&scoped).copied() {
+        state.remove_transcript_item(index);
+    }
+    state.streaming.message_positions.remove(&scoped);
+}
+
+fn finished_message_mut<'a>(
+    state: &'a mut TuiState,
+    session_id: &str,
+    id: &str,
+) -> Option<&'a mut String> {
+    if id.is_empty() {
+        return None;
+    }
+    let index = *state
+        .streaming
+        .message_positions
+        .get(&scoped_stream_key(session_id, id))?;
+    match state.streaming.transcript.get_mut(index)? {
+        TranscriptItem::Assistant { text, .. } => Some(text),
+        _ => None,
+    }
+}
+
+fn push_finished_message(state: &mut TuiState, session_id: &str, id: &str, text: String) {
+    let actor = named_row_actor(state, session_id);
+    let index = state.streaming.transcript.len();
+    state
+        .streaming
+        .transcript
+        .push(TranscriptItem::Assistant { text, actor });
+    if !id.is_empty() {
+        state
+            .streaming
+            .message_positions
+            .insert(scoped_stream_key(session_id, id), index);
+    }
+}
+
+fn named_row_actor(state: &TuiState, session_id: &str) -> Option<String> {
+    Some(worker_row_actor(state, session_id)).filter(|actor| !actor.is_empty())
+}
+
+fn is_tool_row(item: &TranscriptItem, scoped_call_id: &str) -> bool {
+    matches!(item, TranscriptItem::Tool { call_id, .. } if call_id == scoped_call_id)
+}
+
+fn tool_row_mut<'a>(
+    state: &'a mut TuiState,
+    scoped_call_id: &str,
+) -> Option<&'a mut TranscriptItem> {
+    state
+        .streaming
+        .transcript
+        .iter_mut()
+        .rev()
+        .find(|item| is_tool_row(item, scoped_call_id))
+}
+
+fn remove_tool_row(state: &mut TuiState, scoped_call_id: &str) {
+    state
+        .streaming
+        .transcript
+        .retain(|item| !is_tool_row(item, scoped_call_id));
+    state.streaming.expanded_tool_cards.remove(scoped_call_id);
+    if state.streaming.focused_tool_card.as_deref() == Some(scoped_call_id) {
+        state.streaming.focused_tool_card = None;
+    }
+}
+
+fn mirror_tool_call(state: &mut TuiState, session_id: &str, update: &Value) {
+    flush_worker_streaming(state, session_id);
+    let call_id = update
+        .get("toolCallId")
+        .or_else(|| update.get("id"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let fallback_title = t!(app::TOOL_FALLBACK).into_owned();
+    let title = patch_text_field(update, &["title", "name"], &fallback_title);
+    let status = patch_text_field(update, &["status"], "pending");
+    let removed = status.as_deref() == Some("deleted")
+        || update.get("deleted").and_then(Value::as_bool) == Some(true);
+    let scoped = scoped_stream_key(session_id, call_id);
+    if removed && !call_id.is_empty() {
+        remove_tool_row(state, &scoped);
+        return;
+    }
+    let mut patch = patch_from_update(update);
+    let terminals = std::mem::take(&mut patch.terminals);
+    let existing = tool_row_mut(state, &scoped).filter(|_| !call_id.is_empty());
+    if let Some(existing) = existing {
+        apply_patch(existing, patch, title.as_deref(), status.as_deref());
+    } else {
+        let row = new_tool_row(
+            scoped.clone(),
+            title.unwrap_or(fallback_title),
+            status.unwrap_or_else(|| "pending".to_owned()),
+            named_row_actor(state, session_id),
+            patch,
+        );
+        state.streaming.transcript.push(row);
+    }
+    link_terminal_calls(state, session_id, &scoped, &terminals);
+}
+
+fn new_tool_row(
+    call_id: String,
+    title: String,
+    status: String,
+    actor: Option<String>,
+    patch: ToolDetailPatch,
+) -> TranscriptItem {
+    let mut output = String::new();
+    if let Some(text) = patch.output_replace.as_deref() {
+        replace_bounded(&mut output, text);
+    }
+    TranscriptItem::Tool {
+        call_id,
+        title,
+        status,
+        actor,
+        kind: patch.kind,
+        input: patch.input,
+        output,
+        exit_code: patch.exit_code,
+        command: patch.command,
+        target: patch.target,
+        locations: patch.locations,
+        diffs: patch.diffs,
+    }
+}
+
+fn mirror_tool_content_chunk(state: &mut TuiState, session_id: &str, update: &Value) {
+    let Some(call_id) = chunk_call_id(update) else {
+        return;
+    };
+    let scoped = scoped_stream_key(session_id, &call_id);
+    let mut patch = patch_from_chunk(update);
+    let terminals = std::mem::take(&mut patch.terminals);
+    if let Some(existing) = tool_row_mut(state, &scoped) {
+        apply_patch(existing, patch, None, None);
+        link_terminal_calls(state, session_id, &scoped, &terminals);
     }
 }
 

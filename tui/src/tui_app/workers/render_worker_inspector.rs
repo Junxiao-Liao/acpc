@@ -95,8 +95,27 @@ pub(crate) fn worker_inspector_line_count(
 }
 
 fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    let status_color = worker_status_color(node.status);
+    let mut lines = inspector_header_lines(state, node, width);
+    lines.extend(inspector_status_lines(node, width));
+    let error = worker_error_detail(node);
+    if !error.is_empty() {
+        push_notice(&mut lines, &error, width, "×", err_color());
+    }
+    if !node.warning.is_empty() {
+        push_notice(&mut lines, &node.warning, width, "!", warn_color());
+    }
+    push_section(&mut lines, t!(app::SECTION_TASK).as_ref());
+    push_text_or_placeholder(&mut lines, &node.task, t!(app::NO_TASK).as_ref(), width);
+    push_section(&mut lines, t!(app::SECTION_TIMELINE).as_ref());
+    push_timeline(&mut lines, node, width);
+    push_section(&mut lines, t!(app::SECTION_LIVE_ACTIVITY).as_ref());
+    push_live_activity(&mut lines, node, width);
+    push_section(&mut lines, t!(app::SECTION_REPORT).as_ref());
+    push_text_or_placeholder(&mut lines, &node.report, t!(app::NO_REPORT).as_ref(), width);
+    lines
+}
+
+fn inspector_header_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
     let usage = if node.usage.label().is_empty() {
         t!(app::NO_USAGE).into_owned()
     } else {
@@ -111,12 +130,18 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
         usage
     );
     let header = header.split_whitespace().collect::<Vec<_>>().join(" ");
-    for chunk in wrap_source_plain(&header, width.saturating_sub(2).max(12)) {
-        lines.push(Line::from(Span::styled(
-            chunk,
-            text_strong_style().add_modifier(Modifier::BOLD),
-        )));
-    }
+    wrap_source_plain(&header, width.saturating_sub(2).max(12))
+        .into_iter()
+        .map(|chunk| {
+            Line::from(Span::styled(
+                chunk,
+                text_strong_style().add_modifier(Modifier::BOLD),
+            ))
+        })
+        .collect()
+}
+
+fn inspector_status_lines(node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
     let mut meta = vec![t!(app::META_STATUS, value = node.status.label()).into_owned()];
     if let Some(reason) = &node.stop_reason {
         meta.push(t!(app::META_STOP, reason = reason).into_owned());
@@ -128,98 +153,95 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
     if !node.cwd.is_empty() {
         meta.push(t!(app::META_CWD, cwd = node.cwd).into_owned());
     }
-    for (index, chunk) in wrap_source_plain(&meta.join(" · "), width.saturating_sub(4).max(12))
+    let status_style = Style::default().fg(worker_status_color(node.status));
+    wrap_source_plain(&meta.join(" · "), width.saturating_sub(4).max(12))
         .into_iter()
         .enumerate()
-    {
-        let prefix = if index == 0 { "  ● " } else { "    " };
-        lines.push(Line::from(vec![
-            Span::styled(prefix, Style::default().fg(status_color)),
-            Span::styled(chunk, text_muted_style()),
-        ]));
-    }
-    let error = worker_error_detail(node);
-    if !error.is_empty() {
-        push_notice(&mut lines, &error, width, "×", err_color());
-    }
-    if !node.warning.is_empty() {
-        push_notice(&mut lines, &node.warning, width, "!", warn_color());
-    }
-    lines.push(Line::raw(""));
-    push_section(&mut lines, t!(app::SECTION_TASK).as_ref());
-    if node.task.is_empty() {
-        lines.push(muted_line(t!(app::NO_TASK).as_ref()));
-    } else {
-        push_wrapped(&mut lines, &node.task, width, "  ");
-    }
-    lines.push(Line::raw(""));
-    push_section(&mut lines, t!(app::SECTION_TIMELINE).as_ref());
+        .map(|(index, chunk)| {
+            let prefix = if index == 0 { "  ● " } else { "    " };
+            Line::from(vec![
+                Span::styled(prefix, status_style),
+                Span::styled(chunk, text_muted_style()),
+            ])
+        })
+        .collect()
+}
+
+fn push_timeline(lines: &mut Vec<Line<'static>>, node: &WorkerNode, width: usize) {
     if node.messages.is_empty() {
         lines.push(muted_line(t!(app::NO_MESSAGES).as_ref()));
-    } else {
-        for message in &node.messages {
-            let (arrow, label, color) = if message.dispatched {
-                ("→", t!(app::DISPATCHED), tool_color())
-            } else {
-                ("←", t!(app::REPORTED), ok_color())
-            };
-            lines.push(Line::from(vec![
-                Span::styled(
-                    format!("  {arrow} "),
-                    Style::default().fg(color).add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(label, accent_style().add_modifier(Modifier::BOLD)),
-            ]));
-            push_wrapped(&mut lines, &message.text, width, "    ");
-        }
     }
-    lines.push(Line::raw(""));
-    push_section(&mut lines, t!(app::SECTION_LIVE_ACTIVITY).as_ref());
+    for message in &node.messages {
+        let (arrow, label, color) = if message.dispatched {
+            ("→", t!(app::DISPATCHED), tool_color())
+        } else {
+            ("←", t!(app::REPORTED), ok_color())
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("  {arrow} "),
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(label, accent_style().add_modifier(Modifier::BOLD)),
+        ]));
+        push_wrapped(lines, &message.text, width, "    ");
+    }
+}
+
+fn push_live_activity(lines: &mut Vec<Line<'static>>, node: &WorkerNode, width: usize) {
     if node.activity.is_empty() {
         lines.push(muted_line(t!(app::NO_ACTIVITY).as_ref()));
-    } else {
-        for item in &node.activity {
-            match item {
-                WorkerActivity::Tool { title, status, .. } => {
-                    let (glyph, color) = match status.as_str() {
-                        "completed" | "done" | "ok" => ("✓", ok_color()),
-                        "failed" | "error" => ("×", err_color()),
-                        "cancelled" => ("⊘", warn_color()),
-                        "waiting" | "pending" | "queued" => ("◌", text_muted_color()),
-                        _ => ("●", tool_color()),
-                    };
-                    lines.push(Line::from(vec![
-                        Span::styled(format!("  {glyph} "), Style::default().fg(color)),
-                        Span::styled(title.clone(), text_muted_style()),
-                        Span::styled(
-                            format!("  [{status}]"),
-                            Style::default().fg(text_faint_color()),
-                        ),
-                    ]));
-                }
-                WorkerActivity::Text { kind, text, .. } => {
-                    let label = match kind {
-                        WorkerTextKind::Thought => t!(app::ACTIVITY_THINKING),
-                        WorkerTextKind::Output => t!(app::ACTIVITY_OUTPUT),
-                        WorkerTextKind::Plan => t!(app::ACTIVITY_PLAN),
-                    };
-                    lines.push(Line::from(Span::styled(
-                        format!("  {label}"),
-                        accent_style(),
-                    )));
-                    push_wrapped(&mut lines, text, width, "    ");
-                }
+    }
+    for item in &node.activity {
+        match item {
+            WorkerActivity::Tool { title, status, .. } => {
+                lines.push(tool_activity_line(title, status));
+            }
+            WorkerActivity::Text { kind, text, .. } => {
+                let label = match kind {
+                    WorkerTextKind::Thought => t!(app::ACTIVITY_THINKING),
+                    WorkerTextKind::Output => t!(app::ACTIVITY_OUTPUT),
+                    WorkerTextKind::Plan => t!(app::ACTIVITY_PLAN),
+                };
+                lines.push(Line::from(Span::styled(
+                    format!("  {label}"),
+                    accent_style(),
+                )));
+                push_wrapped(lines, text, width, "    ");
             }
         }
     }
-    lines.push(Line::raw(""));
-    push_section(&mut lines, t!(app::SECTION_REPORT).as_ref());
-    if node.report.is_empty() {
-        lines.push(muted_line(t!(app::NO_REPORT).as_ref()));
+}
+
+fn tool_activity_line(title: &str, status: &str) -> Line<'static> {
+    let (glyph, color) = match status {
+        "completed" | "done" | "ok" => ("✓", ok_color()),
+        "failed" | "error" => ("×", err_color()),
+        "cancelled" => ("⊘", warn_color()),
+        "waiting" | "pending" | "queued" => ("◌", text_muted_color()),
+        _ => ("●", tool_color()),
+    };
+    Line::from(vec![
+        Span::styled(format!("  {glyph} "), Style::default().fg(color)),
+        Span::styled(title.to_owned(), text_muted_style()),
+        Span::styled(
+            format!("  [{status}]"),
+            Style::default().fg(text_faint_color()),
+        ),
+    ])
+}
+
+fn push_text_or_placeholder(
+    lines: &mut Vec<Line<'static>>,
+    text: &str,
+    placeholder: &str,
+    width: usize,
+) {
+    if text.is_empty() {
+        lines.push(muted_line(placeholder));
     } else {
-        push_wrapped(&mut lines, &node.report, width, "  ");
+        push_wrapped(lines, text, width, "  ");
     }
-    lines
 }
 
 fn push_notice(
@@ -247,6 +269,7 @@ fn push_notice(
 }
 
 fn push_section(lines: &mut Vec<Line<'static>>, title: &str) {
+    lines.push(Line::raw(""));
     lines.push(Line::from(Span::styled(
         title.to_owned(),
         accent_style().add_modifier(Modifier::BOLD),

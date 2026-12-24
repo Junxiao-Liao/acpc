@@ -9,7 +9,7 @@ use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::state_updates::message_text;
 use crate::tui_app::worker_transcript_rows::{flush_worker_streaming, mirror_worker_stream_row};
 use crate::tui_app::worker_tree::{
-    WorkerNode, WorkerStatus, WorkerTextKind, bounded_text, first_nonempty_line,
+    WorkerKey, WorkerNode, WorkerStatus, WorkerTextKind, bounded_text, first_nonempty_line,
     worker_error_detail, worker_failure_detail_from_report, worker_key,
 };
 
@@ -79,46 +79,38 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
             .transcript
             .push(TranscriptItem::WorkerAnchor(child_id.to_owned()));
     }
-    let became_terminal = node_terminal_transition;
-    if became_terminal {
+    if node_terminal_transition {
         flush_worker_streaming(state, child_id);
-        let actor = state
-            .streaming
-            .workers
-            .get(&key)
-            .map(|node| node.name.clone())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| child_id.to_owned());
-        let (label, detail) = {
-            let node = state.streaming.workers.get(&key);
-            let label = node.map_or_else(|| t!(app::WORKER_STATUS_DONE), |n| n.status.label());
-            let elapsed = node
-                .map(|n| n.elapsed_label())
-                .filter(|elapsed| !elapsed.is_empty());
-            let error = node
-                .map(worker_error_detail)
-                .filter(|error| !error.is_empty())
-                .map(|error| first_nonempty_line(&error));
-            let reason = node.and_then(|n| n.stop_reason.clone());
-            let mut parts = Vec::new();
-            if let Some(elapsed) = elapsed {
-                parts.push(elapsed);
-            }
-            if let Some(error) = error {
-                parts.push(error);
-            } else if let Some(reason) = reason.filter(|r| !r.is_empty() && r.as_str() != &*label) {
-                parts.push(reason);
-            }
-            (label, parts.join(" · "))
-        };
-        let row = if detail.is_empty() {
-            format!("{actor} {label}")
-        } else {
-            format!("{actor} {label} · {detail}")
-        };
-        state.streaming.transcript.push(TranscriptItem::System(row));
+        push_worker_finished_row(state, &key, child_id);
     }
     state.bump_transcript();
+}
+
+fn push_worker_finished_row(state: &mut TuiState, key: &WorkerKey, child_id: &str) {
+    let Some(node) = state.streaming.workers.get(key) else {
+        return;
+    };
+    let actor = if node.name.is_empty() {
+        child_id
+    } else {
+        node.name.as_str()
+    };
+    let label = node.status.label();
+    let error = first_nonempty_line(&worker_error_detail(node));
+    let outcome = if error.is_empty() {
+        node.stop_reason
+            .clone()
+            .filter(|reason| reason.as_str() != &*label)
+            .unwrap_or_default()
+    } else {
+        error
+    };
+    let row = [format!("{actor} {label}"), node.elapsed_label(), outcome]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    state.streaming.transcript.push(TranscriptItem::System(row));
 }
 
 pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update: &Value) {

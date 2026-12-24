@@ -15,7 +15,8 @@ use crate::tui_app::theme::{
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, render_scrollbar};
 use crate::tui_app::worker_display::{
-    compact_label, tier_label, worker_actor_label, worker_needs_approval, worker_status_color,
+    active_actor_label, compact_label, tier_label, worker_actor_label, worker_needs_approval,
+    worker_status_color,
 };
 use crate::tui_app::worker_tree::{
     WorkerNode, WorkerStatus, first_nonempty_line, worker_error_detail,
@@ -129,10 +130,8 @@ pub(crate) fn render_workers(
 }
 
 fn display_rows(state: &TuiState, compact: bool) -> Vec<DisplayRow> {
-    let mut rows = Vec::new();
-    let lead_right = crate::tui_app::worker_display::active_actor_label(state)
-        .unwrap_or_else(|| state.session.harness.clone());
-    rows.push(DisplayRow {
+    let lead_right = active_actor_label(state).unwrap_or_else(|| state.session.harness.clone());
+    let mut rows = vec![DisplayRow {
         session_id: None,
         depth: 0,
         primary: false,
@@ -140,100 +139,101 @@ fn display_rows(state: &TuiState, compact: bool) -> Vec<DisplayRow> {
         right: compact_label(&lead_right, 30),
         status: None,
         selected: false,
-    });
+    }];
     for key in state.worker_tree_keys() {
         let Some(node) = state.streaming.workers.get(&key) else {
             continue;
         };
-        let depth = worker_depth(state, node);
-        let elapsed = node.elapsed_label();
-        let activity = if worker_needs_approval(state, node) {
-            t!(app::APPROVAL_REQUIRED).into_owned()
-        } else if node.status == WorkerStatus::Failed {
-            let error = worker_error_detail(node);
-            if error.is_empty() {
-                let report = first_nonempty_line(&node.report);
-                if report.is_empty() {
-                    node.status.label().into_owned()
-                } else {
-                    report
-                }
-            } else {
-                first_nonempty_line(&error)
-            }
-        } else if node.latest_activity_label().is_empty() {
-            t!(app::WAITING_FOR_WORK).into_owned()
-        } else {
-            node.latest_activity_label()
-        };
-        let usage = node.usage.compact_label();
-        let selected = state
-            .streaming
-            .worker_selected
-            .as_ref()
-            .is_some_and(|selected| *selected == key);
-        let right = elapsed.clone();
+        let selected = state.streaming.worker_selected.as_ref() == Some(&key);
         if compact {
-            let mut compact_right = node.status.label().into_owned();
-            if !elapsed.is_empty() {
-                compact_right.push_str(&format!(" {elapsed}"));
-            }
-            if !usage.is_empty() {
-                compact_right.push_str(&format!(" · {usage}"));
-            }
-            rows.push(DisplayRow {
-                session_id: Some(node.session_id.clone()),
-                depth,
-                primary: true,
-                left: format!("{} · {} · {}", tier_label(&node.tier), node.name, activity),
-                right: compact_right,
-                status: Some(node.status),
-                selected,
-            });
-            continue;
+            rows.push(compact_worker_row(state, node, selected));
+        } else {
+            rows.extend(worker_rows(state, node, selected));
         }
-        let actor = worker_actor_label(node, state);
-        let name = format!("{} · {}", tier_label(&node.tier), node.name);
-        rows.push(DisplayRow {
-            session_id: Some(node.session_id.clone()),
-            depth,
-            primary: true,
-            left: name,
-            right,
-            status: Some(node.status),
-            selected,
-        });
-        if !actor.is_empty() {
-            rows.push(DisplayRow {
-                session_id: Some(node.session_id.clone()),
-                depth,
-                primary: false,
-                left: actor,
-                right: String::new(),
-                status: None,
-                selected,
-            });
+    }
+    rows
+}
+
+fn worker_activity_text(state: &TuiState, node: &WorkerNode) -> String {
+    if worker_needs_approval(state, node) {
+        return t!(app::APPROVAL_REQUIRED).into_owned();
+    }
+    if node.status == WorkerStatus::Failed {
+        let error = worker_error_detail(node);
+        if !error.is_empty() {
+            return first_nonempty_line(&error);
         }
-        rows.push(DisplayRow {
-            session_id: Some(node.session_id.clone()),
-            depth,
-            primary: false,
-            left: activity,
-            right: String::new(),
-            status: Some(node.status),
-            selected,
-        });
-        if !usage.is_empty() {
-            rows.push(DisplayRow {
-                session_id: Some(node.session_id.clone()),
-                depth,
-                primary: false,
-                left: usage,
-                right: String::new(),
-                status: Some(node.status),
-                selected,
-            });
-        }
+        let report = first_nonempty_line(&node.report);
+        return if report.is_empty() {
+            node.status.label().into_owned()
+        } else {
+            report
+        };
+    }
+    let latest = node.latest_activity_label();
+    if latest.is_empty() {
+        t!(app::WAITING_FOR_WORK).into_owned()
+    } else {
+        latest
+    }
+}
+
+fn compact_worker_row(state: &TuiState, node: &WorkerNode, selected: bool) -> DisplayRow {
+    let elapsed = node.elapsed_label();
+    let usage = node.usage.compact_label();
+    let mut right = node.status.label().into_owned();
+    if !elapsed.is_empty() {
+        right.push_str(&format!(" {elapsed}"));
+    }
+    if !usage.is_empty() {
+        right.push_str(&format!(" · {usage}"));
+    }
+    DisplayRow {
+        session_id: Some(node.session_id.clone()),
+        depth: worker_depth(state, node),
+        primary: true,
+        left: format!(
+            "{} · {} · {}",
+            tier_label(&node.tier),
+            node.name,
+            worker_activity_text(state, node)
+        ),
+        right,
+        status: Some(node.status),
+        selected,
+    }
+}
+
+fn worker_rows(state: &TuiState, node: &WorkerNode, selected: bool) -> Vec<DisplayRow> {
+    let depth = worker_depth(state, node);
+    let detail_row = |left: String, status: Option<WorkerStatus>| DisplayRow {
+        session_id: Some(node.session_id.clone()),
+        depth,
+        primary: false,
+        left,
+        right: String::new(),
+        status,
+        selected,
+    };
+    let mut rows = vec![DisplayRow {
+        primary: true,
+        right: node.elapsed_label(),
+        ..detail_row(
+            format!("{} · {}", tier_label(&node.tier), node.name),
+            Some(node.status),
+        )
+    }];
+    let actor = worker_actor_label(node, state);
+    if !actor.is_empty() {
+        rows.push(detail_row(actor, None));
+    }
+    rows.push(detail_row(
+        worker_activity_text(state, node),
+        Some(node.status),
+    ));
+    let usage = node.usage.compact_label();
+    if !usage.is_empty() {
+        rows.push(detail_row(usage, Some(node.status)));
     }
     rows
 }

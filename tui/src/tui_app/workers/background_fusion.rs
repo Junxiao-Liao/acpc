@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use acpc_core::{
     ActiveOrchestration, DEFAULT_MODEL_EFFORT_KEY, LiveSession, LocalEventStore, LocalSettings,
@@ -40,107 +41,129 @@ pub(crate) fn spawn_apply_fusion(
     cancel: CancellationToken,
     tx: mpsc::UnboundedSender<BgResult>,
 ) {
-    let FusionApplyRequest {
-        op_id,
-        apply,
-        orchestration,
-        settings_to_save,
-        live,
-        current_harness,
-        current_model,
-        local_cwd,
-    } = req;
     tokio::spawn(async move {
-        let work = async move {
-            let saved_settings = settings_to_save.clone();
-            if let Some(settings) = settings_to_save {
-                store.save_settings(&settings).await?;
-            }
-            store
-                .set_tier_preferences(
-                    Tier::Lead,
-                    &apply.lead_harness,
-                    apply.lead_model.as_deref(),
-                    apply.lead_effort.as_deref(),
-                    None,
-                )
-                .await?;
-            if let Some(harness_id) = apply.middle_harness.as_deref() {
-                store
-                    .set_tier_preferences(
-                        Tier::Middle,
-                        harness_id,
-                        apply.middle_model.as_deref(),
-                        apply.middle_effort.as_deref(),
-                        None,
-                    )
-                    .await?;
-            }
-            if let Some(harness_id) = apply.worker_harness.as_deref() {
-                store
-                    .set_tier_preferences(
-                        Tier::Worker,
-                        harness_id,
-                        apply.worker_model.as_deref(),
-                        apply.worker_effort.as_deref(),
-                        None,
-                    )
-                    .await?;
-            }
-            for (harness_id, default_model, default_effort) in &apply.harness_defaults {
-                store
-                    .set_harness_default_model(harness_id, default_model.as_deref())
-                    .await?;
-                if let Some(effort) = default_effort.as_deref() {
-                    let model = default_model.as_deref().unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
-                    if effort.trim().is_empty() {
-                        store.clear_model_effort(harness_id, model).await?;
-                    } else {
-                        store.set_model_effort(harness_id, model, effort).await?;
-                    }
-                }
-            }
-            let mut switched_to = None;
-            let mut controls = None;
-            let mut model_error = None;
-            if let Some(live) = live {
-                live.clear_orchestration_override().await;
-                let switching =
-                    !apply.lead_harness.is_empty() && apply.lead_harness != current_harness;
-                if switching {
-                    let registry = std::sync::Arc::new(store.load_registry().await?);
-                    live.switch_local_harness(registry, local_cwd, apply.lead_harness.clone())
-                        .await?;
-                    switched_to = Some(apply.lead_harness.clone());
-                }
-                if let Some(model_id) = apply.lead_model.as_deref() {
-                    let should_set = switching || current_model.as_deref() != Some(model_id);
-                    if should_set && let Err(error) = live.set_model(model_id.to_owned()).await {
-                        model_error = Some(error.to_string());
-                    }
-                }
-                if model_error.is_none()
-                    && let Some(effort) = apply.lead_effort.as_deref()
-                    && !effort.trim().is_empty()
-                    && let Err(error) = live.set_thought_level(effort.to_owned()).await
-                {
-                    model_error = Some(t!(app::EFFORT_APPLY_FAILED, error = error).into_owned());
-                }
-                controls = Some(live.controls().await);
-            }
-            anyhow::Ok(Box::new(FusionOutcome {
-                apply,
-                orchestration,
-                saved_settings,
-                switched_to,
-                controls,
-                model_error,
-            }))
-        };
+        let op_id = req.op_id;
         let outcome = tokio::select! {
             _ = cancel.cancelled() => Err(t!(app::TIER_UPDATE_CANCELLED).into_owned()),
-            result = work => result.map_err(|error| error.to_string()),
+            result = apply_fusion(&store, req) => result.map_err(|error| error.to_string()),
         };
         let _ = tx.send(BgResult::FusionApplied { op_id, outcome });
     });
+}
+
+async fn apply_fusion(
+    store: &LocalEventStore,
+    request: FusionApplyRequest,
+) -> anyhow::Result<Box<FusionOutcome>> {
+    if let Some(settings) = &request.settings_to_save {
+        store.save_settings(settings).await?;
+    }
+    save_tier_preferences(store, &request.apply).await?;
+    save_harness_defaults(store, &request.apply).await?;
+    let live_change = match &request.live {
+        Some(live) => apply_to_live_session(store, live, &request).await?,
+        None => LiveSessionChange::default(),
+    };
+    Ok(Box::new(FusionOutcome {
+        apply: request.apply,
+        orchestration: request.orchestration,
+        saved_settings: request.settings_to_save,
+        switched_to: live_change.switched_to,
+        controls: live_change.controls,
+        model_error: live_change.model_error,
+    }))
+}
+
+async fn save_tier_preferences(store: &LocalEventStore, apply: &FusionApply) -> anyhow::Result<()> {
+    let tiers = [
+        (
+            Tier::Lead,
+            Some(&apply.lead_harness),
+            &apply.lead_model,
+            &apply.lead_effort,
+        ),
+        (
+            Tier::Middle,
+            apply.middle_harness.as_ref(),
+            &apply.middle_model,
+            &apply.middle_effort,
+        ),
+        (
+            Tier::Worker,
+            apply.worker_harness.as_ref(),
+            &apply.worker_model,
+            &apply.worker_effort,
+        ),
+    ];
+    for (tier, harness_id, model, effort) in tiers {
+        if let Some(harness_id) = harness_id {
+            store
+                .set_tier_preferences(tier, harness_id, model.as_deref(), effort.as_deref(), None)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+async fn save_harness_defaults(store: &LocalEventStore, apply: &FusionApply) -> anyhow::Result<()> {
+    for (harness_id, default_model, default_effort) in &apply.harness_defaults {
+        store
+            .set_harness_default_model(harness_id, default_model.as_deref())
+            .await?;
+        let Some(effort) = default_effort.as_deref() else {
+            continue;
+        };
+        let model = default_model.as_deref().unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
+        if effort.trim().is_empty() {
+            store.clear_model_effort(harness_id, model).await?;
+        } else {
+            store.set_model_effort(harness_id, model, effort).await?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct LiveSessionChange {
+    switched_to: Option<String>,
+    controls: Option<SessionControls>,
+    model_error: Option<String>,
+}
+
+async fn apply_to_live_session(
+    store: &LocalEventStore,
+    live: &LiveSession,
+    request: &FusionApplyRequest,
+) -> anyhow::Result<LiveSessionChange> {
+    let apply = &request.apply;
+    live.clear_orchestration_override().await;
+    let switching = !apply.lead_harness.is_empty() && apply.lead_harness != request.current_harness;
+    if switching {
+        let registry = Arc::new(store.load_registry().await?);
+        live.switch_local_harness(
+            registry,
+            request.local_cwd.clone(),
+            apply.lead_harness.clone(),
+        )
+        .await?;
+    }
+    let mut model_error = None;
+    if let Some(model_id) = apply.lead_model.as_deref()
+        && (switching || request.current_model.as_deref() != Some(model_id))
+        && let Err(error) = live.set_model(model_id.to_owned()).await
+    {
+        model_error = Some(error.to_string());
+    }
+    if model_error.is_none()
+        && let Some(effort) = apply.lead_effort.as_deref()
+        && !effort.trim().is_empty()
+        && let Err(error) = live.set_thought_level(effort.to_owned()).await
+    {
+        model_error = Some(t!(app::EFFORT_APPLY_FAILED, error = error).into_owned());
+    }
+    Ok(LiveSessionChange {
+        switched_to: switching.then(|| apply.lead_harness.clone()),
+        controls: Some(live.controls().await),
+        model_error,
+    })
 }
