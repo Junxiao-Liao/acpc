@@ -1,6 +1,8 @@
 use acpc_core::LocalEventStore;
 use uuid::Uuid;
 
+use crate::cli::terminal_output::write_stdout_line;
+
 pub(crate) async fn run(
     store: &LocalEventStore,
     logical_session_id: Uuid,
@@ -13,7 +15,7 @@ pub(crate) async fn run(
         }
         for event in events {
             after_seq = event.seq;
-            println!("{}", serde_json::to_string(&event)?);
+            write_stdout_line(serde_json::to_string(&event)?)?;
         }
     }
 }

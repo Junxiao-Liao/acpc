@@ -5,6 +5,7 @@ use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore};
 use acpc_protocol::capabilities::HarnessLoginStatus;
 use rust_i18n::t;
 
+use crate::cli::terminal_output::write_stderr_line;
 use crate::strings::cli;
 use crate::terminal_session::TerminalSessionContext;
 
@@ -25,7 +26,7 @@ pub(super) async fn handle_tier_model_command(
     arg: &str,
 ) {
     let Some(harness_id) = context.tier_harness(tier) else {
-        eprintln!("{}", t!(cli::PLAIN_TIER_NOT_ACTIVE, tier = tier.as_str()));
+        write_stderr_line(t!(cli::PLAIN_TIER_NOT_ACTIVE, tier = tier.as_str()));
         return;
     };
     let model_id = arg.trim();
@@ -36,23 +37,17 @@ pub(super) async fn handle_tier_model_command(
             .ok()
             .and_then(|values| values.model_id);
         match saved {
-            Some(model) => eprintln!(
-                "{}",
-                t!(
-                    cli::PLAIN_TIER_MODEL_CURRENT,
-                    tier = tier.as_str(),
-                    model = model,
-                    harness = harness_id
-                )
-            ),
-            None => eprintln!(
-                "{}",
-                t!(
-                    cli::PLAIN_TIER_MODEL_NONE,
-                    tier = tier.as_str(),
-                    harness = harness_id
-                )
-            ),
+            Some(model) => write_stderr_line(t!(
+                cli::PLAIN_TIER_MODEL_CURRENT,
+                tier = tier.as_str(),
+                model = model,
+                harness = harness_id
+            )),
+            None => write_stderr_line(t!(
+                cli::PLAIN_TIER_MODEL_NONE,
+                tier = tier.as_str(),
+                harness = harness_id
+            )),
         }
         return;
     }
@@ -60,16 +55,13 @@ pub(super) async fn handle_tier_model_command(
         .set_tier_preferences(tier, &harness_id, Some(model_id), None, None)
         .await
     {
-        Ok(_) => eprintln!(
-            "{}",
-            t!(
-                cli::PLAIN_TIER_MODEL_SAVED,
-                tier = tier.as_str(),
-                model = model_id,
-                harness = harness_id
-            )
-        ),
-        Err(error) => eprintln!("{}", t!(cli::PLAIN_MODEL_SAVE_FAILED, error = error)),
+        Ok(_) => write_stderr_line(t!(
+            cli::PLAIN_TIER_MODEL_SAVED,
+            tier = tier.as_str(),
+            model = model_id,
+            harness = harness_id
+        )),
+        Err(error) => write_stderr_line(t!(cli::PLAIN_MODEL_SAVE_FAILED, error = error)),
     }
 }
 
@@ -80,12 +72,12 @@ pub(super) async fn handle_tier_effort_command(
     arg: &str,
 ) {
     let Some(harness_id) = context.tier_harness(tier) else {
-        eprintln!("{}", t!(cli::PLAIN_TIER_NOT_ACTIVE, tier = tier.as_str()));
+        write_stderr_line(t!(cli::PLAIN_TIER_NOT_ACTIVE, tier = tier.as_str()));
         return;
     };
     let level = arg.trim();
     if level.is_empty() {
-        eprintln!("{}", t!(cli::PLAIN_EFFORT_USAGE, tier = tier.as_str()));
+        write_stderr_line(t!(cli::PLAIN_EFFORT_USAGE, tier = tier.as_str()));
         return;
     }
     let model_id = store
@@ -102,29 +94,23 @@ pub(super) async fn handle_tier_effort_command(
     {
         Ok(()) => {
             if let Some(model) = model_id {
-                eprintln!(
-                    "{}",
-                    t!(
-                        cli::PLAIN_TIER_EFFORT_SAVED,
-                        tier = tier.as_str(),
-                        level = level,
-                        harness = harness_id,
-                        model = model
-                    )
-                );
+                write_stderr_line(t!(
+                    cli::PLAIN_TIER_EFFORT_SAVED,
+                    tier = tier.as_str(),
+                    level = level,
+                    harness = harness_id,
+                    model = model
+                ));
             } else {
-                eprintln!(
-                    "{}",
-                    t!(
-                        cli::PLAIN_TIER_DEFAULT_EFFORT_SAVED,
-                        tier = tier.as_str(),
-                        level = level,
-                        harness = harness_id
-                    )
-                );
+                write_stderr_line(t!(
+                    cli::PLAIN_TIER_DEFAULT_EFFORT_SAVED,
+                    tier = tier.as_str(),
+                    level = level,
+                    harness = harness_id
+                ));
             }
         }
-        Err(error) => eprintln!("{}", t!(cli::PLAIN_EFFORT_SAVE_FAILED, error = error)),
+        Err(error) => write_stderr_line(t!(cli::PLAIN_EFFORT_SAVE_FAILED, error = error)),
     }
 }
 
@@ -133,21 +119,21 @@ pub(super) async fn handle_login_command(
     context: &TerminalSessionContext,
 ) {
     let Ok(registry) = store.load_registry().await else {
-        eprintln!("{}", t!(cli::PLAIN_LOGIN_REGISTRY_UNAVAILABLE));
+        write_stderr_line(t!(cli::PLAIN_LOGIN_REGISTRY_UNAVAILABLE));
         return;
     };
     let Ok(harness) = registry.harness(context.current_harness.as_str()) else {
-        eprintln!("{}", t!(cli::PLAIN_LOGIN_UNKNOWN_HARNESS));
+        write_stderr_line(t!(cli::PLAIN_LOGIN_UNKNOWN_HARNESS));
         return;
     };
     let Some(config) = harness.login() else {
-        eprintln!("{}", t!(cli::PLAIN_LOGIN_NO_COMMAND));
+        write_stderr_line(t!(cli::PLAIN_LOGIN_NO_COMMAND));
         return;
     };
     let attempt = match HarnessLoginAttempt::start(config, harness.env()) {
         Ok(attempt) => attempt,
         Err(error) => {
-            eprintln!("{}", t!(cli::PLAIN_LOGIN_FAILED, error = error));
+            write_stderr_line(t!(cli::PLAIN_LOGIN_FAILED, error = error));
             return;
         }
     };
@@ -164,16 +150,16 @@ pub(super) async fn handle_login_command(
                 )
                 .into_owned();
                 if rendered != last_printed {
-                    eprintln!("{rendered}");
+                    write_stderr_line(&rendered);
                     last_printed = rendered;
                 }
             }
             HarnessLoginStatus::Succeeded { message } => {
-                eprintln!("{message}");
+                write_stderr_line(message);
                 return;
             }
             HarnessLoginStatus::Failed { message } => {
-                eprintln!("{message}");
+                write_stderr_line(message);
                 return;
             }
         }

@@ -2,14 +2,15 @@ use acpc_core::approvals::FormView;
 use rust_i18n::t;
 use serde_json::{Map, Value};
 
+use crate::cli::terminal_output::write_stderr_line;
 use crate::strings::cli;
 
 pub(crate) fn render_form(view: &FormView) {
-    eprintln!(
-        "{}",
-        t!(cli::PLAIN_FORM_INPUT_REQUESTED, message = view.card.message)
-    );
-    eprintln!("{}", t!(cli::PLAIN_FORM_CREDENTIAL_WARNING));
+    write_stderr_line(t!(
+        cli::PLAIN_FORM_INPUT_REQUESTED,
+        message = view.card.message
+    ));
+    write_stderr_line(t!(cli::PLAIN_FORM_CREDENTIAL_WARNING));
     for field in &view.fields {
         let mut details = vec![field.kind.to_owned()];
         if field.required {
@@ -25,9 +26,9 @@ pub(crate) fn render_form(view: &FormView) {
                 t!(cli::PLAIN_FORM_OPTIONS, options = field.options.join(" | ")).into_owned(),
             );
         }
-        eprintln!("- {} ({})", field.name, details.join(", "));
+        write_stderr_line(format_args!("- {} ({})", field.name, details.join(", ")));
     }
-    eprintln!("{}", t!(cli::PLAIN_FORM_ACTIONS_LINE));
+    write_stderr_line(t!(cli::PLAIN_FORM_ACTIONS_LINE));
 }
 
 pub(crate) fn parse_answer(line: &str) -> Result<Map<String, Value>, ()> {

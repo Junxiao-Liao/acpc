@@ -47,6 +47,7 @@ use rust_i18n::t;
 use terminal_session::TerminalSessionContext;
 use uuid::Uuid;
 
+use crate::cli::terminal_output::write_stderr_line;
 use crate::strings::cli as cli_strings;
 
 #[tokio::main]
@@ -183,11 +184,11 @@ async fn local_main(
         if let Some(middle_id) = active.middle.as_deref() {
             registry.harness(middle_id)?;
         }
-        eprintln!("{}", t!(cli_strings::AUTOMATED_WORKERS_TERMS_WARNING));
+        write_stderr_line(t!(cli_strings::AUTOMATED_WORKERS_TERMS_WARNING));
         if let Some(warning) =
             consumer_subscription_warning(&registry, active.middle.as_deref(), &active.worker)
         {
-            eprintln!("{warning}");
+            write_stderr_line(warning);
         }
     }
 
@@ -223,10 +224,7 @@ async fn local_main(
     let _session_lease = launched.session_lease;
     let mut session = launched.session;
     let logical_session_id = launched.logical_session_id;
-    eprintln!(
-        "{}",
-        t!(cli_strings::SESSION_LABEL, id = logical_session_id)
-    );
+    write_stderr_line(t!(cli_strings::SESSION_LABEL, id = logical_session_id));
     let mut context = TerminalSessionContext {
         local_cwd: launched.local_cwd,
         current_harness: launched.harness_id,

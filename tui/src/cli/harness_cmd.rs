@@ -11,6 +11,7 @@ use anyhow::{anyhow, bail};
 use rust_i18n::t;
 
 use crate::arguments::HarnessCommand;
+use crate::cli::terminal_output::{write_stderr_line, write_stdout_line};
 use crate::launch_session::canonical_cwd;
 use crate::strings::cli;
 
@@ -24,7 +25,7 @@ pub(super) async fn run_harness(
             let harnesses = store.list_harnesses().await?;
             let settings = store.load_settings().await?;
             if harnesses.is_empty() {
-                println!("{}", t!(cli::HARNESS_NONE_CONFIGURED));
+                write_stdout_line(t!(cli::HARNESS_NONE_CONFIGURED))?;
                 return Ok(());
             }
             for (id, harness) in harnesses {
@@ -37,23 +38,26 @@ pub(super) async fn run_harness(
                 let model = harness
                     .default_model()
                     .map_or_default(|m| t!(cli::HARNESS_MODEL_SUFFIX, model = m).into_owned());
-                println!("{id}{marker}\t{}{args}{model}", harness.command);
+                write_stdout_line(format_args!(
+                    "{id}{marker}\t{}{args}{model}",
+                    harness.command
+                ))?;
             }
             Ok(())
         }
         HarnessCommand::Sync => {
             let snapshot = sync_official_registry(store).await?;
-            println!("{}", t!(cli::HARNESS_SYNCED, count = snapshot.agents.len()));
-            print_catalog(&snapshot.agents);
+            write_stdout_line(t!(cli::HARNESS_SYNCED, count = snapshot.agents.len()))?;
+            print_catalog(&snapshot.agents)?;
             Ok(())
         }
         HarnessCommand::Catalog => {
             let snapshot = cached_registry_catalog(store).await?;
             if snapshot.agents.is_empty() {
-                println!("{}", t!(cli::HARNESS_CACHE_EMPTY));
+                write_stdout_line(t!(cli::HARNESS_CACHE_EMPTY))?;
                 return Ok(());
             }
-            print_catalog(&snapshot.agents);
+            print_catalog(&snapshot.agents)?;
             Ok(())
         }
         HarnessCommand::Install {
@@ -90,10 +94,7 @@ pub(super) async fn run_harness(
                         );
                     }
                     if !runner_available {
-                        eprintln!(
-                            "{}",
-                            t!(cli::HARNESS_RUNNER_MISSING_WARNING, runner = runner)
-                        );
+                        write_stderr_line(t!(cli::HARNESS_RUNNER_MISSING_WARNING, runner = runner));
                     }
                     (command, args)
                 }
@@ -130,15 +131,12 @@ pub(super) async fn run_harness(
                 settings.lead_harness = Some(id.clone());
                 store.save_settings(&settings).await?;
             }
-            println!(
-                "{}",
-                t!(
-                    cli::HARNESS_INSTALLED,
-                    id = id,
-                    command = harness.command,
-                    args = format_args(&harness.args)
-                )
-            );
+            write_stdout_line(t!(
+                cli::HARNESS_INSTALLED,
+                id = id,
+                command = harness.command,
+                args = format_args(&harness.args)
+            ))?;
             Ok(())
         }
         HarnessCommand::Test { id } => {
@@ -159,7 +157,11 @@ pub(super) async fn run_harness(
                     .replace_harness_effort_options(&id, probe.effort_options.clone())
                     .await;
             }
-            println!("{id}\t{}\t{}", t!(cli::HARNESS_TEST_OK), probe.summary());
+            write_stdout_line(format_args!(
+                "{id}\t{}\t{}",
+                t!(cli::HARNESS_TEST_OK),
+                probe.summary()
+            ))?;
             Ok(())
         }
         HarnessCommand::Add {
@@ -198,12 +200,12 @@ pub(super) async fn run_harness(
                 settings.lead_harness = Some(id.clone());
                 store.save_settings(&settings).await?;
             }
-            println!("{}", t!(cli::HARNESS_SAVED, id = id));
+            write_stdout_line(t!(cli::HARNESS_SAVED, id = id))?;
             Ok(())
         }
         HarnessCommand::Remove { id } => {
             if store.delete_harness(&id).await? {
-                println!("{}", t!(cli::HARNESS_REMOVED, id = id));
+                write_stdout_line(t!(cli::HARNESS_REMOVED, id = id))?;
                 Ok(())
             } else {
                 bail!(t!(cli::HARNESS_NOT_FOUND, id = id).to_string());
@@ -212,18 +214,18 @@ pub(super) async fn run_harness(
     }
 }
 
-fn print_catalog(agents: &[RegistryAgentCandidate]) {
+fn print_catalog(agents: &[RegistryAgentCandidate]) -> std::io::Result<()> {
     for item in agents {
         match &item.resolution {
             RegistryResolution::LocalBinary { command, args } => {
-                println!(
+                write_stdout_line(format_args!(
                     "{}\t{}\t{}\t{}{}",
                     item.id,
                     t!(cli::HARNESS_BADGE_PATH),
                     item.name,
                     command,
                     format_args(args)
-                );
+                ))?;
             }
             RegistryResolution::PackageRunner {
                 runner,
@@ -237,13 +239,13 @@ fn print_catalog(agents: &[RegistryAgentCandidate]) {
                 } else {
                     t!(cli::HARNESS_BADGE_RUNNER_MISSING, runner = runner).into_owned()
                 };
-                println!(
+                write_stdout_line(format_args!(
                     "{}\t{badge}\t{}\t{}{}",
                     item.id,
                     item.name,
                     command,
                     format_args(args)
-                );
+                ))?;
             }
             RegistryResolution::Unavailable {
                 expected_binary, ..
@@ -253,15 +255,16 @@ fn print_catalog(agents: &[RegistryAgentCandidate]) {
                     .or(item.website.as_deref())
                     .or(item.repository.as_deref())
                     .unwrap_or("-");
-                println!(
+                write_stdout_line(format_args!(
                     "{}\t{}\t{}\t{target}",
                     item.id,
                     t!(cli::HARNESS_BADGE_INSTALL),
                     item.name
-                );
+                ))?;
             }
         }
     }
+    Ok(())
 }
 
 fn format_args(args: &[String]) -> String {

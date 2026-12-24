@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+use crate::cli::terminal_output::write_stdout_line;
 use crate::strings::cli;
 
 const MAX_MCP_REQUEST_BYTES: usize = 256 * 1024;
@@ -91,7 +92,7 @@ pub(crate) async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<
     };
     match invoke_subagent_once(&endpoint, &invocation).await {
         Ok(result) => {
-            println!("{result}");
+            write_stdout_line(result)?;
             Ok(())
         }
         Err(error) => bail!(error.to_string()),

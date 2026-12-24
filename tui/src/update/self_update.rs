@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::{Context, anyhow, bail, ensure};
 use rust_i18n::t;
 
+use crate::cli::terminal_output::write_stdout_line;
 use crate::cli_progress::CliStatusBar;
 use crate::self_update_release::{
     ReleaseEndpoints, download_archive, fetch_bytes_limited, fetch_latest_tag, validate_tag,
@@ -84,11 +85,11 @@ pub(crate) async fn run(
     let normalized_tag = resolved_tag.strip_prefix('v').unwrap_or(&resolved_tag);
     let already_current = normalized_tag == current_version;
     if check_only {
-        print_check_result(current_version, &resolved_tag, already_current);
+        print_check_result(current_version, &resolved_tag, already_current)?;
         return Ok(());
     }
     if already_current && !force {
-        println!("{}", t!(cli::UPDATE_UP_TO_DATE, current = current_version));
+        write_stdout_line(t!(cli::UPDATE_UP_TO_DATE, current = current_version))?;
         return Ok(());
     }
     let archive_name = asset.archive_name();
@@ -121,7 +122,7 @@ pub(crate) async fn run(
     )
     .await?;
     install_stage(&archive_path, temp_dir.path(), asset, stage_total).await?;
-    finish_update(current_version, &resolved_tag, stage_total);
+    finish_update(current_version, &resolved_tag, stage_total)?;
     Ok(())
 }
 
@@ -157,18 +158,19 @@ async fn resolve_tag(
     }
 }
 
-fn print_check_result(current_version: &str, resolved_tag: &str, already_current: bool) {
+fn print_check_result(
+    current_version: &str,
+    resolved_tag: &str,
+    already_current: bool,
+) -> std::io::Result<()> {
     if already_current {
-        println!("{}", t!(cli::UPDATE_UP_TO_DATE, current = current_version));
+        write_stdout_line(t!(cli::UPDATE_UP_TO_DATE, current = current_version))
     } else {
-        println!(
-            "{}",
-            t!(
-                cli::UPDATE_AVAILABLE,
-                current = current_version,
-                tag = resolved_tag
-            )
-        );
+        write_stdout_line(t!(
+            cli::UPDATE_AVAILABLE,
+            current = current_version,
+            tag = resolved_tag
+        ))
     }
 }
 
@@ -256,17 +258,18 @@ async fn install_stage(
     Ok(())
 }
 
-fn finish_update(current_version: &str, resolved_tag: &str, stage_total: usize) {
+fn finish_update(
+    current_version: &str,
+    resolved_tag: &str,
+    stage_total: usize,
+) -> std::io::Result<()> {
     let complete_bar = CliStatusBar::start(5, stage_total, t!(cli::UPDATE_COMPLETING).to_string());
     complete_bar.finish_ok(t!(cli::UPDATE_COMPLETED).to_string());
-    println!(
-        "{}",
-        t!(
-            cli::UPDATE_UPDATED,
-            current = current_version,
-            tag = resolved_tag
-        )
-    );
+    write_stdout_line(t!(
+        cli::UPDATE_UPDATED,
+        current = current_version,
+        tag = resolved_tag
+    ))
 }
 
 fn extract_binary(

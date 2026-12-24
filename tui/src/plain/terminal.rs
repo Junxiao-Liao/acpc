@@ -1,5 +1,3 @@
-use std::io::Write;
-
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession, TurnRequest};
 use acpc_core::turn_queue::{TurnOutcome, TurnQueue};
@@ -12,6 +10,7 @@ use super::control_commands::{
     handle_effort_command, handle_model_command, reset_orchestration_after_switch,
 };
 use crate::bridge::controller::handle_bridge_command;
+use crate::cli::terminal_output::{write_stderr_line, write_stderr_text, write_stdout_text};
 use crate::remote_bridge::BridgeCommand;
 use crate::strings::cli;
 use crate::terminal_bridge_commands::{
@@ -53,15 +52,12 @@ pub(crate) async fn run_plain_or_oneshot(
         }
         let broker = DecisionBroker::new(store.clone(), logical_session_id)
             .with_posture(context.headless_posture.clone());
-        eprintln!(
-            "{}",
-            t!(
-                cli::POSTURE_SUMMARY_LINE,
-                summary = crate::orchestration_output::posture_summary(&context.headless_posture)
-            )
-        );
+        write_stderr_line(t!(
+            cli::POSTURE_SUMMARY_LINE,
+            summary = crate::orchestration_output::posture_summary(&context.headless_posture)
+        ));
         if context.headless_posture.allow_all {
-            eprintln!("{}", t!(cli::POSTURE_ALLOW_ALL_WARNING));
+            write_stderr_line(t!(cli::POSTURE_ALLOW_ALL_WARNING));
         }
         session.set_mode("manual").await?;
         let mut text = TerminalText::default();
@@ -146,7 +142,7 @@ pub(crate) async fn run_plain_or_oneshot(
                                     )
                                     .await?;
                                 if let Some(card) = tracker.note(&event.update) {
-                                    eprintln!("{card}");
+                                    write_stderr_line(card);
                                 }
                                 if lead_scoped {
                                     display_text(&text.push(&event.update));
@@ -156,8 +152,7 @@ pub(crate) async fn run_plain_or_oneshot(
                                 {
                                     let scope = &scope_id;
                                     let short = &scope[..scope.len().min(8)];
-                                    eprint!("[{short}] {chunk}");
-                                    let _ = std::io::Write::flush(&mut std::io::stderr());
+                                    write_stderr_text(format_args!("[{short}] {chunk}"));
                                 }
                                 Ok(())
                             },
@@ -337,16 +332,16 @@ pub(crate) async fn run_plain_or_oneshot(
                             context
                                 .detail_full
                                 .store(true, std::sync::atomic::Ordering::Relaxed);
-                            eprintln!("{}", t!(cli::PLAIN_DETAIL_FULL));
+                            write_stderr_line(t!(cli::PLAIN_DETAIL_FULL));
                         }
                         "concise" | "" => {
                             context
                                 .detail_full
                                 .store(false, std::sync::atomic::Ordering::Relaxed);
-                            eprintln!("{}", t!(cli::PLAIN_DETAIL_CONCISE));
+                            write_stderr_line(t!(cli::PLAIN_DETAIL_CONCISE));
                         }
                         other => {
-                            eprintln!("{}", t!(cli::PLAIN_UNKNOWN_DETAIL_LEVEL, level = other));
+                            write_stderr_line(t!(cli::PLAIN_UNKNOWN_DETAIL_LEVEL, level = other));
                         }
                     }
                     continue;
@@ -365,9 +360,9 @@ pub(crate) async fn run_plain_or_oneshot(
                     )
                     .await
                     {
-                        Ok(path) => eprintln!("{}", t!(cli::PLAIN_EXPORTED, path = path)),
+                        Ok(path) => write_stderr_line(t!(cli::PLAIN_EXPORTED, path = path)),
                         Err(error) => {
-                            eprintln!("{}", t!(cli::PLAIN_EXPORT_FAILED, error = error));
+                            write_stderr_line(t!(cli::PLAIN_EXPORT_FAILED, error = error));
                         }
                     }
                     continue;
@@ -377,7 +372,7 @@ pub(crate) async fn run_plain_or_oneshot(
                     continue;
                 }
                 if line.starts_with('/') {
-                    eprintln!("{}", t!(cli::PLAIN_UNKNOWN_SLASH_HINT));
+                    write_stderr_line(t!(cli::PLAIN_UNKNOWN_SLASH_HINT));
                     continue;
                 }
                 terminal_approvals::submit_interactive(&queue, line).await;
@@ -393,7 +388,6 @@ pub(crate) async fn run_plain_or_oneshot(
 
 fn display_text(text: &str) {
     if !text.is_empty() {
-        print!("{text}");
-        let _ = std::io::stdout().flush();
+        let _ = write_stdout_text(text);
     }
 }

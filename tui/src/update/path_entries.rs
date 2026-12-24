@@ -4,29 +4,35 @@ use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 
+use crate::cli::terminal_output::write_stdout_line;
 use crate::strings::cli;
 
 #[cfg(unix)]
-pub(crate) fn print_removed_path_entries(removed_paths: &[PathBuf], _install_dir: &Path) {
+pub(crate) fn print_removed_path_entries(
+    removed_paths: &[PathBuf],
+    _install_dir: &Path,
+) -> std::io::Result<()> {
     for profile in removed_paths {
-        println!(
-            "{}",
-            t!(cli::UNINSTALL_PATH_ENTRY_REMOVED, path = profile.display())
-        );
+        write_stdout_line(t!(
+            cli::UNINSTALL_PATH_ENTRY_REMOVED,
+            path = profile.display()
+        ))?;
     }
+    Ok(())
 }
 
 #[cfg(windows)]
-pub(crate) fn print_removed_path_entries(removed_paths: &[PathBuf], install_dir: &Path) {
+pub(crate) fn print_removed_path_entries(
+    removed_paths: &[PathBuf],
+    install_dir: &Path,
+) -> std::io::Result<()> {
     if !removed_paths.is_empty() {
-        println!(
-            "{}",
-            t!(
-                cli::UNINSTALL_USER_PATH_REMOVED,
-                path = install_dir.display()
-            )
-        );
+        write_stdout_line(t!(
+            cli::UNINSTALL_USER_PATH_REMOVED,
+            path = install_dir.display()
+        ))?;
     }
+    Ok(())
 }
 
 #[cfg(unix)]

@@ -1,5 +1,3 @@
-use std::io::Write;
-
 use acpc_core::orchestration::{OrchestrationConfig, TurnRequest, orchestrate_turn};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
@@ -8,6 +6,7 @@ use uuid::Uuid;
 
 use rust_i18n::t;
 
+use crate::cli::terminal_output::{write_stderr_line, write_stderr_text, write_stdout_text};
 use crate::strings::cli;
 use crate::terminal_text::TerminalText;
 
@@ -32,12 +31,9 @@ pub(crate) async fn prompt(
         .await?;
     let root_scope = logical_session_id.to_string();
     let posture_summary = posture_summary(&posture);
-    eprintln!(
-        "{}",
-        t!(cli::POSTURE_SUMMARY_LINE, summary = posture_summary)
-    );
+    write_stderr_line(t!(cli::POSTURE_SUMMARY_LINE, summary = posture_summary));
     if posture.allow_all {
-        eprintln!("{}", t!(cli::POSTURE_ALLOW_ALL_WARNING));
+        write_stderr_line(t!(cli::POSTURE_ALLOW_ALL_WARNING));
     }
     let broker = acpc_core::approvals::DecisionBroker::new(store.clone(), logical_session_id)
         .with_posture(posture);
@@ -86,15 +82,13 @@ pub(crate) async fn prompt(
                 )
                 .await?;
             if let Some(card) = card {
-                eprintln!("{card}");
+                write_stderr_line(card);
             }
             if let Some(text) = rendered {
                 if lead_scoped {
-                    print!("{text}");
-                    let _ = std::io::stdout().flush();
+                    let _ = write_stdout_text(text);
                 } else {
-                    eprint!("{text}");
-                    let _ = std::io::stderr().flush();
+                    write_stderr_text(text);
                 }
             }
             Ok(())
@@ -291,16 +285,16 @@ pub(crate) fn spawn_posture_supervisor(
                     let title = titles.remove(&decision_id).unwrap_or_else(|| {
                         t!(cli::POSTURE_PERMISSION_REQUEST_FALLBACK).into_owned()
                     });
-                    eprintln!("{}", t!(cli::POSTURE_DENIED_LINE, title = title));
+                    write_stderr_line(t!(cli::POSTURE_DENIED_LINE, title = title));
                     if denials >= acpc_core::approvals::posture::CIRCUIT_BREAKER_DENIAL_LIMIT
                         && !cancellation.is_cancelled()
                     {
-                        eprintln!("{}", t!(cli::POSTURE_CIRCUIT_BREAKER, denials = denials));
+                        write_stderr_line(t!(cli::POSTURE_CIRCUIT_BREAKER, denials = denials));
                         cancellation.cancel();
                     }
                 }
                 Event::ElicitationRequested { card } => {
-                    eprintln!("{}", acpc_core::approvals::posture::headless_form_denied());
+                    write_stderr_line(acpc_core::approvals::posture::headless_form_denied());
                     let _ = broker
                         .resolve_form(
                             card.decision_id,

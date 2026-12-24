@@ -6,6 +6,7 @@ use rust_i18n::t;
 
 use crate::arguments::CliCommand;
 use crate::arguments::ConfigCommand;
+use crate::cli::terminal_output::write_stdout_line;
 use crate::strings::cli;
 
 pub(crate) async fn run(
@@ -43,7 +44,7 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
                 });
             }
             store.save_settings(&settings).await?;
-            println!("{}", t!(cli::CONFIG_HANDOFF_UPDATED));
+            write_stdout_line(t!(cli::CONFIG_HANDOFF_UPDATED))?;
             Ok(())
         }
         ConfigCommand::AddDir { path } => {
@@ -51,13 +52,13 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
                 settings.additional_directories.push(path);
             }
             store.save_settings(&settings).await?;
-            println!("{}", t!(cli::CONFIG_DIR_ADDED));
+            write_stdout_line(t!(cli::CONFIG_DIR_ADDED))?;
             Ok(())
         }
         ConfigCommand::ClearDirs => {
             settings.additional_directories.clear();
             store.save_settings(&settings).await?;
-            println!("{}", t!(cli::CONFIG_DIRS_CLEARED));
+            write_stdout_line(t!(cli::CONFIG_DIRS_CLEARED))?;
             Ok(())
         }
     }
@@ -66,11 +67,11 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
 async fn run_sessions(store: &LocalEventStore) -> anyhow::Result<()> {
     let sessions = store.recent_sessions().await?;
     if sessions.is_empty() {
-        println!("{}", t!(cli::SESSIONS_NONE));
+        write_stdout_line(t!(cli::SESSIONS_NONE))?;
         return Ok(());
     }
     for item in sessions {
-        println!("{}\t{}", item.id, item.cwd);
+        write_stdout_line(format_args!("{}\t{}", item.id, item.cwd))?;
     }
     Ok(())
 }

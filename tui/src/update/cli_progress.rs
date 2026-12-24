@@ -6,6 +6,8 @@ use std::sync::Once;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::cli::terminal_output::write_stderr_line;
+
 use crossterm::cursor::MoveToColumn;
 use crossterm::queue;
 use crossterm::terminal::{Clear, ClearType};
@@ -54,7 +56,10 @@ impl CliStatusBar {
             let line = bar.spinner_line(now, None);
             bar.draw(&line, now);
         } else {
-            eprintln!("[{}/{}] {}", bar.stage_index, bar.stage_total, bar.label);
+            write_stderr_line(format_args!(
+                "[{}/{}] {}",
+                bar.stage_index, bar.stage_total, bar.label
+            ));
         }
         bar
     }

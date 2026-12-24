@@ -6,6 +6,7 @@ use acpc_core::{LocalEventStore, Session};
 use rust_i18n::t;
 use uuid::Uuid;
 
+use crate::cli::terminal_output::write_stderr_line;
 use crate::strings::cli;
 use crate::terminal_session::TerminalSessionContext;
 
@@ -29,19 +30,16 @@ pub(super) async fn handle_model_command(
     if arg.is_empty() {
         let search = session.controls().search_models("");
         if search.matches.is_empty() {
-            eprintln!(
-                "{}",
-                t!(
-                    cli::PLAIN_MODELS_SEARCH_SUMMARY,
-                    guidance = search.guidance.unwrap_or_default(),
-                    total = search.total_available
-                )
-            );
+            write_stderr_line(t!(
+                cli::PLAIN_MODELS_SEARCH_SUMMARY,
+                guidance = search.guidance.unwrap_or_default(),
+                total = search.total_available
+            ));
         } else {
-            eprintln!(
-                "{}",
-                t!(cli::PLAIN_AVAILABLE_MODELS, total = search.total_available)
-            );
+            write_stderr_line(t!(
+                cli::PLAIN_AVAILABLE_MODELS,
+                total = search.total_available
+            ));
             for model in search.matches {
                 let marker =
                     if session.controls().current_model.as_deref() == Some(model.id.as_str()) {
@@ -49,7 +47,7 @@ pub(super) async fn handle_model_command(
                     } else {
                         " "
                     };
-                eprintln!(" {marker} {}  {}", model.id, model.name);
+                write_stderr_line(format_args!(" {marker} {}  {}", model.id, model.name));
             }
         }
         return;
@@ -70,18 +68,18 @@ pub(super) async fn handle_model_command(
                     Some(acpc_protocol::orchestration::Tier::Lead),
                 )
                 .await;
-                eprintln!("{}", t!(cli::PLAIN_MODEL_SET, model = arg));
+                write_stderr_line(t!(cli::PLAIN_MODEL_SET, model = arg));
             }
-            Err(error) => eprintln!("{}", t!(cli::PLAIN_MODEL_UPDATE_FAILED, error = error)),
+            Err(error) => write_stderr_line(t!(cli::PLAIN_MODEL_UPDATE_FAILED, error = error)),
         }
         return;
     }
     let search = session.controls().search_models(arg);
     if search.matches.is_empty() {
-        eprintln!("{}", t!(cli::PLAIN_NO_MATCHING_MODELS, query = arg));
+        write_stderr_line(t!(cli::PLAIN_NO_MATCHING_MODELS, query = arg));
     } else {
         for model in search.matches {
-            eprintln!("  {}  {}", model.id, model.name);
+            write_stderr_line(format_args!("  {}  {}", model.id, model.name));
         }
     }
 }
@@ -93,15 +91,15 @@ pub(super) async fn handle_effort_command(
     arg: &str,
 ) {
     let Some(option) = session.controls().thought_level_option().cloned() else {
-        eprintln!("{}", t!(cli::PLAIN_NO_EFFORT_LEVELS));
+        write_stderr_line(t!(cli::PLAIN_NO_EFFORT_LEVELS));
         return;
     };
     let Some(choices) = option.select_options() else {
-        eprintln!("{}", t!(cli::PLAIN_NO_SELECTABLE_EFFORT_LEVELS));
+        write_stderr_line(t!(cli::PLAIN_NO_SELECTABLE_EFFORT_LEVELS));
         return;
     };
     if choices.is_empty() {
-        eprintln!("{}", t!(cli::PLAIN_EFFORT_LEVELS_EMPTY));
+        write_stderr_line(t!(cli::PLAIN_EFFORT_LEVELS_EMPTY));
         return;
     }
     let selected = if arg.is_empty() {
@@ -129,10 +127,7 @@ pub(super) async fn handle_effort_command(
                     .map(|choice| choice.value.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                eprintln!(
-                    "{}",
-                    t!(cli::PLAIN_UNKNOWN_EFFORT, level = arg, valid = valid)
-                );
+                write_stderr_line(t!(cli::PLAIN_UNKNOWN_EFFORT, level = arg, valid = valid));
                 return;
             }
         }
@@ -140,8 +135,8 @@ pub(super) async fn handle_effort_command(
     match session.set_thought_level(&selected).await {
         Ok(()) => {
             persist_remembered_thought_level(session, store, logical_session_id, &selected).await;
-            eprintln!("{}", t!(cli::PLAIN_EFFORT_SET, level = selected));
+            write_stderr_line(t!(cli::PLAIN_EFFORT_SET, level = selected));
         }
-        Err(error) => eprintln!("{}", t!(cli::PLAIN_EFFORT_FAILED, error = error)),
+        Err(error) => write_stderr_line(t!(cli::PLAIN_EFFORT_FAILED, error = error)),
     }
 }

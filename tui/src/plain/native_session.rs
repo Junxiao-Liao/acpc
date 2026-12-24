@@ -2,6 +2,8 @@ use acpc_core::orchestration::SessionDelegation;
 use acpc_core::{NativeConnection, Session};
 use acpc_protocol::native_sessions::NativeSession;
 
+use crate::cli::terminal_output::write_stdout_line;
+
 pub(crate) async fn select_session(
     connection: NativeConnection,
     cwd: &str,
@@ -19,7 +21,7 @@ pub(crate) async fn select_session(
 
 pub(crate) fn write_native_list(sessions: &[NativeSession]) -> anyhow::Result<()> {
     for session in sessions {
-        println!("{}", serde_json::to_string(session)?);
+        write_stdout_line(serde_json::to_string(session)?)?;
     }
     Ok(())
 }

@@ -3,6 +3,7 @@ use anyhow::{anyhow, bail};
 use rust_i18n::t;
 
 use crate::arguments::FusionCommand;
+use crate::cli::terminal_output::write_stdout_line;
 use crate::strings::cli;
 
 pub(super) async fn run_fusion(
@@ -13,78 +14,57 @@ pub(super) async fn run_fusion(
         FusionCommand::Show => {
             let settings = store.load_settings().await?;
             let default_model = t!(cli::FUSION_DEFAULT_MODEL_LABEL);
-            println!(
-                "{}",
-                t!(cli::FUSION_MODE_LINE, mode = settings.tier_mode.label())
-            );
-            println!(
-                "{}",
-                t!(
-                    cli::FUSION_LEAD_LINE,
-                    harness = settings.lead_harness.as_deref().unwrap_or("-"),
+            write_stdout_line(t!(cli::FUSION_MODE_LINE, mode = settings.tier_mode.label()))?;
+            write_stdout_line(t!(
+                cli::FUSION_LEAD_LINE,
+                harness = settings.lead_harness.as_deref().unwrap_or("-"),
+                model = settings
+                    .lead_model
+                    .as_deref()
+                    .unwrap_or(default_model.as_ref())
+            ))?;
+            if settings.tier_mode == TierMode::ThreeTier {
+                write_stdout_line(t!(
+                    cli::FUSION_MIDDLE_LINE,
+                    harness = settings.middle_harness.as_deref().unwrap_or("-"),
                     model = settings
-                        .lead_model
+                        .middle_model
                         .as_deref()
                         .unwrap_or(default_model.as_ref())
-                )
-            );
-            if settings.tier_mode == TierMode::ThreeTier {
-                println!(
-                    "{}",
-                    t!(
-                        cli::FUSION_MIDDLE_LINE,
-                        harness = settings.middle_harness.as_deref().unwrap_or("-"),
-                        model = settings
-                            .middle_model
-                            .as_deref()
-                            .unwrap_or(default_model.as_ref())
-                    )
-                );
+                ))?;
             }
             if settings.tier_mode != TierMode::Solo {
-                println!(
-                    "{}",
-                    t!(
-                        cli::FUSION_WORKER_LINE,
-                        harness = settings.worker_harness.as_deref().unwrap_or("-"),
-                        model = settings
-                            .worker_model
-                            .as_deref()
-                            .unwrap_or(default_model.as_ref())
-                    )
-                );
-                println!(
-                    "{}",
-                    t!(
-                        cli::FUSION_DELEGATION_LINE,
-                        policy = settings.delegation_policy.as_str()
-                    )
-                );
-                println!(
-                    "{}",
-                    t!(
-                        cli::FUSION_DELEGATION_TIMEOUT_LINE,
-                        seconds = settings.delegation_timeout_secs
-                    )
-                );
+                write_stdout_line(t!(
+                    cli::FUSION_WORKER_LINE,
+                    harness = settings.worker_harness.as_deref().unwrap_or("-"),
+                    model = settings
+                        .worker_model
+                        .as_deref()
+                        .unwrap_or(default_model.as_ref())
+                ))?;
+                write_stdout_line(t!(
+                    cli::FUSION_DELEGATION_LINE,
+                    policy = settings.delegation_policy.as_str()
+                ))?;
+                write_stdout_line(t!(
+                    cli::FUSION_DELEGATION_TIMEOUT_LINE,
+                    seconds = settings.delegation_timeout_secs
+                ))?;
                 let workers_state = if settings.allow_automated_workers {
                     t!(cli::FUSION_WORKERS_AUTHORIZED)
                 } else {
                     t!(cli::FUSION_WORKERS_NOT_AUTHORIZED)
                 };
-                println!(
-                    "{}",
-                    t!(cli::FUSION_WORKERS_LINE, state = workers_state.as_ref())
-                );
+                write_stdout_line(t!(cli::FUSION_WORKERS_LINE, state = workers_state.as_ref()))?;
                 let brief_state = if settings.delegation_include_session_brief {
                     t!(cli::FUSION_SESSION_BRIEF_ENABLED)
                 } else {
                     t!(cli::FUSION_SESSION_BRIEF_DISABLED)
                 };
-                println!(
-                    "{}",
-                    t!(cli::FUSION_SESSION_BRIEF_LINE, state = brief_state.as_ref())
-                );
+                write_stdout_line(t!(
+                    cli::FUSION_SESSION_BRIEF_LINE,
+                    state = brief_state.as_ref()
+                ))?;
             }
             Ok(())
         }
@@ -149,10 +129,7 @@ pub(super) async fn run_fusion(
                 settings.delegation_include_session_brief = include;
             }
             store.save_settings(&settings).await?;
-            println!(
-                "{}",
-                t!(cli::FUSION_SAVED, mode = settings.tier_mode.label())
-            );
+            write_stdout_line(t!(cli::FUSION_SAVED, mode = settings.tier_mode.label()))?;
             Ok(())
         }
     }

@@ -1,11 +1,12 @@
 use std::env;
 use std::fs;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, anyhow, bail};
 use rust_i18n::t;
 
+use crate::cli::terminal_output::{write_stdout_line, write_stdout_text};
 use crate::cli_progress::{CliStatusBar, format_bytes};
 use crate::self_uninstall_path::{print_removed_path_entries, remove_path_entries};
 use crate::strings::cli;
@@ -30,12 +31,9 @@ pub(crate) fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()>
         stage_index += 1;
     }
     if purge {
-        remove_path_stage(&install_dir, stage_index, stage_total);
+        remove_path_stage(&install_dir, stage_index, stage_total)?;
     } else if data_dir.exists() {
-        println!(
-            "{}",
-            t!(cli::UNINSTALL_DATA_KEPT, path = data_dir.display())
-        );
+        write_stdout_line(t!(cli::UNINSTALL_DATA_KEPT, path = data_dir.display()))?;
     }
     let complete_bar = CliStatusBar::start(
         stage_total,
@@ -43,7 +41,7 @@ pub(crate) fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()>
         t!(cli::UNINSTALL_STAGE_COMPLETE).to_string(),
     );
     complete_bar.finish_ok(t!(cli::UNINSTALL_STAGE_COMPLETE_DONE).to_string());
-    println!("{}", t!(cli::UNINSTALL_DONE));
+    write_stdout_line(t!(cli::UNINSTALL_DONE))?;
     Ok(())
 }
 
@@ -56,35 +54,28 @@ fn confirm_uninstall(
     if !io::stdin().is_terminal() {
         bail!(t!(cli::UNINSTALL_REQUIRES_YES).to_string());
     }
-    println!("{}", t!(cli::UNINSTALL_REMOVE_HEADER));
-    println!(
-        "{}",
-        t!(
-            cli::UNINSTALL_REMOVE_BINARY_LINE,
-            path = target_exe.display()
-        )
-    );
+    write_stdout_line(t!(cli::UNINSTALL_REMOVE_HEADER))?;
+    write_stdout_line(t!(
+        cli::UNINSTALL_REMOVE_BINARY_LINE,
+        path = target_exe.display()
+    ))?;
     if purge {
-        println!(
-            "{}",
-            t!(cli::UNINSTALL_REMOVE_DATA_LINE, path = data_dir.display())
-        );
-        println!(
-            "{}",
-            t!(
-                cli::UNINSTALL_REMOVE_PATH_LINE,
-                path = install_dir.display()
-            )
-        );
+        write_stdout_line(t!(
+            cli::UNINSTALL_REMOVE_DATA_LINE,
+            path = data_dir.display()
+        ))?;
+        write_stdout_line(t!(
+            cli::UNINSTALL_REMOVE_PATH_LINE,
+            path = install_dir.display()
+        ))?;
     }
-    print!("{}", t!(cli::UNINSTALL_CONFIRM_PROMPT));
-    io::stdout().flush()?;
+    write_stdout_text(t!(cli::UNINSTALL_CONFIRM_PROMPT))?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
     if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
         Ok(true)
     } else {
-        println!("{}", t!(cli::UNINSTALL_CANCELLED));
+        write_stdout_line(t!(cli::UNINSTALL_CANCELLED))?;
         Ok(false)
     }
 }
@@ -105,10 +96,10 @@ fn remove_binary_stage(
     match removal {
         Ok(()) => {
             binary_bar.finish_ok(t!(cli::UNINSTALL_STAGE_BINARY_DONE).to_string());
-            println!(
-                "{}",
-                t!(cli::UNINSTALL_BINARY_REMOVED, path = target_exe.display())
-            );
+            write_stdout_line(t!(
+                cli::UNINSTALL_BINARY_REMOVED,
+                path = target_exe.display()
+            ))?;
             Ok(())
         }
         Err(error) => {
@@ -135,10 +126,7 @@ fn remove_data_stage(
     match removal_result {
         Ok(()) => {
             data_bar.finish_ok(t!(cli::UNINSTALL_STAGE_DATA_DONE).to_string());
-            println!(
-                "{}",
-                t!(cli::UNINSTALL_DATA_REMOVED, path = data_dir.display())
-            );
+            write_stdout_line(t!(cli::UNINSTALL_DATA_REMOVED, path = data_dir.display()))?;
             Ok(())
         }
         Err(error) => {
@@ -148,7 +136,11 @@ fn remove_data_stage(
     }
 }
 
-fn remove_path_stage(install_dir: &Path, stage_index: usize, stage_total: usize) {
+fn remove_path_stage(
+    install_dir: &Path,
+    stage_index: usize,
+    stage_total: usize,
+) -> anyhow::Result<()> {
     let path_bar = CliStatusBar::start(
         stage_index,
         stage_total,
@@ -156,7 +148,8 @@ fn remove_path_stage(install_dir: &Path, stage_index: usize, stage_total: usize)
     );
     let removed_paths = remove_path_entries(install_dir);
     path_bar.finish_ok(t!(cli::UNINSTALL_STAGE_PATH_DONE).to_string());
-    print_removed_path_entries(&removed_paths, install_dir);
+    print_removed_path_entries(&removed_paths, install_dir)?;
+    Ok(())
 }
 
 struct RemovalPlan {

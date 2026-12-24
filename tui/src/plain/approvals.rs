@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use rust_i18n::t;
 
+use crate::cli::terminal_output::write_stderr_line;
 use crate::session_output;
 use crate::strings::cli;
 use crate::terminal_form::{parse_answer, render_form};
@@ -26,8 +27,8 @@ pub(crate) struct TurnInput<'a> {
 
 pub(crate) async fn submit_interactive(queue: &TurnQueue, text: String) {
     match queue.submit(text).await {
-        Ok(_) => eprintln!("{}", t!(cli::PLAIN_PROMPT_QUEUED)),
-        Err(error) => eprintln!("{}", t!(cli::PLAIN_PROMPT_NOT_QUEUED, error = error)),
+        Ok(_) => write_stderr_line(t!(cli::PLAIN_PROMPT_QUEUED)),
+        Err(error) => write_stderr_line(t!(cli::PLAIN_PROMPT_NOT_QUEUED, error = error)),
     }
 }
 
@@ -80,7 +81,7 @@ pub(crate) async fn drive_queued_turn(
                 _ = &mut interrupt, if !interrupted => {
                     interrupted = true;
                     if queue.cancel_active(turn.id).await? {
-                        eprintln!("{}", t!(cli::PLAIN_TURN_CANCELLATION_REQUESTED));
+                        write_stderr_line(t!(cli::PLAIN_TURN_CANCELLATION_REQUESTED));
                     }
                 }
                 event = events.recv() => {
@@ -177,11 +178,11 @@ async fn handle_input_line(
     }
     if line == "/answer" || line.starts_with("/answer ") {
         let Some(BrokerCard::Form(view)) = current else {
-            eprintln!("{}", t!(cli::PLAIN_NO_ACTIVE_FORM_ANSWER));
+            write_stderr_line(t!(cli::PLAIN_NO_ACTIVE_FORM_ANSWER));
             return Ok(());
         };
         let Ok(content) = parse_answer(line) else {
-            eprintln!("{}", t!(cli::PLAIN_ANSWER_JSON_HINT));
+            write_stderr_line(t!(cli::PLAIN_ANSWER_JSON_HINT));
             return Ok(());
         };
         match broker
@@ -198,14 +199,14 @@ async fn handle_input_line(
             | acpc_protocol::approvals::DecisionAcknowledgment::AlreadyResolved
             | acpc_protocol::approvals::DecisionAcknowledgment::Unknown => {}
             acpc_protocol::approvals::DecisionAcknowledgment::Invalid => {
-                eprintln!("{}", t!(cli::PLAIN_ANSWER_MISMATCH));
+                write_stderr_line(t!(cli::PLAIN_ANSWER_MISMATCH));
             }
         }
         return Ok(());
     }
     if line == "/decline" {
         let Some(BrokerCard::Form(view)) = current else {
-            eprintln!("{}", t!(cli::PLAIN_NO_ACTIVE_FORM_DECLINE));
+            write_stderr_line(t!(cli::PLAIN_NO_ACTIVE_FORM_DECLINE));
             return Ok(());
         };
         broker
@@ -230,7 +231,7 @@ async fn handle_input_line(
                     | acpc_protocol::approvals::DecisionAcknowledgment::AlreadyResolved
                     | acpc_protocol::approvals::DecisionAcknowledgment::Unknown => {}
                     acpc_protocol::approvals::DecisionAcknowledgment::Invalid => {
-                        eprintln!("{}", t!(cli::PLAIN_DECISION_UNAVAILABLE));
+                        write_stderr_line(t!(cli::PLAIN_DECISION_UNAVAILABLE));
                     }
                 }
             }
@@ -240,16 +241,16 @@ async fn handle_input_line(
                     .await?;
             }
             Some(BrokerCard::Form(_)) => {
-                eprintln!("{}", t!(cli::PLAIN_FORM_ACTIONS_HINT));
+                write_stderr_line(t!(cli::PLAIN_FORM_ACTIONS_HINT));
             }
             None => {
-                eprintln!("{}", t!(cli::PLAIN_NO_ACTIVE_DECISION));
+                write_stderr_line(t!(cli::PLAIN_NO_ACTIVE_DECISION));
             }
         }
         return Ok(());
     }
     if line.starts_with('/') {
-        eprintln!("{}", t!(cli::PLAIN_TURN_INPUT_HINT));
+        write_stderr_line(t!(cli::PLAIN_TURN_INPUT_HINT));
         return Ok(());
     }
     submit_interactive(queue, line.to_owned()).await;
@@ -287,14 +288,11 @@ async fn refresh_current(
                     choices.push("/always-this-session");
                 }
                 choices.push("/cancel");
-                eprintln!(
-                    "{}",
-                    t!(
-                        cli::PLAIN_APPROVAL_LINE,
-                        title = card.title,
-                        choices = choices.join(", ")
-                    )
-                );
+                write_stderr_line(t!(
+                    cli::PLAIN_APPROVAL_LINE,
+                    title = card.title,
+                    choices = choices.join(", ")
+                ));
             }
             BrokerCard::Form(view) => render_form(view),
         }
