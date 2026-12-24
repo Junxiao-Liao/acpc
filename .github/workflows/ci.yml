@@ -200,15 +200,18 @@ jobs:
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Lint web sources
+        working-directory: web
+        run: npm run lint
       - name: Lint desktop sources
         working-directory: desktop
         run: npm run lint
       - name: Build local web UI
         working-directory: web
-        run: |
-          npm ci
-          npm run lint
-          npm run build:desktop
+        run: npm run build:desktop
       - name: Build web application
         if: runner.os == 'Linux'
         working-directory: web
