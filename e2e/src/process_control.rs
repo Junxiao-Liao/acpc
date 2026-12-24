@@ -60,6 +60,10 @@ pub fn rss_bytes(pid: u32) -> Option<u64> {
     Some(system_for(pid).process(Pid::from_u32(pid))?.memory())
 }
 
+pub fn process_start_time(pid: u32) -> Option<u64> {
+    Some(system_for(pid).process(Pid::from_u32(pid))?.start_time())
+}
+
 #[derive(Debug, Clone)]
 pub struct ProcessSnapshot {
     pub pid: u32,

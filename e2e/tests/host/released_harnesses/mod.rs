@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 mod codex;
 mod lh_catalog;
+mod resource_sample;
 
 use std::{
     ffi::OsString,
