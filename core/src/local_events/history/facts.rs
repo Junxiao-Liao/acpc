@@ -589,6 +589,9 @@ fn scan_path_value(value: &Value, paths: &mut Vec<String>, depth: u8) {
 }
 
 fn collect_path_value(value: &Value, paths: &mut Vec<String>, depth: u8) {
+    if depth > 4 {
+        return;
+    }
     if let Some(path) = value.as_str() {
         push_path(paths, path);
         return;

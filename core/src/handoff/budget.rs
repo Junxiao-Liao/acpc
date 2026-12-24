@@ -13,6 +13,10 @@ pub(crate) fn bounded(mut artifact: HandoffArtifact) -> HandoffArtifact {
         }
     }
     minimal(&mut artifact);
+    if artifact_len(&artifact) <= HANDOFF_ARTIFACT_LIMIT_BYTES {
+        return artifact;
+    }
+    emergency(&mut artifact);
     artifact
 }
 
@@ -259,6 +263,60 @@ fn minimal(artifact: &mut HandoffArtifact) {
     }
     if let Some(objective) = artifact.objective.as_mut() {
         truncate_text(objective, 240);
+    }
+}
+
+fn emergency(artifact: &mut HandoffArtifact) {
+    artifact.recent_user_requests.clear();
+    artifact.recent_agent_messages.clear();
+    artifact.worker_outcomes.clear();
+    artifact.workspace_status = None;
+    artifact.workspace_diff_summary = None;
+    artifact.verification.clear();
+    artifact.decisions.truncate(1);
+    for decision in &mut artifact.decisions {
+        truncate_text(&mut decision.prompt, 80);
+        truncate_text(&mut decision.outcome, 24);
+        decision.answers.truncate(1);
+        for answer in &mut decision.answers {
+            truncate_text(&mut answer.question, 64);
+            truncate_text(&mut answer.answer, 96);
+            if let Some(note) = answer.note.as_mut() {
+                truncate_text(note, 64);
+            }
+        }
+    }
+    artifact.touched_files.truncate(2);
+    for file in &mut artifact.touched_files {
+        truncate_text(&mut file.path, 120);
+        truncate_text(&mut file.action, 16);
+        if let Some(origin) = file.origin.as_mut() {
+            truncate_text(origin, 40);
+        }
+    }
+    artifact.active_plan.truncate(1);
+    for entry in &mut artifact.active_plan {
+        truncate_text(&mut entry.status, 24);
+        truncate_text(&mut entry.content, 120);
+    }
+    artifact.open_items.truncate(2);
+    for item in &mut artifact.open_items {
+        truncate_text(item, 120);
+    }
+    artifact.open_errors.truncate(1);
+    for error in &mut artifact.open_errors {
+        truncate_text(&mut error.source, 48);
+        if let Some(kind) = error.kind.as_mut() {
+            truncate_text(kind, 16);
+        }
+        error.paths.clear();
+        truncate_text(&mut error.error, 120);
+        if let Some(origin) = error.origin.as_mut() {
+            truncate_text(origin, 40);
+        }
+    }
+    if let Some(objective) = artifact.objective.as_mut() {
+        truncate_text(objective, 120);
     }
 }
 
