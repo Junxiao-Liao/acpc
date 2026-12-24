@@ -43,6 +43,8 @@ p256 = { version = "0.13", features = ["ecdh", "ecdsa", "pkcs8"] }
 aes-gcm = "0.10"
 hkdf = "0.12"
 rust-i18n = "4"
+process-wrap = { version = "10", default-features = false, features = ["tokio1", "process-group", "job-object", "creation-flags", "kill-on-drop"] }
+windows = { version = "0.62", features = ["Win32_System_Threading"] }
 
 [profile.release]
 lto = "thin"

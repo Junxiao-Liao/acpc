@@ -5,10 +5,11 @@ use std::process::Stdio;
 
 use anyhow::{Context, anyhow, ensure};
 use futures_util::{SinkExt, StreamExt};
+use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
 use rust_i18n::t;
 use serde_json::Value;
 use tokio::io::AsyncReadExt;
-use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
+use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
@@ -53,20 +54,22 @@ pub fn connect_process(
     process
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        .stderr(Stdio::piped());
     let command_label = format!("{program:?}", program = process.as_std().get_program());
-    let mut child = process.spawn().context(t!(SPAWN_FAILED).to_string())?;
+    let mut wrapped = CommandWrap::from(process);
+    wrapped.wrap(KillOnDrop);
+    apply_process_tree_wrappers(&mut wrapped);
+    let mut child = wrapped.spawn().context(t!(SPAWN_FAILED).to_string())?;
     let stdin = child
-        .stdin
+        .stdin()
         .take()
         .ok_or_else(|| anyhow!(t!(STDIN_UNAVAILABLE).to_string()))?;
     let stdout = child
-        .stdout
+        .stdout()
         .take()
         .ok_or_else(|| anyhow!(t!(STDOUT_UNAVAILABLE).to_string()))?;
     let stderr = child
-        .stderr
+        .stderr()
         .take()
         .ok_or_else(|| anyhow!(t!(STDERR_UNAVAILABLE).to_string()))?;
     let stderr_capture = StderrCapture::new();
@@ -96,6 +99,25 @@ pub fn connect_process(
     })
 }
 
+#[cfg(unix)]
+fn apply_process_tree_wrappers(wrapped: &mut CommandWrap) {
+    use process_wrap::tokio::ProcessGroup;
+
+    wrapped.wrap(ProcessGroup::leader());
+}
+
+#[cfg(windows)]
+fn apply_process_tree_wrappers(wrapped: &mut CommandWrap) {
+    use process_wrap::tokio::{CreationFlags, JobObject};
+    use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
+    wrapped.wrap(CreationFlags(CREATE_NO_WINDOW));
+    wrapped.wrap(JobObject);
+}
+
+#[cfg(not(any(unix, windows)))]
+fn apply_process_tree_wrappers(_wrapped: &mut CommandWrap) {}
+
 async fn drain_stderr(stderr: ChildStderr, capture: StderrCapture) {
     let mut reader = tokio::io::BufReader::new(stderr);
     let mut pending = String::new();
@@ -123,7 +145,7 @@ async fn drain_stderr(stderr: ChildStderr, capture: StderrCapture) {
 }
 
 struct Supervision {
-    child: Child,
+    child: Box<dyn ChildWrapper>,
     stdin: ChildStdin,
     stdout: ChildStdout,
     outgoing: mpsc::Receiver<Value>,
