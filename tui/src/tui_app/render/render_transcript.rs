@@ -10,12 +10,12 @@ use unicode_width::UnicodeWidthStr;
 use crate::tui_app::render_welcome::render_welcome;
 use crate::tui_app::render_workers::render_workers;
 use crate::tui_app::selection::{RenderedLine, apply_transcript_highlight};
-use crate::tui_app::state::{RenderMetrics, TuiState};
-use crate::tui_app::theme::text_faint_color;
+use crate::tui_app::state::{RenderMetrics, TranscriptCache, TranscriptItem, TuiState};
+use crate::tui_app::theme::{active_theme, text_faint_color};
 use crate::tui_app::transcript_folds::append_transcript_items;
 use crate::tui_app::ui_chrome::{
-    DividerId, DividerMetrics, HitTarget, ScrollZone, preserve_inner_spaces, render_divider,
-    render_scrollbar_always,
+    DividerId, DividerMetrics, HitMap, HitTarget, ScrollZone, preserve_inner_spaces,
+    render_divider, render_scrollbar_always,
 };
 
 pub(crate) fn render_body(
@@ -84,21 +84,12 @@ fn render_transcript(
     metrics
         .hit_map
         .push_scroll_zone(area, ScrollZone::Transcript);
-    let has_worker_streaming = state
-        .streaming
-        .worker_streaming
-        .values()
-        .any(|buffer| !buffer.thought.is_empty() || !buffer.assistant.is_empty());
-    if state.streaming.transcript.is_empty()
-        && state.streaming.streaming_assistant.is_empty()
-        && state.streaming.streaming_thought.is_empty()
-        && !has_worker_streaming
-    {
-        let content_area = Rect {
-            width: area.width.saturating_sub(1),
-            ..area
-        };
-        metrics.transcript_area = content_area;
+    let content_area = Rect {
+        width: area.width.saturating_sub(1),
+        ..area
+    };
+    metrics.transcript_area = content_area;
+    if transcript_is_empty(state) {
         render_welcome(frame, content_area, state, &mut metrics.hit_map);
         if !suppress_scrollbar
             && let Some(sb) =
@@ -109,26 +100,9 @@ fn render_transcript(
         return;
     }
 
-    let content_area = Rect {
-        width: area.width.saturating_sub(1),
-        ..area
-    };
-    metrics.transcript_area = content_area;
     let wrap_width = content_area.width.max(12) as usize;
-    let current_theme = crate::tui_app::theme::active_theme();
     let cache = &mut metrics.transcript_cache;
-    if cache.theme_id != Some(current_theme) {
-        cache.items.clear();
-        cache.item_lines.clear();
-        cache.item_blocks.clear();
-        cache.theme_id = Some(current_theme);
-        refresh_transcript_cache(state, wrap_width, cache);
-    } else if cache.version != state.streaming.transcript_version
-        || cache.wrap_width != wrap_width
-        || cache.full_detail != state.streaming.full_detail
-    {
-        refresh_transcript_cache(state, wrap_width, cache);
-    }
+    update_transcript_cache(state, wrap_width, cache);
     let total_lines = cache.lines.len();
     let viewport_h = content_area.height as usize;
     let max_scroll = total_lines.saturating_sub(viewport_h);
@@ -138,65 +112,20 @@ fn render_transcript(
         state.viewport.scroll_top.min(max_scroll)
     };
     let end_line = (start_line + viewport_h).min(total_lines);
+    let visible = cache.lines.get(start_line..end_line).unwrap_or_default();
 
-    for (offset, line) in cache.lines[start_line..end_line].iter().enumerate() {
-        if let Some(fold_key) = line.fold_key {
-            let row_y = content_area.y + offset as u16;
-            metrics.hit_map.push_target(
-                Rect::new(content_area.x, row_y, content_area.width, 1),
-                HitTarget::TranscriptFold(fold_key),
-            );
-        }
-        if let Some(key) = &line.streaming_thought_key {
-            let row_y = content_area.y + offset as u16;
-            metrics.hit_map.push_target(
-                Rect::new(content_area.x, row_y, content_area.width, 1),
-                HitTarget::StreamingThought(key.clone()),
-            );
-        }
-        if let Some(key) = &line.tool_card_key {
-            let row_y = content_area.y + offset as u16;
-            metrics.hit_map.push_target(
-                Rect::new(content_area.x, row_y, content_area.width, 1),
-                HitTarget::ToolCard(key.clone()),
-            );
-        }
-        if let Some(session_id) = &line.worker_session {
-            let row_y = content_area.y + offset as u16;
-            metrics.hit_map.push_target(
-                Rect::new(content_area.x, row_y, content_area.width, 1),
-                HitTarget::WorkerInspector(session_id.clone()),
-            );
-        }
-        if let Some(block_idx) = line.copy_block
-            && let Some(copy_span) = line.line.spans.last()
-        {
-            let row_y = content_area.y + offset as u16;
-            let copy_w = copy_span.content.as_ref().width() as u16;
-            let copy_x = content_area.x
-                + line
-                    .line
-                    .spans
-                    .iter()
-                    .take(line.line.spans.len().saturating_sub(1))
-                    .map(|span| span.content.as_ref().width() as u16)
-                    .sum::<u16>();
-            if copy_x.saturating_add(copy_w) <= content_area.x.saturating_add(content_area.width) {
-                metrics.hit_map.push_target(
-                    Rect::new(copy_x, row_y, copy_w, 1),
-                    HitTarget::CopyCodeBlock(block_idx),
-                );
-            }
-        }
+    for (offset, line) in visible.iter().enumerate() {
+        let row_area = Rect::new(
+            content_area.x,
+            content_area.y + offset as u16,
+            content_area.width,
+            1,
+        );
+        push_line_targets(&mut metrics.hit_map, line, row_area);
     }
-
-    let highlighted = apply_transcript_highlight(
-        &cache.lines[start_line..end_line],
-        start_line,
-        state.viewport.drag_selection.as_ref(),
-    );
-    let visible_lines = highlighted.into_iter().collect::<Vec<_>>();
-    frame.render_widget(Paragraph::new(visible_lines), content_area);
+    let highlighted =
+        apply_transcript_highlight(visible, start_line, state.viewport.drag_selection.as_ref());
+    frame.render_widget(Paragraph::new(highlighted), content_area);
     preserve_inner_spaces(frame, content_area);
 
     if !suppress_scrollbar
@@ -216,98 +145,160 @@ fn render_transcript(
     metrics.total_lines = total_lines;
 }
 
+fn transcript_is_empty(state: &TuiState) -> bool {
+    let streaming = &state.streaming;
+    streaming.transcript.is_empty()
+        && streaming.streaming_assistant.is_empty()
+        && streaming.streaming_thought.is_empty()
+        && streaming
+            .worker_streaming
+            .values()
+            .all(|buffer| buffer.thought.is_empty() && buffer.assistant.is_empty())
+}
+
+fn push_line_targets(hit_map: &mut HitMap, line: &RenderedLine, row_area: Rect) {
+    if let Some(fold_key) = line.fold_key {
+        hit_map.push_target(row_area, HitTarget::TranscriptFold(fold_key));
+    }
+    if let Some(key) = &line.streaming_thought_key {
+        hit_map.push_target(row_area, HitTarget::StreamingThought(key.clone()));
+    }
+    if let Some(key) = &line.tool_card_key {
+        hit_map.push_target(row_area, HitTarget::ToolCard(key.clone()));
+    }
+    if let Some(session_id) = &line.worker_session {
+        hit_map.push_target(row_area, HitTarget::WorkerInspector(session_id.clone()));
+    }
+    if let Some(block_idx) = line.copy_block
+        && let Some((copy_span, leading_spans)) = line.line.spans.split_last()
+    {
+        let copy_w = copy_span.content.as_ref().width() as u16;
+        let copy_x = row_area.x
+            + leading_spans
+                .iter()
+                .map(|span| span.content.as_ref().width() as u16)
+                .sum::<u16>();
+        if copy_x.saturating_add(copy_w) <= row_area.x.saturating_add(row_area.width) {
+            hit_map.push_target(
+                Rect::new(copy_x, row_area.y, copy_w, 1),
+                HitTarget::CopyCodeBlock(block_idx),
+            );
+        }
+    }
+}
+
 pub(crate) fn measure_transcript_lines(
     state: &TuiState,
     wrap_width: usize,
 ) -> (Vec<RenderedLine>, Vec<String>) {
-    build_transcript_lines(state, wrap_width)
+    let (item_lines, item_blocks): (Vec<_>, Vec<_>) = state
+        .streaming
+        .transcript
+        .iter()
+        .map(|item| wrap_block(item, wrap_width, state))
+        .unzip();
+    compose_transcript(state, wrap_width, &item_lines, &item_blocks)
 }
 
-fn refresh_transcript_cache(
-    state: &TuiState,
-    wrap_width: usize,
-    cache: &mut crate::tui_app::state::TranscriptCache,
-) {
-    let mut item_lines = Vec::with_capacity(state.streaming.transcript.len());
-    let mut item_blocks = Vec::with_capacity(state.streaming.transcript.len());
-    let new_len = state.streaming.transcript.len();
+fn update_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut TranscriptCache) {
+    let current_theme = active_theme();
+    if cache.theme_id != Some(current_theme) {
+        cache.items.clear();
+        cache.item_lines.clear();
+        cache.item_blocks.clear();
+        cache.theme_id = Some(current_theme);
+        refresh_transcript_cache(state, wrap_width, cache);
+    } else if cache.version != state.streaming.transcript_version
+        || cache.wrap_width != wrap_width
+        || cache.full_detail != state.streaming.full_detail
+    {
+        refresh_transcript_cache(state, wrap_width, cache);
+    }
+}
+
+pub(super) fn shared_edge_lengths<T: PartialEq>(left: &[T], right: &[T]) -> (usize, usize) {
+    let prefix = left.iter().zip(right).take_while(|(l, r)| l == r).count();
+    let suffix = left
+        .iter()
+        .skip(prefix)
+        .rev()
+        .zip(right.iter().skip(prefix).rev())
+        .take_while(|(l, r)| l == r)
+        .count();
+    (prefix, suffix)
+}
+
+fn cached_block<'a>(
+    cache: &'a TranscriptCache,
+    index: usize,
+    item: &TranscriptItem,
+) -> Option<(&'a Vec<RenderedLine>, &'a Vec<String>)> {
+    if cache.items.get(index) != Some(item) {
+        return None;
+    }
+    cache
+        .item_lines
+        .get(index)
+        .zip(cache.item_blocks.get(index))
+}
+
+fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut TranscriptCache) {
+    let transcript = &state.streaming.transcript;
+    let mut item_lines = Vec::with_capacity(transcript.len());
+    let mut item_blocks = Vec::with_capacity(transcript.len());
     let old_len = cache.items.len();
-    let mut prefix = 0usize;
-    while prefix < new_len.min(old_len) && state.streaming.transcript[prefix] == cache.items[prefix]
-    {
-        prefix += 1;
-    }
-    let mut suffix = 0usize;
-    while suffix < (new_len - prefix).min(old_len - prefix)
-        && state.streaming.transcript[new_len - 1 - suffix] == cache.items[old_len - 1 - suffix]
-    {
-        suffix += 1;
-    }
-    for (index, item) in state.streaming.transcript.iter().enumerate() {
-        let reusable = cache.wrap_width == wrap_width
-            && cache.full_detail == state.streaming.full_detail
-            && cache.expanded_tool_cards == state.streaming.expanded_tool_cards
-            && cache.focused_tool_card == state.streaming.focused_tool_card;
-        let old_index = if reusable && index < prefix {
+    let (prefix, suffix) = shared_edge_lengths(transcript, &cache.items);
+    let suffix_start = transcript.len().saturating_sub(suffix);
+    let reusable = cache.wrap_width == wrap_width
+        && cache.full_detail == state.streaming.full_detail
+        && cache.expanded_tool_cards == state.streaming.expanded_tool_cards
+        && cache.focused_tool_card == state.streaming.focused_tool_card;
+    for (index, item) in transcript.iter().enumerate() {
+        let old_index = if !reusable {
+            None
+        } else if index < prefix {
             Some(index)
-        } else if reusable && index >= new_len.saturating_sub(suffix) {
-            let offset = index - new_len.saturating_sub(suffix);
-            Some(old_len - suffix + offset).filter(|old| *old < old_len)
+        } else if index >= suffix_start {
+            Some(old_len - suffix + (index - suffix_start))
         } else {
             None
         };
-        if let Some(old_index) = old_index
-            && cache.items.get(old_index) == Some(item)
-            && cache.item_lines.get(old_index).is_some()
-            && cache.item_blocks.get(old_index).is_some()
-        {
-            item_lines.push(cache.item_lines[old_index].clone());
-            item_blocks.push(cache.item_blocks[old_index].clone());
-        } else {
-            let (lines, blocks) = wrap_block(item, wrap_width, state);
-            item_lines.push(lines);
-            item_blocks.push(blocks);
-        }
+        let (lines, blocks) = old_index
+            .and_then(|old_index| cached_block(cache, old_index, item))
+            .map_or_else(
+                || wrap_block(item, wrap_width, state),
+                |(lines, blocks)| (lines.clone(), blocks.clone()),
+            );
+        item_lines.push(lines);
+        item_blocks.push(blocks);
     }
-    let mut lines = Vec::new();
-    let mut code_blocks = Vec::new();
-    append_transcript_items(
-        &mut lines,
-        &mut code_blocks,
-        state,
-        &item_lines,
-        &item_blocks,
-        wrap_width,
-    );
-    append_streaming(state, wrap_width, &mut lines, &mut code_blocks);
+    let (lines, code_blocks) = compose_transcript(state, wrap_width, &item_lines, &item_blocks);
     cache.version = state.streaming.transcript_version;
     cache.wrap_width = wrap_width;
     cache.full_detail = state.streaming.full_detail;
     cache.expanded_tool_cards = state.streaming.expanded_tool_cards.clone();
     cache.focused_tool_card = state.streaming.focused_tool_card.clone();
-    cache.items = state.streaming.transcript.clone();
+    cache.items = transcript.clone();
     cache.item_lines = item_lines;
     cache.item_blocks = item_blocks;
     cache.lines = lines;
     cache.code_blocks = code_blocks;
 }
 
-fn build_transcript_lines(state: &TuiState, wrap_width: usize) -> (Vec<RenderedLine>, Vec<String>) {
-    let mut lines: Vec<RenderedLine> = Vec::new();
-    let mut code_blocks: Vec<String> = Vec::new();
-    let mut item_lines = Vec::with_capacity(state.streaming.transcript.len());
-    let mut item_blocks = Vec::with_capacity(state.streaming.transcript.len());
-    for item in &state.streaming.transcript {
-        let (block_lines, blocks) = wrap_block(item, wrap_width, state);
-        item_lines.push(block_lines);
-        item_blocks.push(blocks);
-    }
+fn compose_transcript(
+    state: &TuiState,
+    wrap_width: usize,
+    item_lines: &[Vec<RenderedLine>],
+    item_blocks: &[Vec<String>],
+) -> (Vec<RenderedLine>, Vec<String>) {
+    let mut lines = Vec::new();
+    let mut code_blocks = Vec::new();
     append_transcript_items(
         &mut lines,
         &mut code_blocks,
         state,
-        &item_lines,
-        &item_blocks,
+        item_lines,
+        item_blocks,
         wrap_width,
     );
     append_streaming(state, wrap_width, &mut lines, &mut code_blocks);

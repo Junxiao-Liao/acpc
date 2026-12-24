@@ -17,122 +17,88 @@ pub(crate) fn append_transcript_items(
     item_blocks: &[Vec<String>],
     wrap_width: usize,
 ) {
-    let mut index = 0usize;
-    while index < state.streaming.transcript.len() {
-        if matches!(
-            state.streaming.transcript[index],
-            TranscriptItem::Thought { .. }
-        ) {
-            let actor = item_actor(&state.streaming.transcript[index]);
-            let mut end = index + 1;
-            while end < state.streaming.transcript.len()
-                && matches!(
-                    state.streaming.transcript[end],
-                    TranscriptItem::Thought { .. }
-                )
-                && item_actor(&state.streaming.transcript[end]) == actor
-            {
-                end += 1;
+    let full_detail = state.streaming.full_detail;
+    let mut next_index = 0usize;
+    for group in state
+        .streaming
+        .transcript
+        .chunk_by(|left, right| shares_fold_group(left, right, full_detail))
+    {
+        let range = next_index..next_index + group.len();
+        next_index = range.end;
+        let blocks = item_lines
+            .get(range.clone())
+            .unwrap_or_default()
+            .iter()
+            .zip(item_blocks.get(range.clone()).unwrap_or_default());
+        match group {
+            [TranscriptItem::WorkerAnchor(_), ..] => {
+                append_worker_anchors(lines, state, group, wrap_width);
             }
-            if !state.streaming.full_detail {
-                let expanded = (index..end).any(|item_index| {
+            [TranscriptItem::Thought { .. }, ..] if !full_detail => {
+                let key = range.start;
+                let expanded = range.into_iter().any(|item_index| {
                     state
                         .streaming
                         .expanded_transcript_folds
                         .contains(&item_index)
                 });
-                lines.push(thought_fold_summary(
-                    &state.streaming.transcript[index..end],
-                    index,
-                    expanded,
-                    state.session.orchestration.is_some(),
-                ));
+                let show_actor = state.session.orchestration.is_some();
+                lines.push(thought_fold_summary(group, key, expanded, show_actor));
                 if expanded {
-                    for item_index in index..end {
-                        let mut block_lines = item_lines[item_index].clone();
-                        if !block_lines.is_empty() {
-                            block_lines.remove(0);
-                        }
-                        append_block(
-                            lines,
-                            code_blocks,
-                            block_lines,
-                            item_blocks[item_index].clone(),
-                        );
+                    for (block_lines, block_code) in blocks {
+                        let body_lines = block_lines.get(1..).unwrap_or_default();
+                        append_block(lines, code_blocks, body_lines, block_code);
                     }
                 }
-                index = end;
-                continue;
+            }
+            _ => {
+                for (block_lines, block_code) in blocks {
+                    append_block(lines, code_blocks, block_lines, block_code);
+                }
             }
         }
-        if matches!(
-            state.streaming.transcript[index],
-            TranscriptItem::WorkerAnchor(_)
-        ) {
-            let mut end = index + 1;
-            while end < state.streaming.transcript.len()
-                && matches!(
-                    state.streaming.transcript[end],
-                    TranscriptItem::WorkerAnchor(_)
-                )
-            {
-                end += 1;
-            }
-            append_worker_anchor_group(lines, state, index, end, wrap_width);
-            index = end;
-            continue;
-        }
-        append_block(
-            lines,
-            code_blocks,
-            item_lines[index].clone(),
-            item_blocks[index].clone(),
-        );
-        index += 1;
     }
 }
 
-fn append_worker_anchor_group(
+fn shares_fold_group(left: &TranscriptItem, right: &TranscriptItem, full_detail: bool) -> bool {
+    match (left, right) {
+        (TranscriptItem::WorkerAnchor(_), TranscriptItem::WorkerAnchor(_)) => true,
+        (
+            TranscriptItem::Thought { actor: left, .. },
+            TranscriptItem::Thought { actor: right, .. },
+        ) => !full_detail && left == right,
+        _ => false,
+    }
+}
+
+fn append_worker_anchors(
     lines: &mut Vec<RenderedLine>,
     state: &TuiState,
-    start: usize,
-    end: usize,
+    anchors: &[TranscriptItem],
     wrap_width: usize,
 ) {
-    let entries: Vec<(usize, String)> = state.streaming.transcript[start..end]
-        .iter()
-        .enumerate()
-        .filter_map(|(offset, item)| match item {
-            TranscriptItem::WorkerAnchor(session_id) => Some((start + offset, session_id.clone())),
-            _ => None,
-        })
-        .collect();
-    for (_, session_id) in &entries {
-        lines.extend(worker_anchor_lines(state, session_id, wrap_width));
+    for anchor in anchors {
+        if let TranscriptItem::WorkerAnchor(session_id) = anchor {
+            lines.extend(worker_anchor_lines(state, session_id, wrap_width));
+        }
     }
 }
 
 fn append_block(
     lines: &mut Vec<RenderedLine>,
     code_blocks: &mut Vec<String>,
-    block_lines: Vec<RenderedLine>,
-    blocks: Vec<String>,
+    block_lines: &[RenderedLine],
+    blocks: &[String],
 ) {
     let offset = code_blocks.len();
-    code_blocks.extend(blocks);
-    lines.extend(block_lines.into_iter().map(|mut line| {
+    code_blocks.extend_from_slice(blocks);
+    lines.extend(block_lines.iter().cloned().map(|mut line| {
         if let Some(block_idx) = line.copy_block.as_mut() {
             *block_idx += offset;
         }
         line
     }));
-}
-
-fn item_actor(item: &TranscriptItem) -> Option<&str> {
-    match item {
-        TranscriptItem::Thought { actor, .. } => actor.as_deref(),
-        _ => None,
-    }
 }
 
 fn thought_fold_summary(

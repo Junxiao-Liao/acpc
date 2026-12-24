@@ -2,12 +2,14 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use rust_i18n::t;
 
-use super::transcript_blocks::{ToolLine, ToolLineKind};
+use super::render_transcript::shared_edge_lengths;
+use super::transcript_blocks::{ToolLine, ToolLineKind, assistant_actor_line, thought_body_lines};
 use crate::strings::app;
-use crate::tui_app::markdown::{render_markdown_wrapped, wrap_source_plain};
+use crate::tui_app::markdown::render_markdown_wrapped;
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::TuiState;
-use crate::tui_app::theme::{text_faint_color, text_muted_style};
+use crate::tui_app::text_sanitize::sanitize_terminal_text;
+use crate::tui_app::theme::text_faint_color;
 use crate::tui_app::transcript_folds::line_count_label;
 
 pub(super) fn diff_detail_lines(diff: &crate::tui_app::state::ToolDiff) -> Vec<ToolLine> {
@@ -21,72 +23,50 @@ pub(super) fn diff_detail_lines(diff: &crate::tui_app::state::ToolDiff) -> Vec<T
         kind: ToolLineKind::DiffMeta,
     }];
     if !diff.patch.is_empty() {
-        for raw in diff.patch.lines() {
-            let line = crate::tui_app::text_sanitize::sanitize_terminal_text(raw);
-            let kind = if line.starts_with("+++")
-                || line.starts_with("---")
-                || line.starts_with("@@")
-                || line.starts_with("diff ")
-                || line.starts_with("index ")
-            {
-                ToolLineKind::DiffMeta
-            } else if line.starts_with('+') {
-                ToolLineKind::DiffAdd
-            } else if line.starts_with('-') {
-                ToolLineKind::DiffRemove
-            } else {
-                ToolLineKind::Output
-            };
-            lines.push(ToolLine { text: line, kind });
-        }
+        lines.extend(diff.patch.lines().map(patch_line));
         return lines;
     }
     let old_lines: Vec<&str> = diff.old_text.lines().collect();
     let new_lines: Vec<&str> = diff.new_text.lines().collect();
-    let mut prefix = 0usize;
-    while prefix < old_lines.len().min(new_lines.len()) && old_lines[prefix] == new_lines[prefix] {
-        prefix += 1;
-    }
-    let mut suffix = 0usize;
-    while suffix
-        < old_lines
-            .len()
-            .saturating_sub(prefix)
-            .min(new_lines.len().saturating_sub(prefix))
-        && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
-    {
-        suffix += 1;
-    }
-    let old_end = old_lines.len().saturating_sub(suffix);
-    let new_end = new_lines.len().saturating_sub(suffix);
-    let changed = old_end
-        .saturating_sub(prefix)
-        .max(new_end.saturating_sub(prefix));
-    for index in 0..changed {
-        if prefix + index < old_end {
+    let (prefix, suffix) = shared_edge_lengths(&old_lines, &new_lines);
+    let removed = old_lines
+        .get(prefix..old_lines.len() - suffix)
+        .unwrap_or_default();
+    let added = new_lines
+        .get(prefix..new_lines.len() - suffix)
+        .unwrap_or_default();
+    for index in 0..removed.len().max(added.len()) {
+        if let Some(line) = removed.get(index) {
             lines.push(ToolLine {
-                text: format!(
-                    "- {}",
-                    crate::tui_app::text_sanitize::sanitize_terminal_text(
-                        old_lines[prefix + index]
-                    )
-                ),
+                text: format!("- {}", sanitize_terminal_text(line)),
                 kind: ToolLineKind::DiffRemove,
             });
         }
-        if prefix + index < new_end {
+        if let Some(line) = added.get(index) {
             lines.push(ToolLine {
-                text: format!(
-                    "+ {}",
-                    crate::tui_app::text_sanitize::sanitize_terminal_text(
-                        new_lines[prefix + index]
-                    )
-                ),
+                text: format!("+ {}", sanitize_terminal_text(line)),
                 kind: ToolLineKind::DiffAdd,
             });
         }
     }
     lines
+}
+
+fn patch_line(raw: &str) -> ToolLine {
+    let text = sanitize_terminal_text(raw);
+    let is_meta = ["+++", "---", "@@", "diff ", "index "]
+        .iter()
+        .any(|marker| text.starts_with(marker));
+    let kind = if is_meta {
+        ToolLineKind::DiffMeta
+    } else if text.starts_with('+') {
+        ToolLineKind::DiffAdd
+    } else if text.starts_with('-') {
+        ToolLineKind::DiffRemove
+    } else {
+        ToolLineKind::Output
+    };
+    ToolLine { text, kind }
 }
 
 pub(super) fn concise_detail_indices(lines: &[ToolLine], status: &str) -> Vec<usize> {
@@ -250,19 +230,7 @@ fn append_live_thought(
     if !expanded {
         return;
     }
-    for raw in text.lines() {
-        let chunks = wrap_source_plain(raw, wrap_width.saturating_sub(4).max(8));
-        for (idx, chunk) in chunks.into_iter().enumerate() {
-            lines.push(RenderedLine::from_styled_spans(
-                4,
-                vec![
-                    Span::styled("  │ ", Style::default().fg(text_faint_color())),
-                    Span::styled(chunk, text_muted_style().add_modifier(Modifier::ITALIC)),
-                ],
-                (idx > 0).then_some(""),
-            ));
-        }
-    }
+    lines.extend(thought_body_lines(text, wrap_width));
 }
 
 fn append_live_assistant(
@@ -272,16 +240,11 @@ fn append_live_assistant(
     text: &str,
     actor: Option<&str>,
 ) {
-    if let Some(actor) = actor.filter(|actor| !actor.is_empty()) {
-        lines.push(RenderedLine::from_styled_spans(
-            2,
-            vec![
-                Span::styled("  ", Style::default().fg(text_faint_color())),
-                Span::styled(actor.to_owned(), Style::default().fg(text_faint_color())),
-            ],
-            None,
-        ));
-    }
+    lines.extend(
+        actor
+            .filter(|actor| !actor.is_empty())
+            .map(assistant_actor_line),
+    );
     let offset = code_blocks.len();
     let mut md = render_markdown_wrapped(text, wrap_width);
     for rendered in &mut md.lines {
