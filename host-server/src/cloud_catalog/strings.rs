@@ -69,6 +69,10 @@ pub(super) const HOSTED_CHAT_ATTEMPT_NOT_FOUND: &str = "cloud.hosted_chat_attemp
 pub(super) const HOSTED_CHAT_ATTEMPT_OUTCOME_UNKNOWN: &str =
     "cloud.hosted_chat_attempt_outcome_unknown";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+pub(super) const HOSTED_CHAT_ATTEMPT_HOST_RESTART: &str = "interrupted_by_host_restart";
+#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+pub(super) const HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN: &str = "server_shutdown";
+#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const REQUEST_ID_INPUT_CONFLICT: &str = "cloud.request_id_input_conflict";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const REQUESTED_HOSTED_TARGET_UNAVAILABLE: &str =

@@ -59,6 +59,21 @@ pub(crate) async fn load_attempt(
     }))
 }
 
+pub(crate) async fn fail_starting_attempts(
+    catalog: &CloudCatalog,
+    error: &str,
+) -> anyhow::Result<()> {
+    let mut db = catalog.db();
+    toasty::sql::statement(
+        "UPDATE chat_prompt_attempts SET status = 'failed', text = NULL, error = ?1, updated_at_ms = ?2 WHERE status = 'starting'",
+    )
+    .bind(error.to_owned())
+    .bind(crate::cloud_catalog::store::now_ms())
+    .exec(&mut db)
+    .await?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn insert_attempt(
     catalog: &CloudCatalog,

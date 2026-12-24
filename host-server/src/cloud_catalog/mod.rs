@@ -49,6 +49,14 @@ impl CatalogRoutes {
             Some(path) => Some(store::open(path).await?),
             None => None,
         };
+        #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+        if let Some(catalog) = catalog.as_ref() {
+            chat_turns::attempt_store::fail_starting_attempts(
+                catalog,
+                strings::HOSTED_CHAT_ATTEMPT_HOST_RESTART,
+            )
+            .await?;
+        }
         Ok(Self { catalog })
     }
 
