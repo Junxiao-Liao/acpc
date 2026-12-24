@@ -1,290 +1,267 @@
 use std::collections::BTreeMap;
 
 use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, Harness, RegistryResolution};
+use acpc_protocol::capabilities::HarnessLoginStatus;
 use crossterm::event::{KeyCode, KeyEvent};
 
 use rust_i18n::t;
 
 use crate::strings::connect;
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
-use crate::tui_app::form_input_connect::handle_connect_form_key;
+use crate::tui_app::form_input_connect::{handle_connect_form_key, take_connect_form_model_picker};
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{HarnessForm, Overlay};
+use crate::tui_app::overlay_state::{HarnessForm, Overlay, RunnerConsent};
 use crate::tui_app::state::TuiState;
 
 pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     let Some(Overlay::Connect(mut connect)) = state.overlay.overlay.take() else {
         return UiAction::None;
     };
-
-    if key.code == KeyCode::Esc {
-        if connect.loading {
-            state.overlay.overlay = Some(Overlay::Connect(connect));
+    let action = if key.code == KeyCode::Esc {
+        let Some(action) = close_connect_layer(state, &mut connect) else {
             return UiAction::None;
-        }
-        if state.cancel_pending_op() {
-            state.overlay.overlay = Some(Overlay::Connect(connect));
-            return UiAction::None;
-        }
-        if connect.pending_consent.take().is_some() {
-            state.overlay.overlay = Some(Overlay::Connect(connect));
-            return UiAction::None;
-        }
-        if connect.pending_delete.take().is_some() {
-            connect.status.clear();
-            state.overlay.overlay = Some(Overlay::Connect(connect));
-            return UiAction::None;
-        }
-        if connect.login.take().is_some() {
-            state.overlay.overlay = Some(Overlay::Connect(connect));
-            return UiAction::None;
-        }
-        if connect.form.take().is_some() {
-            state.overlay.overlay = Some(Overlay::Connect(connect));
-            return UiAction::None;
-        }
-        if connect.filtering {
-            connect.filtering = false;
-            state.overlay.overlay = Some(Overlay::Connect(connect));
-            return UiAction::None;
-        }
-        if !connect.filter.is_empty() {
-            connect.filter.clear();
-            connect.right_selected = 0;
-            connect.right_scroll = 0;
-            state.overlay.overlay = Some(Overlay::Connect(connect));
-            return UiAction::None;
-        }
-        if connect.first_run && connect.configured.is_empty() {
-            state.overlay.overlay = Some(Overlay::Connect(connect));
-            return UiAction::Quit;
-        }
-        return UiAction::None;
-    }
-
-    if connect.loading {
-        state.overlay.overlay = Some(Overlay::Connect(connect));
-        return UiAction::None;
-    }
-
-    if let Some((_, status)) = &connect.login {
-        let finished = matches!(
-            status,
-            acpc_protocol::capabilities::HarnessLoginStatus::Succeeded { .. }
-                | acpc_protocol::capabilities::HarnessLoginStatus::Failed { .. }
-        );
-        match key.code {
-            KeyCode::Enter if finished => {
-                connect.login = None;
-            }
-            KeyCode::Enter => {}
-            _ => {}
-        }
-        state.overlay.overlay = Some(Overlay::Connect(connect));
-        return UiAction::None;
-    }
-
-    if let Some(delete_id) = connect.pending_delete.clone() {
-        let action = match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
-                connect.pending_delete = None;
-                connect.status.clear();
-                UiAction::DeleteHarness(delete_id)
-            }
-            KeyCode::Char('n') | KeyCode::Char('N') => {
-                connect.pending_delete = None;
-                connect.status.clear();
-                UiAction::None
-            }
-            _ => UiAction::None,
         };
-        state.overlay.overlay = Some(Overlay::Connect(connect));
-        return action;
-    }
-
-    if let Some(consent) = connect.pending_consent.clone() {
-        let action = match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
-                connect.pending_consent = None;
-                UiAction::SaveHarness {
-                    original_id: None,
-                    id: consent.id,
-                    harness: Harness {
-                        command: consent.command,
-                        args: consent.args,
-                        env: BTreeMap::new(),
-                        login: None,
-                        consumer_subscription: false,
-                        default_model: None,
-                    },
-                    discovered_models: Vec::new(),
-                    discovered_effort_model: None,
-                    discovered_effort_options: Vec::new(),
-                    default_effort: None,
-                    auto_detect: false,
-                }
-            }
-            KeyCode::Char('n') | KeyCode::Char('N') => {
-                connect.pending_consent = None;
-                UiAction::None
-            }
-            _ => UiAction::None,
-        };
-        state.overlay.overlay = Some(Overlay::Connect(connect));
-        return action;
-    }
-
-    if connect.form.is_some() {
-        let action = handle_connect_form_key(&mut connect, key);
-        if let Some(mut picker) =
-            crate::tui_app::form_input_connect::take_connect_form_model_picker(&connect, &action)
-        {
-            picker.return_overlay = Some(Box::new(Overlay::Connect(connect)));
-            state.overlay.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
-            return UiAction::None;
+        action
+    } else if connect.loading {
+        UiAction::None
+    } else if let Some((_, status)) = &connect.login {
+        if key.code == KeyCode::Enter && login_finished(status) {
+            connect.login = None;
         }
-        state.overlay.overlay = Some(Overlay::Connect(connect));
-        return action;
-    }
-
-    if connect.filtering {
-        match key.code {
-            KeyCode::Enter | KeyCode::Char('/') => {
-                connect.filtering = false;
-                connect.active_pane = ConnectPane::Registry;
-                connect.clamp_selections();
-            }
-            _ => {
-                connect.filter.handle_key(key);
-                connect.right_selected = 0;
-                connect.right_scroll = 0;
-            }
-        }
-        state.overlay.overlay = Some(Overlay::Connect(connect));
-        return UiAction::None;
-    }
-
-    let action = handle_connect_list_key(&mut connect, key);
+        UiAction::None
+    } else if let Some(harness_id) = connect.pending_delete.clone() {
+        answer_delete_confirmation(&mut connect, harness_id, key.code)
+    } else if let Some(consent) = connect.pending_consent.clone() {
+        answer_runner_consent(&mut connect, *consent, key.code)
+    } else if connect.form.is_some() {
+        return handle_connect_form_layer(state, connect, key);
+    } else if connect.filtering {
+        handle_registry_filter_key(&mut connect, key);
+        UiAction::None
+    } else {
+        handle_connect_list_key(&mut connect, key)
+    };
     state.overlay.overlay = Some(Overlay::Connect(connect));
     action
 }
 
-fn handle_connect_list_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiAction {
+fn close_connect_layer(state: &mut TuiState, connect: &mut ConnectScreen) -> Option<UiAction> {
+    if connect.loading || state.cancel_pending_op() || connect.pending_consent.take().is_some() {
+        return Some(UiAction::None);
+    }
+    if connect.pending_delete.take().is_some() {
+        connect.status.clear();
+        return Some(UiAction::None);
+    }
+    if connect.login.take().is_some() || connect.form.take().is_some() {
+        return Some(UiAction::None);
+    }
+    if connect.filtering {
+        connect.filtering = false;
+        return Some(UiAction::None);
+    }
+    if !connect.filter.is_empty() {
+        connect.filter.clear();
+        connect.right_selected = 0;
+        connect.right_scroll = 0;
+        return Some(UiAction::None);
+    }
+    (connect.first_run && connect.configured.is_empty()).then_some(UiAction::Quit)
+}
+
+fn login_finished(status: &HarnessLoginStatus) -> bool {
+    matches!(
+        status,
+        HarnessLoginStatus::Succeeded { .. } | HarnessLoginStatus::Failed { .. }
+    )
+}
+
+fn confirmation_answer(code: KeyCode) -> Option<bool> {
+    match code {
+        KeyCode::Char('y' | 'Y') | KeyCode::Enter => Some(true),
+        KeyCode::Char('n' | 'N') => Some(false),
+        _ => None,
+    }
+}
+
+fn answer_delete_confirmation(
+    connect: &mut ConnectScreen,
+    harness_id: String,
+    code: KeyCode,
+) -> UiAction {
+    let Some(confirmed) = confirmation_answer(code) else {
+        return UiAction::None;
+    };
+    connect.pending_delete = None;
+    connect.status.clear();
+    if confirmed {
+        UiAction::DeleteHarness(harness_id)
+    } else {
+        UiAction::None
+    }
+}
+
+fn answer_runner_consent(
+    connect: &mut ConnectScreen,
+    consent: RunnerConsent,
+    code: KeyCode,
+) -> UiAction {
+    let Some(confirmed) = confirmation_answer(code) else {
+        return UiAction::None;
+    };
+    connect.pending_consent = None;
+    if !confirmed {
+        return UiAction::None;
+    }
+    UiAction::SaveHarness {
+        original_id: None,
+        id: consent.id,
+        harness: Harness {
+            command: consent.command,
+            args: consent.args,
+            env: BTreeMap::new(),
+            login: None,
+            consumer_subscription: false,
+            default_model: None,
+        },
+        discovered_models: Vec::new(),
+        discovered_effort_model: None,
+        discovered_effort_options: Vec::new(),
+        default_effort: None,
+        auto_detect: false,
+    }
+}
+
+fn handle_connect_form_layer(
+    state: &mut TuiState,
+    mut connect: Box<ConnectScreen>,
+    key: KeyEvent,
+) -> UiAction {
+    let action = handle_connect_form_key(&mut connect, key);
+    if let Some(mut picker) = take_connect_form_model_picker(&connect, &action) {
+        picker.return_overlay = Some(Box::new(Overlay::Connect(connect)));
+        state.overlay.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
+        return UiAction::None;
+    }
+    state.overlay.overlay = Some(Overlay::Connect(connect));
+    action
+}
+
+fn handle_registry_filter_key(connect: &mut ConnectScreen, key: KeyEvent) {
     match key.code {
-        KeyCode::Left => {
-            connect.active_pane = ConnectPane::Configured;
-            UiAction::None
-        }
-        KeyCode::Right => {
+        KeyCode::Enter | KeyCode::Char('/') => {
+            connect.filtering = false;
             connect.active_pane = ConnectPane::Registry;
-            UiAction::None
+            connect.clamp_selections();
         }
+        _ => {
+            connect.filter.handle_key(key);
+            connect.right_selected = 0;
+            connect.right_scroll = 0;
+        }
+    }
+}
+
+fn selection_delta(code: KeyCode) -> Option<isize> {
+    match code {
+        KeyCode::Up => Some(-1),
+        KeyCode::Down => Some(1),
+        KeyCode::PageUp => Some(-8),
+        KeyCode::PageDown => Some(8),
+        KeyCode::Home => Some(isize::MIN / 2),
+        KeyCode::End => Some(isize::MAX / 2),
+        _ => None,
+    }
+}
+
+fn handle_connect_list_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiAction {
+    if let Some(delta) = selection_delta(key.code) {
+        move_selection(connect, delta);
+        return UiAction::None;
+    }
+    match key.code {
+        KeyCode::Char('s') => return UiAction::SyncRegistry,
+        KeyCode::Char('p') => return probe_selected_client(connect),
+        KeyCode::Char('l') => return login_selected_client(connect),
+        KeyCode::Enter => return activate_selected_row(connect),
+        KeyCode::Left => connect.active_pane = ConnectPane::Configured,
+        KeyCode::Right => connect.active_pane = ConnectPane::Registry,
         KeyCode::Char('/') => {
             connect.active_pane = ConnectPane::Registry;
             connect.filtering = true;
-            UiAction::None
         }
-        KeyCode::Char('n') => {
+        KeyCode::Char('n') => connect.form = Some(Box::new(HarnessForm::empty())),
+        KeyCode::Char('e') => edit_selected_client(connect),
+        KeyCode::Char('d') | KeyCode::Delete => request_client_deletion(connect),
+        _ => {}
+    }
+    UiAction::None
+}
+
+fn edit_selected_client(connect: &mut ConnectScreen) {
+    let Some((id, harness)) = connect.selected_configured() else {
+        return;
+    };
+    let models = connect.harness_models.get(id).cloned().unwrap_or_default();
+    let default_effort = connect.harness_model_efforts.get(id).and_then(|efforts| {
+        harness
+            .default_model
+            .as_ref()
+            .and_then(|model| efforts.get(model))
+            .or_else(|| efforts.get(DEFAULT_MODEL_EFFORT_KEY))
+            .cloned()
+    });
+    let form = HarnessForm::from_existing(id, harness, models, default_effort);
+    connect.form = Some(Box::new(form));
+}
+
+fn probe_selected_client(connect: &ConnectScreen) -> UiAction {
+    connect
+        .selected_configured()
+        .map_or(UiAction::None, |(id, harness)| UiAction::ProbeHarness {
+            label: id.clone(),
+            harness_id: Some(id.clone()),
+            harness: harness.clone(),
+            in_form: false,
+        })
+}
+
+fn login_selected_client(connect: &mut ConnectScreen) -> UiAction {
+    let Some((id, harness)) = connect.selected_configured() else {
+        return UiAction::None;
+    };
+    if harness.login.is_some() {
+        return UiAction::StartLogin(id.clone());
+    }
+    connect.status = t!(connect::NO_LOGIN_COMMAND, id = id).into_owned();
+    connect.status_is_error = true;
+    UiAction::None
+}
+
+fn request_client_deletion(connect: &mut ConnectScreen) {
+    let Some((id, _)) = connect.selected_configured().cloned() else {
+        return;
+    };
+    connect.status = t!(connect::CONFIRM_DELETE, id = id).into_owned();
+    connect.status_is_error = true;
+    connect.pending_delete = Some(id);
+}
+
+fn activate_selected_row(connect: &mut ConnectScreen) -> UiAction {
+    if connect.active_pane == ConnectPane::Registry {
+        return activate_registry_row(connect, connect.right_selected);
+    }
+    match connect.left_selected {
+        0 => {
             connect.form = Some(Box::new(HarnessForm::empty()));
             UiAction::None
         }
-        KeyCode::Char('s') => UiAction::SyncRegistry,
-        KeyCode::Up => {
-            move_selection(connect, -1);
-            UiAction::None
-        }
-        KeyCode::Down => {
-            move_selection(connect, 1);
-            UiAction::None
-        }
-        KeyCode::PageUp => {
-            move_selection(connect, -8);
-            UiAction::None
-        }
-        KeyCode::PageDown => {
-            move_selection(connect, 8);
-            UiAction::None
-        }
-        KeyCode::Home => {
-            move_selection(connect, isize::MIN / 2);
-            UiAction::None
-        }
-        KeyCode::End => {
-            move_selection(connect, isize::MAX / 2);
-            UiAction::None
-        }
-        KeyCode::Char('e') => {
-            let selected = connect
-                .selected_configured()
-                .map(|(id, harness)| (id.clone(), harness.clone()));
-            if let Some((id, harness)) = selected {
-                let models = connect.harness_models.get(&id).cloned().unwrap_or_default();
-                let default_effort = connect.harness_model_efforts.get(&id).and_then(|efforts| {
-                    harness
-                        .default_model
-                        .as_ref()
-                        .and_then(|model| efforts.get(model))
-                        .or_else(|| efforts.get(DEFAULT_MODEL_EFFORT_KEY))
-                        .cloned()
-                });
-                connect.form = Some(Box::new(HarnessForm::from_existing(
-                    &id,
-                    &harness,
-                    models,
-                    default_effort,
-                )));
-            }
-            UiAction::None
-        }
-        KeyCode::Char('p') => {
-            if let Some((id, harness)) = connect.selected_configured() {
-                return UiAction::ProbeHarness {
-                    label: id.clone(),
-                    harness_id: Some(id.clone()),
-                    harness: harness.clone(),
-                    in_form: false,
-                };
-            }
-            UiAction::None
-        }
-        KeyCode::Char('l') => {
-            let selected = connect
-                .selected_configured()
-                .map(|(id, harness)| (id.clone(), harness.login.is_some()));
-            if let Some((id, has_login)) = selected {
-                if has_login {
-                    return UiAction::StartLogin(id);
-                }
-                connect.status = t!(connect::NO_LOGIN_COMMAND, id = id).into_owned();
-                connect.status_is_error = true;
-            }
-            UiAction::None
-        }
-        KeyCode::Char('d') | KeyCode::Delete => {
-            let selected = connect.selected_configured().map(|(id, _)| id.clone());
-            if let Some(id) = selected {
-                connect.pending_delete = Some(id.clone());
-                connect.status = t!(connect::CONFIRM_DELETE, id = id).into_owned();
-                connect.status_is_error = true;
-            }
-            UiAction::None
-        }
-        KeyCode::Enter => match connect.active_pane {
-            ConnectPane::Configured => {
-                if connect.left_selected == 0 {
-                    connect.form = Some(Box::new(HarnessForm::empty()));
-                    UiAction::None
-                } else if connect.left_selected == 1 {
-                    UiAction::SyncRegistry
-                } else if let Some((id, _)) = connect.selected_configured() {
-                    UiAction::SelectDefaultHarness(id.clone())
-                } else {
-                    UiAction::None
-                }
-            }
-            ConnectPane::Registry => activate_registry_row(connect, connect.right_selected),
-        },
-        _ => UiAction::None,
+        1 => UiAction::SyncRegistry,
+        _ => connect
+            .selected_configured()
+            .map_or(UiAction::None, |(id, _)| {
+                UiAction::SelectDefaultHarness(id.clone())
+            }),
     }
 }
 
@@ -336,16 +313,15 @@ pub(crate) fn activate_registry_row(connect: &mut ConnectScreen, index: usize) -
     };
     match &agent.resolution {
         RegistryResolution::LocalBinary { command, args } => {
-            connect.pending_consent =
-                Some(Box::new(crate::tui_app::overlay_state::RunnerConsent {
-                    id: agent.id.clone(),
-                    name: agent.name.clone(),
-                    runner: t!(connect::RUNNER_LOCAL_BINARY).into_owned(),
-                    package: String::new(),
-                    command: command.clone(),
-                    args: args.clone(),
-                    runner_available: true,
-                }));
+            connect.pending_consent = Some(Box::new(RunnerConsent {
+                id: agent.id.clone(),
+                name: agent.name.clone(),
+                runner: t!(connect::RUNNER_LOCAL_BINARY).into_owned(),
+                package: String::new(),
+                command: command.clone(),
+                args: args.clone(),
+                runner_available: true,
+            }));
             UiAction::None
         }
         RegistryResolution::PackageRunner {
@@ -355,16 +331,15 @@ pub(crate) fn activate_registry_row(connect: &mut ConnectScreen, index: usize) -
             args,
             runner_available,
         } => {
-            connect.pending_consent =
-                Some(Box::new(crate::tui_app::overlay_state::RunnerConsent {
-                    id: agent.id.clone(),
-                    name: agent.name.clone(),
-                    runner: runner.clone(),
-                    package: package.clone(),
-                    command: command.clone(),
-                    args: args.clone(),
-                    runner_available: *runner_available,
-                }));
+            connect.pending_consent = Some(Box::new(RunnerConsent {
+                id: agent.id.clone(),
+                name: agent.name.clone(),
+                runner: runner.clone(),
+                package: package.clone(),
+                command: command.clone(),
+                args: args.clone(),
+                runner_available: *runner_available,
+            }));
             UiAction::None
         }
         RegistryResolution::Unavailable { .. } => {

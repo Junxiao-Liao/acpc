@@ -1,28 +1,26 @@
 use std::borrow::Cow;
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 
+use super::connect_configured_render::render_configured_pane;
 use super::connect_registry_render::render_registry_pane;
 use crate::strings::{app, connect};
-use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::connect_form_render::{
     render_connect_login_view, render_consent_view, render_harness_form_view,
 };
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
-use crate::tui_app::overlay_state::format_cmd_line;
-use crate::tui_app::state::{ToastKind, TuiState};
+use crate::tui_app::render::spinner_frame;
+use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    SPINNER, accent_color, accent_style, err_color, ok_color, text_color, text_faint_color,
-    text_muted_color, text_muted_style, tool_color,
+    accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_style,
 };
 use crate::tui_app::ui_chrome::{
-    DividerId, DividerMetrics, HitMap, HitTarget, ScrollZone, full_row, render_divider,
-    render_screen_chrome, render_scrollbar,
+    DividerId, DividerMetrics, HitMap, HitTarget, render_divider, render_screen_chrome, toast_color,
 };
 
 pub(crate) fn render_connect_screen(
@@ -38,60 +36,30 @@ pub(crate) fn render_connect_screen(
         t!(connect::BREADCRUMB)
     };
     let breadcrumbs: &[&str] = &["acpc", crumb.as_ref()];
-    let mut right_spans = Vec::new();
-    if connect.loading {
-        let spin = SPINNER[(state.viewport.tick as usize) % SPINNER.len()];
-        right_spans.push(Span::styled(
-            t!(connect::LOADING_CLIENTS, spin = spin),
-            accent_style().add_modifier(Modifier::BOLD),
-        ));
-    } else if let Some(toast) = state
-        .notifications
-        .toast
-        .as_ref()
-        .filter(|toast| toast.message != connect.status)
-    {
-        let color = match toast.kind {
-            ToastKind::Info => tool_color(),
-            ToastKind::Success => ok_color(),
-            ToastKind::Error => err_color(),
-        };
-        right_spans.push(Span::styled(
-            format!("{} ", toast.message),
-            Style::default().fg(color),
-        ));
-    } else if !connect.configured.is_empty() {
-        right_spans.push(Span::styled(
-            t!(connect::CLIENT_COUNT, count = connect.configured.len()),
-            text_muted_style(),
-        ));
-    }
-
+    let right_spans = connect_header_status(state, connect).into_iter().collect();
     let hints = build_connect_hints(connect);
     let body = render_screen_chrome(frame, area, breadcrumbs, right_spans, &hints, hit_map);
     if body.height < 4 || body.width < 20 {
         return;
     }
 
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(3),
-            Constraint::Length(u16::from(!connect.status.is_empty())),
-        ])
-        .split(body);
+    let [content_area, status_area] = Layout::vertical([
+        Constraint::Min(3),
+        Constraint::Length(u16::from(!connect.status.is_empty())),
+    ])
+    .areas(body);
 
     if let Some(consent) = &connect.pending_consent {
-        render_consent_view(frame, sections[0], consent, hit_map);
+        render_consent_view(frame, content_area, consent, hit_map);
     } else if let Some((harness, status)) = &connect.login {
-        render_connect_login_view(frame, sections[0], harness, status, hit_map);
+        render_connect_login_view(frame, content_area, harness, status, hit_map);
     } else if let Some(form) = &connect.form {
-        render_harness_form_view(frame, sections[0], state, form, hit_map);
+        render_harness_form_view(frame, content_area, state, form, hit_map);
     } else {
-        render_connect_panes(frame, sections[0], state, connect, hit_map);
+        render_connect_panes(frame, content_area, state, connect, hit_map);
     }
 
-    if !connect.status.is_empty() && sections[1].height > 0 {
+    if !connect.status.is_empty() && status_area.height > 0 {
         let color = if connect.status_is_error {
             err_color()
         } else {
@@ -102,70 +70,114 @@ pub(crate) fn render_connect_screen(
                 format!("  {}", connect.status),
                 Style::default().fg(color),
             ))),
-            sections[1],
+            status_area,
         );
     }
 }
 
-fn build_connect_hints(
-    connect: &ConnectScreen,
-) -> Vec<(&'static str, Cow<'static, str>, Option<HitTarget>)> {
+fn connect_header_status(state: &TuiState, connect: &ConnectScreen) -> Option<Span<'static>> {
+    if connect.loading {
+        return Some(Span::styled(
+            t!(connect::LOADING_CLIENTS, spin = spinner_frame(state)),
+            accent_style().add_modifier(Modifier::BOLD),
+        ));
+    }
+    if let Some(toast) = state
+        .notifications
+        .toast
+        .as_ref()
+        .filter(|toast| toast.message != connect.status)
+    {
+        return Some(Span::styled(
+            format!("{} ", toast.message),
+            Style::default().fg(toast_color(toast.kind)),
+        ));
+    }
+    (!connect.configured.is_empty()).then(|| {
+        Span::styled(
+            t!(connect::CLIENT_COUNT, count = connect.configured.len()),
+            text_muted_style(),
+        )
+    })
+}
+
+type ConnectHint = (&'static str, Cow<'static, str>, Option<HitTarget>);
+
+fn build_connect_hints(connect: &ConnectScreen) -> Vec<ConnectHint> {
     if connect.pending_consent.is_some() {
-        return vec![
-            (
-                "Enter/y",
-                t!(app::HINT_CONFIRM),
-                Some(HitTarget::ConnectConsentConfirm),
-            ),
-            (
-                "Esc/n",
-                t!(app::HINT_CANCEL),
-                Some(HitTarget::ConnectConsentCancel),
-            ),
-        ];
-    }
-    if connect.login.is_some() {
-        return vec![("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay))];
-    }
-    if connect.form.is_some() {
-        return vec![
-            ("↑↓", t!(app::HINT_MOVE), None),
-            ("←→", t!(app::HINT_CURSOR_BUTTON), None),
-            (
-                "Enter",
-                t!(app::HINT_NEXT_SAVE),
-                Some(HitTarget::FormSaveButton),
-            ),
-            (
-                "Esc",
-                t!(app::HINT_CANCEL),
-                Some(HitTarget::FormCancelButton),
-            ),
-        ];
-    }
-    if connect.filtering {
-        return vec![
+        consent_hints()
+    } else if connect.login.is_some() {
+        vec![close_hint()]
+    } else if connect.form.is_some() {
+        harness_form_hints()
+    } else if connect.filtering {
+        vec![
             ("Enter", t!(app::HINT_APPLY_FILTER), None),
             ("Esc", t!(app::HINT_CANCEL), Some(HitTarget::CloseOverlay)),
-        ];
+        ]
+    } else {
+        match connect.active_pane {
+            ConnectPane::Configured => configured_pane_hints(),
+            ConnectPane::Registry => registry_pane_hints(),
+        }
     }
-    match connect.active_pane {
-        ConnectPane::Configured => vec![
-            ("Enter", t!(app::HINT_ACTIVATE), None),
-            ("e", t!(app::HINT_EDIT), None),
-            ("l", t!(app::HINT_LOGIN), None),
-            ("p", t!(app::HINT_PROBE), None),
-            ("Del", t!(app::HINT_DELETE), None),
-            ("←→", t!(app::HINT_PANE), None),
-            ("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay)),
-        ],
-        ConnectPane::Registry => vec![
-            ("Enter", t!(app::HINT_ADD_CLIENT), None),
-            ("/", t!(app::HINT_FILTER), None),
-            ("←→", t!(app::HINT_PANE), None),
-            ("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay)),
-        ],
-    }
+}
+
+fn close_hint() -> ConnectHint {
+    ("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay))
+}
+
+fn consent_hints() -> Vec<ConnectHint> {
+    vec![
+        (
+            "Enter/y",
+            t!(app::HINT_CONFIRM),
+            Some(HitTarget::ConnectConsentConfirm),
+        ),
+        (
+            "Esc/n",
+            t!(app::HINT_CANCEL),
+            Some(HitTarget::ConnectConsentCancel),
+        ),
+    ]
+}
+
+fn harness_form_hints() -> Vec<ConnectHint> {
+    vec![
+        ("↑↓", t!(app::HINT_MOVE), None),
+        ("←→", t!(app::HINT_CURSOR_BUTTON), None),
+        (
+            "Enter",
+            t!(app::HINT_NEXT_SAVE),
+            Some(HitTarget::FormSaveButton),
+        ),
+        (
+            "Esc",
+            t!(app::HINT_CANCEL),
+            Some(HitTarget::FormCancelButton),
+        ),
+    ]
+}
+
+fn configured_pane_hints() -> Vec<ConnectHint> {
+    vec![
+        ("Enter", t!(app::HINT_ACTIVATE), None),
+        ("e", t!(app::HINT_EDIT), None),
+        ("l", t!(app::HINT_LOGIN), None),
+        ("p", t!(app::HINT_PROBE), None),
+        ("Del", t!(app::HINT_DELETE), None),
+        ("←→", t!(app::HINT_PANE), None),
+        close_hint(),
+    ]
+}
+
+fn registry_pane_hints() -> Vec<ConnectHint> {
+    vec![
+        ("Enter", t!(app::HINT_ADD_CLIENT), None),
+        ("/", t!(app::HINT_FILTER), None),
+        ("←→", t!(app::HINT_PANE), None),
+        close_hint(),
+    ]
 }
 
 fn render_connect_panes(
@@ -241,171 +253,4 @@ pub(super) fn render_pane_header(frame: &mut Frame<'_>, area: Rect, title: &str,
         ])),
         area,
     );
-}
-
-fn render_configured_pane(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &TuiState,
-    connect: &ConnectScreen,
-    hit_map: &mut HitMap,
-) {
-    let focused = connect.active_pane == ConnectPane::Configured;
-    hit_map.push_scroll_zone(area, ScrollZone::ConnectLeft);
-    render_pane_header(
-        frame,
-        Rect::new(area.x, area.y, area.width, 1),
-        t!(connect::PANE_CONFIGURED).as_ref(),
-        focused,
-    );
-    let inner = Rect::new(
-        area.x,
-        area.y + 1,
-        area.width,
-        area.height.saturating_sub(1),
-    );
-    if inner.height == 0 || inner.width < 8 {
-        return;
-    }
-    hit_map.push_scroll_zone(inner, ScrollZone::ConnectLeft);
-
-    let content_w = inner.width.saturating_sub(1) as usize;
-    let mut rows: Vec<(Line<'static>, HitTarget)> = Vec::new();
-
-    let add_sel = focused && connect.left_selected == 0;
-    rows.push((
-        full_row(
-            add_sel,
-            content_w,
-            t!(connect::ADD_CUSTOM).as_ref(),
-            "",
-            tool_color(),
-            text_faint_color(),
-        ),
-        HitTarget::ConnectAddCustom,
-    ));
-
-    let sync_sel = focused && connect.left_selected == 1;
-    let sync_label = if matches!(
-        state.pending_op_kind(),
-        Some(PendingOpKind::SyncingRegistry)
-    ) {
-        let spin = SPINNER[(state.viewport.tick as usize) % SPINNER.len()];
-        t!(connect::SYNCING_REGISTRY, spin = spin).into_owned()
-    } else if connect.registry_synced_at_ms.is_some() {
-        t!(connect::REFRESH_REGISTRY).into_owned()
-    } else {
-        t!(connect::SYNC_REGISTRY).into_owned()
-    };
-    rows.push((
-        full_row(
-            sync_sel,
-            content_w,
-            &sync_label,
-            "",
-            accent_color(),
-            text_faint_color(),
-        ),
-        HitTarget::ConnectSyncRegistry,
-    ));
-
-    if connect.configured.is_empty() {
-        rows.push((
-            Line::from(Span::styled(
-                t!(connect::NO_CLIENTS),
-                Style::default().fg(text_faint_color()),
-            )),
-            HitTarget::ConnectAddCustom,
-        ));
-    } else {
-        for (idx, (id, harness)) in connect.configured.iter().enumerate() {
-            let sel = focused && connect.left_selected == idx + 2;
-            let is_active = state.session.harness == *id;
-            let model_tag = harness.default_model().map_or_else(
-                || t!(connect::MODEL_TAG_DEFAULT).into_owned(),
-                |m| t!(connect::MODEL_TAG, model = m).into_owned(),
-            );
-            let cached_count = connect.harness_models.get(id).map_or(0, Vec::len);
-            let left = if is_active {
-                format!("● {id}")
-            } else {
-                format!("  {id}")
-            };
-            let cmd = format_cmd_line(&harness.command, &harness.args);
-            let probing = matches!(
-                state.pending_op_kind(),
-                Some(PendingOpKind::ProbingHarness(probing_id)) if probing_id == id
-            );
-            let mut right = if cached_count > 0 {
-                format!("{model_tag} ({cached_count}) · {cmd}")
-            } else {
-                format!("{model_tag} · {cmd}")
-            };
-            if probing {
-                let spin = SPINNER[(state.viewport.tick as usize) % SPINNER.len()];
-                right = t!(connect::PROBING_INLINE, spin = spin, right = right).into_owned();
-            }
-            rows.push((
-                full_row(
-                    sel,
-                    content_w,
-                    &left,
-                    &right,
-                    if is_active { ok_color() } else { text_color() },
-                    text_muted_color(),
-                ),
-                HitTarget::ConnectConfiguredRow(idx),
-            ));
-        }
-    }
-
-    let view_h = inner.height as usize;
-    let max_scroll = rows.len().saturating_sub(view_h);
-    let mut scroll = connect.left_scroll.min(max_scroll);
-    if focused {
-        if connect.left_selected < scroll {
-            scroll = connect.left_selected;
-        } else if view_h > 0 && connect.left_selected >= scroll + view_h {
-            scroll = (connect.left_selected + 1)
-                .saturating_sub(view_h)
-                .min(max_scroll);
-        }
-    }
-    let visible_lines: Vec<Line<'static>> = rows
-        .iter()
-        .skip(scroll)
-        .take(view_h)
-        .enumerate()
-        .map(|(offset, (line, target))| {
-            hit_map.push_target(
-                Rect::new(
-                    inner.x,
-                    inner.y + offset as u16,
-                    inner.width.saturating_sub(1),
-                    1,
-                ),
-                target.clone(),
-            );
-            line.clone()
-        })
-        .collect();
-    frame.render_widget(
-        Paragraph::new(visible_lines),
-        Rect::new(
-            inner.x,
-            inner.y,
-            inner.width.saturating_sub(1),
-            inner.height,
-        ),
-    );
-    if let Some(sb) = render_scrollbar(
-        frame,
-        inner,
-        rows.len(),
-        view_h,
-        scroll,
-        state.viewport.active_scrollbar_drag == Some(ScrollZone::ConnectLeft),
-    ) {
-        hit_map.push_scrollbar(ScrollZone::ConnectLeft, sb);
-    }
 }

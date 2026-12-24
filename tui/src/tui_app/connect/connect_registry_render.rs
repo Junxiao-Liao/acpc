@@ -1,4 +1,4 @@
-use acpc_core::RegistryResolution;
+use acpc_core::{RegistryAgentCandidate, RegistryResolution};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -11,12 +11,17 @@ use crate::strings::connect;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::overlay_state::format_cmd_line;
+use crate::tui_app::render::spinner_frame;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    SPINNER, accent_color, ok_color, row_focus_bg, surface_bg, text_faint_color, text_muted_color,
+    accent_color, ok_color, row_focus_bg, surface_bg, text_faint_color, text_muted_color,
     warn_color,
 };
-use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, full_row, render_scrollbar};
+use crate::tui_app::ui_chrome::{
+    HitMap, HitTarget, ScrollZone, full_row, render_scrollbar, scroll_to_selection,
+};
+
+const FILTER_LABEL_WIDTH: u16 = 13;
 
 pub(super) fn render_registry_pane(
     frame: &mut Frame<'_>,
@@ -60,61 +65,13 @@ pub(super) fn render_registry_pane(
     );
     hit_map.push_target(filter_area, HitTarget::ConnectFilterInput);
     hit_map.push_scroll_zone(list_area, ScrollZone::ConnectRight);
+    render_registry_filter(frame, filter_area, connect);
 
-    let filter_bg = if connect.filtering {
-        row_focus_bg()
-    } else {
-        surface_bg()
-    };
-    let mut filter_spans = vec![Span::styled(
-        t!(connect::FILTER_LABEL),
-        Style::default()
-            .fg(if connect.filtering {
-                accent_color()
-            } else {
-                text_muted_color()
-            })
-            .bg(filter_bg)
-            .add_modifier(Modifier::BOLD),
-    )];
-    filter_spans.extend(connect.filter.render_spans(
-        connect.filtering,
-        t!(connect::FILTER_PLACEHOLDER).as_ref(),
-        false,
-        inner.width.saturating_sub(13) as usize,
-        filter_bg,
-    ));
-    frame.render_widget(Paragraph::new(Line::from(filter_spans)), filter_area);
-    if connect.filtering {
-        let cursor_x = filter_area.x.saturating_add(
-            13 + connect
-                .filter
-                .cursor_visual_col(filter_area.width.saturating_sub(13) as usize)
-                as u16,
-        );
-        if cursor_x < filter_area.x.saturating_add(filter_area.width) {
-            frame.set_cursor_position((cursor_x, filter_area.y));
-        }
-    }
-
-    let reg_list = connect.filtered_registry();
-    if reg_list.is_empty() {
-        let msg = if matches!(
-            state.pending_op_kind(),
-            Some(PendingOpKind::SyncingRegistry)
-        ) {
-            let spin = SPINNER[(state.viewport.tick as usize) % SPINNER.len()];
-            t!(connect::SYNCING_REGISTRY_INDENTED, spin = spin).into_owned()
-        } else if connect.registry_synced_at_ms.is_none() {
-            t!(connect::REGISTRY_NOT_SYNCED).into_owned()
-        } else if connect.filter.is_empty() {
-            t!(connect::REGISTRY_ALL_CONFIGURED).into_owned()
-        } else {
-            t!(connect::REGISTRY_NO_MATCH, query = connect.filter.value()).into_owned()
-        };
+    let agents = connect.filtered_registry();
+    if agents.is_empty() {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                msg,
+                empty_registry_message(state, connect),
                 Style::default().fg(text_faint_color()),
             )))
             .wrap(Wrap { trim: false }),
@@ -122,91 +79,152 @@ pub(super) fn render_registry_pane(
         );
         return;
     }
+    render_registry_list(frame, list_area, state, connect, &agents, hit_map);
+}
 
-    let view_h = list_area.height as usize;
-    let content_w = list_area.width.saturating_sub(1) as usize;
-    let max_scroll = reg_list.len().saturating_sub(view_h);
-    let mut scroll = connect.right_scroll.min(max_scroll);
-    if focused && !connect.filtering {
-        if connect.right_selected < scroll {
-            scroll = connect.right_selected;
-        } else if view_h > 0 && connect.right_selected >= scroll + view_h {
-            scroll = (connect.right_selected + 1)
-                .saturating_sub(view_h)
-                .min(max_scroll);
+fn render_registry_filter(frame: &mut Frame<'_>, area: Rect, connect: &ConnectScreen) {
+    let (background, label_color) = if connect.filtering {
+        (row_focus_bg(), accent_color())
+    } else {
+        (surface_bg(), text_muted_color())
+    };
+    let query_width = area.width.saturating_sub(FILTER_LABEL_WIDTH) as usize;
+    let mut spans = vec![Span::styled(
+        t!(connect::FILTER_LABEL),
+        Style::default()
+            .fg(label_color)
+            .bg(background)
+            .add_modifier(Modifier::BOLD),
+    )];
+    spans.extend(connect.filter.render_spans(
+        connect.filtering,
+        t!(connect::FILTER_PLACEHOLDER).as_ref(),
+        false,
+        query_width,
+        background,
+    ));
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    if connect.filtering {
+        let cursor_x = area.x.saturating_add(
+            FILTER_LABEL_WIDTH + connect.filter.cursor_visual_col(query_width) as u16,
+        );
+        if cursor_x < area.x.saturating_add(area.width) {
+            frame.set_cursor_position((cursor_x, area.y));
         }
     }
-    let mut lines = Vec::with_capacity(view_h);
-    for (offset, agent) in reg_list.iter().skip(scroll).take(view_h).enumerate() {
-        let abs_idx = scroll + offset;
-        let selected = focused && !connect.filtering && abs_idx == connect.right_selected;
-        let (badge, detail, color) = match &agent.resolution {
-            RegistryResolution::LocalBinary { command, args } => (
-                t!(connect::BADGE_PATH),
-                format_cmd_line(command, args),
-                ok_color(),
-            ),
-            RegistryResolution::PackageRunner {
-                runner,
-                runner_available,
-                command,
-                args,
-                ..
-            } => {
-                let tag = match (runner.as_str(), *runner_available) {
-                    ("uvx", true) => t!(connect::BADGE_UVX),
-                    ("uvx", false) => t!(connect::BADGE_UVX_MISSING),
-                    (_, true) => t!(connect::BADGE_NPX),
-                    (_, false) => t!(connect::BADGE_NPX_MISSING),
-                };
-                (tag, format_cmd_line(command, args), warn_color())
-            }
-            RegistryResolution::Unavailable {
-                expected_binary, ..
-            } => {
-                let info = expected_binary
-                    .as_deref()
-                    .map(|bin| t!(connect::INSTALL_BINARY, bin = bin).into_owned())
-                    .or_else(|| agent.website.clone())
-                    .unwrap_or_else(|| t!(connect::MANUAL_SETUP).into_owned());
-                (t!(connect::BADGE_MANUAL), info, text_faint_color())
-            }
-        };
-        lines.push(full_row(
-            selected,
-            content_w,
-            &format!("+ {} {badge}", agent.id),
-            &format!("{} · {detail}", agent.name),
-            color,
-            text_muted_color(),
-        ));
+}
+
+fn empty_registry_message(state: &TuiState, connect: &ConnectScreen) -> String {
+    let message = if matches!(
+        state.pending_op_kind(),
+        Some(PendingOpKind::SyncingRegistry)
+    ) {
+        t!(
+            connect::SYNCING_REGISTRY_INDENTED,
+            spin = spinner_frame(state)
+        )
+    } else if connect.registry_synced_at_ms.is_none() {
+        t!(connect::REGISTRY_NOT_SYNCED)
+    } else if connect.filter.is_empty() {
+        t!(connect::REGISTRY_ALL_CONFIGURED)
+    } else {
+        t!(connect::REGISTRY_NO_MATCH, query = connect.filter.value())
+    };
+    message.into_owned()
+}
+
+fn render_registry_list(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &TuiState,
+    connect: &ConnectScreen,
+    agents: &[&RegistryAgentCandidate],
+    hit_map: &mut HitMap,
+) {
+    let highlights_selection = connect.active_pane == ConnectPane::Registry && !connect.filtering;
+    let viewport_rows = area.height as usize;
+    let row_area_width = area.width.saturating_sub(1);
+    let scroll = if highlights_selection {
+        scroll_to_selection(
+            connect.right_scroll,
+            connect.right_selected,
+            agents.len(),
+            viewport_rows,
+        )
+    } else {
+        connect
+            .right_scroll
+            .min(agents.len().saturating_sub(viewport_rows))
+    };
+    let mut lines = Vec::with_capacity(viewport_rows);
+    for (offset, agent) in agents.iter().skip(scroll).take(viewport_rows).enumerate() {
+        let index = scroll + offset;
+        let selected = highlights_selection && index == connect.right_selected;
+        lines.push(registry_agent_row(agent, selected, row_area_width as usize));
         hit_map.push_target(
-            Rect::new(
-                list_area.x,
-                list_area.y + offset as u16,
-                list_area.width.saturating_sub(1),
-                1,
-            ),
-            HitTarget::ConnectRegistryRow(abs_idx),
+            Rect::new(area.x, area.y + offset as u16, row_area_width, 1),
+            HitTarget::ConnectRegistryRow(index),
         );
     }
     frame.render_widget(
         Paragraph::new(lines),
-        Rect::new(
-            list_area.x,
-            list_area.y,
-            list_area.width.saturating_sub(1),
-            list_area.height,
-        ),
+        Rect::new(area.x, area.y, row_area_width, area.height),
     );
     if let Some(sb) = render_scrollbar(
         frame,
-        list_area,
-        reg_list.len(),
-        view_h,
+        area,
+        agents.len(),
+        viewport_rows,
         scroll,
         state.viewport.active_scrollbar_drag == Some(ScrollZone::ConnectRight),
     ) {
         hit_map.push_scrollbar(ScrollZone::ConnectRight, sb);
     }
+}
+
+fn registry_agent_row(
+    agent: &RegistryAgentCandidate,
+    selected: bool,
+    width: usize,
+) -> Line<'static> {
+    let (badge, detail, color) = match &agent.resolution {
+        RegistryResolution::LocalBinary { command, args } => (
+            t!(connect::BADGE_PATH),
+            format_cmd_line(command, args),
+            ok_color(),
+        ),
+        RegistryResolution::PackageRunner {
+            runner,
+            runner_available,
+            command,
+            args,
+            ..
+        } => {
+            let badge = match (runner.as_str(), *runner_available) {
+                ("uvx", true) => t!(connect::BADGE_UVX),
+                ("uvx", false) => t!(connect::BADGE_UVX_MISSING),
+                (_, true) => t!(connect::BADGE_NPX),
+                (_, false) => t!(connect::BADGE_NPX_MISSING),
+            };
+            (badge, format_cmd_line(command, args), warn_color())
+        }
+        RegistryResolution::Unavailable {
+            expected_binary, ..
+        } => {
+            let install = expected_binary
+                .as_deref()
+                .map(|bin| t!(connect::INSTALL_BINARY, bin = bin).into_owned())
+                .or_else(|| agent.website.clone())
+                .unwrap_or_else(|| t!(connect::MANUAL_SETUP).into_owned());
+            (t!(connect::BADGE_MANUAL), install, text_faint_color())
+        }
+    };
+    full_row(
+        selected,
+        width,
+        &format!("+ {} {badge}", agent.id),
+        &format!("{} · {detail}", agent.name),
+        color,
+        text_muted_color(),
+    )
 }

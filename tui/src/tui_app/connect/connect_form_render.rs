@@ -1,6 +1,8 @@
+use std::borrow::Cow;
+
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use rust_i18n::t;
@@ -10,14 +12,19 @@ pub(crate) use super::connect_consent_render::{render_connect_login_view, render
 use crate::strings::{app, connect};
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessFormSlot};
+use crate::tui_app::render::spinner_frame;
 use crate::tui_app::state::TuiState;
+use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
-    SPINNER, accent_color, err_color, err_style, ok_color, ok_style, row_focus_bg, surface_bg,
+    accent_color, err_color, err_style, ok_color, ok_style, row_focus_bg, surface_bg,
     text_faint_color, text_muted_color, text_muted_style, tool_color, warn_color,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, button_span, full_row, panel_block, styled_field_row,
 };
+
+const FIELD_LABEL_WIDTH: usize = 18;
+const FIELD_VALUE_OFFSET: u16 = 20;
 
 pub(crate) fn render_harness_form_view(
     frame: &mut Frame<'_>,
@@ -37,12 +44,39 @@ pub(crate) fn render_harness_form_view(
         return;
     }
 
-    let w = inner.width as usize;
-    let field_w = w.saturating_sub(24).max(12);
-    let focused_slot = form.focused_slot();
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    let action_row = if form.show_advanced { 11usize } else { 8usize };
-    let focus_logical_row = match focused_slot {
+    let mut rows = HarnessFormRows {
+        form,
+        focused_slot: form.focused_slot(),
+        inner,
+        scroll: form_scroll(form, inner.height as usize),
+        field_width: (inner.width as usize).saturating_sub(24).max(12),
+        lines: Vec::new(),
+        hit_map,
+    };
+    rows.push_intro();
+    rows.push_command_row();
+    rows.push_model_row();
+    rows.push_login_row();
+    rows.lines.push(Line::raw(""));
+    rows.push_advanced_toggle();
+    if form.show_advanced {
+        rows.push_id_row();
+        rows.push_environment_row();
+        rows.push_consumer_subscription_row();
+    }
+    rows.lines.push(Line::raw(""));
+    rows.push_buttons(state);
+    rows.push_result_lines();
+    rows.render(frame);
+}
+
+fn form_action_row(form: &HarnessForm) -> usize {
+    if form.show_advanced { 11 } else { 8 }
+}
+
+fn form_scroll(form: &HarnessForm, viewport: usize) -> usize {
+    let action_row = form_action_row(form);
+    let focused_row = match form.focused_slot() {
         HarnessFormSlot::CommandLine => 2,
         HarnessFormSlot::DefaultModel => 3,
         HarnessFormSlot::Login => 4,
@@ -55,311 +89,314 @@ pub(crate) fn render_harness_form_view(
     let extra_rows =
         usize::from(form.probe_status.is_some()) * 2 + usize::from(!form.error.is_empty()) * 2;
     let total_rows = action_row + 1 + extra_rows;
-    let viewport = inner.height as usize;
     let max_scroll = total_rows.saturating_sub(viewport);
-    let scroll = focus_logical_row
+    focused_row
         .saturating_sub(viewport.saturating_sub(1))
-        .min(max_scroll);
-    let mut row_y = 0usize;
+        .min(max_scroll)
+}
 
-    let fallback_intro = t!(connect::FORM_INTRO);
-    let intro = if form.hint.is_empty() {
-        fallback_intro.as_ref()
-    } else {
-        form.hint.trim_start()
-    };
-    lines.push(Line::from(Span::styled(
-        format!("  {intro}"),
-        text_muted_style(),
-    )));
-    lines.push(Line::raw(""));
-    row_y += 2;
+struct HarnessFormRows<'a> {
+    form: &'a HarnessForm,
+    focused_slot: HarnessFormSlot,
+    inner: Rect,
+    scroll: usize,
+    field_width: usize,
+    lines: Vec<Line<'static>>,
+    hit_map: &'a mut HitMap,
+}
 
-    let derived = form.derived_id();
-    let cmd_focused = focused_slot == HarnessFormSlot::CommandLine;
-    let cmd_bg = if cmd_focused {
-        row_focus_bg()
-    } else {
-        surface_bg()
-    };
-    let mut cmd_spans = form.command_line.render_spans(
-        cmd_focused,
-        t!(connect::FORM_COMMAND_PLACEHOLDER).as_ref(),
-        false,
-        field_w,
-        cmd_bg,
-    );
-    if !derived.is_empty() {
-        cmd_spans.push(Span::styled(
-            t!(connect::FORM_DERIVED_ID, id = derived),
-            ok_style().bg(cmd_bg),
-        ));
-    }
-    let required_hint = t!(connect::FORM_REQUIRED);
-    lines.push(styled_field_row(
-        cmd_focused,
-        w,
-        t!(connect::FORM_FIELD_COMMAND).as_ref(),
-        18,
-        cmd_spans,
-        if derived.is_empty() {
-            required_hint.as_ref()
-        } else {
-            ""
-        },
-    ));
-    push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(0));
-    row_y += 1;
-
-    let model_focused = focused_slot == HarnessFormSlot::DefaultModel;
-    let model_bg = if model_focused {
-        row_focus_bg()
-    } else {
-        surface_bg()
-    };
-    let model_hint = if !form.probed_models.is_empty() {
-        t!(
-            connect::FORM_PICK_DISCOVERED,
-            count = form.probed_models.len()
-        )
-        .into_owned()
-    } else {
-        t!(connect::FORM_MODEL_HINT).into_owned()
-    };
-    let model_spans = form.default_model.render_spans(
-        model_focused,
-        t!(connect::FORM_MODEL_PLACEHOLDER).as_ref(),
-        false,
-        field_w,
-        model_bg,
-    );
-    lines.push(styled_field_row(
-        model_focused,
-        w,
-        t!(connect::FORM_FIELD_DEFAULT_MODEL).as_ref(),
-        18,
-        model_spans,
-        &model_hint,
-    ));
-    push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(1));
-    row_y += 1;
-
-    let login_focused = focused_slot == HarnessFormSlot::Login;
-    let login_bg = if login_focused {
-        row_focus_bg()
-    } else {
-        surface_bg()
-    };
-    lines.push(styled_field_row(
-        login_focused,
-        w,
-        t!(connect::FORM_FIELD_LOGIN).as_ref(),
-        18,
-        form.login.render_spans(
-            login_focused,
-            t!(connect::FORM_LOGIN_PLACEHOLDER).as_ref(),
-            false,
-            field_w,
-            login_bg,
-        ),
-        "",
-    ));
-    push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(4));
-    row_y += 1;
-
-    lines.push(Line::raw(""));
-    row_y += 1;
-
-    let adv_focused = focused_slot == HarnessFormSlot::ToggleAdvanced;
-    let adv_arrow = if form.show_advanced { "▾" } else { "▸" };
-    lines.push(full_row(
-        adv_focused,
-        w,
-        &format!("{adv_arrow} {}", t!(connect::FORM_ADVANCED_OPTIONS)),
-        t!(connect::FORM_TOGGLE_HINT).as_ref(),
-        tool_color(),
-        text_faint_color(),
-    ));
-    push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormToggleAdvanced);
-    row_y += 1;
-
-    if form.show_advanced {
-        let id_focused = focused_slot == HarnessFormSlot::IdOverride;
-        let id_bg = if id_focused {
+impl HarnessFormRows<'_> {
+    fn background(&self, slot: HarnessFormSlot) -> Color {
+        if self.focused_slot == slot {
             row_focus_bg()
         } else {
             surface_bg()
-        };
-        lines.push(styled_field_row(
-            id_focused,
-            w,
-            t!(connect::FORM_FIELD_HARNESS_ID).as_ref(),
-            18,
-            form.id_override.render_spans(
-                id_focused,
-                t!(connect::FORM_ID_AUTO, id = derived).as_ref(),
-                false,
-                field_w,
-                id_bg,
-            ),
-            t!(connect::FORM_ID_HINT).as_ref(),
-        ));
-        push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(2));
-        row_y += 1;
-
-        let env_focused = focused_slot == HarnessFormSlot::Env;
-        let env_bg = if env_focused {
-            row_focus_bg()
-        } else {
-            surface_bg()
-        };
-        lines.push(styled_field_row(
-            env_focused,
-            w,
-            t!(connect::FORM_FIELD_ENVIRONMENT).as_ref(),
-            18,
-            form.env.render_spans(
-                env_focused,
-                t!(connect::FORM_ENV_PLACEHOLDER).as_ref(),
-                false,
-                field_w,
-                env_bg,
-            ),
-            "",
-        ));
-        push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(3));
-        row_y += 1;
-
-        let sub_focused = focused_slot == HarnessFormSlot::ConsumerSub;
-        let sub_bg = if sub_focused {
-            row_focus_bg()
-        } else {
-            surface_bg()
-        };
-        let sub_text = if form.consumer_subscription {
-            t!(connect::FORM_CONSUMER_YES)
-        } else {
-            t!(connect::FORM_CONSUMER_NO)
-        };
-        lines.push(styled_field_row(
-            sub_focused,
-            w,
-            t!(connect::FORM_FIELD_CONSUMER_SUB).as_ref(),
-            18,
-            vec![Span::styled(
-                sub_text,
-                Style::default()
-                    .fg(if form.consumer_subscription {
-                        warn_color()
-                    } else {
-                        text_muted_color()
-                    })
-                    .bg(sub_bg),
-            )],
-            t!(connect::FORM_CONSUMER_TOGGLE_HINT).as_ref(),
-        ));
-        push_form_row_target(hit_map, inner, row_y, scroll, HitTarget::FormField(5));
-        row_y += 1;
-    }
-
-    lines.push(Line::raw(""));
-    row_y += 1;
-
-    let probe_label = if matches!(
-        state.pending_op_kind(),
-        Some(PendingOpKind::ProbingHarness(_))
-    ) {
-        let spin = SPINNER[(state.viewport.tick as usize) % SPINNER.len()];
-        t!(app::PROBING, spin = spin).into_owned()
-    } else {
-        t!(app::PROBE).into_owned()
-    };
-    let probe_span = button_span(
-        &probe_label,
-        focused_slot == HarnessFormSlot::Probe,
-        tool_color(),
-    );
-    let save_label = if matches!(state.pending_op_kind(), Some(PendingOpKind::SavingHarness)) {
-        let spin = SPINNER[(state.viewport.tick as usize) % SPINNER.len()];
-        t!(connect::FORM_SAVING, spin = spin).into_owned()
-    } else {
-        t!(app::SAVE).into_owned()
-    };
-    let save_span = button_span(
-        &save_label,
-        focused_slot == HarnessFormSlot::Save,
-        accent_color(),
-    );
-    let cancel_span = button_span(
-        t!(app::CANCEL).as_ref(),
-        focused_slot == HarnessFormSlot::Cancel,
-        text_muted_color(),
-    );
-    let probe_w = probe_span.content.as_ref().width() as u16;
-    let save_w = save_span.content.as_ref().width() as u16;
-    let cancel_w = cancel_span.content.as_ref().width() as u16;
-    let x0 = inner.x + 2;
-    if let Some(rect) = form_row_rect(inner, row_y, scroll) {
-        hit_map.push_target(
-            Rect::new(x0, rect.y, probe_w, 1),
-            HitTarget::FormProbeButton,
-        );
-        hit_map.push_target(
-            Rect::new(x0 + probe_w + 2, rect.y, save_w, 1),
-            HitTarget::FormSaveButton,
-        );
-        hit_map.push_target(
-            Rect::new(x0 + probe_w + save_w + 4, rect.y, cancel_w, 1),
-            HitTarget::FormCancelButton,
-        );
-    }
-    lines.push(Line::from(vec![
-        Span::raw("  "),
-        probe_span,
-        Span::raw("  "),
-        save_span,
-        Span::raw("  "),
-        cancel_span,
-    ]));
-
-    if let Some(probe) = &form.probe_status {
-        lines.push(Line::raw(""));
-        let (msg, color) = match probe {
-            Ok(summary) => (format!("  ✓ {summary}"), ok_color()),
-            Err(err) => (format!("  × {err}"), err_color()),
-        };
-        lines.push(Line::from(Span::styled(msg, Style::default().fg(color))));
-    }
-    if !form.error.is_empty() {
-        lines.push(Line::raw(""));
-        lines.push(Line::from(Span::styled(
-            format!("  × {}", form.error),
-            err_style(),
-        )));
-    }
-    let visible_lines: Vec<Line<'static>> = lines
-        .into_iter()
-        .skip(scroll)
-        .take(inner.height as usize)
-        .collect();
-    frame.render_widget(Paragraph::new(visible_lines), inner);
-    let cursor_target = match focused_slot {
-        HarnessFormSlot::CommandLine => Some((&form.command_line, 2)),
-        HarnessFormSlot::DefaultModel => Some((&form.default_model, 3)),
-        HarnessFormSlot::Login => Some((&form.login, 4)),
-        HarnessFormSlot::IdOverride if form.show_advanced => Some((&form.id_override, 7)),
-        HarnessFormSlot::Env if form.show_advanced => Some((&form.env, 8)),
-        _ => None,
-    };
-    if let Some((input, logical_row)) = cursor_target
-        && let Some(rect) = form_row_rect(inner, logical_row as usize, scroll)
-    {
-        let cursor_x = inner
-            .x
-            .saturating_add(20 + input.cursor_visual_col(field_w) as u16);
-        if cursor_x < inner.x.saturating_add(inner.width) {
-            frame.set_cursor_position((cursor_x, rect.y));
         }
+    }
+
+    fn input_spans(
+        &self,
+        slot: HarnessFormSlot,
+        input: &TextInput,
+        placeholder: &str,
+    ) -> Vec<Span<'static>> {
+        input.render_spans(
+            self.focused_slot == slot,
+            placeholder,
+            false,
+            self.field_width,
+            self.background(slot),
+        )
+    }
+
+    fn push_targeted_line(&mut self, line: Line<'static>, target: HitTarget) {
+        if let Some(rect) = form_row_rect(self.inner, self.lines.len(), self.scroll) {
+            self.hit_map.push_target(rect, target);
+        }
+        self.lines.push(line);
+    }
+
+    fn push_field_row(
+        &mut self,
+        slot: HarnessFormSlot,
+        field_index: usize,
+        label: &str,
+        value_spans: Vec<Span<'static>>,
+        hint: &str,
+    ) {
+        let line = styled_field_row(
+            self.focused_slot == slot,
+            self.inner.width as usize,
+            label,
+            FIELD_LABEL_WIDTH,
+            value_spans,
+            hint,
+        );
+        self.push_targeted_line(line, HitTarget::FormField(field_index));
+    }
+
+    fn push_intro(&mut self) {
+        let fallback_intro = t!(connect::FORM_INTRO);
+        let intro = if self.form.hint.is_empty() {
+            fallback_intro.as_ref()
+        } else {
+            self.form.hint.trim_start()
+        };
+        self.lines.push(Line::from(Span::styled(
+            format!("  {intro}"),
+            text_muted_style(),
+        )));
+        self.lines.push(Line::raw(""));
+    }
+
+    fn push_command_row(&mut self) {
+        let slot = HarnessFormSlot::CommandLine;
+        let mut spans = self.input_spans(
+            slot,
+            &self.form.command_line,
+            t!(connect::FORM_COMMAND_PLACEHOLDER).as_ref(),
+        );
+        let derived = self.form.derived_id();
+        let hint = if derived.is_empty() {
+            t!(connect::FORM_REQUIRED)
+        } else {
+            spans.push(Span::styled(
+                t!(connect::FORM_DERIVED_ID, id = derived),
+                ok_style().bg(self.background(slot)),
+            ));
+            Cow::Borrowed("")
+        };
+        self.push_field_row(
+            slot,
+            0,
+            t!(connect::FORM_FIELD_COMMAND).as_ref(),
+            spans,
+            hint.as_ref(),
+        );
+    }
+
+    fn push_model_row(&mut self) {
+        let slot = HarnessFormSlot::DefaultModel;
+        let spans = self.input_spans(
+            slot,
+            &self.form.default_model,
+            t!(connect::FORM_MODEL_PLACEHOLDER).as_ref(),
+        );
+        let discovered = self.form.probed_models.len();
+        let hint = if discovered > 0 {
+            t!(connect::FORM_PICK_DISCOVERED, count = discovered)
+        } else {
+            t!(connect::FORM_MODEL_HINT)
+        };
+        self.push_field_row(
+            slot,
+            1,
+            t!(connect::FORM_FIELD_DEFAULT_MODEL).as_ref(),
+            spans,
+            hint.as_ref(),
+        );
+    }
+
+    fn push_login_row(&mut self) {
+        let slot = HarnessFormSlot::Login;
+        let spans = self.input_spans(
+            slot,
+            &self.form.login,
+            t!(connect::FORM_LOGIN_PLACEHOLDER).as_ref(),
+        );
+        self.push_field_row(slot, 4, t!(connect::FORM_FIELD_LOGIN).as_ref(), spans, "");
+    }
+
+    fn push_advanced_toggle(&mut self) {
+        let arrow = if self.form.show_advanced {
+            "▾"
+        } else {
+            "▸"
+        };
+        let line = full_row(
+            self.focused_slot == HarnessFormSlot::ToggleAdvanced,
+            self.inner.width as usize,
+            &format!("{arrow} {}", t!(connect::FORM_ADVANCED_OPTIONS)),
+            t!(connect::FORM_TOGGLE_HINT).as_ref(),
+            tool_color(),
+            text_faint_color(),
+        );
+        self.push_targeted_line(line, HitTarget::FormToggleAdvanced);
+    }
+
+    fn push_id_row(&mut self) {
+        let slot = HarnessFormSlot::IdOverride;
+        let spans = self.input_spans(
+            slot,
+            &self.form.id_override,
+            t!(connect::FORM_ID_AUTO, id = self.form.derived_id()).as_ref(),
+        );
+        self.push_field_row(
+            slot,
+            2,
+            t!(connect::FORM_FIELD_HARNESS_ID).as_ref(),
+            spans,
+            t!(connect::FORM_ID_HINT).as_ref(),
+        );
+    }
+
+    fn push_environment_row(&mut self) {
+        let slot = HarnessFormSlot::Env;
+        let spans = self.input_spans(
+            slot,
+            &self.form.env,
+            t!(connect::FORM_ENV_PLACEHOLDER).as_ref(),
+        );
+        self.push_field_row(
+            slot,
+            3,
+            t!(connect::FORM_FIELD_ENVIRONMENT).as_ref(),
+            spans,
+            "",
+        );
+    }
+
+    fn push_consumer_subscription_row(&mut self) {
+        let slot = HarnessFormSlot::ConsumerSub;
+        let (text, color) = if self.form.consumer_subscription {
+            (t!(connect::FORM_CONSUMER_YES), warn_color())
+        } else {
+            (t!(connect::FORM_CONSUMER_NO), text_muted_color())
+        };
+        let value = Span::styled(text, Style::default().fg(color).bg(self.background(slot)));
+        self.push_field_row(
+            slot,
+            5,
+            t!(connect::FORM_FIELD_CONSUMER_SUB).as_ref(),
+            vec![value],
+            t!(connect::FORM_CONSUMER_TOGGLE_HINT).as_ref(),
+        );
+    }
+
+    fn push_buttons(&mut self, state: &TuiState) {
+        let probe_label = match state.pending_op_kind() {
+            Some(PendingOpKind::ProbingHarness(_)) => {
+                t!(app::PROBING, spin = spinner_frame(state))
+            }
+            _ => t!(app::PROBE),
+        };
+        let save_label = match state.pending_op_kind() {
+            Some(PendingOpKind::SavingHarness) => {
+                t!(connect::FORM_SAVING, spin = spinner_frame(state))
+            }
+            _ => t!(app::SAVE),
+        };
+        let buttons = [
+            (
+                HarnessFormSlot::Probe,
+                probe_label,
+                tool_color(),
+                HitTarget::FormProbeButton,
+            ),
+            (
+                HarnessFormSlot::Save,
+                save_label,
+                accent_color(),
+                HitTarget::FormSaveButton,
+            ),
+            (
+                HarnessFormSlot::Cancel,
+                t!(app::CANCEL),
+                text_muted_color(),
+                HitTarget::FormCancelButton,
+            ),
+        ];
+        let row_rect = form_row_rect(self.inner, self.lines.len(), self.scroll);
+        let mut x = self.inner.x;
+        let mut spans = Vec::new();
+        for (slot, label, color, target) in buttons {
+            let button = button_span(label.as_ref(), self.focused_slot == slot, color);
+            let width = button.content.as_ref().width() as u16;
+            x += 2;
+            if let Some(rect) = row_rect {
+                self.hit_map
+                    .push_target(Rect::new(x, rect.y, width, 1), target);
+            }
+            x += width;
+            spans.push(Span::raw("  "));
+            spans.push(button);
+        }
+        self.lines.push(Line::from(spans));
+    }
+
+    fn push_result_lines(&mut self) {
+        if let Some(probe) = &self.form.probe_status {
+            let (message, color) = match probe {
+                Ok(summary) => (format!("  ✓ {summary}"), ok_color()),
+                Err(error) => (format!("  × {error}"), err_color()),
+            };
+            self.lines.push(Line::raw(""));
+            self.lines.push(Line::from(Span::styled(
+                message,
+                Style::default().fg(color),
+            )));
+        }
+        if !self.form.error.is_empty() {
+            self.lines.push(Line::raw(""));
+            self.lines.push(Line::from(Span::styled(
+                format!("  × {}", self.form.error),
+                err_style(),
+            )));
+        }
+    }
+
+    fn cursor_input(&self) -> Option<(&TextInput, usize)> {
+        let form = self.form;
+        match self.focused_slot {
+            HarnessFormSlot::CommandLine => Some((&form.command_line, 2)),
+            HarnessFormSlot::DefaultModel => Some((&form.default_model, 3)),
+            HarnessFormSlot::Login => Some((&form.login, 4)),
+            HarnessFormSlot::IdOverride if form.show_advanced => Some((&form.id_override, 7)),
+            HarnessFormSlot::Env if form.show_advanced => Some((&form.env, 8)),
+            _ => None,
+        }
+    }
+
+    fn cursor_position(&self) -> Option<(u16, u16)> {
+        let (input, logical_row) = self.cursor_input()?;
+        let rect = form_row_rect(self.inner, logical_row, self.scroll)?;
+        let cursor_x = rect
+            .x
+            .saturating_add(FIELD_VALUE_OFFSET + input.cursor_visual_col(self.field_width) as u16);
+        (cursor_x < rect.x.saturating_add(rect.width)).then_some((cursor_x, rect.y))
+    }
+
+    fn render(self, frame: &mut Frame<'_>) {
+        if let Some(position) = self.cursor_position() {
+            frame.set_cursor_position(position);
+        }
+        let visible_lines: Vec<Line<'static>> = self
+            .lines
+            .into_iter()
+            .skip(self.scroll)
+            .take(self.inner.height as usize)
+            .collect();
+        frame.render_widget(Paragraph::new(visible_lines), self.inner);
     }
 }
 
@@ -373,16 +410,4 @@ fn form_row_rect(inner: Rect, logical_row: usize, scroll: usize) -> Option<Rect>
         inner.width,
         1,
     ))
-}
-
-fn push_form_row_target(
-    hit_map: &mut HitMap,
-    inner: Rect,
-    logical_row: usize,
-    scroll: usize,
-    target: HitTarget,
-) {
-    if let Some(rect) = form_row_rect(inner, logical_row, scroll) {
-        hit_map.push_target(rect, target);
-    }
 }
