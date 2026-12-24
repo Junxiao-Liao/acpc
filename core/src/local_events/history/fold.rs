@@ -6,6 +6,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 const MAX_SPARSE_STATE: usize = 256;
+const MAX_TERMINAL_SUBAGENTS: usize = 64;
 
 #[derive(Default)]
 pub(crate) struct SparseState {
@@ -21,6 +22,7 @@ impl SparseState {
                 "checkpoint state has duplicate sequences"
             );
         }
+        sparse.compact_terminal_subagents();
         Ok(sparse)
     }
 
@@ -103,15 +105,30 @@ impl SparseState {
             }
             _ => {}
         }
-        ensure!(
-            self.events.len() <= MAX_SPARSE_STATE,
-            "session sparse history state exceeds the supported limit"
-        );
+        self.compact_terminal_subagents();
         Ok(())
     }
 
     pub(crate) fn events(&self) -> Vec<SessionEvent> {
         self.events.values().cloned().collect()
+    }
+
+    fn compact_terminal_subagents(&mut self) {
+        if self.events.len() <= MAX_SPARSE_STATE {
+            return;
+        }
+        let terminal = self
+            .events
+            .iter()
+            .filter(|(_, event)| terminal_subagent_event(event))
+            .map(|(seq, _)| *seq)
+            .collect::<Vec<_>>();
+        let overflow = self.events.len().saturating_sub(MAX_SPARSE_STATE);
+        let excess_terminal = terminal.len().saturating_sub(MAX_TERMINAL_SUBAGENTS);
+        let remove_count = overflow.max(excess_terminal).min(terminal.len());
+        for seq in terminal.into_iter().take(remove_count) {
+            self.events.remove(&seq);
+        }
     }
 
     fn fold_update(
@@ -181,6 +198,25 @@ fn event_turn_id(event: &SessionEvent) -> Option<Uuid> {
         | Event::PromptFailed { turn_id, .. } => *turn_id,
         _ => None,
     }
+}
+
+fn terminal_subagent_event(event: &SessionEvent) -> bool {
+    let update = match &event.event {
+        Event::AgentUpdate { update } | Event::OrchestrationUpdate { update, .. } => update,
+        _ => return false,
+    };
+    if update.get("sessionUpdate").and_then(Value::as_str) != Some("subagent_update") {
+        return false;
+    }
+    let state = update.get("state");
+    state
+        .and_then(|state| state.get("state"))
+        .and_then(Value::as_str)
+        == Some("idle")
+        && state
+            .and_then(|state| state.get("stopReason"))
+            .and_then(Value::as_str)
+            .is_some()
 }
 
 fn usage_scope(event: &SessionEvent) -> Option<Option<String>> {
