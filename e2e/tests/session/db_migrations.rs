@@ -56,20 +56,10 @@ async fn assert_assignment_schema(world: &AcpcWorld) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn assert_legacy_preserved(world: &AcpcWorld) -> anyhow::Result<()> {
-    assert_eq!(db::user_version(&world.data_dir).await?, 4);
-    let store = db::open_store(&world.data_dir).await?;
-    let rows = store.replay(LEGACY_SESSION.parse()?, 0).await?;
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].seq, 1);
-    assert!(matches!(rows[0].event, Event::SessionCreated));
-    let harnesses = store.list_harnesses().await?;
-    let harness = &harnesses["legacy-harness"];
-    assert_eq!(harness.command, "/bin/legacy");
-    assert_eq!(
-        harness.env.get("LEGACY_FLAG").map(String::as_str),
-        Some("keep-me")
-    );
+async fn assert_legacy_settings(
+    world: &AcpcWorld,
+    store: &acpc_core::LocalEventStore,
+) -> anyhow::Result<()> {
     let settings = store.load_settings().await?;
     assert_eq!(settings.lead_harness.as_deref(), Some("legacy-harness"));
     assert_eq!(settings.approval_mode, "manual");
@@ -90,6 +80,24 @@ async fn assert_legacy_preserved(world: &AcpcWorld) -> anyhow::Result<()> {
     ] {
         assert!(columns.iter().any(|existing| existing == column));
     }
+    Ok(())
+}
+
+async fn assert_legacy_preserved(world: &AcpcWorld) -> anyhow::Result<()> {
+    assert_eq!(db::user_version(&world.data_dir).await?, 4);
+    let store = db::open_store(&world.data_dir).await?;
+    let rows = store.replay(LEGACY_SESSION.parse()?, 0).await?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].seq, 1);
+    assert!(matches!(rows[0].event, Event::SessionCreated));
+    let harnesses = store.list_harnesses().await?;
+    let harness = &harnesses["legacy-harness"];
+    assert_eq!(harness.command, "/bin/legacy");
+    assert_eq!(
+        harness.env.get("LEGACY_FLAG").map(String::as_str),
+        Some("keep-me")
+    );
+    assert_legacy_settings(world, &store).await?;
     assert_assignment_schema(world).await?;
     Ok(())
 }

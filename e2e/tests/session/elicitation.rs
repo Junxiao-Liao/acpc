@@ -52,11 +52,8 @@ fn accepted_content() -> Value {
     json!({"choice": "opt-b", "note": MARKER, "flag": true, "count": 4})
 }
 
-#[tokio::test]
-async fn interactive_form_validation_and_schema_redaction() {
-    let world = AcpcWorld::new();
-    let mut scenario = elicitation_scenario(&world, false);
-    scenario.prompts = vec![PromptScript {
+fn rejected_then_accepted_forms_prompt() -> PromptScript {
+    PromptScript {
         expect_text: Some("hello".into()),
         ack: None,
         steps: vec![
@@ -91,7 +88,70 @@ async fn interactive_form_validation_and_schema_redaction() {
             },
             Step::Finish { stop_reason: None },
         ],
-    }];
+    }
+}
+
+fn assert_redacted_form_history(events: &[Value]) {
+    let forms: Vec<&Value> = events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event["kind"].as_str(),
+                Some("elicitation_requested") | Some("elicitation_resolved")
+            )
+        })
+        .collect();
+    let kinds: Vec<&str> = forms
+        .iter()
+        .filter_map(|event| event["kind"].as_str())
+        .collect();
+    assert_eq!(
+        kinds,
+        vec!["elicitation_requested", "elicitation_resolved"],
+        "elicitation event sequence mismatch: {events:?}"
+    );
+    assert_eq!(forms[1]["outcome"].as_str(), Some("accepted"));
+    assert_eq!(
+        forms[0]["card"]["decision_id"].as_str(),
+        forms[1]["decision_id"].as_str(),
+        "elicitation decision id mismatch"
+    );
+    let serialized = serde_json::to_string(events).unwrap_or_default();
+    for forbidden in [
+        "default-note",
+        "opt-a",
+        "requestedSchema",
+        "Implementation details",
+    ] {
+        assert!(
+            !serialized.contains(forbidden),
+            "form schema material leaked {forbidden}: {serialized}"
+        );
+    }
+    let answers = forms[1]["answers"].as_array().cloned().unwrap_or_default();
+    let choice = answers
+        .iter()
+        .find(|row| row["question"].as_str() == Some("Approach"));
+    assert_eq!(
+        choice.and_then(|row| row["answer"].as_str()),
+        Some("opt-b"),
+        "chosen answer missing: {answers:?}"
+    );
+    let note = answers
+        .iter()
+        .find(|row| row["question"].as_str() == Some("note"));
+    assert_eq!(
+        note.and_then(|row| row["answer"].as_str()),
+        Some(MARKER),
+        "note answer missing: {answers:?}"
+    );
+}
+
+#[tokio::test]
+async fn interactive_form_validation_and_schema_redaction() {
+    let world = AcpcWorld::new();
+    let mut scenario = elicitation_scenario(&world, false);
+    scenario.prompts = vec![rejected_then_accepted_forms_prompt()];
     world.seed_fake_harness("elicit", &scenario);
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
@@ -145,59 +205,7 @@ async fn interactive_form_validation_and_schema_redaction() {
     world.assert_clean_fixture();
     let session_id = acpc_e2e::session_id_from_stderr(&stderr).expect("session id");
     let events = world.replay_events(&session_id, None).await;
-    let forms: Vec<&Value> = events
-        .iter()
-        .filter(|event| {
-            matches!(
-                event["kind"].as_str(),
-                Some("elicitation_requested") | Some("elicitation_resolved")
-            )
-        })
-        .collect();
-    let kinds: Vec<&str> = forms
-        .iter()
-        .filter_map(|event| event["kind"].as_str())
-        .collect();
-    assert_eq!(
-        kinds,
-        vec!["elicitation_requested", "elicitation_resolved"],
-        "elicitation event sequence mismatch: {events:?}"
-    );
-    assert_eq!(forms[1]["outcome"].as_str(), Some("accepted"));
-    assert_eq!(
-        forms[0]["card"]["decision_id"].as_str(),
-        forms[1]["decision_id"].as_str(),
-        "elicitation decision id mismatch"
-    );
-    let serialized = serde_json::to_string(&events).unwrap_or_default();
-    for forbidden in [
-        "default-note",
-        "opt-a",
-        "requestedSchema",
-        "Implementation details",
-    ] {
-        assert!(
-            !serialized.contains(forbidden),
-            "form schema material leaked {forbidden}: {serialized}"
-        );
-    }
-    let answers = forms[1]["answers"].as_array().cloned().unwrap_or_default();
-    let choice = answers
-        .iter()
-        .find(|row| row["question"].as_str() == Some("Approach"));
-    assert_eq!(
-        choice.and_then(|row| row["answer"].as_str()),
-        Some("opt-b"),
-        "chosen answer missing: {answers:?}"
-    );
-    let note = answers
-        .iter()
-        .find(|row| row["question"].as_str() == Some("note"));
-    assert_eq!(
-        note.and_then(|row| row["answer"].as_str()),
-        Some(MARKER),
-        "note answer missing: {answers:?}"
-    );
+    assert_redacted_form_history(&events);
 }
 
 #[tokio::test]

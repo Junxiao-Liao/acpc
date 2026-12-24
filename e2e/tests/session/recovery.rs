@@ -10,7 +10,7 @@ use acpc_e2e::orchestration_support::read_jsonl;
 use acpc_e2e::process_control::{kill_process, process_alive};
 use acpc_protocol::approvals::PermissionCard;
 use acpc_protocol::elicitation::{ElicitationCard, FormOutcome};
-use acpc_protocol::events::Event;
+use acpc_protocol::events::{Event, SessionEvent};
 use anyhow::Context;
 use serde_json::json;
 use uuid::Uuid;
@@ -215,48 +215,24 @@ fn dangling_events(
     ]
 }
 
-#[tokio::test]
-async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed_history()
--> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    let store = db::open_store(&world.data_dir).await?;
-    let session = Uuid::new_v4();
-    store
-        .create(
-            session,
-            world.workspace.to_str().context("workspace is not UTF-8")?,
-        )
-        .await?;
-    let completed_turn = Uuid::new_v4();
-    let submitted_turn = Uuid::new_v4();
-    let queued_turn = Uuid::new_v4();
-    let permission = Uuid::new_v4();
-    let elicitation = Uuid::new_v4();
-    let connection = db::connect(&world.data_dir).await?;
+async fn seed_running_assignment(
+    connection: &turso::Connection,
+    session: Uuid,
+) -> anyhow::Result<()> {
     connection
         .execute(
             "INSERT INTO subagent_assignments (handle, session_id, parent_scope, tier, worker_name, spawn_seq, harness_id, native_session_id, task_text, attempt, status, failure_class, last_summary, outcome_consumed, created_at_ms, updated_at_ms, ended_at_ms) VALUES ('orphaned-worker', ?1, 'root', 'worker', 'helper', 1, 'worker', 'native-child', 'interrupted task', 1, 'running', NULL, 'partial worker progress', 0, 1, 1, NULL)",
             [session.to_string()],
         )
         .await?;
-    store
-        .append_batch(
-            session,
-            dangling_events(
-                session,
-                completed_turn,
-                submitted_turn,
-                queued_turn,
-                permission,
-                elicitation,
-            ),
-        )
-        .await?;
-    let lease = store
-        .try_claim(session)
-        .await?
-        .context("fresh session was unexpectedly leased")?;
-    let events = store.replay(session, 0).await?;
+    Ok(())
+}
+
+fn assert_only_dangling_turns_failed(
+    events: &[SessionEvent],
+    submitted_turn: Uuid,
+    completed_turn: Uuid,
+) {
     let failures: Vec<_> = events
         .iter()
         .filter_map(|event| match &event.event {
@@ -277,19 +253,9 @@ async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed
             .any(|(turn_id, _)| *turn_id == Some(completed_turn)),
         "completed turn was rewritten: {events:?}"
     );
-    assert!(events.iter().any(|event| matches!(
-        &event.event,
-        Event::QueuedPromptDiscarded { turn_id } if *turn_id == queued_turn
-    )));
-    assert!(events.iter().any(|event| matches!(
-        &event.event,
-        Event::PermissionWithdrawn { decision_id } if *decision_id == permission
-    )));
-    assert!(events.iter().any(|event| matches!(
-        &event.event,
-        Event::ElicitationResolved { decision_id, outcome, .. }
-            if *decision_id == elicitation && matches!(*outcome, FormOutcome::Cancelled)
-    )));
+}
+
+fn assert_only_running_worker_orphaned(events: &[SessionEvent]) {
     let orphaned: Vec<_> = events
         .iter()
         .filter_map(|event| match &event.event {
@@ -319,6 +285,60 @@ async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed
         }),
         "terminal subagent was rewritten: {events:?}"
     );
+}
+
+#[tokio::test]
+async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed_history()
+-> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let store = db::open_store(&world.data_dir).await?;
+    let session = Uuid::new_v4();
+    store
+        .create(
+            session,
+            world.workspace.to_str().context("workspace is not UTF-8")?,
+        )
+        .await?;
+    let completed_turn = Uuid::new_v4();
+    let submitted_turn = Uuid::new_v4();
+    let queued_turn = Uuid::new_v4();
+    let permission = Uuid::new_v4();
+    let elicitation = Uuid::new_v4();
+    let connection = db::connect(&world.data_dir).await?;
+    seed_running_assignment(&connection, session).await?;
+    store
+        .append_batch(
+            session,
+            dangling_events(
+                session,
+                completed_turn,
+                submitted_turn,
+                queued_turn,
+                permission,
+                elicitation,
+            ),
+        )
+        .await?;
+    let lease = store
+        .try_claim(session)
+        .await?
+        .context("fresh session was unexpectedly leased")?;
+    let events = store.replay(session, 0).await?;
+    assert_only_dangling_turns_failed(&events, submitted_turn, completed_turn);
+    assert!(events.iter().any(|event| matches!(
+        &event.event,
+        Event::QueuedPromptDiscarded { turn_id } if *turn_id == queued_turn
+    )));
+    assert!(events.iter().any(|event| matches!(
+        &event.event,
+        Event::PermissionWithdrawn { decision_id } if *decision_id == permission
+    )));
+    assert!(events.iter().any(|event| matches!(
+        &event.event,
+        Event::ElicitationResolved { decision_id, outcome, .. }
+            if *decision_id == elicitation && matches!(*outcome, FormOutcome::Cancelled)
+    )));
+    assert_only_running_worker_orphaned(&events);
     let mut rows = connection
         .query(
             "SELECT status, failure_class, outcome_consumed, ended_at_ms FROM subagent_assignments WHERE handle = 'orphaned-worker'",

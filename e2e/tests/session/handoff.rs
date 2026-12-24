@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 
 use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl};
 use acpc_e2e::fake_acp_spec::{
@@ -141,28 +142,27 @@ fn assert_evidence_boundary(input: &str, prefix: &str, expected: &Value) -> anyh
     Ok(())
 }
 
-async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    prepare_source(&world);
-    let shared = world.workspace.join("shared");
-    fs::create_dir(&shared)?;
+fn seed_summarizer(world: &AcpcWorld, returns_text: bool, rpc_error: bool) {
     let mut summarizer = Scenario::v1();
     summarizer.prompts = vec![script(
         None,
-        if use_system_prompt {
+        if returns_text {
             vec![text(FIXTURE_SUMMARY), finish()]
         } else {
             vec![finish()]
         },
     )];
-    if summary_rpc_error {
+    if rpc_error {
         summarizer.prompt_error = Some(RpcErrorSpec {
             code: -32000,
             message: "fixture summary RPC failure".into(),
             data: None,
         });
     }
-    record_harness(&world, "summarizer", summarizer, false);
+    record_harness(world, "summarizer", summarizer, false);
+}
+
+fn seed_handoff_target(world: &AcpcWorld, use_system_prompt: bool) {
     let mut target = if use_system_prompt {
         Scenario::v2()
     } else {
@@ -177,7 +177,10 @@ async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> 
         Some("continue"),
         vec![text(TARGET_ANSWER), finish()],
     ));
-    record_harness(&world, "target", target, false);
+    record_harness(world, "target", target, false);
+}
+
+async fn configure_handoff(world: &AcpcWorld) {
     for args in [
         &["config", "add-dir", "shared"][..],
         &[
@@ -195,8 +198,14 @@ async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> 
             "handoff fixture config failed: {configured:?}"
         );
     }
-    let events = run_handoff(&world, true, &[]).await?;
-    let target = records(&world, "target")?;
+}
+
+fn assert_target_received_handoff(
+    world: &AcpcWorld,
+    shared: &Path,
+    use_system_prompt: bool,
+) -> anyhow::Result<()> {
+    let target = records(world, "target")?;
     let [new] = messages(&target, "session_new")[..] else {
         anyhow::bail!("expected one target session: {target:?}");
     };
@@ -232,6 +241,35 @@ async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> 
         &format!("{HANDOFF_PREFIX}{REPLAY_HEADER}"),
         &json!({"evidence":evidence(),"summary":summary}),
     )?;
+    Ok(())
+}
+
+fn assert_handoff_events(events: &[Value], summarized: bool) {
+    let handoff_index = events
+        .iter()
+        .position(|event| event["kind"] == "handoff_compiled")
+        .expect("handoff event");
+    assert_eq!(events[handoff_index]["from_harness"], "source");
+    assert_eq!(events[handoff_index]["to_harness"], "target");
+    assert_eq!(events[handoff_index]["summarized"], summarized);
+    assert_eq!(events[handoff_index + 1]["kind"], "harness_bound");
+    assert_eq!(events[handoff_index + 1]["harness_id"], "target");
+    assert_eq!(
+        events[handoff_index + 1]["native_session_id"],
+        "target-native"
+    );
+}
+
+async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    prepare_source(&world);
+    let shared = world.workspace.join("shared");
+    fs::create_dir(&shared)?;
+    seed_summarizer(&world, use_system_prompt, summary_rpc_error);
+    seed_handoff_target(&world, use_system_prompt);
+    configure_handoff(&world).await;
+    let events = run_handoff(&world, true, &[]).await?;
+    assert_target_received_handoff(&world, &shared, use_system_prompt)?;
     let summary_records = records(&world, "summarizer")?;
     assert_eq!(messages(&summary_records, "session_new").len(), 1);
     let [summarizer_prompt] = messages(&summary_records, "prompt")[..] else {
@@ -243,19 +281,7 @@ async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> 
         SUMMARIZE_PREFIX,
         &evidence(),
     )?;
-    let handoff_index = events
-        .iter()
-        .position(|event| event["kind"] == "handoff_compiled")
-        .expect("handoff event");
-    assert_eq!(events[handoff_index]["from_harness"], "source");
-    assert_eq!(events[handoff_index]["to_harness"], "target");
-    assert_eq!(events[handoff_index]["summarized"], use_system_prompt);
-    assert_eq!(events[handoff_index + 1]["kind"], "harness_bound");
-    assert_eq!(events[handoff_index + 1]["harness_id"], "target");
-    assert_eq!(
-        events[handoff_index + 1]["native_session_id"],
-        "target-native"
-    );
+    assert_handoff_events(&events, use_system_prompt);
     Ok(())
 }
 
@@ -301,10 +327,7 @@ async fn handoff_bootstraps_v1_when_the_summarizer_rpc_fails() -> anyhow::Result
     handoff_to_target(false, true).await
 }
 
-#[tokio::test]
-async fn orchestrated_handoff_preserves_the_worker_report_and_target_delegation()
--> anyhow::Result<()> {
-    let world = AcpcWorld::new();
+fn seed_orchestrated_handoff(world: &AcpcWorld) {
     let mut source = Scenario::v2();
     source.capabilities.mcp_http = true;
     source.prompts = vec![
@@ -333,7 +356,7 @@ async fn orchestrated_handoff_preserves_the_worker_report_and_target_delegation(
             ],
         ),
     ];
-    record_harness(&world, "source", source, true);
+    record_harness(world, "source", source, true);
     let mut worker = Scenario::v1();
     worker.prompts = vec![script(
         None,
@@ -345,7 +368,7 @@ async fn orchestrated_handoff_preserves_the_worker_report_and_target_delegation(
             finish(),
         ],
     )];
-    record_harness(&world, "worker", worker, false);
+    record_harness(world, "worker", worker, false);
     let mut target = Scenario::v2();
     target.capabilities.system_prompt = true;
     target.capabilities.mcp_http = true;
@@ -353,7 +376,59 @@ async fn orchestrated_handoff_preserves_the_worker_report_and_target_delegation(
         Some("continue"),
         vec![text(TARGET_ANSWER), finish()],
     )];
-    record_harness(&world, "target", target, false);
+    record_harness(world, "target", target, false);
+}
+
+fn assert_worker_evidence(artifact: &Value) {
+    let recent = artifact["evidence"]["recent_agent_messages"]
+        .as_array()
+        .expect("handoff evidence messages");
+    assert!(recent.iter().any(|message| message == SOURCE_ANSWER));
+    assert!(
+        recent
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|message| message.starts_with("Worker ")
+                && message.ends_with(": orchestration worker report"))
+    );
+    let outcomes = artifact["evidence"]["worker_outcomes"]
+        .as_array()
+        .expect("handoff worker outcomes");
+    assert!(
+        outcomes.iter().any(|outcome| {
+            outcome["worker"] == "helper"
+                && outcome["status"].is_string()
+                && outcome["summary"]
+                    .as_str()
+                    .is_some_and(|summary| summary.contains("orchestration worker report"))
+        }),
+        "worker outcome missing from handoff evidence: {}",
+        artifact["evidence"]
+    );
+}
+
+fn assert_worker_report_precedes_handoff(events: &[Value]) {
+    let report_index = events
+        .iter()
+        .position(|row| {
+            row["kind"] == "orchestration_update"
+                && row["update"]["sessionUpdate"] == "session_message"
+        })
+        .expect("worker report event");
+    let handoff_index = events
+        .iter()
+        .position(|row| row["kind"] == "handoff_compiled")
+        .expect("handoff event");
+    assert!(report_index < handoff_index);
+    assert_eq!(events[handoff_index + 1]["kind"], "harness_bound");
+    assert_eq!(events[handoff_index + 1]["harness_id"], "target");
+}
+
+#[tokio::test]
+async fn orchestrated_handoff_preserves_the_worker_report_and_target_delegation()
+-> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_orchestrated_handoff(&world);
     let events = run_handoff(
         &world,
         true,
@@ -396,44 +471,7 @@ async fn orchestrated_handoff_preserves_the_worker_report_and_target_delegation(
         delegation.contains(include_str!("../../../core/prompts/delegation/channel_mcp.md").trim())
     );
     let artifact: Value = serde_json::from_str(artifact)?;
-    let recent = artifact["evidence"]["recent_agent_messages"]
-        .as_array()
-        .expect("handoff evidence messages");
-    assert!(recent.iter().any(|message| message == SOURCE_ANSWER));
-    assert!(
-        recent
-            .iter()
-            .filter_map(Value::as_str)
-            .any(|message| message.starts_with("Worker ")
-                && message.ends_with(": orchestration worker report"))
-    );
-    let outcomes = artifact["evidence"]["worker_outcomes"]
-        .as_array()
-        .expect("handoff worker outcomes");
-    assert!(
-        outcomes.iter().any(|outcome| {
-            outcome["worker"] == "helper"
-                && outcome["status"].is_string()
-                && outcome["summary"]
-                    .as_str()
-                    .is_some_and(|summary| summary.contains("orchestration worker report"))
-        }),
-        "worker outcome missing from handoff evidence: {}",
-        artifact["evidence"]
-    );
-    let report_index = events
-        .iter()
-        .position(|row| {
-            row["kind"] == "orchestration_update"
-                && row["update"]["sessionUpdate"] == "session_message"
-        })
-        .expect("worker report event");
-    let handoff_index = events
-        .iter()
-        .position(|row| row["kind"] == "handoff_compiled")
-        .expect("handoff event");
-    assert!(report_index < handoff_index);
-    assert_eq!(events[handoff_index + 1]["kind"], "harness_bound");
-    assert_eq!(events[handoff_index + 1]["harness_id"], "target");
+    assert_worker_evidence(&artifact);
+    assert_worker_report_precedes_handoff(&events);
     Ok(())
 }

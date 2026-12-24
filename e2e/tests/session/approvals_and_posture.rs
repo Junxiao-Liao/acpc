@@ -39,41 +39,7 @@ fn positive_scenario(world: &AcpcWorld, version: FakeVersion) -> Scenario {
     scenario
 }
 
-async fn run_positive(version: FakeVersion) {
-    let world = AcpcWorld::new();
-    let scenario = positive_scenario(&world, version);
-    world.seed_fake_harness("approval", &scenario);
-    acpc_e2e::db_fixtures::set_approval_mode(&world.data_dir, "auto")
-        .await
-        .expect("approval mode seeded");
-    let workspace = world.workspace.display().to_string();
-    let mut command = world.command();
-    command.args(["--harness", "approval", "--cwd", &workspace]);
-    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
-    run.write_line("hello").await.expect("write hello");
-    run.wait_stderr_count("Approval: Update notes", 1, 10)
-        .await
-        .expect("first approval rendered");
-    run.write_line("/always-this-session")
-        .await
-        .expect("write always");
-    run.wait_stderr_count("Approval: Update notes", 2, 10)
-        .await
-        .expect("second approval rendered");
-    run.write_line("/deny").await.expect("write deny");
-    run.close_stdin();
-    let code = run.wait_exit(15).await.expect("exit");
-    assert_eq!(code, Some(0), "approval CLI failed: {}", run.stderr_text());
-    assert_eq!(run.stdout_text(), "finished", "stdout mismatch");
-    let stderr = run.stderr_text();
-    assert_eq!(
-        stderr.matches("Approval: Update notes").count(),
-        2,
-        "rendered approval count mismatch: {stderr}"
-    );
-    world.assert_clean_fixture();
-    let session_id = acpc_e2e::session_id_from_stderr(&stderr).expect("session id");
-    let events = world.replay_events(&session_id, None).await;
+fn assert_permission_history(events: &[Value]) {
     let permission_events: Vec<&serde_json::Value> = events
         .iter()
         .filter(|event| {
@@ -136,6 +102,44 @@ async fn run_positive(version: FakeVersion) {
             "card can_always_this_session missing"
         );
     }
+}
+
+async fn run_positive(version: FakeVersion) {
+    let world = AcpcWorld::new();
+    let scenario = positive_scenario(&world, version);
+    world.seed_fake_harness("approval", &scenario);
+    acpc_e2e::db_fixtures::set_approval_mode(&world.data_dir, "auto")
+        .await
+        .expect("approval mode seeded");
+    let workspace = world.workspace.display().to_string();
+    let mut command = world.command();
+    command.args(["--harness", "approval", "--cwd", &workspace]);
+    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
+    run.write_line("hello").await.expect("write hello");
+    run.wait_stderr_count("Approval: Update notes", 1, 10)
+        .await
+        .expect("first approval rendered");
+    run.write_line("/always-this-session")
+        .await
+        .expect("write always");
+    run.wait_stderr_count("Approval: Update notes", 2, 10)
+        .await
+        .expect("second approval rendered");
+    run.write_line("/deny").await.expect("write deny");
+    run.close_stdin();
+    let code = run.wait_exit(15).await.expect("exit");
+    assert_eq!(code, Some(0), "approval CLI failed: {}", run.stderr_text());
+    assert_eq!(run.stdout_text(), "finished", "stdout mismatch");
+    let stderr = run.stderr_text();
+    assert_eq!(
+        stderr.matches("Approval: Update notes").count(),
+        2,
+        "rendered approval count mismatch: {stderr}"
+    );
+    world.assert_clean_fixture();
+    let session_id = acpc_e2e::session_id_from_stderr(&stderr).expect("session id");
+    let events = world.replay_events(&session_id, None).await;
+    assert_permission_history(&events);
 }
 
 #[tokio::test]
