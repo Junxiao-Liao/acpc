@@ -1,9 +1,6 @@
 use super::support::*;
 
-fn copied_uninstall_binary(
-    _world: &AcpcWorld,
-    install_dir: &Path,
-) -> anyhow::Result<std::path::PathBuf> {
+fn copied_uninstall_binary(install_dir: &Path) -> anyhow::Result<std::path::PathBuf> {
     std::fs::create_dir_all(install_dir)?;
     let copied = install_dir.join(format!("acpc{}", std::env::consts::EXE_SUFFIX));
     std::fs::copy(acpc_e2e::resolve_acpc_bin(), &copied)?;
@@ -14,7 +11,7 @@ fn copied_uninstall_binary(
 async fn uninstall_tty_purge_renders_live_item_progress() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let install_dir = world.path("tty-uninstall-bin");
-    let copied = copied_uninstall_binary(&world, &install_dir)?;
+    let copied = copied_uninstall_binary(&install_dir)?;
     let data_dir = world.path("tty-uninstall-data");
     std::fs::create_dir_all(&data_dir)?;
     for index in 0..2_400 {
@@ -90,7 +87,7 @@ async fn uninstall_tty_purge_renders_live_item_progress() -> anyhow::Result<()> 
 async fn uninstall_piped_no_color_uses_plain_step_lines() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let install_dir = world.path("piped-uninstall-bin");
-    let copied = copied_uninstall_binary(&world, &install_dir)?;
+    let copied = copied_uninstall_binary(&install_dir)?;
     let data_dir = world.path("piped-uninstall-data");
     std::fs::create_dir_all(&data_dir)?;
     std::fs::write(data_dir.join("acpc.db"), "retained")?;
