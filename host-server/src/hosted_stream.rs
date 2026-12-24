@@ -11,7 +11,6 @@ use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::{Stream, StreamExt, stream};
 use tokio::sync::{OwnedSemaphorePermit, watch};
-use tokio::time::sleep;
 
 use crate::ApiError;
 use crate::hosted_auth::{self, HostedAuth, SessionRecord};
@@ -107,8 +106,7 @@ where
                         }
                         load_next = true;
                     }
-                    _ = wait_closed(&mut closed) => return None,
-                    _ = sleep(Duration::from_secs(1)) => {}
+                    _ = wait_closed(&mut closed) => return None
                 }
             }
         },
@@ -177,7 +175,7 @@ pub(crate) fn websocket(upgrade: WebSocketUpgrade, feed: HostedFeed) -> Response
         .max_frame_size(4096)
         .write_buffer_size(0)
         .max_write_buffer_size(1024 * 1024)
-        .on_upgrade(move |socket| crate::websocket::send_events(socket, feed))
+        .on_upgrade(move |socket| crate::local_routes::websocket::send_events(socket, feed))
 }
 
 async fn wait_closed(closed: &mut Option<watch::Receiver<bool>>) {

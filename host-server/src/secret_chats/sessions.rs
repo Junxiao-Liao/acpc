@@ -16,7 +16,7 @@ use super::strings::{
 };
 use crate::ApiError;
 use crate::hosted_runtime::HostedRuntime;
-use crate::live_changes::LiveChanges;
+use crate::local_routes::live_changes::LiveChanges;
 use crate::strings::PUSH_REVIEW_BODY;
 use crate::web_push::WebPushService;
 
@@ -119,59 +119,14 @@ impl SecretChats {
         let session = LiveSession::start_ephemeral(session, store.clone(), id);
         let (expiry, expiry_closed) = oneshot::channel();
         let (closed, closed_rx) = watch::channel(false);
-        {
-            let push = self.inner.web_push.clone();
-            let push_store = store.clone();
-            let push_owner = owner.clone();
-            let live = self.inner.live.clone();
-            tokio::spawn(async move {
-                let Ok(mut subscription) = push_store.subscribe(id, 0).await else {
-                    return;
-                };
-                let mut closed_watch = closed_rx;
-                loop {
-                    tokio::select! {
-                        batch = subscription.next_batch() => {
-                            let Ok(batch) = batch else {
-                                break;
-                            };
-                            for item in batch.iter() {
-                                if matches!(item.event, Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } | Event::PermissionResolved { .. } | Event::PermissionWithdrawn { .. } | Event::ElicitationResolved { .. }) {
-                                    live.notify(&push_owner);
-                                }
-                                let Some(push) = &push else {
-                                    continue;
-                                };
-                                match &item.event {
-                                    Event::PermissionRequested { card } => {
-                                        push.notify_owner(
-                                            &push_owner,
-                                            t!(SECRET_PUSH_APPROVAL_TITLE).into_owned(),
-                                            t!(PUSH_REVIEW_BODY).into_owned(),
-                                            format!("acpc-decision-{}", card.decision_id),
-                                        );
-                                    }
-                                    Event::ElicitationRequested { card } => {
-                                        push.notify_owner(
-                                            &push_owner,
-                                            t!(SECRET_PUSH_INPUT_TITLE).into_owned(),
-                                            t!(PUSH_REVIEW_BODY).into_owned(),
-                                            format!("acpc-decision-{}", card.decision_id),
-                                        );
-                                    }
-                                    _ => {}
-                                }
-                            }
-                        }
-                        _ = closed_watch.changed() => {
-                            if *closed_watch.borrow() {
-                                break;
-                            }
-                        }
-                    }
-                }
-            });
-        }
+        spawn_push_watcher(
+            store.clone(),
+            id,
+            self.inner.web_push.clone(),
+            owner.clone(),
+            self.inner.live.clone(),
+            closed_rx,
+        );
         let owner_key = owner.clone();
         let lifetime = self.inner.lifetime;
         let chat = Chat {
@@ -311,4 +266,61 @@ fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis() as i64)
         .unwrap_or(0)
+}
+
+fn spawn_push_watcher(
+    store: LocalEventStore,
+    id: Uuid,
+    push: Option<WebPushService>,
+    owner: String,
+    live: LiveChanges,
+    closed: watch::Receiver<bool>,
+) {
+    tokio::spawn(async move {
+        let Ok(mut subscription) = store.subscribe(id, 0).await else {
+            return;
+        };
+        let mut closed_watch = closed;
+        loop {
+            tokio::select! {
+                batch = subscription.next_batch() => {
+                    let Ok(batch) = batch else {
+                        break;
+                    };
+                    for item in batch.iter() {
+                        if matches!(item.event, Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } | Event::PermissionResolved { .. } | Event::PermissionWithdrawn { .. } | Event::ElicitationResolved { .. }) {
+                            live.notify(&owner);
+                        }
+                        let Some(push) = &push else {
+                            continue;
+                        };
+                        match &item.event {
+                            Event::PermissionRequested { card } => {
+                                push.notify_owner(
+                                    &owner,
+                                    t!(SECRET_PUSH_APPROVAL_TITLE).into_owned(),
+                                    t!(PUSH_REVIEW_BODY).into_owned(),
+                                    format!("acpc-decision-{}", card.decision_id),
+                                );
+                            }
+                            Event::ElicitationRequested { card } => {
+                                push.notify_owner(
+                                    &owner,
+                                    t!(SECRET_PUSH_INPUT_TITLE).into_owned(),
+                                    t!(PUSH_REVIEW_BODY).into_owned(),
+                                    format!("acpc-decision-{}", card.decision_id),
+                                );
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ = closed_watch.changed() => {
+                    if *closed_watch.borrow() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
 }

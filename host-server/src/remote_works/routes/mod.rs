@@ -1,24 +1,21 @@
+pub(super) mod bridge;
 pub(super) mod control;
 
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::elicitation::FormDecision;
-use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
+use acpc_protocol::remote_work::BridgeServerMessage;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::{Router, routing};
-use futures_util::{SinkExt, StreamExt};
 #[cfg(target_os = "linux")]
 use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use super::history::BridgeEventRejection;
-use super::store::BridgedRegistration;
 #[cfg(target_os = "linux")]
 #[cfg(target_os = "linux")]
 use super::strings::FALLBACK_HOSTED_WORK_TITLE;
@@ -28,7 +25,7 @@ use super::strings::{
 use crate::ApiError;
 use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value};
-use crate::files::invalid_file_query;
+use crate::local_routes::files::invalid_file_query;
 use crate::hosted_auth::{self, HostedAuth};
 use crate::hosted_stream::{self, StreamAccess};
 #[cfg(target_os = "linux")]
@@ -102,122 +99,6 @@ pub(crate) fn router() -> Router<HostedAuth> {
         .route("/api/works/{id}/mode", routing::post(control::set_mode))
         .route("/api/works/{id}/models", routing::get(search_models))
         .route("/api/works/{id}/files", routing::get(search_files))
-}
-
-async fn connect_bridge(
-    State(auth): State<HostedAuth>,
-    headers: HeaderMap,
-    upgrade: WebSocketUpgrade,
-) -> Result<Response, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
-    Ok(upgrade
-        .max_message_size(512 * 1024)
-        .max_frame_size(512 * 1024)
-        .on_upgrade(move |socket| run_bridge_socket(auth, owner, socket)))
-}
-
-async fn run_bridge_socket(auth: HostedAuth, owner: String, socket: WebSocket) {
-    let (mut sink, mut stream) = socket.split();
-    let Some(Ok(Message::Text(first))) = stream.next().await else {
-        return;
-    };
-    let Ok(BridgeClientMessage::Register {
-        id,
-        title,
-        harness,
-        cwd,
-        controls,
-        capabilities,
-    }) = serde_json::from_str::<BridgeClientMessage>(&first)
-    else {
-        return;
-    };
-    let (out_tx, mut out_rx) = mpsc::channel::<BridgeServerMessage>(32);
-    let Ok(state) = auth
-        .remote_works
-        .register_bridged(BridgedRegistration {
-            owner: owner.clone(),
-            id,
-            title,
-            harness,
-            cwd,
-            controls,
-            capabilities,
-            outbound: out_tx,
-        })
-        .await
-    else {
-        return;
-    };
-    let mut client_closed = false;
-    loop {
-        tokio::select! {
-            Some(outbound) = out_rx.recv() => {
-                let is_close = matches!(outbound, BridgeServerMessage::Close);
-                if let Ok(encoded) = serde_json::to_string(&outbound)
-                    && sink.send(Message::Text(encoded.into())).await.is_err()
-                {
-                    break;
-                }
-                if is_close {
-                    break;
-                }
-            }
-            incoming = stream.next() => {
-                match incoming {
-                    Some(Ok(Message::Text(text))) => {
-                        match serde_json::from_str::<BridgeClientMessage>(&text) {
-                            Ok(BridgeClientMessage::Event { event }) => {
-                                match auth.remote_works
-                                    .push_bridged_event(&owner, id, &state, event, auth.web_push.as_ref())
-                                    .await
-                                {
-                                    Ok(()) | Err(BridgeEventRejection::Duplicate) => {}
-                                    Err(_) => break,
-                                }
-                            }
-                            Ok(BridgeClientMessage::Controls { controls }) => {
-                                if auth.remote_works
-                                    .update_bridged_controls(&owner, id, &state, controls)
-                                    .await
-                                    .is_err()
-                                {
-                                    break;
-                                }
-                            }
-                            Ok(BridgeClientMessage::Response { request_id, ok, payload }) => {
-                                auth.remote_works
-                                    .complete_bridged_response(&owner, id, request_id, ok, payload)
-                                    .await;
-                            }
-                            Ok(BridgeClientMessage::Heartbeat) => {}
-                            _ => {}
-                        }
-                    }
-                    Some(Ok(Message::Ping(data))) => {
-                        if sink.send(Message::Pong(data)).await.is_err() {
-                            break;
-                        }
-                    }
-                    Some(Ok(Message::Close(_))) => {
-                        client_closed = true;
-                        break;
-                    }
-                    Some(Err(_)) | None => break,
-                    _ => {}
-                }
-            }
-        }
-    }
-    if client_closed {
-        auth.remote_works
-            .unregister_bridged(&owner, id, &state)
-            .await;
-    } else {
-        auth.remote_works
-            .disconnect_bridged(&owner, id, &state)
-            .await;
-    }
 }
 
 fn encode_work_summary(

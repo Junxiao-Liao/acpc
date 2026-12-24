@@ -4,7 +4,6 @@ mod auth;
 #[cfg(feature = "hosted")]
 pub(crate) mod cloud_catalog;
 mod event_cursor;
-mod files;
 mod extract;
 #[cfg(feature = "hosted")]
 pub mod hosted_auth;
@@ -14,25 +13,15 @@ mod hosted_live;
 pub mod hosted_runtime;
 #[cfg(feature = "hosted")]
 mod hosted_stream;
-mod live_changes;
-mod local_catalog;
-mod local_lifecycle;
-mod login_routes;
+mod local_routes;
 mod mutation;
 #[cfg(feature = "hosted")]
 mod remote_works;
-mod resume_session;
-mod routes;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 mod secret_chats;
-mod sessions;
-mod stream;
 mod strings;
-mod switch_session;
 #[cfg(feature = "hosted")]
 mod web_push;
-mod websocket;
-mod workspace;
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -49,7 +38,7 @@ use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
 use crate::auth::authorize;
-use crate::login_routes::LoginAttempts;
+use crate::local_routes::login_routes::LoginAttempts;
 
 #[derive(Clone)]
 pub struct HostState {
@@ -127,134 +116,150 @@ impl IntoResponse for DetailedError {
 
 pub fn router(state: HostState) -> Router {
     Router::new()
-        .route(
-            "/api/sessions",
-            axum::routing::post(sessions::create_session).get(local_catalog::local_sessions),
-        )
-        .route(
-            "/api/harnesses",
-            axum::routing::get(local_catalog::harnesses),
-        )
-        .route(
-            "/api/harnesses/registry",
-            axum::routing::get(local_catalog::registry_catalog),
-        )
-        .route(
-            "/api/harnesses/registry/sync",
-            axum::routing::post(local_catalog::sync_registry),
-        )
-        .route(
-            "/api/harnesses/probe",
-            axum::routing::post(local_catalog::probe_harness_config),
-        )
-        .route(
-            "/api/harnesses/{id}",
-            axum::routing::put(local_catalog::upsert_harness).delete(local_catalog::delete_harness),
-        )
-        .route(
-            "/api/settings",
-            axum::routing::get(local_catalog::get_settings).put(local_catalog::save_settings),
-        )
-        .route(
-            "/api/tier-targets",
-            axum::routing::get(local_catalog::tier_targets),
-        )
-        .route(
-            "/api/tier-preferences",
-            axum::routing::post(local_catalog::set_tier_preferences_route),
-        )
-        .route(
-            "/api/profiles",
-            axum::routing::get(local_catalog::list_profiles),
-        )
-        .route(
-            "/api/profiles/{name}",
-            axum::routing::put(local_catalog::save_profile).delete(local_catalog::delete_profile),
-        )
-        .route(
-            "/api/harnesses/{id}/login",
-            axum::routing::post(login_routes::start_harness_login),
-        )
-        .route(
-            "/api/harnesses/{id}/login/{attempt_id}",
-            axum::routing::get(login_routes::poll_harness_login)
-                .delete(login_routes::cancel_harness_login),
-        )
-        .route("/api/skills", axum::routing::get(login_routes::list_skills))
-        .route("/api/attention", axum::routing::get(routes::attention))
-        .route(
-            "/api/sessions/{id}",
-            axum::routing::delete(sessions::delete_session),
-        )
-        .route(
-            "/api/sessions/{id}/resume",
-            axum::routing::post(resume_session::resume_session),
-        )
-        .route(
-            "/api/sessions/{id}/switch",
-            axum::routing::post(switch_session::switch_session),
-        )
-        .route(
-            "/api/sessions/{id}/files",
-            axum::routing::get(files::session_files),
-        )
-        .route(
-            "/api/sessions/{id}/controls",
-            axum::routing::get(login_routes::session_controls),
-        )
-        .route(
-            "/api/sessions/{id}/models",
-            axum::routing::get(login_routes::search_session_models),
-        )
-        .route(
-            "/api/sessions/{id}/model",
-            axum::routing::post(login_routes::set_session_model),
-        )
-        .route(
-            "/api/sessions/{id}/effort",
-            axum::routing::post(login_routes::set_session_effort),
-        )
-        .route(
-            "/api/sessions/{id}/mode",
-            axum::routing::post(login_routes::set_session_mode),
-        )
-        .route(
-            "/api/sessions/{id}/prompts",
-            axum::routing::post(routes::submit_prompt),
-        )
-        .route(
-            "/api/sessions/{id}/turns/{turn_id}/cancel",
-            axum::routing::post(routes::cancel_turn),
-        )
-        .route(
-            "/api/sessions/{id}/decisions",
-            axum::routing::get(routes::decisions),
-        )
-        .route(
-            "/api/sessions/{id}/permissions/{decision_id}",
-            axum::routing::post(routes::resolve_permission),
-        )
-        .route(
-            "/api/sessions/{id}/forms/{decision_id}",
-            axum::routing::get(routes::get_form).post(routes::resolve_form),
-        )
-        .route(
-            "/api/sessions/{id}/history",
-            axum::routing::get(routes::history),
-        )
-        .route(
-            "/api/sessions/{id}/events",
-            axum::routing::get(routes::events),
-        )
-        .route(
-            "/api/sessions/{id}/stream",
-            axum::routing::get(stream::stream_events),
-        )
-        .route(
-            "/api/sessions/{id}/ws",
-            axum::routing::get(websocket::stream_events),
-        )
+        .merge(session_api())
+        .merge(catalog_api())
+        .merge(login_api())
         .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
         .layer(axum::extract::DefaultBodyLimit::max(80 * 1024))
         .with_state(state)
 }
+
+fn catalog_api() -> Router<HostState> {
+    Router::new()
+        .route(
+            "/api/harnesses",
+            axum::routing::get(local_routes::local_catalog::harnesses),
+        )
+        .route(
+            "/api/harnesses/registry",
+            axum::routing::get(local_routes::local_catalog::registry_catalog),
+        )
+        .route(
+            "/api/harnesses/registry/sync",
+            axum::routing::post(local_routes::local_catalog::sync_registry),
+        )
+        .route(
+            "/api/harnesses/probe",
+            axum::routing::post(local_routes::local_catalog::probe_harness_config),
+        )
+        .route(
+            "/api/harnesses/{id}",
+            axum::routing::put(local_routes::local_catalog::upsert_harness).delete(local_routes::local_catalog::delete_harness),
+        )
+        .route(
+            "/api/settings",
+            axum::routing::get(local_routes::local_catalog::get_settings).put(local_routes::local_catalog::save_settings),
+        )
+        .route(
+            "/api/tier-targets",
+            axum::routing::get(local_routes::local_catalog::tier_targets),
+        )
+        .route(
+            "/api/tier-preferences",
+            axum::routing::post(local_routes::local_catalog::set_tier_preferences_route),
+        )
+        .route(
+            "/api/profiles",
+            axum::routing::get(local_routes::local_catalog::list_profiles),
+        )
+        .route(
+            "/api/profiles/{name}",
+            axum::routing::put(local_routes::local_catalog::save_profile).delete(local_routes::local_catalog::delete_profile),
+        )
+        .route("/api/skills", axum::routing::get(local_routes::login_routes::list_skills))
+}
+
+fn login_api() -> Router<HostState> {
+    Router::new()
+        .route(
+            "/api/harnesses/{id}/login",
+            axum::routing::post(local_routes::login_routes::start_harness_login),
+        )
+        .route(
+            "/api/harnesses/{id}/login/{attempt_id}",
+            axum::routing::get(local_routes::login_routes::poll_harness_login)
+                .delete(local_routes::login_routes::cancel_harness_login),
+        )
+}
+
+fn session_api() -> Router<HostState> {
+    Router::new()
+        .route(
+            "/api/sessions",
+            axum::routing::post(local_routes::sessions::create_session).get(local_routes::local_catalog::local_sessions),
+        )
+        .route("/api/attention", axum::routing::get(local_routes::routes::attention))
+        .route(
+            "/api/sessions/{id}",
+            axum::routing::delete(local_routes::sessions::delete_session),
+        )
+        .route(
+            "/api/sessions/{id}/resume",
+            axum::routing::post(local_routes::resume_session::resume_session),
+        )
+        .route(
+            "/api/sessions/{id}/switch",
+            axum::routing::post(local_routes::switch_session::switch_session),
+        )
+        .route(
+            "/api/sessions/{id}/files",
+            axum::routing::get(local_routes::files::session_files),
+        )
+        .route(
+            "/api/sessions/{id}/controls",
+            axum::routing::get(local_routes::login_routes::session_controls),
+        )
+        .route(
+            "/api/sessions/{id}/models",
+            axum::routing::get(local_routes::login_routes::search_session_models),
+        )
+        .route(
+            "/api/sessions/{id}/model",
+            axum::routing::post(local_routes::login_routes::set_session_model),
+        )
+        .route(
+            "/api/sessions/{id}/effort",
+            axum::routing::post(local_routes::login_routes::set_session_effort),
+        )
+        .route(
+            "/api/sessions/{id}/mode",
+            axum::routing::post(local_routes::login_routes::set_session_mode),
+        )
+        .route(
+            "/api/sessions/{id}/prompts",
+            axum::routing::post(local_routes::routes::submit_prompt),
+        )
+        .route(
+            "/api/sessions/{id}/turns/{turn_id}/cancel",
+            axum::routing::post(local_routes::routes::cancel_turn),
+        )
+        .route(
+            "/api/sessions/{id}/decisions",
+            axum::routing::get(local_routes::routes::decisions),
+        )
+        .route(
+            "/api/sessions/{id}/permissions/{decision_id}",
+            axum::routing::post(local_routes::routes::resolve_permission),
+        )
+        .route(
+            "/api/sessions/{id}/forms/{decision_id}",
+            axum::routing::get(local_routes::routes::get_form).post(local_routes::routes::resolve_form),
+        )
+        .route(
+            "/api/sessions/{id}/history",
+            axum::routing::get(local_routes::routes::history),
+        )
+        .route(
+            "/api/sessions/{id}/events",
+            axum::routing::get(local_routes::routes::events),
+        )
+        .route(
+            "/api/sessions/{id}/stream",
+            axum::routing::get(local_routes::stream::stream_events),
+        )
+        .route(
+            "/api/sessions/{id}/ws",
+            axum::routing::get(local_routes::websocket::stream_events),
+        )
+}
+

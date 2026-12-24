@@ -10,12 +10,12 @@ use uuid::Uuid;
 
 use crate::extract::{json_body, path_value};
 use crate::mutation::commit;
-use crate::sessions::live_session;
+use crate::local_routes::sessions::live_session;
 use crate::strings::{
     HARNESS_SWITCH_NOT_COMPLETED, INVALID_WORKSPACE, REGISTRY_UNAVAILABLE, SESSION_LOOKUP_FAILED,
     UNKNOWN_OR_UNSUPPORTED_HARNESS,
 };
-use crate::workspace::stored_workspace_path;
+use crate::local_routes::workspace::stored_workspace_path;
 use crate::{ApiError, HostState};
 
 #[derive(Deserialize)]

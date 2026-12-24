@@ -14,7 +14,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::extract::{json_body, path_value, query_value};
-use crate::sessions::live_session;
+use crate::local_routes::sessions::live_session;
 use crate::strings::{
     EFFORT_PREFERENCE_SAVE_FAILED, ENCODING_FAILED, HARNESS_LOGIN_NOT_CONFIGURED,
     HARNESS_NOT_FOUND, INVALID_MODE_ID, INVALID_MODEL_ID, INVALID_THOUGHT_LEVEL,

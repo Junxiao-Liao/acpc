@@ -419,7 +419,7 @@ fn sqlite_hygiene_violations(root: &Path) -> Vec<String> {
     }
     for relative in [
         "core/src/local_events/database/mod.rs",
-        "host-server/src/cloud_catalog/store.rs",
+        "host-server/src/cloud_catalog/store/mod.rs",
     ] {
         let path = join_relative(root, relative);
         if path.exists() && !read_text(&path).contains("wal_checkpoint") {

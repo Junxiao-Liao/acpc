@@ -1,3 +1,4 @@
+pub(crate) mod attempt_preview;
 pub(crate) mod attempt_state;
 pub(crate) mod attempt_store;
 pub(crate) mod attempts;
@@ -6,4 +7,5 @@ pub(crate) mod compaction;
 pub(crate) mod context;
 pub(crate) mod derived;
 pub(crate) mod history;
+pub(crate) mod index;
 pub(crate) mod routing;

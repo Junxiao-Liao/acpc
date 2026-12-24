@@ -12,8 +12,6 @@ use uuid::Uuid;
 use crate::ApiError;
 use crate::cloud_catalog::strings::CHAT_TURN_ALREADY_RUNNING;
 
-const PREVIEW_LIMIT: usize = 64 * 1024;
-
 pub(crate) type Key = (String, Uuid, Uuid);
 pub(crate) type ChatKey = (String, Uuid);
 pub(crate) type AttemptResult = Result<DurableTurnData, (u16, &'static str)>;
@@ -158,17 +156,6 @@ pub(crate) fn final_text(events: &[SessionEvent]) -> Option<&str> {
         }
         _ => None,
     })
-}
-
-pub(crate) fn bounded_string(text: &str) -> String {
-    if text.len() <= PREVIEW_LIMIT {
-        return text.to_owned();
-    }
-    let mut end = PREVIEW_LIMIT;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_owned()
 }
 
 pub(crate) async fn wait_active(attempt: Arc<ActiveAttempt>) -> Result<DurableTurnData, ApiError> {

@@ -13,7 +13,7 @@ use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value, replay_error};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
-use crate::routes::{PermissionBody, PromptBody};
+use crate::local_routes::routes::{PermissionBody, PromptBody};
 use crate::strings::{
     CANCELLATION_RECORDING_FAILED, DECISION_RECORDING_FAILED, ENCODING_FAILED, INVALID_MODE_ID,
     INVALID_MODEL_ID, INVALID_REPLAY_CURSOR, INVALID_THOUGHT_LEVEL, MODE_UPDATE_REJECTED,
@@ -170,7 +170,7 @@ async fn search_models(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
-    query: Result<Query<crate::login_routes::ModelSearchQuery>, QueryRejection>,
+    query: Result<Query<crate::local_routes::login_routes::ModelSearchQuery>, QueryRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
@@ -188,7 +188,7 @@ async fn set_model(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<crate::login_routes::SetModelBody>, JsonRejection>,
+    body: Result<Json<crate::local_routes::login_routes::SetModelBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
@@ -212,7 +212,7 @@ async fn set_effort(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<crate::login_routes::SetEffortBody>, JsonRejection>,
+    body: Result<Json<crate::local_routes::login_routes::SetEffortBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
@@ -237,7 +237,7 @@ async fn set_mode(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<crate::login_routes::SetModeBody>, JsonRejection>,
+    body: Result<Json<crate::local_routes::login_routes::SetModeBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;

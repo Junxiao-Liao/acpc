@@ -15,11 +15,11 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::extract::{path_value, query_value};
-use crate::sessions::live_session;
+use crate::local_routes::sessions::live_session;
 use crate::strings::{
     FILE_SEARCH_UNAVAILABLE, INVALID_FILE_QUERY, INVALID_WORKSPACE, SESSION_LOOKUP_FAILED,
 };
-use crate::workspace::stored_workspace_path;
+use crate::local_routes::workspace::stored_workspace_path;
 use crate::{ApiError, HostState};
 
 const FILE_INDEX_TTL: Duration = Duration::from_secs(30);

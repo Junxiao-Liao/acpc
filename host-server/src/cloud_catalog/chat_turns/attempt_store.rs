@@ -74,26 +74,29 @@ pub(crate) async fn fail_starting_attempts(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct AttemptInsertion {
+    pub request_id: Uuid,
+    pub fingerprint: String,
+    pub head: i64,
+    pub turn_id: Uuid,
+}
+
 pub(crate) async fn insert_attempt(
     catalog: &CloudCatalog,
     owner: &str,
     chat: Uuid,
-    request_id: Uuid,
-    fingerprint: &str,
-    head: i64,
-    turn_id: Uuid,
+    insertion: AttemptInsertion,
 ) -> Result<(), ApiError> {
     let mut db = catalog.db();
     let now = crate::cloud_catalog::store::now_ms();
     orm::ChatPromptAttemptRow::create()
         .owner(owner.to_owned())
         .chat_id(chat.to_string())
-        .request_id(request_id.to_string())
-        .payload_hash(fingerprint.to_owned())
+        .request_id(insertion.request_id.to_string())
+        .payload_hash(insertion.fingerprint.clone())
         .status("starting".to_owned())
-        .turn_id(Some(turn_id.to_string()))
-        .head(Some(head))
+        .turn_id(Some(insertion.turn_id.to_string()))
+        .head(Some(insertion.head))
         .text(None::<String>)
         .error(None::<String>)
         .created_at_ms(now)

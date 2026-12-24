@@ -73,7 +73,6 @@ async fn live_changes(
                         }
                         return Some((event(), (access, works, secrets, false)));
                     }
-                    _ = tokio::time::sleep(Duration::from_secs(5)) => {}
                 }
             }
         },

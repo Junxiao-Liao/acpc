@@ -10,35 +10,53 @@ use uuid::Uuid;
 
 use super::store::{BridgedState, RemoteWorks, WorkBackend};
 
+enum Source {
+    Bridged(Arc<BridgedState>),
+    #[cfg(target_os = "linux")]
+    Hosted(LiveSession),
+}
+
+#[cfg(target_os = "linux")]
+fn attention_source_of(entry: &super::store::WorkEntry) -> Source {
+    match &entry.backend {
+        WorkBackend::Bridged(state) => Source::Bridged(state.clone()),
+        WorkBackend::Hosted { session, .. } => Source::Hosted(session.clone()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn attention_source_of(entry: &super::store::WorkEntry) -> Source {
+    let WorkBackend::Bridged(state) = &entry.backend;
+    Source::Bridged(state.clone())
+}
+
+#[cfg(target_os = "linux")]
+async fn source_attention(source: &Source) -> Vec<serde_json::Value> {
+    match source {
+        Source::Bridged(state) => bridged_attention(state).await,
+        Source::Hosted(session) => hosted_attention(session).await,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn source_attention(source: &Source) -> Vec<serde_json::Value> {
+    let Source::Bridged(state) = source;
+    bridged_attention(state).await
+}
+
 impl RemoteWorks {
     pub(crate) async fn attention(&self, owner: &str) -> Vec<serde_json::Value> {
-        enum Source {
-            Bridged(Arc<BridgedState>),
-            #[cfg(target_os = "linux")]
-            Hosted(LiveSession),
-        }
         let entries = {
             let works = self.inner.works.lock().await;
             works
                 .values()
                 .filter(|entry| entry.owner == owner)
-                .map(|entry| {
-                    let source = match &entry.backend {
-                        WorkBackend::Bridged(state) => Source::Bridged(state.clone()),
-                        #[cfg(target_os = "linux")]
-                        WorkBackend::Hosted { session, .. } => Source::Hosted(session.clone()),
-                    };
-                    (entry.summary.id, source)
-                })
+                .map(|entry| (entry.summary.id, attention_source_of(entry)))
                 .collect::<Vec<_>>()
         };
         let mut output = Vec::new();
         for (id, source) in entries {
-            let attention = match source {
-                Source::Bridged(state) => bridged_attention(&state).await,
-                #[cfg(target_os = "linux")]
-                Source::Hosted(session) => hosted_attention(&session).await,
-            };
+            let attention = source_attention(&source).await;
             output.extend(attention.into_iter().map(|mut item| {
                 item["kind"] = serde_json::json!("work");
                 item["id"] = serde_json::json!(id);

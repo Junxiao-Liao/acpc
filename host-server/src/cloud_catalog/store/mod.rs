@@ -1,0 +1,205 @@
+#[cfg(target_os = "linux")]
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use tokio::sync::{Mutex, watch};
+use uuid::Uuid;
+
+mod chats;
+mod controls;
+mod events;
+
+use super::changes::CatalogChanges;
+use super::orm;
+use super::strings::PROJECT_NOT_FOUND;
+use crate::ApiError;
+
+pub(crate) use super::store_helpers::stale_cursor;
+pub(super) use super::store_helpers::{now_ms, unavailable};
+
+const CHAT_CHILD_DELETE_STATEMENTS: &[&str] = &[
+    "DELETE FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_creation_requests WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_control_preferences WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_prompt_attempts WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_context_summaries WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_switch_bindings WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_turn_bindings WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_turn_index_state WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_turn_index WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_settings WHERE owner = ?1 AND chat_id = ?2",
+];
+
+#[derive(Clone)]
+pub(super) struct CloudCatalog {
+    db: toasty::Db,
+    pub(super) writer: Arc<Mutex<()>>,
+    changes: watch::Sender<()>,
+    pub(super) catalog_changes: CatalogChanges,
+}
+
+pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
+    super::path::validate(path)?;
+    acpc_core::db::migrate_file(path, &super::schema::MIGRATION_PLAN).await?;
+    let db = acpc_core::db::connect_file(path, super::orm::models()).await?;
+    Ok(CloudCatalog {
+        db,
+        writer: Arc::new(Mutex::new(())),
+        changes: watch::channel(()).0,
+        catalog_changes: CatalogChanges::default(),
+    })
+}
+
+pub(super) fn int_field(row: &toasty::stmt::Value, index: usize) -> Result<i64, ApiError> {
+    acpc_core::db::value_as_i64(field(row, index)?).ok_or_else(unavailable)
+}
+
+pub(super) fn text_field(row: &toasty::stmt::Value, index: usize) -> Result<String, ApiError> {
+    acpc_core::db::value_as_string(field(row, index)?).ok_or_else(unavailable)
+}
+
+pub(super) fn optional_text(
+    row: &toasty::stmt::Value,
+    index: usize,
+) -> Result<Option<String>, ApiError> {
+    match field(row, index)? {
+        toasty::stmt::Value::Null => Ok(None),
+        value => acpc_core::db::value_as_string(value)
+            .map(Some)
+            .ok_or_else(unavailable),
+    }
+}
+
+fn field(row: &toasty::stmt::Value, index: usize) -> Result<&toasty::stmt::Value, ApiError> {
+    row.as_record()
+        .and_then(|record| record.fields.get(index))
+        .ok_or_else(unavailable)
+}
+
+pub(super) async fn immediate_transaction<'db>(
+    db: &'db mut toasty::Db,
+) -> Result<toasty::Transaction<'db>, ApiError> {
+    db.transaction_builder()
+        .mode(toasty_core::driver::operation::TransactionMode::Immediate)
+        .begin()
+        .await
+        .map_err(|_| unavailable())
+}
+
+pub(super) async fn deferred_transaction<'db>(
+    db: &'db mut toasty::Db,
+) -> Result<toasty::Transaction<'db>, ApiError> {
+    db.transaction_builder()
+        .mode(toasty_core::driver::operation::TransactionMode::Deferred)
+        .begin()
+        .await
+        .map_err(|_| unavailable())
+}
+
+#[derive(Clone)]
+pub(super) struct TurnCommitMeta {
+    pub turn_id: Uuid,
+    pub harness: String,
+    pub model: String,
+    pub native_session_id: String,
+    pub request_id: Option<Uuid>,
+    pub summary: Option<SummaryCommit>,
+}
+
+#[derive(Clone)]
+pub(super) struct SummaryCommit {
+    pub covered_seq: i64,
+    pub content_revision_hash: String,
+    pub budget_profile_hash: String,
+    pub budget_context_tokens: usize,
+    pub budget_reserve_tokens: usize,
+    pub summary: String,
+}
+
+impl CloudCatalog {
+    pub(super) fn db(&self) -> toasty::Db {
+        self.db.clone()
+    }
+
+    pub(super) fn watch(&self) -> watch::Receiver<()> {
+        self.changes.subscribe()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn all_chat_ids(&self) -> Result<HashSet<Uuid>, ApiError> {
+        let mut db = self.db();
+        let rows = toasty::sql::query("SELECT DISTINCT id FROM chats")
+            .exec(&mut db)
+            .await
+            .map_err(|_| unavailable())?;
+        let mut ids = HashSet::with_capacity(rows.len());
+        for row in &rows {
+            let id = text_field(row, 0)?;
+            ids.insert(Uuid::parse_str(&id).map_err(|_| unavailable())?);
+        }
+        Ok(ids)
+    }
+
+    pub(super) async fn checkpoint_wal(&self) {
+        let _guard = self.writer.lock().await;
+        let mut db = self.db();
+        let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .exec(&mut db)
+            .await;
+    }
+
+    pub(super) fn watch_catalog(&self, owner: &str) -> watch::Receiver<()> {
+        self.catalog_changes.watch(owner)
+    }
+
+    pub(super) fn notify_owner(&self, owner: &str) {
+        self.changes.send_replace(());
+        self.catalog_changes.notify(owner);
+    }
+
+}
+
+pub(super) async fn delete_chat_rows(
+    executor: &mut dyn toasty::Executor,
+    owner: &str,
+    chat_key: &str,
+) -> Result<(), ApiError> {
+    for statement in CHAT_CHILD_DELETE_STATEMENTS {
+        toasty::sql::statement(*statement)
+            .bind(owner.to_owned())
+            .bind(chat_key.to_owned())
+            .exec(&mut *executor)
+            .await
+            .map_err(|_| unavailable())?;
+    }
+    Ok(())
+}
+
+pub(super) async fn ensure_project_exists(
+    executor: &mut dyn toasty::Executor,
+    owner: &str,
+    project_key: &str,
+) -> Result<(), ApiError> {
+    let rows = toasty::sql::query("SELECT 1 FROM chat_projects WHERE owner = ?1 AND id = ?2")
+        .bind(owner.to_owned())
+        .bind(project_key.to_owned())
+        .exec(executor)
+        .await
+        .map_err(|_| unavailable())?;
+    if rows.is_empty() {
+        return Err(ApiError(StatusCode::NOT_FOUND, PROJECT_NOT_FOUND));
+    }
+    Ok(())
+}
+
+pub(super) async fn chat_instructions(
+    executor: &mut dyn toasty::Executor,
+    owner: String,
+    chat: String,
+) -> Result<String, ApiError> {
+    let (instructions, _) =
+        super::store_helpers::chat_project_context(executor, owner, chat).await?;
+    Ok(instructions)
+}

@@ -1,77 +1,168 @@
-use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use axum::extract::rejection::{PathRejection, QueryRejection};
-use axum::extract::{Extension, Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
-use axum::response::{IntoResponse, Response};
-use futures_util::stream;
+use acpc_protocol::events::SessionEvent;
+use axum::http::StatusCode;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::ApiError;
 use crate::cloud_catalog::chat_turns::attempt_state::{
-    ActiveAttempt, DurableTurnData, Preview, active, bounded_string, chat_channel, final_text,
-    idle, localized_preview, publish, wait_active,
+    ActiveAttempt, DurableTurnData, Key, Preview, active, final_text, publish, wait_active,
 };
 use crate::cloud_catalog::chat_turns::attempt_store::{
-    committed_turn_events, fingerprint, insert_attempt, load_attempt, mark_failed,
+    AttemptInsertion, committed_turn_events, fingerprint, insert_attempt, load_attempt,
+    mark_failed,
 };
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::strings::{
-    HOSTED_CHAT_ATTEMPT_FAILED, HOSTED_CHAT_ATTEMPT_NOT_FOUND, HOSTED_CHAT_ATTEMPT_OUTCOME_UNKNOWN,
-    REQUEST_ID_INPUT_CONFLICT,
+    HOSTED_CHAT_ATTEMPT_FAILED, HOSTED_CHAT_ATTEMPT_OUTCOME_UNKNOWN, REQUEST_ID_INPUT_CONFLICT,
 };
-use crate::cloud_catalog::turn::{DurableTurn, TurnIdentity, TurnProgress};
+use crate::cloud_catalog::turn::{DurableTurn, DurableTurnRequest, TurnIdentity, TurnProgress};
 use crate::cloud_catalog::turn_admission::{TurnAdmission, TurnPermit};
-use crate::extract::{path_value, query_value};
 use crate::hosted_auth::HostedAuth;
-use crate::hosted_stream::StreamAccess;
 use crate::mutation::commit;
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn submit_attempt(
-    auth: HostedAuth,
-    catalog: CloudCatalog,
-    admission: TurnAdmission,
+pub(crate) struct AttemptInput {
+    pub auth: HostedAuth,
+    pub catalog: CloudCatalog,
+    pub admission: TurnAdmission,
+    pub owner: String,
+    pub chat: Uuid,
+    pub text: String,
+    pub after_seq: i64,
+}
+
+struct ActiveRun {
+    key: Key,
+    attempt: Arc<ActiveAttempt>,
+    cancellation: CancellationToken,
+}
+
+fn activate(key: Key, preview: Preview) -> ActiveRun {
+    let (sender, _) = watch::channel(preview);
+    let cancellation = CancellationToken::new();
+    let attempt = Arc::new(ActiveAttempt {
+        updates: sender,
+        result: Mutex::new(None),
+        cancellation: cancellation.clone(),
+    });
+    active()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(key.clone(), Arc::clone(&attempt));
+    ActiveRun {
+        key,
+        attempt,
+        cancellation,
+    }
+}
+
+fn unregister(key: &Key) {
+    active()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(key);
+}
+
+fn initial_preview(request_id: Option<Uuid>, turn_id: Uuid, after_seq: i64) -> Preview {
+    Preview {
+        status: "starting",
+        request_id,
+        turn_id: Some(turn_id),
+        text: None,
+        head: Some(after_seq),
+        error: None,
+    }
+}
+
+fn progress_publisher(
     owner: String,
     chat: Uuid,
-    text: String,
+    turn_id: Uuid,
     after_seq: i64,
     request_id: Option<Uuid>,
+    attempt: Arc<ActiveAttempt>,
+) -> TurnProgress {
+    Arc::new(move |status, text| {
+        publish(
+            &owner,
+            chat,
+            &attempt,
+            Preview {
+                status: match status {
+                    "starting" => "starting",
+                    "compacting" => "compacting",
+                    "generating" => "generating",
+                    "saving" => "saving",
+                    _ => "unknown",
+                },
+                request_id,
+                turn_id: Some(turn_id),
+                text: text.map(crate::cloud_catalog::store_helpers::truncate_utf8_preview),
+                head: Some(after_seq),
+                error: None,
+            },
+        );
+    })
+}
+
+fn saved_preview(request_id: Option<Uuid>, turn_id: Uuid, events: &[SessionEvent]) -> Preview {
+    Preview {
+        status: "saved",
+        request_id,
+        turn_id: Some(turn_id),
+        text: final_text(events).map(crate::cloud_catalog::store_helpers::truncate_utf8_preview),
+        head: events.last().map(|event| event.seq),
+        error: None,
+    }
+}
+
+fn failed_preview(
+    request_id: Option<Uuid>,
+    turn_id: Uuid,
+    after_seq: i64,
+    error: &str,
+) -> Preview {
+    Preview {
+        status: "failed",
+        request_id,
+        turn_id: Some(turn_id),
+        text: None,
+        head: Some(after_seq),
+        error: Some(error.to_owned()),
+    }
+}
+
+pub(crate) async fn submit_attempt(
+    input: AttemptInput,
+    request_id: Option<Uuid>,
 ) -> Result<DurableTurn, ApiError> {
-    let fingerprint = fingerprint(&text, after_seq);
+    let fingerprint = fingerprint(&input.text, input.after_seq);
     let Some(request_id) = request_id else {
-        catalog
-            .validate_turn_admission(&owner, chat, after_seq)
+        input
+            .catalog
+            .validate_turn_admission(&input.owner, input.chat, input.after_seq)
             .await?;
-        let permit = admission.try_acquire(&owner, chat)?;
+        let permit = input.admission.try_acquire(&input.owner, input.chat)?;
         let identity = TurnIdentity::fresh(None);
-        return commit(async move {
-            run_direct_attempt(
-                auth, catalog, admission, owner, chat, text, after_seq, identity, permit,
-            )
-            .await
-        })
-        .await;
+        return commit(async move { run_direct_attempt(input, identity, permit).await }).await;
     };
-    match load_attempt(&catalog, &owner, chat, request_id).await? {
+    match load_attempt(&input.catalog, &input.owner, input.chat, request_id).await? {
         Some(row) if row.payload_hash != fingerprint => {
             return Err(ApiError(StatusCode::CONFLICT, REQUEST_ID_INPUT_CONFLICT));
         }
         Some(row) if row.status == "saved" => {
             let turn_id = row.turn_id.ok_or_else(unavailable)?;
-            let events = committed_turn_events(&catalog, &owner, chat, turn_id).await?;
+            let events =
+                committed_turn_events(&input.catalog, &input.owner, input.chat, turn_id).await?;
             return Ok(DurableTurn { events });
         }
         Some(row) if row.status == "failed" => {
             return Err(ApiError(StatusCode::CONFLICT, HOSTED_CHAT_ATTEMPT_FAILED));
         }
         Some(_) => {
-            let key = (owner.clone(), chat, request_id);
+            let key = (input.owner.clone(), input.chat, request_id);
             let active = active()
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -89,447 +180,194 @@ pub(crate) async fn submit_attempt(
         }
         None => {}
     }
-    catalog
-        .validate_turn_admission(&owner, chat, after_seq)
+    input
+        .catalog
+        .validate_turn_admission(&input.owner, input.chat, input.after_seq)
         .await?;
-    let permit = admission.try_acquire(&owner, chat)?;
-    commit(async move {
-        start_attempt(
-            auth,
-            catalog,
-            admission,
-            owner,
-            chat,
-            text,
-            after_seq,
-            request_id,
-            fingerprint,
-            permit,
-        )
-        .await
-    })
-    .await
+    let permit = input.admission.try_acquire(&input.owner, input.chat)?;
+    commit(async move { start_attempt(input, request_id, fingerprint, permit).await }).await
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn run_direct_attempt(
-    auth: HostedAuth,
-    catalog: CloudCatalog,
-    admission: TurnAdmission,
-    owner: String,
-    chat: Uuid,
-    text: String,
-    after_seq: i64,
+    input: AttemptInput,
     identity: TurnIdentity,
     permit: TurnPermit,
 ) -> Result<DurableTurn, ApiError> {
-    let key = (
-        owner.clone(),
-        chat,
-        identity.request_id.unwrap_or(identity.turn_id),
-    );
-    let (sender, _) = watch::channel(Preview {
-        status: "starting",
-        request_id: identity.request_id,
-        turn_id: Some(identity.turn_id),
-        text: None,
-        head: Some(after_seq),
-        error: None,
-    });
-    let cancellation = CancellationToken::new();
-    let attempt = Arc::new(ActiveAttempt {
-        updates: sender,
-        result: Mutex::new(None),
-        cancellation: cancellation.clone(),
-    });
-    active()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(key.clone(), Arc::clone(&attempt));
-    let progress_attempt = Arc::clone(&attempt);
-    let progress_owner = owner.clone();
-    let progress_turn = identity.turn_id;
-    let progress: TurnProgress = Arc::new(move |status, text| {
-        publish(
-            &progress_owner,
-            chat,
-            &progress_attempt,
-            Preview {
-                status: match status {
-                    "starting" => "starting",
-                    "compacting" => "compacting",
-                    "generating" => "generating",
-                    "saving" => "saving",
-                    _ => "unknown",
-                },
-                request_id: None,
-                turn_id: Some(progress_turn),
-                text: text.map(bounded_string),
-                head: Some(after_seq),
-                error: None,
-            },
-        );
-    });
-    let result = crate::cloud_catalog::turn::execute_durable_turn(
+    let AttemptInput {
         auth,
         catalog,
         admission,
-        owner.clone(),
+        owner,
         chat,
         text,
         after_seq,
+    } = input;
+    let turn_id = identity.turn_id;
+    let key = (owner.clone(), chat, identity.request_id.unwrap_or(turn_id));
+    let run = activate(key, initial_preview(identity.request_id, turn_id, after_seq));
+    let progress = progress_publisher(
+        owner.clone(),
+        chat,
+        turn_id,
+        after_seq,
+        identity.request_id,
+        Arc::clone(&run.attempt),
+    );
+    let result = crate::cloud_catalog::turn::execute_durable_turn(DurableTurnRequest {
+        auth,
+        catalog,
+        admission,
+        owner: owner.clone(),
+        id: chat,
+        user_text: text,
+        after_seq,
         identity,
         permit,
-        Some(progress),
-        cancellation.clone(),
-    )
+        progress: Some(progress),
+        shutdown: run.cancellation.clone(),
+    })
     .await;
     match &result {
         Ok(turn) => publish(
             &owner,
             chat,
-            &attempt,
-            Preview {
-                status: "saved",
-                request_id: None,
-                turn_id: Some(progress_turn),
-                text: final_text(&turn.events).map(bounded_string),
-                head: turn.events.last().map(|event| event.seq),
-                error: None,
-            },
+            &run.attempt,
+            saved_preview(None, turn_id, &turn.events),
         ),
         Err(error) => publish(
             &owner,
             chat,
-            &attempt,
-            Preview {
-                status: "failed",
-                request_id: None,
-                turn_id: Some(progress_turn),
-                text: None,
-                head: Some(after_seq),
-                error: Some(error.1.to_owned()),
-            },
+            &run.attempt,
+            failed_preview(None, turn_id, after_seq, error.1),
         ),
     }
-    active()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove(&key);
+    unregister(&run.key);
     result
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn start_attempt(
-    auth: HostedAuth,
-    catalog: CloudCatalog,
-    admission: TurnAdmission,
-    owner: String,
-    chat: Uuid,
-    text: String,
-    after_seq: i64,
+    input: AttemptInput,
     request_id: Uuid,
     fingerprint: String,
     permit: TurnPermit,
 ) -> Result<DurableTurn, ApiError> {
+    let AttemptInput {
+        auth,
+        catalog,
+        admission,
+        owner,
+        chat,
+        text,
+        after_seq,
+    } = input;
     let identity = TurnIdentity::fresh(Some(request_id));
     insert_attempt(
         &catalog,
         &owner,
         chat,
-        request_id,
-        &fingerprint,
-        after_seq,
-        identity.turn_id,
+        AttemptInsertion {
+            request_id,
+            fingerprint,
+            head: after_seq,
+            turn_id: identity.turn_id,
+        },
     )
     .await?;
     let key = (owner.clone(), chat, request_id);
-    let (sender, _) = watch::channel(Preview {
-        status: "starting",
-        request_id: Some(request_id),
-        turn_id: Some(identity.turn_id),
-        text: None,
-        head: Some(after_seq),
-        error: None,
-    });
-    let cancellation = CancellationToken::new();
-    let attempt = Arc::new(ActiveAttempt {
-        updates: sender,
-        result: Mutex::new(None),
-        cancellation: cancellation.clone(),
-    });
-    active()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(key.clone(), Arc::clone(&attempt));
-    let run_catalog = catalog.clone();
-    let run_owner = owner.clone();
-    let run_attempt = Arc::clone(&attempt);
-    let run_identity = identity.clone();
-    tokio::spawn(async move {
-        let progress: TurnProgress = {
-            let owner = run_owner.clone();
-            let attempt = Arc::clone(&run_attempt);
-            Arc::new(move |status, text| {
-                publish(
-                    &owner,
-                    chat,
-                    &attempt,
-                    Preview {
-                        status: match status {
-                            "starting" => "starting",
-                            "compacting" => "compacting",
-                            "generating" => "generating",
-                            "saving" => "saving",
-                            _ => "unknown",
-                        },
-                        request_id: Some(request_id),
-                        turn_id: Some(run_identity.turn_id),
-                        text: text.map(bounded_string),
-                        head: Some(after_seq),
-                        error: None,
-                    },
-                );
-            })
-        };
-        let result = crate::cloud_catalog::turn::execute_durable_turn(
-            auth,
-            run_catalog.clone(),
-            admission,
-            run_owner.clone(),
-            chat,
-            text,
-            after_seq,
-            identity,
-            permit,
-            Some(progress),
-            cancellation.clone(),
-        )
-        .await;
-        *run_attempt
-            .result
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(match &result {
-            Ok(turn) => Ok(DurableTurnData {
-                events: turn.events.clone(),
-            }),
-            Err(error) => Err((error.0.as_u16(), error.1)),
-        });
-        match result {
-            Ok(turn) => {
-                publish(
-                    &run_owner,
-                    chat,
-                    &run_attempt,
-                    Preview {
-                        status: "saved",
-                        request_id: Some(request_id),
-                        turn_id: Some(run_identity.turn_id),
-                        text: final_text(&turn.events).map(bounded_string),
-                        head: turn.events.last().map(|event| event.seq),
-                        error: None,
-                    },
-                );
-            }
-            Err(error) => {
-                let _ = mark_failed(&run_catalog, &run_owner, chat, request_id, error.1).await;
-                publish(
-                    &run_owner,
-                    chat,
-                    &run_attempt,
-                    Preview {
-                        status: "failed",
-                        request_id: Some(request_id),
-                        turn_id: Some(run_identity.turn_id),
-                        text: None,
-                        head: Some(after_seq),
-                        error: Some(error.1.to_owned()),
-                    },
-                );
-            }
-        }
-        active()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&key);
-    });
-    wait_active(attempt).await.map(|data| DurableTurn {
+    let run = activate(
+        key,
+        initial_preview(Some(request_id), identity.turn_id, after_seq),
+    );
+    let waiting = Arc::clone(&run.attempt);
+    let input = AttemptInput {
+        auth,
+        catalog,
+        admission,
+        owner,
+        chat,
+        text,
+        after_seq,
+    };
+    tokio::spawn(run_attempt_task(input, identity, permit, run));
+    wait_active(waiting).await.map(|data| DurableTurn {
         events: data.events,
     })
 }
 
-#[derive(serde::Deserialize)]
-pub(crate) struct AttemptQuery {
-    request_id: Uuid,
-}
-
-pub(crate) async fn get_attempt(
-    State(auth): State<HostedAuth>,
-    Extension(catalog): Extension<CloudCatalog>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    query: Result<Query<AttemptQuery>, QueryRejection>,
-) -> Result<axum::Json<Preview>, ApiError> {
-    let owner = crate::hosted_auth::authenticated_email(&auth, &headers).await?;
-    let chat = path_value(id)?;
-    let query = query_value(query)?;
-    if let Some(preview) = active_preview(&owner, chat, query.request_id) {
-        return Ok(axum::Json(localized_preview(preview)));
-    }
-    let row = load_attempt(&catalog, &owner, chat, query.request_id)
-        .await?
-        .ok_or(ApiError(
-            StatusCode::NOT_FOUND,
-            HOSTED_CHAT_ATTEMPT_NOT_FOUND,
-        ))?;
-    Ok(axum::Json(localized_preview(Preview {
-        status: match row.status.as_str() {
-            "saved" => "saved",
-            "failed" => "failed",
-            _ => "unknown",
-        },
-        request_id: Some(query.request_id),
-        turn_id: row.turn_id,
-        text: row.text,
-        head: row.head,
-        error: row.error,
-    })))
-}
-
-fn active_preview(owner: &str, chat: Uuid, request_id: Uuid) -> Option<Preview> {
-    active()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&(owner.to_owned(), chat, request_id))
-        .map(|attempt| attempt.updates.borrow().clone())
-}
-
-pub(crate) async fn preview(
-    State(auth): State<HostedAuth>,
-    Extension(catalog): Extension<CloudCatalog>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-) -> Result<Response, ApiError> {
-    let access = StreamAccess::open(auth, &headers).await?;
-    let owner = access.owner().to_owned();
-    let chat = path_value(id)?;
-    let head = latest_head(&catalog, &owner, chat).await?;
-    catalog.validate_turn_admission(&owner, chat, head).await?;
-    let receiver = chat_channel(&owner, chat).subscribe();
-    let initial = latest_preview(&catalog, &owner, chat).await?;
-    let stream = stream::unfold(
-        (access, receiver, Some(initial)),
-        |(access, mut receiver, initial)| async move {
-            if let Some(preview) = initial {
-                return Some((
-                    Ok::<SseEvent, Infallible>(sse_event(preview)),
-                    (access, receiver, None),
-                ));
-            }
-            loop {
-                tokio::select! {
-                    changed = receiver.changed() => {
-                        if changed.is_err() || !access.valid().await {
-                            return None;
-                        }
-                        let preview = receiver.borrow().clone();
-                        return Some((Ok(sse_event(preview)), (access, receiver, None)));
-                    }
-                    _ = tokio::time::sleep(Duration::from_secs(5)) => {
-                        if !access.valid().await {
-                            return None;
-                        }
-                    }
-                }
-            }
-        },
+async fn run_attempt_task(
+    input: AttemptInput,
+    identity: TurnIdentity,
+    permit: TurnPermit,
+    run: ActiveRun,
+) {
+    let AttemptInput {
+        auth,
+        catalog,
+        admission,
+        owner,
+        chat,
+        text,
+        after_seq,
+    } = input;
+    let request_id = identity.request_id;
+    let turn_id = identity.turn_id;
+    let progress = progress_publisher(
+        owner.clone(),
+        chat,
+        turn_id,
+        after_seq,
+        request_id,
+        Arc::clone(&run.attempt),
     );
-    Ok(Sse::new(stream)
-        .keep_alive(
-            KeepAlive::new()
-                .interval(Duration::from_secs(15))
-                .text("keepalive"),
-        )
-        .into_response())
+    let result = crate::cloud_catalog::turn::execute_durable_turn(DurableTurnRequest {
+        auth,
+        catalog: catalog.clone(),
+        admission,
+        owner: owner.clone(),
+        id: chat,
+        user_text: text,
+        after_seq,
+        identity,
+        permit,
+        progress: Some(progress),
+        shutdown: run.cancellation.clone(),
+    })
+    .await;
+    *run_attempt_result(&run) = Some(match &result {
+        Ok(turn) => Ok(DurableTurnData {
+            events: turn.events.clone(),
+        }),
+        Err(error) => Err((error.0.as_u16(), error.1)),
+    });
+    match result {
+        Ok(turn) => {
+            publish(
+                &owner,
+                chat,
+                &run.attempt,
+                saved_preview(request_id, turn_id, &turn.events),
+            );
+        }
+        Err(error) => {
+            if let Some(request_id) = request_id {
+                let _ = mark_failed(&catalog, &owner, chat, request_id, error.1).await;
+            }
+            publish(
+                &owner,
+                chat,
+                &run.attempt,
+                failed_preview(request_id, turn_id, after_seq, error.1),
+            );
+        }
+    }
+    unregister(&run.key);
 }
 
-fn sse_event(preview: Preview) -> SseEvent {
-    let preview = localized_preview(preview);
-    SseEvent::default()
-        .event("preview")
-        .data(serde_json::to_string(&preview).unwrap_or_else(|_| "{}".to_owned()))
-}
-
-async fn latest_head(catalog: &CloudCatalog, owner: &str, chat: Uuid) -> Result<i64, ApiError> {
-    let mut db = catalog.db();
-    let rows = toasty::sql::query(
-        "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
-    )
-    .bind(owner.to_owned())
-    .bind(chat.to_string())
-    .exec(&mut db)
-    .await
-    .map_err(|_| unavailable())?;
-    rows.first()
-        .map(|row| crate::cloud_catalog::store::int_field(row, 0))
-        .transpose()?
-        .ok_or_else(unavailable)
-}
-
-async fn latest_preview(
-    catalog: &CloudCatalog,
-    owner: &str,
-    chat: Uuid,
-) -> Result<Preview, ApiError> {
-    let active_preview = active()
+fn run_attempt_result(
+    run: &ActiveRun,
+) -> std::sync::MutexGuard<'_, Option<Result<DurableTurnData, (u16, &'static str)>>> {
+    run.attempt
+        .result
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .iter()
-        .find(|((active_owner, active_chat, _), _)| active_owner == owner && *active_chat == chat)
-        .map(|(_, attempt)| attempt.updates.borrow().clone());
-    if let Some(preview) = active_preview {
-        return Ok(preview);
-    }
-    let mut db = catalog.db();
-    let row = crate::cloud_catalog::orm::ChatPromptAttemptRow::filter(
-        crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
-            .owner()
-            .eq(owner.to_owned())
-            .and(
-                crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
-                    .chat_id()
-                    .eq(chat.to_string()),
-            ),
-    )
-    .order_by((
-        crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
-            .updated_at_ms()
-            .desc(),
-        crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
-            .request_id()
-            .desc(),
-    ))
-    .first()
-    .exec(&mut db)
-    .await
-    .map_err(|_| unavailable())?;
-    let Some(row) = row else {
-        return Ok(idle());
-    };
-    Ok(Preview {
-        status: match row.status.as_str() {
-            "saved" => "saved",
-            "failed" => "failed",
-            _ => "unknown",
-        },
-        request_id: Uuid::parse_str(&row.request_id).ok(),
-        turn_id: row.turn_id.and_then(|value| Uuid::parse_str(&value).ok()),
-        text: row.text,
-        head: row.head,
-        error: row.error,
-    })
-}
-
-fn unavailable() -> ApiError {
-    crate::cloud_catalog::store::unavailable()
 }
