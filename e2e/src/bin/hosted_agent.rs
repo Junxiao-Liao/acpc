@@ -420,14 +420,19 @@ fn require_isolation() {
             .and_then(|socket| socket.connect("192.0.2.1:80"))
             .is_err(),
     );
-    #[cfg(unix)]
-    {
-        require(!nix::unistd::getuid().is_root());
-        let flags = nix::sys::statvfs::statvfs("/")
-            .map_or_else(|_| std::process::exit(2), |stat| stat.flags());
-        require(flags.contains(nix::sys::statvfs::FsFlags::ST_RDONLY));
-    }
+    require_unprivileged_read_only_root();
 }
+
+#[cfg(unix)]
+fn require_unprivileged_read_only_root() {
+    require(!nix::unistd::getuid().is_root());
+    let flags =
+        nix::sys::statvfs::statvfs("/").map_or_else(|_| std::process::exit(2), |stat| stat.flags());
+    require(flags.contains(nix::sys::statvfs::FsFlags::ST_RDONLY));
+}
+
+#[cfg(not(unix))]
+fn require_unprivileged_read_only_root() {}
 
 fn write(message: &Value) {
     let Ok(encoded) = serde_json::to_string(message) else {
