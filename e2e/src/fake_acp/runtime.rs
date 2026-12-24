@@ -4,11 +4,12 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::fake_acp_session::dispatch;
 use crate::fake_acp_spec::{Scenario, Step};
+use crate::fake_acp_steps::write_stderr_line;
 
 pub struct StepContext {
     pub prompt_text: String,
@@ -201,7 +202,7 @@ impl Shared {
         }
     }
 
-    pub(crate) fn record(&self, kind: &str, data: Value) {
+    pub(crate) fn record(&self, kind: &str, data: &Value) {
         if let Some(path) = self.scenario.records_file.as_deref()
             && let Ok(mut file) = std::fs::OpenOptions::new()
                 .create(true)
@@ -230,7 +231,7 @@ impl Shared {
         let _ = self.exit_watch.send_replace(Some(code));
     }
 
-    pub(crate) fn notify(&self, session: &str, update: Value) {
+    pub(crate) fn notify(&self, session: &str, update: &Value) {
         self.send(json!({
             "jsonrpc": "2.0",
             "method": "session/update",
@@ -242,7 +243,7 @@ impl Shared {
         &self,
         id: &str,
         method: &str,
-        params: Value,
+        params: &Value,
     ) -> oneshot::Receiver<Value> {
         let (tx, rx) = oneshot::channel();
         self.pending
@@ -266,11 +267,44 @@ pub(crate) fn id_key(id: &Value) -> String {
     }
 }
 
+#[expect(
+    clippy::exit,
+    reason = "a scripted exit code or a closed stdout ends the simulated harness process"
+)]
+async fn write_frames(
+    mut frames: mpsc::UnboundedReceiver<Value>,
+    mut exit_code: watch::Receiver<Option<i32>>,
+) {
+    let mut stdout = tokio::io::stdout();
+    loop {
+        tokio::select! {
+            received = frames.recv() => {
+                let Some(message) = received else { return };
+                let mut line = serde_json::to_string(&message).unwrap_or_default();
+                line.push('\n');
+                if stdout.write_all(line.as_bytes()).await.is_err()
+                    || stdout.flush().await.is_err()
+                {
+                    std::process::exit(0);
+                }
+            }
+            _ = exit_code.changed() => {}
+        }
+        let pending_exit = { *exit_code.borrow() };
+        if let Some(code) = pending_exit
+            && frames.is_empty()
+        {
+            let _ = stdout.flush().await;
+            std::process::exit(code);
+        }
+    }
+}
+
 pub async fn run(scenario: Scenario) {
     for step in scenario.startup.clone() {
         run_startup_step(step).await;
     }
-    let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
+    let (tx, rx) = mpsc::unbounded_channel::<Value>();
     let exit_watch = watch::channel(None::<i32>).0;
     let control_runtime = ControlRuntime {
         current_model: scenario.controls.current_model.clone(),
@@ -297,37 +331,7 @@ pub async fn run(scenario: Scenario) {
         exit_watch,
     });
     check_environment(&shared);
-    let mut exit_receiver = shared.exit_watch.subscribe();
-    tokio::spawn(async move {
-        use tokio::io::AsyncWriteExt;
-        let mut stdout = tokio::io::stdout();
-        loop {
-            tokio::select! {
-                received = rx.recv() => {
-                    match received {
-                        Some(message) => {
-                            let mut line = serde_json::to_string(&message).unwrap_or_default();
-                            line.push('\n');
-                            if stdout.write_all(line.as_bytes()).await.is_err()
-                                || stdout.flush().await.is_err()
-                            {
-                                std::process::exit(0);
-                            }
-                        }
-                        None => return,
-                    }
-                }
-                _ = exit_receiver.changed() => {}
-            }
-            let pending_exit = { *exit_receiver.borrow() };
-            if let Some(code) = pending_exit
-                && rx.is_empty()
-            {
-                let _ = stdout.flush().await;
-                std::process::exit(code);
-            }
-        }
-    });
+    tokio::spawn(write_frames(rx, shared.exit_watch.subscribe()));
     if shared.scenario.open_delay_ms > 0 {
         tokio::time::sleep(std::time::Duration::from_millis(
             shared.scenario.open_delay_ms,
@@ -355,10 +359,14 @@ pub async fn run(scenario: Scenario) {
     }
 }
 
+#[expect(
+    clippy::exit,
+    reason = "a startup Exit step simulates a harness that dies before its handshake"
+)]
 async fn run_startup_step(step: Step) {
     match step {
         Step::Stderr { text } => {
-            eprintln!("{text}");
+            write_stderr_line(&text);
         }
         Step::CloseStdout => {
             close_stdout();
@@ -408,7 +416,7 @@ fn check_environment(shared: &Shared) {
     if shared.scenario.record_environment {
         shared.record(
             "environment",
-            serde_json::json!({
+            &json!({
                 "delegation_token_present": std::env::var_os("ACPC_SUBAGENT_TOKEN").is_some(),
                 "delegation_socket_present": std::env::var_os("ACPC_SUBAGENT_SOCK").is_some(),
                 "delegation_shim_path_present": std::env::var("PATH").is_ok_and(|path| path.contains("acpc-worker-bin-")),

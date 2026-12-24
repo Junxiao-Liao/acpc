@@ -3,5 +3,8 @@ pub mod runtime;
 pub mod session;
 pub mod spec;
 pub mod steps;
+pub mod steps_mcp;
+pub mod steps_requests;
+pub mod steps_updates;
 pub mod steps_worker;
 pub mod turns;

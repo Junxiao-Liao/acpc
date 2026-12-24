@@ -112,7 +112,7 @@ pub(crate) fn session_result_fields(shared: &Shared) -> Value {
     result
 }
 
-pub(crate) fn handle_set_model(shared: &Arc<Shared>, id: Option<Value>, params: Value) {
+pub(crate) fn handle_set_model(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     let model = params.get("modelId").and_then(Value::as_str).unwrap_or("");
     if !shared.scenario.controls.models.is_empty()
         && !shared
@@ -131,12 +131,12 @@ pub(crate) fn handle_set_model(shared: &Arc<Shared>, id: Option<Value>, params: 
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         runtime.current_model = model.to_owned();
         let efforts = effort_options_for(shared, &runtime.current_model);
-        if !efforts.is_empty()
+        if let Some(first) = efforts.first()
             && !efforts
                 .iter()
                 .any(|option| option.value == runtime.current_effort)
         {
-            runtime.current_effort = efforts[0].value.clone();
+            runtime.current_effort = first.value.clone();
         }
     }
     if let Some(id) = id {
@@ -144,7 +144,7 @@ pub(crate) fn handle_set_model(shared: &Arc<Shared>, id: Option<Value>, params: 
     }
 }
 
-pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, params: Value) {
+pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     let config_id = params
         .get("configId")
         .or_else(|| params.get("id"))
@@ -157,7 +157,7 @@ pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, 
         .unwrap_or("")
         .to_owned();
     if shared.scenario.record_config_options {
-        shared.record("set_config", json!({"config": config_id, "value": value}));
+        shared.record("set_config", &json!({"config": config_id, "value": value}));
     }
     {
         let mut runtime = shared
@@ -175,14 +175,14 @@ pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, 
                 {
                     shared.violation(format!("unknown config model requested: {value}"));
                 }
-                runtime.current_model = value.clone();
+                runtime.current_model = value;
                 let efforts = effort_options_for(shared, &runtime.current_model);
-                if !efforts.is_empty()
+                if let Some(first) = efforts.first()
                     && !efforts
                         .iter()
                         .any(|option| option.value == runtime.current_effort)
                 {
-                    runtime.current_effort = efforts[0].value.clone();
+                    runtime.current_effort = first.value.clone();
                 }
             }
             "effort" => {
@@ -190,7 +190,7 @@ pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, 
                 if !efforts.iter().any(|option| option.value == value) {
                     shared.violation(format!("unknown effort requested: {value}"));
                 }
-                runtime.current_effort = value.clone();
+                runtime.current_effort = value;
             }
             "mode" => {
                 if !shared
@@ -202,7 +202,7 @@ pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, 
                 {
                     shared.violation(format!("unknown mode requested: {value}"));
                 }
-                runtime.current_mode = value.clone();
+                runtime.current_mode = value;
             }
             other => shared.violation(format!("unknown config option requested: {other}")),
         }
@@ -216,10 +216,10 @@ pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, 
     }
 }
 
-pub(crate) fn handle_set_mode(shared: &Arc<Shared>, id: Option<Value>, params: Value) {
+pub(crate) fn handle_set_mode(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     let mode = params.get("modeId").and_then(Value::as_str).unwrap_or("");
     if shared.scenario.record_config_options {
-        shared.record("set_config", json!({"config":"mode","value":mode}));
+        shared.record("set_config", &json!({"config":"mode","value":mode}));
     }
     if !shared.scenario.controls.modes.is_empty()
         && !shared

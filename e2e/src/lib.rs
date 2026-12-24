@@ -1,11 +1,19 @@
+#![expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "every module is E2E fixture or assertion code, where a panic is how a broken fixture or a failed check aborts the scenario"
+)]
+
 pub mod acpc_world;
 pub mod db_fixtures;
 pub mod deploy_support;
 pub mod fake_acp;
 pub use fake_acp::{
     controls as fake_acp_controls, runtime as fake_acp_runtime, session as fake_acp_session,
-    spec as fake_acp_spec, steps as fake_acp_steps, steps_worker as fake_acp_steps_worker,
-    turns as fake_acp_turns,
+    spec as fake_acp_spec, steps as fake_acp_steps, steps_mcp as fake_acp_steps_mcp,
+    steps_requests as fake_acp_steps_requests, steps_updates as fake_acp_steps_updates,
+    steps_worker as fake_acp_steps_worker, turns as fake_acp_turns,
 };
 pub mod host_client;
 pub mod hosted_support;
@@ -24,8 +32,7 @@ use std::path::{Path, PathBuf};
 pub fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from(".."))
+        .map_or_else(|| PathBuf::from(".."), Path::to_path_buf)
 }
 
 pub fn resolve_acpc_bin() -> PathBuf {
@@ -144,9 +151,10 @@ pub fn seed_harness(
     if default {
         command_line.push("--default".into());
     }
-    let output = std::process::Command::new(&command_line[0])
-        .args(&command_line[1..])
-        .output()?;
+    let (program, rest) = command_line
+        .split_first()
+        .ok_or_else(|| anyhow::anyhow!("missing harness add program"))?;
+    let output = std::process::Command::new(program).args(rest).output()?;
     if !output.status.success() {
         anyhow::bail!(
             "harness add {harness_id} failed: {}",
@@ -196,8 +204,11 @@ pub async fn replay_events(
         command.push("--after-seq".into());
         command.push(after.to_string());
     }
-    let output = tokio::process::Command::new(&command[0])
-        .args(&command[1..])
+    let (program, rest) = command
+        .split_first()
+        .ok_or_else(|| anyhow::anyhow!("missing replay program"))?;
+    let output = tokio::process::Command::new(program)
+        .args(rest)
         .output()
         .await?;
     if !output.status.success() {

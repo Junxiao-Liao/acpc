@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 
 use crate::fake_acp_controls::session_result_fields;
 use crate::fake_acp_runtime::{Shared, StepContext, extract_task};
-use crate::fake_acp_spec::{FakeVersion, Step};
+use crate::fake_acp_spec::{FakeVersion, PromptScript, RpcErrorSpec, Step};
 
-pub(crate) async fn handle_steer(shared: &Arc<Shared>, id: Option<Value>, params: Value) {
+pub(crate) async fn handle_steer(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     let count = shared.steer_count.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(path) = shared.scenario.steer.count_file.as_deref() {
         let _ = std::fs::write(path, count.to_string());
@@ -25,17 +25,7 @@ pub(crate) async fn handle_steer(shared: &Arc<Shared>, id: Option<Value>, params
             shared.violation("session/steer session id mismatch");
         }
     }
-    let text = params
-        .get("prompt")
-        .and_then(Value::as_array)
-        .map(|parts| {
-            parts
-                .iter()
-                .filter_map(|part| part.get("text").and_then(Value::as_str))
-                .collect::<Vec<_>>()
-                .join("")
-        })
-        .unwrap_or_default();
+    let text = prompt_text(params);
     if let Some(path) = shared.scenario.steer.texts_file.as_deref()
         && let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
@@ -61,7 +51,7 @@ pub(crate) async fn handle_steer(shared: &Arc<Shared>, id: Option<Value>, params
     }
 }
 
-pub(crate) fn handle_cancel(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
+pub(crate) fn handle_cancel(shared: &Arc<Shared>, id: Option<&Value>, params: &Value) {
     if shared.scenario.cancel.validate_notification && id.is_some() {
         shared.violation("session/cancel was a request rather than a notification");
     }
@@ -99,7 +89,20 @@ pub(crate) enum AttachOutcome {
     },
 }
 
-pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: Value) {
+fn prompt_text(params: &Value) -> String {
+    params
+        .get("prompt")
+        .and_then(Value::as_array)
+        .map_or_default(|parts| {
+            parts
+                .iter()
+                .filter_map(|part| part.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("")
+        })
+}
+
+fn count_prompt(shared: &Shared) -> usize {
     if shared.scenario.validate_turn_serial && shared.in_flight.fetch_add(1, Ordering::SeqCst) > 0 {
         shared.violation("subsequent prompt arrived before the prior turn finished");
     }
@@ -110,67 +113,43 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: Val
     if shared.scenario.prompt_at_most_once && count > 1 {
         shared.violation("prompt was sent more than once");
     }
-    let session = params
-        .get("sessionId")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    let prompt_text = params
+    count
+}
+
+fn validate_prompt_shape(shared: &Shared, params: &Value) {
+    let shape_valid = params
         .get("prompt")
         .and_then(Value::as_array)
-        .map(|parts| {
-            parts
-                .iter()
-                .filter_map(|part| part.get("text").and_then(Value::as_str))
-                .collect::<Vec<_>>()
-                .join("")
+        .is_some_and(|parts| {
+            parts.iter().all(|part| {
+                part.get("type").and_then(Value::as_str) == Some("text")
+                    && part.get("text").is_some_and(Value::is_string)
+            })
+        });
+    if !shape_valid {
+        shared.violation("prompt shape mismatch");
+    }
+}
+
+fn prompt_script(shared: &Shared, count: usize) -> Option<PromptScript> {
+    let scripts = &shared.scenario.prompts;
+    scripts
+        .get(count - 1)
+        .or_else(|| {
+            shared
+                .scenario
+                .repeat_last_prompt
+                .then(|| scripts.last())
+                .flatten()
         })
-        .unwrap_or_default();
-    if shared.scenario.record_prompts {
-        shared.record(
-            "prompt",
-            json!({"count": count, "text": prompt_text, "session_id": session, "pid": std::process::id()}),
-        );
-    }
-    if shared.scenario.validate_prompt_shape {
-        let shape_valid = params
-            .get("prompt")
-            .and_then(Value::as_array)
-            .is_some_and(|parts| {
-                parts.iter().all(|part| {
-                    part.get("type").and_then(Value::as_str) == Some("text")
-                        && part.get("text").is_some_and(Value::is_string)
-                })
-            });
-        if !shape_valid {
-            shared.violation("prompt shape mismatch");
-        }
-    }
-    let scripts = shared.scenario.prompts.clone();
-    let script = scripts.get(count - 1).cloned().or_else(|| {
-        if shared.scenario.repeat_last_prompt {
-            scripts.last().cloned()
-        } else {
-            None
-        }
-    });
-    let Some(script) = script else {
-        shared.violation(format!("unexpected prompt {count}"));
-        if let Some(id) = id {
-            shared.send(json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {"stopReason": "end_turn"},
-            }));
-        }
-        return;
-    };
+        .cloned()
+}
+
+fn validate_prompt_target(shared: &Shared, script: &PromptScript, text: &str, session: &str) {
     if let Some(expected) = script.expect_text.as_deref()
-        && prompt_text != expected
+        && text != expected
     {
-        shared.violation(format!(
-            "prompt text mismatch: {prompt_text:?} != {expected:?}"
-        ));
+        shared.violation(format!("prompt text mismatch: {text:?} != {expected:?}"));
     }
     if let Some(active) = shared
         .active_session
@@ -182,46 +161,80 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: Val
     {
         shared.violation("wrong session id");
     }
-    if let Some(error) = &shared.scenario.prompt_error {
-        if shared.scenario.validate_turn_serial {
-            shared.in_flight.fetch_sub(1, Ordering::SeqCst);
+}
+
+fn reject_prompt(shared: &Shared, id: Option<Value>, error: &RpcErrorSpec) {
+    if shared.scenario.validate_turn_serial {
+        shared.in_flight.fetch_sub(1, Ordering::SeqCst);
+    }
+    if let Some(id) = id {
+        let mut frame = json!({"code": error.code, "message": error.message});
+        if let Some(data) = &error.data {
+            frame["data"] = data.clone();
         }
+        shared.send(json!({"jsonrpc": "2.0", "id": id, "error": frame}));
+    }
+}
+
+fn acknowledge_prompt(shared: &Shared, id: Option<&Value>, session: &str) {
+    shared.notify(
+        session,
+        &json!({"sessionUpdate": "state_update", "state": "running"}),
+    );
+    if let Some(id) = id {
+        shared.send(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+    }
+}
+
+pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
+    let count = count_prompt(shared);
+    let session = params
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let prompt_text = prompt_text(params);
+    if shared.scenario.record_prompts {
+        shared.record(
+            "prompt",
+            &json!({"count": count, "text": prompt_text, "session_id": session, "pid": std::process::id()}),
+        );
+    }
+    if shared.scenario.validate_prompt_shape {
+        validate_prompt_shape(shared, params);
+    }
+    let Some(script) = prompt_script(shared, count) else {
+        shared.violation(format!("unexpected prompt {count}"));
         if let Some(id) = id {
-            let mut frame = json!({"code": error.code, "message": error.message});
-            if let Some(data) = &error.data {
-                frame["data"] = data.clone();
-            }
-            shared.send(json!({"jsonrpc": "2.0", "id": id, "error": frame}));
+            shared.send(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"stopReason": "end_turn"},
+            }));
         }
+        return;
+    };
+    validate_prompt_target(shared, &script, &prompt_text, &session);
+    if let Some(error) = &shared.scenario.prompt_error {
+        reject_prompt(shared, id, error);
         return;
     }
     let cancel_baseline = *shared.cancel_watch.borrow();
     let version = shared.scenario.version;
-    let ack = script.ack.unwrap_or(version == FakeVersion::V2);
-    if ack && version == FakeVersion::V2 {
-        shared.notify(
-            &session,
-            json!({"sessionUpdate": "state_update", "state": "running"}),
-        );
-        if let Some(id) = id.clone() {
-            shared.send(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
-        }
+    if script.ack.unwrap_or(version == FakeVersion::V2) && version == FakeVersion::V2 {
+        acknowledge_prompt(shared, id.as_ref(), &session);
     }
-    let cwd = std::env::current_dir()
-        .map(|path| path.display().to_string())
-        .unwrap_or_default();
     let context = StepContext {
         task: extract_task(&prompt_text),
         prompt_text,
         session_id: session,
-        cwd,
+        cwd: std::env::current_dir().map_or_default(|path| path.display().to_string()),
         model: crate::fake_acp_runtime::current_model(shared),
     };
-    let serial_shared = Arc::clone(shared);
-    let serial = shared.scenario.validate_turn_serial;
+    let shared = Arc::clone(shared);
     tokio::spawn(async move {
         run_steps(
-            Arc::clone(&serial_shared),
+            Arc::clone(&shared),
             script.steps,
             context,
             AttachOutcome::Prompt {
@@ -231,8 +244,8 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: Val
             cancel_baseline,
         )
         .await;
-        if serial {
-            serial_shared.in_flight.fetch_sub(1, Ordering::SeqCst);
+        if shared.scenario.validate_turn_serial {
+            shared.in_flight.fetch_sub(1, Ordering::SeqCst);
         }
     });
 }
@@ -248,7 +261,7 @@ pub(crate) async fn run_steps(
         if matches!(step, Step::Finish { .. }) {
             finish_turn(&shared, &outcome, &context, &step);
         } else {
-            crate::fake_acp_steps::run_step(&shared, step, &context, cancel_baseline).await;
+            crate::fake_acp_steps::run_step(&shared, &step, &context, cancel_baseline).await;
         }
     }
 }
@@ -284,7 +297,7 @@ fn finish_turn(shared: &Shared, outcome: &AttachOutcome, context: &StepContext, 
             FakeVersion::V2 => {
                 shared.notify(
                     &context.session_id,
-                    json!({"sessionUpdate": "state_update", "state": "idle", "stopReason": stop_reason}),
+                    &json!({"sessionUpdate": "state_update", "state": "idle", "stopReason": stop_reason}),
                 );
             }
         },

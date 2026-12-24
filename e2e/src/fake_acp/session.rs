@@ -9,6 +9,7 @@ use crate::fake_acp_controls::{
 };
 use crate::fake_acp_runtime::{Shared, StepContext, expand, id_key};
 use crate::fake_acp_spec::{FakeVersion, Scenario};
+use crate::fake_acp_steps::write_stderr_line;
 use crate::fake_acp_turns::{AttachOutcome, handle_cancel, handle_prompt, handle_steer, run_steps};
 
 pub(crate) async fn dispatch(shared: &Arc<Shared>, message: Value) {
@@ -36,27 +37,27 @@ pub(crate) async fn dispatch(shared: &Arc<Shared>, message: Value) {
     }
     let method = method.unwrap_or_default();
     match method.as_str() {
-        "initialize" => handle_initialize(shared, id, params).await,
-        "session/new" => handle_session_new(shared, id, params).await,
-        "session/list" => handle_session_list(shared, id, params).await,
-        "session/load" | "session/resume" => handle_attach(shared, id, params, &method),
-        "session/prompt" => handle_prompt(shared, id, params),
-        "session/cancel" => handle_cancel(shared, id, &params),
-        "session/steer" => handle_steer(shared, id, params).await,
-        "session/set_model" => handle_set_model(shared, id, params),
-        "session/set_config_option" => handle_set_config_option(shared, id, params),
-        "session/set_mode" => handle_set_mode(shared, id, params),
+        "initialize" => handle_initialize(shared, id, &params).await,
+        "session/new" => handle_session_new(shared, id, &params).await,
+        "session/list" => handle_session_list(shared, id, &params).await,
+        "session/load" | "session/resume" => handle_attach(shared, id, &params, &method),
+        "session/prompt" => handle_prompt(shared, id, &params),
+        "session/cancel" => handle_cancel(shared, id.as_ref(), &params),
+        "session/steer" => handle_steer(shared, id, &params).await,
+        "session/set_model" => handle_set_model(shared, id, &params),
+        "session/set_config_option" => handle_set_config_option(shared, id, &params),
+        "session/set_mode" => handle_set_mode(shared, id, &params),
         _ => {}
     }
 }
 
-async fn handle_initialize(shared: &Arc<Shared>, id: Option<Value>, params: Value) {
+async fn handle_initialize(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     let count = shared.initialize_count.fetch_add(1, Ordering::SeqCst) + 1;
     if count != 1 {
         shared.violation("initialize was sent more than once");
     }
     if shared.scenario.validate_initialize_hybrid {
-        validate_hybrid_initialize(shared, &params);
+        validate_hybrid_initialize(shared, params);
     }
     if let Some(expectation) = shared.scenario.expect_elicitation_capability {
         let elicitation = params
@@ -181,23 +182,21 @@ fn sanitized_mcp_server(config: &Value) -> Value {
     let headers = config
         .get("headers")
         .and_then(Value::as_array)
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
                 .filter_map(|item| item.get("name").cloned())
                 .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+        });
     let env = config
         .get("env")
         .and_then(Value::as_array)
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
                 .filter_map(|item| item.get("name").cloned())
                 .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+        });
     json!({
         "name": config.get("name").cloned().unwrap_or(Value::Null),
         "type": config.get("type").cloned().unwrap_or(Value::Null),
@@ -213,20 +212,18 @@ fn session_params_record(params: &Value) -> Value {
     let servers = params
         .get("mcpServers")
         .and_then(Value::as_array)
-        .map(|items| items.iter().map(sanitized_mcp_server).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .map_or_default(|items| items.iter().map(sanitized_mcp_server).collect::<Vec<_>>());
     let system_text = params
         .get("systemPrompt")
         .and_then(|prompt| prompt.get("content"))
         .and_then(Value::as_array)
-        .map(|parts| {
+        .map_or_default(|parts| {
             parts
                 .iter()
                 .filter_map(|part| part.get("text").and_then(Value::as_str))
                 .collect::<Vec<_>>()
                 .join("")
-        })
-        .unwrap_or_default();
+        });
     json!({
         "cwd": params.get("cwd").cloned().unwrap_or(Value::Null),
         "mcp_servers": servers,
@@ -238,7 +235,7 @@ fn session_params_record(params: &Value) -> Value {
     })
 }
 
-async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: Value) {
+async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     let marker = shared.scenario.forbid_new_when_file.as_deref();
     let marker_hit = marker.is_some_and(|path| std::path::Path::new(path).exists());
     if shared.scenario.forbid_session_new || marker_hit {
@@ -272,10 +269,10 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: Val
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = configs;
     }
     if shared.scenario.record_session_params {
-        shared.record("session_new", session_params_record(&params));
+        shared.record("session_new", &session_params_record(params));
     }
     for line in &shared.scenario.session_new_stderr {
-        eprintln!("{line}");
+        write_stderr_line(line);
     }
     let Some(id) = id else { return };
     if let Some(address) = shared.scenario.session_new_gate {
@@ -315,12 +312,12 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: Val
     if shared.scenario.version == FakeVersion::V2 && shared.scenario.emit_session_new_idle {
         shared.notify(
             &session_id,
-            json!({"sessionUpdate": "state_update", "state": "idle"}),
+            &json!({"sessionUpdate": "state_update", "state": "idle"}),
         );
     }
 }
 
-async fn handle_session_list(shared: &Arc<Shared>, id: Option<Value>, params: Value) {
+async fn handle_session_list(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     if shared.scenario.list_pages.is_empty() {
         shared.violation("session/list reached an unsupported fixture");
     }
@@ -372,8 +369,7 @@ async fn handle_session_list(shared: &Arc<Shared>, id: Option<Value>, params: Va
                 session
                     .cwd
                     .as_deref()
-                    .map(|value| expand(value, &context))
-                    .unwrap_or_else(|| cwd.clone())
+                    .map_or_else(|| cwd.clone(), |value| expand(value, &context))
             );
             if let Some(title) = session.title.as_deref() {
                 row["title"] = json!(expand(title, &context));
@@ -390,7 +386,7 @@ async fn handle_session_list(shared: &Arc<Shared>, id: Option<Value>, params: Va
     }
 }
 
-fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: Value, method: &str) {
+fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: &Value, method: &str) {
     let Some(script) = shared.scenario.attach.clone() else {
         shared.violation("native attach reached a normal fixture");
         return;
@@ -434,10 +430,10 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: Value, method:
         shared.violation("replayFrom mismatch");
     }
     if shared.scenario.record_session_params {
-        let mut record = session_params_record(&params);
+        let mut record = session_params_record(params);
         record["method"] = json!(method);
         record["session_id"] = params["sessionId"].clone();
-        shared.record("session_attach", record);
+        shared.record("session_attach", &record);
     }
     let servers = params.get("mcpServers").cloned();
     if shared.scenario.expect_plain_mcp_boundary {
@@ -465,7 +461,7 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: Value, method:
     let context = StepContext {
         prompt_text: String::new(),
         task: String::new(),
-        session_id: session.clone(),
+        session_id: session,
         cwd: params
             .get("cwd")
             .and_then(Value::as_str)

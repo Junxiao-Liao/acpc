@@ -8,7 +8,7 @@ use crate::fake_acp_spec::WorkerCommandStep;
 
 pub(crate) async fn run_worker_command(
     shared: &Arc<Shared>,
-    spec: WorkerCommandStep,
+    spec: &WorkerCommandStep,
     context: &StepContext,
 ) {
     let args = spec
@@ -87,7 +87,7 @@ pub(crate) async fn run_worker_command(
     if !spec.extract.is_empty() {
         match serde_json::from_str::<serde_json::Value>(stdout.trim()) {
             Ok(parsed) => {
-                crate::fake_acp_steps::extract_vars(shared, &parsed, &spec.extract, "acpc-worker")
+                crate::fake_acp_steps::extract_vars(shared, &parsed, &spec.extract, "acpc-worker");
             }
             Err(_) => shared.violation(format!(
                 "acpc-worker stdout was not extractable JSON: {stdout}"
@@ -97,7 +97,7 @@ pub(crate) async fn run_worker_command(
     if let Some(kind) = spec.record_as.as_deref() {
         shared.record(
             kind,
-            json!({
+            &json!({
                 "args": args,
                 "success": output.status.success(),
                 "code": output.status.code(),
