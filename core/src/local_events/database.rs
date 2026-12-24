@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,6 +18,12 @@ use super::session_lease::{self, SessionLease};
 use crate::db::{connect_file, connect_memory, ensure_schema_version, prepare_database_path};
 use crate::driver_error::DriverError;
 
+#[derive(Default)]
+struct CheckpointSchedule {
+    running: bool,
+    pending: bool,
+}
+
 #[derive(Clone)]
 pub struct LocalEventStore {
     pub(super) db: toasty::Db,
@@ -27,6 +33,7 @@ pub struct LocalEventStore {
     pub(super) write_shared: Arc<WriteShared>,
     pub(super) lease_owners: Arc<StdMutex<HashSet<Uuid>>>,
     pub(super) history_cache_lock: Arc<Mutex<()>>,
+    checkpoint_schedules: Arc<StdMutex<HashMap<Uuid, CheckpointSchedule>>>,
     data_dir: Option<PathBuf>,
 }
 
@@ -73,6 +80,7 @@ impl LocalEventStore {
             write_shared,
             lease_owners: Arc::new(StdMutex::new(HashSet::new())),
             history_cache_lock: Arc::new(Mutex::new(())),
+            checkpoint_schedules: Arc::new(StdMutex::new(HashMap::new())),
             data_dir,
         }
     }
@@ -105,6 +113,20 @@ impl LocalEventStore {
         }
         let _guard = self.writer.lock().await;
         let mut db = self.db.clone();
+        let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .exec(&mut db)
+            .await;
+    }
+
+    pub async fn reclaim_space(&self) {
+        if self.data_dir.is_none() {
+            return;
+        }
+        let _guard = self.writer.lock().await;
+        let mut db = self.db.clone();
+        let _ = toasty::sql::query("PRAGMA incremental_vacuum(200)")
+            .exec(&mut db)
+            .await;
         let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
             .exec(&mut db)
             .await;
@@ -190,12 +212,56 @@ impl LocalEventStore {
                 )
             })
         {
-            let store = self.clone();
-            tokio::spawn(async move {
-                let _ = store.advance_checkpoint(logical_session_id).await;
-            });
+            self.schedule_checkpoint(logical_session_id);
         }
         Ok(committed)
+    }
+
+    fn schedule_checkpoint(&self, logical_session_id: Uuid) {
+        if self.data_dir.is_none() {
+            return;
+        }
+        let start = {
+            let mut schedules = self
+                .checkpoint_schedules
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let schedule = schedules.entry(logical_session_id).or_default();
+            if schedule.running {
+                schedule.pending = true;
+                false
+            } else {
+                schedule.running = true;
+                true
+            }
+        };
+        if !start {
+            return;
+        }
+        let store = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let _ = store.advance_checkpoint(logical_session_id).await;
+                let rerun = {
+                    let mut schedules = store
+                        .checkpoint_schedules
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if schedules
+                        .get_mut(&logical_session_id)
+                        .is_some_and(|schedule| std::mem::take(&mut schedule.pending))
+                    {
+                        true
+                    } else {
+                        schedules.remove(&logical_session_id);
+                        false
+                    }
+                };
+                if !rerun {
+                    break;
+                }
+            }
+        });
     }
 
     pub(crate) fn writer_failure_watch(
@@ -209,12 +275,12 @@ impl LocalEventStore {
         self.write_shared.poison_error(logical_session_id).await
     }
 
-    pub(crate) async fn enqueue_text(
+    pub(crate) async fn enqueue_update(
         &self,
         logical_session_id: Uuid,
         event: Event,
     ) -> anyhow::Result<()> {
-        writer::send_text(
+        writer::send_coalesced(
             &self.writer_tx,
             &self.write_shared,
             logical_session_id,

@@ -145,30 +145,14 @@ fn capped_events(
         .collect()
 }
 
-fn is_text_orchestration_event(event: &acpc_protocol::events::Event) -> bool {
-    let acpc_protocol::events::Event::OrchestrationUpdate { update, .. } = event else {
-        return false;
-    };
-    matches!(
-        update
-            .get("sessionUpdate")
-            .and_then(serde_json::Value::as_str),
-        Some("agent_message_chunk" | "agent_thought_chunk")
-    )
-}
-
 async fn write_orchestration_events(
     store: &LocalEventStore,
     logical_session_id: uuid::Uuid,
     events: Vec<acpc_protocol::events::Event>,
 ) -> anyhow::Result<()> {
-    if events.len() == 1 && is_text_orchestration_event(&events[0]) {
-        if let Some(event) = events.into_iter().next() {
-            store.enqueue_text(logical_session_id, event).await?;
-        }
-        return Ok(());
+    for event in events {
+        store.enqueue_update(logical_session_id, event).await?;
     }
-    store.append_batch(logical_session_id, events).await?;
     Ok(())
 }
 

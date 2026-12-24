@@ -234,8 +234,6 @@ pub(super) async fn execute_turn(
                         .get("sessionUpdate")
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or("");
-                    let is_text_chunk =
-                        matches!(kind, "agent_message_chunk" | "agent_thought_chunk");
                     let is_control = matches!(
                         kind,
                         "available_commands_update"
@@ -243,24 +241,14 @@ pub(super) async fn execute_turn(
                             | "current_mode_update"
                             | "config_option_update"
                     );
-                    if is_text_chunk {
-                        update_store
-                            .enqueue_text(update_session_id, Event::AgentUpdate { update })
-                            .await?;
-                    } else {
-                        update_store
-                            .append(
-                                update_session_id,
-                                Event::AgentUpdate {
-                                    update: update.clone(),
-                                },
-                            )
-                            .await?;
-                        if is_control {
-                            let mut controls = controls_lock.write().await;
-                            controls.apply_session_update(&update);
-                            drop(controls);
-                        }
+                    let control_update = is_control.then(|| update.clone());
+                    update_store
+                        .enqueue_update(update_session_id, Event::AgentUpdate { update })
+                        .await?;
+                    if let Some(update) = control_update {
+                        let mut controls = controls_lock.write().await;
+                        controls.apply_session_update(&update);
+                        drop(controls);
                     }
                     Ok(())
                 },

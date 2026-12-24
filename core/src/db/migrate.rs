@@ -150,8 +150,17 @@ async fn migrate_file_once(path: &Path, plan: &MigrationPlan) -> anyhow::Result<
     let mut connection = database.connect()?;
     connection.busy_timeout(Duration::from_secs(5))?;
     connection.pragma_update("journal_mode", "'WAL'").await?;
+    connection
+        .pragma_update("journal_size_limit", 8_388_608_i64)
+        .await?;
+    connection
+        .pragma_update("wal_autocheckpoint", 1_000_i64)
+        .await?;
     connection.pragma_update("synchronous", "NORMAL").await?;
     connection.pragma_update("foreign_keys", "ON").await?;
+    connection
+        .execute("PRAGMA auto_vacuum = INCREMENTAL", ())
+        .await?;
     let version = {
         let mut executor = TursoMigrationExecutor {
             connection: &connection,
