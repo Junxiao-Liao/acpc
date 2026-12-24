@@ -71,124 +71,73 @@ impl TextInput {
 
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> bool {
         if key.modifiers.contains(KeyModifiers::CONTROL) {
-            return match key.code {
-                KeyCode::Left => {
-                    self.move_word_left();
-                    true
-                }
-                KeyCode::Right => {
-                    self.move_word_right();
-                    true
-                }
-                KeyCode::Home => {
-                    self.cursor = 0;
-                    true
-                }
-                KeyCode::End => {
-                    self.cursor = self.text.len();
-                    true
-                }
-                KeyCode::Backspace => {
-                    self.delete_word_back();
-                    true
-                }
-                KeyCode::Delete => {
-                    self.delete_word_forward();
-                    true
-                }
-                KeyCode::Char('w') | KeyCode::Char('h') => {
-                    self.delete_word_back();
-                    true
-                }
-                KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::SHIFT) => {
-                    self.redo();
-                    true
-                }
-                KeyCode::Char('z') => {
-                    self.undo();
-                    true
-                }
-                KeyCode::Char('Z') => {
-                    self.redo();
-                    true
-                }
-                KeyCode::Char('y') => {
-                    self.redo();
-                    true
-                }
-                _ => false,
-            };
+            self.handle_control_key(key)
+        } else if key.modifiers.contains(KeyModifiers::ALT) {
+            self.handle_alt_key(key.code)
+        } else {
+            self.handle_plain_key(key.code)
         }
-        if key.modifiers.contains(KeyModifiers::ALT) {
-            return match key.code {
-                KeyCode::Left => {
-                    self.move_word_left();
-                    true
-                }
-                KeyCode::Right => {
-                    self.move_word_right();
-                    true
-                }
-                KeyCode::Backspace => {
-                    self.delete_word_back();
-                    true
-                }
-                KeyCode::Delete => {
-                    self.delete_word_forward();
-                    true
-                }
-                KeyCode::Char('d') => {
-                    self.delete_word_forward();
-                    true
-                }
-                _ => false,
-            };
-        }
+    }
+
+    fn handle_control_key(&mut self, key: KeyEvent) -> bool {
         match key.code {
-            KeyCode::Left => {
-                if self.cursor > 0 {
-                    self.cursor = prev_boundary(&self.text, self.cursor);
-                }
-                true
-            }
-            KeyCode::Right => {
-                if self.cursor < self.text.len() {
-                    self.cursor = next_boundary(&self.text, self.cursor);
-                }
-                true
-            }
-            KeyCode::Home => {
-                self.cursor = 0;
-                true
-            }
-            KeyCode::End => {
-                self.cursor = self.text.len();
-                true
-            }
-            KeyCode::Backspace => {
-                if self.cursor > 0 {
-                    self.snapshot();
-                    let prev = prev_boundary(&self.text, self.cursor);
-                    self.text.drain(prev..self.cursor);
-                    self.cursor = prev;
-                }
-                true
-            }
-            KeyCode::Delete => {
-                if self.cursor < self.text.len() {
-                    self.snapshot();
-                    let next = next_boundary(&self.text, self.cursor);
-                    self.text.drain(self.cursor..next);
-                }
-                true
-            }
+            KeyCode::Left => self.move_word_left(),
+            KeyCode::Right => self.move_word_right(),
+            KeyCode::Home => self.cursor = 0,
+            KeyCode::End => self.cursor = self.text.len(),
+            KeyCode::Backspace | KeyCode::Char('w' | 'h') => self.delete_word_back(),
+            KeyCode::Delete => self.delete_word_forward(),
+            KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::SHIFT) => self.redo(),
+            KeyCode::Char('z') => self.undo(),
+            KeyCode::Char('Z' | 'y') => self.redo(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn handle_alt_key(&mut self, code: KeyCode) -> bool {
+        match code {
+            KeyCode::Left => self.move_word_left(),
+            KeyCode::Right => self.move_word_right(),
+            KeyCode::Backspace => self.delete_word_back(),
+            KeyCode::Delete | KeyCode::Char('d') => self.delete_word_forward(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn handle_plain_key(&mut self, code: KeyCode) -> bool {
+        match code {
+            KeyCode::Left => self.cursor = prev_boundary(&self.text, self.cursor),
+            KeyCode::Right => self.cursor = next_boundary(&self.text, self.cursor),
+            KeyCode::Home => self.cursor = 0,
+            KeyCode::End => self.cursor = self.text.len(),
+            KeyCode::Backspace => self.delete_char_back(),
+            KeyCode::Delete => self.delete_char_forward(),
             KeyCode::Char(ch) => {
                 self.snapshot();
                 self.text.insert(self.cursor, ch);
                 self.cursor += ch.len_utf8();
-                true
             }
-            _ => false,
+            _ => return false,
+        }
+        true
+    }
+
+    fn delete_char_back(&mut self) {
+        if self.cursor > 0 {
+            self.snapshot();
+            let prev = prev_boundary(&self.text, self.cursor);
+            self.text.drain(prev..self.cursor);
+            self.cursor = prev;
+        }
+    }
+
+    fn delete_char_forward(&mut self) {
+        if self.cursor < self.text.len() {
+            self.snapshot();
+            let next = next_boundary(&self.text, self.cursor);
+            self.text.drain(self.cursor..next);
         }
     }
 
@@ -236,17 +185,17 @@ impl TextInput {
         let chars: Vec<char> = display_text.chars().collect();
         let budget = max_width.max(4);
         let (window_start, window_end) = visible_window(&chars, cursor_char_idx, budget);
-        let before: String = chars[window_start..cursor_char_idx.min(window_end)]
+        let before: String = chars
             .iter()
+            .take(cursor_char_idx.min(window_end))
+            .skip(window_start)
             .collect();
         let at_cursor = chars.get(cursor_char_idx).copied();
-        let after: String = if cursor_char_idx < window_end {
-            chars[(cursor_char_idx + 1).min(window_end)..window_end]
-                .iter()
-                .collect()
-        } else {
-            String::new()
-        };
+        let after: String = chars
+            .iter()
+            .take(window_end)
+            .skip(cursor_char_idx + 1)
+            .collect();
         let mut spans = Vec::new();
         if !before.is_empty() {
             spans.push(Span::styled(
@@ -279,8 +228,10 @@ impl TextInput {
         let chars: Vec<char> = self.text.chars().collect();
         let budget = max_width.max(4);
         let (window_start, _) = visible_window(&chars, cursor_char_idx, budget);
-        chars[window_start..cursor_char_idx.min(chars.len())]
+        chars
             .iter()
+            .take(cursor_char_idx)
+            .skip(window_start)
             .map(|ch| input_char_width(*ch))
             .sum()
     }
@@ -292,15 +243,15 @@ impl TextInput {
         let (window_start, _) = visible_window(&chars, cursor_char_idx, budget);
         let mut used = 0usize;
         let mut char_idx = window_start;
-        while char_idx < chars.len() {
-            let ch_w = input_char_width(chars[char_idx]);
+        for ch in chars.iter().skip(window_start) {
+            let ch_w = input_char_width(*ch);
             if used + ch_w / 2 >= col || used + ch_w > budget {
                 break;
             }
             used += ch_w;
             char_idx += 1;
         }
-        self.cursor = chars[..char_idx].iter().collect::<String>().len();
+        self.cursor = chars.iter().take(char_idx).map(|ch| ch.len_utf8()).sum();
     }
 
     fn move_word_left(&mut self) {
@@ -397,20 +348,23 @@ fn visible_window(chars: &[char], cursor: usize, budget: usize) -> (usize, usize
         return (0, chars.len());
     }
     let mut start = 0usize;
-    let mut width_before = 0usize;
-    let cursor_clamped = cursor.min(chars.len());
-    for ch in &chars[..cursor_clamped] {
-        width_before += input_char_width(*ch);
-    }
+    let mut width_before: usize = chars
+        .iter()
+        .take(cursor)
+        .map(|ch| input_char_width(*ch))
+        .sum();
     let target_before = budget.saturating_sub(2);
-    while start < cursor_clamped && width_before > target_before {
-        width_before = width_before.saturating_sub(input_char_width(chars[start]));
+    for ch in chars.iter().take(cursor) {
+        if width_before <= target_before {
+            break;
+        }
+        width_before = width_before.saturating_sub(input_char_width(*ch));
         start += 1;
     }
     let mut end = start;
     let mut used = 0usize;
-    while end < chars.len() {
-        let cw = input_char_width(chars[end]);
+    for ch in chars.iter().skip(start) {
+        let cw = input_char_width(*ch);
         if used + cw + 1 > budget {
             break;
         }

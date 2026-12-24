@@ -325,7 +325,8 @@ impl ComposerEditor {
                     };
                     if let Some(local_col) = in_chunk {
                         cursor_vrow = visual_rows.len();
-                        let col_w: usize = chunk[..local_col].iter().map(|c| cell_width(*c)).sum();
+                        let col_w: usize =
+                            chunk.iter().take(local_col).map(|c| cell_width(*c)).sum();
                         cursor_vcol = 2 + col_w;
                     }
                 }
@@ -342,9 +343,10 @@ impl ComposerEditor {
         } else {
             0
         };
-        let end = (scroll_top + visible).min(visual_rows.len());
-        let lines = visual_rows[scroll_top..end]
+        let lines = visual_rows
             .iter()
+            .skip(scroll_top)
+            .take(visible)
             .map(|(is_first, chunk)| {
                 let gutter = if *is_first {
                     FOCUS_GUTTER
@@ -387,7 +389,7 @@ impl ComposerEditor {
         for (line_idx, line) in self.text.split('\n').enumerate() {
             let chunks = wrap_chars(line, body_width);
             let mut char_start = 0usize;
-            for (chunk_idx, chunk) in chunks.iter().enumerate() {
+            for chunk in chunks {
                 let chunk_len = chunk.len();
                 if line_idx == cursor_line
                     && cursor_char_col >= char_start
@@ -395,18 +397,9 @@ impl ComposerEditor {
                 {
                     cursor_vrow = visual_rows.len();
                 }
-                visual_rows.push((
-                    line_idx,
-                    char_start,
-                    chunk.clone(),
-                    chunk_idx + 1 == chunks.len(),
-                ));
+                visual_rows.push((line_idx, char_start, chunk));
                 char_start += chunk_len;
             }
-        }
-        if visual_rows.is_empty() {
-            self.cursor = 0;
-            return;
         }
         let visible = height.max(1);
         let scroll_top = if visual_rows.len() <= visible {
@@ -417,7 +410,10 @@ impl ComposerEditor {
             0
         };
         let target_row = (scroll_top + row).min(visual_rows.len().saturating_sub(1));
-        let (line_idx, char_start, chunk, _) = &visual_rows[target_row];
+        let Some((line_idx, char_start, chunk)) = visual_rows.get(target_row) else {
+            self.cursor = 0;
+            return;
+        };
         let target_width = col.saturating_sub(2);
         let mut used = 0usize;
         let mut char_col = 0usize;
