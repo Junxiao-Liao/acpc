@@ -11,10 +11,11 @@ use uuid::Uuid;
 use super::control_commands::{
     handle_effort_command, handle_model_command, reset_orchestration_after_switch,
 };
+use crate::bridge::controller::handle_bridge_command;
 use crate::remote_bridge::BridgeCommand;
 use crate::strings::cli;
 use crate::terminal_bridge_commands::{
-    handle_plain_bridge_command, handle_switch, open_plain_bridge, recv_bridge,
+    PlainBridgeFrontEnd, handle_switch, open_plain_bridge, recv_bridge,
 };
 use crate::terminal_commands::{
     handle_login_command, handle_tier_effort_command, handle_tier_model_command, split_tier_prefix,
@@ -274,14 +275,16 @@ pub(crate) async fn run_plain_or_oneshot(
             IdleInput::HarnessIdle(Ok(None)) => {}
             IdleInput::Bridge(cmd) => {
                 let previous_harness = context.current_harness.clone();
-                handle_plain_bridge_command(
+                handle_bridge_command(
                     cmd,
-                    session,
-                    store,
-                    logical_session_id,
-                    &queue,
-                    &mut broker,
-                    context,
+                    &mut PlainBridgeFrontEnd {
+                        session,
+                        store,
+                        logical_session_id,
+                        queue: &queue,
+                        broker: &mut broker,
+                        context,
+                    },
                 )
                 .await;
                 reset_orchestration_after_switch(&previous_harness, context, &mut orch_session)

@@ -18,6 +18,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::controller::{BridgeReplyChannel, parse_bridge_request};
 use super::remote_bridge::{BridgeCommand, BridgeRegistration, BridgeStatus, error_payload};
 use crate::remote_host::validate_origin;
 use crate::strings::bridge;
@@ -192,25 +193,28 @@ impl BridgeConnection {
                     Err(_) => close_connection(sink).await,
                 }
             }
-            message => self.queue_command(message),
+            message => match parse_bridge_request(message) {
+                Some((request_id, action)) => self.queue_command(BridgeCommand {
+                    action,
+                    reply: BridgeReplyChannel {
+                        sender: self.replies.clone(),
+                        request_id,
+                    },
+                }),
+                None => ControlFlow::Continue(()),
+            },
         }
     }
 
-    fn queue_command(&self, message: BridgeServerMessage) -> ControlFlow<ConnectionEnd> {
-        let command = BridgeCommand {
-            message,
-            reply: self.replies.clone(),
-        };
+    fn queue_command(&self, command: BridgeCommand) -> ControlFlow<ConnectionEnd> {
         match self.commands.try_send(command) {
             Ok(()) => ControlFlow::Continue(()),
             Err(mpsc::error::TrySendError::Full(command)) => {
-                if let Some(request_id) = bridge_request_id(&command.message) {
-                    let _ = self.replies.try_send(BridgeClientMessage::Response {
-                        request_id,
-                        ok: false,
-                        payload: error_payload(&t!(bridge::ERROR_COMMAND_QUEUE_FULL)),
-                    });
-                }
+                let _ = self.replies.try_send(BridgeClientMessage::Response {
+                    request_id: command.reply.request_id,
+                    ok: false,
+                    payload: error_payload(&t!(bridge::ERROR_COMMAND_QUEUE_FULL)),
+                });
                 ControlFlow::Continue(())
             }
             Err(mpsc::error::TrySendError::Closed(_)) => ControlFlow::Break(ConnectionEnd::Stopped),
@@ -300,22 +304,6 @@ fn apply_registration_event(registration: &mut BridgeRegistration, event: &Sessi
             registration.controls.apply_session_update(update);
         }
         _ => {}
-    }
-}
-
-fn bridge_request_id(message: &BridgeServerMessage) -> Option<Uuid> {
-    match message {
-        BridgeServerMessage::SubmitPrompt { request_id, .. }
-        | BridgeServerMessage::CancelTurn { request_id, .. }
-        | BridgeServerMessage::ResolvePermission { request_id, .. }
-        | BridgeServerMessage::ResolveForm { request_id, .. }
-        | BridgeServerMessage::GetForm { request_id, .. }
-        | BridgeServerMessage::SwitchHarness { request_id, .. }
-        | BridgeServerMessage::SetModel { request_id, .. }
-        | BridgeServerMessage::SetThoughtLevel { request_id, .. }
-        | BridgeServerMessage::SetMode { request_id, .. }
-        | BridgeServerMessage::SearchFiles { request_id, .. } => Some(*request_id),
-        BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => None,
     }
 }
 

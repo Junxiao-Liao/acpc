@@ -1,6 +1,418 @@
-pub(crate) fn bridge_tier(tier: Option<String>) -> Option<acpc_protocol::orchestration::Tier> {
-    let parsed = tier
+use std::path::{Path, PathBuf};
+
+use acpc_core::approvals::DecisionBroker;
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore};
+use acpc_protocol::approval_mode::match_requested_mode;
+use acpc_protocol::approvals::PermissionDecision;
+use acpc_protocol::capabilities::SessionControls;
+use acpc_protocol::elicitation::FormDecision;
+use acpc_protocol::orchestration::Tier;
+use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
+use rust_i18n::t;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
+use crate::remote_bridge::{BridgeCommand, error_payload, reply_bridge, workspace_files_payload};
+use crate::strings::bridge;
+
+pub(crate) enum BridgeAction {
+    SubmitPrompt {
+        text: String,
+    },
+    CancelTurn {
+        turn_id: Uuid,
+    },
+    ResolvePermission {
+        decision_id: Uuid,
+        decision: PermissionDecision,
+    },
+    ResolveForm {
+        decision_id: Uuid,
+        decision: FormDecision,
+    },
+    GetForm {
+        decision_id: Uuid,
+    },
+    SwitchHarness {
+        harness: String,
+    },
+    SetSessionModel {
+        model_id: String,
+    },
+    SetTierModel {
+        tier: Tier,
+        model_id: String,
+    },
+    SetSessionThoughtLevel {
+        thought_level: String,
+    },
+    SetTierThoughtLevel {
+        tier: Tier,
+        thought_level: String,
+    },
+    SetMode {
+        mode_id: String,
+    },
+    SearchFiles {
+        query: String,
+        limit: usize,
+    },
+}
+
+pub(crate) struct BridgeReplyChannel {
+    pub sender: mpsc::Sender<BridgeClientMessage>,
+    pub request_id: Uuid,
+}
+
+impl BridgeReplyChannel {
+    pub(crate) async fn send(&self, response: BridgeResponse) {
+        if let Some(controls) = response.controls {
+            let _ = self
+                .sender
+                .send(BridgeClientMessage::Controls { controls })
+                .await;
+        }
+        reply_bridge(&self.sender, self.request_id, response.ok, response.payload).await;
+    }
+}
+
+pub(crate) struct BridgeResponse {
+    pub controls: Option<SessionControls>,
+    pub ok: bool,
+    pub payload: Value,
+}
+
+impl BridgeResponse {
+    fn accepted(payload: Value) -> Self {
+        Self {
+            controls: None,
+            ok: true,
+            payload,
+        }
+    }
+
+    fn accepted_with_controls(payload: Value, controls: SessionControls) -> Self {
+        Self {
+            controls: Some(controls),
+            ok: true,
+            payload,
+        }
+    }
+
+    fn rejected(message: &str) -> Self {
+        Self {
+            controls: None,
+            ok: false,
+            payload: error_payload(message),
+        }
+    }
+
+    fn from_result(result: anyhow::Result<Value>) -> Self {
+        match result {
+            Ok(payload) => Self::accepted(payload),
+            Err(error) => Self::rejected(&error.to_string()),
+        }
+    }
+}
+
+pub(crate) trait BridgeFrontEnd {
+    fn store(&self) -> &LocalEventStore;
+    fn broker(&self) -> &DecisionBroker;
+    fn workspace_root(&self) -> &Path;
+    async fn controls(&self) -> SessionControls;
+    async fn tier_harness(&self, tier: Tier) -> Option<String>;
+    async fn submit_prompt(&mut self, text: String) -> anyhow::Result<Uuid>;
+    async fn cancel_turn(&mut self, turn_id: Uuid) -> anyhow::Result<bool>;
+    async fn switch_harness(&mut self, harness: String, reply: BridgeReplyChannel);
+    async fn set_model(&mut self, model_id: &str) -> anyhow::Result<SessionControls>;
+    async fn set_thought_level(&mut self, thought_level: &str) -> anyhow::Result<SessionControls>;
+    async fn set_native_mode(&mut self, mode_id: &str) -> anyhow::Result<String>;
+    fn show_approval_mode(&mut self, _mode_id: &str, _controls: &SessionControls) {}
+}
+
+pub(crate) fn parse_bridge_request(message: BridgeServerMessage) -> Option<(Uuid, BridgeAction)> {
+    match message {
+        BridgeServerMessage::SubmitPrompt { request_id, text } => {
+            Some((request_id, BridgeAction::SubmitPrompt { text }))
+        }
+        BridgeServerMessage::CancelTurn {
+            request_id,
+            turn_id,
+        } => Some((request_id, BridgeAction::CancelTurn { turn_id })),
+        BridgeServerMessage::ResolvePermission {
+            request_id,
+            decision_id,
+            decision,
+        } => Some((
+            request_id,
+            BridgeAction::ResolvePermission {
+                decision_id,
+                decision,
+            },
+        )),
+        BridgeServerMessage::ResolveForm {
+            request_id,
+            decision_id,
+            decision,
+        } => Some((
+            request_id,
+            BridgeAction::ResolveForm {
+                decision_id,
+                decision,
+            },
+        )),
+        BridgeServerMessage::GetForm {
+            request_id,
+            decision_id,
+        } => Some((request_id, BridgeAction::GetForm { decision_id })),
+        BridgeServerMessage::SwitchHarness {
+            request_id,
+            harness,
+        } => Some((request_id, BridgeAction::SwitchHarness { harness })),
+        BridgeServerMessage::SetModel {
+            request_id,
+            model_id,
+            tier,
+        } => Some((request_id, model_action(tier.as_deref(), model_id))),
+        BridgeServerMessage::SetThoughtLevel {
+            request_id,
+            thought_level,
+            tier,
+        } => Some((
+            request_id,
+            thought_level_action(tier.as_deref(), thought_level),
+        )),
+        BridgeServerMessage::SetMode {
+            request_id,
+            mode_id,
+        } => Some((request_id, BridgeAction::SetMode { mode_id })),
+        BridgeServerMessage::SearchFiles {
+            request_id,
+            q,
+            limit,
+        } => Some((request_id, BridgeAction::SearchFiles { query: q, limit })),
+        BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => None,
+    }
+}
+
+fn model_action(tier: Option<&str>, model_id: String) -> BridgeAction {
+    match delegated_tier(tier) {
+        Some(tier) => BridgeAction::SetTierModel { tier, model_id },
+        None => BridgeAction::SetSessionModel { model_id },
+    }
+}
+
+fn thought_level_action(tier: Option<&str>, thought_level: String) -> BridgeAction {
+    match delegated_tier(tier) {
+        Some(tier) => BridgeAction::SetTierThoughtLevel {
+            tier,
+            thought_level,
+        },
+        None => BridgeAction::SetSessionThoughtLevel { thought_level },
+    }
+}
+
+fn delegated_tier(tier: Option<&str>) -> Option<Tier> {
+    tier.and_then(Tier::parse)
+        .filter(|parsed| *parsed != Tier::Lead)
+}
+
+pub(crate) async fn handle_bridge_command<F: BridgeFrontEnd>(
+    command: BridgeCommand,
+    front_end: &mut F,
+) {
+    let BridgeCommand { action, reply } = command;
+    let response = match action {
+        BridgeAction::SubmitPrompt { text } => submit_prompt(front_end, text).await,
+        BridgeAction::CancelTurn { turn_id } => cancel_turn(front_end, turn_id).await,
+        BridgeAction::ResolvePermission {
+            decision_id,
+            decision,
+        } => resolve_permission(front_end.broker(), decision_id, decision).await,
+        BridgeAction::ResolveForm {
+            decision_id,
+            decision,
+        } => resolve_form(front_end.broker(), decision_id, decision).await,
+        BridgeAction::GetForm { decision_id } => get_form(front_end.broker(), decision_id).await,
+        BridgeAction::SwitchHarness { harness } => {
+            front_end.switch_harness(harness, reply).await;
+            return;
+        }
+        BridgeAction::SetSessionModel { model_id } => set_session_model(front_end, &model_id).await,
+        BridgeAction::SetTierModel { tier, model_id } => {
+            set_tier_model(front_end, tier, &model_id).await
+        }
+        BridgeAction::SetSessionThoughtLevel { thought_level } => {
+            set_session_thought_level(front_end, &thought_level).await
+        }
+        BridgeAction::SetTierThoughtLevel {
+            tier,
+            thought_level,
+        } => set_tier_thought_level(front_end, tier, &thought_level).await,
+        BridgeAction::SetMode { mode_id } => set_mode(front_end, &mode_id).await,
+        BridgeAction::SearchFiles { query, limit } => {
+            let root = front_end.workspace_root().to_path_buf();
+            tokio::spawn(search_files(root, query, limit, reply));
+            return;
+        }
+    };
+    reply.send(response).await;
+}
+
+async fn submit_prompt<F: BridgeFrontEnd>(front_end: &mut F, text: String) -> BridgeResponse {
+    let submitted = front_end.submit_prompt(text).await;
+    BridgeResponse::from_result(submitted.map(|turn_id| json!({"turn_id": turn_id})))
+}
+
+async fn cancel_turn<F: BridgeFrontEnd>(front_end: &mut F, turn_id: Uuid) -> BridgeResponse {
+    let requested = front_end.cancel_turn(turn_id).await.unwrap_or(false);
+    BridgeResponse::accepted(json!({"requested": requested}))
+}
+
+async fn resolve_permission(
+    broker: &DecisionBroker,
+    decision_id: Uuid,
+    decision: PermissionDecision,
+) -> BridgeResponse {
+    let resolved = broker.resolve(decision_id, decision).await;
+    BridgeResponse::from_result(resolved.map(|status| json!({"status": status})))
+}
+
+async fn resolve_form(
+    broker: &DecisionBroker,
+    decision_id: Uuid,
+    decision: FormDecision,
+) -> BridgeResponse {
+    let resolved = broker.resolve_form(decision_id, decision).await;
+    BridgeResponse::from_result(resolved.map(|status| json!({"status": status})))
+}
+
+async fn get_form(broker: &DecisionBroker, decision_id: Uuid) -> BridgeResponse {
+    match broker.form(decision_id).await {
+        Some(form) => BridgeResponse::accepted(json!(form)),
+        None => BridgeResponse::rejected(&t!(bridge::ERROR_FORM_UNAVAILABLE)),
+    }
+}
+
+async fn set_session_model<F: BridgeFrontEnd>(front_end: &mut F, model_id: &str) -> BridgeResponse {
+    match front_end.set_model(model_id).await {
+        Ok(controls) => {
+            BridgeResponse::accepted_with_controls(json!({"model": model_id}), controls)
+        }
+        Err(error) => BridgeResponse::rejected(&error.to_string()),
+    }
+}
+
+async fn set_tier_model<F: BridgeFrontEnd>(
+    front_end: &F,
+    tier: Tier,
+    model_id: &str,
+) -> BridgeResponse {
+    let Some(harness_id) = front_end.tier_harness(tier).await else {
+        return BridgeResponse::rejected(&t!(bridge::ERROR_TIER_NOT_ACTIVE));
+    };
+    let saved = front_end
+        .store()
+        .set_tier_preferences(tier, &harness_id, Some(model_id.trim()), None, None)
+        .await;
+    BridgeResponse::from_result(saved.map(|saved| {
+        json!({
+            "tier": tier.as_str(),
+            "harness_id": harness_id,
+            "model_id": saved.model_id,
+            "effort": saved.effort,
+            "revision": saved.revision,
+            "applied": "next-assignment",
+        })
+    }))
+}
+
+async fn set_session_thought_level<F: BridgeFrontEnd>(
+    front_end: &mut F,
+    thought_level: &str,
+) -> BridgeResponse {
+    match front_end.set_thought_level(thought_level).await {
+        Ok(controls) => BridgeResponse::accepted_with_controls(
+            json!({"thought_level": thought_level}),
+            controls,
+        ),
+        Err(error) => BridgeResponse::rejected(&error.to_string()),
+    }
+}
+
+async fn set_tier_thought_level<F: BridgeFrontEnd>(
+    front_end: &F,
+    tier: Tier,
+    thought_level: &str,
+) -> BridgeResponse {
+    let Some(harness_id) = front_end.tier_harness(tier).await else {
+        return BridgeResponse::rejected(&t!(bridge::ERROR_TIER_NOT_ACTIVE));
+    };
+    let store = front_end.store();
+    let preferred_model_id = store
+        .get_tier_preferences(tier, &harness_id)
+        .await
+        .ok()
+        .and_then(|values| values.model_id);
+    let effort_model_id = preferred_model_id
         .as_deref()
-        .and_then(acpc_protocol::orchestration::Tier::parse)?;
-    (parsed != acpc_protocol::orchestration::Tier::Lead).then_some(parsed)
+        .unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
+    if let Err(error) = store
+        .set_tier_model_effort(tier, &harness_id, effort_model_id, thought_level.trim())
+        .await
+    {
+        return BridgeResponse::rejected(&error.to_string());
+    }
+    let saved = store.get_tier_preferences(tier, &harness_id).await.ok();
+    BridgeResponse::accepted(json!({
+        "tier": tier.as_str(),
+        "harness_id": harness_id,
+        "model_id": preferred_model_id,
+        "effort": saved.and_then(|values| values.effort),
+        "applied": "next-assignment",
+    }))
+}
+
+async fn set_mode<F: BridgeFrontEnd>(front_end: &mut F, mode_id: &str) -> BridgeResponse {
+    let (choices, native) = front_end.controls().await.effective_mode_choices();
+    let Some(resolved) = match_requested_mode(mode_id, &choices) else {
+        return BridgeResponse::rejected(&t!(bridge::ERROR_UNKNOWN_MODE));
+    };
+    let applied = if native {
+        front_end.set_native_mode(resolved).await
+    } else {
+        Ok(resolved.to_owned())
+    };
+    match applied {
+        Ok(applied) => {
+            let controls = front_end.controls().await;
+            front_end
+                .broker()
+                .set_policy(controls.classify_mode(&applied))
+                .await;
+            front_end.show_approval_mode(&applied, &controls);
+            save_approval_mode(front_end.store(), &applied).await;
+            BridgeResponse::accepted_with_controls(
+                json!({"mode_id": applied, "persisted": true}),
+                controls,
+            )
+        }
+        Err(error) => BridgeResponse::rejected(&error.to_string()),
+    }
+}
+
+async fn save_approval_mode(store: &LocalEventStore, mode_id: &str) {
+    if let Ok(mut settings) = store.load_settings().await {
+        mode_id.clone_into(&mut settings.approval_mode);
+        let _ = store.save_settings(&settings).await;
+    }
+}
+
+async fn search_files(root: PathBuf, query: String, limit: usize, reply: BridgeReplyChannel) {
+    let response = match workspace_files_payload(&root, &query, limit).await {
+        Ok(payload) => BridgeResponse::accepted(payload),
+        Err(error) => BridgeResponse::rejected(&error),
+    };
+    reply.send(response).await;
 }

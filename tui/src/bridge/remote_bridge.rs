@@ -1,12 +1,13 @@
 use acpc_core::LocalEventStore;
 use acpc_protocol::capabilities::SessionControls;
-use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
+use acpc_protocol::remote_work::BridgeClientMessage;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::connection::{BridgeConnection, connect_registered};
+use super::controller::{BridgeAction, BridgeReplyChannel};
 pub(crate) use super::workspace_index::workspace_files_payload;
 
 #[derive(Clone)]
@@ -21,8 +22,8 @@ pub(crate) struct BridgeRegistration {
 }
 
 pub(crate) struct BridgeCommand {
-    pub message: BridgeServerMessage,
-    pub reply: mpsc::Sender<BridgeClientMessage>,
+    pub action: BridgeAction,
+    pub reply: BridgeReplyChannel,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

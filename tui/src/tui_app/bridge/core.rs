@@ -1,23 +1,117 @@
 use std::path::Path;
 
-use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore};
-use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
-use serde_json::json;
-use tokio::sync::mpsc;
-
+use acpc_core::LocalEventStore;
+use acpc_core::approvals::DecisionBroker;
+use acpc_protocol::capabilities::SessionControls;
+use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
+use tokio::sync::mpsc;
+use uuid::Uuid;
 
-use crate::bridge::controller::bridge_tier;
+use crate::bridge::controller::{BridgeFrontEnd, BridgeReplyChannel, handle_bridge_command};
 pub(crate) use crate::remote_bridge::recv_bridge;
-use crate::remote_bridge::{
-    BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
-    workspace_files_payload,
-};
+use crate::remote_bridge::{BridgeCommand, BridgeRegistration, LiveBridge, start_bridge};
 use crate::strings::{app, bridge};
 use crate::tui_app::background::PendingOpKind;
-use crate::tui_app::session_ops::SwitchHarnessRequest;
-use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, spawn_switch_harness};
+use crate::tui_app::session_ops::{
+    ActiveSession, SessionBgResult, SwitchHarnessRequest, spawn_switch_harness,
+};
 use crate::tui_app::state::TuiState;
+
+struct FullScreenBridgeFrontEnd<'a> {
+    active: &'a ActiveSession,
+    store: &'a LocalEventStore,
+    local_cwd: &'a Path,
+    state: &'a mut TuiState,
+    sess_tx: &'a mpsc::UnboundedSender<SessionBgResult>,
+}
+
+impl FullScreenBridgeFrontEnd<'_> {
+    async fn refresh_controls(&mut self) -> SessionControls {
+        let controls = self.active.live.controls().await;
+        self.state.session.controls = controls.clone();
+        controls
+    }
+}
+
+impl BridgeFrontEnd for FullScreenBridgeFrontEnd<'_> {
+    fn store(&self) -> &LocalEventStore {
+        self.store
+    }
+
+    fn broker(&self) -> &DecisionBroker {
+        self.active.live.broker()
+    }
+
+    fn workspace_root(&self) -> &Path {
+        self.local_cwd
+    }
+
+    async fn controls(&self) -> SessionControls {
+        self.active.live.controls().await
+    }
+
+    async fn tier_harness(&self, tier: Tier) -> Option<String> {
+        let settings = self.store.load_settings().await.ok()?;
+        let orchestration = settings.active_orchestration();
+        match tier {
+            Tier::Lead => settings.lead_harness,
+            Tier::Middle => orchestration.and_then(|active| active.middle),
+            Tier::Worker => orchestration.map(|active| active.worker),
+        }
+    }
+
+    async fn submit_prompt(&mut self, text: String) -> anyhow::Result<Uuid> {
+        self.active.live.submit(text).await
+    }
+
+    async fn cancel_turn(&mut self, turn_id: Uuid) -> anyhow::Result<bool> {
+        self.active.live.cancel(turn_id).await
+    }
+
+    async fn switch_harness(&mut self, harness: String, reply: BridgeReplyChannel) {
+        let (op_id, cancel) = self.state.start_pending_op(
+            PendingOpKind::SwitchingHarness,
+            t!(app::OP_SWITCHING, id = harness).into_owned(),
+        );
+        spawn_switch_harness(
+            self.store.clone(),
+            SwitchHarnessRequest {
+                op_id,
+                live: self.active.live.clone(),
+                local_cwd: self.local_cwd.to_path_buf(),
+                target: harness,
+                post_model: None,
+                bridge_reply: Some((reply.sender, reply.request_id)),
+            },
+            cancel,
+            self.sess_tx.clone(),
+        );
+    }
+
+    async fn set_model(&mut self, model_id: &str) -> anyhow::Result<SessionControls> {
+        self.active.live.set_model(model_id.to_owned()).await?;
+        Ok(self.refresh_controls().await)
+    }
+
+    async fn set_thought_level(&mut self, thought_level: &str) -> anyhow::Result<SessionControls> {
+        self.active
+            .live
+            .set_thought_level(thought_level.to_owned())
+            .await?;
+        Ok(self.refresh_controls().await)
+    }
+
+    async fn set_native_mode(&mut self, mode_id: &str) -> anyhow::Result<String> {
+        self.active.live.set_mode(mode_id.to_owned()).await?;
+        Ok(mode_id.to_owned())
+    }
+
+    fn show_approval_mode(&mut self, mode_id: &str, controls: &SessionControls) {
+        mode_id.clone_into(&mut self.state.session.approval_mode);
+        self.state.session.controls = controls.clone();
+    }
+}
 
 pub(crate) async fn open_bridge(
     active: &ActiveSession,
@@ -47,365 +141,12 @@ pub(crate) async fn handle_idle_command(
     state: &mut TuiState,
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) {
-    match cmd.message {
-        BridgeServerMessage::SubmitPrompt { request_id, text } => {
-            match active.live.submit(text).await {
-                Ok(turn_id) => {
-                    reply_bridge(&cmd.reply, request_id, true, json!({"turn_id": turn_id})).await;
-                }
-                Err(error) => {
-                    reply_bridge(
-                        &cmd.reply,
-                        request_id,
-                        false,
-                        error_payload(&error.to_string()),
-                    )
-                    .await;
-                }
-            }
-        }
-        BridgeServerMessage::CancelTurn {
-            request_id,
-            turn_id,
-        } => {
-            let requested = active.live.cancel(turn_id).await.unwrap_or(false);
-            reply_bridge(
-                &cmd.reply,
-                request_id,
-                true,
-                json!({"requested": requested}),
-            )
-            .await;
-        }
-        BridgeServerMessage::ResolvePermission {
-            request_id,
-            decision_id,
-            decision,
-        } => match active.live.broker().resolve(decision_id, decision).await {
-            Ok(status) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await;
-            }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await;
-            }
-        },
-        BridgeServerMessage::ResolveForm {
-            request_id,
-            decision_id,
-            decision,
-        } => match active
-            .live
-            .broker()
-            .resolve_form(decision_id, decision)
-            .await
-        {
-            Ok(status) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await;
-            }
-            Err(error) => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&error.to_string()),
-                )
-                .await;
-            }
-        },
-        BridgeServerMessage::SwitchHarness {
-            request_id,
-            harness,
-        } => {
-            let (op_id, cancel) = state.start_pending_op(
-                PendingOpKind::SwitchingHarness,
-                t!(app::OP_SWITCHING, id = harness).into_owned(),
-            );
-            spawn_switch_harness(
-                store.clone(),
-                SwitchHarnessRequest {
-                    op_id,
-                    live: active.live.clone(),
-                    local_cwd: local_cwd.to_path_buf(),
-                    target: harness,
-                    post_model: None,
-                    bridge_reply: Some((cmd.reply.clone(), request_id)),
-                },
-                cancel,
-                sess_tx.clone(),
-            );
-        }
-        BridgeServerMessage::SetModel {
-            request_id,
-            model_id,
-            tier,
-        } => match bridge_tier(tier) {
-            Some(tier) => {
-                let harness_id = bridge_tier_harness(store, tier).await;
-                let Some(harness_id) = harness_id else {
-                    reply_bridge(
-                        &cmd.reply,
-                        request_id,
-                        false,
-                        error_payload(&t!(bridge::ERROR_TIER_NOT_ACTIVE)),
-                    )
-                    .await;
-                    return;
-                };
-                match store
-                    .set_tier_preferences(tier, &harness_id, Some(model_id.trim()), None, None)
-                    .await
-                {
-                    Ok(saved) => {
-                        reply_bridge(
-                            &cmd.reply,
-                            request_id,
-                            true,
-                            json!({
-                                "tier": tier.as_str(),
-                                "harness_id": harness_id,
-                                "model_id": saved.model_id,
-                                "effort": saved.effort,
-                                "revision": saved.revision,
-                                "applied": "next-assignment",
-                            }),
-                        )
-                        .await;
-                    }
-                    Err(error) => {
-                        reply_bridge(
-                            &cmd.reply,
-                            request_id,
-                            false,
-                            error_payload(&error.to_string()),
-                        )
-                        .await;
-                    }
-                }
-            }
-            None => match active.live.set_model(model_id.clone()).await {
-                Ok(()) => {
-                    state.session.controls = active.live.controls().await;
-                    let _ = cmd
-                        .reply
-                        .send(BridgeClientMessage::Controls {
-                            controls: state.session.controls.clone(),
-                        })
-                        .await;
-                    reply_bridge(&cmd.reply, request_id, true, json!({"model": model_id})).await;
-                }
-                Err(error) => {
-                    reply_bridge(
-                        &cmd.reply,
-                        request_id,
-                        false,
-                        error_payload(&error.to_string()),
-                    )
-                    .await;
-                }
-            },
-        },
-        BridgeServerMessage::SetThoughtLevel {
-            request_id,
-            thought_level,
-            tier,
-        } => match bridge_tier(tier) {
-            Some(tier) => {
-                let harness_id = bridge_tier_harness(store, tier).await;
-                let Some(harness_id) = harness_id else {
-                    reply_bridge(
-                        &cmd.reply,
-                        request_id,
-                        false,
-                        error_payload(&t!(bridge::ERROR_TIER_NOT_ACTIVE)),
-                    )
-                    .await;
-                    return;
-                };
-                let preference_model_id = store
-                    .get_tier_preferences(tier, &harness_id)
-                    .await
-                    .ok()
-                    .and_then(|values| values.model_id);
-                let effort_model_id = preference_model_id
-                    .clone()
-                    .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
-                match store
-                    .set_tier_model_effort(
-                        tier,
-                        &harness_id,
-                        &effort_model_id,
-                        thought_level.trim(),
-                    )
-                    .await
-                {
-                    Ok(()) => {
-                        let saved = store.get_tier_preferences(tier, &harness_id).await.ok();
-                        reply_bridge(
-                            &cmd.reply,
-                            request_id,
-                            true,
-                            json!({
-                                "tier": tier.as_str(),
-                                "harness_id": harness_id,
-                                "model_id": preference_model_id,
-                                "effort": saved.and_then(|values| values.effort),
-                                "applied": "next-assignment",
-                            }),
-                        )
-                        .await;
-                    }
-                    Err(error) => {
-                        reply_bridge(
-                            &cmd.reply,
-                            request_id,
-                            false,
-                            error_payload(&error.to_string()),
-                        )
-                        .await;
-                    }
-                }
-            }
-            None => match active.live.set_thought_level(thought_level.clone()).await {
-                Ok(()) => {
-                    state.session.controls = active.live.controls().await;
-                    let _ = cmd
-                        .reply
-                        .send(BridgeClientMessage::Controls {
-                            controls: state.session.controls.clone(),
-                        })
-                        .await;
-                    reply_bridge(
-                        &cmd.reply,
-                        request_id,
-                        true,
-                        json!({"thought_level": thought_level}),
-                    )
-                    .await;
-                }
-                Err(error) => {
-                    reply_bridge(
-                        &cmd.reply,
-                        request_id,
-                        false,
-                        error_payload(&error.to_string()),
-                    )
-                    .await;
-                }
-            },
-        },
-        BridgeServerMessage::GetForm {
-            request_id,
-            decision_id,
-        } => match active.live.broker().form(decision_id).await {
-            Some(form) => reply_bridge(&cmd.reply, request_id, true, json!(form)).await,
-            None => {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&t!(bridge::ERROR_FORM_UNAVAILABLE)),
-                )
-                .await;
-            }
-        },
-        BridgeServerMessage::SetMode {
-            request_id,
-            mode_id,
-        } => {
-            let (choices, native) = active.live.controls().await.effective_mode_choices();
-            let Some(resolved) =
-                acpc_protocol::approval_mode::match_requested_mode(&mode_id, &choices)
-                    .map(str::to_owned)
-            else {
-                reply_bridge(
-                    &cmd.reply,
-                    request_id,
-                    false,
-                    error_payload(&t!(bridge::ERROR_UNKNOWN_MODE)),
-                )
-                .await;
-                return;
-            };
-            let result = if native {
-                active
-                    .live
-                    .set_mode(resolved.clone())
-                    .await
-                    .map(|_| resolved.clone())
-            } else {
-                Ok(resolved.clone())
-            };
-            match result {
-                Ok(applied) => {
-                    let controls = active.live.controls().await;
-                    let policy = controls.classify_mode(&applied);
-                    active.live.broker().set_policy(policy).await;
-                    state.session.approval_mode = applied.clone();
-                    if let Ok(mut settings) = store.load_settings().await {
-                        settings.approval_mode = applied.clone();
-                        let _ = store.save_settings(&settings).await;
-                    }
-                    state.session.controls = controls;
-                    let _ = cmd
-                        .reply
-                        .send(BridgeClientMessage::Controls {
-                            controls: state.session.controls.clone(),
-                        })
-                        .await;
-                    reply_bridge(
-                        &cmd.reply,
-                        request_id,
-                        true,
-                        json!({"mode_id": applied, "persisted": true}),
-                    )
-                    .await;
-                }
-                Err(error) => {
-                    reply_bridge(
-                        &cmd.reply,
-                        request_id,
-                        false,
-                        error_payload(&error.to_string()),
-                    )
-                    .await;
-                }
-            }
-        }
-        BridgeServerMessage::SearchFiles {
-            request_id,
-            q,
-            limit,
-        } => {
-            let reply = cmd.reply;
-            let root = local_cwd.to_path_buf();
-            tokio::spawn(async move {
-                match workspace_files_payload(&root, &q, limit).await {
-                    Ok(payload) => reply_bridge(&reply, request_id, true, payload).await,
-                    Err(error) => {
-                        reply_bridge(&reply, request_id, false, error_payload(&error)).await;
-                    }
-                }
-            });
-        }
-        BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => {}
-    }
-}
-
-async fn bridge_tier_harness(
-    store: &acpc_core::LocalEventStore,
-    tier: acpc_protocol::orchestration::Tier,
-) -> Option<String> {
-    let settings = store.load_settings().await.ok()?;
-    let orchestration = settings.active_orchestration();
-    match tier {
-        acpc_protocol::orchestration::Tier::Lead => settings.lead_harness,
-        acpc_protocol::orchestration::Tier::Middle => orchestration.and_then(|orch| orch.middle),
-        acpc_protocol::orchestration::Tier::Worker => orchestration.map(|orch| orch.worker),
-    }
+    let mut front_end = FullScreenBridgeFrontEnd {
+        active,
+        store,
+        local_cwd,
+        state,
+        sess_tx,
+    };
+    handle_bridge_command(cmd, &mut front_end).await;
 }
