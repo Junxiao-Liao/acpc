@@ -103,10 +103,26 @@ pub fn assert_mcp_surface(lead_rows: &[Value]) {
         .find(|tool| tool["name"].as_str() == Some("delegate"))
         .map(|tool| &tool["inputSchema"])
         .expect("delegate schema");
-    assert_eq!(
-        delegate_schema["anyOf"],
-        json!([{"required":["task"]},{"required":["tasks"]}])
-    );
+    let required_alternatives = delegate_schema["anyOf"]
+        .as_array()
+        .expect("delegate required alternatives");
+    for required in ["task", "tasks", "resume_handle"] {
+        assert!(
+            required_alternatives.iter().any(|alternative| {
+                alternative["required"]
+                    .as_array()
+                    .is_some_and(|keys| keys.iter().any(|key| key.as_str() == Some(required)))
+            }),
+            "delegate schema does not accept {required}"
+        );
+    }
     assert_eq!(delegate_schema["additionalProperties"], json!(false));
-    assert_eq!(delegate_schema["properties"]["tasks"]["maxItems"], json!(8));
+    let properties = &delegate_schema["properties"];
+    assert_eq!(properties["resume_handle"]["type"], json!("string"));
+    assert_eq!(properties["timeout_secs"]["type"], json!("integer"));
+    assert_eq!(properties["timeout_secs"]["minimum"], json!(1));
+    assert_eq!(properties["tasks"]["maxItems"], json!(8));
+    let item_properties = &properties["tasks"]["items"]["properties"];
+    assert_eq!(item_properties["resume_handle"]["type"], json!("string"));
+    assert_eq!(item_properties["timeout_secs"]["type"], json!("integer"));
 }

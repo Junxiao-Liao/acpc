@@ -107,6 +107,12 @@ pub(crate) async fn run_step(
                 expand_with_vars(shared, &content, context),
             );
         }
+        Step::ExitIfFileMissing { path, code } => {
+            let path = expand_with_vars(shared, &path, context);
+            if !std::path::Path::new(&path).exists() {
+                std::process::exit(code);
+            }
+        }
         Step::WaitFile { path, timeout_ms } => {
             let path = expand_with_vars(shared, &path, context);
             let timeout = timeout_ms.unwrap_or(15_000);

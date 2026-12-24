@@ -6,6 +6,7 @@ pub mod mcp_approval;
 pub mod mcp_surface;
 pub mod nested;
 pub mod posture;
+pub mod recovery;
 pub mod resume;
 pub mod reviews;
 pub mod startup_cancel;

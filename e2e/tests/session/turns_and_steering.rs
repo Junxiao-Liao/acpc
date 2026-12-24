@@ -354,52 +354,89 @@ async fn transport_loss_discards_waiting_prompts() {
 }
 
 #[tokio::test]
-async fn idle_harness_exit_is_reported_without_input() {
+async fn unresponsive_native_steer_times_out_cancels_and_reprompts() {
     let world = AcpcWorld::new();
-    let release = world.path("exit-now");
-    let mut scenario = turns_scenario(&world, FakeVersion::V1);
-    scenario.prompts = vec![PromptScript {
-        expect_text: Some("first".into()),
-        ack: None,
-        steps: vec![
-            Step::Text {
-                text: "first answer".into(),
-            },
-            Step::Finish { stop_reason: None },
-            Step::WaitFile {
-                path: release.display().to_string(),
-                timeout_ms: Some(30_000),
-            },
-            Step::Exit { code: 3 },
-        ],
-    }];
+    let marker = world.path("steer-timeout-turn-active");
+    let steer_count_path = world.path("steer-timeout-count");
+    let mut scenario = turns_scenario(&world, FakeVersion::V2);
+    scenario.capabilities.mid_turn_steer = true;
+    scenario.steer.accept = true;
+    scenario.steer.response_delay_ms = 15_000;
+    scenario.steer.validate_session_params = true;
+    scenario.steer.count_file = Some(steer_count_path.display().to_string());
+    scenario.prompt_at_most_once = false;
+    scenario.prompts = vec![
+        PromptScript {
+            expect_text: Some("start".into()),
+            ack: None,
+            steps: vec![
+                Step::WriteFile {
+                    path: marker.display().to_string(),
+                    content: "active".into(),
+                },
+                Step::WaitSteer { count: Some(1) },
+                Step::WaitCancel,
+                Step::Finish {
+                    stop_reason: Some("cancelled".into()),
+                },
+            ],
+        },
+        PromptScript {
+            expect_text: Some("correct course".into()),
+            ack: None,
+            steps: vec![
+                Step::Text {
+                    text: "fallback answer".into(),
+                },
+                Step::Finish { stop_reason: None },
+            ],
+        },
+    ];
     world.seed_fake_harness("turns", &scenario);
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
     command.args(["--harness", "turns", "--cwd", &workspace]);
     let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
-    run.write_line("first").await.expect("write first");
-    run.wait_stdout_text("first answer", 10)
+    run.write_line("start").await.expect("write start");
+    wait_for_file(&marker, 10)
         .await
-        .expect("first answer streamed");
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    std::fs::write(&release, b"exit").expect("release marker");
-    run.wait_stderr_count("Session ended:", 1, 15)
+        .expect("initial prompt dispatched");
+    let started = std::time::Instant::now();
+    run.write_line("correct course")
         .await
-        .expect("idle harness exit reported without further input");
-    let code = run.wait_exit(15).await.expect("exit");
-    assert_ne!(code, Some(0), "idle harness exit unexpectedly succeeded");
-    let stderr = run.stderr_text();
+        .expect("write steering input");
+    run.wait_stdout_text("fallback answer", 14)
+        .await
+        .expect("steering timeout did not reprompt");
     assert!(
-        stderr.contains("exited with code 3"),
-        "exit detail missing: {stderr}"
+        started.elapsed().as_secs() < 14,
+        "steering fallback exceeded the timeout bound"
     );
+    run.close_stdin();
+    let code = run.wait_exit(15).await.expect("exit");
+    assert_eq!(code, Some(0), "steering timeout run failed: {}", run.stderr_text());
     world.assert_clean_fixture();
+    assert_eq!(
+        std::fs::read_to_string(&steer_count_path).unwrap_or_default(),
+        "1"
+    );
+    let stderr = run.stderr_text();
     let session_id = acpc_e2e::session_id_from_stderr(&stderr).expect("session id");
     let events = world.replay_events(&session_id, None).await;
-    assert_eq!(
-        events.last().and_then(|event| event["kind"].as_str()),
-        Some("prompt_finished"),
-        "idle-exit replay did not end in prompt_finished: {events:?}"
+    let kinds: Vec<&str> = events
+        .iter()
+        .filter_map(|event| event["kind"].as_str())
+        .filter(|kind| kind.starts_with("prompt_"))
+        .collect();
+    assert!(
+        kinds.iter().filter(|kind| **kind == "prompt_cancelled").count() == 1,
+        "active turn was not cancelled exactly once: {events:?}"
     );
+    assert_eq!(kinds.last(), Some(&"prompt_finished"), "{events:?}");
+    let submissions: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|event| event["kind"].as_str() == Some("prompt_submitted"))
+        .collect();
+    assert_eq!(submissions.len(), 2, "{events:?}");
+    assert_eq!(submissions[1]["text"].as_str(), Some("correct course"));
 }

@@ -52,6 +52,12 @@ pub fn process_alive(pid: u32) -> bool {
     system_for(pid).process(Pid::from_u32(pid)).is_some()
 }
 
+pub fn kill_process(pid: u32) -> bool {
+    system_for(pid)
+        .process(Pid::from_u32(pid))
+        .is_some_and(sysinfo::Process::kill)
+}
+
 pub fn fd_count(pid: u32) -> Option<usize> {
     system_for(pid).process(Pid::from_u32(pid))?.open_files()
 }
