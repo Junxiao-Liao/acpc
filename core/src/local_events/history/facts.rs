@@ -593,6 +593,12 @@ fn collect_path_value(value: &Value, paths: &mut Vec<String>, depth: u8) {
         push_path(paths, path);
         return;
     }
+    if let Some(items) = value.as_array() {
+        for item in items {
+            collect_path_value(item, paths, depth + 1);
+        }
+        return;
+    }
     scan_path_value(value, paths, depth);
 }
 
@@ -697,9 +703,7 @@ fn keyed_text(value: &Value, keys: &[&str], depth: u8) -> Option<String> {
     if depth > 4 {
         return None;
     }
-    if depth == 0
-        && let Some(text) = value.as_str()
-    {
+    if let Some(text) = value.as_str() {
         return Some(text.to_owned());
     }
     if let Some(items) = value.as_array() {
