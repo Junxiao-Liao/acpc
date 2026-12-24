@@ -32,6 +32,7 @@ mod input_clipboard;
 mod input_overlays;
 mod markdown;
 mod markdown_inline;
+mod markdown_parse;
 mod markdown_table;
 mod model_picker_input;
 mod overlay_state;
