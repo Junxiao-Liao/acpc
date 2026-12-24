@@ -6,6 +6,7 @@ use acpc_protocol::elicitation::ElicitationCard;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::approvals::elicitation_form::{FormView, ValidatedForm};
@@ -19,10 +20,17 @@ pub(crate) struct DecisionState {
     pub(crate) forms: BTreeMap<Uuid, PendingForm>,
     pub(crate) resolved: VecDeque<Uuid>,
     pub(crate) resolving: HashSet<Uuid>,
+    pub(crate) rerouted: BTreeMap<Uuid, ReroutedDecision>,
     pub(crate) opening_rpc: HashSet<(Uuid, String)>,
     pub(crate) grants: HashSet<(Uuid, crate::approvals::permission_request::SessionGrantKey)>,
     pub(crate) policy: ApprovalPolicy,
     pub(crate) next_sequence: u64,
+}
+
+pub(crate) struct ReroutedDecision {
+    pub(crate) scope: Uuid,
+    pub(crate) cancellation: CancellationToken,
+    pub(crate) task: tokio::task::JoinHandle<()>,
 }
 
 pub(crate) struct PendingDecision {

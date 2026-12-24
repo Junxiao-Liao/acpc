@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::strings::{LEAD_ACTOR, UNREPRESENTABLE_REQUEST};
 pub(crate) use crate::approvals::broker_state::{ApprovalOpening, BrokerCard};
 use crate::approvals::broker_state::{
-    DecisionState, GRANT_LIMIT, policy_allows, policy_strictness, push_resolved,
+    DecisionState, GRANT_LIMIT, ReroutedDecision, policy_allows, policy_strictness, push_resolved,
 };
 use crate::approvals::elicitation_form::FormView;
 use crate::approvals::elicitation_request::decision_reply;
@@ -48,6 +48,7 @@ impl DecisionBroker {
                 forms: BTreeMap::new(),
                 resolved: VecDeque::new(),
                 resolving: HashSet::new(),
+                rerouted: BTreeMap::new(),
                 opening_rpc: HashSet::new(),
                 grants: HashSet::new(),
                 policy: ApprovalPolicy::Manual,
@@ -121,29 +122,46 @@ impl DecisionBroker {
     }
 
     async fn reroute_pending_to_parents(&self) {
-        let rerouted = {
+        let candidates = {
             let mut state = self.state.lock().await;
+            state
+                .rerouted
+                .retain(|_, rerouted| !rerouted.task.is_finished());
             let ids = state
                 .pending
                 .iter()
                 .filter(|(id, pending)| pending.router.is_some() && !state.resolving.contains(id))
                 .map(|(id, _)| *id)
                 .collect::<Vec<_>>();
-            ids.into_iter()
-                .filter_map(|id| state.pending.remove(&id).map(|pending| (id, pending)))
-                .collect::<Vec<_>>()
+            for id in &ids {
+                state.resolving.insert(*id);
+            }
+            ids
         };
-        for (decision_id, pending) in rerouted {
-            if let Ok(event) = self
+        for decision_id in candidates {
+            let event = self
                 .store
                 .append(
                     self.logical_session_id,
                     Event::PermissionWithdrawn { decision_id },
                 )
-                .await
-            {
-                let _ = self.notifications.send(event);
-            }
+                .await;
+            let event = match event {
+                Ok(event) => event,
+                Err(_) => {
+                    self.state.lock().await.resolving.remove(&decision_id);
+                    continue;
+                }
+            };
+            let _ = self.notifications.send(event);
+            let pending = {
+                let mut state = self.state.lock().await;
+                state.resolving.remove(&decision_id);
+                state.pending.remove(&decision_id)
+            };
+            let Some(pending) = pending else {
+                continue;
+            };
             let Some(router) = pending.router.clone() else {
                 continue;
             };
@@ -169,10 +187,28 @@ impl DecisionBroker {
             match router.open_permission_review(routed).await {
                 Ok(receiver) => {
                     let sender = pending.response;
-                    tokio::spawn(async move {
-                        let value = receiver.await.unwrap_or(cancel_reply);
-                        let _ = sender.send(value);
+                    let cancellation = tokio_util::sync::CancellationToken::new();
+                    let task_cancellation = cancellation.clone();
+                    let task_cancel_reply = cancel_reply.clone();
+                    let task = tokio::spawn(async move {
+                        tokio::select! {
+                            biased;
+                            _ = task_cancellation.cancelled() => {
+                                let _ = sender.send(task_cancel_reply);
+                            }
+                            value = receiver => {
+                                let _ = sender.send(value.unwrap_or(cancel_reply));
+                            }
+                        }
                     });
+                    self.state.lock().await.rerouted.insert(
+                        decision_id,
+                        ReroutedDecision {
+                            scope: pending.scope,
+                            cancellation,
+                            task,
+                        },
+                    );
                 }
                 Err(_) => {
                     let _ = pending.response.send(cancel_reply);
@@ -416,9 +452,22 @@ impl DecisionBroker {
     }
 
     async fn cancel_pending_matching(&self, scope: Option<Uuid>) -> anyhow::Result<()> {
-        let (permissions, forms) = {
-            let state = self.state.lock().await;
+        let (permissions, forms, rerouted) = {
+            let mut state = self.state.lock().await;
+            state
+                .rerouted
+                .retain(|_, rerouted| !rerouted.task.is_finished());
             let matches = |s: Uuid| scope.is_none_or(|target| s == target);
+            let rerouted_ids = state
+                .rerouted
+                .iter()
+                .filter(|(_, pending)| matches(pending.scope))
+                .map(|(id, _)| *id)
+                .collect::<Vec<_>>();
+            let rerouted = rerouted_ids
+                .into_iter()
+                .filter_map(|id| state.rerouted.remove(&id))
+                .collect::<Vec<_>>();
             (
                 state
                     .pending
@@ -432,8 +481,12 @@ impl DecisionBroker {
                     .filter(|(_, p)| matches(p.scope))
                     .map(|(id, _)| *id)
                     .collect::<Vec<_>>(),
+                rerouted,
             )
         };
+        for pending in &rerouted {
+            pending.cancellation.cancel();
+        }
         let mut result = Ok(());
         for id in permissions {
             if let Err(error) = self.resolve(id, PermissionDecision::Cancel).await
@@ -449,14 +502,9 @@ impl DecisionBroker {
                 result = Err(error);
             }
         }
-        let mut state = self.state.lock().await;
-        let resolving = state.resolving.clone();
-        state
-            .pending
-            .retain(|id, p| resolving.contains(id) || scope.is_some_and(|s| p.scope != s));
-        state
-            .forms
-            .retain(|id, p| resolving.contains(id) || scope.is_some_and(|s| p.scope != s));
+        for pending in rerouted {
+            let _ = pending.task.await;
+        }
         result
     }
 
