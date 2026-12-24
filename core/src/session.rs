@@ -4,7 +4,7 @@ use std::time::Duration;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::negotiation::{Negotiated, Version};
 use acpc_protocol::rpc::{self, RpcMessage};
-use anyhow::{anyhow, ensure};
+use anyhow::ensure;
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use rust_i18n::t;
 use serde_json::{Value, json};
@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::approvals::DecisionBroker;
 use crate::approvals::broker::ApprovalOpening;
 use crate::approvals::elicitation_request::{cancel_reply, invalid_params, parse_form};
+use crate::driver_error::DriverError;
 use crate::orchestration::control::{SessionDelegation, SubagentControl};
 use crate::peer::{Peer, reject_agent_request};
 use crate::session_delegation::{delegation_permission_reply, redacted_delegation_params};
@@ -150,8 +151,8 @@ impl Session {
             .await?;
         match outcome {
             TurnOutcome::Finished => Ok(()),
-            TurnOutcome::Cancelled => Err(anyhow!(t!(PROMPT_CANCELLED).to_string())),
-            TurnOutcome::Failed => Err(anyhow!(t!(PROMPT_FAILED).to_string())),
+            TurnOutcome::Cancelled => Err(DriverError::cancelled(t!(PROMPT_CANCELLED).to_string())),
+            TurnOutcome::Failed => Err(DriverError::transient(t!(PROMPT_FAILED).to_string())),
         }
     }
 
@@ -272,13 +273,17 @@ impl Session {
                             Ok(Ok(())) => {}
                             Ok(Err(error)) => return Err(error),
                             Err(_) => {
-                                return Err(anyhow!(t!(PROMPT_CANCEL_SEND_TIMED_OUT).to_string()));
+                                return Err(DriverError::turn_timeout(
+                                    t!(PROMPT_CANCEL_SEND_TIMED_OUT).to_string(),
+                                ));
                             }
                         }
                         if let Some(broker) = broker {
                             timeout_at(deadline, broker.cancel_pending())
                                 .await
-                                .map_err(|_| anyhow!(t!(PROMPT_CANCEL_TIMED_OUT).to_string()))??;
+                                .map_err(|_| {
+                                    DriverError::turn_timeout(t!(PROMPT_CANCEL_TIMED_OUT).to_string())
+                                })??;
                         }
                         continue;
                     }
@@ -287,7 +292,9 @@ impl Session {
                             sleep_until(deadline).await;
                         }
                     }, if cancel_deadline.is_some() => {
-                        return Err(anyhow!(t!(CANCELLED_PROMPT_UNFINISHED).to_string()));
+                        return Err(DriverError::turn_timeout(
+                                t!(CANCELLED_PROMPT_UNFINISHED).to_string(),
+                            ));
                     }
                     _ = async {
                         if let Some((_, _, deadline)) = steer_inflight.as_ref() {
@@ -380,10 +387,14 @@ impl Session {
                                 return match result.get("stopReason").and_then(Value::as_str) {
                                     Some("cancelled") => Ok(TurnOutcome::Cancelled),
                                     Some("error") => {
-                                        Err(anyhow!(t!(AGENT_STOPPED_WITH_ERROR).to_string()))
+                                        Err(DriverError::transient(
+                                            t!(AGENT_STOPPED_WITH_ERROR).to_string(),
+                                        ))
                                     }
                                     Some("refusal") => {
-                                        Err(anyhow!(t!(AGENT_REFUSED_PROMPT).to_string()))
+                                        Err(DriverError::transient(
+                                            t!(AGENT_REFUSED_PROMPT).to_string(),
+                                        ))
                                     }
                                     _ => Ok(TurnOutcome::Finished),
                                 };
@@ -397,7 +408,9 @@ impl Session {
                                 }
                                 acknowledged = true;
                             } else {
-                                return Err(anyhow!(crate::peer::format_rpc_error(&error)));
+                                return Err(DriverError::transient(crate::peer::format_rpc_error(
+                                    &error,
+                                )));
                             }
                         }
                     },
@@ -513,7 +526,9 @@ impl Session {
                                     if update.get("stopReason").and_then(Value::as_str)
                                         == Some("error") =>
                                 {
-                                    return Err(anyhow!(t!(AGENT_PROMPT_ERROR).to_string()));
+                                    return Err(DriverError::transient(
+                                        t!(AGENT_PROMPT_ERROR).to_string(),
+                                    ));
                                 }
                                 Some("idle") if prompt_evidence => {
                                     match update.get("stopReason").and_then(Value::as_str) {

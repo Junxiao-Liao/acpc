@@ -4,6 +4,7 @@ pub mod acp_registry;
 pub mod approvals;
 pub mod db;
 pub mod diagnostics;
+mod driver_error;
 pub mod handoff;
 pub mod harness_login;
 pub mod harness_probe;

@@ -1,0 +1,88 @@
+use std::error::Error;
+use std::fmt::{Display, Formatter};
+
+#[derive(Debug, Clone)]
+pub(crate) enum DriverError {
+    HarnessDisconnected(String),
+    HistoryWriteFailed(String),
+    ProtocolViolation(String),
+    Cancelled(String),
+    TurnTimeout(String),
+    Transient(String),
+}
+
+impl DriverError {
+    pub(crate) fn harness_disconnected(message: impl Into<String>) -> anyhow::Error {
+        anyhow::Error::new(Self::HarnessDisconnected(message.into()))
+    }
+
+    pub(crate) fn history_write_failed(message: impl Into<String>) -> anyhow::Error {
+        anyhow::Error::new(Self::HistoryWriteFailed(message.into()))
+    }
+
+    pub(crate) fn protocol_violation(message: impl Into<String>) -> anyhow::Error {
+        anyhow::Error::new(Self::ProtocolViolation(message.into()))
+    }
+
+    pub(crate) fn cancelled(message: impl Into<String>) -> anyhow::Error {
+        anyhow::Error::new(Self::Cancelled(message.into()))
+    }
+
+    pub(crate) fn turn_timeout(message: impl Into<String>) -> anyhow::Error {
+        anyhow::Error::new(Self::TurnTimeout(message.into()))
+    }
+
+    pub(crate) fn transient(message: impl Into<String>) -> anyhow::Error {
+        anyhow::Error::new(Self::Transient(message.into()))
+    }
+
+    fn fatal(&self) -> bool {
+        matches!(
+            self,
+            Self::HarnessDisconnected(_)
+                | Self::HistoryWriteFailed(_)
+                | Self::ProtocolViolation(_)
+                | Self::TurnTimeout(_)
+        )
+    }
+
+    fn with_message(&self, message: String) -> Self {
+        match self {
+            Self::HarnessDisconnected(_) => Self::HarnessDisconnected(message),
+            Self::HistoryWriteFailed(_) => Self::HistoryWriteFailed(message),
+            Self::ProtocolViolation(_) => Self::ProtocolViolation(message),
+            Self::Cancelled(_) => Self::Cancelled(message),
+            Self::TurnTimeout(_) => Self::TurnTimeout(message),
+            Self::Transient(_) => Self::Transient(message),
+        }
+    }
+}
+
+impl Display for DriverError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::HarnessDisconnected(message)
+            | Self::HistoryWriteFailed(message)
+            | Self::ProtocolViolation(message)
+            | Self::Cancelled(message)
+            | Self::TurnTimeout(message)
+            | Self::Transient(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl Error for DriverError {}
+
+pub(crate) fn classify_driver_error(error: &anyhow::Error) -> Option<&DriverError> {
+    error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<DriverError>())
+}
+
+pub(crate) fn is_fatal_driver_error(error: &anyhow::Error) -> bool {
+    classify_driver_error(error).is_some_and(DriverError::fatal)
+}
+
+pub(crate) fn enrich_driver_error(error: &anyhow::Error, message: String) -> Option<anyhow::Error> {
+    classify_driver_error(error).map(|driver| anyhow::Error::new(driver.with_message(message)))
+}

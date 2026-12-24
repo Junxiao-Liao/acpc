@@ -9,6 +9,7 @@ use tokio::time::timeout;
 use crate::diagnostics::{
     LogFields, StderrCapture, WireTracer, log_error, redact_json_value, redact_secrets,
 };
+use crate::driver_error::{DriverError, enrich_driver_error};
 use crate::transport::WireTransport;
 use strings::{
     CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, REQUEST_ID_OVERFLOW, REQUEST_TIMED_OUT, RPC_ERROR,
@@ -46,17 +47,17 @@ impl Peer {
         let tail = self.io.stderr.tail(crate::diagnostics::REPORT_TAIL_LINES);
         let rendered = format!("{error:#}");
         if tail.trim().is_empty() || rendered.contains(t!(STDERR_TAIL_LABEL).as_ref()) {
-            error
-        } else {
-            anyhow!(t!(ERROR_WITH_STDERR_TAIL, error = rendered, tail = tail).to_string())
+            return error;
         }
+        let enriched = t!(ERROR_WITH_STDERR_TAIL, error = rendered, tail = tail).to_string();
+        enrich_driver_error(&error, enriched.clone()).unwrap_or_else(|| anyhow!(enriched))
     }
 
     pub async fn start_request(&mut self, method: &str, params: Value) -> anyhow::Result<u64> {
         let id = self
             .next_id
             .checked_add(1)
-            .ok_or_else(|| anyhow!(t!(REQUEST_ID_OVERFLOW).to_string()))?;
+            .ok_or_else(|| DriverError::protocol_violation(t!(REQUEST_ID_OVERFLOW).to_string()))?;
         let message = rpc::request(id, method, params);
         self.send(message).await?;
         self.next_id = id;
@@ -69,10 +70,12 @@ impl Peer {
                 if let Some(trace) = self.trace.as_ref() {
                     trace.log_frame("in", &value);
                 }
-                rpc::parse(value).map_err(anyhow::Error::msg)
+                rpc::parse(value).map_err(|error| DriverError::protocol_violation(error))
             }
             Some(Err(error)) => Err(self.enrich(error)),
-            None => Err(self.enrich(anyhow!(t!(CONNECTION_CLOSED).to_string()))),
+            None => Err(self.enrich(DriverError::harness_disconnected(
+                t!(CONNECTION_CLOSED).to_string(),
+            ))),
         }
     }
 
@@ -80,11 +83,11 @@ impl Peer {
         if let Some(trace) = self.trace.as_ref() {
             trace.log_frame("out", &message);
         }
-        self.io
-            .outgoing
-            .send(message)
-            .await
-            .map_err(|_| self.enrich(anyhow!(t!(CONNECTION_CLOSED).to_string())))
+        self.io.outgoing.send(message).await.map_err(|_| {
+            self.enrich(DriverError::harness_disconnected(
+                t!(CONNECTION_CLOSED).to_string(),
+            ))
+        })
     }
 
     pub async fn call(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
@@ -116,7 +119,7 @@ impl Peer {
                                     "data": error.data,
                                 })),
                             );
-                            anyhow!(rendered)
+                            DriverError::transient(rendered)
                         });
                     }
                     RpcMessage::Response { .. } => {}
@@ -130,7 +133,9 @@ impl Peer {
         .await;
         match result {
             Ok(result) => result.map_err(|error| self.enrich(error)),
-            Err(_) => Err(self.enrich(anyhow!(t!(REQUEST_TIMED_OUT).to_string()))),
+            Err(_) => {
+                Err(self.enrich(DriverError::turn_timeout(t!(REQUEST_TIMED_OUT).to_string())))
+            }
         }
     }
 

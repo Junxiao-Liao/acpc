@@ -3,7 +3,7 @@ use std::future::Future;
 use std::path::Path;
 use std::process::Stdio;
 
-use anyhow::{Context, anyhow, ensure};
+use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
 use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
 use rust_i18n::t;
@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 use crate::diagnostics::{LogFields, StderrCapture, log_error};
+use crate::driver_error::DriverError;
 use crate::transport::{CHANNEL_CAPACITY, MAX_FRAME_BYTES, WireTransport};
 use strings::{
     INVALID_OUTPUT_FRAME, MALFORMED_JSON, OUTGOING_FRAME_LIMIT, OUTPUT_FRAME_LIMIT, PROCESS_EXITED,
@@ -63,15 +64,15 @@ pub fn connect_process(
     let stdin = child
         .stdin()
         .take()
-        .ok_or_else(|| anyhow!(t!(STDIN_UNAVAILABLE).to_string()))?;
+        .ok_or_else(|| DriverError::harness_disconnected(t!(STDIN_UNAVAILABLE).to_string()))?;
     let stdout = child
         .stdout()
         .take()
-        .ok_or_else(|| anyhow!(t!(STDOUT_UNAVAILABLE).to_string()))?;
+        .ok_or_else(|| DriverError::harness_disconnected(t!(STDOUT_UNAVAILABLE).to_string()))?;
     let stderr = child
         .stderr()
         .take()
-        .ok_or_else(|| anyhow!(t!(STDERR_UNAVAILABLE).to_string()))?;
+        .ok_or_else(|| DriverError::harness_disconnected(t!(STDERR_UNAVAILABLE).to_string()))?;
     let stderr_capture = StderrCapture::new();
     let drain = tokio::spawn(drain_stderr(stderr, stderr_capture.clone()));
     let (outgoing_sender, outgoing_receiver) = mpsc::channel(CHANNEL_CAPACITY);
@@ -219,7 +220,10 @@ async fn supervise_process(parts: Supervision) {
     }
     let process_lost = output_closed || exited_before_kill.is_some();
     let terminal = if process_lost {
-        Some(anyhow!(exit_message(&command_label, exit_code)))
+        Some(DriverError::harness_disconnected(exit_message(
+            &command_label,
+            exit_code,
+        )))
     } else {
         end_error
     };
@@ -265,15 +269,17 @@ async fn write_frames(
     let codec = LinesCodec::new_with_max_length(MAX_FRAME_BYTES);
     let mut frames = FramedWrite::new(stdin, codec);
     while let Some(value) = outgoing.recv().await {
-        let line = serde_json::to_string(&value)
-            .map_err(|_| anyhow!(t!(SERIALIZE_OUTGOING_FAILED).to_string()))?;
+        let line = serde_json::to_string(&value).map_err(|_| {
+            DriverError::protocol_violation(t!(SERIALIZE_OUTGOING_FAILED).to_string())
+        })?;
         if line.len() > MAX_FRAME_BYTES {
-            anyhow::bail!(t!(OUTGOING_FRAME_LIMIT).to_string());
+            return Err(DriverError::protocol_violation(
+                t!(OUTGOING_FRAME_LIMIT).to_string(),
+            ));
         }
-        frames
-            .send(line)
-            .await
-            .map_err(|error| anyhow!(t!(WRITE_INPUT_FAILED, error = error).to_string()))?;
+        frames.send(line).await.map_err(|error| {
+            DriverError::harness_disconnected(t!(WRITE_INPUT_FAILED, error = error).to_string())
+        })?;
     }
     Ok(())
 }
@@ -286,11 +292,13 @@ async fn read_frames(
     let codec = LinesCodec::new_with_max_length(MAX_FRAME_BYTES);
     let mut frames = FramedRead::new(stdout, codec);
     while let Some(frame) = frames.next().await {
-        let line = frame.map_err(|_| anyhow!(t!(INVALID_OUTPUT_FRAME).to_string()))?;
-        ensure!(
-            line.len() <= MAX_FRAME_BYTES,
-            t!(OUTPUT_FRAME_LIMIT).to_string()
-        );
+        let line = frame
+            .map_err(|_| DriverError::protocol_violation(t!(INVALID_OUTPUT_FRAME).to_string()))?;
+        if line.len() > MAX_FRAME_BYTES {
+            return Err(DriverError::protocol_violation(
+                t!(OUTPUT_FRAME_LIMIT).to_string(),
+            ));
+        }
         let message = match serde_json::from_str::<Value>(&line) {
             Ok(message) => message,
             Err(_) => {
@@ -305,7 +313,7 @@ async fn read_frames(
                         "stderr_tail": stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES),
                     })),
                 );
-                return Err(anyhow!(message));
+                return Err(DriverError::protocol_violation(message));
             }
         };
         if incoming.send(Ok(message)).await.is_err() {

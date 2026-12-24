@@ -16,6 +16,7 @@ use super::history::writer::{self, WriteShared};
 use super::orm;
 use super::session_lease::{self, SessionLease};
 use crate::db::{connect_file, connect_memory, ensure_schema_version, prepare_database_path};
+use crate::driver_error::DriverError;
 
 #[derive(Clone)]
 pub struct LocalEventStore {
@@ -165,7 +166,9 @@ impl LocalEventStore {
                 .all(|event| !matches!(event, Event::SessionCreated)),
             "SessionCreated is only written by create"
         );
-        let committed = writer::send_boundary(&self.writer_tx, logical_session_id, events).await?;
+        let committed = writer::send_boundary(&self.writer_tx, logical_session_id, events)
+            .await
+            .map_err(|error| DriverError::history_write_failed(format!("{error:#}")))?;
         if self.data_dir.is_some()
             && committed.iter().any(|event| {
                 matches!(
@@ -207,6 +210,7 @@ impl LocalEventStore {
             event,
         )
         .await
+        .map_err(|error| DriverError::history_write_failed(format!("{error:#}")))
     }
 
     pub async fn subscribe(

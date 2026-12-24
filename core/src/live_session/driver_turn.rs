@@ -9,9 +9,10 @@ use rust_i18n::t;
 use tokio::sync::mpsc;
 
 use super::strings::{
-    HISTORY_WRITER_CLOSED, INVALID_ORCHESTRATION_SETTINGS,
-    ORCHESTRATION_SESSION_UNAVAILABLE, STEERING_CHANNEL_CLOSED,
+    HISTORY_WRITER_CLOSED, INVALID_ORCHESTRATION_SETTINGS, ORCHESTRATION_SESSION_UNAVAILABLE,
+    STEERING_CHANNEL_CLOSED,
 };
+use crate::driver_error::DriverError;
 use crate::live_session::driver::{DriverInput, OrchestrationOverride};
 use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
 use crate::registry::{ActiveOrchestration, Registry, TierMode};
@@ -111,7 +112,7 @@ pub(super) async fn execute_turn(
             {
                 turn.cancellation.cancel();
                 let _ = run.await;
-                return Err(anyhow!(message));
+                return Err(DriverError::history_write_failed(message));
             }
             enum Wait {
                 Completed(anyhow::Result<()>),
@@ -149,7 +150,7 @@ pub(super) async fn execute_turn(
                     Wait::WriterFailed(message) => {
                         turn.cancellation.cancel();
                         let _ = run.await;
-                        break Err(anyhow!(message));
+                        break Err(DriverError::history_write_failed(message));
                     }
                     Wait::WriterRecovered => {}
                     Wait::NewInput => {
@@ -274,7 +275,7 @@ pub(super) async fn execute_turn(
             {
                 prompt_cancellation.cancel();
                 let _ = prompt.await;
-                return Err(anyhow!(message));
+                return Err(DriverError::history_write_failed(message));
             }
             enum Wait {
                 Completed(anyhow::Result<TurnOutcome>),
@@ -312,7 +313,7 @@ pub(super) async fn execute_turn(
                     Wait::WriterFailed(message) => {
                         prompt_cancellation.cancel();
                         let _ = prompt.await;
-                        break Err(anyhow!(message));
+                        break Err(DriverError::history_write_failed(message));
                     }
                     Wait::WriterRecovered => {}
                     Wait::NewInput => {
@@ -455,17 +456,5 @@ fn remove_forwarded_steer(forwarded: &mut VecDeque<String>, text: &str) {
 }
 
 fn is_fatal_driver_error(error: &anyhow::Error) -> bool {
-    let text = format!("{error:#}").to_ascii_lowercase();
-    text.contains("harness connection closed")
-        || (text.contains("harness process")
-            && (text.contains("exited with code")
-                || text.contains("closed its output before shutdown")))
-        || text.contains("session history write failed")
-        || text.contains("session history writer closed")
-        || text.contains("failed to write harness input")
-        || text.contains("failed to serialize outgoing message")
-        || text.contains("outgoing message exceeds the frame limit")
-        || text.contains("cancelled prompt did not finish")
-        || text.contains("prompt cancellation")
-        || text.contains("request id overflow")
+    crate::driver_error::is_fatal_driver_error(error)
 }
