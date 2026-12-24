@@ -21,6 +21,7 @@ pub(crate) struct IpcEndpoint {
     pub location: String,
     cleanup_path: Option<PathBuf>,
     cleanup_directory: Option<PathBuf>,
+    owner_directory: Option<PathBuf>,
 }
 
 impl IpcEndpoint {
@@ -33,6 +34,11 @@ impl IpcEndpoint {
             let _ = std::fs::remove_file(path);
         }
         if let Some(path) = &self.cleanup_directory {
+            let _ = std::fs::remove_dir_all(path);
+        }
+        if let Some(path) = &self.owner_directory
+            && Some(path) != self.cleanup_directory.as_ref()
+        {
             let _ = std::fs::remove_dir_all(path);
         }
     }
@@ -262,7 +268,8 @@ async fn write_response(
 #[cfg(unix)]
 fn endpoint() -> IpcEndpoint {
     let name = format!("{SOCKET_DIRECTORY_PREFIX}{}", Uuid::new_v4());
-    let mut directory = std::env::temp_dir().join(&name);
+    let owner_directory = std::env::temp_dir().join(&name);
+    let mut directory = owner_directory.clone();
     if directory.join("control.sock").as_os_str().len() > 96 {
         directory = std::path::Path::new("/tmp").join(&name);
     }
@@ -270,7 +277,8 @@ fn endpoint() -> IpcEndpoint {
     IpcEndpoint {
         location: path.to_string_lossy().into_owned(),
         cleanup_path: Some(path),
-        cleanup_directory: Some(directory),
+        cleanup_directory: Some(directory.clone()),
+        owner_directory: (directory != owner_directory).then_some(owner_directory),
     }
 }
 
@@ -280,6 +288,7 @@ fn endpoint() -> IpcEndpoint {
         location: "tcp://127.0.0.1:0".to_owned(),
         cleanup_path: None,
         cleanup_directory: None,
+        owner_directory: None,
     }
 }
 
@@ -288,18 +297,27 @@ pub(crate) async fn start_listener(
     endpoint: &IpcEndpoint,
     shared: Arc<ControlShared>,
 ) -> anyhow::Result<(IpcEndpoint, JoinHandle<()>)> {
-    if let Some(directory) = &endpoint.cleanup_directory {
-        std::fs::create_dir_all(directory)?;
+    let mut artifact_directories = Vec::new();
+    for directory in [&endpoint.cleanup_directory, &endpoint.owner_directory]
+        .into_iter()
+        .flatten()
+    {
+        if !artifact_directories.contains(directory) {
+            artifact_directories.push(directory.clone());
+        }
+    }
+    for directory in artifact_directories {
+        std::fs::create_dir_all(&directory)?;
         {
             use std::os::unix::fs::PermissionsExt;
-            if let Ok(metadata) = std::fs::metadata(directory) {
+            if let Ok(metadata) = std::fs::metadata(&directory) {
                 let mut permissions = metadata.permissions();
                 permissions.set_mode(0o700);
-                let _ = std::fs::set_permissions(directory, permissions);
+                let _ = std::fs::set_permissions(&directory, permissions);
             }
         }
-        if let Err(error) = write_pid_marker(directory) {
-            let _ = std::fs::remove_dir(directory);
+        if let Err(error) = write_pid_marker(&directory) {
+            let _ = std::fs::remove_dir(&directory);
             return Err(error.into());
         }
     }

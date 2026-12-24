@@ -259,11 +259,9 @@ pub async fn run_plain_or_oneshot(
         match next {
             IdleInput::Interrupt => break Ok(()),
             IdleInput::HarnessIdle(Err(error)) => {
-                eprintln!(
-                    "{}",
-                    t!(cli::PLAIN_SESSION_ENDED, error = format!("{error:#}"))
-                );
-                break Err(error);
+                break Err(anyhow::anyhow!(
+                    t!(cli::PLAIN_SESSION_ENDED, error = format!("{error:#}")).to_string()
+                ));
             }
             IdleInput::HarnessIdle(Ok(Some(update))) => {
                 let _ = store

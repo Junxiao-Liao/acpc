@@ -35,6 +35,8 @@ builder
       files: [
         '**/*.cjs',
         'launcher.html',
+        'launcher.css',
+        'launcher.js',
         'package.json',
         '!checks/**',
         '!dist/**',

@@ -59,6 +59,8 @@ impl AuthState {
 
     pub(crate) fn record_issue_email(&mut self, email: &str, now: Instant) -> bool {
         let window = Duration::from_secs(15 * 60);
+        self.issue_emails
+            .retain(|_, entry| !expired(now, entry.started, window));
         if let Some(entry) = self.issue_emails.get_mut(email) {
             if expired(now, entry.started, window) {
                 entry.started = now;
@@ -71,7 +73,15 @@ impl AuthState {
             return true;
         }
         if self.issue_emails.len() >= ENTRY_CAP {
-            return false;
+            let oldest = self
+                .issue_emails
+                .iter()
+                .min_by_key(|(_, entry)| entry.started)
+                .map(|(key, _)| key.clone());
+            let Some(oldest) = oldest else {
+                return false;
+            };
+            self.issue_emails.remove(&oldest);
         }
         self.issue_emails.insert(
             email.to_owned(),
