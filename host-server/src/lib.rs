@@ -32,7 +32,9 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
+use acpc_core::workspace_files::WorkspaceFileIndex;
 use acpc_core::{LiveSession, LocalEventStore};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -51,8 +53,9 @@ pub struct HostState {
     pub(crate) sessions: Arc<Mutex<BTreeMap<Uuid, LiveSession>>>,
     login_attempts: LoginAttempts,
     pub(crate) file_indexes: Arc<
-        Mutex<BTreeMap<PathBuf, (std::time::Instant, Arc<acpc_core::workspace_files::WorkspaceFileIndex>)>>,
+        Mutex<BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>>,
     >,
+    pub(crate) file_index_locks: Arc<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>>,
     local_lifecycle: Arc<RwLock<bool>>,
     token: Arc<str>,
     authority: Arc<str>,
@@ -73,6 +76,7 @@ impl HostState {
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
             login_attempts: LoginAttempts::default(),
             file_indexes: Arc::new(Mutex::new(BTreeMap::new())),
+            file_index_locks: Arc::new(Mutex::new(BTreeMap::new())),
             local_lifecycle: Arc::new(RwLock::new(false)),
             token: Arc::from(token),
             authority: Arc::from(address.to_string()),

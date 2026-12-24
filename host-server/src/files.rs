@@ -10,6 +10,7 @@ use axum::extract::{Json, Path, Query, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -52,6 +53,22 @@ async fn cached_file_index(
     state: &HostState,
     root: PathBuf,
 ) -> Result<Arc<WorkspaceFileIndex>, ApiError> {
+    {
+        let cache = state.file_indexes.lock().await;
+        if let Some((loaded_at, index)) = cache.get(&root)
+            && loaded_at.elapsed() < FILE_INDEX_TTL
+        {
+            return Ok(Arc::clone(index));
+        }
+    }
+    let scan_lock = {
+        let mut locks = state.file_index_locks.lock().await;
+        locks
+            .entry(root.clone())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone()
+    };
+    let _scan_guard = scan_lock.lock().await;
     {
         let cache = state.file_indexes.lock().await;
         if let Some((loaded_at, index)) = cache.get(&root)

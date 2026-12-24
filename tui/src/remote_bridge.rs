@@ -360,10 +360,35 @@ fn workspace_index_cache() -> &'static tokio::sync::Mutex<
     CACHE.get_or_init(|| tokio::sync::Mutex::new(BTreeMap::new()))
 }
 
+fn workspace_scan_locks() -> &'static tokio::sync::Mutex<
+    BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>,
+> {
+    static LOCKS: OnceLock<
+        tokio::sync::Mutex<BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
+    > = OnceLock::new();
+    LOCKS.get_or_init(|| tokio::sync::Mutex::new(BTreeMap::new()))
+}
+
 async fn cached_workspace_index(root: &Path) -> Result<Arc<WorkspaceFileIndex>, String> {
     let root = tokio::fs::canonicalize(root)
         .await
         .map_err(|error| error.to_string())?;
+    {
+        let cache = workspace_index_cache().lock().await;
+        if let Some((loaded_at, index)) = cache.get(&root)
+            && loaded_at.elapsed().as_secs() < 30
+        {
+            return Ok(Arc::clone(index));
+        }
+    }
+    let scan_lock = {
+        let mut locks = workspace_scan_locks().lock().await;
+        locks
+            .entry(root.clone())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    };
+    let _scan_guard = scan_lock.lock().await;
     {
         let cache = workspace_index_cache().lock().await;
         if let Some((loaded_at, index)) = cache.get(&root)
