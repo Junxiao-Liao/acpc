@@ -170,13 +170,17 @@ fn spawn_assignment_task(
             &launch,
             cancellation.clone(),
         );
-        let opened = match tokio::time::timeout(std::time::Duration::from_secs(60), opening).await {
-            Ok(opened) => opened,
-            Err(_) => Err(crate::orchestration::assignment::StartupFailure {
-                error: anyhow::anyhow!("worker startup timed out after 60 seconds"),
-                cancelled: cancellation.is_cancelled(),
-            }),
-        };
+        let (opened, startup_timed_out) =
+            match tokio::time::timeout(std::time::Duration::from_secs(60), opening).await {
+                Ok(opened) => (opened, false),
+                Err(_) => (
+                    Err(crate::orchestration::assignment::StartupFailure {
+                        error: anyhow::anyhow!("worker startup timed out after 60 seconds"),
+                        cancelled: cancellation.is_cancelled(),
+                    }),
+                    true,
+                ),
+            };
         match opened {
             Err(failure) => {
                 let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
@@ -185,11 +189,13 @@ fn spawn_assignment_task(
                     || active.sender.cancellation.is_cancelled();
                 let detail = if cancelled {
                     format!("worker '{worker}' cancelled")
-                } else {
+                } else if startup_timed_out {
                     format!(
                         "child '{worker}' failed to start within 60s: {:#}",
                         failure.error
                     )
+                } else {
+                    format!("child '{worker}' failed to start: {:#}", failure.error)
                 };
                 let status = if cancelled {
                     acpc_protocol::orchestration::AssignmentOutcomeStatus::Cancelled
