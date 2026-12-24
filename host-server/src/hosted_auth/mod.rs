@@ -43,57 +43,118 @@ pub struct HostedAuth {
 }
 
 impl HostedAuth {
+    #[cfg(target_os = "linux")]
     pub async fn open(path: &Path) -> anyhow::Result<Self> {
-        let settings = config::load(path).await?;
-        let catalog = CatalogRoutes::open(settings.cloud_database.as_deref()).await?;
-        let otp_key = token::derive_otp_key(&settings.signing_key)?;
-        let (queue, receiver) = mpsc::channel(32);
-        tokio::spawn(deliver(
-            receiver,
-            settings.delivery,
-            settings.sender.clone(),
-        ));
+        let parts = open_parts(path).await?;
         Ok(Self {
-            state: Arc::new(Mutex::new(AuthState::default())),
-            allowlist: Arc::new(settings.allowlist),
-            signing_key: Arc::new(settings.signing_key),
-            otp_key: Arc::new(otp_key),
-            queue,
-            public_origin: Arc::from(settings.public_origin),
-            authority: Arc::from(settings.authority),
-            catalog,
-            stream_slots: Arc::new(Semaphore::new(32)),
-            remote_works: RemoteWorks::default(),
-            web_push: settings.web_push,
-            #[cfg(target_os = "linux")]
+            state: parts.state,
+            allowlist: parts.allowlist,
+            signing_key: parts.signing_key,
+            otp_key: parts.otp_key,
+            queue: parts.queue,
+            public_origin: parts.public_origin,
+            authority: parts.authority,
+            catalog: parts.catalog,
+            stream_slots: parts.stream_slots,
+            remote_works: parts.remote_works,
+            web_push: parts.web_push,
             runtime: None,
-            #[cfg(target_os = "linux")]
             secret_chats: None,
         })
     }
 
+    #[cfg(not(target_os = "linux"))]
+    pub async fn open(path: &Path) -> anyhow::Result<Self> {
+        let parts = open_parts(path).await?;
+        Ok(Self {
+            state: parts.state,
+            allowlist: parts.allowlist,
+            signing_key: parts.signing_key,
+            otp_key: parts.otp_key,
+            queue: parts.queue,
+            public_origin: parts.public_origin,
+            authority: parts.authority,
+            catalog: parts.catalog,
+            stream_slots: parts.stream_slots,
+            remote_works: parts.remote_works,
+            web_push: parts.web_push,
+        })
+    }
+
+    #[cfg(target_os = "linux")]
     pub async fn shutdown(&self) {
         self.catalog.shutdown().await;
         self.remote_works.stop_all().await;
-        #[cfg(target_os = "linux")]
         if let Some(secret_chats) = &self.secret_chats {
             secret_chats.stop_all().await;
         }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub async fn shutdown(&self) {
+        self.catalog.shutdown().await;
+        self.remote_works.stop_all().await;
     }
 
     #[cfg(target_os = "linux")]
     pub async fn open_with_secret_chats(path: &Path, runtime_path: &Path) -> anyhow::Result<Self> {
         let mut auth = Self::open(path).await?;
         let runtime = crate::hosted_runtime::HostedRuntime::open(runtime_path).await?;
-        #[cfg(feature = "cloud-catalog")]
-        if let Some(chat_ids) = auth.catalog.all_chat_ids().await {
-            runtime.sweep_workspace_orphans(&chat_ids).await;
-        }
+        sweep_cloud_orphans(&runtime, &auth.catalog).await;
         auth.secret_chats = Some(SecretChats::new(runtime.clone(), auth.web_push.clone()));
         auth.runtime = Some(runtime);
         Ok(auth)
     }
 }
+
+struct AuthParts {
+    state: Arc<Mutex<AuthState>>,
+    allowlist: Arc<BTreeSet<String>>,
+    signing_key: Arc<[u8; 32]>,
+    otp_key: Arc<[u8; 32]>,
+    queue: mpsc::Sender<OtpDelivery>,
+    public_origin: Arc<str>,
+    authority: Arc<str>,
+    catalog: CatalogRoutes,
+    stream_slots: Arc<Semaphore>,
+    remote_works: RemoteWorks,
+    web_push: Option<WebPushService>,
+}
+
+async fn open_parts(path: &Path) -> anyhow::Result<AuthParts> {
+    let settings = config::load(path).await?;
+    let catalog = CatalogRoutes::open(settings.cloud_database.as_deref()).await?;
+    let otp_key = token::derive_otp_key(&settings.signing_key)?;
+    let (queue, receiver) = mpsc::channel(32);
+    tokio::spawn(deliver(
+        receiver,
+        settings.delivery,
+        settings.sender.clone(),
+    ));
+    Ok(AuthParts {
+        state: Arc::new(Mutex::new(AuthState::default())),
+        allowlist: Arc::new(settings.allowlist),
+        signing_key: Arc::new(settings.signing_key),
+        otp_key: Arc::new(otp_key),
+        queue,
+        public_origin: Arc::from(settings.public_origin),
+        authority: Arc::from(settings.authority),
+        catalog,
+        stream_slots: Arc::new(Semaphore::new(32)),
+        remote_works: RemoteWorks::default(),
+        web_push: settings.web_push,
+    })
+}
+
+#[cfg(all(target_os = "linux", feature = "cloud-catalog"))]
+async fn sweep_cloud_orphans(runtime: &HostedRuntime, catalog: &CatalogRoutes) {
+    if let Some(chat_ids) = catalog.all_chat_ids().await {
+        runtime.sweep_workspace_orphans(&chat_ids).await;
+    }
+}
+
+#[cfg(all(target_os = "linux", not(feature = "cloud-catalog")))]
+async fn sweep_cloud_orphans(_: &HostedRuntime, _: &CatalogRoutes) {}
 
 async fn deliver(
     mut receiver: mpsc::Receiver<OtpDelivery>,

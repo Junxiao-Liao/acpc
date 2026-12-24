@@ -1,29 +1,35 @@
 rust_i18n::i18n!("locales");
 
 mod auth;
+#[cfg(feature = "hosted")]
 pub(crate) mod cloud_catalog;
 mod event_cursor;
 mod files;
 mod extract;
+#[cfg(feature = "hosted")]
 pub mod hosted_auth;
+#[cfg(feature = "hosted")]
 mod hosted_live;
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub mod hosted_runtime;
+#[cfg(feature = "hosted")]
 mod hosted_stream;
 mod live_changes;
 mod local_catalog;
 mod local_lifecycle;
 mod login_routes;
 mod mutation;
+#[cfg(feature = "hosted")]
 mod remote_works;
 mod resume_session;
 mod routes;
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 mod secret_chats;
 mod sessions;
 mod stream;
 mod strings;
 mod switch_session;
+#[cfg(feature = "hosted")]
 mod web_push;
 mod websocket;
 mod workspace;

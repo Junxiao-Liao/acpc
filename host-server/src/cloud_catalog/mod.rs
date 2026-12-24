@@ -49,13 +49,8 @@ impl CatalogRoutes {
             Some(path) => Some(store::open(path).await?),
             None => None,
         };
-        #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
         if let Some(catalog) = catalog.as_ref() {
-            chat_turns::attempt_store::fail_starting_attempts(
-                catalog,
-                strings::HOSTED_CHAT_ATTEMPT_HOST_RESTART,
-            )
-            .await?;
+            recover_starting_attempts(catalog).await?;
         }
         Ok(Self { catalog })
     }
@@ -85,8 +80,8 @@ impl CatalogRoutes {
         }
     }
 
+    #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
     pub(crate) async fn shutdown(&self) {
-        #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
         if let Some(catalog) = self.catalog.as_ref() {
             chat_turns::attempt_state::shutdown_active_attempts().await;
             let _ = chat_turns::attempt_store::fail_starting_attempts(
@@ -94,15 +89,36 @@ impl CatalogRoutes {
                 strings::HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN,
             )
             .await;
+            catalog.checkpoint_wal().await;
         }
-        #[cfg(feature = "cloud-catalog")]
+    }
+
+    #[cfg(all(feature = "cloud-catalog", not(target_os = "linux")))]
+    pub(crate) async fn shutdown(&self) {
         if let Some(catalog) = self.catalog.as_ref() {
             catalog.checkpoint_wal().await;
         }
     }
 
     #[cfg(not(feature = "cloud-catalog"))]
+    pub(crate) async fn shutdown(&self) {}
+
+    #[cfg(not(feature = "cloud-catalog"))]
     pub(crate) fn merge(&self, base: Router<HostedAuth>) -> Router<HostedAuth> {
         base
     }
+}
+
+#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+async fn recover_starting_attempts(catalog: &store::CloudCatalog) -> anyhow::Result<()> {
+    chat_turns::attempt_store::fail_starting_attempts(
+        catalog,
+        strings::HOSTED_CHAT_ATTEMPT_HOST_RESTART,
+    )
+    .await
+}
+
+#[cfg(all(feature = "cloud-catalog", not(target_os = "linux")))]
+async fn recover_starting_attempts(_: &store::CloudCatalog) -> anyhow::Result<()> {
+    Ok(())
 }

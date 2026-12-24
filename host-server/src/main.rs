@@ -1,16 +1,16 @@
 rust_i18n::i18n!("locales");
 
 mod cli_strings;
+mod hosted_entry;
 mod parent_pipe;
 
 use std::io::Read;
 use std::io::Write;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 
 use acpc_core::default_data_dir;
 use acpc_core::local_events::LocalEventStore;
-use acpc_host_server::hosted_auth::{self, HostedAuth};
 use acpc_host_server::{HostState, router};
 use anyhow::{anyhow, bail, ensure};
 use clap::Parser;
@@ -63,39 +63,14 @@ struct Arguments {
 async fn main() -> anyhow::Result<()> {
     let args = Arguments::parse();
     if let Some(config) = args.check_hosted_runtime {
-        return check_hosted_runtime(&config).await;
+        return hosted_entry::check_hosted_runtime(&config).await;
     }
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     if let Some(auth_config) = args.auth_config {
         ensure!(
             args.data_dir.is_none() && args.workspace_root.is_none(),
             t!(AUTH_MODE_CANNOT_COMBINE_LOCAL).to_string()
         );
-        let hosted = open_hosted_auth(&auth_config, args.secret_chat_runtime.as_deref()).await?;
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;
-        let address = listener.local_addr()?;
-        println!("Listening: http://{address}");
-        std::io::stdout().flush()?;
-        let (shutdown_started, shutdown_watch) = tokio::sync::watch::channel(false);
-        let result = {
-            let server = axum::serve(
-                listener,
-                hosted_auth::router(hosted.clone())
-                    .into_make_service_with_connect_info::<SocketAddr>(),
-            )
-            .with_graceful_shutdown(async move {
-                shutdown_signal().await;
-                shutdown_started.send_replace(true);
-            });
-            tokio::pin!(server);
-            tokio::select! {
-                result = &mut server => result,
-                _ = force_shutdown_after(shutdown_watch) => Ok(()),
-            }
-        };
-        hosted.shutdown().await;
-        result?;
-        return Ok(());
+        return hosted_entry::run_hosted(&auth_config, args.secret_chat_runtime.as_deref(), args.port).await;
     }
     let Some(workspace_root) = args.workspace_root else {
         bail!(t!(LOCAL_MODE_REQUIRES_WORKSPACE_ROOT).to_string());
@@ -182,69 +157,23 @@ async fn force_shutdown_after(mut shutdown: tokio::sync::watch::Receiver<bool>) 
     tokio::time::sleep(std::time::Duration::from_secs(10)).await;
 }
 
+#[cfg(unix)]
 async fn shutdown_signal() {
-    #[cfg(unix)]
+    if let Ok(mut terminate) =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
     {
-        if let Ok(mut terminate) =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        {
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = terminate.recv() => {}
-            }
-        } else {
-            let _ = tokio::signal::ctrl_c().await;
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate.recv() => {}
         }
-    }
-    #[cfg(not(unix))]
-    {
+    } else {
         let _ = tokio::signal::ctrl_c().await;
     }
 }
 
-async fn open_hosted_auth(
-    path: &std::path::Path,
-    runtime: Option<&std::path::Path>,
-) -> anyhow::Result<HostedAuth> {
-    match runtime {
-        Some(runtime) => open_secret_chat_hosting(path, runtime).await,
-        None => HostedAuth::open(path).await,
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-use cli_strings::HOSTED_RUNTIME_CHECKS_REQUIRE_LINUX;
-#[cfg(target_os = "linux")]
-use cli_strings::HOSTED_RUNTIME_READY;
-#[cfg(not(target_os = "linux"))]
-use cli_strings::SECRET_CHAT_HOSTING_REQUIRES_LINUX;
-
-#[cfg(target_os = "linux")]
-async fn open_secret_chat_hosting(
-    path: &std::path::Path,
-    runtime: &std::path::Path,
-) -> anyhow::Result<HostedAuth> {
-    HostedAuth::open_with_secret_chats(path, runtime).await
-}
-
-#[cfg(not(target_os = "linux"))]
-async fn open_secret_chat_hosting(
-    _: &std::path::Path,
-    _: &std::path::Path,
-) -> anyhow::Result<HostedAuth> {
-    Err(anyhow!(t!(SECRET_CHAT_HOSTING_REQUIRES_LINUX).to_string()))
-}
-
-#[cfg(target_os = "linux")]
-async fn check_hosted_runtime(path: &std::path::Path) -> anyhow::Result<()> {
-    acpc_host_server::hosted_runtime::check(path).await?;
-    println!("{}", t!(HOSTED_RUNTIME_READY));
-    Ok(())
-}
-
-#[cfg(not(target_os = "linux"))]
-async fn check_hosted_runtime(_: &std::path::Path) -> anyhow::Result<()> {
-    Err(anyhow!(t!(HOSTED_RUNTIME_CHECKS_REQUIRE_LINUX).to_string()))
+#[cfg(not(unix))]
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 fn read_operator_token() -> anyhow::Result<String> {

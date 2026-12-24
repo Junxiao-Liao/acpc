@@ -46,12 +46,7 @@ pub(crate) fn router(auth: HostedAuth) -> Router {
         .merge(crate::remote_works::router())
         .merge(crate::hosted_live::router())
         .merge(crate::web_push::router());
-    #[cfg(target_os = "linux")]
-    let router = if auth.secret_chats.is_some() {
-        router.merge(crate::secret_chats::router())
-    } else {
-        router
-    };
+    let router = merge_secret_chats(router, &auth);
     auth.catalog
         .merge(router)
         .route_layer(middleware::from_fn_with_state(
@@ -60,6 +55,20 @@ pub(crate) fn router(auth: HostedAuth) -> Router {
         ))
         .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
         .with_state(auth)
+}
+
+#[cfg(target_os = "linux")]
+fn merge_secret_chats(router: Router<HostedAuth>, auth: &HostedAuth) -> Router<HostedAuth> {
+    if auth.secret_chats.is_some() {
+        router.merge(crate::secret_chats::router())
+    } else {
+        router
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn merge_secret_chats(router: Router<HostedAuth>, _: &HostedAuth) -> Router<HostedAuth> {
+    router
 }
 
 pub(crate) async fn authenticated_email(

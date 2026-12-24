@@ -165,10 +165,20 @@ async fn validate(config: &mut RuntimeConfig) -> anyhow::Result<()> {
             t!(INVALID_CONFIGURATION).to_string()
         );
     }
-    #[cfg(feature = "cloud-catalog")]
+    validate_workspace_root(config).await?;
+    Ok(())
+}
+
+#[cfg(feature = "cloud-catalog")]
+async fn validate_workspace_root(config: &RuntimeConfig) -> anyhow::Result<()> {
     if let Some(root) = &config.workspace_root {
         super::workspace::validate_root(root).await?;
     }
+    Ok(())
+}
+
+#[cfg(not(feature = "cloud-catalog"))]
+async fn validate_workspace_root(_: &RuntimeConfig) -> anyhow::Result<()> {
     Ok(())
 }
 

@@ -26,12 +26,7 @@ impl HostedRuntime {
         let config = config::read(path).await?;
         let commands = ContainerCommands::new(config.clone());
         commands.require_rootless().await?;
-        #[cfg(feature = "cloud-catalog")]
-        commands
-            .sweep_orphans(config.workspace_root.as_deref())
-            .await;
-        #[cfg(not(feature = "cloud-catalog"))]
-        commands.sweep_orphans(None).await;
+        sweep_orphans(&commands, &config).await;
         Ok(Self(config))
     }
 
@@ -98,6 +93,18 @@ impl HostedRuntime {
             None => Ok(None),
         }
     }
+}
+
+#[cfg(feature = "cloud-catalog")]
+async fn sweep_orphans(commands: &ContainerCommands, config: &RuntimeConfig) {
+    commands
+        .sweep_orphans(config.workspace_root.as_deref())
+        .await;
+}
+
+#[cfg(not(feature = "cloud-catalog"))]
+async fn sweep_orphans(commands: &ContainerCommands, _: &RuntimeConfig) {
+    commands.sweep_orphans(None).await;
 }
 
 async fn start_container(commands: ContainerCommands, forms: bool) -> anyhow::Result<Session> {

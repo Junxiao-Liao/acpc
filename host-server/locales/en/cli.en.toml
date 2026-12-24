@@ -1,5 +1,6 @@
 _version = 1
 
+"cli.hosted_features_not_enabled" = "hosted features are not enabled in this build"
 "cli.auth_mode_cannot_combine_local" = "auth mode cannot be combined with local mode"
 "cli.local_mode_requires_workspace_root" = "local mode requires --workspace-root"
 "cli.secret_chat_hosting_requires_linux" = "secret chat hosting requires Linux"

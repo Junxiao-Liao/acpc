@@ -28,12 +28,20 @@ pub(super) struct ContainerCommands {
 }
 
 impl ContainerCommands {
+    #[cfg(feature = "cloud-catalog")]
     pub(super) fn new(runtime: RuntimeConfig) -> Self {
         Self {
             runtime,
             name: format!("acpc-hosted-{}", Uuid::new_v4()),
-            #[cfg(feature = "cloud-catalog")]
             workspace: None,
+        }
+    }
+
+    #[cfg(not(feature = "cloud-catalog"))]
+    pub(super) fn new(runtime: RuntimeConfig) -> Self {
+        Self {
+            runtime,
+            name: format!("acpc-hosted-{}", Uuid::new_v4()),
         }
     }
 
@@ -82,6 +90,26 @@ impl ContainerCommands {
         Ok(())
     }
 
+    #[cfg(feature = "cloud-catalog")]
+    fn apply_workspace_args(&self, process: &mut Command) {
+        if let Some(workspace) = &self.workspace {
+            process
+                .arg(format!(
+                    "--volume={}:/workspace:rw,Z,nodev,nosuid,noexec",
+                    workspace.mount.display()
+                ))
+                .arg("--cidfile")
+                .arg(&workspace.cidfile);
+        } else {
+            process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=64m");
+        }
+    }
+
+    #[cfg(not(feature = "cloud-catalog"))]
+    fn apply_workspace_args(&self, process: &mut Command) {
+        process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=64m");
+    }
+
     pub(super) fn launch(&self) -> Command {
         let mut process = self.podman();
         process.args([
@@ -108,20 +136,7 @@ impl ContainerCommands {
             "--timeout=120",
             "--tmpfs=/tmp:rw,nosuid,nodev,noexec,mode=1777,size=64m",
         ]);
-        #[cfg(feature = "cloud-catalog")]
-        if let Some(workspace) = &self.workspace {
-            process
-                .arg(format!(
-                    "--volume={}:/workspace:rw,Z,nodev,nosuid,noexec",
-                    workspace.mount.display()
-                ))
-                .arg("--cidfile")
-                .arg(&workspace.cidfile);
-        } else {
-            process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=64m");
-        }
-        #[cfg(not(feature = "cloud-catalog"))]
-        process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=64m");
+        self.apply_workspace_args(&mut process);
         process
             .arg("--label")
             .arg(format!("io.acpc.owner_pid={}", std::process::id()));
@@ -209,25 +224,38 @@ impl ContainerCommands {
         }
     }
 
+    #[cfg(feature = "cloud-catalog")]
     pub(super) async fn remove(self) {
-        #[cfg(feature = "cloud-catalog")]
-        if let Some(workspace) = &self.workspace {
-            let path = &workspace.cidfile;
-            let stored = tokio::fs::read_to_string(path).await;
-            let _ = tokio::fs::remove_file(path).await;
-            let Ok(id) = stored else { return };
-            let id = id.trim();
-            if id.len() != 64
-                || !id
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-            {
-                return;
-            }
-            self.remove_exact(id).await;
+        if self.remove_by_cidfile().await {
             return;
         }
         self.remove_exact(&self.name).await;
+    }
+
+    #[cfg(not(feature = "cloud-catalog"))]
+    pub(super) async fn remove(self) {
+        self.remove_exact(&self.name).await;
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    async fn remove_by_cidfile(&self) -> bool {
+        let Some(workspace) = &self.workspace else {
+            return false;
+        };
+        let path = &workspace.cidfile;
+        let stored = tokio::fs::read_to_string(path).await;
+        let _ = tokio::fs::remove_file(path).await;
+        let Ok(id) = stored else { return true };
+        let id = id.trim();
+        if id.len() != 64
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return true;
+        }
+        self.remove_exact(id).await;
+        true
     }
 
     async fn remove_exact(&self, id: &str) {
