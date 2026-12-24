@@ -6,17 +6,21 @@ use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
+use acpc_protocol::approval_mode::ApprovalPolicy;
+
 use super::core::{
     compact_endpoint, configured_tier_effort, configured_tier_model, harness_default_model,
-    truncate_width,
+    spinner_frame, truncate_width,
 };
 use crate::strings::{app, bridge};
-use crate::tui_app::state::{ToastKind, TuiState, WorkersFocus};
+use crate::tui_app::background::PendingOp;
+use crate::tui_app::preference_actions::effective_mode_badge;
+use crate::tui_app::state::{TuiState, WorkersFocus};
 use crate::tui_app::theme::{
-    SPINNER, accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_color,
+    accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_color,
     text_muted_style, text_strong_style, tool_color, warn_color,
 };
-use crate::tui_app::ui_chrome::{HitMap, HitTarget};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, toast_color};
 
 pub(super) fn compact_topology_label(state: &TuiState) -> Option<String> {
     let settings = state
@@ -195,6 +199,214 @@ pub(super) fn render_header(
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
+struct StatusMessage {
+    text: String,
+    color: Color,
+    dismissible: bool,
+}
+
+impl StatusMessage {
+    fn new(text: impl Into<String>, color: Color) -> Self {
+        Self {
+            text: text.into(),
+            color,
+            dismissible: false,
+        }
+    }
+}
+
+fn unscoped_pending_op(state: &TuiState) -> Option<&PendingOp> {
+    state
+        .notifications
+        .pending_op
+        .as_ref()
+        .filter(|op| !op.kind.uses_scoped_indicator())
+}
+
+fn status_message(state: &TuiState) -> StatusMessage {
+    if let Some(op) = unscoped_pending_op(state) {
+        let secs = op.started_at.elapsed().as_secs();
+        return StatusMessage::new(
+            t!(
+                app::OP_STATUS,
+                spin = spinner_frame(state),
+                label = op.label,
+                secs = secs
+            ),
+            accent_color(),
+        );
+    }
+    if let Some(toast) = &state.notifications.toast {
+        return StatusMessage {
+            text: toast.message.clone(),
+            color: toast_color(toast.kind),
+            dismissible: true,
+        };
+    }
+    if let Some(form) = state.overlay.pending_forms.first() {
+        return StatusMessage::new(
+            t!(app::FORM_OPEN_HINT, message = form.message),
+            warn_color(),
+        );
+    }
+    if !state.notifications.notice.is_empty() {
+        return StatusMessage::new(state.notifications.notice.clone(), text_muted_color());
+    }
+    if state.session.active_turn.is_some() {
+        let elapsed = state
+            .session
+            .turn_started_at
+            .map_or_default(|start| format!("{}s", start.elapsed().as_secs()));
+        return StatusMessage::new(
+            t!(app::WORKING, spin = spinner_frame(state), elapsed = elapsed),
+            accent_color(),
+        );
+    }
+    StatusMessage::new(String::new(), text_faint_color())
+}
+
+struct StatusBadge {
+    text: String,
+    color: Color,
+    target: Option<HitTarget>,
+}
+
+impl StatusBadge {
+    fn new(text: impl Into<String>, color: Color, target: Option<HitTarget>) -> Self {
+        Self {
+            text: text.into(),
+            color,
+            target,
+        }
+    }
+}
+
+fn mode_badge(state: &TuiState) -> StatusBadge {
+    let (label, policy) = effective_mode_badge(state);
+    let color = match policy {
+        ApprovalPolicy::Bypass => err_color(),
+        ApprovalPolicy::Auto => tool_color(),
+        ApprovalPolicy::AllowEdits => warn_color(),
+        ApprovalPolicy::Manual => text_faint_color(),
+    };
+    StatusBadge::new(
+        t!(app::MODE_BADGE, label = label),
+        color,
+        Some(HitTarget::StatusMode),
+    )
+}
+
+fn pending_form_badge(state: &TuiState) -> Option<StatusBadge> {
+    let shown_as_message =
+        unscoped_pending_op(state).is_none() && state.notifications.toast.is_none();
+    let count = state.overlay.pending_forms.len();
+    (count > 0 && !shown_as_message).then(|| {
+        StatusBadge::new(
+            t!(app::FORM_BADGE, count = count),
+            warn_color(),
+            Some(HitTarget::StatusForm),
+        )
+    })
+}
+
+fn bridge_badge(state: &TuiState) -> Option<StatusBadge> {
+    let (text, color) = if state.notifications.bridge_active {
+        (t!(bridge::BADGE), ok_color())
+    } else if state.notifications.bridge_reconnecting {
+        (t!(bridge::BADGE_RECONNECTING), warn_color())
+    } else if state.notifications.bridge_auth_failed {
+        (t!(bridge::BADGE_AUTH_FAILED), err_color())
+    } else {
+        return None;
+    };
+    Some(StatusBadge::new(text, color, None))
+}
+
+fn status_badges(state: &TuiState) -> Vec<StatusBadge> {
+    let topology = compact_topology_label(state)
+        .map(|label| StatusBadge::new(label, accent_color(), Some(HitTarget::StatusFusion)));
+    let queued = (state.session.queued_count > 0).then(|| {
+        StatusBadge::new(
+            t!(app::QUEUED_BADGE, count = state.session.queued_count),
+            warn_color(),
+            None,
+        )
+    });
+    let workers = state.workers_pane_visible().then(|| {
+        StatusBadge::new(
+            t!(app::WORKERS_BADGE, count = state.streaming.workers.len()),
+            tool_color(),
+            Some(HitTarget::StatusWorkers),
+        )
+    });
+    let usage_summary = &state.notifications.usage_summary;
+    let usage = (!usage_summary.is_empty())
+        .then(|| StatusBadge::new(usage_summary.clone(), text_muted_color(), None));
+    std::iter::once(mode_badge(state))
+        .chain(topology)
+        .chain(pending_form_badge(state))
+        .chain(queued)
+        .chain(workers)
+        .chain(bridge_badge(state))
+        .chain(usage)
+        .collect()
+}
+
+struct StatusRow<'a> {
+    area: Rect,
+    content_width: usize,
+    spans: Vec<Span<'static>>,
+    used: usize,
+    has_content: bool,
+    hit_map: &'a mut HitMap,
+}
+
+impl StatusRow<'_> {
+    fn push_target(&mut self, width: usize, target: HitTarget) {
+        let x = self.area.x + self.used as u16;
+        self.hit_map
+            .push_target(Rect::new(x, self.area.y, width as u16, 1), target);
+    }
+
+    fn push_message(&mut self, message: &StatusMessage) {
+        let text = truncate_width(&message.text, self.content_width.saturating_sub(1));
+        if text.is_empty() {
+            return;
+        }
+        let width = text.width();
+        self.spans
+            .push(Span::styled(text, Style::default().fg(message.color)));
+        if message.dismissible {
+            self.push_target(width, HitTarget::ToastDismiss);
+        }
+        self.used += width;
+        self.has_content = true;
+    }
+
+    fn push_badge(&mut self, badge: StatusBadge, focused: bool) {
+        let width = badge.text.width();
+        let gap = if self.has_content { 2 } else { 0 };
+        if self.used + width + gap > self.content_width {
+            return;
+        }
+        if gap > 0 {
+            self.spans.push(Span::raw("  "));
+            self.used += gap;
+        }
+        let style = if focused {
+            accent_style().add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(badge.color)
+        };
+        self.spans.push(Span::styled(badge.text, style));
+        if let Some(target) = badge.target {
+            self.push_target(width, target);
+        }
+        self.used += width;
+        self.has_content = true;
+    }
+}
+
 pub(super) fn render_status_bar(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -205,182 +417,32 @@ pub(super) fn render_status_bar(
         return;
     }
     let width = area.width as usize;
-    let (message, message_color, dismissible) = if let Some(op) = state
-        .notifications
-        .pending_op
-        .as_ref()
-        .filter(|op| !op.kind.uses_scoped_indicator())
-    {
-        let spin = SPINNER[(state.viewport.tick as usize) % SPINNER.len()];
-        let secs = op.started_at.elapsed().as_secs();
-        (
-            t!(app::OP_STATUS, spin = spin, label = op.label, secs = secs).into_owned(),
-            accent_color(),
-            false,
-        )
-    } else if let Some(toast) = &state.notifications.toast {
-        let color = match toast.kind {
-            ToastKind::Info => tool_color(),
-            ToastKind::Success => ok_color(),
-            ToastKind::Error => err_color(),
-        };
-        (toast.message.clone(), color, true)
-    } else if let Some(form) = state.overlay.pending_forms.first() {
-        (
-            t!(app::FORM_OPEN_HINT, message = form.message).into_owned(),
-            warn_color(),
-            false,
-        )
-    } else if !state.notifications.notice.is_empty() {
-        (
-            state.notifications.notice.clone(),
-            text_muted_color(),
-            false,
-        )
-    } else if state.session.active_turn.is_some() {
-        let spin = SPINNER[(state.viewport.tick as usize) % SPINNER.len()];
-        let elapsed = state
-            .session
-            .turn_started_at
-            .map_or_default(|start| format!("{}s", start.elapsed().as_secs()));
-        (
-            t!(app::WORKING, spin = spin, elapsed = elapsed).into_owned(),
-            accent_color(),
-            false,
-        )
-    } else {
-        (String::new(), text_faint_color(), false)
-    };
-
     let help_text = " /help ";
-    let help_w = help_text.width();
-    let content_width = width.saturating_sub(help_w + 1);
-    let mut spans = Vec::new();
-    let mut x = area.x + 1;
-    let mut used = 1usize;
-    spans.push(Span::raw(" "));
-
-    let message_budget = content_width.saturating_sub(1);
-    let message = truncate_width(&message, message_budget);
-    let message_w = message.width();
-    let mut has_content = !message.is_empty();
-    if has_content {
-        spans.push(Span::styled(message, Style::default().fg(message_color)));
-        if dismissible {
-            hit_map.push_target(
-                Rect::new(x, area.y, message_w as u16, 1),
-                HitTarget::ToastDismiss,
-            );
-        }
-        x = x.saturating_add(message_w as u16);
-        used += message_w;
-    }
-
-    let scoped_op_shown = state
-        .notifications
-        .pending_op
-        .as_ref()
-        .is_some_and(|op| !op.kind.uses_scoped_indicator());
-    let form_message_shown = !scoped_op_shown
-        && state.notifications.toast.is_none()
-        && !state.overlay.pending_forms.is_empty();
-    let mut items: Vec<(String, Color, Option<HitTarget>)> = Vec::new();
-    let (mode_label, mode_policy) = crate::tui_app::preference_actions::effective_mode_badge(state);
-    let mode_color = match mode_policy {
-        acpc_protocol::approval_mode::ApprovalPolicy::Bypass => err_color(),
-        acpc_protocol::approval_mode::ApprovalPolicy::Auto => tool_color(),
-        acpc_protocol::approval_mode::ApprovalPolicy::AllowEdits => warn_color(),
-        acpc_protocol::approval_mode::ApprovalPolicy::Manual => text_faint_color(),
+    let help_width = help_text.width();
+    let mut row = StatusRow {
+        area,
+        content_width: width.saturating_sub(help_width + 1),
+        spans: vec![Span::raw(" ")],
+        used: 1,
+        has_content: false,
+        hit_map,
     };
-    items.push((
-        t!(app::MODE_BADGE, label = mode_label).into_owned(),
-        mode_color,
-        Some(HitTarget::StatusMode),
-    ));
-    if let Some(topology) = compact_topology_label(state) {
-        items.push((topology, accent_color(), Some(HitTarget::StatusFusion)));
-    }
-    if !state.overlay.pending_forms.is_empty() && !form_message_shown {
-        items.push((
-            t!(app::FORM_BADGE, count = state.overlay.pending_forms.len()).into_owned(),
-            warn_color(),
-            Some(HitTarget::StatusForm),
-        ));
-    }
-    if state.session.queued_count > 0 {
-        items.push((
-            t!(app::QUEUED_BADGE, count = state.session.queued_count).into_owned(),
-            warn_color(),
-            None,
-        ));
-    }
-    if state.workers_pane_visible() {
-        items.push((
-            t!(app::WORKERS_BADGE, count = state.streaming.workers.len()).into_owned(),
-            tool_color(),
-            Some(HitTarget::StatusWorkers),
-        ));
-    }
-    if state.notifications.bridge_active {
-        items.push((t!(bridge::BADGE).into_owned(), ok_color(), None));
-    } else if state.notifications.bridge_reconnecting {
-        items.push((
-            t!(bridge::BADGE_RECONNECTING).into_owned(),
-            warn_color(),
-            None,
-        ));
-    } else if state.notifications.bridge_auth_failed {
-        items.push((
-            t!(bridge::BADGE_AUTH_FAILED).into_owned(),
-            err_color(),
-            None,
-        ));
-    }
-    if !state.notifications.usage_summary.is_empty() {
-        items.push((
-            state.notifications.usage_summary.clone(),
-            text_muted_color(),
-            None,
-        ));
-    }
-
-    for (text, color, target) in items {
-        let item_w = text.width();
-        let gap = if has_content { 2usize } else { 0 };
-        let needed = item_w + gap;
-        if used + needed > content_width {
-            continue;
-        }
-        if gap > 0 {
-            spans.push(Span::raw("  "));
-            x = x.saturating_add(2);
-        }
-        let item_x = x;
-        let workers_badge_focused = matches!(&target, Some(HitTarget::StatusWorkers))
+    row.push_message(&status_message(state));
+    for badge in status_badges(state) {
+        let focused = matches!(badge.target, Some(HitTarget::StatusWorkers))
             && state.streaming.workers_focus == WorkersFocus::Badge;
-        let item_style = if workers_badge_focused {
-            accent_style().add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(color)
-        };
-        spans.push(Span::styled(text, item_style));
-        if let Some(target) = target {
-            hit_map.push_target(Rect::new(item_x, area.y, item_w as u16, 1), target);
-        }
-        x = x.saturating_add(item_w as u16);
-        used += needed;
-        has_content = true;
+        row.push_badge(badge, focused);
     }
+    let StatusRow {
+        mut spans, used, ..
+    } = row;
 
-    let help_x = area.x + area.width.saturating_sub(help_w as u16);
-    let current_end = x.saturating_sub(area.x) as usize;
-    if current_end < width.saturating_sub(help_w) {
-        spans.push(Span::raw(
-            " ".repeat(width.saturating_sub(help_w) - current_end),
-        ));
+    let help_offset = width.saturating_sub(help_width);
+    if used < help_offset {
+        spans.push(Span::raw(" ".repeat(help_offset - used)));
     }
     hit_map.push_target(
-        Rect::new(help_x, area.y, help_w as u16, 1),
+        Rect::new(area.x + help_offset as u16, area.y, help_width as u16, 1),
         HitTarget::StatusHelp,
     );
     spans.push(Span::styled(
