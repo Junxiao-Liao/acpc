@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -121,6 +123,21 @@ impl CloudCatalog {
 
     pub(super) fn watch(&self) -> watch::Receiver<()> {
         self.changes.subscribe()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn all_chat_ids(&self) -> Result<HashSet<Uuid>, ApiError> {
+        let mut db = self.db();
+        let rows = toasty::sql::query("SELECT DISTINCT id FROM chats")
+            .exec(&mut db)
+            .await
+            .map_err(|_| unavailable())?;
+        let mut ids = HashSet::with_capacity(rows.len());
+        for row in &rows {
+            let id = text_field(row, 0)?;
+            ids.insert(Uuid::parse_str(&id).map_err(|_| unavailable())?);
+        }
+        Ok(ids)
     }
 
     pub(super) async fn checkpoint_wal(&self) {

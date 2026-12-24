@@ -77,6 +77,14 @@ impl CatalogRoutes {
         }
     }
 
+    #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+    pub(crate) async fn all_chat_ids(&self) -> Option<std::collections::HashSet<uuid::Uuid>> {
+        match self.catalog.as_ref() {
+            Some(catalog) => catalog.all_chat_ids().await.ok(),
+            None => None,
+        }
+    }
+
     pub(crate) async fn shutdown(&self) {
         #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
         if let Some(catalog) = self.catalog.as_ref() {
