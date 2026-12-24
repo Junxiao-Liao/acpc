@@ -11,8 +11,8 @@ name = "acpc-host"
 path = "src/main.rs"
 
 [dependencies]
-acpc-core = { path = "../core" }
-acpc-protocol = { path = "../protocol" }
+acpc-core.workspace = true
+acpc-protocol.workspace = true
 aes-gcm.workspace = true
 anyhow.workspace = true
 axum.workspace = true
