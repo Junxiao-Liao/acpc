@@ -63,7 +63,9 @@ pub fn write_auth_fixture(deploy: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn run_output(command: &mut tokio::process::Command) -> anyhow::Result<std::process::Output> {
+pub async fn run_output(
+    command: &mut tokio::process::Command,
+) -> anyhow::Result<std::process::Output> {
     Ok(command.output().await?)
 }
 

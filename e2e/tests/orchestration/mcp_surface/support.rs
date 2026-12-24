@@ -15,4 +15,6 @@ pub use acpc_e2e::orchestration_support::{
 pub use regex::Regex;
 pub use serde_json::{Value, json};
 pub use acpc_e2e::orchestration_support::surface::{assert_mcp_surface, surface_request};
-pub use acpc_e2e::orchestration_support::validation::{assert_rpc_validation, assert_tool_error, validation_request};
+pub use acpc_e2e::orchestration_support::validation::{
+    assert_rpc_validation, assert_tool_error, validation_request,
+};

@@ -63,7 +63,8 @@ fn live_thinking_row(screen: &str) -> anyhow::Result<u16> {
 }
 
 #[tokio::test]
-async fn worker_thinking_streams_incrementally_and_tools_keep_exact_details() -> anyhow::Result<()> {
+async fn worker_thinking_streams_incrementally_and_tools_keep_exact_details()
+-> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let release_thought = world.path("release-worker-thought");
     let release_tool = world.path("release-worker-tool");
