@@ -20,15 +20,15 @@ use self::startup::{StartupOutcome, start_app};
 use super::AppLaunch;
 use super::render;
 use super::runner_support::{
-    auto_open_pending_form, drain_and_coalesce_events, next_decision_event, next_history_batch,
-    poll_login,
+    BridgeActivity, auto_open_pending_form, drain_and_coalesce_events, next_bridge_activity,
+    next_decision_event, next_history_batch, poll_login,
 };
-use crate::remote_bridge::{BridgeCommand, BridgeStatus, LiveBridge};
+use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::app;
 use crate::tui_app::actions::{IdleActionContext, apply_idle_action};
 use crate::tui_app::background::BgResult;
 use crate::tui_app::bg_results::apply_bg_result;
-use crate::tui_app::bridge::{handle_idle_command, recv_bridge};
+use crate::tui_app::bridge::handle_idle_command;
 use crate::tui_app::frame_scheduler::FrameScheduler;
 use crate::tui_app::input::{UiAction, handle_key};
 use crate::tui_app::input_clipboard::handle_paste;
@@ -127,8 +127,8 @@ impl AppEventLoop {
             if self.state.prune_expired_toast() {
                 self.dirty = true;
             }
-            self.redraw_if_needed(terminal)?;
             self.refresh_bridge_status();
+            self.redraw_if_needed(terminal)?;
             self.handle_next_event(terminal_events).await;
         }
         Ok(())
@@ -210,12 +210,7 @@ impl AppEventLoop {
 
     fn refresh_bridge_status(&mut self) {
         let status = self.bridge.as_ref().map(|live| *live.status.borrow());
-        let notifications = &mut self.state.notifications;
-        notifications.bridge_reconnecting = matches!(status, Some(BridgeStatus::Reconnecting));
-        notifications.bridge_auth_failed = matches!(status, Some(BridgeStatus::AuthFailed));
-        if notifications.bridge_auth_failed {
-            notifications.bridge_active = false;
-        }
+        self.dirty |= self.state.notifications.show_bridge_status(status);
     }
 
     async fn handle_next_event(&mut self, terminal_events: &mut mpsc::Receiver<TermEvent>) {
@@ -239,8 +234,10 @@ impl AppEventLoop {
             first = next_terminal_event(terminal_events) => {
                 self.apply_terminal_events(first, terminal_events).await;
             }
-            Some(command) = recv_bridge(&mut self.bridge) => {
-                self.apply_bridge_command(command).await;
+            activity = next_bridge_activity(&mut self.bridge) => {
+                if let BridgeActivity::Command(command) = activity {
+                    self.apply_bridge_command(command).await;
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use crate::remote_bridge::BridgeStatus;
 use crate::tui_app::background::PendingOp;
 use crate::tui_app::state::core::Toast;
 
@@ -28,5 +29,26 @@ impl Default for NotificationState {
             bridge_auth_failed: false,
             usage_summary: String::new(),
         }
+    }
+}
+
+impl NotificationState {
+    pub(crate) fn show_bridge_status(&mut self, status: Option<BridgeStatus>) -> bool {
+        let shown = (
+            self.bridge_active,
+            self.bridge_reconnecting,
+            self.bridge_auth_failed,
+        );
+        let current = (
+            status == Some(BridgeStatus::Connected),
+            status == Some(BridgeStatus::Reconnecting),
+            status == Some(BridgeStatus::AuthFailed),
+        );
+        (
+            self.bridge_active,
+            self.bridge_reconnecting,
+            self.bridge_auth_failed,
+        ) = current;
+        shown != current
     }
 }

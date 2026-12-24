@@ -9,7 +9,6 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::bridge::controller::{BridgeFrontEnd, BridgeReplyChannel, handle_bridge_command};
-pub(crate) use crate::remote_bridge::recv_bridge;
 use crate::remote_bridge::{BridgeCommand, BridgeRegistration, LiveBridge, start_bridge};
 use crate::strings::{app, bridge};
 use crate::tui_app::background::PendingOpKind;

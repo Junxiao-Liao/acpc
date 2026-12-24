@@ -1,7 +1,9 @@
 pub use acpc_e2e::acpc_world::AcpcWorld;
 pub use acpc_e2e::fake_acp_spec::{FakeModelSpec, PermissionStep, PromptScript, Scenario, Step};
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
-pub use acpc_e2e::tui_support::{DOWN, ENTER, SHIFT_TAB, UP, exit_tui, settle, wait_screen};
+pub use acpc_e2e::tui_support::{
+    DOWN, ENTER, SHIFT_TAB, UP, exit_tui, settle, wait_screen, wait_screen_clear,
+};
 pub use acpc_e2e::{resolve_acpc_bin, resolve_fake_acp_bin};
 pub use anyhow::{Context, ensure};
 pub use futures_util::{SinkExt, StreamExt};
@@ -10,6 +12,7 @@ pub use std::sync::atomic::{AtomicIsize, Ordering};
 pub use std::sync::{Arc, Mutex};
 pub use std::time::{Duration, Instant};
 pub use tokio::net::TcpListener;
+pub use tokio::task::JoinHandle;
 pub use tokio_tungstenite::tungstenite::Message;
 pub use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 pub use uuid::Uuid;
