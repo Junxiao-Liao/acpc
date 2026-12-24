@@ -109,6 +109,10 @@ pub(crate) fn dispatch_click(
         HitTarget::FormSubmit => click_form_submit(state),
         HitTarget::FormDecline => decline_form(state),
         HitTarget::FormCancel => dismiss_form(state),
+        HitTarget::FormHide => {
+            state.overlay.hide_open_form();
+            UiAction::None
+        }
         _ => UiAction::None,
     }
 }

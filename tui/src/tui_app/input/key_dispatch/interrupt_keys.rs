@@ -17,6 +17,7 @@ pub(super) fn handle_interrupt_key(state: &mut TuiState, metrics: &RenderMetrics
         {
             return UiAction::Quit;
         }
+        state.overlay.hide_open_form();
         state.overlay.overlay = None;
         arm_quit_confirmation(state, Instant::now());
         return UiAction::None;

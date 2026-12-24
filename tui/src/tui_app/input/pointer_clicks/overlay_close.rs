@@ -27,9 +27,6 @@ pub(super) fn close_overlay(state: &mut TuiState) -> UiAction {
         }
         return UiAction::None;
     }
-    if matches!(state.overlay.overlay, Some(Overlay::Form(_))) {
-        state.overlay.form_minimized = true;
-    }
     state.overlay.overlay = None;
     UiAction::None
 }

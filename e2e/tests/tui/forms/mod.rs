@@ -1,4 +1,5 @@
 pub mod approval_modes;
+pub mod hidden_form_keeps_answers;
 pub mod interactive_ux_upgrades;
 pub mod mid_turn_cancel_fallback;
 pub mod mid_turn_idle_requeue;

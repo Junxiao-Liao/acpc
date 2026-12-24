@@ -6,7 +6,8 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::interactive::wait_for_file;
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
-    DOWN, RIGHT, SHIFT_TAB, TAB, exit_tui, plain_text, settle, wait_screen,
+    CTRL_C, DOWN, ENTER, RIGHT, SHIFT_TAB, TAB, click_text, exit_tui, plain_text, settle,
+    wait_screen, wait_screen_clear,
 };
 pub use serde_json::{Value, json};
 pub use std::collections::BTreeMap;

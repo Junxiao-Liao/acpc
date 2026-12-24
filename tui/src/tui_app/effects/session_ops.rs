@@ -464,12 +464,16 @@ pub(crate) async fn open_pending_form_from_broker(
     let Some(first) = state.overlay.pending_forms.first() else {
         return;
     };
+    let decision_id = first.decision_id;
     state.overlay.form_minimized = false;
+    if state.overlay.reveal_hidden_form(decision_id) {
+        return;
+    }
     if let Some(broker) = broker {
         let cards = broker.cards().await;
         if let Some(BrokerCard::Form(view)) = cards
             .into_iter()
-            .find(|card| card.decision_id() == first.decision_id)
+            .find(|card| card.decision_id() == decision_id)
         {
             state.overlay.overlay = Some(Overlay::Form(FormState::from_view(&view)));
         }
