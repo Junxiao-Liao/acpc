@@ -52,19 +52,11 @@ impl LocalEventStore {
             return Ok(());
         }
         let mut pruned = self.prune_count_and_age(&storage, now).await?;
-        if pruned > 0 {
-            self.reclaim_space().await;
+        if storage.max_db_bytes > 0 {
+            pruned += self.prune_oversized(&storage).await?;
         }
-        if storage.max_db_bytes > 0 && self.database_size_bytes().await? > storage.max_db_bytes {
-            if pruned == 0 {
-                self.reclaim_space().await;
-            }
-            if self.database_size_bytes().await? > storage.max_db_bytes {
-                pruned += self.prune_oversized(&storage).await?;
-                if pruned > 0 {
-                    self.reclaim_space().await;
-                }
-            }
+        if pruned > 0 {
+            self.checkpoint_wal().await;
         }
         Ok(())
     }
@@ -116,7 +108,7 @@ impl LocalEventStore {
     }
 
     async fn prune_oversized(&self, storage: &StorageSettings) -> anyhow::Result<usize> {
-        let size = self.database_size_bytes().await?;
+        let size = self.database_used_bytes().await?;
         let excess = size.saturating_sub(storage.max_db_bytes);
         if excess == 0 {
             return Ok(0);
@@ -208,18 +200,23 @@ impl LocalEventStore {
         Ok(sessions)
     }
 
-    async fn database_size_bytes(&self) -> anyhow::Result<u64> {
-        let Some(root) = self.data_dir() else {
-            return Ok(0);
-        };
-        let mut total = 0u64;
-        for name in ["acpc.db", "acpc.db-wal", "acpc.db-shm"] {
-            match tokio::fs::metadata(root.join(name)).await {
-                Ok(metadata) => total = total.saturating_add(metadata.len()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        Ok(total)
+    async fn database_used_bytes(&self) -> anyhow::Result<u64> {
+        let pages = self.database_pragma("page_count").await?;
+        let free_pages = self.database_pragma("freelist_count").await?;
+        let page_size = self.database_pragma("page_size").await?;
+        Ok(pages.saturating_sub(free_pages).saturating_mul(page_size))
+    }
+
+    async fn database_pragma(&self, name: &str) -> anyhow::Result<u64> {
+        let mut db = self.db();
+        let rows = toasty::sql::query(format!("PRAGMA {name}"))
+            .exec(&mut db)
+            .await?;
+        rows.first()
+            .and_then(|row| row.as_record())
+            .and_then(|record| record.fields.first())
+            .and_then(value_as_i64)
+            .and_then(|value| u64::try_from(value).ok())
+            .ok_or_else(|| anyhow::anyhow!("database did not report {name}"))
     }
 }

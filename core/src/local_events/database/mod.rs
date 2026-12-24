@@ -160,20 +160,6 @@ impl LocalEventStore {
             .await;
     }
 
-    pub async fn reclaim_space(&self) {
-        if self.data_dir.is_none() {
-            return;
-        }
-        let _guard = self.writer.lock().await;
-        let mut db = self.db.clone();
-        let _ = toasty::sql::query("PRAGMA incremental_vacuum(200)")
-            .exec(&mut db)
-            .await;
-        let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
-            .exec(&mut db)
-            .await;
-    }
-
     pub async fn flush_pending_writes(&self) -> anyhow::Result<()> {
         writer::send_flush(&self.writer_tx).await
     }

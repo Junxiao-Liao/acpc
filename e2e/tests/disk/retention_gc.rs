@@ -183,3 +183,118 @@ async fn retention_gc_enforces_session_count_cap_by_pruning_oldest_inactive_rows
     );
     Ok(())
 }
+
+const PADDED_SESSION_BYTES: usize = 256 * 1024;
+
+async fn insert_padded_sessions(data_dir: &Path, rows: &[(String, i64)]) -> anyhow::Result<()> {
+    let connection = db::connect(data_dir).await?;
+    let padding = "x".repeat(PADDED_SESSION_BYTES);
+    for (id, created) in rows {
+        connection
+            .execute(
+                "INSERT INTO sessions (logical_session_id, cwd, created_at_ms) VALUES (?1, '/tmp/retention-gc', ?2)",
+                vec![
+                    turso::Value::Text(id.clone()),
+                    turso::Value::Integer(*created),
+                ],
+            )
+            .await?;
+        connection
+            .execute(
+                "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES (?1, 1, 'session_created', ?2)",
+                vec![
+                    turso::Value::Text(id.clone()),
+                    turso::Value::Text(
+                        json!({"kind": "session_created", "padding": padding}).to_string(),
+                    ),
+                ],
+            )
+            .await?;
+    }
+    Ok(())
+}
+
+async fn used_bytes(data_dir: &Path) -> anyhow::Result<i64> {
+    let pages = db::scalar_count(data_dir, "PRAGMA page_count").await?;
+    let free_pages = db::scalar_count(data_dir, "PRAGMA freelist_count").await?;
+    let page_size = db::scalar_count(data_dir, "PRAGMA page_size").await?;
+    Ok((pages - free_pages) * page_size)
+}
+
+async fn allow_next_retention_run(data_dir: &Path, max_db_bytes: i64) -> anyhow::Result<()> {
+    let connection = db::connect(data_dir).await?;
+    connection
+        .execute(
+            "UPDATE local_settings SET storage_max_db_bytes = ?1, storage_last_gc_ms = 0 WHERE id = 1",
+            vec![turso::Value::Integer(max_db_bytes)],
+        )
+        .await?;
+    Ok(())
+}
+
+async fn run_retention_through_host(world: &AcpcWorld) -> anyhow::Result<()> {
+    let (mut host, _client, _) = launch_host(world, true).await?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(12);
+    while db::scalar_count(
+        &world.data_dir,
+        "SELECT storage_last_gc_ms FROM local_settings WHERE id = 1",
+    )
+    .await?
+        == 0
+    {
+        anyhow::ensure!(
+            std::time::Instant::now() < deadline,
+            "retention GC never started"
+        );
+        sleep(Duration::from_millis(50)).await;
+    }
+    sleep(Duration::from_secs(2)).await;
+    host.close_stdin();
+    let stopped = host.wait_exit(15).await?;
+    assert!(
+        stopped.success(),
+        "host did not shut down cleanly after the size cap GC: {}",
+        stopped.stderr
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn retention_gc_size_cap_prunes_only_the_excess_and_stops_once_under_the_cap()
+-> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("retention-size", &simple_scenario("unused"));
+    let base = now_ms()? - 3_600_000;
+    let rows = (0..12)
+        .map(|index| (Uuid::new_v4().to_string(), base + index))
+        .collect::<Vec<_>>();
+    insert_padded_sessions(&world.data_dir, &rows).await?;
+    let padded = i64::try_from(PADDED_SESSION_BYTES)?;
+    let cap = used_bytes(&world.data_dir).await? - 2 * padded - padded / 2;
+    allow_next_retention_run(&world.data_dir, cap).await?;
+
+    run_retention_through_host(&world).await?;
+    let kept = total_sessions(&world.data_dir).await?;
+    assert_eq!(kept, 9, "the size cap did not remove exactly the excess");
+    for (id, _) in &rows[..3] {
+        assert_eq!(
+            session_count(&world.data_dir, id).await?,
+            0,
+            "the size cap kept oldest session {id}"
+        );
+    }
+    let used = used_bytes(&world.data_dir).await?;
+    assert!(
+        used <= cap,
+        "the size cap left {used} bytes in use for a cap of {cap}"
+    );
+
+    allow_next_retention_run(&world.data_dir, cap).await?;
+    run_retention_through_host(&world).await?;
+    assert_eq!(
+        total_sessions(&world.data_dir).await?,
+        kept,
+        "a second run deleted more history although the database was under its cap"
+    );
+    Ok(())
+}

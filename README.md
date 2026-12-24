@@ -120,7 +120,7 @@ Interactive sessions are unaffected: the TUI and plain terminal keep the approva
 
 ## Local history retention
 
-While it runs, `acpc` checks local history at most once a day and deletes sessions beyond the newest 200, sessions created more than 90 days ago, and then the oldest sessions while `acpc.db` exceeds 512 MiB. Sessions that are open anywhere are kept.
+While it runs, `acpc` checks local history at most once a day and deletes sessions beyond the newest 200, sessions created more than 90 days ago, and then the oldest sessions while the data stored in `acpc.db` exceeds 512 MiB. Sessions that are open anywhere are kept. Deleting history frees space inside `acpc.db` for new sessions; the file itself does not shrink.
 
 ## Diagnostics
 
