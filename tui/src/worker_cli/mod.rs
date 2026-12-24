@@ -87,7 +87,7 @@ pub(crate) async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<
     let parsed = WorkerCli::try_parse_from(argv).map_err(|error| anyhow!(error.to_string()))?;
     let invocation = match parsed.command {
         WorkerCommand::Delegate(arguments) => delegate_invocation(arguments)?,
-        WorkerCommand::Cancel(arguments) => cancel_invocation(arguments)?,
+        WorkerCommand::Cancel(arguments) => cancel_invocation(&arguments)?,
         WorkerCommand::ResolveReview(arguments) => resolve_review_invocation(arguments)?,
     };
     match invoke_subagent_once(&endpoint, &invocation).await {
@@ -180,7 +180,7 @@ fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
     Ok(Value::Object(object))
 }
 
-fn cancel_invocation(arguments: CancelArgs) -> anyhow::Result<WorkerInvocation> {
+fn cancel_invocation(arguments: &CancelArgs) -> anyhow::Result<WorkerInvocation> {
     parse_worker_operation("cancel", &json!({"handle": arguments.handle}))
 }
 
@@ -272,17 +272,14 @@ pub(crate) async fn run_mcp() -> anyhow::Result<()> {
         if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let message = match serde_json::from_slice::<Value>(&line) {
-            Ok(message) => message,
-            Err(_) => {
-                let mut stdout = stdout.lock().await;
-                write_json(
-                    &mut stdout,
-                    json!({"jsonrpc":"2.0","id":Value::Null,"error":{"code":-32700,"message":"Parse error"}}),
-                )
-                .await?;
-                continue;
-            }
+        let Ok(message) = serde_json::from_slice::<Value>(&line) else {
+            let mut stdout = stdout.lock().await;
+            write_json(
+                &mut stdout,
+                json!({"jsonrpc":"2.0","id":Value::Null,"error":{"code":-32700,"message":"Parse error"}}),
+            )
+            .await?;
+            continue;
         };
         if let Some((id, invocation)) = async_tool_invocation(&message) {
             let stdout = std::sync::Arc::clone(&stdout);
