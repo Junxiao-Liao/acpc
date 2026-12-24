@@ -96,6 +96,10 @@ impl TextInput {
                     self.delete_word_forward();
                     true
                 }
+                KeyCode::Char('w') | KeyCode::Char('h') => {
+                    self.delete_word_back();
+                    true
+                }
                 KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::SHIFT) => {
                     self.redo();
                     true
@@ -130,6 +134,10 @@ impl TextInput {
                     true
                 }
                 KeyCode::Delete => {
+                    self.delete_word_forward();
+                    true
+                }
+                KeyCode::Char('d') => {
                     self.delete_word_forward();
                     true
                 }

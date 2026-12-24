@@ -241,6 +241,11 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 state.slash_selected = 0;
                 UiAction::None
             }
+            KeyCode::Char('w') | KeyCode::Char('h') => {
+                state.editor.delete_word_back();
+                state.slash_selected = 0;
+                UiAction::None
+            }
             KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 state.editor.redo();
                 state.slash_selected = 0;
@@ -285,6 +290,11 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 UiAction::None
             }
             KeyCode::Delete => {
+                state.editor.delete_word_forward();
+                state.slash_selected = 0;
+                UiAction::None
+            }
+            KeyCode::Char('d') => {
                 state.editor.delete_word_forward();
                 state.slash_selected = 0;
                 UiAction::None
