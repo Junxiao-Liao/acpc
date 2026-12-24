@@ -431,9 +431,8 @@ fn char_literal_end(bytes: &[u8], start: usize) -> Option<usize> {
     if bytes.get(start) != Some(&b'\'') {
         return None;
     }
-    let mut index = start + 1;
     let mut escaped = false;
-    for _ in 0..24 {
+    for index in (start + 1)..(start + 25) {
         let byte = *bytes.get(index)?;
         if escaped {
             escaped = false;
@@ -462,7 +461,6 @@ fn char_literal_end(bytes: &[u8], start: usize) -> Option<usize> {
         {
             return None;
         }
-        index += 1;
     }
     None
 }
