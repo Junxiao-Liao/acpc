@@ -18,6 +18,7 @@ use crate::strings::cli;
 use crate::terminal_form::{parse_answer, render_form};
 use crate::terminal_input::TerminalInput;
 
+#[derive(Clone, Copy)]
 pub(crate) struct TurnInput<'a> {
     pub store: &'a LocalEventStore,
     pub logical_session_id: Uuid,
@@ -40,15 +41,7 @@ pub(crate) async fn run_queued_turn(
     input_locked: bool,
     display: impl FnMut(Value),
 ) -> anyhow::Result<Option<String>> {
-    let prompt = session_output::queued_prompt(
-        session,
-        input.store,
-        input.logical_session_id,
-        turn,
-        input.queue,
-        input.broker,
-        display,
-    );
+    let prompt = session_output::queued_prompt(session, turn, input, display);
     drive_queued_turn(prompt, turn, lines, input, input_locked).await
 }
 
@@ -59,25 +52,25 @@ pub(crate) async fn drive_queued_turn(
     input: TurnInput<'_>,
     input_locked: bool,
 ) -> anyhow::Result<Option<String>> {
-    let TurnInput {
-        store: _,
-        logical_session_id: _,
-        queue,
-        broker,
-    } = input;
+    let TurnInput { queue, broker, .. } = input;
     let mut events = broker.subscribe();
     tokio::pin!(prompt);
     let result: anyhow::Result<Option<String>> = async {
-        let mut current: Option<BrokerCard> = None;
-        let mut displayed = None;
-        let mut deferred = None::<String>;
-        let mut eof = false;
+        let mut decisions = TurnDecisions {
+            broker,
+            queue,
+            input_locked,
+            input_ended: false,
+            current: None,
+            displayed: None,
+            deferred_switch: None,
+        };
         let interrupt = tokio::signal::ctrl_c();
         tokio::pin!(interrupt);
         let mut interrupted = false;
         loop {
             tokio::select! {
-                result = &mut prompt => break result.map(|()| deferred),
+                result = &mut prompt => break result.map(|()| decisions.deferred_switch),
                 _ = &mut interrupt, if !interrupted => {
                     interrupted = true;
                     if queue.cancel_active(turn.id).await? {
@@ -85,68 +78,12 @@ pub(crate) async fn drive_queued_turn(
                     }
                 }
                 event = events.recv() => {
-                    match event {
-                        Ok(event) => match event.event {
-                            Event::PermissionRequested { .. }
-                            | Event::PermissionResolved { .. }
-                            | Event::PermissionWithdrawn { .. }
-                            | Event::ElicitationRequested { .. }
-                            | Event::ElicitationResolved { .. } => {
-                                let decisions_unavailable =
-                                    eof || input_locked || deferred.is_some();
-                                refresh_current(
-                                    broker,
-                                    &mut current,
-                                    &mut displayed,
-                                    decisions_unavailable,
-                                )
-                                .await?;
-                            }
-                            _ => {}
-                        },
-                        Err(RecvError::Lagged(_)) => {
-                            let decisions_unavailable =
-                                eof || input_locked || deferred.is_some();
-                            refresh_current(
-                                broker,
-                                &mut current,
-                                &mut displayed,
-                                decisions_unavailable,
-                            )
-                            .await?;
-                        }
-                        Err(RecvError::Closed) => {}
+                    if decisions_may_have_changed(event.map(|event| event.event)) {
+                        decisions.refresh().await?;
                     }
                 }
-                line = lines.next_line(), if !eof && deferred.is_none() && !input_locked => {
-                    match line {
-                        Ok(Some(line)) => {
-                            handle_input_line(broker, queue, current.as_ref(), &line, &mut deferred)
-                            .await?;
-                            let decisions_unavailable =
-                                eof || input_locked || deferred.is_some();
-                            refresh_current(
-                                broker,
-                                &mut current,
-                                &mut displayed,
-                                decisions_unavailable,
-                            )
-                            .await?;
-                        }
-                        Ok(None) => {
-                            eof = true;
-                            let decisions_unavailable =
-                                eof || input_locked || deferred.is_some();
-                            refresh_current(
-                                broker,
-                                &mut current,
-                                &mut displayed,
-                                decisions_unavailable,
-                            )
-                            .await?;
-                        }
-                        Err(error) => break Err(error.into()),
-                    }
+                line = lines.next_line(), if decisions.accepts_input() => {
+                    decisions.handle_input(line?).await?;
                 }
             }
         }
@@ -257,51 +194,95 @@ async fn handle_input_line(
     Ok(())
 }
 
-async fn refresh_current(
-    broker: &DecisionBroker,
-    current: &mut Option<BrokerCard>,
-    displayed: &mut Option<Uuid>,
-    decisions_unavailable: bool,
-) -> anyhow::Result<()> {
-    let pending = broker.cards().await;
-    if decisions_unavailable {
-        for card in pending {
-            cancel_card(broker, &card).await?;
-        }
-        *current = None;
-        *displayed = None;
-        return Ok(());
+fn decisions_may_have_changed(event: Result<Event, RecvError>) -> bool {
+    match event {
+        Ok(event) => matches!(
+            event,
+            Event::PermissionRequested { .. }
+                | Event::PermissionResolved { .. }
+                | Event::PermissionWithdrawn { .. }
+                | Event::ElicitationRequested { .. }
+                | Event::ElicitationResolved { .. }
+        ),
+        Err(RecvError::Lagged(_)) => true,
+        Err(RecvError::Closed) => false,
     }
-    *current = pending.into_iter().next();
-    if let Some(card) = current
-        && *displayed != Some(card.decision_id())
-    {
-        let decision_id = card.decision_id();
-        match card {
-            BrokerCard::Permission(card) => {
-                let mut choices = Vec::new();
-                if card.can_approve {
-                    choices.push("/approve");
-                }
-                choices.push("/deny");
-                if card.can_always_this_session {
-                    choices.push("/always-this-session");
-                }
-                choices.push("/cancel");
-                write_stderr_line(t!(
-                    cli::PLAIN_APPROVAL_LINE,
-                    title = card.title,
-                    choices = choices.join(", ")
-                ));
+}
+
+struct TurnDecisions<'a> {
+    broker: &'a DecisionBroker,
+    queue: &'a TurnQueue,
+    input_locked: bool,
+    input_ended: bool,
+    current: Option<BrokerCard>,
+    displayed: Option<Uuid>,
+    deferred_switch: Option<String>,
+}
+
+impl TurnDecisions<'_> {
+    fn accepts_input(&self) -> bool {
+        !self.input_ended && !self.input_locked && self.deferred_switch.is_none()
+    }
+
+    async fn handle_input(&mut self, line: Option<String>) -> anyhow::Result<()> {
+        match line {
+            Some(line) => {
+                handle_input_line(
+                    self.broker,
+                    self.queue,
+                    self.current.as_ref(),
+                    &line,
+                    &mut self.deferred_switch,
+                )
+                .await?;
             }
-            BrokerCard::Form(view) => render_form(view),
+            None => self.input_ended = true,
         }
-        *displayed = Some(decision_id);
+        self.refresh().await
     }
-    if current.is_none() {
-        *displayed = None;
+
+    async fn refresh(&mut self) -> anyhow::Result<()> {
+        let pending = self.broker.cards().await;
+        if !self.accepts_input() {
+            for card in pending {
+                cancel_card(self.broker, &card).await?;
+            }
+            self.current = None;
+            self.displayed = None;
+            return Ok(());
+        }
+        self.current = pending.into_iter().next();
+        let decision_id = self.current.as_ref().map(BrokerCard::decision_id);
+        if let Some(card) = &self.current
+            && self.displayed != decision_id
+        {
+            show_card(card);
+        }
+        self.displayed = decision_id;
+        Ok(())
     }
-    Ok(())
+}
+
+fn show_card(card: &BrokerCard) {
+    match card {
+        BrokerCard::Permission(card) => {
+            let mut choices = Vec::new();
+            if card.can_approve {
+                choices.push("/approve");
+            }
+            choices.push("/deny");
+            if card.can_always_this_session {
+                choices.push("/always-this-session");
+            }
+            choices.push("/cancel");
+            write_stderr_line(t!(
+                cli::PLAIN_APPROVAL_LINE,
+                title = card.title,
+                choices = choices.join(", ")
+            ));
+        }
+        BrokerCard::Form(view) => render_form(view),
+    }
 }
 
 async fn cancel_card(broker: &DecisionBroker, card: &BrokerCard) -> anyhow::Result<()> {

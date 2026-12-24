@@ -1,11 +1,12 @@
 use acpc_core::approvals::DecisionBroker;
-use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
+use acpc_core::turn_queue::{QueuedTurn, TurnOutcome};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
 use rust_i18n::t;
 use serde_json::Value;
 use uuid::Uuid;
 
+use super::approvals::TurnInput;
 use crate::strings::cli;
 
 pub(crate) async fn prompt(
@@ -31,77 +32,74 @@ pub(crate) async fn prompt(
     let _posture_supervisor = broker.map(|broker| {
         crate::orchestration_output::spawn_posture_supervisor(broker, cancellation.clone())
     });
-    let outcome = session
-        .prompt_controlled(
-            text,
-            broker,
-            cancellation,
-            async |update| -> anyhow::Result<()> {
-                record_update(store, logical_session_id, update, &mut display_update).await
-            },
-        )
-        .await;
+    let outcome = Box::pin(session.prompt_controlled(
+        text,
+        broker,
+        cancellation,
+        async |update| -> anyhow::Result<()> {
+            record_update(store, logical_session_id, update, &mut display_update).await
+        },
+    ))
+    .await;
     let result = outcome.and_then(|outcome| match outcome {
         TurnOutcome::Finished => Ok(()),
         TurnOutcome::Cancelled => Err(anyhow::anyhow!(t!(cli::PLAIN_PROMPT_CANCELLED).to_string())),
         TurnOutcome::Failed => Err(anyhow::anyhow!(t!(cli::PLAIN_PROMPT_FAILED).to_string())),
     });
-    let recorded = match &result {
-        Ok(()) => {
-            store
-                .append(logical_session_id, Event::PromptFinished { turn_id: None })
-                .await
-        }
-        Err(error) => {
-            store
-                .append(
-                    logical_session_id,
-                    Event::PromptFailed {
-                        turn_id: None,
-                        reason: Some(error.to_string()),
-                    },
-                )
-                .await
-        }
-    };
-    recorded?;
+    record_prompt_outcome(store, logical_session_id, &result).await?;
     result
+}
+
+pub(super) async fn record_prompt_outcome(
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    result: &anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let event = match result {
+        Ok(()) => Event::PromptFinished { turn_id: None },
+        Err(error) => Event::PromptFailed {
+            turn_id: None,
+            reason: Some(error.to_string()),
+        },
+    };
+    store.append(logical_session_id, event).await?;
+    Ok(())
 }
 
 pub(crate) async fn queued_prompt(
     session: &mut Session,
-    store: &LocalEventStore,
-    logical_session_id: Uuid,
     turn: &QueuedTurn,
-    queue: &TurnQueue,
-    broker: &DecisionBroker,
+    input: TurnInput<'_>,
     mut display_update: impl FnMut(Value),
 ) -> anyhow::Result<()> {
     let prompt_cancellation = turn.cancellation.child_token();
     let write_cancellation = prompt_cancellation.clone();
-    let result = session
-        .prompt_controlled(
-            &turn.text,
-            Some(broker),
-            prompt_cancellation,
-            async |update| -> anyhow::Result<()> {
-                match record_update(store, logical_session_id, update, &mut display_update).await {
-                    Ok(()) => Ok(()),
-                    Err(error) => {
-                        write_cancellation.cancel();
-                        Err(error)
-                    }
-                }
-            },
-        )
-        .await;
+    let result = Box::pin(session.prompt_controlled(
+        &turn.text,
+        Some(input.broker),
+        prompt_cancellation,
+        async |update| -> anyhow::Result<()> {
+            let recorded = record_update(
+                input.store,
+                input.logical_session_id,
+                update,
+                &mut display_update,
+            )
+            .await;
+            if recorded.is_err() {
+                write_cancellation.cancel();
+            }
+            recorded
+        },
+    ))
+    .await;
     match result {
         Ok(outcome) => {
-            queue.finish(turn.id, outcome).await?;
+            input.queue.finish(turn.id, outcome).await?;
             Ok(())
         }
         Err(error) => {
-            let _ = queue.finish(turn.id, TurnOutcome::Failed).await;
+            let _ = input.queue.finish(turn.id, TurnOutcome::Failed).await;
             Err(error)
         }
     }
