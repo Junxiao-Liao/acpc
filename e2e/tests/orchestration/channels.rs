@@ -9,7 +9,7 @@ use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, read_jsonl,
     simple_join_worker,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn delegate_batch_steps(gate: &Path) -> Vec<Step> {
     vec![
@@ -63,6 +63,35 @@ fn join_prompt() -> PromptScript {
     }
 }
 
+fn assert_stdio_server_config(new: &Value, version: FakeVersion) {
+    let servers = new["mcp_servers"].as_array().expect("mcp servers");
+    assert_eq!(servers.len(), 1, "stdio server config mismatch: {new}");
+    let expected_type = if version == FakeVersion::V2 {
+        Value::String("stdio".into())
+    } else {
+        Value::Null
+    };
+    assert_eq!(servers[0]["type"], expected_type);
+    assert_eq!(servers[0]["command_absolute"].as_bool(), Some(true));
+    assert_eq!(servers[0]["args"], json!(["_mcp"]));
+    let env_names = servers[0]["env_names"]
+        .as_array()
+        .expect("stdio env names")
+        .iter()
+        .filter_map(|name| name.as_str())
+        .collect::<Vec<_>>();
+    for required in ["ACPC_SUBAGENT_SOCK", "ACPC_SUBAGENT_TOKEN"] {
+        assert!(
+            env_names.contains(&required),
+            "stdio MCP config missing {required}: {env_names:?}"
+        );
+    }
+    assert!(
+        !env_names.contains(&"PATH"),
+        "stdio MCP config leaked PATH: {env_names:?}"
+    );
+}
+
 async fn stdio_batch_cancel_join(version: FakeVersion, null_capabilities: bool) {
     let world = AcpcWorld::new();
     let gate = world.workspace.join("worker-gate");
@@ -105,32 +134,7 @@ async fn stdio_batch_cancel_join(version: FakeVersion, null_capabilities: bool) 
         .iter()
         .find(|row| row["kind"].as_str() == Some("session_new"))
         .expect("lead session_new record");
-    let servers = new["mcp_servers"].as_array().expect("mcp servers");
-    assert_eq!(servers.len(), 1, "stdio server config mismatch: {new}");
-    let expected_type = if version == FakeVersion::V2 {
-        serde_json::Value::String("stdio".into())
-    } else {
-        serde_json::Value::Null
-    };
-    assert_eq!(servers[0]["type"], expected_type);
-    assert_eq!(servers[0]["command_absolute"].as_bool(), Some(true));
-    assert_eq!(servers[0]["args"], json!(["_mcp"]));
-    let env_names = servers[0]["env_names"]
-        .as_array()
-        .expect("stdio env names")
-        .iter()
-        .filter_map(|name| name.as_str())
-        .collect::<Vec<_>>();
-    for required in ["ACPC_SUBAGENT_SOCK", "ACPC_SUBAGENT_TOKEN"] {
-        assert!(
-            env_names.contains(&required),
-            "stdio MCP config missing {required}: {env_names:?}"
-        );
-    }
-    assert!(
-        !env_names.contains(&"PATH"),
-        "stdio MCP config leaked PATH: {env_names:?}"
-    );
+    assert_stdio_server_config(new, version);
     let join = lead_rows
         .iter()
         .find(|row| row["kind"].as_str() == Some("join"))
@@ -160,7 +164,7 @@ async fn stdio_batch_cancel_join(version: FakeVersion, null_capabilities: bool) 
         "beta cancellation missing: {}",
         join["payload"]
     );
-    let worker_news: Vec<&serde_json::Value> = worker_rows
+    let worker_news: Vec<&Value> = worker_rows
         .iter()
         .filter(|row| row["kind"].as_str() == Some("session_new"))
         .collect();

@@ -110,6 +110,60 @@ fn assert_usage(
     Ok(())
 }
 
+fn running_tiers<'a>(rows: &'a [Value], root: &str) -> anyhow::Result<(&'a str, &'a str)> {
+    let running: Vec<_> = rows
+        .iter()
+        .filter(|row| {
+            row["kind"] == "orchestration_update"
+                && row["update"]["sessionUpdate"] == "subagent_update"
+                && row["update"]["state"]["state"] == "running"
+        })
+        .collect();
+    assert_eq!(running.len(), 2, "{running:?}");
+    let middle_id = running[0]["update"]["sessionId"]
+        .as_str()
+        .context("missing middle ID")?;
+    let worker_id = running[1]["update"]["sessionId"]
+        .as_str()
+        .context("missing worker ID")?;
+    assert_ne!(middle_id, root);
+    assert_ne!(worker_id, root);
+    assert_ne!(worker_id, middle_id);
+    for (row, parent, tier, label) in [
+        (running[0], root, "middle", "coordinator"),
+        (running[1], middle_id, "worker", "leaf"),
+    ] {
+        assert_eq!(row["session_id"], parent);
+        assert_eq!(row["update"]["parent_session_id"], parent);
+        assert_eq!(row["update"]["tier"], tier);
+        assert_eq!(row["update"]["title"], label);
+    }
+    Ok((middle_id, worker_id))
+}
+
+fn assert_lead_cost_grows_before_reap(rows: &[Value], root: &str) {
+    let root_updates: Vec<_> = rows
+        .iter()
+        .filter(|row| {
+            row["kind"] == "orchestration_update"
+                && row["session_id"] == root
+                && row["update"]["sessionUpdate"] == "usage_update"
+        })
+        .map(|row| &row["update"])
+        .collect();
+    assert!(
+        root_updates
+            .iter()
+            .any(|update| match update["cost"]["amount"].as_f64() {
+                Some(amount) => {
+                    amount > 8.0 && amount < 16.0 && update["partial_cost"] == false
+                }
+                None => false,
+            }),
+        "{root_updates:?}"
+    );
+}
+
 #[tokio::test]
 async fn empty_middle_turn_joins_its_worker_and_rolls_up_cost_through_reap() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -153,33 +207,7 @@ async fn empty_middle_turn_joins_its_worker_and_rolls_up_cost_through_reap() -> 
     assert_logs_clean(&[lead_log, middle_log, worker_log]);
     let root = completed.session_id().context("missing logical ID")?;
     let rows = world.replay_events(&root, None).await;
-    let running: Vec<_> = rows
-        .iter()
-        .filter(|row| {
-            row["kind"] == "orchestration_update"
-                && row["update"]["sessionUpdate"] == "subagent_update"
-                && row["update"]["state"]["state"] == "running"
-        })
-        .collect();
-    assert_eq!(running.len(), 2, "{running:?}");
-    let middle_id = running[0]["update"]["sessionId"]
-        .as_str()
-        .context("missing middle ID")?;
-    let worker_id = running[1]["update"]["sessionId"]
-        .as_str()
-        .context("missing worker ID")?;
-    assert_ne!(middle_id, root);
-    assert_ne!(worker_id, root);
-    assert_ne!(worker_id, middle_id);
-    for (row, parent, tier, label) in [
-        (running[0], root.as_str(), "middle", "coordinator"),
-        (running[1], middle_id, "worker", "leaf"),
-    ] {
-        assert_eq!(row["session_id"], parent);
-        assert_eq!(row["update"]["parent_session_id"], parent);
-        assert_eq!(row["update"]["tier"], tier);
-        assert_eq!(row["update"]["title"], label);
-    }
+    let (middle_id, worker_id) = running_tiers(&rows, &root)?;
     assert_single_join(&read_jsonl(&middle_records), worker_id, WORKER_REPORT)?;
     assert_single_join(&read_jsonl(&lead_records), middle_id, MIDDLE_REPORT)?;
     assert_eq!(
@@ -192,26 +220,7 @@ async fn empty_middle_turn_joins_its_worker_and_rolls_up_cost_through_reap() -> 
     assert_usage(&rows, worker_id, middle_id, "worker", (30, 300, 3.0))?;
     assert_usage(&rows, middle_id, &root, "middle", (40, 250, 7.0))?;
     assert_usage(&rows, &root, &root, "lead", (90, 800, 16.0))?;
-    let root_updates: Vec<_> = rows
-        .iter()
-        .filter(|row| {
-            row["kind"] == "orchestration_update"
-                && row["session_id"] == root
-                && row["update"]["sessionUpdate"] == "usage_update"
-        })
-        .map(|row| &row["update"])
-        .collect();
-    assert!(
-        root_updates
-            .iter()
-            .any(|update| match update["cost"]["amount"].as_f64() {
-                Some(amount) => {
-                    amount > 8.0 && amount < 16.0 && update["partial_cost"] == false
-                }
-                None => false,
-            }),
-        "{root_updates:?}"
-    );
+    assert_lead_cost_grows_before_reap(&rows, &root);
     for (role, id) in [("middle", middle_id), ("worker", worker_id)] {
         assert_eq!(
             rows.iter()

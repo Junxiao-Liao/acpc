@@ -125,6 +125,106 @@ fn parse_operation_stdout(rows: &[Value], kind: &str) -> Value {
         .unwrap_or_else(|_| panic!("{kind} stdout was not json: {row}"))
 }
 
+fn assert_delegation_environment(lead_rows: &[Value], worker_rows: &[Value]) {
+    let lead_envs: Vec<&Value> = lead_rows
+        .iter()
+        .filter(|row| row["kind"].as_str() == Some("environment"))
+        .collect();
+    assert_eq!(
+        lead_envs.len(),
+        2,
+        "lead restart count mismatch: {lead_rows:?}"
+    );
+    assert!(
+        lead_envs.iter().any(
+            |row| row["delegation_token_present"].as_bool() == Some(false)
+                && row["delegation_socket_present"].as_bool() == Some(false)
+                && row["delegation_shim_path_present"].as_bool() == Some(false)
+        ),
+        "clean lead probe missing: {lead_envs:?}"
+    );
+    assert!(
+        lead_envs.iter().any(
+            |row| row["delegation_token_present"].as_bool() == Some(true)
+                && row["delegation_socket_present"].as_bool() == Some(true)
+                && row["delegation_shim_path_present"].as_bool() == Some(true)
+        ),
+        "injected lead restart missing: {lead_envs:?}"
+    );
+    let worker_envs: Vec<&Value> = worker_rows
+        .iter()
+        .filter(|row| row["kind"].as_str() == Some("environment"))
+        .collect();
+    assert_eq!(worker_envs.len(), 2, "worker process count mismatch");
+    assert!(
+        worker_envs.iter().all(
+            |row| row["delegation_token_present"].as_bool() == Some(false)
+                && row["delegation_socket_present"].as_bool() == Some(false)
+                && row["delegation_shim_path_present"].as_bool() == Some(false)
+        ),
+        "leaf worker received delegation state: {worker_envs:?}"
+    );
+}
+
+fn assert_ipc_session(lead_rows: &[Value]) {
+    let news: Vec<&Value> = lead_rows
+        .iter()
+        .filter(|row| row["kind"].as_str() == Some("session_new"))
+        .collect();
+    assert_eq!(news.len(), 1, "clean probe created a session: {news:?}");
+    assert_eq!(news[0]["mcp_servers"].as_array().map(Vec::len), Some(0));
+    let system = news[0]["system_text"].as_str().unwrap_or_default();
+    for segment in prompt_file("delegation/channel_ipc.md").split("{{command}}") {
+        let segment = segment.trim();
+        if !segment.is_empty() {
+            assert!(
+                system.contains(segment),
+                "IPC system prompt missing segment {segment:?}"
+            );
+        }
+    }
+}
+
+fn assert_ipc_cancellations(lead_rows: &[Value]) {
+    let initial_cancel = parse_operation_stdout(lead_rows, "ipc_cancel");
+    assert_eq!(initial_cancel["status"].as_str(), Some("cancelled"));
+    assert_eq!(initial_cancel["already_finished"].as_bool(), Some(false));
+    let repeated_cancel = parse_operation_stdout(lead_rows, "ipc_cancel_again");
+    assert_eq!(repeated_cancel["status"].as_str(), Some("already_finished"));
+    assert_eq!(repeated_cancel["already_finished"].as_bool(), Some(true));
+    assert_eq!(
+        repeated_cancel["terminal_state"].as_str(),
+        Some("cancelled")
+    );
+}
+
+fn assert_ipc_outcomes(lead_rows: &[Value]) {
+    let join = lead_rows
+        .iter()
+        .find(|row| row["kind"].as_str() == Some("join"))
+        .expect("join record");
+    let outcomes = join["payload"]["outcomes"]
+        .as_array()
+        .expect("join outcomes");
+    assert!(
+        outcomes
+            .iter()
+            .any(|outcome| outcome["label"].as_str() == Some("alpha")
+                && outcome["status"].as_str() == Some("done")
+                && outcome["report"].as_str() == Some("alpha task answer")),
+        "alpha outcome missing: {}",
+        join["payload"]
+    );
+    assert!(
+        outcomes
+            .iter()
+            .any(|outcome| outcome["label"].as_str() == Some("beta")
+                && outcome["status"].as_str() == Some("cancelled")),
+        "beta cancellation missing: {}",
+        join["payload"]
+    );
+}
+
 async fn ipc_channel_case(null_capabilities: bool) {
     let world = AcpcWorld::new();
     let gate = world.workspace.join("worker-gate");
@@ -166,94 +266,10 @@ async fn ipc_channel_case(null_capabilities: bool) {
     assert_logs_clean(&[lead_log, worker_log]);
     let lead_rows = read_jsonl(&lead_records);
     let worker_rows = read_jsonl(&worker_records);
-    let lead_envs: Vec<&Value> = lead_rows
-        .iter()
-        .filter(|row| row["kind"].as_str() == Some("environment"))
-        .collect();
-    assert_eq!(
-        lead_envs.len(),
-        2,
-        "lead restart count mismatch: {lead_rows:?}"
-    );
-    assert!(
-        lead_envs.iter().any(
-            |row| row["delegation_token_present"].as_bool() == Some(false)
-                && row["delegation_socket_present"].as_bool() == Some(false)
-                && row["delegation_shim_path_present"].as_bool() == Some(false)
-        ),
-        "clean lead probe missing: {lead_envs:?}"
-    );
-    assert!(
-        lead_envs.iter().any(
-            |row| row["delegation_token_present"].as_bool() == Some(true)
-                && row["delegation_socket_present"].as_bool() == Some(true)
-                && row["delegation_shim_path_present"].as_bool() == Some(true)
-        ),
-        "injected lead restart missing: {lead_envs:?}"
-    );
-    let worker_envs: Vec<&Value> = worker_rows
-        .iter()
-        .filter(|row| row["kind"].as_str() == Some("environment"))
-        .collect();
-    assert_eq!(worker_envs.len(), 2, "worker process count mismatch");
-    assert!(
-        worker_envs.iter().all(
-            |row| row["delegation_token_present"].as_bool() == Some(false)
-                && row["delegation_socket_present"].as_bool() == Some(false)
-                && row["delegation_shim_path_present"].as_bool() == Some(false)
-        ),
-        "leaf worker received delegation state: {worker_envs:?}"
-    );
-    let news: Vec<&Value> = lead_rows
-        .iter()
-        .filter(|row| row["kind"].as_str() == Some("session_new"))
-        .collect();
-    assert_eq!(news.len(), 1, "clean probe created a session: {news:?}");
-    assert_eq!(news[0]["mcp_servers"].as_array().map(Vec::len), Some(0));
-    let system = news[0]["system_text"].as_str().unwrap_or_default();
-    for segment in prompt_file("delegation/channel_ipc.md").split("{{command}}") {
-        let segment = segment.trim();
-        if !segment.is_empty() {
-            assert!(
-                system.contains(segment),
-                "IPC system prompt missing segment {segment:?}"
-            );
-        }
-    }
-    let initial_cancel = parse_operation_stdout(&lead_rows, "ipc_cancel");
-    assert_eq!(initial_cancel["status"].as_str(), Some("cancelled"));
-    assert_eq!(initial_cancel["already_finished"].as_bool(), Some(false));
-    let repeated_cancel = parse_operation_stdout(&lead_rows, "ipc_cancel_again");
-    assert_eq!(repeated_cancel["status"].as_str(), Some("already_finished"));
-    assert_eq!(repeated_cancel["already_finished"].as_bool(), Some(true));
-    assert_eq!(
-        repeated_cancel["terminal_state"].as_str(),
-        Some("cancelled")
-    );
-    let join = lead_rows
-        .iter()
-        .find(|row| row["kind"].as_str() == Some("join"))
-        .expect("join record");
-    let outcomes = join["payload"]["outcomes"]
-        .as_array()
-        .expect("join outcomes");
-    assert!(
-        outcomes
-            .iter()
-            .any(|outcome| outcome["label"].as_str() == Some("alpha")
-                && outcome["status"].as_str() == Some("done")
-                && outcome["report"].as_str() == Some("alpha task answer")),
-        "alpha outcome missing: {}",
-        join["payload"]
-    );
-    assert!(
-        outcomes
-            .iter()
-            .any(|outcome| outcome["label"].as_str() == Some("beta")
-                && outcome["status"].as_str() == Some("cancelled")),
-        "beta cancellation missing: {}",
-        join["payload"]
-    );
+    assert_delegation_environment(&lead_rows, &worker_rows);
+    assert_ipc_session(&lead_rows);
+    assert_ipc_cancellations(&lead_rows);
+    assert_ipc_outcomes(&lead_rows);
     let session_id = completed.session_id().expect("session id");
     let events = world.replay_events(&session_id, None).await;
     assert!(

@@ -51,7 +51,7 @@ fn capture_review(kind: &str) -> Vec<Step> {
     ]
 }
 
-fn resolve(kind: &str, response: Value, expect_error: bool) -> Step {
+fn resolve(kind: &str, response: &Value, expect_error: bool) -> Step {
     Step::McpCall(McpCallStep {
         tool: "resolve_subagent_review".into(),
         arguments: json!({"ticket":"{{var:ticket}}","response":response}),
@@ -105,6 +105,48 @@ fn pending_review(join: &Join, handle: &str) -> anyhow::Result<SubagentReview> {
     Ok(review.clone())
 }
 
+fn pending_permission(rows: &[Value], handle: &str) -> anyhow::Result<SubagentReview> {
+    let permission: Join =
+        serde_json::from_value(record(rows, "permission_join")?["payload"].clone())?;
+    let permission = pending_review(&permission, handle)?;
+    assert_eq!(permission.kind, SubagentReviewKind::Permission);
+    assert_eq!(permission.title, PERMISSION);
+    assert_eq!(
+        permission.allowed_decisions,
+        ["allow_once", "deny", "escalate", "cancel"]
+    );
+    assert!(permission.answer_schema.is_none());
+    Ok(permission)
+}
+
+fn pending_question(
+    rows: &[Value],
+    handle: &str,
+    schema: &Value,
+) -> anyhow::Result<SubagentReview> {
+    let question: Join = serde_json::from_value(record(rows, "question_join")?["payload"].clone())?;
+    let question = pending_review(&question, handle)?;
+    assert_eq!(question.kind, SubagentReviewKind::Question);
+    assert_eq!(question.title, QUESTION);
+    assert_eq!(
+        question.allowed_decisions,
+        ["answer", "deny", "escalate", "cancel"]
+    );
+    assert_eq!(question.answer_schema.as_ref(), Some(schema));
+    Ok(question)
+}
+
+fn assert_terminal_join(rows: &[Value], handle: &str) -> anyhow::Result<()> {
+    let terminal: Join = serde_json::from_value(record(rows, "terminal_join")?["payload"].clone())?;
+    assert!(terminal.complete && terminal.reviews.is_empty() && terminal.still_running.is_empty());
+    assert_eq!(terminal.outcomes.len(), 1);
+    let outcome = &terminal.outcomes[0];
+    assert_eq!(outcome.handle, handle);
+    assert_eq!(outcome.status, AssignmentOutcomeStatus::Done);
+    assert_eq!(outcome.report, ANSWER);
+    Ok(())
+}
+
 async fn assert_review_resolution(
     world: &AcpcWorld,
     lead_records: &std::path::Path,
@@ -117,26 +159,8 @@ async fn assert_review_resolution(
         serde_json::from_str(operation_text(&rows, "delegated", false)?)?;
     assert_eq!(delegated.delegated.len(), 1);
     let handle = &delegated.delegated[0].handle;
-    let permission: Join =
-        serde_json::from_value(record(&rows, "permission_join")?["payload"].clone())?;
-    let permission = pending_review(&permission, handle)?;
-    assert_eq!(permission.kind, SubagentReviewKind::Permission);
-    assert_eq!(permission.title, PERMISSION);
-    assert_eq!(
-        permission.allowed_decisions,
-        ["allow_once", "deny", "escalate", "cancel"]
-    );
-    assert!(permission.answer_schema.is_none());
-    let question: Join =
-        serde_json::from_value(record(&rows, "question_join")?["payload"].clone())?;
-    let question = pending_review(&question, handle)?;
-    assert_eq!(question.kind, SubagentReviewKind::Question);
-    assert_eq!(question.title, QUESTION);
-    assert_eq!(
-        question.allowed_decisions,
-        ["answer", "deny", "escalate", "cancel"]
-    );
-    assert_eq!(question.answer_schema.as_ref(), Some(schema));
+    let permission = pending_permission(&rows, handle)?;
+    let question = pending_question(&rows, handle, schema)?;
     assert_ne!(permission.ticket, question.ticket);
     for (kind, ticket) in [
         ("permission_resolved", &permission.ticket),
@@ -150,14 +174,7 @@ async fn assert_review_resolution(
     assert!(operation_text(&rows, "permission_duplicate", true)?.contains("not pending"));
     assert!(operation_text(&rows, "question_wrong_decision", true)?.contains("not allowed"));
     assert!(operation_text(&rows, "question_invalid_answer", true)?.contains("field 'choice'"));
-    let terminal: Join =
-        serde_json::from_value(record(&rows, "terminal_join")?["payload"].clone())?;
-    assert!(terminal.complete && terminal.reviews.is_empty() && terminal.still_running.is_empty());
-    assert_eq!(terminal.outcomes.len(), 1);
-    let outcome = &terminal.outcomes[0];
-    assert_eq!(&outcome.handle, handle);
-    assert_eq!(outcome.status, AssignmentOutcomeStatus::Done);
-    assert_eq!(outcome.report, ANSWER);
+    assert_terminal_join(&rows, handle)?;
     assert_eq!(rows.iter().filter(|row| row["kind"] == "prompt").count(), 4);
     let worker = read_jsonl(worker_records);
     assert_eq!(record(&worker, "prompt")?["text"], TASK);
@@ -185,45 +202,53 @@ async fn assert_review_resolution(
     Ok(())
 }
 
+fn permission_review_steps() -> Vec<Step> {
+    let mut steps = capture_review("permission_join");
+    steps.extend([
+        resolve(
+            "permission_resolved",
+            &json!({"decision":"allow_once"}),
+            false,
+        ),
+        resolve(
+            "permission_duplicate",
+            &json!({"decision":"allow_once"}),
+            true,
+        ),
+        finish(),
+    ]);
+    steps
+}
+
+fn question_review_steps() -> Vec<Step> {
+    let mut steps = capture_review("question_join");
+    steps.extend([
+        resolve(
+            "question_wrong_decision",
+            &json!({"decision":"allow_once"}),
+            true,
+        ),
+        resolve(
+            "question_invalid_answer",
+            &json!({"decision":"answer","content":{"choice":"green"}}),
+            true,
+        ),
+        resolve(
+            "question_resolved",
+            &json!({"decision":"answer","content":{"choice":"blue"}}),
+            false,
+        ),
+        finish(),
+    ]);
+    steps
+}
+
 #[tokio::test]
 async fn auto_worker_permission_and_typed_question_resolve_at_the_parent() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let schema = json!({"type":"object","properties":{"choice":{"type":"string","enum":["blue","red"]}},"required":["choice"]});
     let (mut lead, lead_log, lead_records) =
         orchestration_scenario(&world, "lead", FakeVersion::V2, true);
-    let mut permission_review = capture_review("permission_join");
-    permission_review.extend([
-        resolve(
-            "permission_resolved",
-            json!({"decision":"allow_once"}),
-            false,
-        ),
-        resolve(
-            "permission_duplicate",
-            json!({"decision":"allow_once"}),
-            true,
-        ),
-        finish(),
-    ]);
-    let mut question_review = capture_review("question_join");
-    question_review.extend([
-        resolve(
-            "question_wrong_decision",
-            json!({"decision":"allow_once"}),
-            true,
-        ),
-        resolve(
-            "question_invalid_answer",
-            json!({"decision":"answer","content":{"choice":"green"}}),
-            true,
-        ),
-        resolve(
-            "question_resolved",
-            json!({"decision":"answer","content":{"choice":"blue"}}),
-            false,
-        ),
-        finish(),
-    ]);
     lead.prompts = vec![
         script(
             Some(ROOT),
@@ -237,8 +262,8 @@ async fn auto_worker_permission_and_typed_question_resolve_at_the_parent() -> an
                 finish(),
             ],
         ),
-        script(None, permission_review),
-        script(None, question_review),
+        script(None, permission_review_steps()),
+        script(None, question_review_steps()),
         script(
             None,
             vec![

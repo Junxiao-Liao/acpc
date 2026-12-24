@@ -15,7 +15,7 @@ use acpc_protocol::orchestration::{
     DelegateOutput, SubagentOutcome,
 };
 use anyhow::Context;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::{
     io::AsyncWriteExt,
     net::TcpListener,
@@ -80,6 +80,22 @@ fn cancel_lead_prompts(
             ],
         },
     ]
+}
+
+fn assert_worker_started_then_cancelled(replay: &[Value], handle: &str) {
+    let states: Vec<_> = replay
+        .iter()
+        .filter(|row| {
+            row["kind"] == "orchestration_update"
+                && row["update"]["sessionUpdate"] == "subagent_update"
+                && row["update"]["sessionId"] == handle
+        })
+        .map(|row| &row["update"]["state"])
+        .collect();
+    assert_eq!(states.len(), 2, "{states:?}");
+    assert_eq!(states[0]["state"], "running");
+    assert_eq!(states[1]["state"], "idle");
+    assert_eq!(states[1]["stopReason"], "cancelled");
 }
 
 #[tokio::test]
@@ -174,18 +190,6 @@ async fn cancellation_during_session_open_never_prompts_the_worker() -> anyhow::
     assert!(harness_is_closed(&role_paths(&world, "worker").2));
     let id = completed.session_id().context("missing logical id")?;
     let replay = world.replay_events(&id, None).await;
-    let states: Vec<_> = replay
-        .iter()
-        .filter(|row| {
-            row["kind"] == "orchestration_update"
-                && row["update"]["sessionUpdate"] == "subagent_update"
-                && row["update"]["sessionId"] == child.handle
-        })
-        .map(|row| &row["update"]["state"])
-        .collect();
-    assert_eq!(states.len(), 2, "{states:?}");
-    assert_eq!(states[0]["state"], "running");
-    assert_eq!(states[1]["state"], "idle");
-    assert_eq!(states[1]["stopReason"], "cancelled");
+    assert_worker_started_then_cancelled(&replay, &child.handle);
     Ok(())
 }

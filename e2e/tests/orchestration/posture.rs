@@ -14,6 +14,9 @@ use acpc_e2e::{
 use anyhow::Context;
 use serde_json::{Value, json};
 
+const ROOT: &str = "try the mutation policy fixture";
+const TASK: &str = "review the fixture change";
+
 fn script(prompt: Option<&str>, steps: Vec<Step>) -> PromptScript {
     PromptScript {
         expect_text: prompt.map(str::to_owned),
@@ -36,14 +39,7 @@ fn edit(id: &str, path: &Path, allowed: bool, reason: Option<&str>) -> Step {
     })
 }
 
-async fn verify_mutation_policy(coordinator: bool, allow_write: bool) -> anyhow::Result<()> {
-    const ROOT: &str = "try the mutation policy fixture";
-    const TASK: &str = "review the fixture change";
-    let world = AcpcWorld::new();
-    let path = world.workspace.join("notes.txt");
-    let (mut lead, lead_log, _) =
-        orchestration_capability_scenario(&world, "lead", FakeVersion::V2, true, false, false);
-    lead.expect_delegation_env = None;
+fn mutation_lead_prompts(path: &Path, coordinator: bool, allow_write: bool) -> Vec<PromptScript> {
     let lead_reason = if coordinator {
         Some("Coordinator tier: delegate workspace edits")
     } else if !allow_write {
@@ -51,11 +47,11 @@ async fn verify_mutation_policy(coordinator: bool, allow_write: bool) -> anyhow:
     } else {
         None
     };
-    lead.prompts = vec![
+    vec![
         script(
             Some(ROOT),
             vec![
-                edit("lead edit", &path, !coordinator && allow_write, lead_reason),
+                edit("lead edit", path, !coordinator && allow_write, lead_reason),
                 Step::Permission(PermissionStep {
                     id: "delegate-helper".into(),
                     title: "Use the delegation helper".into(),
@@ -89,7 +85,48 @@ async fn verify_mutation_policy(coordinator: bool, allow_write: bool) -> anyhow:
                 finish(),
             ],
         ),
-    ];
+    ]
+}
+
+fn assert_permission_decisions(replay: &[Value], expected: &[(&str, &str)]) {
+    let opened: Vec<_> = replay
+        .iter()
+        .filter(|row| row["kind"] == "permission_requested")
+        .collect();
+    let decided: Vec<_> = replay
+        .iter()
+        .filter(|row| row["kind"] == "permission_resolved")
+        .collect();
+    assert_eq!(opened.len(), expected.len(), "{replay:?}");
+    assert_eq!(decided.len(), expected.len(), "{replay:?}");
+    for ((request, decision), (title, outcome)) in opened
+        .into_iter()
+        .zip(decided)
+        .zip(expected.iter().copied())
+    {
+        assert_eq!(request["card"]["title"], title);
+        assert_eq!(request["card"]["decision_id"], decision["decision_id"]);
+        assert_eq!(decision["decision"], outcome);
+    }
+}
+
+fn expected_decisions(coordinator: bool, allow_write: bool) -> Vec<(&'static str, &'static str)> {
+    if coordinator {
+        vec![("worker edit", "approve")]
+    } else if allow_write {
+        vec![("lead edit", "approve"), ("worker edit", "approve")]
+    } else {
+        vec![("lead edit", "deny"), ("worker edit", "deny")]
+    }
+}
+
+async fn verify_mutation_policy(coordinator: bool, allow_write: bool) -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let path = world.workspace.join("notes.txt");
+    let (mut lead, lead_log, _) =
+        orchestration_capability_scenario(&world, "lead", FakeVersion::V2, true, false, false);
+    lead.expect_delegation_env = None;
+    lead.prompts = mutation_lead_prompts(&path, coordinator, allow_write);
     let (mut worker, worker_log, _) =
         orchestration_scenario(&world, "worker", FakeVersion::V2, false);
     worker.prompts = vec![script(
@@ -131,28 +168,7 @@ async fn verify_mutation_policy(coordinator: bool, allow_write: bool) -> anyhow:
     assert_logs_clean(&[lead_log, worker_log]);
     let id = completed.session_id().context("missing logical id")?;
     let replay = world.replay_events(&id, None).await;
-    let opened: Vec<_> = replay
-        .iter()
-        .filter(|row| row["kind"] == "permission_requested")
-        .collect();
-    let decided: Vec<_> = replay
-        .iter()
-        .filter(|row| row["kind"] == "permission_resolved")
-        .collect();
-    let expected: Vec<_> = if coordinator {
-        vec![("worker edit", "approve")]
-    } else if allow_write {
-        vec![("lead edit", "approve"), ("worker edit", "approve")]
-    } else {
-        vec![("lead edit", "deny"), ("worker edit", "deny")]
-    };
-    assert_eq!(opened.len(), expected.len(), "{replay:?}");
-    assert_eq!(decided.len(), expected.len(), "{replay:?}");
-    for ((request, decision), (title, outcome)) in opened.into_iter().zip(decided).zip(expected) {
-        assert_eq!(request["card"]["title"], title);
-        assert_eq!(request["card"]["decision_id"], decision["decision_id"]);
-        assert_eq!(decision["decision"], outcome);
-    }
+    assert_permission_decisions(&replay, &expected_decisions(coordinator, allow_write));
     assert!(harness_is_closed(&role_paths(&world, "worker").2));
     Ok(())
 }
@@ -167,6 +183,27 @@ async fn coordinator_restriction_overrides_the_workspace_grant_only_for_the_lead
 async fn flexible_lead_and_worker_share_the_headless_write_grant() -> anyhow::Result<()> {
     verify_mutation_policy(false, false).await?;
     verify_mutation_policy(false, true).await
+}
+
+fn denied_request_steps(limit: u32) -> Vec<Step> {
+    let mut steps = Vec::new();
+    for index in 1..=limit {
+        steps.push(Step::Permission(PermissionStep {
+            id: format!("blocked-{index}"),
+            title: format!("blocked request {index}"),
+            command: Some(format!("fixture-cli action{index}")),
+            expect_outcome: Some("selected".into()),
+            expect_option_id: Some("deny".into()),
+            expect_reason_contains: Some("not allowlisted by --allow-exec".into()),
+            ..PermissionStep::default()
+        }));
+        steps.push(Step::Record {
+            kind: "observed_denial".into(),
+            data: json!({"index":index}),
+        });
+    }
+    steps.push(Step::WaitCancel);
+    steps
 }
 
 #[tokio::test]
@@ -187,23 +224,7 @@ async fn worker_denials_trip_the_root_circuit_breaker() -> anyhow::Result<()> {
     )];
     let (mut worker, worker_log, worker_records) =
         orchestration_scenario(&world, "worker", FakeVersion::V2, false);
-    let mut steps = Vec::new();
-    for index in 1..=LIMIT {
-        steps.push(Step::Permission(PermissionStep {
-            id: format!("blocked-{index}"),
-            title: format!("blocked request {index}"),
-            command: Some(format!("fixture-cli action{index}")),
-            expect_outcome: Some("selected".into()),
-            expect_option_id: Some("deny".into()),
-            expect_reason_contains: Some("not allowlisted by --allow-exec".into()),
-            ..PermissionStep::default()
-        }));
-        steps.push(Step::Record {
-            kind: "observed_denial".into(),
-            data: json!({"index":index}),
-        });
-    }
-    steps.push(Step::WaitCancel);
+    let steps = denied_request_steps(LIMIT);
     worker.prompts = vec![script(Some("request blocked fixture command"), steps)];
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("worker", &worker, false);

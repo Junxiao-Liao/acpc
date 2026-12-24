@@ -9,7 +9,7 @@ use acpc_protocol::orchestration::{
     SubagentOutcome,
 };
 use anyhow::Context;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn capture_prompt(marker: &str, kind: &str) -> Vec<Step> {
     vec![
@@ -176,6 +176,64 @@ fn fallback_cancel_lead_prompts(ready: &std::path::Path, final_text: &str) -> Ve
     ]
 }
 
+fn assert_cancelled_operations(rows: &[Value]) -> anyhow::Result<()> {
+    let envelopes: Vec<_> = rows
+        .iter()
+        .filter(|row| {
+            matches!(
+                row["kind"].as_str(),
+                Some("delegated" | "cancelled" | "joined")
+            )
+        })
+        .collect();
+    assert_eq!(
+        envelopes
+            .iter()
+            .map(|row| row["kind"].as_str())
+            .collect::<Vec<_>>(),
+        [Some("delegated"), Some("cancelled"), Some("joined")]
+    );
+    let operation = |index: usize| -> anyhow::Result<_> {
+        let payload = envelopes[index]["payload"]
+            .as_array()
+            .context("operation results must be an array")?;
+        assert_eq!(payload.len(), 1);
+        assert_eq!(payload[0]["ok"], true, "{payload:?}");
+        Ok(&payload[0]["result"])
+    };
+    let delegated: DelegateOutput = serde_json::from_value(operation(0)?.clone())?;
+    let cancelled: CancelSubagentOutput = serde_json::from_value(operation(1)?.clone())?;
+    assert_eq!(delegated.delegated.len(), 1);
+    assert_eq!(cancelled.handle, delegated.delegated[0].handle);
+    assert_eq!(cancelled.status, CancelSubagentStatus::Cancelled);
+    assert!(!cancelled.already_finished);
+    let joined = &envelopes[2]["payload"];
+    assert_eq!(joined["complete"], true);
+    let outcomes: Vec<SubagentOutcome> = serde_json::from_value(joined["outcomes"].clone())?;
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(outcomes[0].handle, cancelled.handle);
+    assert_eq!(outcomes[0].status, AssignmentOutcomeStatus::Cancelled);
+    Ok(())
+}
+
+fn assert_single_cancelled_worker(replay: &[Value]) {
+    let terminal: Vec<_> = replay
+        .iter()
+        .filter(|row| {
+            row["kind"] == "orchestration_update"
+                && row["update"]["sessionUpdate"] == "subagent_update"
+                && row["update"]["title"] == "helper"
+                && row["update"]["state"]["stopReason"] == "cancelled"
+        })
+        .collect();
+    assert_eq!(terminal.len(), 1, "{replay:?}");
+    assert!(
+        !replay
+            .iter()
+            .any(|row| row.to_string().contains("```acpc-delegate"))
+    );
+}
+
 #[tokio::test]
 async fn fallback_cancel_reaps_running_worker_and_joins_once() -> anyhow::Result<()> {
     const TASK: &str = "hold fixture work";
@@ -215,42 +273,7 @@ async fn fallback_cancel_reaps_running_worker_and_joins_once() -> anyhow::Result
     assert_logs_clean(&[lead_log, worker_log]);
     let rows = read_jsonl(&lead_records);
     assert_eq!(rows.iter().filter(|row| row["kind"] == "prompt").count(), 4);
-    let envelopes: Vec<_> = rows
-        .iter()
-        .filter(|row| {
-            matches!(
-                row["kind"].as_str(),
-                Some("delegated" | "cancelled" | "joined")
-            )
-        })
-        .collect();
-    assert_eq!(
-        envelopes
-            .iter()
-            .map(|row| row["kind"].as_str())
-            .collect::<Vec<_>>(),
-        [Some("delegated"), Some("cancelled"), Some("joined")]
-    );
-    let operation = |index: usize| -> anyhow::Result<_> {
-        let payload = envelopes[index]["payload"]
-            .as_array()
-            .context("operation results must be an array")?;
-        assert_eq!(payload.len(), 1);
-        assert_eq!(payload[0]["ok"], true, "{payload:?}");
-        Ok(&payload[0]["result"])
-    };
-    let delegated: DelegateOutput = serde_json::from_value(operation(0)?.clone())?;
-    let cancelled: CancelSubagentOutput = serde_json::from_value(operation(1)?.clone())?;
-    assert_eq!(delegated.delegated.len(), 1);
-    assert_eq!(cancelled.handle, delegated.delegated[0].handle);
-    assert_eq!(cancelled.status, CancelSubagentStatus::Cancelled);
-    assert!(!cancelled.already_finished);
-    let joined = &envelopes[2]["payload"];
-    assert_eq!(joined["complete"], true);
-    let outcomes: Vec<SubagentOutcome> = serde_json::from_value(joined["outcomes"].clone())?;
-    assert_eq!(outcomes.len(), 1);
-    assert_eq!(outcomes[0].handle, cancelled.handle);
-    assert_eq!(outcomes[0].status, AssignmentOutcomeStatus::Cancelled);
+    assert_cancelled_operations(&rows)?;
     let worker = read_jsonl(&worker_records);
     let requests: Vec<_> = worker
         .iter()
@@ -272,20 +295,6 @@ async fn fallback_cancel_reaps_running_worker_and_joins_once() -> anyhow::Result
             .count(),
         1
     );
-    let terminal: Vec<_> = replay
-        .iter()
-        .filter(|row| {
-            row["kind"] == "orchestration_update"
-                && row["update"]["sessionUpdate"] == "subagent_update"
-                && row["update"]["title"] == "helper"
-                && row["update"]["state"]["stopReason"] == "cancelled"
-        })
-        .collect();
-    assert_eq!(terminal.len(), 1, "{replay:?}");
-    assert!(
-        !replay
-            .iter()
-            .any(|row| row.to_string().contains("```acpc-delegate"))
-    );
+    assert_single_cancelled_worker(&replay);
     Ok(())
 }

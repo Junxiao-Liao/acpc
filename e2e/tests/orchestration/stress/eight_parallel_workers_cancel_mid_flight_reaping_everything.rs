@@ -139,6 +139,80 @@ pub fn stress_worker(world: &AcpcWorld) -> Scenario {
     worker
 }
 
+fn assert_cancellation_order(stderr: &str) -> anyhow::Result<()> {
+    let position = |needle: &str| {
+        stderr
+            .find(needle)
+            .with_context(|| format!("missing {needle:?} in stderr: {}", stderr))
+    };
+    let turn_cancel = position("Turn cancellation requested")?;
+    for label in ["review-1", "review-2", "review-3"] {
+        assert!(
+            position(&format!("worker '{label}' cancelled"))? < turn_cancel,
+            "{label} was not cancelled before the root cancellation"
+        );
+    }
+    assert!(
+        turn_cancel < position("worker 'stream-1' cancelled")?,
+        "streaming workers were not cancelled through the root cascade"
+    );
+    Ok(())
+}
+
+fn assert_distinct_workers_cancelled(rows: &[Value]) -> anyhow::Result<()> {
+    let delegated: DelegateOutput = serde_json::from_str(operation_text(rows, "delegated")?)?;
+    assert_eq!(delegated.delegated.len(), 8);
+    let mut handles: Vec<String> = delegated
+        .delegated
+        .iter()
+        .map(|entry| entry.handle.clone())
+        .collect();
+    handles.sort();
+    handles.dedup();
+    assert_eq!(handles.len(), 8, "worker handles were not distinct");
+    for index in 0..3 {
+        let output: Value =
+            serde_json::from_str(operation_text(rows, &format!("cancel_{index}"))?)?;
+        assert_eq!(
+            output["status"], "cancelled",
+            "per-handle cancel did not report cancellation: {output}"
+        );
+    }
+    Ok(())
+}
+
+fn assert_cancelled_outcomes_and_reviews(rows: &[Value]) -> anyhow::Result<()> {
+    let joins = cancel_joins(rows)?;
+    let mut cancelled_labels = Vec::new();
+    for join in &joins {
+        for outcome in &join.outcomes {
+            assert_eq!(outcome.status, AssignmentOutcomeStatus::Cancelled);
+            cancelled_labels.push(outcome.label.clone());
+        }
+        assert!(
+            join.reviews.is_empty(),
+            "review tickets were not withdrawn after cancellation: {join:?}"
+        );
+    }
+    cancelled_labels.sort();
+    assert_eq!(
+        cancelled_labels,
+        vec!["review-1", "review-2", "review-3"],
+        "cancelled outcomes lost or duplicated"
+    );
+    let reviews: Join = serde_json::from_value(record(rows, "reviews_join")?["payload"].clone())?;
+    assert!(
+        !reviews.reviews.is_empty()
+            && reviews.outcomes.is_empty()
+            && reviews
+                .reviews
+                .iter()
+                .all(|review| review.label.starts_with("review-")),
+        "wake-up payload did not surface exactly the open review tickets: {reviews:?}"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn eight_parallel_workers_cancel_mid_flight_reaping_everything() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -206,71 +280,11 @@ async fn eight_parallel_workers_cancel_mid_flight_reaping_everything() -> anyhow
     assert_reaped(&world, &tmp_dir).await;
     assert!(harness_is_closed(&lead_pid));
     assert!(harness_is_closed(&worker_pid));
-    let position = |needle: &str| {
-        completed
-            .stderr
-            .find(needle)
-            .with_context(|| format!("missing {needle:?} in stderr: {}", completed.stderr))
-    };
-    let turn_cancel = position("Turn cancellation requested")?;
-    for label in ["review-1", "review-2", "review-3"] {
-        assert!(
-            position(&format!("worker '{label}' cancelled"))? < turn_cancel,
-            "{label} was not cancelled before the root cancellation"
-        );
-    }
-    assert!(
-        turn_cancel < position("worker 'stream-1' cancelled")?,
-        "streaming workers were not cancelled through the root cascade"
-    );
+    assert_cancellation_order(&completed.stderr)?;
     assert_logs_clean(&[lead_log, worker_log]);
     let rows = read_jsonl(&lead_records);
-    let delegated: DelegateOutput = serde_json::from_str(operation_text(&rows, "delegated")?)?;
-    assert_eq!(delegated.delegated.len(), 8);
-    let mut handles: Vec<String> = delegated
-        .delegated
-        .iter()
-        .map(|entry| entry.handle.clone())
-        .collect();
-    handles.sort();
-    handles.dedup();
-    assert_eq!(handles.len(), 8, "worker handles were not distinct");
-    for index in 0..3 {
-        let output: Value =
-            serde_json::from_str(operation_text(&rows, &format!("cancel_{index}"))?)?;
-        assert_eq!(
-            output["status"], "cancelled",
-            "per-handle cancel did not report cancellation: {output}"
-        );
-    }
-    let joins = cancel_joins(&rows)?;
-    let mut cancelled_labels = Vec::new();
-    for join in &joins {
-        for outcome in &join.outcomes {
-            assert_eq!(outcome.status, AssignmentOutcomeStatus::Cancelled);
-            cancelled_labels.push(outcome.label.clone());
-        }
-        assert!(
-            join.reviews.is_empty(),
-            "review tickets were not withdrawn after cancellation: {join:?}"
-        );
-    }
-    cancelled_labels.sort();
-    assert_eq!(
-        cancelled_labels,
-        vec!["review-1", "review-2", "review-3"],
-        "cancelled outcomes lost or duplicated"
-    );
-    let reviews: Join = serde_json::from_value(record(&rows, "reviews_join")?["payload"].clone())?;
-    assert!(
-        !reviews.reviews.is_empty()
-            && reviews.outcomes.is_empty()
-            && reviews
-                .reviews
-                .iter()
-                .all(|review| review.label.starts_with("review-")),
-        "wake-up payload did not surface exactly the open review tickets: {reviews:?}"
-    );
+    assert_distinct_workers_cancelled(&rows)?;
+    assert_cancelled_outcomes_and_reviews(&rows)?;
     let events = world.replay_events(&id, None).await;
     let terminals = terminal_subagent_updates(&events);
     let terminal_cancelled: std::collections::BTreeSet<&str> = terminals

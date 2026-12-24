@@ -1,35 +1,33 @@
 use super::support::*;
 
-#[tokio::test]
-async fn automatic_mcp_join_wakes_lead_beyond_fallback_round_limit() -> anyhow::Result<()> {
-    const WAVES: usize = 14;
-    const ROOT: &str = "run the fixture waves";
-    const TASK: &str = "one bounded fixture task";
-    const REPORT: &str = "worker report";
-    const FINAL: &str = "all fixture waves complete";
-    let world = AcpcWorld::new();
-    let (mut lead, lead_log, lead_records) =
-        orchestration_scenario(&world, "lead", FakeVersion::V2, true);
-    let delegate = |wave| {
-        Step::McpCall(McpCallStep {
-            tool: "delegate".into(),
-            arguments: json!({"label":format!("wave-{wave}"),"task":TASK}),
-            record_as: Some("wave_delegate".into()),
-            ..McpCallStep::default()
-        })
-    };
-    lead.prompts.push(PromptScript {
+const WAVES: usize = 14;
+const ROOT: &str = "run the fixture waves";
+const TASK: &str = "one bounded fixture task";
+const REPORT: &str = "worker report";
+const FINAL: &str = "all fixture waves complete";
+
+fn delegate(wave: usize) -> Step {
+    Step::McpCall(McpCallStep {
+        tool: "delegate".into(),
+        arguments: json!({"label":format!("wave-{wave}"),"task":TASK}),
+        record_as: Some("wave_delegate".into()),
+        ..McpCallStep::default()
+    })
+}
+
+fn wave_prompts() -> Vec<PromptScript> {
+    let mut prompts = vec![PromptScript {
         expect_text: Some(ROOT.into()),
         ack: None,
         steps: vec![delegate(1), finish()],
-    });
+    }];
     for wave in 1..=WAVES {
         let next = if wave == WAVES {
             text(FINAL)
         } else {
             delegate(wave + 1)
         };
-        lead.prompts.push(PromptScript {
+        prompts.push(PromptScript {
             expect_text: None,
             ack: None,
             steps: vec![
@@ -49,30 +47,10 @@ async fn automatic_mcp_join_wakes_lead_beyond_fallback_round_limit() -> anyhow::
             ],
         });
     }
-    let (mut worker, worker_log, worker_records) =
-        orchestration_scenario(&world, "worker", FakeVersion::V1, false);
-    worker.prompts = vec![PromptScript {
-        expect_text: Some(TASK.into()),
-        ack: None,
-        steps: vec![text(REPORT), finish()],
-    }];
-    world.seed_fake_harness_as("lead", &lead, true);
-    world.seed_fake_harness_as("worker", &worker, false);
-    let mut command = world.command();
-    command.current_dir(&world.workspace).args([
-        "--harness",
-        "lead",
-        "--worker",
-        "worker",
-        "--allow-automated-workers",
-        "--prompt",
-        ROOT,
-    ]);
-    let completed = run_capture(&mut command, 40).await;
-    assert!(completed.success(), "{completed:?}");
-    assert_eq!(completed.stdout, FINAL);
-    assert_logs_clean(&[lead_log, worker_log]);
-    let rows = read_jsonl(&lead_records);
+    prompts
+}
+
+fn assert_waves_joined(rows: &[Value]) -> anyhow::Result<()> {
     let operations: Vec<_> = rows
         .iter()
         .filter(|row| matches!(row["kind"].as_str(), Some("wave_delegate" | "wave_join")))
@@ -107,7 +85,10 @@ async fn automatic_mcp_join_wakes_lead_beyond_fallback_round_limit() -> anyhow::
         assert_eq!(outcomes[0].status, AssignmentOutcomeStatus::Done);
         assert_eq!(outcomes[0].report, REPORT);
     }
-    let worker = read_jsonl(&worker_records);
+    Ok(())
+}
+
+fn assert_wave_workers(worker: &[Value]) -> anyhow::Result<()> {
     assert_eq!(
         worker
             .iter()
@@ -126,6 +107,42 @@ async fn automatic_mcp_join_wakes_lead_beyond_fallback_round_limit() -> anyhow::
         );
     }
     assert_eq!(prompts, WAVES);
+    Ok(())
+}
+
+#[tokio::test]
+async fn automatic_mcp_join_wakes_lead_beyond_fallback_round_limit() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (mut lead, lead_log, lead_records) =
+        orchestration_scenario(&world, "lead", FakeVersion::V2, true);
+    lead.prompts.extend(wave_prompts());
+    let (mut worker, worker_log, worker_records) =
+        orchestration_scenario(&world, "worker", FakeVersion::V1, false);
+    worker.prompts = vec![PromptScript {
+        expect_text: Some(TASK.into()),
+        ack: None,
+        steps: vec![text(REPORT), finish()],
+    }];
+    world.seed_fake_harness_as("lead", &lead, true);
+    world.seed_fake_harness_as("worker", &worker, false);
+    let mut command = world.command();
+    command.current_dir(&world.workspace).args([
+        "--harness",
+        "lead",
+        "--worker",
+        "worker",
+        "--allow-automated-workers",
+        "--prompt",
+        ROOT,
+    ]);
+    let completed = run_capture(&mut command, 40).await;
+    assert!(completed.success(), "{completed:?}");
+    assert_eq!(completed.stdout, FINAL);
+    assert_logs_clean(&[lead_log, worker_log]);
+    let rows = read_jsonl(&lead_records);
+    assert_waves_joined(&rows)?;
+    let worker = read_jsonl(&worker_records);
+    assert_wave_workers(&worker)?;
     let id = completed.session_id().context("missing logical ID")?;
     let replay = world.replay_events(&id, None).await;
     assert_eq!(

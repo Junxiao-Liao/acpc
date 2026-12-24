@@ -69,6 +69,24 @@ pub fn nested_leaf(world: &AcpcWorld) -> Scenario {
     leaf
 }
 
+fn assert_middle_failure_reported(lead_rows: &[Value]) -> anyhow::Result<()> {
+    let join: Join = serde_json::from_value(record(lead_rows, "failure_join")?["payload"].clone())?;
+    assert_eq!(
+        join.outcomes.len(),
+        1,
+        "middle crash did not produce exactly one outcome: {join:?}"
+    );
+    let outcome = &join.outcomes[0];
+    assert_eq!(outcome.label, "coordinator");
+    assert_eq!(outcome.status, AssignmentOutcomeStatus::Failed);
+    assert!(
+        outcome.report.contains("closed its output before shutdown"),
+        "middle failure report missing connection detail: {outcome:?}"
+    );
+    assert!(join.complete, "join payload was not terminal: {join:?}");
+    Ok(())
+}
+
 #[tokio::test]
 async fn sigkill_middle_tier_cascades_cleanup_to_leaf_workers() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -145,20 +163,7 @@ async fn sigkill_middle_tier_cascades_cleanup_to_leaf_workers() -> anyhow::Resul
     assert_reaped(&world, &tmp_dir).await;
     assert_logs_clean(&[lead_log, middle_log, worker_log]);
     let rows = read_jsonl(&lead_records);
-    let join: Join = serde_json::from_value(record(&rows, "failure_join")?["payload"].clone())?;
-    assert_eq!(
-        join.outcomes.len(),
-        1,
-        "middle crash did not produce exactly one outcome: {join:?}"
-    );
-    let outcome = &join.outcomes[0];
-    assert_eq!(outcome.label, "coordinator");
-    assert_eq!(outcome.status, AssignmentOutcomeStatus::Failed);
-    assert!(
-        outcome.report.contains("closed its output before shutdown"),
-        "middle failure report missing connection detail: {outcome:?}"
-    );
-    assert!(join.complete, "join payload was not terminal: {join:?}");
+    assert_middle_failure_reported(&rows)?;
     let session_id = acpc_e2e::session_id_from_stderr(&completed.stderr).context("session id")?;
     let events = world.replay_events(&session_id, None).await;
     let terminals = terminal_subagent_updates(&events);

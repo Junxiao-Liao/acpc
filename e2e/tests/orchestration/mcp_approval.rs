@@ -56,24 +56,8 @@ fn approval(id: &str, shape: Value) -> Step {
     })
 }
 
-#[tokio::test]
-async fn middle_builtin_mcp_approval_shapes_do_not_open_user_decisions() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    let (mut lead, lead_log, _) = orchestration_scenario(&world, "lead", FakeVersion::V2, true);
-    lead.prompts = vec![
-        script(
-            Some("test builtin MCP approval shapes"),
-            vec![
-                delegate("coordinator", "coordinate fixture probes"),
-                finish(),
-            ],
-        ),
-        relay(MIDDLE_REPORT, FINAL),
-    ];
-    let (mut middle, middle_log, middle_records) =
-        orchestration_scenario(&world, "middle", FakeVersion::V1, true);
-    middle.reject_unmatched_responses = true;
-    middle.prompts = vec![
+fn approval_shape_prompts() -> Vec<PromptScript> {
+    vec![
         script(
             Some("coordinate fixture probes"),
             vec![
@@ -112,7 +96,27 @@ async fn middle_builtin_mcp_approval_shapes_do_not_open_user_decisions() -> anyh
             ],
         ),
         relay(WORKER_REPORT, MIDDLE_REPORT),
+    ]
+}
+
+#[tokio::test]
+async fn middle_builtin_mcp_approval_shapes_do_not_open_user_decisions() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (mut lead, lead_log, _) = orchestration_scenario(&world, "lead", FakeVersion::V2, true);
+    lead.prompts = vec![
+        script(
+            Some("test builtin MCP approval shapes"),
+            vec![
+                delegate("coordinator", "coordinate fixture probes"),
+                finish(),
+            ],
+        ),
+        relay(MIDDLE_REPORT, FINAL),
     ];
+    let (mut middle, middle_log, middle_records) =
+        orchestration_scenario(&world, "middle", FakeVersion::V1, true);
+    middle.reject_unmatched_responses = true;
+    middle.prompts = approval_shape_prompts();
     let (mut worker, worker_log, worker_records) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
     worker.prompts = vec![script(

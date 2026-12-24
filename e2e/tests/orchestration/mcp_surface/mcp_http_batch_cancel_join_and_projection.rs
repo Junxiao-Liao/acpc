@@ -74,170 +74,189 @@ pub fn assert_delegation_trace(logs_dir: &Path, verbose_log: &Path) {
     );
 }
 
+fn http_boundary_steps() -> Vec<Step> {
+    vec![
+        Step::McpHttpProbe(McpHttpProbeStep {
+            headers: vec![HttpHeaderSpec {
+                name: "authorization".into(),
+                value: "Bearer wrong".into(),
+            }],
+            body: Some(r#"{"jsonrpc":"2.0","id":"bad","method":"ping"}"#.into()),
+            use_config_auth: false,
+            expect_status: 401,
+            record_as: Some("http_unauthorized".into()),
+            ..McpHttpProbeStep::default()
+        }),
+        Step::McpHttpProbe(McpHttpProbeStep {
+            headers: vec![HttpHeaderSpec {
+                name: "accept".into(),
+                value: "text/plain".into(),
+            }],
+            body: Some("{}".into()),
+            expect_status: 406,
+            ..McpHttpProbeStep::default()
+        }),
+        Step::McpHttpProbe(McpHttpProbeStep {
+            headers: vec![HttpHeaderSpec {
+                name: "mcp-protocol-version".into(),
+                value: "1999-01-01".into(),
+            }],
+            body: Some("{}".into()),
+            expect_status: 400,
+            ..McpHttpProbeStep::default()
+        }),
+        Step::McpHttpProbe(McpHttpProbeStep {
+            path: "/.well-known/oauth-protected-resource/mcp".into(),
+            body: Some("{}".into()),
+            expect_status: 404,
+            ..McpHttpProbeStep::default()
+        }),
+        Step::McpHttpProbe(McpHttpProbeStep {
+            method: "GET".into(),
+            body: None,
+            expect_status: 405,
+            ..McpHttpProbeStep::default()
+        }),
+        Step::McpHttpProbe(McpHttpProbeStep {
+            content_type: false,
+            body: Some("{}".into()),
+            expect_status: 415,
+            ..McpHttpProbeStep::default()
+        }),
+    ]
+}
+
+fn surface_validation_steps() -> Vec<Step> {
+    vec![
+        surface_request("initialize", "surface_initialize"),
+        surface_request("tools/list", "surface_tools"),
+        validation_request("unknown_operation", &json!({}), "validation_unknown_tool"),
+        validation_request("delegate", &json!({}), "validation_delegate_neither"),
+        validation_request(
+            "delegate",
+            &json!({"task":"alpha task","tasks":[{"task":"beta task"}]}),
+            "validation_delegate_both",
+        ),
+        validation_request(
+            "delegate",
+            &json!({"tasks":[]}),
+            "validation_delegate_empty_tasks",
+        ),
+        validation_request(
+            "delegate",
+            &json!({"task":"  "}),
+            "validation_delegate_empty_task",
+        ),
+        validation_request(
+            "delegate",
+            &json!({"task":"alpha task","label":"bad\nlabel"}),
+            "validation_delegate_control_label",
+        ),
+        validation_request(
+            "delegate",
+            &json!({"label":"alpha","tasks":[{"task":"beta task"}]}),
+            "validation_delegate_label_with_tasks",
+        ),
+        validation_request(
+            "delegate",
+            &json!({"task":"alpha task","unexpected":true}),
+            "validation_delegate_unknown_key",
+        ),
+        validation_request(
+            "delegate",
+            &json!({"task":"x".repeat(16 * 1024 + 1)}),
+            "validation_delegate_oversized_task",
+        ),
+        validation_request(
+            "delegate",
+            &json!({"tasks":(0..9).map(|index| json!({"task":format!("task {index}")})).collect::<Vec<_>>()}),
+            "validation_delegate_too_many",
+        ),
+        validation_request(
+            "resolve_subagent_review",
+            &json!({"ticket":"nonexistent-ticket","response":{"decision":"allow_once","content":null}}),
+            "validation_review_shape",
+        ),
+        validation_request("cancel_subagent", &json!({}), "validation_cancel_missing"),
+        validation_request(
+            "cancel_subagent",
+            &json!({"handle":"  "}),
+            "validation_cancel_blank",
+        ),
+        Step::McpCall(McpCallStep {
+            tool: "cancel_subagent".into(),
+            arguments: json!({"handle":"unknown-handle"}),
+            record_as: Some("cancel_unknown".into()),
+            expect_error: true,
+            ..McpCallStep::default()
+        }),
+        Step::McpCall(McpCallStep {
+            tool: "resolve_subagent_review".into(),
+            arguments: json!({"ticket":"nonexistent-ticket","response":{"decision":"allow_once"}}),
+            record_as: Some("resolve_unknown".into()),
+            expect_error: true,
+            ..McpCallStep::default()
+        }),
+    ]
+}
+
+fn delegate_and_cancel_steps(gate: &Path, beta_ready: &Path) -> Vec<Step> {
+    vec![
+        Step::McpCall(McpCallStep {
+            tool: "delegate".into(),
+            arguments: json!({"tasks":[
+                {"label":" ALPHA__ ","task":"alpha task"},
+                {"label":"beta","task":"beta task"},
+                {"task":"gamma task"}
+            ]}),
+            extract: vec![
+                VarExtraction {
+                    pointer: "/delegated/0/handle".into(),
+                    save_as: "alpha_handle".into(),
+                },
+                VarExtraction {
+                    pointer: "/delegated/1/handle".into(),
+                    save_as: "beta_handle".into(),
+                },
+            ],
+            record_as: Some("delegate".into()),
+            ..McpCallStep::default()
+        }),
+        Step::WaitFile {
+            path: beta_ready.display().to_string(),
+            timeout_ms: Some(5_000),
+        },
+        Step::McpCall(McpCallStep {
+            tool: "cancel_subagent".into(),
+            arguments: json!({"handle":"{{var:beta_handle}}"}),
+            record_as: Some("cancel".into()),
+            ..McpCallStep::default()
+        }),
+        Step::McpCall(McpCallStep {
+            tool: "cancel_subagent".into(),
+            arguments: json!({"handle":"{{var:beta_handle}}"}),
+            record_as: Some("cancel_again".into()),
+            ..McpCallStep::default()
+        }),
+        Step::WriteFile {
+            path: gate.display().to_string(),
+            content: "release".into(),
+        },
+        Step::Finish { stop_reason: None },
+    ]
+}
+
 fn http_batch_lead_prompts(gate: &Path, beta_ready: &Path) -> Vec<PromptScript> {
     vec![
         PromptScript {
             expect_text: Some("root task".into()),
             ack: None,
-            steps: vec![
-                Step::McpHttpProbe(McpHttpProbeStep {
-                    headers: vec![HttpHeaderSpec {
-                        name: "authorization".into(),
-                        value: "Bearer wrong".into(),
-                    }],
-                    body: Some(r#"{"jsonrpc":"2.0","id":"bad","method":"ping"}"#.into()),
-                    use_config_auth: false,
-                    expect_status: 401,
-                    record_as: Some("http_unauthorized".into()),
-                    ..McpHttpProbeStep::default()
-                }),
-                Step::McpHttpProbe(McpHttpProbeStep {
-                    headers: vec![HttpHeaderSpec {
-                        name: "accept".into(),
-                        value: "text/plain".into(),
-                    }],
-                    body: Some("{}".into()),
-                    expect_status: 406,
-                    ..McpHttpProbeStep::default()
-                }),
-                Step::McpHttpProbe(McpHttpProbeStep {
-                    headers: vec![HttpHeaderSpec {
-                        name: "mcp-protocol-version".into(),
-                        value: "1999-01-01".into(),
-                    }],
-                    body: Some("{}".into()),
-                    expect_status: 400,
-                    ..McpHttpProbeStep::default()
-                }),
-                Step::McpHttpProbe(McpHttpProbeStep {
-                    path: "/.well-known/oauth-protected-resource/mcp".into(),
-                    body: Some("{}".into()),
-                    expect_status: 404,
-                    ..McpHttpProbeStep::default()
-                }),
-                Step::McpHttpProbe(McpHttpProbeStep {
-                    method: "GET".into(),
-                    body: None,
-                    expect_status: 405,
-                    ..McpHttpProbeStep::default()
-                }),
-                Step::McpHttpProbe(McpHttpProbeStep {
-                    content_type: false,
-                    body: Some("{}".into()),
-                    expect_status: 415,
-                    ..McpHttpProbeStep::default()
-                }),
-                surface_request("initialize", "surface_initialize"),
-                surface_request("tools/list", "surface_tools"),
-                validation_request("unknown_operation", &json!({}), "validation_unknown_tool"),
-                validation_request("delegate", &json!({}), "validation_delegate_neither"),
-                validation_request(
-                    "delegate",
-                    &json!({"task":"alpha task","tasks":[{"task":"beta task"}]}),
-                    "validation_delegate_both",
-                ),
-                validation_request(
-                    "delegate",
-                    &json!({"tasks":[]}),
-                    "validation_delegate_empty_tasks",
-                ),
-                validation_request(
-                    "delegate",
-                    &json!({"task":"  "}),
-                    "validation_delegate_empty_task",
-                ),
-                validation_request(
-                    "delegate",
-                    &json!({"task":"alpha task","label":"bad\nlabel"}),
-                    "validation_delegate_control_label",
-                ),
-                validation_request(
-                    "delegate",
-                    &json!({"label":"alpha","tasks":[{"task":"beta task"}]}),
-                    "validation_delegate_label_with_tasks",
-                ),
-                validation_request(
-                    "delegate",
-                    &json!({"task":"alpha task","unexpected":true}),
-                    "validation_delegate_unknown_key",
-                ),
-                validation_request(
-                    "delegate",
-                    &json!({"task":"x".repeat(16 * 1024 + 1)}),
-                    "validation_delegate_oversized_task",
-                ),
-                validation_request(
-                    "delegate",
-                    &json!({"tasks":(0..9).map(|index| json!({"task":format!("task {index}")})).collect::<Vec<_>>()}),
-                    "validation_delegate_too_many",
-                ),
-                validation_request(
-                    "resolve_subagent_review",
-                    &json!({"ticket":"nonexistent-ticket","response":{"decision":"allow_once","content":null}}),
-                    "validation_review_shape",
-                ),
-                validation_request("cancel_subagent", &json!({}), "validation_cancel_missing"),
-                validation_request(
-                    "cancel_subagent",
-                    &json!({"handle":"  "}),
-                    "validation_cancel_blank",
-                ),
-                Step::McpCall(McpCallStep {
-                    tool: "cancel_subagent".into(),
-                    arguments: json!({"handle":"unknown-handle"}),
-                    record_as: Some("cancel_unknown".into()),
-                    expect_error: true,
-                    ..McpCallStep::default()
-                }),
-                Step::McpCall(McpCallStep {
-                    tool: "resolve_subagent_review".into(),
-                    arguments: json!({"ticket":"nonexistent-ticket","response":{"decision":"allow_once"}}),
-                    record_as: Some("resolve_unknown".into()),
-                    expect_error: true,
-                    ..McpCallStep::default()
-                }),
-                Step::McpCall(McpCallStep {
-                    tool: "delegate".into(),
-                    arguments: json!({"tasks":[
-                        {"label":" ALPHA__ ","task":"alpha task"},
-                        {"label":"beta","task":"beta task"},
-                        {"task":"gamma task"}
-                    ]}),
-                    extract: vec![
-                        VarExtraction {
-                            pointer: "/delegated/0/handle".into(),
-                            save_as: "alpha_handle".into(),
-                        },
-                        VarExtraction {
-                            pointer: "/delegated/1/handle".into(),
-                            save_as: "beta_handle".into(),
-                        },
-                    ],
-                    record_as: Some("delegate".into()),
-                    ..McpCallStep::default()
-                }),
-                Step::WaitFile {
-                    path: beta_ready.display().to_string(),
-                    timeout_ms: Some(5_000),
-                },
-                Step::McpCall(McpCallStep {
-                    tool: "cancel_subagent".into(),
-                    arguments: json!({"handle":"{{var:beta_handle}}"}),
-                    record_as: Some("cancel".into()),
-                    ..McpCallStep::default()
-                }),
-                Step::McpCall(McpCallStep {
-                    tool: "cancel_subagent".into(),
-                    arguments: json!({"handle":"{{var:beta_handle}}"}),
-                    record_as: Some("cancel_again".into()),
-                    ..McpCallStep::default()
-                }),
-                Step::WriteFile {
-                    path: gate.display().to_string(),
-                    content: "release".into(),
-                },
-                Step::Finish { stop_reason: None },
-            ],
+            steps: [
+                http_boundary_steps(),
+                surface_validation_steps(),
+                delegate_and_cancel_steps(gate, beta_ready),
+            ]
+            .concat(),
         },
         PromptScript {
             expect_text: None,

@@ -25,16 +25,8 @@ fn rows_of<'a>(rows: &'a [Value], kind: &'a str) -> impl Iterator<Item = &'a Val
     rows.iter().filter(move |row| row["kind"] == kind)
 }
 
-async fn resume(version: FakeVersion) -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    let marker = world.path("must-attach");
-    let (mut lead, lead_log, lead_records) =
-        orchestration_capability_scenario(&world, "lead", version, true, false, false);
-    lead.session_id = NATIVE.into();
-    lead.capabilities.load = true;
-    lead.expect_delegation_env = None;
-    lead.forbid_new_when_file = Some(marker.display().to_string());
-    lead.attach = Some(AttachScript {
+fn native_attach_script(version: FakeVersion, marker: &std::path::Path) -> AttachScript {
+    AttachScript {
         require_file: Some(marker.display().to_string()),
         expect_session_id: Some(NATIVE.into()),
         forbid_replay_from: true,
@@ -49,7 +41,10 @@ async fn resume(version: FakeVersion) -> anyhow::Result<()> {
             ],
         },
         ..AttachScript::default()
-    });
+    }
+}
+
+fn ipc_lead_prompts(version: FakeVersion) -> Vec<PromptScript> {
     let (helper, args, stdin) = match version {
         FakeVersion::V1 => (
             format!("acpc-worker delegate --task '{TASK}' --label helper"),
@@ -68,7 +63,7 @@ async fn resume(version: FakeVersion) -> anyhow::Result<()> {
             Some(json!({"label":"helper","task":TASK}).to_string()),
         ),
     };
-    lead.prompts = vec![
+    vec![
         PromptScript {
             expect_text: None,
             ack: None,
@@ -106,7 +101,105 @@ async fn resume(version: FakeVersion) -> anyhow::Result<()> {
                 finish(),
             ],
         },
-    ];
+    ]
+}
+
+async fn assert_workers_need_opt_in(world: &AcpcWorld) {
+    let rejected = world
+        .prompt_extra("lead", FIRST, &["--worker", "worker"])
+        .await;
+    assert!(!rejected.success());
+    assert!(
+        rejected.stderr.contains("allow-automated-workers"),
+        "{rejected:?}"
+    );
+    for role in ["lead", "worker"] {
+        assert!(
+            !role_paths(world, role).2.exists(),
+            "{role} launched before opt-in"
+        );
+    }
+}
+
+fn assert_native_attach(
+    lead: &[Value],
+    version: FakeVersion,
+    cwd: &std::path::Path,
+) -> anyhow::Result<()> {
+    let opened: Vec<_> = rows_of(lead, "session_new").collect();
+    let attached: Vec<_> = rows_of(lead, "session_attach").collect();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(attached.len(), 1);
+    let attached = attached[0];
+    let (method, servers) = match version {
+        FakeVersion::V1 => ("session/load", true),
+        FakeVersion::V2 => ("session/resume", false),
+    };
+    assert_eq!(attached["method"], method);
+    assert_eq!(attached["session_id"], NATIVE);
+    assert_eq!(
+        attached["cwd"].as_str().map(std::path::Path::new),
+        Some(cwd)
+    );
+    assert_eq!(attached["mcp_servers_present"], servers);
+    assert_eq!(attached["mcp_servers"], json!([]));
+    assert_eq!(attached["system_prompt_mode"], "append");
+    assert_eq!(attached["system_text"], opened[0]["system_text"]);
+    let hint = attached["system_text"]
+        .as_str()
+        .context("missing delegation prompt")?;
+    assert_eq!(hint.matches("You are the lead:").count(), 1);
+    assert_eq!(hint.matches("delegate --task").count(), 1);
+    Ok(())
+}
+
+fn assert_delegations_joined(lead: &[Value]) -> anyhow::Result<()> {
+    let delegations: Vec<_> = rows_of(lead, "delegate")
+        .map(|row| {
+            serde_json::from_str::<DelegateOutput>(
+                row["stdout"]
+                    .as_str()
+                    .context("missing IPC delegation response")?,
+            )
+            .map_err(anyhow::Error::from)
+        })
+        .collect::<anyhow::Result<_>>()?;
+    let joins: Vec<_> = rows_of(lead, "join")
+        .map(|row| serde_json::from_value::<Vec<SubagentOutcome>>(row["outcomes"].clone()))
+        .collect::<Result<_, _>>()?;
+    assert_eq!(delegations.len(), 2);
+    assert_eq!(joins.len(), 2);
+    for (starting, joined) in delegations.iter().zip(&joins) {
+        assert_eq!(starting.delegated.len(), 1);
+        assert_eq!(joined.len(), 1);
+        assert_eq!(starting.delegated[0].handle, joined[0].handle);
+        assert_eq!(joined[0].status, AssignmentOutcomeStatus::Done);
+        assert_eq!(joined[0].report, ANSWER);
+    }
+    assert_ne!(joins[0][0].handle, joins[1][0].handle);
+    Ok(())
+}
+
+fn assert_prompts_kept_native_session(lead: &[Value]) {
+    let prompts: Vec<_> = rows_of(lead, "prompt").collect();
+    assert_eq!(prompts.len(), 4);
+    for (index, text) in [(0, FIRST), (2, NEXT)] {
+        assert_eq!(prompts[index]["text"], text);
+        assert_eq!(prompts[index]["session_id"], NATIVE);
+    }
+}
+
+async fn resume(version: FakeVersion) -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let marker = world.path("must-attach");
+    let (mut lead, lead_log, lead_records) =
+        orchestration_capability_scenario(&world, "lead", version, true, false, false);
+    lead.session_id = NATIVE.into();
+    lead.capabilities.load = true;
+    lead.expect_delegation_env = None;
+    lead.forbid_new_when_file = Some(marker.display().to_string());
+    lead.attach = Some(native_attach_script(version, &marker));
+    lead.prompts = ipc_lead_prompts(version);
     let (mut worker, worker_log, worker_records) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
     worker.prompts = vec![PromptScript {
@@ -117,20 +210,7 @@ async fn resume(version: FakeVersion) -> anyhow::Result<()> {
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("worker", &worker, false);
     if version == FakeVersion::V1 {
-        let rejected = world
-            .prompt_extra("lead", FIRST, &["--worker", "worker"])
-            .await;
-        assert!(!rejected.success());
-        assert!(
-            rejected.stderr.contains("allow-automated-workers"),
-            "{rejected:?}"
-        );
-        for role in ["lead", "worker"] {
-            assert!(
-                !role_paths(&world, role).2.exists(),
-                "{role} launched before opt-in"
-            );
-        }
+        assert_workers_need_opt_in(&world).await;
     }
     let first = world.prompt_extra("lead", FIRST, &WORKER_FLAGS).await;
     assert!(first.success(), "initial turn: {first:?}");
@@ -158,60 +238,9 @@ async fn resume(version: FakeVersion) -> anyhow::Result<()> {
     assert_eq!(resumed.session_id().as_deref(), Some(id.as_str()));
     assert_logs_clean(&[lead_log, worker_log]);
     let lead = read_jsonl(&lead_records);
-    let opened: Vec<_> = rows_of(&lead, "session_new").collect();
-    let attached: Vec<_> = rows_of(&lead, "session_attach").collect();
-    let cwd = world.workspace.canonicalize()?;
-    assert_eq!(opened.len(), 1);
-    assert_eq!(attached.len(), 1);
-    let attached = attached[0];
-    let (method, servers) = match version {
-        FakeVersion::V1 => ("session/load", true),
-        FakeVersion::V2 => ("session/resume", false),
-    };
-    assert_eq!(attached["method"], method);
-    assert_eq!(attached["session_id"], NATIVE);
-    assert_eq!(
-        attached["cwd"].as_str().map(std::path::Path::new),
-        Some(cwd.as_path())
-    );
-    assert_eq!(attached["mcp_servers_present"], servers);
-    assert_eq!(attached["mcp_servers"], json!([]));
-    assert_eq!(attached["system_prompt_mode"], "append");
-    assert_eq!(attached["system_text"], opened[0]["system_text"]);
-    let hint = attached["system_text"]
-        .as_str()
-        .context("missing delegation prompt")?;
-    assert_eq!(hint.matches("You are the lead:").count(), 1);
-    assert_eq!(hint.matches("delegate --task").count(), 1);
-    let prompts: Vec<_> = rows_of(&lead, "prompt").collect();
-    assert_eq!(prompts.len(), 4);
-    for (index, text) in [(0, FIRST), (2, NEXT)] {
-        assert_eq!(prompts[index]["text"], text);
-        assert_eq!(prompts[index]["session_id"], NATIVE);
-    }
-    let delegations: Vec<_> = rows_of(&lead, "delegate")
-        .map(|row| {
-            serde_json::from_str::<DelegateOutput>(
-                row["stdout"]
-                    .as_str()
-                    .context("missing IPC delegation response")?,
-            )
-            .map_err(anyhow::Error::from)
-        })
-        .collect::<anyhow::Result<_>>()?;
-    let joins: Vec<_> = rows_of(&lead, "join")
-        .map(|row| serde_json::from_value::<Vec<SubagentOutcome>>(row["outcomes"].clone()))
-        .collect::<Result<_, _>>()?;
-    assert_eq!(delegations.len(), 2);
-    assert_eq!(joins.len(), 2);
-    for (starting, joined) in delegations.iter().zip(&joins) {
-        assert_eq!(starting.delegated.len(), 1);
-        assert_eq!(joined.len(), 1);
-        assert_eq!(starting.delegated[0].handle, joined[0].handle);
-        assert_eq!(joined[0].status, AssignmentOutcomeStatus::Done);
-        assert_eq!(joined[0].report, ANSWER);
-    }
-    assert_ne!(joins[0][0].handle, joins[1][0].handle);
+    assert_native_attach(&lead, version, &world.workspace.canonicalize()?)?;
+    assert_prompts_kept_native_session(&lead);
+    assert_delegations_joined(&lead)?;
     let worker = read_jsonl(&worker_records);
     assert_eq!(
         rows_of(&worker, "prompt")

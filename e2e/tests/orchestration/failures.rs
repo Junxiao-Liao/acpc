@@ -4,7 +4,8 @@ use acpc_e2e::orchestration_support::{
 use acpc_e2e::{
     acpc_world::{AcpcWorld, harness_is_closed},
     fake_acp_spec::{
-        ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, RpcErrorSpec, Step, finish, text,
+        ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, RpcErrorSpec, Scenario, Step,
+        finish, text,
     },
 };
 use anyhow::Context;
@@ -24,11 +25,8 @@ enum Failure {
     ExitBeforeInitialize,
 }
 
-async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    let (mut lead, lead_log, lead_records) =
-        orchestration_scenario(&world, "lead", FakeVersion::V2, true);
-    lead.prompts = vec![
+fn failing_worker_lead_prompts() -> Vec<PromptScript> {
+    vec![
         PromptScript {
             expect_text: Some("check a failing worker".into()),
             ack: None,
@@ -61,9 +59,10 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
                 finish(),
             ],
         },
-    ];
-    let (mut worker, worker_log, worker_records) =
-        orchestration_scenario(&world, "worker", FakeVersion::V2, false);
+    ]
+}
+
+fn script_worker_failure(worker: &mut Scenario, failure: Failure) {
     match failure {
         Failure::ExitBeforeInitialize => {}
         Failure::Start => {
@@ -100,7 +99,13 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
             }];
         }
     }
-    world.seed_fake_harness_as("lead", &lead, true);
+}
+
+fn seed_failing_worker(
+    world: &AcpcWorld,
+    worker: &Scenario,
+    failure: Failure,
+) -> anyhow::Result<()> {
     if matches!(failure, Failure::ExitBeforeInitialize) {
         let absent = world.path("absent-worker-scenario.json");
         acpc_e2e::seed_harness(
@@ -115,19 +120,12 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
             false,
         )?;
     } else {
-        world.seed_fake_harness_as("worker", &worker, false);
+        world.seed_fake_harness_as("worker", worker, false);
     }
-    let completed = world
-        .prompt_extra(
-            "lead",
-            "check a failing worker",
-            &["--worker", "worker", "--allow-automated-workers"],
-        )
-        .await;
-    assert!(completed.success(), "lead did not recover: {completed:?}");
-    assert_eq!(completed.stdout.trim(), FINAL_ANSWER);
-    assert_logs_clean(&[lead_log, worker_log]);
-    let lead_rows = read_jsonl(&lead_records);
+    Ok(())
+}
+
+fn started_worker_handle(lead_rows: &[Value]) -> anyhow::Result<String> {
     let delegation = lead_rows
         .iter()
         .find(|row| row["kind"] == "delegation")
@@ -145,9 +143,13 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
     assert_eq!(delegates.len(), 1);
     assert_eq!(delegates[0]["label"], "helper");
     assert_eq!(delegates[0]["state"], "starting");
-    let handle = delegates[0]["handle"]
+    delegates[0]["handle"]
         .as_str()
-        .context("missing worker handle")?;
+        .map(str::to_owned)
+        .context("missing worker handle")
+}
+
+fn joined_failure_report<'a>(lead_rows: &'a [Value], handle: &str) -> anyhow::Result<&'a str> {
     let joins: Vec<_> = lead_rows
         .iter()
         .filter(|row| row["kind"] == "join")
@@ -161,9 +163,10 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
     assert_eq!(outcome["handle"], handle);
     assert_eq!(outcome["label"], "helper");
     assert_eq!(outcome["status"], "failed");
-    let report = outcome["report"]
-        .as_str()
-        .context("missing failure report")?;
+    outcome["report"].as_str().context("missing failure report")
+}
+
+fn assert_failure_report(report: &str, failure: Failure) {
     match failure {
         Failure::Start => {
             for marker in [
@@ -194,7 +197,9 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
             assert!(!report.contains(INFO_NOTICE), "{report}");
         }
     }
-    let worker_rows = read_jsonl(&worker_records);
+}
+
+fn assert_worker_launch(world: &AcpcWorld, worker_rows: &[Value], failure: Failure) {
     assert_eq!(
         worker_rows
             .iter()
@@ -211,12 +216,11 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
         usize::from(matches!(failure, Failure::Crash | Failure::Empty))
     );
     if !matches!(failure, Failure::ExitBeforeInitialize) {
-        assert!(harness_is_closed(&role_paths(&world, "worker").2));
+        assert!(harness_is_closed(&role_paths(world, "worker").2));
     }
-    let id = completed
-        .session_id()
-        .context("missing logical session id")?;
-    let replay = world.replay_events(&id, None).await;
+}
+
+fn assert_single_terminal_failure(replay: &[Value]) {
     assert_eq!(
         replay
             .iter()
@@ -236,6 +240,39 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
         })
         .collect();
     assert_eq!(failed.len(), 1, "expected one terminal failure: {replay:?}");
+}
+
+async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (mut lead, lead_log, lead_records) =
+        orchestration_scenario(&world, "lead", FakeVersion::V2, true);
+    lead.prompts = failing_worker_lead_prompts();
+    let (mut worker, worker_log, worker_records) =
+        orchestration_scenario(&world, "worker", FakeVersion::V2, false);
+    script_worker_failure(&mut worker, failure);
+    world.seed_fake_harness_as("lead", &lead, true);
+    seed_failing_worker(&world, &worker, failure)?;
+    let completed = world
+        .prompt_extra(
+            "lead",
+            "check a failing worker",
+            &["--worker", "worker", "--allow-automated-workers"],
+        )
+        .await;
+    assert!(completed.success(), "lead did not recover: {completed:?}");
+    assert_eq!(completed.stdout.trim(), FINAL_ANSWER);
+    assert_logs_clean(&[lead_log, worker_log]);
+    let lead_rows = read_jsonl(&lead_records);
+    let handle = started_worker_handle(&lead_rows)?;
+    let report = joined_failure_report(&lead_rows, &handle)?;
+    assert_failure_report(report, failure);
+    let worker_rows = read_jsonl(&worker_records);
+    assert_worker_launch(&world, &worker_rows, failure);
+    let id = completed
+        .session_id()
+        .context("missing logical session id")?;
+    let replay = world.replay_events(&id, None).await;
+    assert_single_terminal_failure(&replay);
     Ok(())
 }
 
