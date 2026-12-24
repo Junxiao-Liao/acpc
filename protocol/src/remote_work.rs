@@ -62,6 +62,8 @@ pub enum BridgeClientMessage {
 pub enum BridgeServerMessage {
     Registered {
         work_id: Uuid,
+        #[serde(default)]
+        resume_seq: i64,
     },
     SubmitPrompt {
         request_id: Uuid,

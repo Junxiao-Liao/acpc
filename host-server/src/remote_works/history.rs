@@ -10,6 +10,7 @@ const MAX_SPARSE_STATE: usize = 256;
 pub(super) struct BridgeHistory {
     events: VecDeque<SessionEvent>,
     prefix: BTreeMap<i64, SessionEvent>,
+    head: i64,
 }
 
 #[derive(serde::Serialize)]
@@ -41,11 +42,10 @@ impl BridgeHistory {
         if event.logical_session_id != logical_session_id {
             return Err(BridgeEventRejection::WrongSession);
         }
-        let head = self.head();
-        if event.seq <= head {
+        if event.seq <= self.head {
             return Err(BridgeEventRejection::Duplicate);
         }
-        if event.seq != head + 1 {
+        if event.seq != self.head + 1 {
             return Err(BridgeEventRejection::Gap);
         }
         self.events.push_back(event);
@@ -54,6 +54,7 @@ impl BridgeHistory {
                 self.fold(evicted)?;
             }
         }
+        self.head = event.seq;
         Ok(())
     }
 
@@ -77,8 +78,8 @@ impl BridgeHistory {
         }
     }
 
-    fn head(&self) -> i64 {
-        self.events.back().map_or(0, |event| event.seq)
+    pub(super) fn head(&self) -> i64 {
+        self.head
     }
 
     fn floor(&self) -> i64 {

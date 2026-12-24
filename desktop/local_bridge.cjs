@@ -10,20 +10,23 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
   let closed = false
   let cursor = 0
   let streamStop = null
+  let streamRetryTimer = null
   let reconnectTimer = null
   let heartbeatTimer = null
-  const ws = new WebSocket(wsUrl, {
-    headers: { Authorization: `Bearer ${token.trim()}` },
-  })
+  let ws = null
+  let reconnectAttempts = 0
+  let socketGeneration = 0
 
   const sendJson = (payload) => {
-    if (ws.bufferedAmount > 4 * 1024 * 1024) {
-      close()
+    const socket = ws
+    if (closed || socket === null || socket.readyState !== WebSocket.OPEN) return
+    if (socket.bufferedAmount > 4 * 1024 * 1024) {
+      try {
+        socket.close()
+      } catch {}
       return
     }
-    if (!closed && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload))
-    }
+    socket.send(JSON.stringify(payload))
   }
 
   const publishControls = async () => {
@@ -43,69 +46,87 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
     }
   }
 
+  const scheduleStreamRetry = () => {
+    if (closed || streamRetryTimer !== null) return
+    streamRetryTimer = setTimeout(() => {
+      streamRetryTimer = null
+      startStream()
+    }, 1000)
+  }
+
   const startStream = () => {
-    if (closed || ws.readyState !== WebSocket.OPEN || streamStop !== null) return
-    streamStop = sidecar.streamEvents(
+    if (closed || ws === null || ws.readyState !== WebSocket.OPEN || streamStop !== null) return
+    const generation = socketGeneration
+    const stop = sidecar.streamEvents(
       sessionId,
       cursor,
       (event) => {
-        if (closed || !event || event.logical_session_id !== sessionId) return
+        if (closed || generation !== socketGeneration) return
+        if (!event || event.logical_session_id !== sessionId) return
         if (typeof event.seq !== 'number' || event.seq <= cursor) return
         if (event.seq !== cursor + 1) {
           stopStream()
-          startStream()
+          scheduleStreamRetry()
           return
         }
         cursor = event.seq
         sendJson({ type: 'event', event })
       },
       () => {
-        if (streamStop !== null) streamStop = null
-        if (closed) return
-        if (reconnectTimer !== null) clearTimeout(reconnectTimer)
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = null
-          startStream()
-        }, 1000)
+        if (streamStop !== stop) return
+        streamStop = null
+        if (closed || generation !== socketGeneration) return
+        scheduleStreamRetry()
       },
     )
+    streamStop = stop
   }
 
-  ws.addEventListener('open', () => {
-    void (async () => {
-      let controls = { models: [], commands: [] }
-      try {
-        const reply = await sidecar.request('GET', `/api/sessions/${sessionId}/controls`)
-        if (reply.status >= 200 && reply.status < 300 && reply.data && typeof reply.data === 'object') {
-          controls = reply.data
-        }
-      } catch {}
-      if (closed) return
-      sendJson({
-        type: 'register',
-        id: sessionId,
-        title: title || STRINGS.bridge.fallbackTitle(harness),
-        harness: harness || 'local',
-        cwd: cwd || '.',
-        controls,
-        capabilities: ['set_mode', 'tiered_controls'],
-      })
+  const clearHeartbeat = () => {
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer)
+      heartbeatTimer = null
+    }
+  }
+
+  const scheduleReconnect = () => {
+    if (closed || reconnectTimer !== null) return
+    const base = Math.min(15_000, 500 * 2 ** reconnectAttempts)
+    const jitter = Math.floor(Math.random() * (Math.min(1000, Math.floor(base / 2)) + 1))
+    reconnectAttempts += 1
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      connect()
+    }, base + jitter)
+  }
+
+  const dropSocket = (socket) => {
+    if (closed || ws !== socket) return
+    ws = null
+    socketGeneration += 1
+    stopStream()
+    clearHeartbeat()
+    try {
+      socket.close()
+    } catch {}
+    scheduleReconnect()
+  }
+
+  const handleRegistered = (message) => {
+    if (message.work_id !== sessionId) return
+    reconnectAttempts = 0
+    cursor = Number.isInteger(message.resume_seq) && message.resume_seq >= 0 ? message.resume_seq : 0
+    stopStream()
+    if (heartbeatTimer === null) {
       heartbeatTimer = setInterval(() => {
         sendJson({ type: 'heartbeat' })
       }, 20_000)
-      startStream()
-    })()
-  })
+    }
+    startStream()
+  }
 
-  ws.addEventListener('message', (event) => {
+  const handleCommand = (message) => {
     void (async () => {
-      let message
-      try {
-        message = JSON.parse(String(event.data))
-      } catch {
-        return
-      }
-      if (!message || typeof message !== 'object' || !message.request_id) return
       const reqId = message.request_id
       try {
         let reply
@@ -147,28 +168,90 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
         sendJson({ type: 'response', request_id: reqId, ok: false, payload: { error: STRINGS.bridge.requestFailed } })
       }
     })()
-  })
+  }
+
+  const connect = () => {
+    if (closed || ws !== null) return
+    let socket
+    try {
+      socket = new WebSocket(wsUrl, {
+        headers: { Authorization: `Bearer ${token.trim()}` },
+      })
+    } catch {
+      scheduleReconnect()
+      return
+    }
+    ws = socket
+    socketGeneration += 1
+    const generation = socketGeneration
+
+    socket.addEventListener('open', () => {
+      void (async () => {
+        let controls = { models: [], commands: [] }
+        try {
+          const reply = await sidecar.request('GET', `/api/sessions/${sessionId}/controls`)
+          if (reply.status >= 200 && reply.status < 300 && reply.data && typeof reply.data === 'object') {
+            controls = reply.data
+          }
+        } catch {}
+        if (closed || ws !== socket || generation !== socketGeneration) return
+        sendJson({
+          type: 'register',
+          id: sessionId,
+          title: title || STRINGS.bridge.fallbackTitle(harness),
+          harness: harness || 'local',
+          cwd: cwd || '.',
+          controls,
+          capabilities: ['set_mode', 'tiered_controls'],
+        })
+      })()
+    })
+
+    socket.addEventListener('message', (event) => {
+      let message
+      try {
+        message = JSON.parse(String(event.data))
+      } catch {
+        return
+      }
+      if (!message || typeof message !== 'object') return
+      if (message.type === 'registered') {
+        if (ws === socket) handleRegistered(message)
+        return
+      }
+      if (!message.request_id) return
+      handleCommand(message)
+    })
+
+    socket.addEventListener('close', () => dropSocket(socket))
+    socket.addEventListener('error', () => dropSocket(socket))
+  }
 
   const close = () => {
     if (closed) return
     closed = true
     if (typeof onClose === 'function') onClose()
     stopStream()
+    if (streamRetryTimer !== null) {
+      clearTimeout(streamRetryTimer)
+      streamRetryTimer = null
+    }
     if (reconnectTimer !== null) {
       clearTimeout(reconnectTimer)
       reconnectTimer = null
     }
-    if (heartbeatTimer !== null) {
-      clearInterval(heartbeatTimer)
-      heartbeatTimer = null
+    clearHeartbeat()
+    const socket = ws
+    ws = null
+    socketGeneration += 1
+    if (socket !== null) {
+      try {
+        socket.close()
+      } catch {}
     }
-    try {
-      ws.close()
-    } catch {}
   }
 
-  ws.addEventListener('close', close)
-  ws.addEventListener('error', close)
+  connect()
 
   return { close }
 }

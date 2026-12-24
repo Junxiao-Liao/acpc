@@ -1,7 +1,9 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use acpc_core::LocalEventStore;
 use acpc_protocol::capabilities::SessionControls;
+use acpc_protocol::events::SessionEvent;
 use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
 use anyhow::anyhow;
 use futures_util::{SinkExt, StreamExt};
@@ -125,7 +127,7 @@ pub async fn start_bridge(
     let session_id = registration.logical_session_id;
     tokio::spawn(async move {
         let mut stream = stream;
-        let mut delay = Duration::from_secs(1);
+        let mut retry_attempt = 0_u32;
         'outer: loop {
             let connected = serve_connection(
                 &mut stream,
@@ -145,7 +147,7 @@ pub async fn start_bridge(
                 loop {
                     let retry = tokio::select! {
                         _ = task_cancel.cancelled() => break 'outer,
-                        _ = tokio::time::sleep(delay) => connect_async(
+                        _ = tokio::time::sleep(reconnect_delay(retry_attempt)) => connect_async(
                             match connect_request(&task_registration.host_origin, &task_registration.bearer_token) {
                                 Ok(request) => request,
                                 Err(_) => break 'outer,
@@ -159,7 +161,7 @@ pub async fn start_bridge(
                                 .is_ok()
                             {
                                 stream = fresh;
-                                delay = Duration::from_secs(1);
+                                retry_attempt = 0;
                                 let _ = status_tx.send(BridgeStatus::Connected);
                                 continue 'outer;
                             }
@@ -170,7 +172,7 @@ pub async fn start_bridge(
                         }
                         Err(_) => {}
                     }
-                    delay = (delay * 2).min(Duration::from_secs(15));
+                    retry_attempt = retry_attempt.saturating_add(1);
                 }
             }
             break;
@@ -193,13 +195,7 @@ async fn serve_connection(
     task_cancel: &CancellationToken,
 ) -> bool {
     let (mut sink, mut source) = stream.split();
-    let mut subscription = match store.subscribe(session_id, 0).await {
-        Ok(subscription) => subscription,
-        Err(_) => {
-            let _ = send_bounded(&mut sink, Message::Close(None)).await;
-            return false;
-        }
-    };
+    let mut subscription: Option<acpc_core::EventSubscription> = None;
     let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -217,7 +213,13 @@ async fn serve_connection(
                     return true;
                 }
             }
-            batch = subscription.next_batch() => {
+            batch = async {
+                if let Some(subscription) = subscription.as_mut() {
+                    subscription.next_batch().await
+                } else {
+                    std::future::pending::<anyhow::Result<Arc<[SessionEvent]>>>().await
+                }
+            } => {
                 let Ok(batch) = batch else {
                     return true;
                 };
@@ -249,16 +251,26 @@ async fn serve_connection(
                 match incoming {
                     Some(Ok(Message::Text(text))) => {
                         if let Ok(message) = serde_json::from_str::<BridgeServerMessage>(&text) {
-                            if matches!(message, BridgeServerMessage::Close) {
-                                return false;
+                            match message {
+                                BridgeServerMessage::Close => return false,
+                                BridgeServerMessage::Registered { resume_seq, .. } => {
+                                    match store.subscribe(session_id, resume_seq).await {
+                                        Ok(fresh) => {
+                                            subscription = Some(fresh);
+                                        }
+                                        Err(_) => {
+                                            let _ = send_bounded(&mut sink, Message::Close(None)).await;
+                                            return false;
+                                        }
+                                    }
+                                }
+                                message => {
+                                    let _ = cmd_tx.send(BridgeCommand {
+                                        message,
+                                        reply: out_tx.clone(),
+                                    }).await;
+                                }
                             }
-                            if matches!(message, BridgeServerMessage::Registered { .. }) {
-                                continue;
-                            }
-                            let _ = cmd_tx.send(BridgeCommand {
-                                message,
-                                reply: out_tx.clone(),
-                            }).await;
                         }
                     }
                     Some(Ok(Message::Ping(payload))) => {
@@ -272,6 +284,13 @@ async fn serve_connection(
             }
         }
     }
+}
+
+fn reconnect_delay(attempt: u32) -> Duration {
+    let base = 500_u64.saturating_mul(1_u64 << attempt.min(5)).min(15_000);
+    let jitter_bound = (base / 2).min(1_000) + 1;
+    let jitter = u64::try_from(Uuid::new_v4().as_u128() % u128::from(jitter_bound)).unwrap_or(0);
+    Duration::from_millis(base + jitter)
 }
 
 pub async fn reply_bridge(

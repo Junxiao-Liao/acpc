@@ -46,3 +46,5 @@ pub(super) const HOSTED_WORK_LAUNCH_FAILED: &str = "cloud.hosted_work_launch_fai
 pub(super) const WORK_REPLAY_FAILED: &str = "cloud.work_replay_failed";
 #[cfg(target_os = "linux")]
 pub(super) const BRIDGE_SNAPSHOT_UNAVAILABLE: &str = "cloud.bridge_snapshot_unavailable";
+
+pub(super) const REMOTE_WORK_REGISTRATION_FAILED: &str = "cloud.remote_work_registration_failed";

@@ -86,7 +86,7 @@ async fn register_work(host: &HostedHost, token: &str) -> anyhow::Result<(Uuid, 
         .await?
         .context("remote bridge closed before registration")??;
     let ack: BridgeServerMessage = serde_json::from_str(frame.to_text()?)?;
-    assert!(matches!(ack,BridgeServerMessage::Registered{work_id} if work_id==id));
+    assert!(matches!(ack,BridgeServerMessage::Registered{work_id,..} if work_id==id));
     Ok((id, bridge))
 }
 

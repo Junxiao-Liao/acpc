@@ -22,7 +22,8 @@ use super::strings::{
 };
 use super::strings::{
     FALLBACK_LOCAL_SESSION_TITLE, REMOTE_WORK_CLOSED, REMOTE_WORK_COMMAND_REJECTED,
-    REMOTE_WORK_LIMIT_REACHED, REMOTE_WORK_NOT_FOUND, WORK_IDENTIFIER_UNAVAILABLE,
+    REMOTE_WORK_LIMIT_REACHED, REMOTE_WORK_NOT_FOUND, REMOTE_WORK_REGISTRATION_FAILED,
+    WORK_IDENTIFIER_UNAVAILABLE,
 };
 use crate::ApiError;
 #[cfg(target_os = "linux")]
@@ -134,12 +135,19 @@ impl RemoteWorks {
         } = registration;
         let owner_key = owner.clone();
         let mut works = self.inner.works.lock().await;
+        let mut history = BridgeHistory::default();
+        let mut pending = HashMap::new();
+        let mut created_at_ms = now_ms();
         if let Some(existing) = works.get(&id) {
             if existing.owner != owner {
                 return Err(ApiError(StatusCode::CONFLICT, WORK_IDENTIFIER_UNAVAILABLE));
             }
             match &existing.backend {
-                WorkBackend::Bridged(_) => {}
+                WorkBackend::Bridged(previous) => {
+                    created_at_ms = existing.summary.created_at_ms;
+                    history = std::mem::take(&mut *previous.history.lock().await);
+                    pending = std::mem::take(&mut *previous.pending.lock().await);
+                }
                 #[cfg(target_os = "linux")]
                 WorkBackend::Hosted { .. } => {
                     return Err(ApiError(StatusCode::CONFLICT, WORK_IDENTIFIER_UNAVAILABLE));
@@ -150,10 +158,23 @@ impl RemoteWorks {
         if !works.contains_key(&id) && owner_count >= MAX_WORKS_PER_OWNER {
             return Err(ApiError(StatusCode::CONFLICT, REMOTE_WORK_LIMIT_REACHED));
         }
+        let resume_seq = history.head();
+        if outbound
+            .try_send(BridgeServerMessage::Registered {
+                work_id: id,
+                resume_seq,
+            })
+            .is_err()
+        {
+            return Err(ApiError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                REMOTE_WORK_REGISTRATION_FAILED,
+            ));
+        }
         let state = Arc::new(BridgedState {
-            history: Mutex::new(BridgeHistory::default()),
+            history: Mutex::new(history),
             outbound,
-            pending: Mutex::new(HashMap::new()),
+            pending: Mutex::new(pending),
         });
         let summary = RemoteWorkSummary {
             id,
@@ -162,13 +183,13 @@ impl RemoteWorks {
             cwd: sanitize_title(&cwd, "."),
             origin: RemoteWorkOrigin::Local,
             active: true,
-            created_at_ms: now_ms(),
+            created_at_ms,
             controls,
             bridge_capabilities: capabilities,
         };
         let (changes, _) = watch::channel(());
         let (closed, _) = watch::channel(false);
-        if let Some(previous) = works.insert(
+        let previous = works.insert(
             id,
             WorkEntry {
                 owner,
@@ -177,7 +198,9 @@ impl RemoteWorks {
                 closed,
                 backend: WorkBackend::Bridged(Arc::clone(&state)),
             },
-        ) {
+        );
+        drop(works);
+        if let Some(previous) = previous {
             previous.closed.send_replace(true);
             match &previous.backend {
                 WorkBackend::Bridged(previous_state) => {
@@ -425,6 +448,34 @@ impl RemoteWorks {
                 Err(ApiError(StatusCode::CONFLICT, REMOTE_WORK_COMMAND_REJECTED))
             };
             let _ = reply.send(result);
+        }
+    }
+
+    pub(super) async fn disconnect_bridged(
+        &self,
+        owner: &str,
+        id: Uuid,
+        state: &Arc<BridgedState>,
+    ) {
+        let disconnected = {
+            let mut works = self.inner.works.lock().await;
+            let matches = works.get_mut(&id).is_some_and(|entry| {
+                entry.owner == owner
+                    && matches!(&entry.backend, WorkBackend::Bridged(current) if Arc::ptr_eq(current, state))
+            });
+            if matches {
+                let entry = works.get_mut(&id);
+                if let Some(entry) = entry {
+                    entry.summary.active = false;
+                    entry.changes.send_replace(());
+                }
+                true
+            } else {
+                false
+            }
+        };
+        if disconnected {
+            self.notify_live(owner);
         }
     }
 

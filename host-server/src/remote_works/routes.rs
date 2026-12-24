@@ -139,14 +139,7 @@ async fn run_bridge_socket(auth: HostedAuth, owner: String, socket: WebSocket) {
     else {
         return;
     };
-    if let Ok(ack) = serde_json::to_string(&BridgeServerMessage::Registered { work_id: id })
-        && sink.send(Message::Text(ack.into())).await.is_err()
-    {
-        auth.remote_works
-            .unregister_bridged(&owner, id, &state)
-            .await;
-        return;
-    }
+    let mut client_closed = false;
     loop {
         tokio::select! {
             Some(outbound) = out_rx.recv() => {
@@ -196,15 +189,25 @@ async fn run_bridge_socket(auth: HostedAuth, owner: String, socket: WebSocket) {
                             break;
                         }
                     }
-                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                    Some(Ok(Message::Close(_))) => {
+                        client_closed = true;
+                        break;
+                    }
+                    Some(Err(_)) | None => break,
                     _ => {}
                 }
             }
         }
     }
-    auth.remote_works
-        .unregister_bridged(&owner, id, &state)
-        .await;
+    if client_closed {
+        auth.remote_works
+            .unregister_bridged(&owner, id, &state)
+            .await;
+    } else {
+        auth.remote_works
+            .disconnect_bridged(&owner, id, &state)
+            .await;
+    }
 }
 
 fn encode_work_summary(
