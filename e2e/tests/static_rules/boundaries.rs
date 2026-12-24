@@ -150,10 +150,20 @@ fn protocol_purity_violations(root: &Path, sources: &[SourceFile]) -> Vec<String
 
 fn dependency_hygiene_violations(root: &Path) -> Vec<String> {
     let mut violations = Vec::new();
-    let workspace_manifest = read_text(&root.join("Cargo.toml"));
     let ring_pattern = regex::Regex::new(r"\bring\b").expect("ring dependency pattern");
-    let uses_ring = ring_pattern.is_match(&workspace_manifest);
-    let uses_aws_lc = workspace_manifest.contains("aws_lc_rs") || workspace_manifest.contains("aws-lc-rs");
+    let mut manifests = vec![read_text(&root.join("Cargo.toml"))];
+    for member in MANIFEST_MEMBERS {
+        let manifest_path = root.join(member).join("Cargo.toml");
+        if manifest_path.exists() {
+            manifests.push(read_text(&manifest_path));
+        }
+    }
+    let uses_ring = manifests
+        .iter()
+        .any(|manifest| ring_pattern.is_match(manifest));
+    let uses_aws_lc = manifests.iter().any(|manifest| {
+        manifest.contains("aws_lc_rs") || manifest.contains("aws-lc-rs")
+    });
     if uses_ring && uses_aws_lc {
         violations.push(
             "Cargo.toml: production TLS crypto must use aws-lc-rs without a duplicate ring backend"
