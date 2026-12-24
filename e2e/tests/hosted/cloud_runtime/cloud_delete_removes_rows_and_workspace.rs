@@ -1,5 +1,24 @@
 use super::support::*;
 
+const CHAT_TABLES: [(&str, &str); 11] = [
+    ("chats", "id"),
+    ("chat_events", "chat_id"),
+    ("chat_settings", "chat_id"),
+    ("chat_turn_index", "chat_id"),
+    ("chat_turn_index_state", "chat_id"),
+    ("chat_turn_bindings", "chat_id"),
+    ("chat_switch_bindings", "chat_id"),
+    ("chat_context_summaries", "chat_id"),
+    ("chat_prompt_attempts", "chat_id"),
+    ("chat_creation_requests", "chat_id"),
+    ("chat_control_preferences", "chat_id"),
+];
+const PROJECT_TABLES: [(&str, &str); 3] = [
+    ("chat_projects", "id"),
+    ("project_defaults", "project_id"),
+    ("project_files", "project_id"),
+];
+
 fn make_workspace_private(path: &std::path::Path) {
     #[cfg(unix)]
     {
@@ -62,23 +81,25 @@ async fn assert_chat_rows_deleted(
     owner: &str,
     chat: &str,
 ) -> anyhow::Result<()> {
-    for (table, column) in [
-        ("chats", "id"),
-        ("chat_events", "chat_id"),
-        ("chat_settings", "chat_id"),
-        ("chat_turn_index", "chat_id"),
-        ("chat_turn_index_state", "chat_id"),
-        ("chat_turn_bindings", "chat_id"),
-        ("chat_switch_bindings", "chat_id"),
-        ("chat_context_summaries", "chat_id"),
-        ("chat_prompt_attempts", "chat_id"),
-        ("chat_creation_requests", "chat_id"),
-        ("chat_control_preferences", "chat_id"),
-    ] {
+    for (table, column) in CHAT_TABLES {
         assert_eq!(
             count_owner_row(database, table, column, owner, chat).await?,
             0,
             "cloud chat deletion left rows in {table}"
+        );
+    }
+    Ok(())
+}
+
+async fn assert_chat_rows_present(
+    database: &std::path::Path,
+    owner: &str,
+    chat: &str,
+) -> anyhow::Result<()> {
+    for (table, column) in CHAT_TABLES {
+        assert!(
+            count_owner_row(database, table, column, owner, chat).await? >= 1,
+            "cloud chat probe row missing from {table}"
         );
     }
     Ok(())
@@ -89,17 +110,72 @@ async fn assert_project_rows_deleted(
     owner: &str,
     project: &str,
 ) -> anyhow::Result<()> {
-    for (table, column) in [
-        ("chat_projects", "id"),
-        ("project_defaults", "project_id"),
-        ("project_files", "project_id"),
-    ] {
+    for (table, column) in PROJECT_TABLES {
         assert_eq!(
             count_owner_row(database, table, column, owner, project).await?,
             0,
             "cloud project deletion left rows in {table}"
         );
     }
+    Ok(())
+}
+
+async fn assert_project_rows_present(
+    database: &std::path::Path,
+    owner: &str,
+    project: &str,
+) -> anyhow::Result<()> {
+    for (table, column) in PROJECT_TABLES {
+        assert!(
+            count_owner_row(database, table, column, owner, project).await? >= 1,
+            "cloud project probe row missing from {table}"
+        );
+    }
+    Ok(())
+}
+
+async fn seed_probe_rows(
+    database: &std::path::Path,
+    owner: &str,
+    chat: &str,
+    project: &str,
+) -> anyhow::Result<()> {
+    let connection = connect_cloud_database(database).await?;
+    connection
+        .execute_batch(&format!(concat!(
+            "INSERT INTO chat_events (owner, chat_id, seq, payload) ",
+            "VALUES ('{owner}', '{chat}', 900, '{{}}');",
+            "INSERT INTO chat_settings (owner, chat_id, active_harness, active_model) ",
+            "VALUES ('{owner}', '{chat}', 'probe-harness', 'probe-model');",
+            "INSERT INTO chat_turn_index (owner, chat_id, turn_id, start_seq, end_seq, ",
+            "answer_seq, harness, model, native_session_id, index_version) ",
+            "VALUES ('{owner}', '{chat}', 'probe-turn', 1, 1, 1, 'probe-harness', ",
+            "'probe-model', 'probe-native', 1);",
+            "INSERT INTO chat_turn_index_state (owner, chat_id, head, index_hash, index_version) ",
+            "VALUES ('{owner}', '{chat}', 1, 'probe-hash', 1);",
+            "INSERT INTO chat_turn_bindings (owner, chat_id, seq, harness, model, ",
+            "native_session_id) VALUES ('{owner}', '{chat}', 1, 'probe-harness', ",
+            "'probe-model', 'probe-native');",
+            "INSERT INTO chat_switch_bindings (owner, chat_id, harness, model, ",
+            "native_session_id, updated_at_ms) VALUES ('{owner}', '{chat}', 'probe-harness', ",
+            "'probe-model', 'probe-native', 1);",
+            "INSERT INTO chat_context_summaries (owner, chat_id, covered_seq, harness, model, ",
+            "revision_hash, summary_version, summary, updated_at_ms) VALUES ('{owner}', '{chat}', ",
+            "1, 'probe-harness', 'probe-model', 'probe-revision', 1, 'probe summary', 1);",
+            "INSERT INTO chat_prompt_attempts (owner, chat_id, request_id, payload_hash, ",
+            "status, turn_id, text, head, error, created_at_ms, updated_at_ms) VALUES ",
+            "('{owner}', '{chat}', 'probe-attempt', 'probe-payload', 'completed', 'probe-turn', ",
+            "'probe text', 1, NULL, 1, 1);",
+            "INSERT INTO chat_creation_requests (owner, request_id, chat_id) ",
+            "VALUES ('{owner}', 'probe-create', '{chat}');",
+            "INSERT INTO chat_control_preferences (owner, chat_id, effort) ",
+            "VALUES ('{owner}', '{chat}', 'medium');",
+            "INSERT INTO project_defaults (owner, project_id, default_harness, default_model) ",
+            "VALUES ('{owner}', '{project}', 'probe-harness', 'probe-model');",
+            "INSERT INTO project_files (owner, project_id, id, name, content, created_at_ms) ",
+            "VALUES ('{owner}', '{project}', 'probe-file', 'probe.md', 'probe content', 1);"
+        )))
+        .await?;
     Ok(())
 }
 
@@ -117,7 +193,8 @@ async fn wait_paths_removed(paths: &[PathBuf]) -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace_artifacts() -> anyhow::Result<()> {
+async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace_artifacts()
+-> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }
@@ -155,6 +232,10 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
     let lock = workspace_root.join(format!("{chat_id}.lock"));
     std::fs::write(&lock, "workspace lease")?;
     assert!(mount.exists() && lock.exists());
+    let database = directory.path().join("cloud.sqlite3");
+    seed_probe_rows(&database, EMAIL, &chat_id, &project_id).await?;
+    assert_chat_rows_present(&database, EMAIL, &chat_id).await?;
+    assert_project_rows_present(&database, EMAIL, &project_id).await?;
 
     let foreign_chat_delete = host
         .api_json(
@@ -165,6 +246,7 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
         )
         .await?;
     assert_eq!(foreign_chat_delete.0, StatusCode::NOT_FOUND);
+    assert_chat_rows_present(&database, EMAIL, &chat_id).await?;
     let deleted = host
         .api_json(
             Method::DELETE,
@@ -179,7 +261,6 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
         "chat delete: {deleted:?}"
     );
     wait_paths_removed(&[mount, lock]).await?;
-    let database = directory.path().join("cloud.sqlite3");
     assert_chat_rows_deleted(&database, EMAIL, &chat_id).await?;
     let (chats_status, chats) = host
         .api_json(Method::GET, "/api/cloud/chats", &token, None)
@@ -203,6 +284,7 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
         )
         .await?;
     assert_eq!(foreign_project_delete.0, StatusCode::NOT_FOUND);
+    assert_project_rows_present(&database, EMAIL, &project_id).await?;
     let deleted_project = host
         .api_json(
             Method::DELETE,
@@ -230,5 +312,38 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
         "deleted cloud project remained listed: {projects:?}"
     );
     host.stop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn cloud_host_startup_sweeps_orphaned_workspace_artifacts_without_touching_live_chats()
+-> anyhow::Result<()> {
+    if !cloud_enabled() {
+        return Ok(());
+    }
+    let (directory, fixture, host, token, workspace_root) = boot_workspace_cloud().await?;
+    let chat = create_chat(&host, &token, json!({"title":"sweep survivor"})).await?;
+    let chat_id = id_text(&chat)?;
+    let live_mount = workspace_root.join(&chat_id);
+    std::fs::create_dir_all(&live_mount)?;
+    std::fs::write(live_mount.join("sentinel.txt"), "keep me")?;
+    let live_lock = workspace_root.join(format!("{chat_id}.lock"));
+    std::fs::write(&live_lock, "workspace lease")?;
+    let orphan_id = Uuid::new_v4().to_string();
+    let orphan_mount = workspace_root.join(&orphan_id);
+    std::fs::create_dir_all(&orphan_mount)?;
+    std::fs::write(orphan_mount.join("sentinel.txt"), "sweep me")?;
+    let orphan_lock = workspace_root.join(format!("{orphan_id}.lock"));
+    std::fs::write(&orphan_lock, "orphaned workspace lease")?;
+    host.stop().await?;
+
+    let runtime = directory.path().join("runtime").join("runtime.json");
+    let restarted = fixture.start(&runtime).await?;
+    wait_paths_removed(&[orphan_mount, orphan_lock]).await?;
+    assert!(
+        live_mount.join("sentinel.txt").exists() && live_lock.exists(),
+        "startup sweep removed artifacts for a live cloud chat"
+    );
+    restarted.stop().await?;
     Ok(())
 }
