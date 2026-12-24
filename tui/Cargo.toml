@@ -29,7 +29,6 @@ tempfile.workspace = true
 url.workspace = true
 strip-ansi-escapes.workspace = true
 pulldown-cmark.workspace = true
-nucleo-matcher.workspace = true
 arboard.workspace = true
 sha2.workspace = true
 tokio.workspace = true

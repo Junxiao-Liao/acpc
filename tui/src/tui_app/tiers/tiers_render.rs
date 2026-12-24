@@ -1,3 +1,4 @@
+use super::tiers_defaults_render::{render_defaults_section, value_span};
 use acpc_core::{DelegationPolicy, TierMode};
 use acpc_protocol::orchestration::Tier;
 use ratatui::Frame;
@@ -7,7 +8,6 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 use crate::strings::tiers;
-use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
     SPINNER, accent_color, err_color, ok_color, on_accent_color, surface_bg, text_color,
@@ -15,12 +15,12 @@ use crate::tui_app::theme::{
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
 use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, ScrollZone, button_span, render_screen_chrome, styled_field_row,
+    HitMap, HitTarget, ScrollZone, render_screen_chrome, styled_field_row,
 };
 
-const LABEL_W: usize = 14;
+pub(super) const LABEL_W: usize = 14;
 
-struct RowHit {
+pub(super) struct RowHit {
     line: usize,
     x: u16,
     width: u16,
@@ -133,11 +133,11 @@ pub fn render_tiers_screen(
     }
 }
 
-fn row_focused(screen: &TiersScreen, row: TiersRow) -> bool {
+pub(super) fn row_focused(screen: &TiersScreen, row: TiersRow) -> bool {
     screen.focused_row() == Some(row)
 }
 
-fn note_focus(
+pub(super) fn note_focus(
     screen: &TiersScreen,
     row: TiersRow,
     lines: &[Line<'static>],
@@ -148,7 +148,7 @@ fn note_focus(
     }
 }
 
-fn push_line_hit(hits: &mut Vec<RowHit>, lines: &[Line<'static>], target: HitTarget) {
+pub(super) fn push_line_hit(hits: &mut Vec<RowHit>, lines: &[Line<'static>], target: HitTarget) {
     hits.push(RowHit {
         line: lines.len() - 1,
         x: 0,
@@ -157,7 +157,7 @@ fn push_line_hit(hits: &mut Vec<RowHit>, lines: &[Line<'static>], target: HitTar
     });
 }
 
-fn section_header(lines: &mut Vec<Line<'static>>, title: &str) {
+pub(super) fn section_header(lines: &mut Vec<Line<'static>>, title: &str) {
     lines.push(Line::from(Span::styled(
         format!("  {title}"),
         text_strong_style().add_modifier(Modifier::BOLD),
@@ -412,5 +412,3 @@ fn render_assignments_section(
         )));
     }
 }
-
-include!("tiers_render_part1.rs");

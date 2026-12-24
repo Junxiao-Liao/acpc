@@ -1,4 +1,18 @@
-fn render_defaults_section(
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use rust_i18n::t;
+
+use super::tiers_render::{LABEL_W, RowHit, note_focus, push_line_hit, row_focused, section_header};
+use crate::strings::tiers;
+use crate::tui_app::background::PendingOpKind;
+use crate::tui_app::state::TuiState;
+use crate::tui_app::theme::{
+    SPINNER, accent_color, on_accent_color, surface_bg, text_color, text_muted_style,
+};
+use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
+use crate::tui_app::ui_chrome::{HitTarget, button_span, styled_field_row};
+
+pub(super) fn render_defaults_section(
     state: &TuiState,
     screen: &TiersScreen,
     width: usize,
@@ -93,7 +107,7 @@ fn render_defaults_section(
     }
 }
 
-fn value_span(text: &str, focused: bool, set: bool) -> Span<'static> {
+pub(super) fn value_span(text: &str, focused: bool, set: bool) -> Span<'static> {
     if focused {
         Span::styled(
             format!(" {text} "),

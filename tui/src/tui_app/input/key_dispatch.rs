@@ -1,4 +1,20 @@
-fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) -> UiAction {
+use std::time::{Duration, Instant};
+
+use acpc_protocol::approvals::PermissionDecision;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use rust_i18n::t;
+
+use super::core::{UiAction, scroll_approval_by, scroll_approval_page};
+use crate::strings::app;
+use crate::tui_app::commands::visible_slash_matches;
+use crate::tui_app::composer_commands::{dispatch_composer_line, dispatch_slash_selection};
+use crate::tui_app::input_clipboard::{copy_active_selection, hotkey_to_decision};
+use crate::tui_app::input_overlays::handle_overlay_key;
+use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::render_approval::approval_choices;
+use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState, WorkersFocus};
+
+pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) -> UiAction {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         if copy_active_selection(state, metrics) {
             return UiAction::None;

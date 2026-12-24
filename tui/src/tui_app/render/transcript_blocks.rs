@@ -1,4 +1,19 @@
-pub fn wrap_block(
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use rust_i18n::t;
+use unicode_width::UnicodeWidthStr;
+
+use super::transcript_live::{concise_detail_indices, diff_detail_lines};
+use crate::strings::app;
+use crate::tui_app::markdown::{render_markdown_wrapped, wrap_source_plain};
+use crate::tui_app::selection::RenderedLine;
+use crate::tui_app::state::{TranscriptItem, TuiState};
+use crate::tui_app::theme::{
+    accent_style, err_color, ok_color, text_faint_color, text_muted_style, tool_color, user_color,
+    warn_color,
+};
+
+pub(crate) fn wrap_block(
     item: &TranscriptItem,
     wrap_width: usize,
     state: &TuiState,
@@ -227,7 +242,7 @@ pub fn wrap_block(
 }
 
 #[derive(Clone, Copy)]
-enum ToolLineKind {
+pub(super) enum ToolLineKind {
     Input,
     Output,
     DiffMeta,
@@ -235,9 +250,9 @@ enum ToolLineKind {
     DiffRemove,
 }
 
-struct ToolLine {
-    text: String,
-    kind: ToolLineKind,
+pub(super) struct ToolLine {
+    pub(super) text: String,
+    pub(super) kind: ToolLineKind,
 }
 
 fn tool_display_text(

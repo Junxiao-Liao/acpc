@@ -1,5 +1,6 @@
+use crate::tui_app::state::TuiState;
 
-fn toggle_thought_fold(state: &mut TuiState, key: usize) {
+pub(super) fn toggle_thought_fold(state: &mut TuiState, key: usize) {
     let Some(crate::tui_app::state::TranscriptItem::Thought { actor, .. }) =
         state.streaming.transcript.get(key)
     else {

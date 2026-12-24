@@ -1,3 +1,6 @@
+use super::pointer_scroll::{
+    point_in_transcript, scroll_zone_by, set_zone_scroll, transcript_pos, update_selection,
+};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -8,7 +11,6 @@ use crate::strings::app;
 use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::commands::visible_slash_matches;
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer_clicks::dispatch_click;
 use crate::tui_app::screen_selection::{ScreenSelection, extract_screen_text};
 use crate::tui_app::selection::{DragSelection, extract_markdown, line_selection, word_selection};
@@ -389,5 +391,3 @@ fn scroll_completion_popup(
         _ => false,
     }
 }
-
-include!("pointer_part1.rs");

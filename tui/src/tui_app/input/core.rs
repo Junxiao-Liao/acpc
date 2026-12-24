@@ -1,22 +1,12 @@
-use rust_i18n::t;
-
-use crate::strings::app;
-use crate::tui_app::input_clipboard::{copy_active_selection, hotkey_to_decision};
-use std::time::{Duration, Instant};
-
+use super::key_dispatch::handle_key_impl;
 use acpc_core::{DelegationPolicy, Harness, TierMode};
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::elicitation::FormDecision;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use uuid::Uuid;
 
-use crate::tui_app::commands::visible_slash_matches;
-use crate::tui_app::composer_commands::{dispatch_composer_line, dispatch_slash_selection};
-use crate::tui_app::input_overlays::handle_overlay_key;
-use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::render_approval::approval_choices;
-use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState, WorkersFocus};
+use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::theme::ThemeId;
 use crate::tui_app::ui_chrome::ScrollZone;
 
@@ -117,7 +107,7 @@ fn approval_scroll_metrics(metrics: &RenderMetrics, fallback: usize) -> (usize, 
         .unwrap_or((0, 1, fallback))
 }
 
-fn scroll_approval_by(state: &mut TuiState, metrics: &RenderMetrics, delta: isize) {
+pub(super) fn scroll_approval_by(state: &mut TuiState, metrics: &RenderMetrics, delta: isize) {
     let (max_scroll, _, current) = approval_scroll_metrics(metrics, state.overlay.approval_scroll);
     state.overlay.approval_scroll = if delta < 0 {
         current.saturating_sub(delta.unsigned_abs())
@@ -126,7 +116,7 @@ fn scroll_approval_by(state: &mut TuiState, metrics: &RenderMetrics, delta: isiz
     };
 }
 
-fn scroll_approval_page(state: &mut TuiState, metrics: &RenderMetrics, direction: isize) {
+pub(super) fn scroll_approval_page(state: &mut TuiState, metrics: &RenderMetrics, direction: isize) {
     let (_, viewport, _) = approval_scroll_metrics(metrics, state.overlay.approval_scroll);
     scroll_approval_by(
         state,
@@ -134,5 +124,3 @@ fn scroll_approval_page(state: &mut TuiState, metrics: &RenderMetrics, direction
         direction * (viewport.saturating_sub(1).max(1) as isize),
     );
 }
-
-include!("handle_key_impl.rs");

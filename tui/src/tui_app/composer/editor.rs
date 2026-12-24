@@ -5,6 +5,7 @@ use rust_i18n::t;
 
 use crate::strings::app;
 use crate::tui_app::selection::cell_width;
+use super::editor_wrap::{byte_index_at_char_col, next_char_boundary, prev_char_boundary, wrap_chars};
 use crate::tui_app::theme::{
     EMPTY_GUTTER, FOCUS_GUTTER, accent_style, text_color, text_faint_color,
 };
@@ -474,4 +475,3 @@ impl ComposerEditor {
         self.chips = snapshot.chips;
     }
 }
-include!("editor_part1.rs");

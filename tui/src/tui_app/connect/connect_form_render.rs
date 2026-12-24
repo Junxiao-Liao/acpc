@@ -1,20 +1,21 @@
-use acpc_protocol::capabilities::HarnessLoginStatus;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
+pub(crate) use super::connect_consent_render::{
+    render_connect_login_view, render_consent_view,
+};
 use crate::strings::{app, connect};
 use crate::tui_app::background::PendingOpKind;
-use crate::tui_app::overlay_state::{HarnessForm, HarnessFormSlot, RunnerConsent, format_cmd_line};
+use crate::tui_app::overlay_state::{HarnessForm, HarnessFormSlot};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    SPINNER, accent_color, accent_style, err_color, err_style, ok_color, ok_style, row_focus_bg,
-    surface_bg, text_faint_color, text_muted_color, text_muted_style, text_strong_style,
-    tool_color, user_color, warn_color, warn_style,
+    SPINNER, accent_color, err_color, err_style, ok_color, ok_style, row_focus_bg, surface_bg,
+    text_faint_color, text_muted_color, text_muted_style, tool_color, warn_color,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, button_span, full_row, panel_block, styled_field_row,
@@ -387,5 +388,3 @@ fn push_form_row_target(
         hit_map.push_target(rect, target);
     }
 }
-
-include!("connect_form_render_part1.rs");

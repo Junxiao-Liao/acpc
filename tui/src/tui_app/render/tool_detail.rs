@@ -1,3 +1,10 @@
+pub(crate) use super::tool_detail_extract::{
+    append_bounded, replace_bounded, tool_status_is_active, tool_status_is_failure,
+};
+use super::tool_detail_extract::{
+    collect_diffs, collect_locations, dedupe_diffs, dedupe_strings, format_input,
+    primary_input_fields,
+};
 use base64::Engine;
 use serde_json::Value;
 
@@ -392,5 +399,3 @@ fn extract_text_value(value: &Value) -> Option<String> {
     }
     (!pieces.is_empty()).then(|| pieces.join("\n"))
 }
-
-include!("tool_detail_part1.rs");

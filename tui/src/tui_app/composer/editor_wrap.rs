@@ -1,5 +1,6 @@
+use crate::tui_app::selection::cell_width;
 
-fn prev_char_boundary(text: &str, index: usize) -> usize {
+pub(super) fn prev_char_boundary(text: &str, index: usize) -> usize {
     let mut i = index.saturating_sub(1);
     while i > 0 && !text.is_char_boundary(i) {
         i -= 1;
@@ -7,7 +8,7 @@ fn prev_char_boundary(text: &str, index: usize) -> usize {
     i
 }
 
-fn next_char_boundary(text: &str, index: usize) -> usize {
+pub(super) fn next_char_boundary(text: &str, index: usize) -> usize {
     let mut i = (index + 1).min(text.len());
     while i < text.len() && !text.is_char_boundary(i) {
         i += 1;
@@ -15,14 +16,14 @@ fn next_char_boundary(text: &str, index: usize) -> usize {
     i
 }
 
-fn byte_index_at_char_col(line: &str, col: usize) -> usize {
+pub(super) fn byte_index_at_char_col(line: &str, col: usize) -> usize {
     line.char_indices()
         .nth(col)
         .map(|(idx, _)| idx)
         .unwrap_or(line.len())
 }
 
-fn wrap_chars(text: &str, max_width: usize) -> Vec<Vec<char>> {
+pub(super) fn wrap_chars(text: &str, max_width: usize) -> Vec<Vec<char>> {
     let mut rows = Vec::new();
     let mut current = Vec::new();
     let mut width = 0usize;

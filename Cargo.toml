@@ -67,7 +67,6 @@ self-replace = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 strip-ansi-escapes = "0.2"
 pulldown-cmark = "0.13"
-nucleo-matcher = "0.3"
 arboard = "3"
 winreg = "0.10"
 

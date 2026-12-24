@@ -1,4 +1,24 @@
-fn compact_topology_label(state: &TuiState) -> Option<String> {
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+use rust_i18n::t;
+use unicode_width::UnicodeWidthStr;
+
+use super::core::{
+    compact_endpoint, configured_tier_effort, configured_tier_model, harness_default_model,
+    truncate_width,
+};
+use crate::strings::{app, bridge};
+use crate::tui_app::state::{ToastKind, TuiState, WorkersFocus};
+use crate::tui_app::theme::{
+    SPINNER, accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_color,
+    text_muted_style, text_strong_style, tool_color, warn_color,
+};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget};
+
+pub(super) fn compact_topology_label(state: &TuiState) -> Option<String> {
     let settings = state
         .session.cached_setup
         .as_ref()
@@ -103,7 +123,7 @@ fn compact_topology_label(state: &TuiState) -> Option<String> {
     Some(parts.join("->"))
 }
 
-fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
+pub(super) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
     let model = state.session.controls.current_model.as_deref().unwrap_or("default");
     let harness = if state.session.harness.is_empty() {
         t!(app::NO_HARNESS).into_owned()
@@ -167,7 +187,7 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
+pub(super) fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
     if area.width == 0 {
         return;
     }

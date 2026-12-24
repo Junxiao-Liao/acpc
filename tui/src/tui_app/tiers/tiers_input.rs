@@ -1,14 +1,11 @@
+pub(crate) use super::tiers_picker_build::{build_default_model_picker, build_tier_model_picker};
 use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, TierMode};
 use acpc_protocol::orchestration::Tier;
 use crossterm::event::{KeyCode, KeyEvent};
 
-use rust_i18n::t;
-
-use crate::strings::tiers;
 use crate::tui_app::input::{FusionApply, UiAction};
-use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget, Overlay, non_empty};
+use crate::tui_app::overlay_state::{ModelPickerState, Overlay, non_empty};
 use crate::tui_app::state::TuiState;
-use crate::tui_app::text_input::TextInput;
 use crate::tui_app::tiers_state::{
     HarnessDropdown, TiersRow, TiersScreen, step_cycle, step_delegation_timeout,
 };
@@ -342,7 +339,7 @@ fn activate_row(screen: &mut TiersScreen, row: TiersRow) -> TiersKeyOutcome {
             let picker = build_tier_model_picker(screen, tier, &harness_id);
             TiersKeyOutcome::Picker(picker)
         }
-        TiersRow::TierEffort(tier) => {
+        TiersRow::TierEffort(_) => {
             step_row_value(screen, row, 1);
             TiersKeyOutcome::None
         }
@@ -370,5 +367,3 @@ fn activate_row(screen: &mut TiersScreen, row: TiersRow) -> TiersKeyOutcome {
         }
     }
 }
-
-include!("tiers_input_part1.rs");

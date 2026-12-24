@@ -181,9 +181,9 @@ pub(crate) fn render_slash_popup(
     let detail_capacity = (anchor.y as usize).saturating_sub(5 + (if use_sections { 1 } else { 0 }));
     let detail_rows = detail_lines(&details, row_width, detail_capacity);
     let mut visible = matches.len().min(8).max(1);
-    let mut height = 0u16;
-    let mut start = 0usize;
-    let mut section_count = 0usize;
+    let mut height;
+    let mut start;
+    let mut section_count;
     loop {
         start = focused.saturating_sub(visible.saturating_sub(1));
         section_count = if use_sections
@@ -379,7 +379,7 @@ pub(crate) fn render_file_popup(
     };
     let mut visible = candidates.len().min(8).max(1);
     let loading_extra = usize::from(loading && !candidates.is_empty());
-    let mut height = 0u16;
+    let mut height;
     loop {
         let content = visible + loading_extra + 1 + detail_rows.len() + 1;
         height = content as u16 + 2;

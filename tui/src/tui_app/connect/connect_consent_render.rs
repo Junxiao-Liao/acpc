@@ -1,4 +1,21 @@
-pub fn render_consent_view(
+use acpc_protocol::capabilities::HarnessLoginStatus;
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+use rust_i18n::t;
+use unicode_width::UnicodeWidthStr;
+
+use crate::strings::connect;
+use crate::tui_app::overlay_state::{RunnerConsent, format_cmd_line};
+use crate::tui_app::theme::{
+    accent_color, accent_style, err_style, ok_style, text_muted_color, text_muted_style,
+    text_strong_style, user_color, warn_style,
+};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, button_span, panel_block};
+
+pub(crate) fn render_consent_view(
     frame: &mut Frame<'_>,
     area: Rect,
     consent: &RunnerConsent,
@@ -69,7 +86,7 @@ pub fn render_consent_view(
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-pub fn render_connect_login_view(
+pub(crate) fn render_connect_login_view(
     frame: &mut Frame<'_>,
     area: Rect,
     harness: &str,

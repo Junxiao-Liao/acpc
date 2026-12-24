@@ -1,13 +1,9 @@
+pub(crate) use super::tiers_screen_impl::{mark_tiers_saved, step_cycle, step_delegation_timeout};
 use std::collections::BTreeMap;
 
-use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, Harness, TierMode};
+use acpc_core::{DelegationPolicy, Harness, TierMode};
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::orchestration::Tier;
-
-use rust_i18n::t;
-
-use crate::strings::tiers;
-use crate::tui_app::background::SetupSnapshot;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TiersRow {
@@ -129,5 +125,3 @@ pub struct TiersScreen {
     pub status: String,
     pub status_is_error: bool,
 }
-
-include!("tiers_state_part1.rs");

@@ -79,7 +79,7 @@ fn e2e_layout_violations(root: &Path) -> Vec<String> {
                 }
                 continue;
             }
-            if !domains.iter().any(|domain| *domain == name.as_str()) {
+            if !domains.contains(&name.as_str()) {
                 violations.push(format!(
                     "{}: unexpected e2e feature directory",
                     relative_slash(root, &path)
@@ -155,6 +155,12 @@ fn scan_rust_attributes(
         if !tests_allowed && (line.contains("#[cfg(test)]") || line.contains("#[test]")) {
             violations.push(format!(
                 "{relative}:{}: unit test forbidden outside e2e/tests",
+                index + 1
+            ));
+        }
+        if product && line.contains("include!(") {
+            violations.push(format!(
+                "{relative}:{}: use semantic submodules instead of include!",
                 index + 1
             ));
         }
@@ -294,8 +300,7 @@ fn mask_rust(text: &str) -> MaskedRust {
             let end = bytes[index..]
                 .iter()
                 .position(|byte| *byte == b'\n')
-                .map(|offset| index + offset)
-                .unwrap_or(bytes.len());
+                .map_or(bytes.len(), |offset| index + offset);
             comments.push((line, column));
             mask_range(&mut masked, index, end);
             advance_position(bytes, index, end, &mut line, &mut column);

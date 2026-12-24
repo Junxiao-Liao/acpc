@@ -1,4 +1,8 @@
-fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics: &RenderMetrics) {
+use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::ui_chrome::ScrollZone;
+
+pub(super) fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics: &RenderMetrics) {
     let max_scroll = metrics
         .hit_map
         .scrollbar_for_zone(zone)
@@ -71,7 +75,7 @@ fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics:
     }
 }
 
-fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_offset: usize) {
+pub(super) fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_offset: usize) {
     let clamped = offset.min(max_offset);
     match zone {
         ScrollZone::Transcript => {
@@ -117,7 +121,7 @@ fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_of
     }
 }
 
-fn point_in_transcript(col: u16, row: u16, metrics: &RenderMetrics) -> bool {
+pub(super) fn point_in_transcript(col: u16, row: u16, metrics: &RenderMetrics) -> bool {
     let area = metrics.transcript_area;
     area.height > 0
         && !metrics.transcript_cache.lines.is_empty()
@@ -127,7 +131,7 @@ fn point_in_transcript(col: u16, row: u16, metrics: &RenderMetrics) -> bool {
         && col < area.x + area.width
 }
 
-fn transcript_pos(col: u16, row: u16, metrics: &RenderMetrics) -> (usize, usize) {
+pub(super) fn transcript_pos(col: u16, row: u16, metrics: &RenderMetrics) -> (usize, usize) {
     let area = metrics.transcript_area;
     let clamped_row = row.clamp(area.y, area.y + area.height.saturating_sub(1));
     let clamped_col = col.clamp(area.x, area.x + area.width.saturating_sub(1));
@@ -137,7 +141,7 @@ fn transcript_pos(col: u16, row: u16, metrics: &RenderMetrics) -> (usize, usize)
     (abs_line, clamped_col.saturating_sub(area.x) as usize)
 }
 
-fn update_selection(
+pub(super) fn update_selection(
     state: &mut TuiState,
     col: u16,
     row: u16,

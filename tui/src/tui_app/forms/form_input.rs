@@ -1,3 +1,4 @@
+use super::form_input_compact::handle_compact_fields_key;
 use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -425,5 +426,3 @@ pub fn activate_question_row(
     }
     UiAction::None
 }
-
-include!("form_input_part1.rs");

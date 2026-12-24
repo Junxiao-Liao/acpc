@@ -1,4 +1,16 @@
-fn diff_detail_lines(diff: &crate::tui_app::state::ToolDiff) -> Vec<ToolLine> {
+use ratatui::style::{Modifier, Style};
+use ratatui::text::Span;
+use rust_i18n::t;
+
+use super::transcript_blocks::{ToolLine, ToolLineKind};
+use crate::strings::app;
+use crate::tui_app::markdown::{render_markdown_wrapped, wrap_source_plain};
+use crate::tui_app::selection::RenderedLine;
+use crate::tui_app::state::TuiState;
+use crate::tui_app::theme::{text_faint_color, text_muted_style};
+use crate::tui_app::transcript_folds::line_count_label;
+
+pub(super) fn diff_detail_lines(diff: &crate::tui_app::state::ToolDiff) -> Vec<ToolLine> {
     let header = if diff.path.is_empty() {
         t!(app::TOOL_DIFF).into_owned()
     } else {
@@ -71,7 +83,7 @@ fn diff_detail_lines(diff: &crate::tui_app::state::ToolDiff) -> Vec<ToolLine> {
     lines
 }
 
-fn concise_detail_indices(lines: &[ToolLine], status: &str) -> Vec<usize> {
+pub(super) fn concise_detail_indices(lines: &[ToolLine], status: &str) -> Vec<usize> {
     const LIMIT: usize = 5;
     let total = lines.len();
     if total <= LIMIT {
@@ -110,7 +122,7 @@ fn concise_detail_indices(lines: &[ToolLine], status: &str) -> Vec<usize> {
     selected
 }
 
-fn append_streaming(
+pub(super) fn append_streaming(
     state: &TuiState,
     wrap_width: usize,
     lines: &mut Vec<RenderedLine>,

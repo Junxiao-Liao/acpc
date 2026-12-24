@@ -1,23 +1,18 @@
+pub(crate) use super::transcript_blocks::wrap_block;
+use super::transcript_live::append_streaming;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
+use ratatui::style::Style;
+use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
-use rust_i18n::t;
-
-use crate::strings::app;
-use crate::tui_app::markdown::{render_markdown_wrapped, wrap_source_plain};
 use crate::tui_app::render_welcome::render_welcome;
 use crate::tui_app::render_workers::render_workers;
 use crate::tui_app::selection::{RenderedLine, apply_transcript_highlight};
-use crate::tui_app::state::{RenderMetrics, TranscriptItem, TuiState};
-use crate::tui_app::theme::{
-    accent_style, err_color, ok_color, text_faint_color, text_muted_style, tool_color, user_color,
-    warn_color,
-};
-use crate::tui_app::transcript_folds::{append_transcript_items, line_count_label};
+use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::theme::text_faint_color;
+use crate::tui_app::transcript_folds::append_transcript_items;
 use crate::tui_app::ui_chrome::{
     DividerId, DividerMetrics, HitTarget, ScrollZone, preserve_inner_spaces, render_divider,
     render_scrollbar_always,
@@ -316,6 +311,3 @@ fn build_transcript_lines(state: &TuiState, wrap_width: usize) -> (Vec<RenderedL
     append_streaming(state, wrap_width, &mut lines, &mut code_blocks);
     (lines, code_blocks)
 }
-
-include!("render_transcript_part1.rs");
-include!("render_transcript_part2.rs");

@@ -1,15 +1,13 @@
+pub(crate) use super::bg_results_apply::apply_bg_result;
 use acpc_core::DEFAULT_MODEL_EFFORT_KEY;
-use acpc_protocol::capabilities::filter_models;
 
 use rust_i18n::t;
 
-use crate::strings::{app, connect, tiers};
-use crate::tui_app::background::{BgResult, FusionOutcome};
+use crate::strings::app;
 use crate::tui_app::connect_state::ConnectScreen;
-use crate::tui_app::overlay_state::{Overlay, format_cmd_line};
-use crate::tui_app::state::{ToastKind, TuiState};
+use crate::tui_app::overlay_state::format_cmd_line;
 
-fn cache_probe_effort(
+pub(super) fn cache_probe_effort(
     efforts: &mut std::collections::BTreeMap<String, String>,
     model_id: String,
     effort: String,
@@ -20,7 +18,7 @@ fn cache_probe_effort(
     efforts.entry(model_id).or_insert(effort);
 }
 
-fn cache_tier_preference(
+pub(super) fn cache_tier_preference(
     snapshot: &mut crate::tui_app::background::SetupSnapshot,
     tier: acpc_protocol::orchestration::Tier,
     harness: &str,
@@ -43,7 +41,7 @@ fn cache_tier_preference(
     }
 }
 
-fn apply_probe_to_connect(
+pub(super) fn apply_probe_to_connect(
     connect: &mut ConnectScreen,
     harness_id: Option<&str>,
     resolved: &acpc_core::Harness,
@@ -108,7 +106,7 @@ fn apply_probe_to_connect(
     false
 }
 
-fn apply_probe_to_tiers(
+pub(super) fn apply_probe_to_tiers(
     screen: &mut crate::tui_app::tiers_state::TiersScreen,
     harness_id: Option<&str>,
     resolved: &acpc_core::Harness,
@@ -149,5 +147,3 @@ fn apply_probe_to_tiers(
         }
     }
 }
-
-include!("bg_results_part1.rs");

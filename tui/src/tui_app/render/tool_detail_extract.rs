@@ -1,4 +1,9 @@
-fn primary_input_fields(input: &Value, kind: Option<&str>) -> (Option<String>, Option<String>) {
+use serde_json::Value;
+
+use crate::tui_app::state::ToolDiff;
+use super::tool_detail::TOOL_OUTPUT_CAP;
+
+pub(super) fn primary_input_fields(input: &Value, kind: Option<&str>) -> (Option<String>, Option<String>) {
     if let Some(text) = input.as_str() {
         return (Some(text.to_owned()), None);
     }
@@ -54,7 +59,7 @@ fn is_command_kind(kind: &str) -> bool {
         .any(|needle| lower.contains(needle))
 }
 
-fn collect_locations(value: Option<&Value>, locations: &mut Vec<String>) {
+pub(super) fn collect_locations(value: Option<&Value>, locations: &mut Vec<String>) {
     let Some(value) = value else {
         return;
     };
@@ -98,7 +103,7 @@ fn collect_locations(value: Option<&Value>, locations: &mut Vec<String>) {
     }
 }
 
-fn collect_diffs(value: Option<&Value>, diffs: &mut Vec<ToolDiff>) {
+pub(super) fn collect_diffs(value: Option<&Value>, diffs: &mut Vec<ToolDiff>) {
     let Some(value) = value else {
         return;
     };
@@ -199,7 +204,7 @@ fn collect_diff_paths(value: Option<&Value>, paths: &mut Vec<String>) {
     }
 }
 
-fn dedupe_strings(values: Vec<String>) -> Vec<String> {
+pub(super) fn dedupe_strings(values: Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
     for value in values {
         if !out.contains(&value) {
@@ -209,7 +214,7 @@ fn dedupe_strings(values: Vec<String>) -> Vec<String> {
     out
 }
 
-fn dedupe_diffs(values: Vec<ToolDiff>) -> Vec<ToolDiff> {
+pub(super) fn dedupe_diffs(values: Vec<ToolDiff>) -> Vec<ToolDiff> {
     let mut out = Vec::new();
     for value in values {
         if !out.contains(&value) {
@@ -219,7 +224,7 @@ fn dedupe_diffs(values: Vec<ToolDiff>) -> Vec<ToolDiff> {
     out
 }
 
-fn format_input(input: &Value) -> Option<String> {
+pub(super) fn format_input(input: &Value) -> Option<String> {
     if input.is_null() {
         return None;
     }

@@ -1,13 +1,13 @@
 use std::borrow::Cow;
 
-use acpc_core::RegistryResolution;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
+use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 
+use super::connect_registry_render::render_registry_pane;
 use crate::strings::{app, connect};
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::connect_form_render::{
@@ -17,8 +17,8 @@ use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::overlay_state::format_cmd_line;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{
-    SPINNER, accent_color, accent_style, err_color, ok_color, row_focus_bg, surface_bg, text_color,
-    text_faint_color, text_muted_color, text_muted_style, tool_color, warn_color,
+    SPINNER, accent_color, accent_style, err_color, ok_color, text_color, text_faint_color,
+    text_muted_color, text_muted_style, tool_color,
 };
 use crate::tui_app::ui_chrome::{
     DividerId, DividerMetrics, HitMap, HitTarget, ScrollZone, full_row, render_divider,
@@ -216,7 +216,7 @@ fn render_connect_panes(
     }
 }
 
-fn render_pane_header(frame: &mut Frame<'_>, area: Rect, title: &str, focused: bool) {
+pub(super) fn render_pane_header(frame: &mut Frame<'_>, area: Rect, title: &str, focused: bool) {
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(
@@ -408,5 +408,3 @@ fn render_configured_pane(
         hit_map.push_scrollbar(ScrollZone::ConnectLeft, sb);
     }
 }
-
-include!("connect_render_part1.rs");

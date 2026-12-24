@@ -1,3 +1,14 @@
+use std::collections::BTreeMap;
+
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, TierMode};
+use acpc_protocol::capabilities::SessionConfigChoice;
+use acpc_protocol::orchestration::Tier;
+use rust_i18n::t;
+
+use super::tiers_state::{HarnessDefaultDraft, TiersDraft, TiersRow, TiersScreen};
+use crate::strings::tiers;
+use crate::tui_app::background::SetupSnapshot;
+
 impl TiersScreen {
     pub fn empty() -> Self {
         Self {
@@ -300,7 +311,7 @@ impl TiersScreen {
     }
 }
 
-pub fn step_cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: isize) -> T {
+pub(crate) fn step_cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: isize) -> T {
     if options.is_empty() {
         return current;
     }
@@ -313,7 +324,7 @@ pub fn step_cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: isize) 
     options[next as usize]
 }
 
-pub fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
+pub(crate) fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
     let current = current.clamp(
         1,
         acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,
@@ -336,7 +347,7 @@ pub fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
     step_cycle(&options, current, delta)
 }
 
-pub fn mark_tiers_saved(
+pub(crate) fn mark_tiers_saved(
     state: &mut crate::tui_app::state::TuiState,
     apply: &crate::tui_app::input::FusionApply,
 ) {

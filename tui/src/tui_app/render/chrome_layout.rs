@@ -1,4 +1,12 @@
-pub fn compose_lr_line(
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use unicode_width::UnicodeWidthStr;
+
+use super::ui_chrome::{EMPTY_GUTTER, FOCUS_GUTTER, accent_color, accent_style, row_focus_bg, surface_bg, text_faint_color, text_muted_color};
+
+pub(crate) fn compose_lr_line(
     mut left: Vec<Span<'static>>,
     right: Vec<Span<'static>>,
     width: usize,
@@ -13,7 +21,7 @@ pub fn compose_lr_line(
     Line::from(left)
 }
 
-pub fn styled_field_row(
+pub(crate) fn styled_field_row(
     focused: bool,
     width: usize,
     label: &str,

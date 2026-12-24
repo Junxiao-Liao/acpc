@@ -1,4 +1,24 @@
-fn render_registry_pane(
+use acpc_core::RegistryResolution;
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Paragraph, Wrap};
+use rust_i18n::t;
+
+use super::connect_render::render_pane_header;
+use crate::strings::connect;
+use crate::tui_app::background::PendingOpKind;
+use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
+use crate::tui_app::overlay_state::format_cmd_line;
+use crate::tui_app::state::TuiState;
+use crate::tui_app::theme::{
+    SPINNER, accent_color, ok_color, row_focus_bg, surface_bg, text_faint_color,
+    text_muted_color, warn_color,
+};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, full_row, render_scrollbar};
+
+pub(super) fn render_registry_pane(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,

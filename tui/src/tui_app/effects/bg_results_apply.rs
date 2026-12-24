@@ -1,4 +1,14 @@
-pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
+use acpc_core::DEFAULT_MODEL_EFFORT_KEY;
+use acpc_protocol::capabilities::filter_models;
+use rust_i18n::t;
+
+use super::bg_results::{apply_probe_to_connect, apply_probe_to_tiers, cache_probe_effort, cache_tier_preference};
+use crate::strings::{app, connect, tiers};
+use crate::tui_app::background::{BgResult, FusionOutcome};
+use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::state::{ToastKind, TuiState};
+
+pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
     match result {
         BgResult::FileIndexLoaded { scan_id, outcome } => {
             if scan_id != state.composer.file_scan_generation {

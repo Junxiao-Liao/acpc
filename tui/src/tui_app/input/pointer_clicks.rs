@@ -1,3 +1,4 @@
+use super::pointer_folds::toggle_thought_fold;
 use acpc_protocol::elicitation::FormDecision;
 
 use rust_i18n::t;
@@ -489,4 +490,3 @@ pub fn dispatch_click(
         _ => UiAction::None,
     }
 }
-include!("pointer_clicks_part1.rs");

@@ -1,9 +1,12 @@
 pub(crate) mod core;
 pub(crate) use core::*;
+mod key_dispatch;
 pub(crate) mod input_overlays;
 pub(crate) mod input_clipboard;
 pub(crate) mod pointer;
+mod pointer_scroll;
 pub(crate) mod pointer_clicks;
+mod pointer_folds;
 pub(crate) mod pointer_connect_clicks;
 pub(crate) mod pointer_tiers_clicks;
 pub(crate) mod text_input;

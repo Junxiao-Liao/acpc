@@ -1,3 +1,4 @@
+pub(crate) use super::chrome_layout::{compose_lr_line, preserve_inner_spaces, styled_field_row};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -8,7 +9,7 @@ use unicode_width::UnicodeWidthStr;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::theme::{
+pub(super) use crate::tui_app::theme::{
     CRUMB_SEP, DIVIDER_ACTIVE, DIVIDER_IDLE, EMPTY_GUTTER, FOCUS_GUTTER, HAIRLINE, SCROLL_THUMB,
     SCROLL_TRACK, accent_color, accent_style, border_color, border_focus_color, canvas_bg,
     row_focus_bg, scroll_thumb_color, scroll_track_color, surface_bg, text_faint_color,
@@ -421,5 +422,3 @@ pub fn button_span(label: &str, focused: bool, accent: Color) -> Span<'static> {
         )
     }
 }
-
-include!("ui_chrome_part1.rs");

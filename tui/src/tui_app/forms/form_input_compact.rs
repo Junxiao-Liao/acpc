@@ -1,4 +1,11 @@
-fn handle_compact_fields_key(
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::form_input::submit_form;
+use crate::tui_app::form_state::{FormFieldKind, FormState};
+use crate::tui_app::input::UiAction;
+use crate::tui_app::state::TuiState;
+
+pub(super) fn handle_compact_fields_key(
     form: &mut FormState,
     state: &mut TuiState,
     key: KeyEvent,

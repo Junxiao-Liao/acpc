@@ -1,6 +1,7 @@
 pub(crate) mod form_actions;
 pub(crate) mod form_build;
 pub(crate) mod form_input;
+mod form_input_compact;
 pub(crate) mod form_input_connect;
 pub(crate) mod form_state;
 pub(crate) mod harness_form_state;

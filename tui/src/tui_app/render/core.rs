@@ -1,13 +1,14 @@
+use super::chrome_bars::{render_header, render_status_bar};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
+use ratatui::text::Span;
 use ratatui::widgets::{Block, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
 use rust_i18n::t;
 
-use crate::strings::{app, bridge};
+use crate::strings::app;
 use crate::tui_app::commands::visible_slash_matches;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render_approval::{
@@ -17,12 +18,8 @@ use crate::tui_app::render_overlays::render_overlay;
 use crate::tui_app::render_popups::{render_file_popup, render_slash_popup};
 use crate::tui_app::render_transcript::render_body;
 use crate::tui_app::screen_selection::apply_screen_highlight;
-use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState, WorkersFocus};
-use crate::tui_app::theme::{
-    SPINNER, accent_color, accent_style, border_color, border_focus_color, err_color, ok_color,
-    text_faint_color, text_muted_color, text_muted_style, text_strong_style, tool_color,
-    warn_color,
-};
+use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::theme::{accent_color, accent_style, border_color, border_focus_color};
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone};
 use crate::tui_app::ui_hover::apply_hover_highlight;
 
@@ -298,7 +295,7 @@ fn tier_preference<'a>(
         .map(|(_, values)| values)
 }
 
-fn configured_tier_model<'a>(
+pub(super) fn configured_tier_model<'a>(
     state: &'a TuiState,
     tier: acpc_protocol::orchestration::Tier,
     harness: &str,
@@ -331,7 +328,7 @@ fn configured_tier_model<'a>(
         })
 }
 
-fn harness_default_model<'a>(state: &'a TuiState, harness: &str) -> Option<&'a str> {
+pub(super) fn harness_default_model<'a>(state: &'a TuiState, harness: &str) -> Option<&'a str> {
     state
         .session.cached_setup
         .as_ref()?
@@ -341,7 +338,7 @@ fn harness_default_model<'a>(state: &'a TuiState, harness: &str) -> Option<&'a s
         .and_then(|(_, harness)| harness.default_model())
 }
 
-fn configured_tier_effort<'a>(
+pub(super) fn configured_tier_effort<'a>(
     state: &'a TuiState,
     tier: acpc_protocol::orchestration::Tier,
     harness: &str,
@@ -359,7 +356,7 @@ fn short_model_id(model: &str) -> &str {
         .unwrap_or(model)
 }
 
-fn compact_endpoint(harness: &str, model: Option<&str>, effort: Option<&str>) -> String {
+pub(super) fn compact_endpoint(harness: &str, model: Option<&str>, effort: Option<&str>) -> String {
     let mut out = harness.to_owned();
     if let Some(model) = model.filter(|value| !value.is_empty()) {
         out.push(':');
@@ -371,5 +368,3 @@ fn compact_endpoint(harness: &str, model: Option<&str>, effort: Option<&str>) ->
     }
     out
 }
-
-include!("core_part1.rs");
