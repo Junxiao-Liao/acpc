@@ -1,3 +1,10 @@
+#![expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "a panic is how a rule check reports an unreadable repository"
+)]
+
 mod static_rules;
 
 #[test]

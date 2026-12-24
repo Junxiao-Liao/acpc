@@ -1,3 +1,10 @@
+#![expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "a panic is how an E2E scenario reports a failed expectation"
+)]
+
 pub mod bottom_bar;
 pub mod cli_progress;
 pub mod commands;

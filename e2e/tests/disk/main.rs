@@ -1,3 +1,9 @@
+#![expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "a panic is how an E2E scenario reports a failed expectation"
+)]
+
 pub mod host_session_deletion;
 pub mod leases_and_wire;
 pub mod retention_gc;

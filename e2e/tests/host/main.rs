@@ -1,3 +1,9 @@
+#![expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "a panic is how an E2E scenario reports a failed expectation"
+)]
+
 pub mod fd_churn;
 pub mod file_search;
 pub mod local_process;
