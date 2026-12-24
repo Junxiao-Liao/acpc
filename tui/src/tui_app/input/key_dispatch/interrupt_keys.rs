@@ -1,0 +1,50 @@
+use std::time::{Duration, Instant};
+
+use rust_i18n::t;
+
+use crate::strings::app;
+use crate::tui_app::input::UiAction;
+use crate::tui_app::input_clipboard::copy_active_selection;
+use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+
+pub(super) fn handle_interrupt_key(state: &mut TuiState, metrics: &RenderMetrics) -> UiAction {
+    if copy_active_selection(state, metrics) || state.cancel_pending_op() {
+        return UiAction::None;
+    }
+    if let Some(overlay) = &state.overlay.overlay {
+        if matches!(overlay, Overlay::Connect(connect) if connect.first_run && connect.configured.is_empty())
+        {
+            return UiAction::Quit;
+        }
+        state.overlay.overlay = None;
+        arm_quit_confirmation(state, Instant::now());
+        return UiAction::None;
+    }
+    if state.session.active_turn.is_some() {
+        state.notifications.last_ctrl_c = None;
+        return UiAction::CancelTurn;
+    }
+    if !state.composer.editor.is_empty() {
+        state.composer.editor.clear();
+        state.composer.slash_selected = 0;
+        state.notifications.last_ctrl_c = None;
+        state.set_toast(t!(app::DRAFT_CLEARED).into_owned(), ToastKind::Info);
+        return UiAction::None;
+    }
+    let now = Instant::now();
+    if state
+        .notifications
+        .last_ctrl_c
+        .is_some_and(|prev| now.duration_since(prev) <= Duration::from_secs(2))
+    {
+        return UiAction::Quit;
+    }
+    arm_quit_confirmation(state, now);
+    UiAction::None
+}
+
+fn arm_quit_confirmation(state: &mut TuiState, now: Instant) {
+    state.notifications.last_ctrl_c = Some(now);
+    state.set_toast(t!(app::PRESS_CTRL_C_AGAIN).into_owned(), ToastKind::Info);
+}

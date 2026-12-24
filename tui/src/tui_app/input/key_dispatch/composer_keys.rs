@@ -1,0 +1,208 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use rust_i18n::t;
+
+use crate::strings::app;
+use crate::tui_app::composer_commands::{dispatch_composer_line, record_prompt_history};
+use crate::tui_app::input::UiAction;
+use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+
+pub(super) fn handle_control_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
+    match key.code {
+        KeyCode::Char('o') => toggle_transcript_detail(state),
+        KeyCode::Char('f') => return UiAction::OpenFormOverlay,
+        KeyCode::Left => state.composer.editor.move_word_left(),
+        KeyCode::Right => state.composer.editor.move_word_right(),
+        KeyCode::Home => state.composer.editor.set_cursor(0),
+        KeyCode::End => state.composer.editor.move_document_end(),
+        KeyCode::Backspace | KeyCode::Char('w' | 'h') => delete_word_back(state),
+        KeyCode::Delete => delete_word_forward(state),
+        KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::SHIFT) => redo_edit(state),
+        KeyCode::Char('z') => {
+            state.composer.editor.undo();
+            state.composer.slash_selected = 0;
+        }
+        KeyCode::Char('Z' | 'y') => redo_edit(state),
+        _ => {}
+    }
+    UiAction::None
+}
+
+pub(super) fn handle_alt_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
+    match key.code {
+        KeyCode::Char('w' | 'W') => state.toggle_workers_focus(),
+        KeyCode::Left => state.composer.editor.move_word_left(),
+        KeyCode::Right => state.composer.editor.move_word_right(),
+        KeyCode::Backspace => delete_word_back(state),
+        KeyCode::Delete | KeyCode::Char('d') => delete_word_forward(state),
+        KeyCode::Enter => state.composer.editor.insert_char('\n'),
+        _ => {}
+    }
+    UiAction::None
+}
+
+pub(super) fn handle_composer_key(
+    state: &mut TuiState,
+    key: KeyEvent,
+    metrics: &RenderMetrics,
+) -> UiAction {
+    match key.code {
+        KeyCode::BackTab => return UiAction::CycleMode,
+        KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => return UiAction::CycleMode,
+        KeyCode::Esc => return cancel_running_work(state),
+        KeyCode::PageUp => return page_transcript_up(state, metrics),
+        KeyCode::PageDown => state.scroll_transcript_by(metrics, 8),
+        KeyCode::Home => return move_to_start(state, metrics),
+        KeyCode::End => return move_to_end(state),
+        KeyCode::Left => state.composer.editor.move_left(),
+        KeyCode::Right => state.composer.editor.move_right(),
+        KeyCode::Up => move_up_or_recall_older_prompt(state),
+        KeyCode::Down => move_down_or_recall_newer_prompt(state),
+        KeyCode::Enter if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            state.composer.editor.insert_char('\n');
+        }
+        KeyCode::Enter => return submit_draft(state),
+        KeyCode::Backspace => {
+            state.composer.editor.backspace();
+            reset_popup_selections(state);
+        }
+        KeyCode::Delete => {
+            state.composer.editor.delete();
+            reset_popup_selections(state);
+        }
+        KeyCode::Char(ch) => {
+            state.composer.editor.insert_char(ch);
+            reset_popup_selections(state);
+        }
+        _ => {}
+    }
+    UiAction::None
+}
+
+fn toggle_transcript_detail(state: &mut TuiState) {
+    state.streaming.full_detail = !state.streaming.full_detail;
+    state.bump_transcript();
+    let label = if state.streaming.full_detail {
+        t!(app::FULL_DETAIL)
+    } else {
+        t!(app::CONCISE_DETAIL)
+    };
+    state.set_toast(
+        t!(app::TRANSCRIPT_TOAST, label = label).into_owned(),
+        ToastKind::Info,
+    );
+}
+
+fn delete_word_back(state: &mut TuiState) {
+    state.composer.editor.delete_word_back();
+    state.composer.slash_selected = 0;
+}
+
+fn delete_word_forward(state: &mut TuiState) {
+    state.composer.editor.delete_word_forward();
+    state.composer.slash_selected = 0;
+}
+
+fn redo_edit(state: &mut TuiState) {
+    state.composer.editor.redo();
+    state.composer.slash_selected = 0;
+}
+
+fn reset_popup_selections(state: &mut TuiState) {
+    state.composer.slash_selected = 0;
+    state.composer.file_popup_selected = 0;
+}
+
+fn cancel_running_work(state: &mut TuiState) -> UiAction {
+    if !state.cancel_pending_op() && state.session.active_turn.is_some() {
+        UiAction::CancelTurn
+    } else {
+        UiAction::None
+    }
+}
+
+fn page_transcript_up(state: &mut TuiState, metrics: &RenderMetrics) -> UiAction {
+    state.scroll_transcript_by(metrics, -8);
+    if !state.viewport.follow_tail
+        && state.viewport.scroll_top == 0
+        && state.session.session_history.can_load_older()
+    {
+        UiAction::LoadOlderHistory
+    } else {
+        UiAction::None
+    }
+}
+
+fn move_to_start(state: &mut TuiState, metrics: &RenderMetrics) -> UiAction {
+    if !state.composer.editor.is_empty() {
+        state.composer.editor.move_line_start();
+        return UiAction::None;
+    }
+    state.scroll_transcript_to(0, metrics);
+    if state.session.session_history.can_load_older() {
+        UiAction::LoadOlderHistory
+    } else {
+        UiAction::None
+    }
+}
+
+fn move_to_end(state: &mut TuiState) -> UiAction {
+    if !state.composer.editor.is_empty() {
+        state.composer.editor.move_line_end();
+        return UiAction::None;
+    }
+    if state.session.session_history.truncated_newer {
+        return UiAction::JumpLatestHistory;
+    }
+    state.scroll_transcript_bottom();
+    UiAction::None
+}
+
+fn move_up_or_recall_older_prompt(state: &mut TuiState) {
+    if !state.composer.editor.is_on_first_line() {
+        state.composer.editor.move_up();
+        return;
+    }
+    let Some(last) = state.composer.history.len().checked_sub(1) else {
+        return;
+    };
+    let older = state
+        .composer
+        .history_index
+        .map_or(last, |index| index.saturating_sub(1));
+    state.composer.history_index = Some(older);
+    if let Some(prompt) = state.composer.history.get(older) {
+        state.composer.editor.set_text(prompt.clone());
+    }
+}
+
+fn move_down_or_recall_newer_prompt(state: &mut TuiState) {
+    if !state.composer.editor.is_on_last_line() {
+        state.composer.editor.move_down();
+        return;
+    }
+    let Some(index) = state.composer.history_index else {
+        if state.workers_pane_visible() {
+            state.focus_workers_badge();
+        }
+        return;
+    };
+    if let Some(prompt) = state.composer.history.get(index + 1) {
+        state.composer.history_index = Some(index + 1);
+        state.composer.editor.set_text(prompt.clone());
+    } else {
+        state.composer.history_index = None;
+        state.composer.editor.clear();
+    }
+}
+
+fn submit_draft(state: &mut TuiState) -> UiAction {
+    let text = state.composer.editor.take_trimmed();
+    state.composer.history_index = None;
+    state.composer.slash_selected = 0;
+    state.composer.slash_popup_dismissed = None;
+    if text.is_empty() {
+        return UiAction::None;
+    }
+    record_prompt_history(state, &text);
+    dispatch_composer_line(state, &text)
+}
