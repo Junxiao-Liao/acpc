@@ -61,7 +61,13 @@ fn excluded_directory(path: &Path) -> bool {
         .is_some_and(|name| {
             matches!(
                 name,
-                ".git" | "target" | "node_modules" | "dist" | "release-dist" | "test-results" | "playwright-report"
+                ".git"
+                    | "target"
+                    | "node_modules"
+                    | "dist"
+                    | "release-dist"
+                    | "test-results"
+                    | "playwright-report"
             )
         })
 }

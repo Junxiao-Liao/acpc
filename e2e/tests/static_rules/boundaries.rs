@@ -111,13 +111,7 @@ fn error_classifier_violations(sources: &[SourceFile]) -> Vec<String> {
 
 fn protocol_purity_violations(root: &Path, sources: &[SourceFile]) -> Vec<String> {
     let forbidden_tokens = [
-        "std::fs",
-        "std::net",
-        "tokio::",
-        "reqwest",
-        "axum",
-        "turso",
-        "toasty",
+        "std::fs", "std::net", "tokio::", "reqwest", "axum", "turso", "toasty",
     ];
     let mut violations = Vec::new();
     for source in sources
@@ -161,9 +155,9 @@ fn dependency_hygiene_violations(root: &Path) -> Vec<String> {
     let uses_ring = manifests
         .iter()
         .any(|manifest| ring_pattern.is_match(manifest));
-    let uses_aws_lc = manifests.iter().any(|manifest| {
-        manifest.contains("aws_lc_rs") || manifest.contains("aws-lc-rs")
-    });
+    let uses_aws_lc = manifests
+        .iter()
+        .any(|manifest| manifest.contains("aws_lc_rs") || manifest.contains("aws-lc-rs"));
     if uses_ring && uses_aws_lc {
         violations.push(
             "Cargo.toml: production TLS crypto must use aws-lc-rs without a duplicate ring backend"
@@ -263,10 +257,7 @@ fn cross_platform_control_violations(
     violations
 }
 
-fn platform_command_violations(
-    source: &SourceFile,
-    command_pattern: &regex::Regex,
-) -> Vec<String> {
+fn platform_command_violations(source: &SourceFile, command_pattern: &regex::Regex) -> Vec<String> {
     source
         .text
         .lines()
@@ -297,7 +288,8 @@ fn desktop_control_violations(root: &Path) -> Vec<String> {
             continue;
         }
         let relative = relative_slash(root, &entry);
-        let resolver = relative.contains("binary_resolver") || relative.contains("host_binary_resolver");
+        let resolver =
+            relative.contains("binary_resolver") || relative.contains("host_binary_resolver");
         let text = read_text(&entry);
         if text.contains("acpc-linux-") && !resolver {
             violations.push(format!(

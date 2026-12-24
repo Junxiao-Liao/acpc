@@ -81,7 +81,9 @@ fn rust_file_violations(
         }
         let masked = mask_rust(&text);
         for (line, column) in &masked.comments {
-            violations.push(format!("{relative}:{line}:{column}: Rust comment forbidden"));
+            violations.push(format!(
+                "{relative}:{line}:{column}: Rust comment forbidden"
+            ));
         }
         scan_rust_attributes(
             &relative,
@@ -288,13 +290,7 @@ fn mask_range(masked: &mut [u8], start: usize, end: usize) {
     }
 }
 
-fn advance_position(
-    bytes: &[u8],
-    start: usize,
-    end: usize,
-    line: &mut usize,
-    column: &mut usize,
-) {
+fn advance_position(bytes: &[u8], start: usize, end: usize, line: &mut usize, column: &mut usize) {
     for byte in &bytes[start..end] {
         if *byte == b'\n' {
             *line += 1;
@@ -397,7 +393,20 @@ fn char_literal_end(bytes: &[u8], start: usize) -> Option<usize> {
         } else if byte.is_ascii_whitespace()
             || matches!(
                 byte,
-                b',' | b';' | b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'=' | b'<' | b'>' | b'+' | b'-' | b'*' | b'/'
+                b',' | b';'
+                    | b'('
+                    | b')'
+                    | b'['
+                    | b']'
+                    | b'{'
+                    | b'}'
+                    | b'='
+                    | b'<'
+                    | b'>'
+                    | b'+'
+                    | b'-'
+                    | b'*'
+                    | b'/'
             )
         {
             return None;
