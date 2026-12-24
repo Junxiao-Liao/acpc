@@ -14,3 +14,4 @@ pub mod cloud_capacity_requires_target_model_budgets;
 pub mod cloud_compaction_reuses_summaries_and_enforces_capacity;
 pub mod cloud_index_repair_survives_deleted_and_damaged_rows;
 pub mod cloud_crash_attempt_becomes_unknown_after_restart;
+pub mod cloud_delete_removes_rows_and_workspace;
