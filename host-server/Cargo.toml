@@ -3,6 +3,9 @@ name = "acpc-host-server"
 version.workspace = true
 edition.workspace = true
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "acpc-host"
 path = "src/main.rs"
