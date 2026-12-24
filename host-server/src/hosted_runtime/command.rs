@@ -1,3 +1,4 @@
+use std::path::Path;
 #[cfg(feature = "cloud-catalog")]
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -38,7 +39,13 @@ impl ContainerCommands {
 
     #[cfg(feature = "cloud-catalog")]
     pub(super) fn with_workspace(mut self, lease: &WorkspaceLease) -> Self {
-        self.name = format!("acpc-workspace-{}", lease.chat);
+        let chat = lease.chat.to_string().chars().take(8).collect::<String>();
+        let attempt = Uuid::new_v4()
+            .to_string()
+            .chars()
+            .take(8)
+            .collect::<String>();
+        self.name = format!("acpc-ws-{chat}-{attempt}");
         self.workspace = Some(WorkspaceMount {
             mount: lease.mount.clone(),
             cidfile: lease.cidfile.clone(),
@@ -115,6 +122,9 @@ impl ContainerCommands {
         }
         #[cfg(not(feature = "cloud-catalog"))]
         process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=64m");
+        process
+            .arg("--label")
+            .arg(format!("io.acpc.owner_pid={}", std::process::id()));
         process.args([
             "--env=HOME=/tmp",
             "--workdir=/workspace",
@@ -124,6 +134,79 @@ impl ContainerCommands {
         ]);
         process.args(&self.runtime.args);
         process
+    }
+
+    pub(super) async fn sweep_orphans(&self, workspace_root: Option<&Path>) {
+        let mut cli = self.podman();
+        cli.args([
+            "ps",
+            "--all",
+            "--filter",
+            "label=io.acpc.role=hosted",
+            "--format",
+            "{{.ID}} {{.Names}}",
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+        let output = tokio::time::timeout(Duration::from_secs(10), cli.output()).await;
+        let Ok(Ok(output)) = output else { return };
+        if !output.status.success() {
+            return;
+        }
+        let Ok(listing) = String::from_utf8(output.stdout) else {
+            return;
+        };
+        for line in listing.lines() {
+            let mut fields = line.split_whitespace();
+            let (Some(id), Some(name)) = (fields.next(), fields.next()) else {
+                continue;
+            };
+            if !name.starts_with("acpc-hosted-")
+                && !name.starts_with("acpc-ws-")
+                && !name.starts_with("acpc-workspace-")
+            {
+                continue;
+            }
+            if self.container_orphaned(id).await {
+                self.remove_exact(id).await;
+            }
+        }
+        if let Some(root) = workspace_root {
+            sweep_cidfiles(root).await;
+        }
+    }
+
+    async fn container_orphaned(&self, id: &str) -> bool {
+        let mut cli = self.podman();
+        cli.args([
+            "inspect",
+            "--format",
+            "{{json .Config.Labels}}|{{.State.Running}}",
+            id,
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+        let output = tokio::time::timeout(Duration::from_secs(10), cli.output()).await;
+        let Ok(Ok(output)) = output else { return false };
+        if !output.status.success() {
+            return false;
+        }
+        let Ok(inspected) = String::from_utf8(output.stdout) else {
+            return false;
+        };
+        let Some((labels, running)) = inspected.trim().split_once('|') else {
+            return false;
+        };
+        let running = running == "true";
+        let labels = serde_json::from_str::<serde_json::Value>(labels).unwrap_or_default();
+        let owner = labels
+            .get("io.acpc.owner_pid")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|pid| pid.parse::<u32>().ok());
+        match owner {
+            Some(pid) => !owner_alive(pid),
+            None => !running,
+        }
     }
 
     pub(super) async fn remove(self) {
@@ -154,5 +237,24 @@ impl ContainerCommands {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let _ = tokio::time::timeout(Duration::from_secs(10), cli.output()).await;
+    }
+}
+
+fn owner_alive(pid: u32) -> bool {
+    pid == std::process::id() || Path::new("/proc").join(pid.to_string()).is_dir()
+}
+
+async fn sweep_cidfiles(root: &Path) {
+    let Ok(mut entries) = tokio::fs::read_dir(root).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        if entry
+            .path()
+            .extension()
+            .is_some_and(|extension| extension == "cid")
+        {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+        }
     }
 }

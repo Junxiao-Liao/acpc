@@ -24,9 +24,14 @@ pub(crate) struct HostedRuntime(RuntimeConfig);
 impl HostedRuntime {
     pub(crate) async fn open(path: &Path) -> anyhow::Result<Self> {
         let config = config::read(path).await?;
-        ContainerCommands::new(config.clone())
-            .require_rootless()
-            .await?;
+        let commands = ContainerCommands::new(config.clone());
+        commands.require_rootless().await?;
+        #[cfg(feature = "cloud-catalog")]
+        commands
+            .sweep_orphans(config.workspace_root.as_deref())
+            .await;
+        #[cfg(not(feature = "cloud-catalog"))]
+        commands.sweep_orphans(None).await;
         Ok(Self(config))
     }
 
