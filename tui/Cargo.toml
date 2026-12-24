@@ -21,10 +21,23 @@ reqwest.workspace = true
 rust-i18n.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+self-replace.workspace = true
+tar.workspace = true
+flate2.workspace = true
+zip.workspace = true
+tempfile.workspace = true
+url.workspace = true
+strip-ansi-escapes.workspace = true
+pulldown-cmark.workspace = true
+nucleo-matcher.workspace = true
+arboard.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
 tokio-util.workspace = true
-unicode-segmentation = "1.13"
+unicode-segmentation.workspace = true
 unicode-width.workspace = true
 uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
