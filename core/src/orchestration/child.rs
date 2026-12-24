@@ -148,9 +148,10 @@ fn append_session_brief(
     delegation: &mut crate::orchestration::control::SessionDelegation,
     brief: &str,
 ) {
-    delegation.instructions = append_block(&delegation.instructions, brief);
     if let Some(prompt) = delegation.system_prompt.as_mut() {
         *prompt = append_block(prompt, brief);
+    } else {
+        delegation.instructions = append_block(&delegation.instructions, brief);
     }
 }
 
