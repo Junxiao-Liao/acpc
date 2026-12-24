@@ -3,10 +3,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { test, expect, _electron } from '@playwright/test'
-
-import { debugBinary, mockDirectoryChooser, openLocalWindow, packagedExecutable } from './desktop_helpers'
+import { _electron, expect, test } from '@playwright/test'
 import type { ElectronApp } from './desktop_helpers'
+import {
+  debugBinary,
+  mockDirectoryChooser,
+  openLocalWindow,
+  packagedExecutable,
+} from './desktop_helpers'
 
 test.setTimeout(90_000)
 
@@ -38,22 +42,35 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       forbid_replay_from: true,
       steps: [{ type: 'finish' }],
     },
-    prompts: [{ steps: [
-      { type: 'text', text: 'fixture running' },
-      { type: 'wait_cancel' },
-      { type: 'finish', stop_reason: 'cancelled' },
-    ] }],
+    prompts: [
+      {
+        steps: [
+          { type: 'text', text: 'fixture running' },
+          { type: 'wait_cancel' },
+          { type: 'finish', stop_reason: 'cancelled' },
+        ],
+      },
+    ],
   }
   execFileSync(acpcBin, [
-    '--data-dir', data,
-    'harness', 'add', 'fixture', fakeAcp,
-    '--env', `ACPC_FAKE_SCENARIO=${JSON.stringify(scenario)}`,
+    '--data-dir',
+    data,
+    'harness',
+    'add',
+    'fixture',
+    fakeAcp,
+    '--env',
+    `ACPC_FAKE_SCENARIO=${JSON.stringify(scenario)}`,
     '--default',
   ])
   const executable = packagedExecutable()
   let electronApp: ElectronApp | undefined
   try {
-    const app = await _electron.launch({ executablePath: executable, chromiumSandbox: true, args: [`--user-data-dir=${path.join(root, 'electron-data')}`] })
+    const app = await _electron.launch({
+      executablePath: executable,
+      chromiumSandbox: true,
+      args: [`--user-data-dir=${path.join(root, 'electron-data')}`],
+    })
     electronApp = app
     const launcher = await app.firstWindow()
     await mockDirectoryChooser(app, [
@@ -84,15 +101,20 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     await expect(local.getByLabel('Conversation details')).toHaveCount(0)
 
     const isolation = await local.evaluate(() => {
-      const target = window as Window & Record<string, unknown>
+      const target = window as unknown as Record<string, unknown>
       const exposed = target.acpcLocal
-      const exposedObject = typeof exposed === 'object' && exposed !== null ? exposed as Record<string, unknown> : null
+      const exposedObject =
+        typeof exposed === 'object' && exposed !== null
+          ? (exposed as Record<string, unknown>)
+          : null
       return {
         require: typeof target.require === 'undefined',
         process: typeof target.process === 'undefined',
         acpcLauncher: typeof target.acpcLauncher === 'undefined',
         keys: exposedObject !== null ? Object.keys(exposedObject).sort() : null,
-        functions: exposedObject !== null && Object.values(exposedObject).every((value) => typeof value === 'function'),
+        functions:
+          exposedObject !== null &&
+          Object.values(exposedObject).every((value) => typeof value === 'function'),
       }
     })
     expect(isolation.require).toBe(true)
@@ -147,15 +169,22 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     expect(alive(pid)).toBe(true)
     await local.close()
     await expect.poll(() => alive(pid), { timeout: 20_000 }).toBe(false)
-    await expect.poll(() => app.evaluate(({ BrowserWindow }) => {
-      const windows = BrowserWindow.getAllWindows()
-      return windows.length === 1 && windows[0].isVisible()
-    })).toBe(true)
+    await expect
+      .poll(() =>
+        app.evaluate(({ BrowserWindow }) => {
+          const windows = BrowserWindow.getAllWindows()
+          return windows.length === 1 && windows[0].isVisible()
+        }),
+      )
+      .toBe(true)
 
     local = await openLocalWindow(app, launcher)
     await expect(local).toHaveURL('acpc-local://app/desktop-local.html')
     await local.waitForLoadState('domcontentloaded')
-    await local.getByRole('button', { name: /Saved session/ }).first().click()
+    await local
+      .getByRole('button', { name: /Saved session/ })
+      .first()
+      .click()
     await expect(local.locator('.transcript')).toContainText('held prompt', { timeout: 15_000 })
     await expect(local.locator('.transcript')).toContainText('fixture running')
     await expect(local.getByLabel('Message')).toBeEnabled({ timeout: 10_000 })

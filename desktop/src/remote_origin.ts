@@ -6,7 +6,8 @@ export function remoteOrigin(value: unknown): string | null {
   } catch {
     return null
   }
-  if (url.protocol !== 'https:' || url.pathname !== '/' || url.search !== '' || url.hash !== '') return null
+  if (url.protocol !== 'https:' || url.pathname !== '/' || url.search !== '' || url.hash !== '')
+    return null
   if (url.username !== '' || url.password !== '') return null
   return url.origin
 }

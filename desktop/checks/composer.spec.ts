@@ -3,10 +3,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { test, expect, _electron } from '@playwright/test'
-
-import { debugBinary, mockDirectoryChooser, openLocalWindow, packagedExecutable } from './desktop_helpers'
+import { _electron, expect, test } from '@playwright/test'
 import type { ElectronApp } from './desktop_helpers'
+import {
+  debugBinary,
+  mockDirectoryChooser,
+  openLocalWindow,
+  packagedExecutable,
+} from './desktop_helpers'
 
 test.setTimeout(90_000)
 
@@ -41,28 +45,40 @@ test('desktop composer slash commands and file completion use live harness contr
     capabilities: { load: true },
     controls: {
       available_commands: [
-        { name: 'models', description: 'Search the harness model catalog', input: { hint: '<query>' } },
+        {
+          name: 'models',
+          description: 'Search the harness model catalog',
+          input: { hint: '<query>' },
+        },
         { name: 'help', description: 'Harness-native help' },
       ],
     },
-    prompts: [{
-      steps: [
-        { type: 'text', text: 'echo: {{prompt_text}}' },
-        { type: 'finish' },
-      ],
-    }],
+    prompts: [
+      {
+        steps: [{ type: 'text', text: 'echo: {{prompt_text}}' }, { type: 'finish' }],
+      },
+    ],
     repeat_last_prompt: true,
   }
   execFileSync(acpcBin, [
-    '--data-dir', data,
-    'harness', 'add', 'fixture', fakeAcp,
-    '--env', `ACPC_FAKE_SCENARIO=${JSON.stringify(scenario)}`,
+    '--data-dir',
+    data,
+    'harness',
+    'add',
+    'fixture',
+    fakeAcp,
+    '--env',
+    `ACPC_FAKE_SCENARIO=${JSON.stringify(scenario)}`,
     '--default',
   ])
   const executable = packagedExecutable()
   let electronApp: ElectronApp | undefined
   try {
-    electronApp = await _electron.launch({ executablePath: executable, chromiumSandbox: true, args: [`--user-data-dir=${path.join(root, 'electron-data')}`] })
+    electronApp = await _electron.launch({
+      executablePath: executable,
+      chromiumSandbox: true,
+      args: [`--user-data-dir=${path.join(root, 'electron-data')}`],
+    })
     const launcher = await electronApp.firstWindow()
     await mockDirectoryChooser(electronApp, [
       { key: 'data', value: data },
@@ -90,10 +106,14 @@ test('desktop composer slash commands and file completion use live harness contr
     await typeComposer('/')
     const commands = local.getByRole('listbox')
     await expect(commands).toBeVisible()
-    await expect(commands.getByRole('option', { name: /\/tiers \(\/model, \/effort\)/ })).toBeVisible()
+    await expect(
+      commands.getByRole('option', { name: /\/tiers \(\/model, \/effort\)/ }),
+    ).toBeVisible()
     await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('fixture')
     await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('<query>')
-    await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('Search the harness model catalog')
+    await expect(commands.getByRole('option', { name: /\/models/ })).toContainText(
+      'Search the harness model catalog',
+    )
     await expect(commands).not.toContainText('(alias')
     await expect(commands).not.toContainText('…')
     await typeComposer('/mod')
@@ -111,7 +131,10 @@ test('desktop composer slash commands and file completion use live harness contr
     await expect(composer).toHaveValue('@core/src/alpha_story.rs ')
     await local.keyboard.type('please')
     await local.getByRole('button', { name: 'Send' }).click()
-    await expect(local.locator('.transcript')).toContainText('echo: @core/src/alpha_story.rs please', { timeout: 15_000 })
+    await expect(local.locator('.transcript')).toContainText(
+      'echo: @core/src/alpha_story.rs please',
+      { timeout: 15_000 },
+    )
 
     await typeComposer('@alpha')
     await expect(files.getByRole('option', { name: /alpha_rank/ })).toBeVisible()
@@ -131,7 +154,8 @@ test('desktop composer slash commands and file completion use live harness contr
     await expect(composer).toHaveValue('@core/src/alpha_rank.rs ')
 
     await typeComposer('@long')
-    const longPath = 'deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs'
+    const longPath =
+      'deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs'
     await expect(files.getByRole('option', { name: new RegExp(longPath) })).toBeVisible()
     await expect(files).not.toContainText('…')
     await local.keyboard.press('Escape')

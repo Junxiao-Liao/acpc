@@ -1,14 +1,12 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-
-import { app, BrowserWindow, ipcMain } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
-
+import { app, BrowserWindow, ipcMain } from 'electron'
+import { sweepCloudCacheTempFiles } from './cloud_cache_store'
+import { registerLocalScheme } from './local_assets'
+import { installLocalMode } from './local_mode'
 import { remoteOrigin } from './remote_origin'
 import { createRemoteWindow } from './remote_window'
-import { sweepCloudCacheTempFiles } from './cloud_cache_store'
-import { installLocalMode } from './local_mode'
-import { registerLocalScheme } from './local_assets'
 import { STRINGS } from './strings'
 
 registerLocalScheme()
@@ -45,7 +43,9 @@ app.on('before-quit', (event) => {
     app.quit()
   })
 })
-app.on('window-all-closed', () => { app.quit() })
+app.on('window-all-closed', () => {
+  app.quit()
+})
 
 ipcMain.handle('launcher-strings', (event) => {
   if (launcherForEvent(event) === null) return null
@@ -75,29 +75,32 @@ ipcMain.handle('open-hosted-acpc', async (event, value: unknown) => {
   }
 })
 
-app.whenReady().then(async () => {
-  sweepCloudCacheTempFiles()
-  launcher = new BrowserWindow({
-    width: 540,
-    height: 590,
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'launcher_preload.js'),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      webSecurity: true,
-    },
+app
+  .whenReady()
+  .then(async () => {
+    sweepCloudCacheTempFiles()
+    launcher = new BrowserWindow({
+      width: 540,
+      height: 590,
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'launcher_preload.js'),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+      },
+    })
+    launcher.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    launcher.webContents.on('will-navigate', (event) => event.preventDefault())
+    launcher.webContents.on('will-redirect', (event) => event.preventDefault())
+    launcher.on('closed', () => {
+      launcher = null
+      app.quit()
+    })
+    await launcher.loadFile(launcherPath)
   })
-  launcher.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  launcher.webContents.on('will-navigate', (event) => event.preventDefault())
-  launcher.webContents.on('will-redirect', (event) => event.preventDefault())
-  launcher.on('closed', () => {
-    launcher = null
+  .catch(() => {
+    process.exitCode = 1
     app.quit()
   })
-  await launcher.loadFile(launcherPath)
-}).catch(() => {
-  process.exitCode = 1
-  app.quit()
-})

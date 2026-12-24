@@ -2,11 +2,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { test, expect, _electron } from '@playwright/test'
-
-import { openFixture, EMAIL, ALT_EMAIL, CODE } from './https_fixture'
-import { packagedExecutable } from './desktop_helpers'
+import { _electron, expect, test } from '@playwright/test'
 import type { ElectronApp } from './desktop_helpers'
+import { packagedExecutable } from './desktop_helpers'
+import { ALT_EMAIL, CODE, EMAIL, openFixture } from './https_fixture'
 
 const PROJECT_ID = '6cf13a75-b566-4af7-9e79-4ab6147fc6ca'
 
@@ -18,7 +17,11 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
   const executable = packagedExecutable()
   let electronApp: ElectronApp | undefined
   try {
-    const app = await _electron.launch({ executablePath: executable, chromiumSandbox: true, args: [`--user-data-dir=${userData}`] })
+    const app = await _electron.launch({
+      executablePath: executable,
+      chromiumSandbox: true,
+      args: [`--user-data-dir=${userData}`],
+    })
     electronApp = app
     const launcher = await app.firstWindow()
     const input = launcher.getByLabel('Hosted server')
@@ -30,20 +33,31 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
 
     await input.fill(fixture.origin)
     await connect.click()
-    await expect(launcher.getByRole('status')).toContainText('Check its address and HTTPS certificate')
+    await expect(launcher.getByRole('status')).toContainText(
+      'Check its address and HTTPS certificate',
+    )
     await expect.poll(() => app.windows().length).toBe(1)
 
-    await app.evaluate(({ app: electronAppMain }, { origin, fingerprint }) => {
-      const { X509Certificate } = process.getBuiltinModule('node:crypto')
-      electronAppMain.on('certificate-error', (event, _contents, url, _error, certificate, callback) => {
-        if (new URL(url).origin === origin && new X509Certificate(certificate.data).fingerprint256 === fingerprint) {
-          event.preventDefault()
-          callback(true)
-        } else {
-          callback(false)
-        }
-      })
-    }, { origin: fixture.origin, fingerprint: fixture.fingerprint })
+    await app.evaluate(
+      ({ app: electronAppMain }, { origin, fingerprint }) => {
+        const { X509Certificate } = process.getBuiltinModule('node:crypto')
+        electronAppMain.on(
+          'certificate-error',
+          (event, _contents, url, _error, certificate, callback) => {
+            if (
+              new URL(url).origin === origin &&
+              new X509Certificate(certificate.data).fingerprint256 === fingerprint
+            ) {
+              event.preventDefault()
+              callback(true)
+            } else {
+              callback(false)
+            }
+          },
+        )
+      },
+      { origin: fixture.origin, fingerprint: fixture.fingerprint },
+    )
 
     const opened = app.waitForEvent('window')
     await connect.click()
@@ -52,7 +66,7 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
 
     await expect(remote.getByLabel('Email address')).toBeVisible()
     const isolation = await remote.evaluate(() => {
-      const target = window as Window & Record<string, unknown>
+      const target = window as unknown as Record<string, unknown>
       return {
         require: typeof target.require === 'undefined',
         process: typeof target.process === 'undefined',
@@ -61,12 +75,30 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
         secure: window.isSecureContext,
       }
     })
-    expect(isolation).toEqual({ require: true, process: true, acpcLauncher: true, acpcLocal: true, secure: true })
+    expect(isolation).toEqual({
+      require: true,
+      process: true,
+      acpcLauncher: true,
+      acpcLocal: true,
+      secure: true,
+    })
 
+    type WebContentsWithPreferences = {
+      getLastWebPreferences: () => {
+        sandbox?: boolean
+        contextIsolation?: boolean
+        nodeIntegration?: boolean
+        preload?: string
+      }
+    }
     const preferences = await app.evaluate(({ BrowserWindow }, origin) => {
-      const remoteWindow = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith(origin))
+      const remoteWindow = BrowserWindow.getAllWindows().find((window) =>
+        window.webContents.getURL().startsWith(origin),
+      )
       if (remoteWindow === undefined) return null
-      const webPreferences = remoteWindow.webContents.getLastWebPreferences()
+      const webPreferences = (
+        remoteWindow.webContents as unknown as WebContentsWithPreferences
+      ).getLastWebPreferences()
       return {
         sandbox: webPreferences.sandbox,
         contextIsolation: webPreferences.contextIsolation,
@@ -74,14 +106,22 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
         preload: webPreferences.preload ?? null,
       }
     }, fixture.origin)
-    expect(preferences).toEqual({ sandbox: true, contextIsolation: true, nodeIntegration: false, preload: null })
+    expect(preferences).toEqual({
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: null,
+    })
 
     await app.evaluate(({ BrowserWindow }, origin) => {
-      const remoteWindow = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith(origin))
+      const remoteWindow = BrowserWindow.getAllWindows().find((window) =>
+        window.webContents.getURL().startsWith(origin),
+      )
       if (remoteWindow === undefined) return
       remoteWindow.webContents.once('will-redirect', (event) => {
         if (event.isMainFrame) {
-          ;(globalThis as typeof globalThis & { __redirectGuarded?: unknown }).__redirectGuarded = event.url
+          ;(globalThis as typeof globalThis & { __redirectGuarded?: unknown }).__redirectGuarded =
+            event.url
         }
       })
     }, fixture.origin)
@@ -91,7 +131,14 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
       window.location.href = '/cross-origin-redirect'
     }, fixture.blockedUrl)
     await expect.poll(() => fixture.counters.redirectRequests).toBeGreaterThan(redirectsBefore)
-    await expect.poll(() => app.evaluate(() => (globalThis as typeof globalThis & { __redirectGuarded?: unknown }).__redirectGuarded)).toBe(`${fixture.blockedUrl}/not-allowed`)
+    await expect
+      .poll(() =>
+        app.evaluate(
+          () =>
+            (globalThis as typeof globalThis & { __redirectGuarded?: unknown }).__redirectGuarded,
+        ),
+      )
+      .toBe(`${fixture.blockedUrl}/not-allowed`)
     await expect.poll(() => remote.url()).toBe(`${fixture.origin}/`)
     expect(app.windows()).toHaveLength(2)
     expect(fixture.counters.blockedConnections).toBe(0)
@@ -102,24 +149,28 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     await remote.getByRole('button', { name: 'Verify code' }).click()
     await expect(remote.getByRole('heading', { name: 'Desktop fixture project' })).toBeVisible()
 
-    const cacheNames = async () => app.evaluate(({ app: electronAppMain }) => {
-      const fileSystem = process.getBuiltinModule('node:fs')
-      const path = process.getBuiltinModule('node:path')
-      const directory = electronAppMain.getPath('userData')
-      return fileSystem.readdirSync(directory).filter((name) => name.startsWith('cloud-cache'))
-    })
+    const cacheNames = async () =>
+      app.evaluate(({ app: electronAppMain }) => {
+        const fileSystem = process.getBuiltinModule('node:fs')
+        const directory = electronAppMain.getPath('userData')
+        return fileSystem.readdirSync(directory).filter((name) => name.startsWith('cloud-cache'))
+      })
     await expect.poll(cacheNames, { timeout: 10_000 }).toHaveLength(1)
     const names = await cacheNames()
     expect(names[0]).toMatch(/^cloud-cache-[0-9a-f]{64}\.json$/)
     const cached = await app.evaluate(({ app: electronAppMain }, name) => {
       const fileSystem = process.getBuiltinModule('node:fs')
       const path = process.getBuiltinModule('node:path')
-      return JSON.parse(fileSystem.readFileSync(path.join(electronAppMain.getPath('userData'), name), 'utf8'))
+      return JSON.parse(
+        fileSystem.readFileSync(path.join(electronAppMain.getPath('userData'), name), 'utf8'),
+      )
     }, names[0])
     expect(fixture.counters.cacheTransients).toBe(1)
     expect(cached.origin).toBe(fixture.origin)
     expect(cached.email).toBe(EMAIL)
-    expect(cached.projects).toEqual([{ id: PROJECT_ID, title: 'Desktop fixture project', created_at_ms: 1 }])
+    expect(cached.projects).toEqual([
+      { id: PROJECT_ID, title: 'Desktop fixture project', created_at_ms: 1 },
+    ])
     expect(cached.chats).toEqual([])
 
     const firstCacheName = names[0]
@@ -139,16 +190,28 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     const secondCached = await app.evaluate(({ app: electronAppMain }, name) => {
       const fileSystem = process.getBuiltinModule('node:fs')
       const path = process.getBuiltinModule('node:path')
-      return JSON.parse(fileSystem.readFileSync(path.join(electronAppMain.getPath('userData'), name), 'utf8'))
+      return JSON.parse(
+        fileSystem.readFileSync(path.join(electronAppMain.getPath('userData'), name), 'utf8'),
+      )
     }, secondNames[0])
     expect(secondCached.email).toBe(ALT_EMAIL)
-    expect(secondCached.projects).toEqual([{ id: '7cf13a75-b566-4af7-9e79-4ab6147fc6cb', title: 'Second fixture project', created_at_ms: 2 }])
+    expect(secondCached.projects).toEqual([
+      {
+        id: '7cf13a75-b566-4af7-9e79-4ab6147fc6cb',
+        title: 'Second fixture project',
+        created_at_ms: 2,
+      },
+    ])
 
     await remote.close()
-    await expect.poll(() => app.evaluate(({ BrowserWindow }) => {
-      const windows = BrowserWindow.getAllWindows()
-      return windows.length === 1 && windows[0].isVisible()
-    })).toBe(true)
+    await expect
+      .poll(() =>
+        app.evaluate(({ BrowserWindow }) => {
+          const windows = BrowserWindow.getAllWindows()
+          return windows.length === 1 && windows[0].isVisible()
+        }),
+      )
+      .toBe(true)
   } finally {
     if (electronApp !== undefined) await electronApp.close().catch(() => {})
     await fixture.close()

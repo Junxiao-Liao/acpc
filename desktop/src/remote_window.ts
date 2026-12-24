@@ -36,7 +36,13 @@ export function createRemoteWindow(origin: string): BrowserWindow {
     try {
       target = new URL(event.url)
     } catch {}
-    if (target?.protocol !== 'https:' || target.origin !== origin || target.username !== '' || target.password !== '') event.preventDefault()
+    if (
+      target?.protocol !== 'https:' ||
+      target.origin !== origin ||
+      target.username !== '' ||
+      target.password !== ''
+    )
+      event.preventDefault()
   }
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
   contents.on('will-navigate', (event) => guard(event as unknown as NavigationEvent))

@@ -1,14 +1,13 @@
-import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-
-import { app, BrowserWindow, Notification, dialog, ipcMain, session } from 'electron'
-import type { BrowserWindow as BrowserWindowType, IpcMainInvokeEvent } from 'electron'
+import path from 'node:path'
+import type { BrowserWindow as BrowserWindowType, IpcMainInvokeEvent, Session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Notification, session } from 'electron'
 
 import { PAGE, serveLocalAssets } from './local_assets'
-import { launchSidecar } from './local_sidecar'
-import type { Sidecar, SidecarPaths } from './local_sidecar'
-import { localRequest } from './local_requests'
 import { openLocalBridge } from './local_bridge'
+import { localRequest } from './local_requests'
+import type { Sidecar, SidecarPaths } from './local_sidecar'
+import { launchSidecar } from './local_sidecar'
 import { STRINGS } from './strings'
 
 type LauncherForEvent = (event: IpcMainInvokeEvent) => BrowserWindowType | null
@@ -25,11 +24,52 @@ type BridgeHandle = {
 }
 
 function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : null
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null
 }
 
-export function installLocalMode(launcherForEvent: LauncherForEvent): { close: () => Promise<void> } {
-  const selected: { data: string | null; workspace: string } = { data: null, workspace: app.getPath('home') }
+function configureLocalSession(localSession: Session): () => void {
+  const releaseAssets = serveLocalAssets(localSession)
+  localSession.setPermissionCheckHandler(() => false)
+  localSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false))
+  localSession.on('will-download', (event) => event.preventDefault())
+  return releaseAssets
+}
+
+function createLocalWindow(localSession: Session): BrowserWindowType {
+  const window = new BrowserWindow({
+    width: 1200,
+    height: 820,
+    show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      session: localSession,
+      preload: path.join(__dirname, 'local_preload.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      webviewTag: false,
+    },
+  })
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', (event) => event.preventDefault())
+  window.webContents.on('will-redirect', (event) => event.preventDefault())
+  window.webContents.on('will-attach-webview', (event) => event.preventDefault())
+  return window
+}
+
+function resolveBridgeTitle(harness: unknown, sessionId: string): string {
+  const label = typeof harness === 'string' && harness !== '' ? harness : sessionId.slice(0, 8)
+  return STRINGS.localMode.bridgeTitle(label)
+}
+
+export function installLocalMode(launcherForEvent: LauncherForEvent): {
+  close: () => Promise<void>
+} {
+  const selected: { data: string | null; workspace: string } = {
+    data: null,
+    workspace: app.getPath('home'),
+  }
   const bridges = new Map<string, BridgeHandle>()
   const streams = new Map<string, () => void>()
   let closing = false
@@ -39,7 +79,8 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): { close: (
 
   function isLocalWindowEvent(event: IpcMainInvokeEvent): boolean {
     const entry = local
-    if (entry === null || closing || entry.window.isDestroyed() || entry.stopping !== null) return false
+    if (entry === null || closing || entry.window.isDestroyed() || entry.stopping !== null)
+      return false
     return (
       event.sender === entry.window.webContents &&
       event.senderFrame !== null &&
@@ -77,56 +118,40 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): { close: (
     }
     let window: BrowserWindowType | null = null
     let releaseAssets: (() => void) | null = null
-    try {
-      if (signal.aborted) throw new Error(STRINGS.localMode.startupAborted)
-      const localSession = session.fromPartition(`acpc-local-${randomUUID()}`, { cache: false })
-      releaseAssets = serveLocalAssets(localSession)
-      localSession.setPermissionCheckHandler(() => false)
-      localSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false))
-      localSession.on('will-download', (event) => event.preventDefault())
-      window = new BrowserWindow({
-        width: 1200,
-        height: 820,
-        show: false,
-        autoHideMenuBar: true,
-        webPreferences: {
-          session: localSession,
-          preload: path.join(__dirname, 'local_preload.js'),
-          sandbox: true,
-          contextIsolation: true,
-          nodeIntegration: false,
-          webSecurity: true,
-          webviewTag: false,
-        },
-      })
-      window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-      window.webContents.on('will-navigate', (event) => event.preventDefault())
-      window.webContents.on('will-redirect', (event) => event.preventDefault())
-      window.webContents.on('will-attach-webview', (event) => event.preventDefault())
-      const entry: LocalEntry = { window, sidecar, workspace: paths.workspace, stopping: null }
-      local = entry
-      window.once('closed', () => {
-        closeAllBridges()
-        if (releaseAssets !== null) {
-          releaseAssets()
-          releaseAssets = null
-        }
-        entry.stopping = sidecar.close()
-        void entry.stopping.then(
-          () => { if (local === entry) local = null },
-          () => { if (local === entry) local = null },
-        )
-      })
-      await window.loadURL(PAGE)
-      if (signal.aborted || closing || window.isDestroyed()) throw new Error(STRINGS.localMode.startupAborted)
-      window.show()
-      return null
-    } catch {
-      if (window !== null && !window.isDestroyed()) window.destroy()
+    const cleanupAssets = () => {
       if (releaseAssets !== null) {
         releaseAssets()
         releaseAssets = null
       }
+    }
+    try {
+      if (signal.aborted) throw new Error(STRINGS.localMode.startupAborted)
+      const localSession = session.fromPartition(`acpc-local-${randomUUID()}`, { cache: false })
+      releaseAssets = configureLocalSession(localSession)
+      window = createLocalWindow(localSession)
+      const entry: LocalEntry = { window, sidecar, workspace: paths.workspace, stopping: null }
+      local = entry
+      window.once('closed', () => {
+        closeAllBridges()
+        cleanupAssets()
+        entry.stopping = sidecar.close()
+        void entry.stopping.then(
+          () => {
+            if (local === entry) local = null
+          },
+          () => {
+            if (local === entry) local = null
+          },
+        )
+      })
+      await window.loadURL(PAGE)
+      if (signal.aborted || closing || window.isDestroyed())
+        throw new Error(STRINGS.localMode.startupAborted)
+      window.show()
+      return null
+    } catch {
+      if (window !== null && !window.isDestroyed()) window.destroy()
+      cleanupAssets()
       await sidecar.close()
       return STRINGS.localMode.openFailed
     }
@@ -147,7 +172,8 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): { close: (
   })
 
   ipcMain.handle('local-acpc-request', async (event, action: unknown, args: unknown) => {
-    if (!isLocalWindowEvent(event)) return { status: 403, data: null, error: STRINGS.localMode.forbidden }
+    if (!isLocalWindowEvent(event))
+      return { status: 403, data: null, error: STRINGS.localMode.forbidden }
     const entry = local
     if (entry === null) return { status: 403, data: null, error: STRINGS.localMode.forbidden }
     const built = localRequest(action, args)
@@ -162,7 +188,13 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): { close: (
 
   ipcMain.handle('local-acpc-stream-open', async (event, sessionId: unknown, afterSeq: unknown) => {
     if (!isLocalWindowEvent(event)) return null
-    if (typeof sessionId !== 'string' || typeof afterSeq !== 'number' || !Number.isSafeInteger(afterSeq) || afterSeq < 0) return null
+    if (
+      typeof sessionId !== 'string' ||
+      typeof afterSeq !== 'number' ||
+      !Number.isSafeInteger(afterSeq) ||
+      afterSeq < 0
+    )
+      return null
     const entry = local
     if (entry === null) return null
     const streamId = randomUUID()
@@ -171,7 +203,11 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): { close: (
       afterSeq,
       (payload) => {
         if (!entry.window.isDestroyed()) {
-          entry.window.webContents.send('local-acpc-stream-event', { streamId, sessionId, event: payload })
+          entry.window.webContents.send('local-acpc-stream-event', {
+            streamId,
+            sessionId,
+            event: payload,
+          })
         }
       },
       (status) => {
@@ -208,24 +244,28 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): { close: (
     return false
   })
 
+  function disconnectBridge(sessionId: string): boolean {
+    const existing = bridges.get(sessionId)
+    if (existing === undefined) return false
+    existing.close()
+    bridges.delete(sessionId)
+    return true
+  }
+
   ipcMain.handle('local-acpc-bridge-connect', async (event, value: unknown) => {
     if (!isLocalWindowEvent(event)) return { ok: false, error: STRINGS.localMode.forbidden }
     const payload = record(value)
     if (payload === null) return { ok: false, error: STRINGS.localMode.invalidBridgeRequest }
     const { sessionId, harness, hostOrigin, token } = payload
     if (typeof sessionId !== 'string') return { ok: false, error: STRINGS.localMode.invalidSession }
-    const existing = bridges.get(sessionId)
-    if (existing !== undefined) {
-      existing.close()
-      bridges.delete(sessionId)
-    }
+    disconnectBridge(sessionId)
     const entry = local
     if (entry === null) return { ok: false, error: STRINGS.localMode.forbidden }
     try {
       const bridge = openLocalBridge({
         sidecar: entry.sidecar,
         sessionId,
-        title: STRINGS.localMode.bridgeTitle(typeof harness === 'string' && harness !== '' ? harness : sessionId.slice(0, 8)),
+        title: resolveBridgeTitle(harness, sessionId),
         harness,
         cwd: entry.workspace,
         hostOrigin,
@@ -237,7 +277,9 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): { close: (
       bridges.set(sessionId, bridge)
       return { ok: true, error: null }
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : STRINGS.localMode.openRemoteBridgeFailed }
+      const detail =
+        error instanceof Error ? error.message : STRINGS.localMode.openRemoteBridgeFailed
+      return { ok: false, error: detail }
     }
   })
 
@@ -247,14 +289,8 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): { close: (
   })
 
   ipcMain.handle('local-acpc-bridge-disconnect', async (event, sessionId: unknown) => {
-    if (!isLocalWindowEvent(event)) return false
-    const existing = typeof sessionId === 'string' ? bridges.get(sessionId) : undefined
-    if (existing !== undefined && typeof sessionId === 'string') {
-      existing.close()
-      bridges.delete(sessionId)
-      return true
-    }
-    return false
+    if (!isLocalWindowEvent(event) || typeof sessionId !== 'string') return false
+    return disconnectBridge(sessionId)
   })
 
   async function close() {

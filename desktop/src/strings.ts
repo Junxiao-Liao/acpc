@@ -3,7 +3,8 @@ export const STRINGS = {
     windowTitle: 'acpc Desktop',
     wordmark: 'acpc',
     openLocalWorkspace: 'Open local workspace',
-    localDescription: 'Uses the shared local Turso database with your acpc TUI harnesses, Fusion settings, and sessions.',
+    localDescription:
+      'Uses the shared local Turso database with your acpc TUI harnesses, Fusion settings, and sessions.',
     workspaceFolder: 'Workspace folder',
     defaultHomeFolder: 'Default home folder',
     customDataFolder: 'Custom data folder (optional)',

@@ -15,7 +15,10 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   registryCatalog: () => request('registryCatalog', []),
   syncRegistry: () => request('syncRegistry', []),
   probeHarness: (harness: unknown, harnessId?: string) =>
-    request('probeHarness', harnessId !== undefined && harnessId !== '' ? [harness, harnessId] : [harness]),
+    request(
+      'probeHarness',
+      harnessId !== undefined && harnessId !== '' ? [harness, harnessId] : [harness],
+    ),
   saveHarness: (id: string, harness: unknown) => request('saveHarness', [id, harness]),
   deleteHarness: (id: string) => request('deleteHarness', [id]),
   settings: () => request('settings', []),
@@ -33,7 +36,12 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   history: (id: string, before?: number) =>
     request('history', before === undefined ? [id] : [id, before]),
   events: (id: string, afterSeq: number) => request('events', [id, afterSeq]),
-  subscribeSession: (id: string, afterSeq: number, onEvent: (event: unknown) => void, onEnd?: (status: number) => void) => {
+  subscribeSession: (
+    id: string,
+    afterSeq: number,
+    onEvent: (event: unknown) => void,
+    onEnd?: (status: number) => void,
+  ) => {
     let streamId: string | null = null
     let cancelled = false
     const earlyEvents = new Map<string, unknown[]>()
@@ -54,36 +62,47 @@ contextBridge.exposeInMainWorld('acpcLocal', {
       if (msg === null || typeof msg !== 'object' || typeof msg.streamId !== 'string') return
       if (streamId === null) {
         if (typeof msg.status === 'number') earlyEnds.set(msg.streamId, msg.status)
-      } else if (msg.streamId === streamId && onEnd !== undefined && typeof msg.status === 'number') {
+      } else if (
+        msg.streamId === streamId &&
+        onEnd !== undefined &&
+        typeof msg.status === 'number'
+      ) {
         onEnd(msg.status)
       }
     }
-    ipcRenderer.on('local-acpc-stream-event', handleEvent)
-    ipcRenderer.on('local-acpc-stream-end', handleEnd)
-    void ipcRenderer.invoke('local-acpc-stream-open', id, afterSeq).then((opened: unknown) => {
+    const clearBuffered = () => {
+      earlyEvents.clear()
+      earlyEnds.clear()
+    }
+    const flushBufferedStream = (opened: string) => {
+      streamId = opened
+      for (const event of earlyEvents.get(opened) ?? []) onEvent(event)
+      const earlyEnd = earlyEnds.get(opened)
+      clearBuffered()
+      if (earlyEnd !== undefined && onEnd !== undefined) onEnd(earlyEnd)
+    }
+    const handleStreamOpened = (opened: unknown) => {
       if (cancelled) {
-        earlyEvents.clear()
-        earlyEnds.clear()
+        clearBuffered()
         if (typeof opened === 'string') void ipcRenderer.invoke('local-acpc-stream-close', opened)
         return
       }
       if (typeof opened !== 'string') {
-        earlyEvents.clear()
-        earlyEnds.clear()
-        if (onEnd !== undefined) onEnd(503)
+        clearBuffered()
+        onEnd?.(503)
         return
       }
-      streamId = opened
-      for (const event of earlyEvents.get(opened) ?? []) onEvent(event)
-      const earlyEnd = earlyEnds.has(opened) ? earlyEnds.get(opened) : undefined
-      earlyEvents.clear()
-      earlyEnds.clear()
-      if (earlyEnd !== undefined && onEnd !== undefined) onEnd(earlyEnd)
-    }).catch(() => {
-      earlyEvents.clear()
-      earlyEnds.clear()
-      if (!cancelled && onEnd !== undefined) onEnd(503)
-    })
+      flushBufferedStream(opened)
+    }
+    ipcRenderer.on('local-acpc-stream-event', handleEvent)
+    ipcRenderer.on('local-acpc-stream-end', handleEnd)
+    void ipcRenderer
+      .invoke('local-acpc-stream-open', id, afterSeq)
+      .then(handleStreamOpened)
+      .catch(() => {
+        clearBuffered()
+        if (!cancelled) onEnd?.(503)
+      })
     return () => {
       cancelled = true
       ipcRenderer.off('local-acpc-stream-event', handleEvent)
@@ -116,6 +135,7 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   notify: (title: string, body: string) => ipcRenderer.invoke('local-acpc-notify', title, body),
   bridgeConnect: (sessionId: string, harness: string, hostOrigin: string, token: string) =>
     ipcRenderer.invoke('local-acpc-bridge-connect', { sessionId, harness, hostOrigin, token }),
-  bridgeDisconnect: (sessionId: string) => ipcRenderer.invoke('local-acpc-bridge-disconnect', sessionId),
+  bridgeDisconnect: (sessionId: string) =>
+    ipcRenderer.invoke('local-acpc-bridge-disconnect', sessionId),
   bridgeStatus: (sessionId: string) => ipcRenderer.invoke('local-acpc-bridge-status', sessionId),
 })

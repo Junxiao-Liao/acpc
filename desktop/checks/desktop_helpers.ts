@@ -1,7 +1,6 @@
 import path from 'node:path'
 
-import { _electron } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import type { _electron, Page } from '@playwright/test'
 
 import { resolveUnpackedExecutable } from '../src/host_binary_resolver'
 
@@ -41,14 +40,21 @@ type DialogOwner = {
   }
 }
 
-export async function mockDirectoryChooser(electronApp: ElectronApp, choices: readonly DialogChoice[]): Promise<void> {
+export async function mockDirectoryChooser(
+  electronApp: ElectronApp,
+  choices: readonly DialogChoice[],
+): Promise<void> {
   await electronApp.evaluate((owner: DialogOwner, queuedChoices: readonly DialogChoice[]) => {
     const queue = [...queuedChoices]
-    owner.dialog.showOpenDialog = async (_owner: unknown, options: { properties?: readonly unknown[] }) => {
+    owner.dialog.showOpenDialog = async (
+      _owner: unknown,
+      options: { properties?: readonly unknown[] },
+    ) => {
       const next = queue.shift()
       if (next === undefined) throw new Error('unexpected chooser')
       const properties = options.properties ?? []
-      if (!properties.includes('openDirectory')) throw new Error('folder chooser is not a directory picker')
+      if (!properties.includes('openDirectory'))
+        throw new Error('folder chooser is not a directory picker')
       return { canceled: false, filePaths: [next.value] }
     }
   }, choices)

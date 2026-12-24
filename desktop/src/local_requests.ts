@@ -1,183 +1,196 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const HARNESS = /^[A-Za-z0-9._-]{1,120}$/
 const PROFILE = /^[A-Za-z0-9._ -]{1,64}$/
+const TIER = /^(lead|middle|worker)$/
 const PERMISSION_DECISIONS = new Set(['approve', 'deny', 'always_this_session', 'cancel'])
 
 export type LocalRequest = [method: string, path: string, body?: unknown, timeoutMs?: number]
 
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : null
+type RequestBuilder = (args: unknown[]) => LocalRequest | null
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID.test(value)
+}
+
+function isHarnessId(value: unknown): value is string {
+  return typeof value === 'string' && HARNESS.test(value)
+}
+
+function isProfileName(value: unknown): value is string {
+  return typeof value === 'string' && PROFILE.test(value)
+}
+
+function isSafeIntAtLeast(value: unknown, min: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min
+}
+
+function isTrimmedBoundedString(value: unknown, maxLength: number): value is string {
+  return typeof value === 'string' && value.trim().length >= 1 && value.length <= maxLength
+}
+
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || typeof value === 'string'
+}
+
+const noArg =
+  (request: LocalRequest): RequestBuilder =>
+  (args) =>
+    args.length === 0 ? request : null
+
+const sessionAction =
+  (method: string, suffix: string, timeoutMs?: number): RequestBuilder =>
+  (args) => {
+    if (args.length !== 1 || !isUuid(args[0])) return null
+    const url = `/api/sessions/${args[0]}${suffix}`
+    return timeoutMs === undefined ? [method, url] : [method, url, undefined, timeoutMs]
+  }
+
+const sessionTextField =
+  (suffix: string, field: string, maxLength: number): RequestBuilder =>
+  (args) => {
+    if (args.length !== 2 || !isUuid(args[0]) || !isTrimmedBoundedString(args[1], maxLength))
+      return null
+    return ['POST', `/api/sessions/${args[0]}${suffix}`, { [field]: args[1].trim() }]
+  }
+
+const buildProbeHarness: RequestBuilder = (args) => {
+  if (args.length < 1 || args.length > 2 || !isRecord(args[0])) return null
+  const body =
+    args.length === 2 && isHarnessId(args[1]) ? { ...args[0], harness_id: args[1] } : args[0]
+  return ['POST', '/api/harnesses/probe', body, 30_000]
+}
+
+const buildSetTierPreferences: RequestBuilder = (args) => {
+  if (args.length !== 1 || !isRecord(args[0])) return null
+  const body = args[0]
+  if (typeof body.tier !== 'string' || !TIER.test(body.tier) || !isHarnessId(body.harness_id))
+    return null
+  if (body.expected_revision !== undefined && !isSafeIntAtLeast(body.expected_revision, 0))
+    return null
+  if (!isOptionalString(body.model_id) || !isOptionalString(body.thought_level)) return null
+  return [
+    'POST',
+    '/api/tier-preferences',
+    {
+      tier: body.tier,
+      harness_id: body.harness_id,
+      expected_revision: body.expected_revision,
+      model_id: body.model_id,
+      thought_level: body.thought_level,
+    },
+  ]
+}
+
+const buildHistory: RequestBuilder = (args) => {
+  if (args.length < 1 || args.length > 2 || !isUuid(args[0])) return null
+  if (args.length === 2 && !isSafeIntAtLeast(args[1], 1)) return null
+  const query = args.length === 2 ? `?before=${args[1]}` : ''
+  return ['GET', `/api/sessions/${args[0]}/history${query}`]
+}
+
+const buildFiles: RequestBuilder = (args) => {
+  if (args.length < 1 || args.length > 2 || !isUuid(args[0])) return null
+  const query = args.length === 2 ? args[1] : ''
+  if (typeof query !== 'string' || query.length > 240) return null
+  return ['GET', `/api/sessions/${args[0]}/files?q=${encodeURIComponent(query)}&limit=30`]
+}
+
+const buildResolvePermission: RequestBuilder = (args) => {
+  if (args.length !== 3 || !isUuid(args[0]) || !isUuid(args[1])) return null
+  if (typeof args[2] !== 'string' || !PERMISSION_DECISIONS.has(args[2])) return null
+  return ['POST', `/api/sessions/${args[0]}/permissions/${args[1]}`, { decision: args[2] }]
+}
+
+const buildResolveForm: RequestBuilder = (args) => {
+  if (args.length !== 3 || !isUuid(args[0]) || !isUuid(args[1]) || !isRecord(args[2])) return null
+  return ['POST', `/api/sessions/${args[0]}/forms/${args[1]}`, args[2]]
+}
+
+const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
+  harnesses: noArg(['GET', '/api/harnesses']),
+  registryCatalog: noArg(['GET', '/api/harnesses/registry']),
+  syncRegistry: noArg(['POST', '/api/harnesses/registry/sync', undefined, 30_000]),
+  probeHarness: buildProbeHarness,
+  saveHarness: (args) =>
+    args.length === 2 && isHarnessId(args[0]) && isRecord(args[1])
+      ? ['PUT', `/api/harnesses/${encodeURIComponent(args[0])}`, args[1]]
+      : null,
+  deleteHarness: (args) =>
+    args.length === 1 && isHarnessId(args[0])
+      ? ['DELETE', `/api/harnesses/${encodeURIComponent(args[0])}`]
+      : null,
+  settings: noArg(['GET', '/api/settings']),
+  saveSettings: (args) =>
+    args.length === 1 && isRecord(args[0]) ? ['PUT', '/api/settings', args[0]] : null,
+  tierTargets: noArg(['GET', '/api/tier-targets']),
+  setTierPreferences: buildSetTierPreferences,
+  profiles: noArg(['GET', '/api/profiles']),
+  saveProfile: (args) =>
+    args.length === 2 && isProfileName(args[0]) && isRecord(args[1])
+      ? ['PUT', `/api/profiles/${encodeURIComponent(args[0])}`, args[1]]
+      : null,
+  deleteProfile: (args) =>
+    args.length === 1 && isProfileName(args[0])
+      ? ['DELETE', `/api/profiles/${encodeURIComponent(args[0])}`]
+      : null,
+  sessions: noArg(['GET', '/api/sessions']),
+  skills: noArg(['GET', '/api/skills']),
+  create: (args) =>
+    args.length === 1 && typeof args[0] === 'string' && args[0].length <= 256
+      ? ['POST', '/api/sessions', { harness: args[0] || null, workspace: '.' }, 120_000]
+      : null,
+  resume: sessionAction('POST', '/resume', 120_000),
+  release: sessionAction('DELETE', ''),
+  history: buildHistory,
+  events: (args) =>
+    args.length === 2 && isUuid(args[0]) && isSafeIntAtLeast(args[1], 0)
+      ? ['GET', `/api/sessions/${args[0]}/events?after_seq=${args[1]}`]
+      : null,
+  attention: noArg(['GET', '/api/attention']),
+  form: (args) =>
+    args.length === 2 && isUuid(args[0]) && isUuid(args[1])
+      ? ['GET', `/api/sessions/${args[0]}/forms/${args[1]}`]
+      : null,
+  decisions: sessionAction('GET', '/decisions'),
+  prompt: (args) =>
+    args.length === 2 && isUuid(args[0]) && isTrimmedBoundedString(args[1], 3000)
+      ? ['POST', `/api/sessions/${args[0]}/prompts`, { text: args[1] }]
+      : null,
+  cancelTurn: (args) =>
+    args.length === 2 && isUuid(args[0]) && isUuid(args[1])
+      ? ['POST', `/api/sessions/${args[0]}/turns/${args[1]}/cancel`]
+      : null,
+  resolvePermission: buildResolvePermission,
+  resolveForm: buildResolveForm,
+  switchHarness: (args) =>
+    args.length === 2 && isUuid(args[0]) && isHarnessId(args[1])
+      ? ['POST', `/api/sessions/${args[0]}/switch`, { harness: args[1] }, 120_000]
+      : null,
+  controls: sessionAction('GET', '/controls'),
+  files: buildFiles,
+  searchModels: (args) =>
+    args.length === 2 && isUuid(args[0]) && typeof args[1] === 'string' && args[1].length <= 120
+      ? ['GET', `/api/sessions/${args[0]}/models?q=${encodeURIComponent(args[1])}`]
+      : null,
+  setModel: sessionTextField('/model', 'model_id', 160),
+  setEffort: sessionTextField('/effort', 'thought_level', 120),
+  setMode: sessionTextField('/mode', 'mode_id', 120),
+  startLogin: (args) =>
+    args.length === 1 && isHarnessId(args[0])
+      ? ['POST', `/api/harnesses/${encodeURIComponent(args[0])}/login`]
+      : null,
+  pollLogin: (args) =>
+    args.length === 2 && isHarnessId(args[0]) && isUuid(args[1])
+      ? ['GET', `/api/harnesses/${encodeURIComponent(args[0])}/login/${args[1]}`]
+      : null,
 }
 
 export function localRequest(action: unknown, args: unknown): LocalRequest | null {
-  if (!Array.isArray(args)) return null
-  switch (action) {
-    case 'harnesses':
-      return args.length === 0 ? ['GET', '/api/harnesses'] : null
-    case 'registryCatalog':
-      return args.length === 0 ? ['GET', '/api/harnesses/registry'] : null
-    case 'syncRegistry':
-      return args.length === 0 ? ['POST', '/api/harnesses/registry/sync', undefined, 30_000] : null
-    case 'probeHarness': {
-      if (args.length < 1 || args.length > 2 || typeof args[0] !== 'object' || args[0] === null) return null
-      const body = args.length === 2 && typeof args[1] === 'string' && HARNESS.test(args[1])
-        ? { ...(args[0] as Record<string, unknown>), harness_id: args[1] }
-        : args[0]
-      return ['POST', '/api/harnesses/probe', body, 30_000]
-    }
-    case 'saveHarness': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !HARNESS.test(args[0])) return null
-      if (typeof args[1] !== 'object' || args[1] === null) return null
-      return ['PUT', `/api/harnesses/${encodeURIComponent(args[0])}`, args[1]]
-    }
-    case 'deleteHarness': {
-      if (args.length !== 1 || typeof args[0] !== 'string' || !HARNESS.test(args[0])) return null
-      return ['DELETE', `/api/harnesses/${encodeURIComponent(args[0])}`]
-    }
-    case 'settings':
-      return args.length === 0 ? ['GET', '/api/settings'] : null
-    case 'saveSettings': {
-      if (args.length !== 1 || typeof args[0] !== 'object' || args[0] === null) return null
-      return ['PUT', '/api/settings', args[0]]
-    }
-    case 'tierTargets':
-      return args.length === 0 ? ['GET', '/api/tier-targets'] : null
-    case 'setTierPreferences': {
-      if (args.length !== 1) return null
-      const body = record(args[0])
-      if (body === null) return null
-      if (typeof body.tier !== 'string' || !/^(lead|middle|worker)$/.test(body.tier)) return null
-      if (typeof body.harness_id !== 'string' || !HARNESS.test(body.harness_id)) return null
-      if (body.expected_revision !== undefined && (typeof body.expected_revision !== 'number' || !Number.isSafeInteger(body.expected_revision) || body.expected_revision < 0)) return null
-      if (body.model_id !== undefined && typeof body.model_id !== 'string') return null
-      if (body.thought_level !== undefined && typeof body.thought_level !== 'string') return null
-      return ['POST', '/api/tier-preferences', {
-        tier: body.tier,
-        harness_id: body.harness_id,
-        expected_revision: body.expected_revision,
-        model_id: body.model_id,
-        thought_level: body.thought_level,
-      }]
-    }
-    case 'profiles':
-      return args.length === 0 ? ['GET', '/api/profiles'] : null
-    case 'saveProfile': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !PROFILE.test(args[0])) return null
-      if (typeof args[1] !== 'object' || args[1] === null) return null
-      return ['PUT', `/api/profiles/${encodeURIComponent(args[0])}`, args[1]]
-    }
-    case 'deleteProfile': {
-      if (args.length !== 1 || typeof args[0] !== 'string' || !PROFILE.test(args[0])) return null
-      return ['DELETE', `/api/profiles/${encodeURIComponent(args[0])}`]
-    }
-    case 'sessions':
-      return args.length === 0 ? ['GET', '/api/sessions'] : null
-    case 'skills':
-      return args.length === 0 ? ['GET', '/api/skills'] : null
-    case 'create': {
-      if (args.length !== 1 || typeof args[0] !== 'string' || args[0].length > 256) return null
-      return ['POST', '/api/sessions', { harness: args[0] || null, workspace: '.' }, 120_000]
-    }
-    case 'resume':
-      if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      return ['POST', `/api/sessions/${args[0]}/resume`, undefined, 120_000]
-    case 'release':
-      if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      return ['DELETE', `/api/sessions/${args[0]}`]
-    case 'history': {
-      if (args.length < 1 || args.length > 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      if (args.length === 2) {
-        const before = args[1]
-        if (typeof before !== 'number' || !Number.isSafeInteger(before) || before < 1) return null
-        return ['GET', `/api/sessions/${args[0]}/history?before=${before}`]
-      }
-      return ['GET', `/api/sessions/${args[0]}/history`]
-    }
-    case 'events': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      const after = args[1]
-      if (typeof after !== 'number' || !Number.isSafeInteger(after) || after < 0) return null
-      return ['GET', `/api/sessions/${args[0]}/events?after_seq=${after}`]
-    }
-    case 'attention':
-      return args.length === 0 ? ['GET', '/api/attention'] : null
-    case 'form': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      if (typeof args[1] !== 'string' || !UUID.test(args[1])) return null
-      return ['GET', `/api/sessions/${args[0]}/forms/${args[1]}`]
-    }
-    case 'decisions': {
-      if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      return ['GET', `/api/sessions/${args[0]}/decisions`]
-    }
-    case 'prompt': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      const text = args[1]
-      if (typeof text !== 'string' || text.length < 1 || text.length > 3000 || text.trim().length === 0) return null
-      return ['POST', `/api/sessions/${args[0]}/prompts`, { text }]
-    }
-    case 'cancelTurn': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      if (typeof args[1] !== 'string' || !UUID.test(args[1])) return null
-      return ['POST', `/api/sessions/${args[0]}/turns/${args[1]}/cancel`]
-    }
-    case 'resolvePermission': {
-      if (args.length !== 3 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      if (typeof args[1] !== 'string' || !UUID.test(args[1])) return null
-      if (typeof args[2] !== 'string' || !PERMISSION_DECISIONS.has(args[2])) return null
-      return ['POST', `/api/sessions/${args[0]}/permissions/${args[1]}`, { decision: args[2] }]
-    }
-    case 'resolveForm': {
-      if (args.length !== 3 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      if (typeof args[1] !== 'string' || !UUID.test(args[1])) return null
-      if (typeof args[2] !== 'object' || args[2] === null) return null
-      return ['POST', `/api/sessions/${args[0]}/forms/${args[1]}`, args[2]]
-    }
-    case 'switchHarness': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      if (typeof args[1] !== 'string' || !HARNESS.test(args[1])) return null
-      return ['POST', `/api/sessions/${args[0]}/switch`, { harness: args[1] }, 120_000]
-    }
-    case 'controls': {
-      if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      return ['GET', `/api/sessions/${args[0]}/controls`]
-    }
-    case 'files': {
-      if (args.length < 1 || args.length > 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      const query = args.length === 2 ? args[1] : ''
-      if (typeof query !== 'string' || query.length > 240) return null
-      return ['GET', `/api/sessions/${args[0]}/files?q=${encodeURIComponent(query)}&limit=30`]
-    }
-    case 'searchModels': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      if (typeof args[1] !== 'string' || args[1].length > 120) return null
-      return ['GET', `/api/sessions/${args[0]}/models?q=${encodeURIComponent(args[1])}`]
-    }
-    case 'setModel': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      if (typeof args[1] !== 'string' || args[1].trim().length < 1 || args[1].length > 160) return null
-      return ['POST', `/api/sessions/${args[0]}/model`, { model_id: args[1].trim() }]
-    }
-    case 'setEffort': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      if (typeof args[1] !== 'string' || args[1].trim().length < 1 || args[1].length > 120) return null
-      return ['POST', `/api/sessions/${args[0]}/effort`, { thought_level: args[1].trim() }]
-    }
-    case 'setMode': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
-      if (typeof args[1] !== 'string' || args[1].trim().length < 1 || args[1].length > 120) return null
-      return ['POST', `/api/sessions/${args[0]}/mode`, { mode_id: args[1].trim() }]
-    }
-    case 'startLogin': {
-      if (args.length !== 1 || typeof args[0] !== 'string' || !HARNESS.test(args[0])) return null
-      return ['POST', `/api/harnesses/${encodeURIComponent(args[0])}/login`]
-    }
-    case 'pollLogin': {
-      if (args.length !== 2 || typeof args[0] !== 'string' || !HARNESS.test(args[0])) return null
-      if (typeof args[1] !== 'string' || !UUID.test(args[1])) return null
-      return ['GET', `/api/harnesses/${encodeURIComponent(args[0])}/login/${args[1]}`]
-    }
-    default:
-      return null
-  }
+  if (typeof action !== 'string' || !Array.isArray(args)) return null
+  if (!Object.hasOwn(REQUEST_BUILDERS, action)) return null
+  return REQUEST_BUILDERS[action](args)
 }

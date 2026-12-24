@@ -1,6 +1,12 @@
+import type { BridgeCommand } from './local_bridge_commands'
+import {
+  CONTROLS_REFRESHING_COMMANDS,
+  executeBridgeCommand,
+  fetchBridgeControls,
+} from './local_bridge_commands'
+import type { Sidecar } from './local_sidecar'
 import { remoteOrigin } from './remote_origin'
 import { STRINGS } from './strings'
-import type { Sidecar } from './local_sidecar'
 
 type BridgeWebSocket = {
   readonly readyState: number
@@ -18,25 +24,24 @@ const NodeWebSocket = WebSocket as unknown as {
   OPEN: number
 }
 
-type BridgeCommand = {
-  type?: unknown
-  request_id?: unknown
-  text?: unknown
-  turn_id?: unknown
-  decision_id?: unknown
-  decision?: unknown
-  harness?: unknown
-  model_id?: unknown
-  tier?: unknown
-  thought_level?: unknown
-  mode_id?: unknown
-  q?: unknown
-  limit?: unknown
-}
-
 type RegisteredMessage = {
   work_id?: unknown
   resume_seq?: unknown
+}
+
+function parseSocketMessage(rawData: unknown): (BridgeCommand & RegisteredMessage) | null {
+  try {
+    const parsed: unknown = JSON.parse(String(rawData))
+    return parsed !== null && typeof parsed === 'object'
+      ? (parsed as BridgeCommand & RegisteredMessage)
+      : null
+  } catch {
+    return null
+  }
+}
+
+function isBridgeSuccess(status: number): boolean {
+  return status >= 200 && status < 300
 }
 
 type OpenLocalBridgeOptions = {
@@ -50,10 +55,20 @@ type OpenLocalBridgeOptions = {
   onClose?: () => void
 }
 
-export function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, token, onClose }: OpenLocalBridgeOptions): { close: () => void } {
+export function openLocalBridge({
+  sidecar,
+  sessionId,
+  title,
+  harness,
+  cwd,
+  hostOrigin,
+  token,
+  onClose,
+}: OpenLocalBridgeOptions): { close: () => void } {
   const origin = remoteOrigin(hostOrigin)
   if (origin === null) throw new Error(STRINGS.bridge.hostMustBeHttps)
-  if (typeof token !== 'string' || token.trim().length < 8) throw new Error(STRINGS.bridge.bearerTokenRequired)
+  if (typeof token !== 'string' || token.trim().length < 8)
+    throw new Error(STRINGS.bridge.bearerTokenRequired)
 
   const wsUrl = `${origin.replace(/^https:/, 'wss:')}/api/remote-works/connect`
   const bridgeTitle = typeof title === 'string' ? title : ''
@@ -82,12 +97,8 @@ export function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostO
   }
 
   const publishControls = async () => {
-    try {
-      const reply = await sidecar.request('GET', `/api/sessions/${sessionId}/controls`)
-      if (reply.status >= 200 && reply.status < 300 && reply.data !== null && typeof reply.data === 'object') {
-        sendJson({ type: 'controls', controls: reply.data })
-      }
-    } catch {}
+    const controls = await fetchBridgeControls(sidecar, sessionId)
+    if (controls !== null) sendJson({ type: 'controls', controls })
   }
 
   const stopStream = () => {
@@ -106,26 +117,32 @@ export function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostO
     }, 1000)
   }
 
+  const handleStreamEvent = (generation: number, value: unknown) => {
+    if (closed || generation !== socketGeneration || value === null || typeof value !== 'object')
+      return
+    const event = value as { logical_session_id?: unknown; seq?: unknown }
+    if (
+      event.logical_session_id !== sessionId ||
+      typeof event.seq !== 'number' ||
+      event.seq <= cursor
+    )
+      return
+    if (event.seq !== cursor + 1) {
+      stopStream()
+      scheduleStreamRetry()
+      return
+    }
+    cursor = event.seq
+    sendJson({ type: 'event', event: value })
+  }
+
   const startStream = () => {
     if (closed || ws === null || ws.readyState !== NodeWebSocket.OPEN || streamStop !== null) return
     const generation = socketGeneration
     const stop = sidecar.streamEvents(
       sessionId,
       cursor,
-      (value) => {
-        if (closed || generation !== socketGeneration) return
-        if (value === null || typeof value !== 'object') return
-        const event = value as { logical_session_id?: unknown; seq?: unknown }
-        if (event.logical_session_id !== sessionId) return
-        if (typeof event.seq !== 'number' || event.seq <= cursor) return
-        if (event.seq !== cursor + 1) {
-          stopStream()
-          scheduleStreamRetry()
-          return
-        }
-        cursor = event.seq
-        sendJson({ type: 'event', event: value })
-      },
+      (value) => handleStreamEvent(generation, value),
       () => {
         if (streamStop !== stop) return
         streamStop = null
@@ -169,7 +186,12 @@ export function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostO
   const handleRegistered = (message: RegisteredMessage) => {
     if (message.work_id !== sessionId) return
     reconnectAttempts = 0
-    cursor = typeof message.resume_seq === 'number' && Number.isInteger(message.resume_seq) && message.resume_seq >= 0 ? message.resume_seq : 0
+    cursor =
+      typeof message.resume_seq === 'number' &&
+      Number.isInteger(message.resume_seq) &&
+      message.resume_seq >= 0
+        ? message.resume_seq
+        : 0
     stopStream()
     if (heartbeatTimer === null) {
       heartbeatTimer = setInterval(() => {
@@ -183,50 +205,55 @@ export function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostO
     void (async () => {
       const requestId = message.request_id
       try {
-        let reply
-        if (message.type === 'submit_prompt') {
-          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/prompts`, { text: message.text })
-        } else if (message.type === 'cancel_turn') {
-          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/turns/${String(message.turn_id)}/cancel`)
-        } else if (message.type === 'resolve_permission') {
-          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/permissions/${String(message.decision_id)}`, { decision: message.decision })
-        } else if (message.type === 'get_form') {
-          reply = await sidecar.request('GET', `/api/sessions/${sessionId}/forms/${String(message.decision_id)}`)
-        } else if (message.type === 'resolve_form') {
-          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/forms/${String(message.decision_id)}`, message.decision)
-        } else if (message.type === 'switch_harness') {
-          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/switch`, { harness: message.harness })
-        } else if (message.type === 'set_model') {
-          const body: { model_id: unknown; tier?: unknown } = { model_id: message.model_id }
-          if (typeof message.tier === 'string' && message.tier !== '') body.tier = message.tier
-          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/model`, body)
-        } else if (message.type === 'set_thought_level') {
-          const body: { thought_level: unknown; tier?: unknown } = { thought_level: message.thought_level }
-          if (typeof message.tier === 'string' && message.tier !== '') body.tier = message.tier
-          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/effort`, body)
-        } else if (message.type === 'set_mode') {
-          reply = await sidecar.request('POST', `/api/sessions/${sessionId}/mode`, { mode_id: message.mode_id })
-        } else if (message.type === 'search_files') {
-          const query = typeof message.q === 'string' ? message.q : ''
-          const requestedLimit = typeof message.limit === 'number' && Number.isInteger(message.limit) ? message.limit : 30
-          const limit = Math.min(Math.max(requestedLimit, 1), 30)
-          reply = await sidecar.request('GET', `/api/sessions/${sessionId}/files?q=${encodeURIComponent(query)}&limit=${limit}`)
-        } else {
-          return
-        }
-        if ((message.type === 'set_model' || message.type === 'set_thought_level' || message.type === 'set_mode' || message.type === 'switch_harness') && reply.status >= 200 && reply.status < 300) {
+        const reply = await executeBridgeCommand(sidecar, sessionId, message)
+        if (reply === null) return
+        const ok = isBridgeSuccess(reply.status)
+        if (
+          ok &&
+          typeof message.type === 'string' &&
+          CONTROLS_REFRESHING_COMMANDS.has(message.type)
+        ) {
           await publishControls()
         }
+        sendJson({ type: 'response', request_id: requestId, ok, payload: reply.data ?? {} })
+      } catch {
         sendJson({
           type: 'response',
           request_id: requestId,
-          ok: reply.status >= 200 && reply.status < 300,
-          payload: reply.data ?? {},
+          ok: false,
+          payload: { error: STRINGS.bridge.requestFailed },
         })
-      } catch {
-        sendJson({ type: 'response', request_id: requestId, ok: false, payload: { error: STRINGS.bridge.requestFailed } })
       }
     })()
+  }
+
+  const handleSocketOpen = (socket: BridgeWebSocket, generation: number) => {
+    void (async () => {
+      const controls = (await fetchBridgeControls(sidecar, sessionId)) ?? {
+        models: [],
+        commands: [],
+      }
+      if (closed || ws !== socket || generation !== socketGeneration) return
+      sendJson({
+        type: 'register',
+        id: sessionId,
+        title: bridgeTitle || STRINGS.bridge.fallbackTitle(bridgeHarness),
+        harness: bridgeHarness || 'local',
+        cwd: bridgeCwd || '.',
+        controls,
+        capabilities: ['set_mode', 'tiered_controls', 'file_search'],
+      })
+    })()
+  }
+
+  const handleSocketMessage = (socket: BridgeWebSocket, rawData: unknown) => {
+    const message = parseSocketMessage(rawData)
+    if (message === null) return
+    if (message.type === 'registered') {
+      if (ws === socket) handleRegistered(message)
+      return
+    }
+    if (message.request_id) handleCommand(message)
   }
 
   const connect = () => {
@@ -244,45 +271,8 @@ export function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostO
     socketGeneration += 1
     const generation = socketGeneration
 
-    socket.addEventListener('open', () => {
-      void (async () => {
-        let controls: unknown = { models: [], commands: [] }
-        try {
-          const reply = await sidecar.request('GET', `/api/sessions/${sessionId}/controls`)
-          if (reply.status >= 200 && reply.status < 300 && reply.data !== null && typeof reply.data === 'object') {
-            controls = reply.data
-          }
-        } catch {}
-        if (closed || ws !== socket || generation !== socketGeneration) return
-        sendJson({
-          type: 'register',
-          id: sessionId,
-          title: bridgeTitle || STRINGS.bridge.fallbackTitle(bridgeHarness),
-          harness: bridgeHarness || 'local',
-          cwd: bridgeCwd || '.',
-          controls,
-          capabilities: ['set_mode', 'tiered_controls', 'file_search'],
-        })
-      })()
-    })
-
-    socket.addEventListener('message', (event) => {
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(String(event.data))
-      } catch {
-        return
-      }
-      if (parsed === null || typeof parsed !== 'object') return
-      const message = parsed as BridgeCommand & RegisteredMessage
-      if (message.type === 'registered') {
-        if (ws === socket) handleRegistered(message)
-        return
-      }
-      if (!message.request_id) return
-      handleCommand(message)
-    })
-
+    socket.addEventListener('open', () => handleSocketOpen(socket, generation))
+    socket.addEventListener('message', (event) => handleSocketMessage(socket, event.data))
     socket.addEventListener('close', () => dropSocket(socket))
     socket.addEventListener('error', () => dropSocket(socket))
   }

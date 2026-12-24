@@ -25,7 +25,11 @@ export type CloudCacheSnapshot = {
 }
 
 export type CloudCacheStore = {
-  writeSnapshot: (target: string | null, snapshot: CloudCacheSnapshot, current: () => boolean) => Promise<void>
+  writeSnapshot: (
+    target: string | null,
+    snapshot: CloudCacheSnapshot,
+    current: () => boolean,
+  ) => Promise<void>
   removeFile: (target: string | null) => void
 }
 
@@ -39,7 +43,12 @@ function cleanProject(value: unknown): CloudCacheProject | null {
   const entry = value as { id?: unknown; title?: unknown; created_at_ms?: unknown }
   if (typeof entry.id !== 'string' || entry.id === '') return null
   if (typeof entry.title !== 'string') return null
-  if (typeof entry.created_at_ms !== 'number' || !Number.isSafeInteger(entry.created_at_ms) || entry.created_at_ms < 0) return null
+  if (
+    typeof entry.created_at_ms !== 'number' ||
+    !Number.isSafeInteger(entry.created_at_ms) ||
+    entry.created_at_ms < 0
+  )
+    return null
   return { id: entry.id, title: entry.title, created_at_ms: entry.created_at_ms }
 }
 
@@ -53,7 +62,10 @@ function cleanChat(value: unknown): CloudCacheChat | null {
 
 export function cleanCloudCacheList(value: unknown, chat: true): CloudCacheChat[] | null
 export function cleanCloudCacheList(value: unknown, chat: false): CloudCacheProject[] | null
-export function cleanCloudCacheList(value: unknown, chat: boolean): CloudCacheProject[] | CloudCacheChat[] | null {
+export function cleanCloudCacheList(
+  value: unknown,
+  chat: boolean,
+): CloudCacheProject[] | CloudCacheChat[] | null {
   if (!Array.isArray(value) || value.length > 100) return null
   const items: Array<CloudCacheProject | CloudCacheChat> = []
   for (const entry of value) {
@@ -66,18 +78,25 @@ export function cleanCloudCacheList(value: unknown, chat: boolean): CloudCachePr
 
 export function sweepCloudCacheTempFiles(): void {
   const directory = app.getPath('userData')
-  void fs.promises.readdir(directory).then(async (entries) => {
-    for (const entry of entries) {
-      if (!entry.startsWith('cloud-cache-') || !entry.endsWith('.tmp')) continue
-      await fs.promises.rm(path.join(directory, entry), { force: true }).catch(() => {})
-    }
-  }).catch(() => {})
+  void fs.promises
+    .readdir(directory)
+    .then(async (entries) => {
+      for (const entry of entries) {
+        if (!entry.startsWith('cloud-cache-') || !entry.endsWith('.tmp')) continue
+        await fs.promises.rm(path.join(directory, entry), { force: true }).catch(() => {})
+      }
+    })
+    .catch(() => {})
 }
 
 export function createCloudCacheStore(cacheId: string): CloudCacheStore {
   let writes = Promise.resolve()
 
-  const writeSnapshot = (target: string | null, snapshot: CloudCacheSnapshot, current: () => boolean) => {
+  const writeSnapshot = (
+    target: string | null,
+    snapshot: CloudCacheSnapshot,
+    current: () => boolean,
+  ) => {
     writes = writes
       .catch(() => {})
       .then(async () => {
