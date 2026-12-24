@@ -28,6 +28,8 @@ tokio-util.workspace = true
 toml.workspace = true
 turso.workspace = true
 uuid.workspace = true
+jsonschema = "0.62"
+regex = "1"
 portable-pty = "0.9"
 tempfile = "3"
 vt100 = "0.18"
@@ -36,7 +38,5 @@ vt100 = "0.18"
 nix = { version = "0.31", default-features = false, features = ["fs", "process", "signal", "user"] }
 
 [dev-dependencies]
-jsonschema = "0.62"
-regex = "1"
 unicode-width = "0.2"
 toml.workspace = true
