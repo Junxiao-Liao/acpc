@@ -1,8 +1,0 @@
-services:
-  probe:
-    image: docker.io/library/python:3.12-alpine
-    network_mode: service:host
-    restart: "no"
-    command: ["python", "/probe.py"]
-    volumes:
-      - ${ACPC_PROBE_SCRIPT:?set ACPC_PROBE_SCRIPT}:/probe.py:ro
