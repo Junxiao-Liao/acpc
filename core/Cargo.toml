@@ -12,6 +12,7 @@ dirs.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 http-body-util.workspace = true
+ignore.workspace = true
 process-wrap.workspace = true
 reqwest.workspace = true
 rust-i18n.workspace = true
