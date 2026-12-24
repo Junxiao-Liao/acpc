@@ -9,14 +9,15 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::pty::{PtyOutcome, PtySession, PtySessionHandle};
 pub use serde_json::json;
 pub use acpc_e2e::tui_support::{
-    DOWN, ENTER, ESC, LEFT, TAB, UP, assert_screen, assert_screen_absent, close_overlay_with_esc,
-    exit_tui, plain_text, settle, wait_screen, wait_screen_clear,
+    DOWN, ENTER, ESC, LEFT, RIGHT, TAB, UP, assert_screen, assert_screen_absent,
+    close_overlay_with_esc, exit_tui, focus_row_down, plain_text, settle, wait_screen,
+    wait_screen_clear,
 };
 pub const COLS: u16 = 110;
 pub const ROWS: u16 = 32;
 pub const COMPOSER: &str = "Type a message · / commands · @ files";
 pub const COMPOSER_OFFLINE: &str = "Type a message to start the session";
-pub const TOPOLOGY: &str = "Topology & Delegation";
+pub const TOPOLOGY: &str = "Topology";
 #[derive(Debug)]
 pub struct SessionLineageRow {
     pub logical_session_id: String,

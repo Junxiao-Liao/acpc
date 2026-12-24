@@ -7,12 +7,12 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use serde_json::json;
 pub use acpc_e2e::tui_support::{
-    DOWN, ENTER, ESC, RIGHT, StaticHttpServer, TAB, UP, add_harness_command, assert_screen,
-    assert_screen_absent, close_overlay_with_esc, create_tar_gz, exit_tui, settle, sha256_hex,
-    wait_screen, wait_screen_clear,
+    DOWN, ENTER, ESC, LEFT, RIGHT, StaticHttpServer, TAB, UP, add_harness_command, assert_screen,
+    assert_screen_absent, close_overlay_with_esc, create_tar_gz, exit_tui, focus_row_down, settle,
+    sha256_hex, wait_screen, wait_screen_clear,
 };
 pub const COMPOSER: &str = "Type a message · / commands · @ files";
-pub const TOPOLOGY: &str = "Topology & Delegation";
+pub const TOPOLOGY: &str = "Topology";
 pub fn effort_options(values: &[&str]) -> Vec<FakeOptionSpec> {
     values
         .iter()

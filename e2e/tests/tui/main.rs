@@ -1,3 +1,4 @@
+pub mod bottom_bar;
 pub mod commands;
 pub mod connect_tiers;
 pub mod forms;

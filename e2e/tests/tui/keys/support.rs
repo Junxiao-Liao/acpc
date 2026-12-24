@@ -11,15 +11,15 @@ pub use acpc_e2e::pty::{PtyOutcome, PtySession, PtySessionHandle};
 pub use serde_json::json;
 pub use acpc_e2e::tui_support::{
     DOWN, ENTER, ESC, LEFT, RIGHT, TAB, UP, assert_screen, assert_screen_absent,
-    close_overlay_with_esc, exit_tui, mouse_click, mouse_drag, mouse_drag_rows, mouse_move, settle,
-    wait_screen, wait_screen_clear,
+    close_overlay_with_esc, exit_tui, focus_row_down, mouse_click, mouse_drag, mouse_drag_rows,
+    mouse_move, settle, wait_screen, wait_screen_clear,
 };
 pub use unicode_width::UnicodeWidthStr;
 pub const COLS: u16 = 110;
 pub const ROWS: u16 = 32;
 pub const COMPOSER: &str = "Type a message · / commands · @ files";
 pub const COMPOSER_OFFLINE: &str = "Type a message to start the session";
-pub const TOPOLOGY: &str = "Topology & Delegation";
+pub const TOPOLOGY: &str = "Topology";
 pub const MARKDOWN_REPLY: &str = "# Title\n\n- item with **bold** and `code`\n\n| Name | Count |\n| --- | ---: |\n| alpha | 12 |\n\n```rust\nfn main() {}\n```";
 pub fn effort_options(values: &[&str]) -> Vec<FakeOptionSpec> {
     values

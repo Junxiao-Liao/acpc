@@ -23,13 +23,15 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
     assert_screen(&pty, "2-tier (Lead + Workers)");
 
     pty.write(RIGHT)?;
-    wait_screen(&pty, "unsaved changes", 5).await?;
+    settle(250).await;
     assert_screen(&pty, "Worker");
+    assert_screen_absent(&pty, "[Save]");
+    assert_screen_absent(&pty, "Discard unsaved changes?");
+    pty.write(LEFT)?;
 
     pty.write(ESC)?;
-    wait_screen(&pty, "Discard unsaved changes?", 5).await?;
-    pty.write(ENTER)?;
     wait_screen(&pty, COMPOSER, 5).await?;
+    assert_screen_absent(&pty, "Discard unsaved changes?");
 
     pty.write_str("/harnesses\r")?;
     wait_screen(&pty, "Configured", 5).await?;
@@ -40,10 +42,7 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
     pty.write_str("/model\r")?;
     wait_screen(&pty, TOPOLOGY, 10).await?;
     wait_screen_clear(&pty, &["Loading"], 5).await?;
-    pty.write(TAB)?;
-    settle(200).await;
-    pty.write(DOWN)?;
-    settle(150).await;
+    focus_row_down(&pty, "Model", 4).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Tier Model", 5).await?;
     assert_screen(&pty, "Alpha Fast");

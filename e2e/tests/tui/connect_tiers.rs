@@ -6,7 +6,7 @@ use acpc_e2e::pty::{PtySession, PtySessionHandle};
 
 const ESC: &[u8] = b"\x1b[27u";
 const COMPOSER: &str = "Type a message";
-const TOPOLOGY: &str = "Topology & Delegation";
+const TOPOLOGY: &str = "Topology";
 
 fn start(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
     PtySession::spawn_sized(
@@ -84,18 +84,45 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     pty.write_str("\r")?;
     pty.wait_for_text("1-tier (Solo)", 5).await?;
     pty.write_str("\x1b[C")?;
-    pty.wait_for_text("unsaved changes", 5).await?;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let editing = pty.screen_text();
+    assert!(
+        editing.contains("Worker") && !editing.contains("Discard unsaved changes?"),
+        "redesigned tier editing chrome mismatch: {editing}"
+    );
+    assert!(
+        !editing.contains("[Save]") && !editing.lines().any(|line| line.trim() == "Save"),
+        "explicit save control rendered: {editing}"
+    );
     pty.write(ESC)?;
-    pty.wait_for_text("Discard unsaved changes?", 5).await?;
-    pty.write_str("\r")?;
     pty.wait_for_text(COMPOSER, 5).await?;
+    assert!(
+        !pty.screen_text().contains("Discard unsaved changes?"),
+        "Esc demanded a discard decision:\n{}",
+        pty.screen_text()
+    );
+    let mut applied = false;
+    for _ in 0..30 {
+        let settings = open_store(&world.data_dir).await?.load_settings().await?;
+        if settings.tier_mode == TierMode::TwoTier
+            && settings.worker_harness.as_deref() == Some("worker")
+        {
+            applied = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(applied, "Esc did not persist and apply the tier edit");
     pty.write_str("/model")?;
     pty.wait_for_text("(alias /model)", 5).await?;
     pty.write_str("\r")?;
-    pty.wait_for_text("1-tier (Solo)", 5).await?;
-    assert!(pty.screen_text().contains(TOPOLOGY) && !pty.screen_text().contains("unsaved changes"));
-    pty.write_str("\x1b[C\x1b[Z\r")?;
-    pty.wait_for_text("Saved.", 5).await?;
+    pty.wait_for_text(TOPOLOGY, 5).await?;
+    let reopened = pty.screen_text();
+    assert!(
+        !reopened.contains("Discard unsaved changes?") && !reopened.contains("[Save]"),
+        "obsolete tiers chrome after alias reopen: {reopened}"
+    );
+    pty.write(ESC)?;
     pty.wait_for_text(COMPOSER, 5).await?;
     pty.write(b"\x03")?;
     pty.wait_for_text("Press Ctrl+C again to exit.", 5).await?;

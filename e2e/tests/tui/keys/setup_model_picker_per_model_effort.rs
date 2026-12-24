@@ -15,10 +15,10 @@ async fn setup_model_picker_per_model_effort() -> anyhow::Result<()> {
     type_line(&pty, "/tiers").await?;
     wait_screen(&pty, TOPOLOGY, 5).await?;
     settle(600).await;
-    pty.write(TAB)?;
-    settle(150).await;
-    pty.write(TAB)?;
-    settle(150).await;
+    for _ in 0..4 {
+        pty.write(DOWN)?;
+        settle(100).await;
+    }
     pty.write(ENTER)?;
     wait_screen(&pty, "Default Model for 'main'", 5).await?;
     wait_screen(&pty, "Beta Deep", 10).await?;
@@ -41,11 +41,15 @@ async fn setup_model_picker_per_model_effort() -> anyhow::Result<()> {
     pty.write(UP)?;
     wait_screen(&pty, "Effort (ACP thought_level): ● Xhigh", 3).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "unsaved changes", 5).await?;
-    pty.write(TAB)?;
-    settle(150).await;
-    pty.write(ENTER)?;
+    settle(400).await;
+    let editing = pty.screen_text();
+    assert!(
+        !editing.contains("[Save]") && !editing.contains("Discard unsaved changes?"),
+        "obsolete tiers save chrome rendered:\n{editing}"
+    );
+    pty.write(ESC)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    assert_screen_absent(&pty, "Discard unsaved changes?");
     exit_success(pty, "tiers model picker TUI").await?;
 
     assert_eq!(

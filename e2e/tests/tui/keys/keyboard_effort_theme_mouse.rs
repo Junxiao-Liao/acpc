@@ -57,10 +57,10 @@ async fn keyboard_effort_theme_mouse() -> anyhow::Result<()> {
     type_line(&pty, "/tiers").await?;
     wait_screen(&pty, TOPOLOGY, 5).await?;
     settle(500).await;
-    pty.write(TAB)?;
-    settle(200).await;
     pty.write(DOWN)?;
-    settle(150).await;
+    settle(120).await;
+    pty.write(DOWN)?;
+    settle(120).await;
     pty.write(ENTER)?;
     wait_screen(&pty, "Lead Tier Model", 5).await?;
     pty.write(DOWN)?;
@@ -70,14 +70,12 @@ async fn keyboard_effort_theme_mouse() -> anyhow::Result<()> {
     pty.write(LEFT)?;
     wait_screen(&pty, "Effort (ACP thought_level): ● Low", 3).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "unsaved changes", 5).await?;
+    settle(400).await;
     assert_screen(&pty, "model-alpha");
-    pty.write(TAB)?;
-    settle(150).await;
-    pty.write(TAB)?;
-    settle(150).await;
-    pty.write(ENTER)?;
+    assert_screen_absent(&pty, "[Save]");
+    pty.write(ESC)?;
     wait_screen(&pty, COMPOSER, 8).await?;
+    assert_screen_absent(&pty, "Discard unsaved changes?");
 
     for _ in 0..2 {
         pty.write(b"\x1b.")?;
@@ -87,8 +85,7 @@ async fn keyboard_effort_theme_mouse() -> anyhow::Result<()> {
     }
     type_line(&pty, "/tiers").await?;
     wait_screen(&pty, TOPOLOGY, 5).await?;
-    pty.write(TAB)?;
-    settle(200).await;
+    settle(250).await;
     let screen = pty.screen_text();
     let effort_row = screen
         .lines()
@@ -123,26 +120,32 @@ async fn keyboard_effort_theme_mouse() -> anyhow::Result<()> {
 
     type_line(&pty, "/tiers").await?;
     wait_screen(&pty, TOPOLOGY, 5).await?;
+    settle(250).await;
+    for _ in 0..12 {
+        pty.write(UP)?;
+    }
+    settle(150).await;
     pty.write(RIGHT)?;
-    wait_screen(&pty, "unsaved changes", 3).await?;
+    settle(250).await;
     assert_screen(&pty, "Delegation");
     assert_screen(&pty, "Flexible");
     assert_screen(&pty, "Coordinator");
-    pty.write(ESC)?;
-    wait_screen(&pty, "Discard unsaved changes?", 3).await?;
-    pty.write(ESC)?;
-    settle(400).await;
+    assert_screen_absent(&pty, "[Save]");
     assert_screen_absent(&pty, "Discard unsaved changes?");
+    pty.write(LEFT)?;
+    settle(180).await;
     pty.write(ESC)?;
-    wait_screen(&pty, "Discard unsaved changes?", 3).await?;
-    pty.write(ENTER)?;
     wait_screen(&pty, COMPOSER, 5).await?;
+    assert_screen_absent(&pty, "Discard unsaved changes?");
     type_line(&pty, "/tiers").await?;
     wait_screen(&pty, TOPOLOGY, 5).await?;
     settle(400).await;
     assert!(
-        !pty.screen_text().contains("\n    Worker"),
-        "discarded topology change left the worker tier visible:\n{}",
+        !pty
+            .screen_text()
+            .lines()
+            .any(|line| line.trim() == "Worker"),
+        "round-tripped topology change left the worker tier visible:\n{}",
         pty.screen_text()
     );
     close_overlay_with_esc(&pty, TOPOLOGY).await?;
@@ -230,10 +233,21 @@ async fn keyboard_effort_theme_mouse() -> anyhow::Result<()> {
     }];
     replace_main_scenario(&world.data_dir, &reopened_scenario).await?;
     let reopened = spawn_tui(&world, ROWS)?;
-    wait_screen(&reopened, "main/model-alpha", 10).await?;
+    wait_screen(&reopened, COMPOSER_OFFLINE, 10).await?;
     type_line(&reopened, "effort probe").await?;
     wait_screen(&reopened, "effort(low)", 8).await?;
-    assert_screen(&reopened, "main/model-alpha · low");
+    let reopen_screen = reopened.screen_text();
+    let bottom = reopen_screen.lines().last().unwrap_or_default();
+    assert!(
+        bottom.contains("main:model-alpha") && bottom.contains("low"),
+        "compact bottom topology missing harness/model and effort: {bottom:?}\n{reopen_screen}"
+    );
+    assert!(
+        !bottom.contains("main/model-alpha")
+            && !bottom.contains('·')
+            && !bottom.contains("[offline]"),
+        "bottom bar retained legacy separators or offline noise: {bottom:?}"
+    );
     let reopen_outcome = exit_success(reopened, "persisted-theme reopen").await?;
     let reopen_raw = String::from_utf8_lossy(&reopen_outcome.output);
     assert!(

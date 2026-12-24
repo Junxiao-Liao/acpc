@@ -23,6 +23,34 @@ pub async fn settle(millis: u64) {
     tokio::time::sleep(Duration::from_millis(millis)).await;
 }
 
+pub fn focused_row_text(screen: &str, label: &str) -> Option<String> {
+    screen
+        .lines()
+        .find(|line| line.contains('▸') && line.contains(label))
+        .map(str::to_owned)
+}
+
+pub async fn focus_row_down(
+    pty: &PtySessionHandle,
+    label: &str,
+    max_steps: usize,
+) -> anyhow::Result<String> {
+    for _ in 0..max_steps {
+        if let Some(row) = focused_row_text(&pty.screen_text(), label) {
+            return Ok(row);
+        }
+        pty.write(DOWN)?;
+        settle(60).await;
+    }
+    if let Some(row) = focused_row_text(&pty.screen_text(), label) {
+        return Ok(row);
+    }
+    anyhow::bail!(
+        "row {label:?} did not receive focus after {max_steps} down steps; screen:\n{}",
+        pty.screen_text()
+    )
+}
+
 pub async fn wait_screen(
     pty: &PtySessionHandle,
     needle: &str,
