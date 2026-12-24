@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, TierMode};
+use acpc_core::{
+    DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, LocalSettings, TierMode, TierPreferenceValues,
+};
 use acpc_protocol::capabilities::SessionConfigChoice;
 use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
@@ -8,6 +10,8 @@ use rust_i18n::t;
 use super::tiers_state::{HarnessDefaultDraft, TiersDraft, TiersRow, TiersScreen};
 use crate::strings::tiers;
 use crate::tui_app::background::SetupSnapshot;
+
+type TierPreferences = BTreeMap<(Tier, String), TierPreferenceValues>;
 
 impl TiersScreen {
     pub(crate) fn empty() -> Self {
@@ -62,121 +66,112 @@ impl TiersScreen {
         self.harness_model_efforts = snapshot.harness_model_efforts;
         self.harness_current_effort = snapshot.harness_current_effort;
         let names: Vec<String> = self.configured.iter().map(|(id, _)| id.clone()).collect();
-        let fallback = names.first().cloned().unwrap_or_default();
-        let tier_preferences = snapshot.tier_preferences;
-        let settings = snapshot.settings;
         if adopt {
-            self.draft.tier_mode = settings.tier_mode;
-            self.draft.delegation_policy = settings.delegation_policy;
-            self.draft.delegation_timeout_secs = settings.delegation_timeout_secs;
-            self.draft.lead_harness =
-                if !active_harness.is_empty() && names.iter().any(|n| n == active_harness) {
-                    active_harness.to_owned()
-                } else {
-                    settings
-                        .lead_harness
-                        .filter(|id| names.contains(id))
-                        .unwrap_or_else(|| fallback.clone())
-                };
-            self.draft.worker_harness = settings
-                .worker_harness
-                .filter(|id| names.contains(id))
-                .or_else(|| {
-                    names
-                        .iter()
-                        .find(|id| *id != &self.draft.lead_harness)
-                        .cloned()
-                })
-                .unwrap_or_else(|| self.draft.lead_harness.clone());
-            self.draft.middle_harness = settings
-                .middle_harness
-                .filter(|id| names.contains(id))
-                .unwrap_or_else(|| self.draft.worker_harness.clone());
-            let lead_preference =
-                tier_preferences.get(&(Tier::Lead, self.draft.lead_harness.clone()));
-            let middle_preference =
-                tier_preferences.get(&(Tier::Middle, self.draft.middle_harness.clone()));
-            let worker_preference =
-                tier_preferences.get(&(Tier::Worker, self.draft.worker_harness.clone()));
-            self.draft.lead_model = lead_preference
-                .and_then(|preference| preference.model_id.clone())
-                .or(settings.lead_model)
-                .unwrap_or_default();
-            self.draft.lead_effort = lead_preference
-                .and_then(|preference| preference.effort.clone())
-                .unwrap_or_default();
-            self.draft.middle_model = middle_preference
-                .and_then(|preference| preference.model_id.clone())
-                .or(settings.middle_model)
-                .unwrap_or_default();
-            self.draft.middle_effort = middle_preference
-                .and_then(|preference| preference.effort.clone())
-                .unwrap_or_default();
-            self.draft.worker_model = worker_preference
-                .and_then(|preference| preference.model_id.clone())
-                .or(settings.worker_model)
-                .unwrap_or_default();
-            self.draft.worker_effort = worker_preference
-                .and_then(|preference| preference.effort.clone())
-                .unwrap_or_default();
-            self.draft.defaults = self
-                .configured
-                .iter()
-                .map(|(id, harness)| {
-                    let model = harness.default_model().unwrap_or_default().to_owned();
-                    let effort = self
-                        .harness_model_efforts
-                        .get(id)
-                        .and_then(|efforts| {
-                            efforts
-                                .get(&model)
-                                .or_else(|| efforts.get(DEFAULT_MODEL_EFFORT_KEY))
-                        })
-                        .cloned()
-                        .unwrap_or_default();
-                    (id.clone(), HarnessDefaultDraft { model, effort })
-                })
-                .collect();
-            self.saved_draft = Some(self.draft.clone());
+            self.adopt_settings(
+                snapshot.settings,
+                &snapshot.tier_preferences,
+                &names,
+                active_harness,
+            );
         } else {
-            if !names.contains(&self.draft.lead_harness) {
-                self.draft.lead_harness = if names.iter().any(|n| n == active_harness) {
-                    active_harness.to_owned()
-                } else {
-                    settings
-                        .lead_harness
-                        .filter(|id| names.contains(id))
-                        .unwrap_or_else(|| fallback.clone())
-                };
-            }
-            if !names.contains(&self.draft.worker_harness) {
-                self.draft.worker_harness = settings
-                    .worker_harness
-                    .filter(|id| names.contains(id))
-                    .or_else(|| {
-                        names
-                            .iter()
-                            .find(|id| *id != &self.draft.lead_harness)
-                            .cloned()
-                    })
-                    .unwrap_or_else(|| self.draft.lead_harness.clone());
-            }
-            if !names.contains(&self.draft.middle_harness) {
-                self.draft.middle_harness = self.draft.worker_harness.clone();
-            }
-            let configured: std::collections::BTreeSet<String> = names.iter().cloned().collect();
-            self.draft.defaults.retain(|id, _| configured.contains(id));
-            for (id, harness) in &self.configured {
-                self.draft
-                    .defaults
-                    .entry(id.clone())
-                    .or_insert_with(|| HarnessDefaultDraft {
-                        model: harness.default_model().unwrap_or_default().to_owned(),
-                        effort: String::new(),
-                    });
-            }
+            self.keep_draft_for_configured(snapshot.settings, &names, active_harness);
         }
         self.clamp_focus();
+    }
+
+    fn adopt_settings(
+        &mut self,
+        settings: LocalSettings,
+        preferences: &TierPreferences,
+        names: &[String],
+        active_harness: &str,
+    ) {
+        self.draft.tier_mode = settings.tier_mode;
+        self.draft.delegation_policy = settings.delegation_policy;
+        self.draft.delegation_timeout_secs = settings.delegation_timeout_secs;
+        self.draft.lead_harness = lead_harness_choice(names, active_harness, settings.lead_harness);
+        self.draft.worker_harness =
+            worker_harness_choice(names, &self.draft.lead_harness, settings.worker_harness);
+        self.draft.middle_harness = settings
+            .middle_harness
+            .filter(|id| names.contains(id))
+            .unwrap_or_else(|| self.draft.worker_harness.clone());
+        for (tier, saved_model) in [
+            (Tier::Lead, settings.lead_model),
+            (Tier::Middle, settings.middle_model),
+            (Tier::Worker, settings.worker_model),
+        ] {
+            self.adopt_tier_preference(tier, preferences, saved_model);
+        }
+        self.draft.defaults = self.saved_harness_defaults();
+        self.saved_draft = Some(self.draft.clone());
+    }
+
+    fn adopt_tier_preference(
+        &mut self,
+        tier: Tier,
+        preferences: &TierPreferences,
+        saved_model: Option<String>,
+    ) {
+        let preference = preferences.get(&(tier, self.draft.harness(tier).to_owned()));
+        let model = preference
+            .and_then(|preference| preference.model_id.clone())
+            .or(saved_model)
+            .unwrap_or_default();
+        let effort = preference
+            .and_then(|preference| preference.effort.clone())
+            .unwrap_or_default();
+        self.draft.set_model(tier, model);
+        self.draft.set_effort(tier, effort);
+    }
+
+    fn saved_harness_defaults(&self) -> BTreeMap<String, HarnessDefaultDraft> {
+        self.configured
+            .iter()
+            .map(|(id, harness)| {
+                let model = harness.default_model().unwrap_or_default().to_owned();
+                let effort = self
+                    .harness_model_efforts
+                    .get(id)
+                    .and_then(|efforts| {
+                        efforts
+                            .get(&model)
+                            .or_else(|| efforts.get(DEFAULT_MODEL_EFFORT_KEY))
+                    })
+                    .cloned()
+                    .unwrap_or_default();
+                (id.clone(), HarnessDefaultDraft { model, effort })
+            })
+            .collect()
+    }
+
+    fn keep_draft_for_configured(
+        &mut self,
+        settings: LocalSettings,
+        names: &[String],
+        active_harness: &str,
+    ) {
+        if !names.contains(&self.draft.lead_harness) {
+            self.draft.lead_harness =
+                lead_harness_choice(names, active_harness, settings.lead_harness);
+        }
+        if !names.contains(&self.draft.worker_harness) {
+            self.draft.worker_harness =
+                worker_harness_choice(names, &self.draft.lead_harness, settings.worker_harness);
+        }
+        if !names.contains(&self.draft.middle_harness) {
+            self.draft.middle_harness = self.draft.worker_harness.clone();
+        }
+        self.draft.defaults.retain(|id, _| names.contains(id));
+        for (id, harness) in &self.configured {
+            self.draft
+                .defaults
+                .entry(id.clone())
+                .or_insert_with(|| HarnessDefaultDraft {
+                    model: harness.default_model().unwrap_or_default().to_owned(),
+                    effort: String::new(),
+                });
+        }
     }
 
     pub(crate) fn dirty(&self) -> bool {
@@ -312,6 +307,23 @@ impl TiersScreen {
     }
 }
 
+fn lead_harness_choice(names: &[String], active: &str, saved: Option<String>) -> String {
+    if names.iter().any(|name| name == active) {
+        return active.to_owned();
+    }
+    saved
+        .filter(|id| names.contains(id))
+        .or_else(|| names.first().cloned())
+        .unwrap_or_default()
+}
+
+fn worker_harness_choice(names: &[String], lead: &str, saved: Option<String>) -> String {
+    saved
+        .filter(|id| names.contains(id))
+        .or_else(|| names.iter().find(|id| *id != lead).cloned())
+        .unwrap_or_else(|| lead.to_owned())
+}
+
 pub(crate) fn step_cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: isize) -> T {
     if options.is_empty() {
         return current;
@@ -322,7 +334,7 @@ pub(crate) fn step_cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: 
         .position(|option| *option == current)
         .unwrap_or(0) as isize;
     let next = (index + delta).rem_euclid(len);
-    options[next as usize]
+    options.get(next as usize).copied().unwrap_or(current)
 }
 
 pub(crate) fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
