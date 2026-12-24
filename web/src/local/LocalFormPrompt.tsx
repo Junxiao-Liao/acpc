@@ -1,89 +1,39 @@
-import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useCallback } from 'react'
 
-import { formContent } from '../hosted/formProjection'
-import type { FormDecision, FormField, FormRequest } from '../hosted/formProjection'
-import { SecretFormField } from '../hosted/SecretFormField'
+import { FormPrompt } from '../features/conversation/FormPrompt'
+import type { FormPromptDecisionResult, FormPromptLoadResult } from '../features/conversation/FormPrompt'
+import type { FormDecision, FormRequest } from '../hosted/formProjection'
 import { replyError } from './api'
 import { STRINGS } from '../strings'
 
 export function LocalFormPrompt({ sessionId, pending }: { sessionId: string; pending: FormRequest }) {
-  const [fields, setFields] = useState<FormField[] | null>(null)
-  const [notice, setNotice] = useState('')
-  const [busy, setBusy] = useState(false)
-  const locked = useRef(false)
-
-  useEffect(() => {
-    let cancelled = false
+  const load = useCallback(async (): Promise<FormPromptLoadResult> => {
     const api = window.acpcLocal
-    if (api?.form === undefined) {
-      setNotice(STRINGS.errors.local.typedFormsUnavailable)
-      return
-    }
-    setFields(null)
-    setNotice('')
-    void api.form(sessionId, pending.id).then((reply) => {
-      if (cancelled) return
-      if (reply.status === 200 && reply.data !== null && Array.isArray(reply.data.fields)) setFields(reply.data.fields)
-      else if (reply.status === 404) setNotice(STRINGS.chat.forms.unavailable)
-      else setNotice(replyError(reply, STRINGS.chat.forms.loadFailed))
-    }).catch(() => {
-      if (!cancelled) setNotice(STRINGS.chat.forms.loadFailed)
-    })
-    return () => {
-      cancelled = true
+    if (api?.form === undefined) return { kind: 'failed', message: STRINGS.errors.local.typedFormsUnavailable }
+    try {
+      const reply = await api.form(sessionId, pending.id)
+      if (reply.status === 200 && reply.data !== null && Array.isArray(reply.data.fields)) {
+        return { kind: 'fields', fields: reply.data.fields }
+      }
+      if (reply.status === 404) return { kind: 'unavailable' }
+      return { kind: 'failed', message: replyError(reply, STRINGS.chat.forms.loadFailed) }
+    } catch {
+      return { kind: 'failed', message: STRINGS.chat.forms.loadFailed }
     }
   }, [pending.id, sessionId])
 
-  const decide = async (decision: FormDecision) => {
+  const decide = useCallback(async (decision: FormDecision): Promise<FormPromptDecisionResult> => {
     const api = window.acpcLocal
-    if (api === undefined || locked.current) return
-    locked.current = true
-    setBusy(true)
+    if (api === undefined) return { kind: 'failed', message: STRINGS.chat.forms.submitAnswerFailed }
     try {
       const reply = await api.resolveForm(sessionId, pending.id, decision)
-      if (reply.status < 200 || reply.status >= 300) {
-        locked.current = false
-        setNotice(reply.status === 404 ? STRINGS.chat.forms.unavailableOrResolved : replyError(reply, STRINGS.chat.forms.submitAnswerFailed))
-      } else {
-        setNotice('')
-      }
+      if (reply.status >= 200 && reply.status < 300) return { kind: 'resolved' }
+      if (reply.status === 404) return { kind: 'failed', message: STRINGS.chat.forms.unavailableOrResolved }
+      return { kind: 'failed', message: replyError(reply, STRINGS.chat.forms.submitAnswerFailed) }
     } catch {
-      locked.current = false
-      setNotice(STRINGS.chat.forms.submitAnswerFailed)
-    } finally {
-      setBusy(false)
+      return { kind: 'failed', message: STRINGS.chat.forms.submitAnswerFailed }
     }
-  }
+  }, [pending.id, sessionId])
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (fields === null) return
-    const content = formContent(fields, new FormData(event.currentTarget))
-    if (content === null) {
-      setNotice(STRINGS.chat.forms.checkFields)
-      return
-    }
-    void decide({ action: 'accept', content })
-  }
-
-  return (
-    <article className="permission-prompt secret-form">
-      {fields === null ? (
-        notice === '' ? <p className="loading-state" role="status">{STRINGS.chat.forms.loading}</p> : null
-      ) : (
-        <form autoComplete="off" onSubmit={submit}>
-          <fieldset className="secret-form-fields" disabled={busy}>
-            {fields.map((field) => <SecretFormField key={field.name} field={field} />)}
-            <div className="permission-options">
-              <button type="submit">{STRINGS.chat.forms.submitAnswers}</button>
-              <button type="button" className="quiet-button" onClick={() => void decide({ action: 'decline' })}>{STRINGS.chat.forms.declineForm}</button>
-              <button type="button" className="quiet-button" onClick={() => void decide({ action: 'cancel' })}>{STRINGS.chat.forms.cancelForm}</button>
-            </div>
-          </fieldset>
-        </form>
-      )}
-      {notice !== '' && <p role="status" className="secret-form-notice">{notice}</p>}
-    </article>
-  )
+  return <FormPrompt pending={pending} load={load} decide={decide} />
 }
