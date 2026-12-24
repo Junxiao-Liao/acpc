@@ -104,9 +104,14 @@ impl LocalEventStore {
             .clone()
             .ok_or_else(|| anyhow!("ephemeral stores do not use file leases"))?;
         let owners = Arc::clone(&self.lease_owners);
-        tokio::task::spawn_blocking(move || session_lease::try_claim(&root, id, owners))
-            .await
-            .map_err(|_| anyhow!("session lease task failed"))?
+        let lease =
+            tokio::task::spawn_blocking(move || session_lease::try_claim(&root, id, owners))
+                .await
+                .map_err(|_| anyhow!("session lease task failed"))??;
+        if lease.is_some() {
+            self.reconcile_claimed(id).await?;
+        }
+        Ok(lease)
     }
 
     pub async fn create(

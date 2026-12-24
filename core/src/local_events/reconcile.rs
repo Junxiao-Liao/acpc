@@ -1,0 +1,244 @@
+use std::collections::{BTreeMap, HashSet};
+
+use acpc_protocol::elicitation::FormOutcome;
+use acpc_protocol::events::Event;
+use anyhow::{anyhow, ensure};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::database::{insert_event, latest_seq, session_exists};
+use crate::local_events::LocalEventStore;
+
+const RECONCILIATION_SQL: &str = "SELECT seq, kind, payload FROM session_events WHERE logical_session_id = ?1 AND (kind IN ('prompt_queued','prompt_submitted','prompt_cancelled','prompt_finished','prompt_failed','queued_prompt_discarded','permission_requested','permission_resolved','permission_withdrawn','elicitation_requested','elicitation_resolved') OR (kind = 'orchestration_update' AND payload LIKE '%\"sessionUpdate\":\"subagent_update\"%')) ORDER BY seq ASC";
+
+#[derive(Default)]
+struct OrderedIds {
+    ids: Vec<Uuid>,
+    present: HashSet<Uuid>,
+}
+
+impl OrderedIds {
+    fn insert(&mut self, id: Uuid) {
+        if self.present.insert(id) {
+            self.ids.push(id);
+        }
+    }
+
+    fn remove(&mut self, id: Uuid) {
+        if self.present.remove(&id) {
+            self.ids.retain(|candidate| *candidate != id);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.ids.clear();
+        self.present.clear();
+    }
+}
+
+#[derive(Default)]
+struct PendingReconciliation {
+    queued_prompts: OrderedIds,
+    submitted_prompts: OrderedIds,
+    anonymous_submitted: bool,
+    permissions: OrderedIds,
+    elicitations: OrderedIds,
+    subagents: BTreeMap<(String, String), (String, Value)>,
+}
+
+impl PendingReconciliation {
+    fn apply(&mut self, event: Event) {
+        match event {
+            Event::PromptQueued { turn_id, .. } => self.queued_prompts.insert(turn_id),
+            Event::PromptSubmitted {
+                turn_id,
+                source_turn_id,
+                ..
+            } => {
+                if let Some(source_turn_id) = source_turn_id {
+                    self.queued_prompts.remove(source_turn_id);
+                }
+                if let Some(turn_id) = turn_id {
+                    self.queued_prompts.remove(turn_id);
+                    self.submitted_prompts.insert(turn_id);
+                } else {
+                    self.anonymous_submitted = true;
+                }
+            }
+            Event::PromptCancelled { turn_id } => {
+                self.queued_prompts.remove(turn_id);
+                self.submitted_prompts.remove(turn_id);
+            }
+            Event::PromptFinished { turn_id } | Event::PromptFailed { turn_id, .. } => {
+                if let Some(turn_id) = turn_id {
+                    self.submitted_prompts.remove(turn_id);
+                } else {
+                    self.queued_prompts.clear();
+                    self.submitted_prompts.clear();
+                    self.anonymous_submitted = false;
+                }
+            }
+            Event::QueuedPromptDiscarded { turn_id } => self.queued_prompts.remove(turn_id),
+            Event::PermissionRequested { card } => self.permissions.insert(card.decision_id),
+            Event::PermissionResolved { decision_id, .. }
+            | Event::PermissionWithdrawn { decision_id } => self.permissions.remove(decision_id),
+            Event::ElicitationRequested { card } => self.elicitations.insert(card.decision_id),
+            Event::ElicitationResolved { decision_id, .. } => {
+                self.elicitations.remove(decision_id);
+            }
+            Event::OrchestrationUpdate { session_id, update } => {
+                if let Some((key, terminal)) = subagent_key(&session_id, &update) {
+                    if terminal {
+                        self.subagents.remove(&key);
+                    } else {
+                        self.subagents.insert(key, (session_id, update));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn events(self) -> Vec<Event> {
+        let mut events = Vec::new();
+        for turn_id in self.submitted_prompts.ids {
+            events.push(Event::PromptFailed {
+                turn_id: Some(turn_id),
+                reason: Some("interrupted_by_crash".to_owned()),
+            });
+        }
+        if self.anonymous_submitted {
+            events.push(Event::PromptFailed {
+                turn_id: None,
+                reason: Some("interrupted_by_crash".to_owned()),
+            });
+        }
+        for turn_id in self.queued_prompts.ids {
+            events.push(Event::QueuedPromptDiscarded { turn_id });
+        }
+        for decision_id in self.permissions.ids {
+            events.push(Event::PermissionWithdrawn { decision_id });
+        }
+        for decision_id in self.elicitations.ids {
+            events.push(Event::ElicitationResolved {
+                decision_id,
+                outcome: FormOutcome::Cancelled,
+                answers: None,
+            });
+        }
+        for (_, (session_id, update)) in self.subagents {
+            let mut update = update;
+            if let Some(object) = update.as_object_mut() {
+                object.insert(
+                    "state".to_owned(),
+                    json!({"state":"idle","stopReason":"orphaned"}),
+                );
+                object.remove("elapsed_ms");
+            }
+            events.push(Event::OrchestrationUpdate { session_id, update });
+        }
+        events
+    }
+}
+
+fn subagent_key(scope: &str, update: &Value) -> Option<((String, String), bool)> {
+    if update.get("sessionUpdate").and_then(Value::as_str) != Some("subagent_update") {
+        return None;
+    }
+    let worker = update
+        .get("sessionId")
+        .or_else(|| update.get("subagentId"))
+        .and_then(Value::as_str)
+        .unwrap_or(scope)
+        .to_owned();
+    let state = update.get("state");
+    let terminal = state
+        .and_then(|state| state.get("state"))
+        .and_then(Value::as_str)
+        == Some("idle")
+        && state
+            .and_then(|state| state.get("stopReason"))
+            .and_then(Value::as_str)
+            .is_some();
+    Some(((scope.to_owned(), worker), terminal))
+}
+
+impl LocalEventStore {
+    pub(super) async fn reconcile_claimed(&self, logical_session_id: Uuid) -> anyhow::Result<()> {
+        let _guard = self.writer.lock().await;
+        let mut db = self.db();
+        let mut transaction = super::database::immediate_transaction(&mut db).await?;
+        let key = logical_session_id.to_string();
+        if !session_exists(&mut transaction, &key).await? {
+            return Ok(());
+        }
+        let rows = toasty::sql::query(RECONCILIATION_SQL)
+            .bind(key.as_str())
+            .exec(&mut transaction)
+            .await?;
+        let mut pending = PendingReconciliation::default();
+        for row in &rows {
+            let fields = row
+                .as_record()
+                .ok_or_else(|| anyhow!("reconciliation row is not a record"))?;
+            let payload = fields
+                .fields
+                .get(2)
+                .and_then(crate::db::value_as_string)
+                .ok_or_else(|| anyhow!("reconciliation event payload is not text"))?;
+            let event = serde_json::from_str::<Event>(&payload)
+                .map_err(|_| anyhow!("stored session event is invalid"))?;
+            pending.apply(event);
+        }
+        let events = pending.events();
+        if events.is_empty() {
+            transaction.commit().await?;
+            return Ok(());
+        }
+        ensure!(
+            events
+                .iter()
+                .all(|event| !matches!(event, Event::SessionCreated)),
+            "SessionCreated is only written by create"
+        );
+        let mut last_seq = latest_seq(&mut transaction, &key).await?;
+        let mut committed = Vec::new();
+        for event in events {
+            last_seq = last_seq
+                .checked_add(1)
+                .ok_or_else(|| anyhow!("session event sequence overflow"))?;
+            let event = acpc_protocol::events::SessionEvent {
+                logical_session_id,
+                seq: last_seq,
+                event,
+            };
+            insert_event(&mut transaction, &key, &event).await?;
+            committed.push(event);
+        }
+        transaction.commit().await?;
+        if !committed.is_empty() {
+            let batch: std::sync::Arc<[acpc_protocol::events::SessionEvent]> =
+                committed.clone().into();
+            let _ = self
+                .write_shared
+                .broadcast_sender(logical_session_id)
+                .send(batch);
+        }
+        if self.data_dir().is_some()
+            && committed.iter().any(|event| {
+                matches!(
+                    event.event,
+                    Event::PromptFinished { .. }
+                        | Event::PromptCancelled { .. }
+                        | Event::PromptFailed { .. }
+                )
+            })
+        {
+            let store = self.clone();
+            tokio::spawn(async move {
+                let _ = store.advance_checkpoint(logical_session_id).await;
+            });
+        }
+        Ok(())
+    }
+}

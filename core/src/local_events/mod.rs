@@ -8,6 +8,7 @@ mod history;
 pub mod lineage;
 mod orm;
 mod prompt_history_store;
+mod reconcile;
 mod registry_cache_store;
 mod schema;
 mod session_lease;
