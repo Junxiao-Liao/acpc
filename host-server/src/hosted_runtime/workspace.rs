@@ -35,6 +35,60 @@ pub(crate) struct WorkspaceLease {
     _lock: File,
 }
 
+impl WorkspaceLease {
+    pub(crate) async fn clear_for_removal(&self) -> Result<(), ApiError> {
+        match tokio::fs::remove_dir_all(&self.mount).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(unavailable()),
+        }
+        let Some(root) = self.mount.parent() else {
+            return Err(unavailable());
+        };
+        let prefix = format!("{}-", self.chat);
+        let mut entries = match tokio::fs::read_dir(root).await {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err(unavailable()),
+        };
+        while let Some(entry) = entries.next_entry().await.map_err(|_| unavailable())? {
+            let name = entry.file_name();
+            let removable = name
+                .to_str()
+                .is_some_and(|name| name.starts_with(&prefix) && name.ends_with(".cid"));
+            if removable {
+                match tokio::fs::remove_file(entry.path()).await {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(_) => return Err(unavailable()),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn finish_removal(self) -> Result<(), ApiError> {
+        let WorkspaceLease {
+            mount,
+            chat,
+            _lock: lock,
+            ..
+        } = self;
+        let lock_path = mount
+            .parent()
+            .map(|root| root.join(format!("{chat}.lock")));
+        drop(lock);
+        let Some(lock_path) = lock_path else {
+            return Err(unavailable());
+        };
+        match tokio::fs::remove_file(lock_path).await {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(unavailable()),
+        }
+    }
+}
+
 pub(super) async fn acquire(root: PathBuf, chat: Uuid) -> Result<WorkspaceLease, ApiError> {
     tokio::task::spawn_blocking(move || open(&root, chat))
         .await

@@ -29,6 +29,9 @@ pub(crate) enum Write {
         events: Vec<Event>,
         reply: oneshot::Sender<anyhow::Result<Vec<SessionEvent>>>,
     },
+    Flush {
+        reply: oneshot::Sender<()>,
+    },
 }
 
 pub(crate) struct WriteShared {
@@ -304,6 +307,20 @@ async fn run_writer(
                 };
                 let _ = reply.send(result);
             }
+            Write::Flush { reply } => {
+                if let Some(current) = staged.take() {
+                    let _ = flush_staged(
+                        &mut db,
+                        &writer_lock,
+                        &shared,
+                        &changes,
+                        current,
+                        trace.as_ref(),
+                    )
+                    .await;
+                }
+                let _ = reply.send(());
+            }
         }
     }
 }
@@ -430,6 +447,17 @@ pub(crate) async fn send_boundary(
     outcome
         .await
         .map_err(|_| anyhow!("session history writer stopped before replying"))?
+}
+
+pub(crate) async fn send_flush(sender: &mpsc::Sender<Write>) -> anyhow::Result<()> {
+    let (reply, outcome) = oneshot::channel();
+    sender
+        .send(Write::Flush { reply })
+        .await
+        .map_err(|_| anyhow!("session history writer is closed"))?;
+    outcome
+        .await
+        .map_err(|_| anyhow!("session history writer stopped before replying"))
 }
 
 pub(crate) async fn send_coalesced(

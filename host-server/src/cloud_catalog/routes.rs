@@ -40,7 +40,10 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
             "/api/cloud/projects",
             routing::post(create_project).get(list_projects),
         )
-        .route("/api/cloud/projects/{id}", routing::patch(update_project))
+        .route(
+            "/api/cloud/projects/{id}",
+            routing::patch(update_project).delete(delete_project),
+        )
         .route(
             "/api/cloud/projects/{id}/files",
             routing::post(add_project_file).get(list_project_files),
@@ -58,6 +61,7 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
             "/api/cloud/chats",
             routing::post(create_chat).get(list_chats),
         )
+        .route("/api/cloud/chats/{id}", routing::delete(delete_chat))
         .route("/api/cloud/chats/{id}/events", routing::get(chat_events))
         .route("/api/cloud/chats/{id}/stream", routing::get(chat_stream))
         .route("/api/cloud/chats/{id}/ws", routing::get(chat_websocket))
@@ -432,6 +436,26 @@ async fn list_projects(
     Ok(Json(records))
 }
 
+async fn delete_project(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<StatusCode, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    commit(async move {
+        let chats = catalog.project_chat_ids(&owner, id).await?;
+        let removal = prepare_workspace_removal(&auth, &owner, &chats).await?;
+        let deleted = catalog.delete_project(owner, id).await;
+        let cleanup = finish_workspace_removal(removal).await;
+        deleted?;
+        cleanup?;
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
+}
+
 async fn add_project_file(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
@@ -508,6 +532,99 @@ async fn list_chats(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let records = catalog.list_chats(owner, page::parse(query)?).await?;
     Ok(Json(records))
+}
+
+async fn delete_chat(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<StatusCode, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    commit(async move {
+        catalog.chat_exists(&owner, id).await?;
+        let removal = prepare_workspace_removal(&auth, &owner, &[id]).await?;
+        let deleted = catalog.delete_chat(owner, id).await;
+        let cleanup = finish_workspace_removal(removal).await;
+        deleted?;
+        cleanup?;
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
+}
+
+#[cfg(target_os = "linux")]
+type WorkspaceRemoval = Vec<crate::hosted_runtime::WorkspaceLease>;
+
+#[cfg(not(target_os = "linux"))]
+type WorkspaceRemoval = ();
+
+#[cfg(target_os = "linux")]
+async fn prepare_workspace_removal(
+    auth: &HostedAuth,
+    owner: &str,
+    chats: &[Uuid],
+) -> Result<WorkspaceRemoval, ApiError> {
+    for chat in chats {
+        super::chat_turns::attempt_state::cancel_active_chat_attempts(owner, *chat).await?;
+    }
+    let mut leases = Vec::new();
+    if let Some(runtime) = auth.runtime.as_ref() {
+        for chat in chats {
+            match runtime.acquire_workspace(*chat).await {
+                Ok(Some(lease)) => leases.push(lease),
+                Ok(None) => {}
+                Err(error) => {
+                    let _ = finish_workspace_removal(leases).await;
+                    return Err(error);
+                }
+            }
+        }
+    }
+    let mut failure = None;
+    for lease in &leases {
+        if let Err(error) = lease.clear_for_removal().await
+            && failure.is_none()
+        {
+            failure = Some(error);
+        }
+    }
+    if let Some(error) = failure {
+        let _ = finish_workspace_removal(leases).await;
+        return Err(error);
+    }
+    Ok(leases)
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn prepare_workspace_removal(
+    _auth: &HostedAuth,
+    _owner: &str,
+    _chats: &[Uuid],
+) -> Result<WorkspaceRemoval, ApiError> {
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+async fn finish_workspace_removal(leases: WorkspaceRemoval) -> Result<(), ApiError> {
+    let mut failure = None;
+    for lease in leases {
+        if let Err(error) = lease.finish_removal().await
+            && failure.is_none()
+        {
+            failure = Some(error);
+        }
+    }
+    match failure {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn finish_workspace_removal(_removal: WorkspaceRemoval) -> Result<(), ApiError> {
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]

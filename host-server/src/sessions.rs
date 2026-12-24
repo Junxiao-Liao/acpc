@@ -17,8 +17,9 @@ use crate::extract::{json_body, path_value};
 use crate::mutation::commit;
 use crate::strings::{
     INVALID_WORKSPACE, NO_HARNESS_CONFIGURED, REGISTRY_UNAVAILABLE, SESSION_ACTIVE_ELSEWHERE,
-    SESSION_LAUNCH_FAILED, SESSION_LAUNCH_FAILED_WITH_ERROR, SESSION_LIMIT_REACHED,
-    SESSION_RECORDING_FAILED, SETTINGS_UNAVAILABLE, UNKNOWN_HARNESS, UNKNOWN_SESSION,
+    SESSION_DELETION_FAILED, SESSION_LAUNCH_FAILED, SESSION_LAUNCH_FAILED_WITH_ERROR,
+    SESSION_LIMIT_REACHED, SESSION_RECORDING_FAILED, SETTINGS_UNAVAILABLE, UNKNOWN_HARNESS,
+    UNKNOWN_SESSION,
 };
 use crate::workspace::workspace_path;
 use crate::{ApiError, DetailedError, HostState};
@@ -252,10 +253,35 @@ async fn delete_session_inner(state: HostState, id: Uuid) -> Result<StatusCode, 
         let mut sessions = state.sessions.lock().await;
         sessions.remove(&id)
     };
-    let Some(session) = session else {
+    if let Some(session) = session {
+        session.stop().await;
+    }
+    if !state
+        .store
+        .exists(id)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, SESSION_DELETION_FAILED))?
+    {
         return Err(ApiError(StatusCode::NOT_FOUND, UNKNOWN_SESSION));
-    };
-    session.stop().await;
+    }
+    let lease = state
+        .store
+        .try_claim(id)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, SESSION_DELETION_FAILED))?
+        .ok_or(ApiError(
+            StatusCode::CONFLICT,
+            SESSION_ACTIVE_ELSEWHERE,
+        ))?;
+    let deleted = state
+        .store
+        .delete_session(id)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, SESSION_DELETION_FAILED))?;
+    drop(lease);
+    if !deleted {
+        return Err(ApiError(StatusCode::NOT_FOUND, UNKNOWN_SESSION));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

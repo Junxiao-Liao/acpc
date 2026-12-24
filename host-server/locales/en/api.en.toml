@@ -30,6 +30,7 @@ _version = 1
 "api.session_launch_failed_with_error" = "session launch failed: %{error}"
 "api.session_active_elsewhere" = "session is active elsewhere"
 "api.session_recording_failed" = "session recording failed"
+"api.session_deletion_failed" = "session deletion failed"
 "api.session_active" = "session is active"
 "api.session_resume_failed" = "session resume failed"
 "api.session_not_resumable" = "session is not resumable"
