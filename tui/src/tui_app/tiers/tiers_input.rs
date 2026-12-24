@@ -10,7 +10,7 @@ use crate::tui_app::tiers_state::{
     HarnessDropdown, TiersRow, TiersScreen, step_cycle, step_delegation_timeout,
 };
 
-pub(crate) fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApply {
+fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApply {
     let draft = &screen.draft;
     let harness_defaults = screen
         .configured
@@ -67,12 +67,18 @@ pub(crate) fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -
     }
 }
 
+pub(crate) fn apply_unsaved_tiers(screen: &TiersScreen, apply_to_session: bool) -> UiAction {
+    if screen.dirty() {
+        UiAction::ApplyFusion(build_fusion_apply(screen, apply_to_session))
+    } else {
+        UiAction::None
+    }
+}
+
 pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     let Some(Overlay::Tiers(mut screen)) = state.overlay.overlay.take() else {
         return UiAction::None;
     };
-    let has_live = state.session.session_connected;
-
     if key.code == KeyCode::Esc {
         if !screen.loading && state.cancel_pending_op() {
             state.overlay.overlay = Some(Overlay::Tiers(screen));
@@ -82,10 +88,7 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
             state.overlay.overlay = Some(Overlay::Tiers(screen));
             return UiAction::None;
         }
-        if screen.dirty() {
-            return UiAction::ApplyFusion(build_fusion_apply(&screen, has_live));
-        }
-        return UiAction::None;
+        return apply_unsaved_tiers(&screen, state.session.session_connected);
     }
 
     if let Some(dropdown) = screen.dropdown {

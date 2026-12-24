@@ -1,8 +1,9 @@
 mod bridge_clicks;
 mod form_clicks;
-mod overlay_close;
 mod picker_clicks;
 mod transcript_clicks;
+
+use crossterm::event::KeyCode;
 
 use super::completion_popup::{
     choose_slash_match, current_file_token, current_slash_matches, insert_file_completion,
@@ -11,6 +12,7 @@ use super::completion_popup::{
 use crate::tui_app::composer_commands::dispatch_composer_line;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input_clipboard::hotkey_to_decision;
+use crate::tui_app::input_overlays::handle_overlay_key;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer_connect_clicks::{
     dispatch_connect_click, dispatch_connect_form_click, is_connect_target,
@@ -24,7 +26,6 @@ use form_clicks::{
     click_form_field, click_form_note, click_form_option, click_form_submit, click_form_tab,
     decline_form, dismiss_form,
 };
-use overlay_close::close_overlay;
 use picker_clicks::{click_picker_action, click_picker_row, click_picker_search_input};
 use transcript_clicks::{
     copy_code_block, open_worker_inspector, toggle_streaming_thought, toggle_tool_card,
@@ -64,7 +65,7 @@ pub(crate) fn dispatch_click(
             state.notifications.toast = None;
             UiAction::None
         }
-        HitTarget::CloseOverlay => close_overlay(state),
+        HitTarget::CloseOverlay => handle_overlay_key(state, KeyCode::Esc.into(), metrics),
         HitTarget::StatusFusion
         | HitTarget::StatusHarnesses
         | HitTarget::StatusModel

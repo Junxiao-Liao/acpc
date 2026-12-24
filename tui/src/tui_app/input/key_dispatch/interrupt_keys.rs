@@ -7,6 +7,7 @@ use crate::tui_app::input::UiAction;
 use crate::tui_app::input_clipboard::copy_active_selection;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+use crate::tui_app::tiers_input::apply_unsaved_tiers;
 
 pub(super) fn handle_interrupt_key(state: &mut TuiState, metrics: &RenderMetrics) -> UiAction {
     if copy_active_selection(state, metrics) || state.cancel_pending_op() {
@@ -17,10 +18,9 @@ pub(super) fn handle_interrupt_key(state: &mut TuiState, metrics: &RenderMetrics
         {
             return UiAction::Quit;
         }
-        state.overlay.hide_open_form();
-        state.overlay.overlay = None;
+        let action = leave_overlay(state);
         arm_quit_confirmation(state, Instant::now());
-        return UiAction::None;
+        return action;
     }
     if state.session.active_turn.is_some() {
         state.notifications.last_ctrl_c = None;
@@ -43,6 +43,26 @@ pub(super) fn handle_interrupt_key(state: &mut TuiState, metrics: &RenderMetrics
     }
     arm_quit_confirmation(state, now);
     UiAction::None
+}
+
+fn leave_overlay(state: &mut TuiState) -> UiAction {
+    state.overlay.hide_open_form();
+    match state.overlay.overlay.take().map(underlying_overlay) {
+        Some(Overlay::Tiers(screen)) => {
+            apply_unsaved_tiers(&screen, state.session.session_connected)
+        }
+        _ => UiAction::None,
+    }
+}
+
+fn underlying_overlay(overlay: Overlay) -> Overlay {
+    match overlay {
+        Overlay::ModelPicker(mut picker) => match picker.return_overlay.take() {
+            Some(returned) => *returned,
+            None => Overlay::ModelPicker(picker),
+        },
+        other => other,
+    }
 }
 
 fn arm_quit_confirmation(state: &mut TuiState, now: Instant) {
