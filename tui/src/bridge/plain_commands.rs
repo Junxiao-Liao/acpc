@@ -13,6 +13,7 @@ use crate::remote_bridge::{
 };
 use rust_i18n::t;
 
+use crate::bridge::controller::bridge_tier;
 use crate::strings::bridge;
 use crate::strings::cli;
 use crate::terminal_session::TerminalSessionContext;
@@ -461,9 +462,3 @@ pub(super) async fn handle_switch(
     }
 }
 
-fn bridge_tier(tier: Option<String>) -> Option<acpc_protocol::orchestration::Tier> {
-    let parsed = tier
-        .as_deref()
-        .and_then(acpc_protocol::orchestration::Tier::parse)?;
-    (parsed != acpc_protocol::orchestration::Tier::Lead).then_some(parsed)
-}

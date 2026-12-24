@@ -11,6 +11,7 @@ use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
     workspace_files_payload,
 };
+use crate::bridge::controller::bridge_tier;
 use crate::strings::{app, bridge};
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::session_ops::SwitchHarnessRequest;
@@ -400,13 +401,6 @@ pub(super) async fn handle_idle_command(
         }
         BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => {}
     }
-}
-
-fn bridge_tier(tier: Option<String>) -> Option<acpc_protocol::orchestration::Tier> {
-    let parsed = tier
-        .as_deref()
-        .and_then(acpc_protocol::orchestration::Tier::parse)?;
-    (parsed != acpc_protocol::orchestration::Tier::Lead).then_some(parsed)
 }
 
 async fn bridge_tier_harness(

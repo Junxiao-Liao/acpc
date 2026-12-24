@@ -385,6 +385,7 @@ fn write_boundary_allowed(relative: &str) -> bool {
         || relative.ends_with("core/src/diagnostics/sink.rs")
         || relative.ends_with("core/src/diagnostics/wire.rs")
         || relative.ends_with("/self_update.rs")
+        || relative == "tui/src/export_file.rs"
         || relative.ends_with("/bridge_token.rs")
 }
 

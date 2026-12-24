@@ -91,7 +91,7 @@ pub async fn export_transcript(
             }
         };
     let target = state.local_cwd.join(&relative);
-    match std::fs::write(&target, rendered) {
+    match crate::export_file::write_bounded_export(&target, &rendered) {
         Ok(()) => {
             state.set_toast(
                 t!(app::EXPORTED_TOAST, path = relative).into_owned(),

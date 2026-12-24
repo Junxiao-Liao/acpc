@@ -87,6 +87,6 @@ pub async fn export_plain_transcript(
 ) -> anyhow::Result<String> {
     validate_export_path(relative)?;
     let out = render_transcript_markdown(store, logical_session_id).await?;
-    std::fs::write(relative, &out)?;
+    crate::export_file::write_bounded_export(std::path::Path::new(relative), &out)?;
     Ok(relative.to_owned())
 }

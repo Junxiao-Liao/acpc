@@ -1,4 +1,5 @@
 _version = 1
+"export.too_large" = "export exceeds the %{max} byte safety limit"
 "export.path_outside_workspace" = "export path must stay inside the workspace"
 "export.document_header" = "# acpc session transcript\n\n"
 "export.user_section" = "## User\n\n%{text}\n\n"
