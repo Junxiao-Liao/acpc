@@ -9,6 +9,7 @@ _version = 1
 "bridge.error_unknown_mode" = "unknown mode id"
 "bridge.error_form_unavailable" = "form unavailable"
 "bridge.error_command_queue_full" = "bridge command queue is full"
+"bridge.error_file_scan_timeout" = "file scan timed out"
 
 "cloud.connected" = "Connected to %{origin}"
 "cloud.commands_hint" = "Commands: /projects, /chats, /new-project <title>, /new-chat <title>, /open <chat-id> (close stdin to exit)"

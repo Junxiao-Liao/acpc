@@ -68,6 +68,7 @@ _version = 1
 "cloud.prompt_must_not_be_empty" = "prompt must not be empty"
 "cloud.hosted_works_runtime_unavailable" = "hosted works runtime unavailable"
 "cloud.remote_peer_no_mode_control" = "remote peer does not support mode control"
+"cloud.remote_peer_no_file_search" = "remote peer does not support file search"
 "cloud.fallback_local_session_title" = "Local session"
 "cloud.fallback_hosted_work_title" = "Hosted Agentic Work"
 "cloud.push_approval_title" = "Approval needed in acpc"

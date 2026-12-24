@@ -22,10 +22,13 @@ use super::store::BridgedRegistration;
 #[cfg(target_os = "linux")]
 #[cfg(target_os = "linux")]
 use super::strings::FALLBACK_HOSTED_WORK_TITLE;
-use super::strings::{HOSTED_WORKS_RUNTIME_UNAVAILABLE, PROMPT_MUST_NOT_BE_EMPTY};
+use super::strings::{
+    HOSTED_WORKS_RUNTIME_UNAVAILABLE, PROMPT_MUST_NOT_BE_EMPTY, REMOTE_PEER_NO_FILE_SEARCH,
+};
 use crate::ApiError;
 use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value};
+use crate::files::invalid_file_query;
 use crate::hosted_auth::{self, HostedAuth};
 use crate::hosted_stream::{self, StreamAccess};
 #[cfg(target_os = "linux")]
@@ -61,6 +64,12 @@ struct ModelQuery {
     q: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct RemoteFilesQuery {
+    q: Option<String>,
+    limit: Option<usize>,
+}
+
 pub(crate) fn router() -> Router<HostedAuth> {
     Router::new()
         .route("/ws", routing::get(connect_bridge))
@@ -92,6 +101,7 @@ pub(crate) fn router() -> Router<HostedAuth> {
         .route("/api/works/{id}/effort", routing::post(control::set_effort))
         .route("/api/works/{id}/mode", routing::post(control::set_mode))
         .route("/api/works/{id}/models", routing::get(search_models))
+        .route("/api/works/{id}/files", routing::get(search_files))
 }
 
 async fn connect_bridge(
@@ -526,4 +536,47 @@ async fn search_models(
     Ok(Json(serde_json::to_value(result).map_err(|_| {
         ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED)
     })?))
+}
+
+async fn search_files(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<RemoteFilesQuery>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let id = path_value(id)?;
+    let query = query_value(query)?;
+    let q = query.q.unwrap_or_default();
+    if invalid_file_query(&q) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            crate::strings::INVALID_FILE_QUERY,
+        ));
+    }
+    let summary = auth.remote_works.summary(&owner, id).await?;
+    if summary.origin != acpc_protocol::remote_work::RemoteWorkOrigin::Local
+        || !summary
+            .bridge_capabilities
+            .iter()
+            .any(|capability| capability == "file_search")
+    {
+        return Err(ApiError(
+            StatusCode::NOT_IMPLEMENTED,
+            REMOTE_PEER_NO_FILE_SEARCH,
+        ));
+    }
+    let reply = auth
+        .remote_works
+        .dispatch(
+            &owner,
+            id,
+            BridgeServerMessage::SearchFiles {
+                request_id: Uuid::new_v4(),
+                q,
+                limit: query.limit.unwrap_or(30).clamp(1, 30),
+            },
+        )
+        .await?;
+    Ok(Json(reply))
 }

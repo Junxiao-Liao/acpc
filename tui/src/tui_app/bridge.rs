@@ -9,6 +9,7 @@ use rust_i18n::t;
 
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
+    workspace_files_payload,
 };
 use crate::strings::{app, bridge};
 use crate::tui_app::background::PendingOpKind;
@@ -384,6 +385,16 @@ pub(super) async fn handle_idle_command(
                 }
             }
         }
+        BridgeServerMessage::SearchFiles {
+            request_id,
+            q,
+            limit,
+        } => match workspace_files_payload(local_cwd, &q, limit).await {
+            Ok(payload) => reply_bridge(&cmd.reply, request_id, true, payload).await,
+            Err(error) => {
+                reply_bridge(&cmd.reply, request_id, false, error_payload(&error)).await
+            }
+        },
         BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => {}
     }
 }

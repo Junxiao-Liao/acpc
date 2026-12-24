@@ -3,6 +3,7 @@ rust_i18n::i18n!("locales");
 mod auth;
 pub(crate) mod cloud_catalog;
 mod event_cursor;
+mod files;
 mod extract;
 pub mod hosted_auth;
 mod hosted_live;
@@ -49,6 +50,9 @@ pub struct HostState {
     skills_root: Option<PathBuf>,
     pub(crate) sessions: Arc<Mutex<BTreeMap<Uuid, LiveSession>>>,
     login_attempts: LoginAttempts,
+    pub(crate) file_indexes: Arc<
+        Mutex<BTreeMap<PathBuf, (std::time::Instant, Arc<acpc_core::workspace_files::WorkspaceFileIndex>)>>,
+    >,
     local_lifecycle: Arc<RwLock<bool>>,
     token: Arc<str>,
     authority: Arc<str>,
@@ -68,6 +72,7 @@ impl HostState {
             skills_root,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
             login_attempts: LoginAttempts::default(),
+            file_indexes: Arc::new(Mutex::new(BTreeMap::new())),
             local_lifecycle: Arc::new(RwLock::new(false)),
             token: Arc::from(token),
             authority: Arc::from(address.to_string()),
@@ -178,6 +183,10 @@ pub fn router(state: HostState) -> Router {
         .route(
             "/api/sessions/{id}/switch",
             axum::routing::post(switch_session::switch_session),
+        )
+        .route(
+            "/api/sessions/{id}/files",
+            axum::routing::get(files::session_files),
         )
         .route(
             "/api/sessions/{id}/controls",

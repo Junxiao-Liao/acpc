@@ -107,5 +107,10 @@ pub enum BridgeServerMessage {
         request_id: Uuid,
         mode_id: String,
     },
+    SearchFiles {
+        request_id: Uuid,
+        q: String,
+        limit: usize,
+    },
     Close,
 }
