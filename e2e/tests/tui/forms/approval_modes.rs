@@ -46,8 +46,10 @@ fn assert_order(values: &[String], expected: &[&str]) {
         position = values[position..]
             .iter()
             .position(|value| value == wanted)
-            .map(|index| position + index + 1)
-            .unwrap_or_else(|| panic!("missing mode transition {wanted}: {values:?}"));
+            .map_or_else(
+                || panic!("missing mode transition {wanted}: {values:?}"),
+                |index| position + index + 1,
+            );
         if position > values.len() {
             panic!("mode transition {wanted} outside records: {values:?}");
         }

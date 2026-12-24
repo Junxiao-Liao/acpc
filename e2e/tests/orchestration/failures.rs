@@ -71,14 +71,14 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
                 code: -32000,
                 message: "fixture refused session startup".into(),
                 data: Some(json!({"detail":RPC_DETAIL})),
-            })
+            });
         }
         Failure::Crash => {
             worker.prompts = vec![PromptScript {
                 expect_text: Some("check one fixture".into()),
                 ack: None,
                 steps: vec![Step::Exit { code: 9 }],
-            }]
+            }];
         }
         Failure::Empty => {
             worker.prompts = vec![PromptScript {
@@ -97,7 +97,7 @@ async fn verify_failure(failure: Failure) -> anyhow::Result<()> {
                     },
                     finish(),
                 ],
-            }]
+            }];
         }
     }
     world.seed_fake_harness_as("lead", &lead, true);

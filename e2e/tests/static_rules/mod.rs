@@ -4,14 +4,14 @@ mod locales;
 
 use std::path::{Path, PathBuf};
 
-pub fn workspace_root() -> PathBuf {
+pub(crate) fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("workspace root")
         .to_path_buf()
 }
 
-pub fn repository_static_rule_violations(root: &Path) -> Vec<String> {
+pub(crate) fn repository_static_rule_violations(root: &Path) -> Vec<String> {
     files::structural_rule_violations(root)
         .into_iter()
         .chain(boundaries::boundary_rule_violations(root))

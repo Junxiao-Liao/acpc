@@ -129,57 +129,57 @@ fn http_batch_lead_prompts(gate: &Path, beta_ready: &Path) -> Vec<PromptScript> 
                 }),
                 surface_request("initialize", "surface_initialize"),
                 surface_request("tools/list", "surface_tools"),
-                validation_request("unknown_operation", json!({}), "validation_unknown_tool"),
-                validation_request("delegate", json!({}), "validation_delegate_neither"),
+                validation_request("unknown_operation", &json!({}), "validation_unknown_tool"),
+                validation_request("delegate", &json!({}), "validation_delegate_neither"),
                 validation_request(
                     "delegate",
-                    json!({"task":"alpha task","tasks":[{"task":"beta task"}]}),
+                    &json!({"task":"alpha task","tasks":[{"task":"beta task"}]}),
                     "validation_delegate_both",
                 ),
                 validation_request(
                     "delegate",
-                    json!({"tasks":[]}),
+                    &json!({"tasks":[]}),
                     "validation_delegate_empty_tasks",
                 ),
                 validation_request(
                     "delegate",
-                    json!({"task":"  "}),
+                    &json!({"task":"  "}),
                     "validation_delegate_empty_task",
                 ),
                 validation_request(
                     "delegate",
-                    json!({"task":"alpha task","label":"bad\nlabel"}),
+                    &json!({"task":"alpha task","label":"bad\nlabel"}),
                     "validation_delegate_control_label",
                 ),
                 validation_request(
                     "delegate",
-                    json!({"label":"alpha","tasks":[{"task":"beta task"}]}),
+                    &json!({"label":"alpha","tasks":[{"task":"beta task"}]}),
                     "validation_delegate_label_with_tasks",
                 ),
                 validation_request(
                     "delegate",
-                    json!({"task":"alpha task","unexpected":true}),
+                    &json!({"task":"alpha task","unexpected":true}),
                     "validation_delegate_unknown_key",
                 ),
                 validation_request(
                     "delegate",
-                    json!({"task":"x".repeat(16 * 1024 + 1)}),
+                    &json!({"task":"x".repeat(16 * 1024 + 1)}),
                     "validation_delegate_oversized_task",
                 ),
                 validation_request(
                     "delegate",
-                    json!({"tasks":(0..9).map(|index| json!({"task":format!("task {index}")})).collect::<Vec<_>>()}),
+                    &json!({"tasks":(0..9).map(|index| json!({"task":format!("task {index}")})).collect::<Vec<_>>()}),
                     "validation_delegate_too_many",
                 ),
                 validation_request(
                     "resolve_subagent_review",
-                    json!({"ticket":"nonexistent-ticket","response":{"decision":"allow_once","content":null}}),
+                    &json!({"ticket":"nonexistent-ticket","response":{"decision":"allow_once","content":null}}),
                     "validation_review_shape",
                 ),
-                validation_request("cancel_subagent", json!({}), "validation_cancel_missing"),
+                validation_request("cancel_subagent", &json!({}), "validation_cancel_missing"),
                 validation_request(
                     "cancel_subagent",
-                    json!({"handle":"  "}),
+                    &json!({"handle":"  "}),
                     "validation_cancel_blank",
                 ),
                 Step::McpCall(McpCallStep {
@@ -260,7 +260,7 @@ fn http_batch_lead_prompts(gate: &Path, beta_ready: &Path) -> Vec<PromptScript> 
     ]
 }
 
-fn join_payload<'a>(lead_rows: &'a [Value]) -> &'a Value {
+fn join_payload(lead_rows: &[Value]) -> &Value {
     let join = lead_rows
         .iter()
         .find(|row| row["kind"].as_str() == Some("join"))
@@ -384,7 +384,7 @@ fn assert_validation_records(lead_rows: &[Value]) {
         "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch",
     );
     assert_rpc_validation(
-        &lead_rows,
+        lead_rows,
         "validation_delegate_both",
         "single-assignment keys are only valid without 'tasks'",
     );

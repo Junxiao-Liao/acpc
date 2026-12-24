@@ -104,7 +104,5 @@ pub async fn wait_for_condition(
 }
 
 pub fn wal_len(world: &AcpcWorld) -> u64 {
-    std::fs::metadata(world.data_dir.join("acpc.db-wal"))
-        .map(|metadata| metadata.len())
-        .unwrap_or(0)
+    std::fs::metadata(world.data_dir.join("acpc.db-wal")).map_or(0, |metadata| metadata.len())
 }

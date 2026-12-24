@@ -1,7 +1,7 @@
 use super::support::*;
 
 fn copied_uninstall_binary(
-    world: &AcpcWorld,
+    _world: &AcpcWorld,
     install_dir: &Path,
 ) -> anyhow::Result<std::path::PathBuf> {
     std::fs::create_dir_all(install_dir)?;

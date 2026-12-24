@@ -65,8 +65,7 @@ impl ChunkedHttpServer {
                     let request_line = head
                         .split(|byte| *byte == b'\n')
                         .next()
-                        .map(|line| String::from_utf8_lossy(line).into_owned())
-                        .unwrap_or_default();
+                        .map_or_default(|line| String::from_utf8_lossy(line).into_owned());
                     let path = request_line
                         .split_whitespace()
                         .nth(1)

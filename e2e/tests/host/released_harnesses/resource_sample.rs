@@ -518,8 +518,7 @@ fn cpu_info() -> Value {
 #[ignore = "requires ACPC_CODEX_BIN, ACPC_LH_BIN, and ACPC_RESOURCE_OUTPUT"]
 async fn sample_released_harness_process_trees() -> anyhow::Result<()> {
     let acpc = std::env::var_os("ACPC_RESOURCE_ACPC")
-        .map(PathBuf::from)
-        .unwrap_or_else(resolve_acpc_bin)
+        .map_or_else(resolve_acpc_bin, PathBuf::from)
         .canonicalize()?;
     let codex = PathBuf::from(std::env::var_os("ACPC_CODEX_BIN").context("set ACPC_CODEX_BIN")?)
         .canonicalize()?;

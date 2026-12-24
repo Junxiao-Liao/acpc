@@ -17,9 +17,7 @@ impl WalSampler {
         let thread_maximum = Arc::clone(&maximum);
         let thread = std::thread::spawn(move || {
             while !thread_stop.load(Ordering::Relaxed) {
-                let len = std::fs::metadata(&path)
-                    .map(|metadata| metadata.len())
-                    .unwrap_or(0);
+                let len = std::fs::metadata(&path).map_or(0, |metadata| metadata.len());
                 thread_maximum.fetch_max(len, Ordering::Relaxed);
                 std::thread::sleep(Duration::from_millis(5));
             }

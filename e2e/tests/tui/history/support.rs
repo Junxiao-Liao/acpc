@@ -12,8 +12,7 @@ pub const PAGE_UP: &[u8] = b"\x1b[5~";
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_millis() as i64)
-        .unwrap_or(0)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 pub fn canonical_workspace(world: &AcpcWorld) -> String {
     std::fs::canonicalize(&world.workspace)
