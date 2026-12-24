@@ -11,21 +11,18 @@ const CLOSE_FENCE: &str = "```";
 #[derive(Clone, Copy)]
 pub(super) enum FlushStream {
     AgentMessage,
-    AgentThought,
 }
 
 impl FlushStream {
     pub(super) fn update_kind(self) -> &'static str {
         match self {
             Self::AgentMessage => "agent_message_chunk",
-            Self::AgentThought => "agent_thought_chunk",
         }
     }
 
     fn key(self, message_id: &str) -> String {
         let prefix = match self {
             Self::AgentMessage => "message",
-            Self::AgentThought => "thought",
         };
         format!("{prefix}:{message_id}")
     }
@@ -55,14 +52,13 @@ impl FallbackStreamFilter {
         let kind = update.get("sessionUpdate").and_then(Value::as_str)?;
         let stream = match kind {
             "agent_message_chunk" | "agent_message" => FlushStream::AgentMessage,
-            "agent_thought_chunk" | "agent_thought" => FlushStream::AgentThought,
             _ => return Some(redact_update(update, &self.secrets)),
         };
         let id = message_id(update).to_owned();
         if id.len() > MAX_MESSAGE_ID_BYTES {
             return None;
         }
-        if matches!(kind, "agent_message" | "agent_thought") {
+        if matches!(kind, "agent_message") {
             self.reset_message(stream, &id);
         }
         let content = update.get("content")?;
