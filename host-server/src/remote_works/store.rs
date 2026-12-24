@@ -377,8 +377,15 @@ impl RemoteWorks {
                 .await
                 .push(event.clone(), id, MAX_BUFFERED_EVENTS)?;
             if let Event::HarnessBound { harness_id, .. } = &event.event {
+                if entry.summary.harness != *harness_id {
+                    entry.summary.controls.commands.clear();
+                }
                 entry.summary.harness = harness_id.clone();
             } else if let Event::AgentUpdate { update } = &event.event {
+                entry.summary.controls.apply_session_update(update);
+            } else if let Event::OrchestrationUpdate { session_id, update } = &event.event
+                && session_id == &id.to_string()
+            {
                 entry.summary.controls.apply_session_update(update);
             }
             entry.changes.clone()

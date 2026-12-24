@@ -103,6 +103,7 @@ pub(super) async fn execute_turn(
                 input.broker.clone(),
                 prompt_cancellation.clone(),
                 steering_supported.then_some(&mut steering_state),
+                Arc::clone(&input.shared.controls),
             );
             tokio::pin!(run);
             let mut writer_failure = input.store.writer_failure_watch(input.logical_session_id);
