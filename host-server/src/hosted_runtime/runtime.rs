@@ -80,6 +80,13 @@ impl HostedRuntime {
     }
 
     #[cfg(feature = "cloud-catalog")]
+    pub(crate) async fn sweep_workspace_orphans(&self, active: &std::collections::HashSet<Uuid>) {
+        if let Some(root) = &self.0.workspace_root {
+            super::workspace::sweep_orphans(root, active).await;
+        }
+    }
+
+    #[cfg(feature = "cloud-catalog")]
     pub(crate) async fn acquire_workspace(
         &self,
         chat: Uuid,

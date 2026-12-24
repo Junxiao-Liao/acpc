@@ -1,6 +1,6 @@
 use crate::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
-pub(crate) const SCHEMA_VERSION: i64 = 2;
+pub(crate) const SCHEMA_VERSION: i64 = 3;
 
 const CREATE_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS sessions (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
@@ -164,6 +164,11 @@ const CREATE_LOCAL_SETTINGS: &str = "CREATE TABLE IF NOT EXISTS local_settings (
     handoff_minimum_events INTEGER NOT NULL DEFAULT 0,
     bridge_origin TEXT,
     bridge_enabled INTEGER NOT NULL DEFAULT 0,
+    delegation_timeout_secs INTEGER NOT NULL DEFAULT 600,
+    storage_max_sessions INTEGER NOT NULL DEFAULT 200,
+    storage_max_session_age_days INTEGER NOT NULL DEFAULT 90,
+    storage_max_db_bytes INTEGER NOT NULL DEFAULT 536870912,
+    storage_last_gc_ms INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (lead_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
     FOREIGN KEY (middle_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
     FOREIGN KEY (worker_harness_id) REFERENCES harnesses (harness_id) ON DELETE SET NULL,
@@ -354,8 +359,41 @@ const MIGRATE_V1_TO_V2: MigrationStep = MigrationStep {
     legacy_columns: V2_LEGACY_COLUMNS,
 };
 
+const V3_LEGACY_COLUMNS: &[LegacyColumn] = &[
+    LegacyColumn {
+        table: "local_settings",
+        column: "storage_max_sessions",
+        alteration:
+            "ALTER TABLE local_settings ADD COLUMN storage_max_sessions INTEGER NOT NULL DEFAULT 200",
+    },
+    LegacyColumn {
+        table: "local_settings",
+        column: "storage_max_session_age_days",
+        alteration:
+            "ALTER TABLE local_settings ADD COLUMN storage_max_session_age_days INTEGER NOT NULL DEFAULT 90",
+    },
+    LegacyColumn {
+        table: "local_settings",
+        column: "storage_max_db_bytes",
+        alteration:
+            "ALTER TABLE local_settings ADD COLUMN storage_max_db_bytes INTEGER NOT NULL DEFAULT 536870912",
+    },
+    LegacyColumn {
+        table: "local_settings",
+        column: "storage_last_gc_ms",
+        alteration:
+            "ALTER TABLE local_settings ADD COLUMN storage_last_gc_ms INTEGER NOT NULL DEFAULT 0",
+    },
+];
+
+const MIGRATE_V2_TO_V3: MigrationStep = MigrationStep {
+    from_version: 2,
+    ddl: &[],
+    legacy_columns: V3_LEGACY_COLUMNS,
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "acpc.db",
-    steps: &[MIGRATE_V0_TO_V1, MIGRATE_V1_TO_V2],
+    steps: &[MIGRATE_V0_TO_V1, MIGRATE_V1_TO_V2, MIGRATE_V2_TO_V3],
 };

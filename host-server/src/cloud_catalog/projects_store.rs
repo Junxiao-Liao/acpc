@@ -5,7 +5,8 @@ use super::orm;
 use super::page::CatalogPage;
 use super::records::{ProjectFileRecord, ProjectRecord};
 use super::store::{
-    CloudCatalog, ensure_project_exists, int_field, now_ms, optional_text, text_field, unavailable,
+    CloudCatalog, delete_chat_rows, ensure_project_exists, immediate_transaction, int_field,
+    now_ms, optional_text, text_field, unavailable,
 };
 use super::strings::{PROJECT_FILE_NOT_FOUND, PROJECT_NOT_FOUND};
 use crate::ApiError;
@@ -70,6 +71,83 @@ impl CloudCatalog {
             return Err(ApiError(StatusCode::NOT_FOUND, PROJECT_NOT_FOUND));
         };
         Ok((optional_text(row, 0)?, optional_text(row, 1)?))
+    }
+
+    pub(super) async fn project_chat_ids(
+        &self,
+        owner: &str,
+        project_id: Uuid,
+    ) -> Result<Vec<Uuid>, ApiError> {
+        let mut db = self.db();
+        let project_key = project_id.to_string();
+        ensure_project_exists(&mut db, owner, &project_key).await?;
+        let rows = toasty::sql::query(
+            "SELECT id FROM chats WHERE owner = ?1 AND project_id = ?2 ORDER BY created_at_ms ASC, id ASC",
+        )
+        .bind(owner.to_owned())
+        .bind(project_key)
+        .exec(&mut db)
+        .await
+        .map_err(|_| unavailable())?;
+        let mut chats = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let id = text_field(row, 0)?;
+            chats.push(Uuid::parse_str(&id).map_err(|_| unavailable())?);
+        }
+        Ok(chats)
+    }
+
+    pub(super) async fn delete_project(
+        &self,
+        owner: String,
+        project_id: Uuid,
+    ) -> Result<(), ApiError> {
+        let _guard = self.writer.lock().await;
+        let mut db = self.db();
+        let mut transaction = immediate_transaction(&mut db).await?;
+        let project_key = project_id.to_string();
+        ensure_project_exists(&mut transaction, &owner, &project_key).await?;
+        let rows = toasty::sql::query(
+            "SELECT id FROM chats WHERE owner = ?1 AND project_id = ?2 ORDER BY created_at_ms ASC, id ASC",
+        )
+        .bind(owner.clone())
+        .bind(project_key.clone())
+        .exec(&mut transaction)
+        .await
+        .map_err(|_| unavailable())?;
+        let mut chat_keys = Vec::with_capacity(rows.len());
+        for row in &rows {
+            chat_keys.push(text_field(row, 0)?);
+        }
+        for chat_key in &chat_keys {
+            delete_chat_rows(&mut transaction, &owner, chat_key).await?;
+        }
+        let deleted_chats = toasty::sql::statement(
+            "DELETE FROM chats WHERE owner = ?1 AND project_id = ?2",
+        )
+        .bind(owner.clone())
+        .bind(project_key.clone())
+        .exec(&mut transaction)
+        .await
+        .map_err(|_| unavailable())?;
+        if deleted_chats != chat_keys.len() as u64 {
+            return Err(unavailable());
+        }
+        for statement in [
+            "DELETE FROM project_files WHERE owner = ?1 AND project_id = ?2",
+            "DELETE FROM project_defaults WHERE owner = ?1 AND project_id = ?2",
+            "DELETE FROM chat_projects WHERE owner = ?1 AND id = ?2",
+        ] {
+            toasty::sql::statement(statement)
+                .bind(owner.clone())
+                .bind(project_key.clone())
+                .exec(&mut transaction)
+                .await
+                .map_err(|_| unavailable())?;
+        }
+        transaction.commit().await.map_err(|_| unavailable())?;
+        self.notify_owner(&owner);
+        Ok(())
     }
 
     pub(super) async fn update_project(

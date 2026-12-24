@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -33,6 +34,60 @@ pub(crate) struct WorkspaceLease {
     pub(super) chat: Uuid,
     pub(super) cidfile: PathBuf,
     _lock: File,
+}
+
+impl WorkspaceLease {
+    pub(crate) async fn clear_for_removal(&self) -> Result<(), ApiError> {
+        match tokio::fs::remove_dir_all(&self.mount).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(unavailable()),
+        }
+        let Some(root) = self.mount.parent() else {
+            return Err(unavailable());
+        };
+        let prefix = format!("{}-", self.chat);
+        let mut entries = match tokio::fs::read_dir(root).await {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err(unavailable()),
+        };
+        while let Some(entry) = entries.next_entry().await.map_err(|_| unavailable())? {
+            let name = entry.file_name();
+            let removable = name
+                .to_str()
+                .is_some_and(|name| name.starts_with(&prefix) && name.ends_with(".cid"));
+            if removable {
+                match tokio::fs::remove_file(entry.path()).await {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(_) => return Err(unavailable()),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn finish_removal(self) -> Result<(), ApiError> {
+        let WorkspaceLease {
+            mount,
+            chat,
+            _lock: lock,
+            ..
+        } = self;
+        let lock_path = mount
+            .parent()
+            .map(|root| root.join(format!("{chat}.lock")));
+        drop(lock);
+        let Some(lock_path) = lock_path else {
+            return Err(unavailable());
+        };
+        match tokio::fs::remove_file(lock_path).await {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(unavailable()),
+        }
+    }
 }
 
 pub(super) async fn acquire(root: PathBuf, chat: Uuid) -> Result<WorkspaceLease, ApiError> {
@@ -80,6 +135,90 @@ fn open(root: &Path, chat: Uuid) -> Result<WorkspaceLease, ApiError> {
         cidfile,
         _lock: file,
     })
+}
+
+pub(super) async fn sweep_orphans(root: &Path, active: &HashSet<Uuid>) {
+    let root = root.to_path_buf();
+    let active = active.clone();
+    let _ = tokio::task::spawn_blocking(move || sweep_orphans_blocking(&root, &active)).await;
+}
+
+fn sweep_orphans_blocking(root: &Path, active: &HashSet<Uuid>) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let mut orphaned = HashSet::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(text) = name.to_str() else {
+            continue;
+        };
+        let Some(chat) = workspace_name(text) else {
+            continue;
+        };
+        if !active.contains(&chat) {
+            orphaned.insert(chat);
+        }
+    }
+    for chat in orphaned {
+        remove_orphan(root, chat);
+    }
+}
+
+fn workspace_name(name: &str) -> Option<Uuid> {
+    let base = name.strip_suffix(".lock").unwrap_or(name);
+    let chat = Uuid::parse_str(base).ok()?;
+    (chat.to_string() == base).then_some(chat)
+}
+
+fn remove_orphan(root: &Path, chat: Uuid) {
+    let lock_path = root.join(format!("{chat}.lock"));
+    if let Ok(metadata) = std::fs::symlink_metadata(&lock_path)
+        && !metadata.is_file()
+    {
+        return;
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&lock_path);
+    let Ok(file) = file else {
+        return;
+    };
+    if file.try_lock().is_err() {
+        return;
+    }
+    let mount = root.join(chat.to_string());
+    let mount_cleared = match std::fs::symlink_metadata(&mount) {
+        Ok(metadata) if metadata.is_dir() => std::fs::remove_dir_all(&mount).is_ok(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+        _ => false,
+    };
+    if !mount_cleared {
+        return;
+    }
+    remove_cidfiles(root, chat);
+    drop(file);
+    let _ = std::fs::remove_file(lock_path);
+}
+
+fn remove_cidfiles(root: &Path, chat: Uuid) {
+    let prefix = format!("{chat}-");
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let removable = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(&prefix) && name.ends_with(".cid"));
+        if removable {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn unavailable() -> ApiError {

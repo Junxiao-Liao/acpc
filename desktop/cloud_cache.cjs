@@ -39,6 +39,16 @@ function cleanList(value, chat) {
   return items
 }
 
+function sweepCloudCacheTempFiles() {
+  const directory = app.getPath('userData')
+  void fs.promises.readdir(directory).then(async (entries) => {
+    for (const entry of entries) {
+      if (!entry.startsWith('cloud-cache-') || !entry.endsWith('.tmp')) continue
+      await fs.promises.rm(path.join(directory, entry), { force: true }).catch(() => {})
+    }
+  }).catch(() => {})
+}
+
 function createCloudCache(remoteSession, origin) {
   const cacheId = crypto.randomUUID()
   const requestTag = `acpc-desktop-cache-${cacheId}`
@@ -307,4 +317,4 @@ function createCloudCache(remoteSession, origin) {
   return { refresh, invalidate }
 }
 
-module.exports = { createCloudCache }
+module.exports = { createCloudCache, sweepCloudCacheTempFiles }

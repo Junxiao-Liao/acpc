@@ -10,6 +10,7 @@ mod orm;
 mod prompt_history_store;
 mod reconcile;
 mod registry_cache_store;
+mod retention;
 mod schema;
 mod session_lease;
 pub(crate) mod subagent_assignments;

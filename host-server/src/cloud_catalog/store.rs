@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -17,6 +19,19 @@ use crate::ApiError;
 
 pub(crate) use super::store_helpers::stale_cursor;
 pub(super) use super::store_helpers::{now_ms, unavailable};
+
+const CHAT_CHILD_DELETE_STATEMENTS: &[&str] = &[
+    "DELETE FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_creation_requests WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_control_preferences WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_prompt_attempts WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_context_summaries WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_switch_bindings WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_turn_bindings WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_turn_index_state WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_turn_index WHERE owner = ?1 AND chat_id = ?2",
+    "DELETE FROM chat_settings WHERE owner = ?1 AND chat_id = ?2",
+];
 
 #[derive(Clone)]
 pub(super) struct CloudCatalog {
@@ -110,6 +125,21 @@ impl CloudCatalog {
         self.changes.subscribe()
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) async fn all_chat_ids(&self) -> Result<HashSet<Uuid>, ApiError> {
+        let mut db = self.db();
+        let rows = toasty::sql::query("SELECT DISTINCT id FROM chats")
+            .exec(&mut db)
+            .await
+            .map_err(|_| unavailable())?;
+        let mut ids = HashSet::with_capacity(rows.len());
+        for row in &rows {
+            let id = text_field(row, 0)?;
+            ids.insert(Uuid::parse_str(&id).map_err(|_| unavailable())?);
+        }
+        Ok(ids)
+    }
+
     pub(super) async fn checkpoint_wal(&self) {
         let _guard = self.writer.lock().await;
         let mut db = self.db();
@@ -157,7 +187,6 @@ impl CloudCatalog {
         Ok(events)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn chat_exists(&self, owner: &str, chat: Uuid) -> Result<(), ApiError> {
         let mut db = self.db();
         let rows = toasty::sql::query("SELECT 1 FROM chats WHERE owner = ?1 AND id = ?2")
@@ -290,6 +319,35 @@ impl CloudCatalog {
         transaction.commit().await.map_err(|_| unavailable())?;
         self.catalog_changes.notify(&owner);
         Ok(record)
+    }
+
+    pub(super) async fn delete_chat(&self, owner: String, chat: Uuid) -> Result<(), ApiError> {
+        let _guard = self.writer.lock().await;
+        let mut db = self.db();
+        let mut transaction = immediate_transaction(&mut db).await?;
+        let chat_key = chat.to_string();
+        let rows = toasty::sql::query("SELECT 1 FROM chats WHERE owner = ?1 AND id = ?2")
+            .bind(owner.clone())
+            .bind(chat_key.clone())
+            .exec(&mut transaction)
+            .await
+            .map_err(|_| unavailable())?;
+        if rows.is_empty() {
+            return Err(ApiError(StatusCode::NOT_FOUND, CHAT_NOT_FOUND));
+        }
+        delete_chat_rows(&mut transaction, &owner, &chat_key).await?;
+        let deleted = toasty::sql::statement("DELETE FROM chats WHERE owner = ?1 AND id = ?2")
+            .bind(owner.clone())
+            .bind(chat_key)
+            .exec(&mut transaction)
+            .await
+            .map_err(|_| unavailable())?;
+        if deleted != 1 {
+            return Err(unavailable());
+        }
+        transaction.commit().await.map_err(|_| unavailable())?;
+        self.notify_owner(&owner);
+        Ok(())
     }
 
     pub(super) async fn list_chats(
@@ -511,6 +569,22 @@ async fn commit_events(
     }
     transaction.commit().await.map_err(|_| unavailable())?;
     Ok(committed)
+}
+
+pub(super) async fn delete_chat_rows(
+    executor: &mut dyn toasty::Executor,
+    owner: &str,
+    chat_key: &str,
+) -> Result<(), ApiError> {
+    for statement in CHAT_CHILD_DELETE_STATEMENTS {
+        toasty::sql::statement(*statement)
+            .bind(owner.to_owned())
+            .bind(chat_key.to_owned())
+            .exec(&mut *executor)
+            .await
+            .map_err(|_| unavailable())?;
+    }
+    Ok(())
 }
 
 pub(super) async fn ensure_project_exists(

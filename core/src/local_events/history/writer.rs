@@ -13,13 +13,13 @@ use crate::db::transient_sqlite_error;
 use crate::local_events::database::append_batch_tx;
 
 const CHANNEL_CAPACITY: usize = 64;
-const TEXT_BATCH_WINDOW: Duration = Duration::from_millis(8);
-const TEXT_BATCH_BYTES: usize = 64 * 1024;
+const COALESCED_BATCH_WINDOW: Duration = Duration::from_millis(8);
+const COALESCED_BATCH_BYTES: usize = 64 * 1024;
 const BROADCAST_CAPACITY: usize = 128;
 const TRANSIENT_WRITE_RETRY_BUDGET: Duration = Duration::from_secs(10);
 
 pub(crate) enum Write {
-    Text {
+    Coalesced {
         id: Uuid,
         event: Event,
         queued: Instant,
@@ -28,6 +28,9 @@ pub(crate) enum Write {
         id: Uuid,
         events: Vec<Event>,
         reply: oneshot::Sender<anyhow::Result<Vec<SessionEvent>>>,
+    },
+    Flush {
+        reply: oneshot::Sender<()>,
     },
 }
 
@@ -120,7 +123,7 @@ pub(crate) fn event_batch_size() -> usize {
     std::env::var("ACPC_EVENT_BATCH_SIZE")
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(32)
+        .unwrap_or(16)
         .clamp(1, 32)
 }
 
@@ -137,7 +140,7 @@ pub(crate) fn spawn_writer(
     sender
 }
 
-struct StagedText {
+struct StagedEvents {
     logical_session_id: Uuid,
     events: Vec<Event>,
     bytes: usize,
@@ -154,7 +157,7 @@ async fn run_writer(
 ) -> anyhow::Result<()> {
     let mut db = db;
     let trace = std::env::var_os("ACPC_BATCH_TRACE").map(std::path::PathBuf::from);
-    let mut staged: Option<StagedText> = None;
+    let mut staged: Option<StagedEvents> = None;
     loop {
         let incoming = if let Some(current) = staged.as_ref() {
             match tokio::select! {
@@ -166,7 +169,7 @@ async fn run_writer(
                 Err(()) => {
                     let current = staged.take();
                     if let Some(current) = current {
-                        let _ = flush_text(
+                        let _ = flush_staged(
                             &mut db,
                             &writer_lock,
                             &shared,
@@ -184,7 +187,7 @@ async fn run_writer(
         };
         let Some(write) = incoming else {
             if let Some(current) = staged.take() {
-                let _ = flush_text(
+                let _ = flush_staged(
                     &mut db,
                     &writer_lock,
                     &shared,
@@ -197,7 +200,7 @@ async fn run_writer(
             return Ok(());
         };
         match write {
-            Write::Text { id, event, queued } => {
+            Write::Coalesced { id, event, queued } => {
                 if shared.poison_error(id).await.is_some() {
                     continue;
                 }
@@ -206,7 +209,7 @@ async fn run_writer(
                     Some(current)
                         if current.logical_session_id == id
                             && current.events.len() < event_batch_size()
-                            && current.bytes.saturating_add(bytes) <= TEXT_BATCH_BYTES =>
+                            && current.bytes.saturating_add(bytes) <= COALESCED_BATCH_BYTES =>
                     {
                         false
                     }
@@ -214,7 +217,7 @@ async fn run_writer(
                     None => false,
                 };
                 if replace && let Some(current) = staged.take() {
-                    let _ = flush_text(
+                    let _ = flush_staged(
                         &mut db,
                         &writer_lock,
                         &shared,
@@ -227,7 +230,7 @@ async fn run_writer(
                 if shared.poison_error(id).await.is_some() {
                     continue;
                 }
-                let deadline = Instant::now() + TEXT_BATCH_WINDOW;
+                let deadline = Instant::now() + COALESCED_BATCH_WINDOW;
                 match staged.as_mut() {
                     Some(current) if current.logical_session_id == id => {
                         current.events.push(event);
@@ -238,7 +241,7 @@ async fn run_writer(
                         if current.events.len() >= event_batch_size()
                             && let Some(current) = staged.take()
                         {
-                            let _ = flush_text(
+                            let _ = flush_staged(
                                 &mut db,
                                 &writer_lock,
                                 &shared,
@@ -250,7 +253,7 @@ async fn run_writer(
                         }
                     }
                     _ => {
-                        staged = Some(StagedText {
+                        staged = Some(StagedEvents {
                             logical_session_id: id,
                             events: vec![event],
                             bytes,
@@ -260,7 +263,7 @@ async fn run_writer(
                         if event_batch_size() == 1
                             && let Some(current) = staged.take()
                         {
-                            let _ = flush_text(
+                            let _ = flush_staged(
                                 &mut db,
                                 &writer_lock,
                                 &shared,
@@ -276,8 +279,8 @@ async fn run_writer(
             Write::Boundary { id, events, reply } => {
                 let mut first_error = None;
                 if let Some(current) = staged.take() {
-                    let text_session = current.logical_session_id;
-                    if let Err(error) = flush_text(
+                    let staged_session = current.logical_session_id;
+                    if let Err(error) = flush_staged(
                         &mut db,
                         &writer_lock,
                         &shared,
@@ -286,7 +289,7 @@ async fn run_writer(
                         trace.as_ref(),
                     )
                     .await
-                        && text_session == id
+                        && staged_session == id
                     {
                         first_error = Some(error);
                     }
@@ -304,16 +307,30 @@ async fn run_writer(
                 };
                 let _ = reply.send(result);
             }
+            Write::Flush { reply } => {
+                if let Some(current) = staged.take() {
+                    let _ = flush_staged(
+                        &mut db,
+                        &writer_lock,
+                        &shared,
+                        &changes,
+                        current,
+                        trace.as_ref(),
+                    )
+                    .await;
+                }
+                let _ = reply.send(());
+            }
         }
     }
 }
 
-async fn flush_text(
+async fn flush_staged(
     db: &mut toasty::Db,
     writer_lock: &Arc<Mutex<()>>,
     shared: &Arc<WriteShared>,
     changes: &watch::Sender<()>,
-    staged: StagedText,
+    staged: StagedEvents,
     trace: Option<&std::path::PathBuf>,
 ) -> anyhow::Result<Vec<SessionEvent>> {
     let dequeued = Instant::now();
@@ -432,7 +449,18 @@ pub(crate) async fn send_boundary(
         .map_err(|_| anyhow!("session history writer stopped before replying"))?
 }
 
-pub(crate) async fn send_text(
+pub(crate) async fn send_flush(sender: &mpsc::Sender<Write>) -> anyhow::Result<()> {
+    let (reply, outcome) = oneshot::channel();
+    sender
+        .send(Write::Flush { reply })
+        .await
+        .map_err(|_| anyhow!("session history writer is closed"))?;
+    outcome
+        .await
+        .map_err(|_| anyhow!("session history writer stopped before replying"))
+}
+
+pub(crate) async fn send_coalesced(
     sender: &mpsc::Sender<Write>,
     shared: &WriteShared,
     logical_session_id: Uuid,
@@ -442,7 +470,7 @@ pub(crate) async fn send_text(
         bail!(message);
     }
     sender
-        .send(Write::Text {
+        .send(Write::Coalesced {
             id: logical_session_id,
             event,
             queued: Instant::now(),

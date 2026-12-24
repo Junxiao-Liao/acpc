@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::ApiError;
+use crate::cloud_catalog::strings::CHAT_TURN_ALREADY_RUNNING;
 
 const PREVIEW_LIMIT: usize = 64 * 1024;
 
@@ -69,6 +70,34 @@ pub(crate) async fn shutdown_active_attempts() {
         }
         if tokio::time::Instant::now() >= deadline {
             break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+pub(crate) async fn cancel_active_chat_attempts(owner: &str, chat: Uuid) -> Result<(), ApiError> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let attempts = active()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|((active_owner, active_chat, _), _)| {
+                active_owner == owner && *active_chat == chat
+            })
+            .map(|(_, attempt)| Arc::clone(attempt))
+            .collect::<Vec<_>>();
+        if attempts.is_empty() {
+            return Ok(());
+        }
+        for attempt in attempts {
+            attempt.cancellation.cancel();
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                CHAT_TURN_ALREADY_RUNNING,
+            ));
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

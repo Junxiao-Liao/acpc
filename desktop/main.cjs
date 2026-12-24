@@ -3,6 +3,7 @@ const { pathToFileURL } = require('node:url')
 const { app, BrowserWindow, ipcMain } = require('electron')
 const { remoteOrigin } = require('./remote_origin.cjs')
 const { createRemoteWindow } = require('./remote_window.cjs')
+const { sweepCloudCacheTempFiles } = require('./cloud_cache.cjs')
 const { installLocalMode } = require('./local_mode.cjs')
 const { registerLocalScheme } = require('./local_assets.cjs')
 const { STRINGS } = require('./strings.cjs')
@@ -71,6 +72,7 @@ ipcMain.handle('open-hosted-acpc', async (event, value) => {
 })
 
 app.whenReady().then(async () => {
+  sweepCloudCacheTempFiles()
   launcher = new BrowserWindow({
     width: 540,
     height: 590,

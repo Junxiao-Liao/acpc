@@ -85,6 +85,10 @@ impl HostedAuth {
     pub async fn open_with_secret_chats(path: &Path, runtime_path: &Path) -> anyhow::Result<Self> {
         let mut auth = Self::open(path).await?;
         let runtime = crate::hosted_runtime::HostedRuntime::open(runtime_path).await?;
+        #[cfg(feature = "cloud-catalog")]
+        if let Some(chat_ids) = auth.catalog.all_chat_ids().await {
+            runtime.sweep_workspace_orphans(&chat_ids).await;
+        }
         auth.secret_chats = Some(SecretChats::new(runtime.clone(), auth.web_push.clone()));
         auth.runtime = Some(runtime);
         Ok(auth)

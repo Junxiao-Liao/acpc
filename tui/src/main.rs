@@ -55,32 +55,49 @@ async fn main() -> anyhow::Result<()> {
     let args = Arguments::parse();
     let bridge_token = args
         .bridge_token
+        .clone()
         .or_else(|| std::env::var("ACPC_BRIDGE_TOKEN").ok());
     if let Some(token) = bridge_token.as_deref() {
         acpc_core::diagnostics::register_secret(token);
     }
-    if let Some(remote_origin) = args.remote_host {
-        return remote_host::run_remote_cloud(&remote_origin, bridge_token).await;
+    if let Some(remote_origin) = &args.remote_host {
+        return remote_host::run_remote_cloud(remote_origin, bridge_token).await;
     }
     if let Some(arguments::CliCommand::Update {
         version,
         check,
         force,
-    }) = args.command
+    }) = &args.command
     {
-        return self_update::run(version.as_deref(), check, force).await;
+        return self_update::run(version.as_deref(), *check, *force).await;
     }
-    if let Some(arguments::CliCommand::Uninstall { purge, yes }) = args.command {
+    if let Some(arguments::CliCommand::Uninstall { purge, yes }) = &args.command {
         let data_dir = resolve_data_dir(args.data_dir)?;
-        return self_uninstall::run(&data_dir, purge, yes);
+        return self_uninstall::run(&data_dir, *purge, *yes);
     }
-    let data_dir = resolve_data_dir(args.data_dir)?;
+    let data_dir = resolve_data_dir(args.data_dir.clone())?;
     acpc_core::diagnostics::initialize_from_environment(
         data_dir.clone(),
         args.log_file.clone(),
         args.trace_acp,
     );
     let store = LocalEventStore::open(&data_dir).await?;
+    let maintenance = args.command.is_none() && args.replay.is_none() && !args.list_native;
+    let retention = maintenance.then(|| store.spawn_retention_maintenance());
+    let result = local_main(args, bridge_token, store.clone()).await;
+    if let Some(retention) = retention {
+        retention.abort();
+        let _ = retention.await;
+    }
+    store.checkpoint_wal().await;
+    result
+}
+
+async fn local_main(
+    args: Arguments,
+    bridge_token: Option<String>,
+    store: LocalEventStore,
+) -> anyhow::Result<()> {
     if let Some(command) = args.command {
         return cli_commands::run(&store, command, args.cwd.as_deref()).await;
     }

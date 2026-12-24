@@ -157,6 +157,38 @@ impl DelegationPolicy {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageSettings {
+    #[serde(default = "default_storage_max_sessions")]
+    pub max_sessions: u64,
+    #[serde(default = "default_storage_max_session_age_days")]
+    pub max_session_age_days: u64,
+    #[serde(default = "default_storage_max_db_bytes")]
+    pub max_db_bytes: u64,
+}
+
+impl Default for StorageSettings {
+    fn default() -> Self {
+        Self {
+            max_sessions: default_storage_max_sessions(),
+            max_session_age_days: default_storage_max_session_age_days(),
+            max_db_bytes: default_storage_max_db_bytes(),
+        }
+    }
+}
+
+fn default_storage_max_sessions() -> u64 {
+    200
+}
+
+fn default_storage_max_session_age_days() -> u64 {
+    90
+}
+
+fn default_storage_max_db_bytes() -> u64 {
+    512 * 1024 * 1024
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalSettings {
     pub tier_mode: TierMode,
     pub lead_harness: Option<String>,
@@ -180,6 +212,8 @@ pub struct LocalSettings {
     pub bridge_enabled: bool,
     #[serde(default = "default_delegation_timeout_secs")]
     pub delegation_timeout_secs: u64,
+    #[serde(default)]
+    pub storage: StorageSettings,
 }
 
 impl Default for LocalSettings {
@@ -201,6 +235,7 @@ impl Default for LocalSettings {
             bridge_origin: None,
             bridge_enabled: false,
             delegation_timeout_secs: default_delegation_timeout_secs(),
+            storage: StorageSettings::default(),
         }
     }
 }

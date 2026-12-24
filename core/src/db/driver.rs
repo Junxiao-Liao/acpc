@@ -119,6 +119,8 @@ impl PragmaConnection {
         let mut statements = vec!["PRAGMA busy_timeout = 5000"];
         if self.journal_wal {
             statements.push("PRAGMA journal_mode = WAL");
+            statements.push("PRAGMA journal_size_limit = 8388608");
+            statements.push("PRAGMA wal_autocheckpoint = 1000");
         }
         statements.push("PRAGMA synchronous = NORMAL");
         statements.push("PRAGMA foreign_keys = ON");

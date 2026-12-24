@@ -1,7 +1,7 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::local_sessions::LocalSessionSummary;
@@ -18,6 +18,12 @@ use super::session_lease::{self, SessionLease};
 use crate::db::{connect_file, connect_memory, ensure_schema_version, prepare_database_path};
 use crate::driver_error::DriverError;
 
+#[derive(Default)]
+struct CheckpointSchedule {
+    running: bool,
+    pending: bool,
+}
+
 #[derive(Clone)]
 pub struct LocalEventStore {
     pub(super) db: toasty::Db,
@@ -27,6 +33,7 @@ pub struct LocalEventStore {
     pub(super) write_shared: Arc<WriteShared>,
     pub(super) lease_owners: Arc<StdMutex<HashSet<Uuid>>>,
     pub(super) history_cache_lock: Arc<Mutex<()>>,
+    checkpoint_schedules: Arc<StdMutex<HashMap<Uuid, CheckpointSchedule>>>,
     data_dir: Option<PathBuf>,
 }
 
@@ -44,6 +51,7 @@ impl LocalEventStore {
         let db = connect_file(&database_path, orm::models()).await?;
         let store = Self::from_database(db, Some(canonical));
         store.initialize().await?;
+        store.sweep_session_leases().await;
         Ok(store)
     }
 
@@ -73,6 +81,7 @@ impl LocalEventStore {
             write_shared,
             lease_owners: Arc::new(StdMutex::new(HashSet::new())),
             history_cache_lock: Arc::new(Mutex::new(())),
+            checkpoint_schedules: Arc::new(StdMutex::new(HashMap::new())),
             data_dir,
         }
     }
@@ -85,6 +94,43 @@ impl LocalEventStore {
         .exec(&mut db)
         .await?;
         Ok(())
+    }
+
+    async fn sweep_session_leases(&self) {
+        let Some(root) = self.data_dir.as_deref() else {
+            return;
+        };
+        let mut entries = match tokio::fs::read_dir(root.join("session-leases")).await {
+            Ok(entries) => entries,
+            Err(_) => return,
+        };
+        let now = SystemTime::now();
+        let mut db = self.db.clone();
+        while let Some(entry) = entries.next_entry().await.ok().flatten() {
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let Ok(id) = Uuid::parse_str(&name) else {
+                continue;
+            };
+            let expired = entry
+                .metadata()
+                .await
+                .ok()
+                .and_then(|metadata| metadata.modified().ok())
+                .and_then(|modified| now.duration_since(modified).ok())
+                .is_some_and(|age| age >= Duration::from_secs(60 * 60));
+            let deleted = !session_exists(&mut db, &id.to_string())
+                .await
+                .unwrap_or(false);
+            if expired || deleted {
+                let path = entry.path();
+                let _ = tokio::task::spawn_blocking(move || {
+                    session_lease::remove_if_unlocked(&path);
+                })
+                .await;
+            }
+        }
     }
 
     pub(super) fn db(&self) -> toasty::Db {
@@ -103,6 +149,7 @@ impl LocalEventStore {
         if self.data_dir.is_none() {
             return;
         }
+        let _ = self.flush_pending_writes().await;
         let _guard = self.writer.lock().await;
         let mut db = self.db.clone();
         let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -110,7 +157,73 @@ impl LocalEventStore {
             .await;
     }
 
+    pub async fn reclaim_space(&self) {
+        if self.data_dir.is_none() {
+            return;
+        }
+        let _guard = self.writer.lock().await;
+        let mut db = self.db.clone();
+        let _ = toasty::sql::query("PRAGMA incremental_vacuum(200)")
+            .exec(&mut db)
+            .await;
+        let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .exec(&mut db)
+            .await;
+    }
+
+    pub async fn flush_pending_writes(&self) -> anyhow::Result<()> {
+        writer::send_flush(&self.writer_tx).await
+    }
+
+    pub async fn delete_session(&self, logical_session_id: Uuid) -> anyhow::Result<bool> {
+        self.flush_pending_writes().await?;
+        self.delete_session_flushed(logical_session_id).await
+    }
+
+    pub(crate) async fn delete_session_flushed(
+        &self,
+        logical_session_id: Uuid,
+    ) -> anyhow::Result<bool> {
+        let _guard = self.writer.lock().await;
+        let mut db = self.db.clone();
+        let mut transaction = immediate_transaction(&mut db).await?;
+        let key = logical_session_id.to_string();
+        if !session_exists(&mut transaction, &key).await? {
+            transaction.commit().await?;
+            return Ok(false);
+        }
+        for statement in [
+            "DELETE FROM subagent_assignments WHERE session_id = ?1",
+            "DELETE FROM session_history_checkpoints WHERE logical_session_id = ?1",
+            "DELETE FROM session_events WHERE logical_session_id = ?1",
+            "DELETE FROM sessions WHERE logical_session_id = ?1",
+        ] {
+            toasty::sql::statement(statement)
+                .bind(key.clone())
+                .exec(&mut transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        self.changes.send_replace(());
+        Ok(true)
+    }
+
     pub async fn try_claim(&self, id: Uuid) -> anyhow::Result<Option<SessionLease>> {
+        self.try_claim_inner(id, true).await
+    }
+
+    pub(crate) async fn try_claim_for_removal(
+        &self,
+        id: Uuid,
+    ) -> anyhow::Result<Option<SessionLease>> {
+        self.try_claim_inner(id, false).await
+    }
+
+    async fn try_claim_inner(
+        &self,
+        id: Uuid,
+        reconcile: bool,
+    ) -> anyhow::Result<Option<SessionLease>> {
         let root = self
             .data_dir
             .clone()
@@ -120,7 +233,7 @@ impl LocalEventStore {
             tokio::task::spawn_blocking(move || session_lease::try_claim(&root, id, owners))
                 .await
                 .map_err(|_| anyhow!("session lease task failed"))??;
-        if lease.is_some() {
+        if reconcile && lease.is_some() {
             self.reconcile_claimed(id).await?;
         }
         Ok(lease)
@@ -190,12 +303,56 @@ impl LocalEventStore {
                 )
             })
         {
-            let store = self.clone();
-            tokio::spawn(async move {
-                let _ = store.advance_checkpoint(logical_session_id).await;
-            });
+            self.schedule_checkpoint(logical_session_id);
         }
         Ok(committed)
+    }
+
+    pub(super) fn schedule_checkpoint(&self, logical_session_id: Uuid) {
+        if self.data_dir.is_none() {
+            return;
+        }
+        let start = {
+            let mut schedules = self
+                .checkpoint_schedules
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let schedule = schedules.entry(logical_session_id).or_default();
+            if schedule.running {
+                schedule.pending = true;
+                false
+            } else {
+                schedule.running = true;
+                true
+            }
+        };
+        if !start {
+            return;
+        }
+        let store = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let _ = store.advance_checkpoint(logical_session_id).await;
+                let rerun = {
+                    let mut schedules = store
+                        .checkpoint_schedules
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if schedules
+                        .get_mut(&logical_session_id)
+                        .is_some_and(|schedule| std::mem::take(&mut schedule.pending))
+                    {
+                        true
+                    } else {
+                        schedules.remove(&logical_session_id);
+                        false
+                    }
+                };
+                if !rerun {
+                    break;
+                }
+            }
+        });
     }
 
     pub(crate) fn writer_failure_watch(
@@ -209,12 +366,12 @@ impl LocalEventStore {
         self.write_shared.poison_error(logical_session_id).await
     }
 
-    pub(crate) async fn enqueue_text(
+    pub(crate) async fn enqueue_update(
         &self,
         logical_session_id: Uuid,
         event: Event,
     ) -> anyhow::Result<()> {
-        writer::send_text(
+        writer::send_coalesced(
             &self.writer_tx,
             &self.write_shared,
             logical_session_id,
