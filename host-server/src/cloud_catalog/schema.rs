@@ -1,6 +1,6 @@
 #![cfg(feature = "cloud-catalog")]
 
-use acpc_core::db::{LegacyColumn, MigrationPlan};
+use acpc_core::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
 pub(crate) const SCHEMA_VERSION: i64 = 1;
 
@@ -212,9 +212,14 @@ const LEGACY_COLUMNS: &[LegacyColumn] = &[
     },
 ];
 
+const MIGRATE_V0_TO_V1: MigrationStep = MigrationStep {
+    from_version: 0,
+    ddl: FRESH_DDL,
+    legacy_columns: LEGACY_COLUMNS,
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "cloud.sqlite3",
-    fresh_ddl: FRESH_DDL,
-    legacy_columns: LEGACY_COLUMNS,
+    steps: &[MIGRATE_V0_TO_V1],
 };

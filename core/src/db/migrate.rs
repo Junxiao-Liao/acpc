@@ -2,12 +2,20 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, bail, ensure};
+use rust_i18n::t;
 use toasty_core::driver::operation::TransactionMode;
+
+use super::strings::*;
 
 pub struct MigrationPlan {
     pub version: i64,
     pub label: &'static str,
-    pub fresh_ddl: &'static [&'static str],
+    pub steps: &'static [MigrationStep],
+}
+
+pub struct MigrationStep {
+    pub from_version: i64,
+    pub ddl: &'static [&'static str],
     pub legacy_columns: &'static [LegacyColumn],
 }
 
@@ -17,6 +25,94 @@ pub struct LegacyColumn {
     pub alteration: &'static str,
 }
 
+#[async_trait::async_trait]
+trait MigrationExecutor {
+    async fn user_version(&mut self) -> anyhow::Result<i64>;
+    async fn execute_sql(&mut self, sql: &str) -> anyhow::Result<()>;
+    async fn set_user_version(&mut self, version: i64) -> anyhow::Result<()>;
+    async fn column_exists(&mut self, table: &str, column: &str) -> anyhow::Result<bool>;
+}
+
+struct TursoMigrationExecutor<'a> {
+    connection: &'a turso::Connection,
+}
+
+#[async_trait::async_trait]
+impl MigrationExecutor for TursoMigrationExecutor<'_> {
+    async fn user_version(&mut self) -> anyhow::Result<i64> {
+        let mut rows = self
+            .connection
+            .query("PRAGMA user_version", ())
+            .await
+            .context(t!(SCHEMA_VERSION_READ_FAILED).to_string())?;
+        let Some(row) = rows.next().await? else {
+            return Ok(0);
+        };
+        Ok(row.get(0)?)
+    }
+
+    async fn execute_sql(&mut self, sql: &str) -> anyhow::Result<()> {
+        self.connection.execute(sql, ()).await?;
+        Ok(())
+    }
+
+    async fn set_user_version(&mut self, version: i64) -> anyhow::Result<()> {
+        self.connection
+            .pragma_update("user_version", version)
+            .await?;
+        Ok(())
+    }
+
+    async fn column_exists(&mut self, table: &str, column: &str) -> anyhow::Result<bool> {
+        let mut rows = self
+            .connection
+            .query(format!("PRAGMA table_info({table})"), ())
+            .await?;
+        while let Some(row) = rows.next().await? {
+            let name: String = row.get(1)?;
+            if name == column {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+struct ToastyMigrationExecutor<'a> {
+    executor: &'a mut dyn toasty::Executor,
+}
+
+#[async_trait::async_trait]
+impl MigrationExecutor for ToastyMigrationExecutor<'_> {
+    async fn user_version(&mut self) -> anyhow::Result<i64> {
+        read_user_version(&mut *self.executor).await
+    }
+
+    async fn execute_sql(&mut self, sql: &str) -> anyhow::Result<()> {
+        toasty::sql::statement(sql.to_owned())
+            .exec(&mut *self.executor)
+            .await?;
+        Ok(())
+    }
+
+    async fn set_user_version(&mut self, version: i64) -> anyhow::Result<()> {
+        self.execute_sql(&format!("PRAGMA user_version = {version}"))
+            .await
+    }
+
+    async fn column_exists(&mut self, table: &str, column: &str) -> anyhow::Result<bool> {
+        let rows = toasty::sql::query(format!("PRAGMA table_info({table})"))
+            .exec(&mut *self.executor)
+            .await?;
+        Ok(rows.iter().any(|row| {
+            row.as_record()
+                .and_then(|record| record.fields.get(1))
+                .and_then(value_as_string)
+                .is_some_and(|name| name == column)
+        }))
+    }
+}
+
 pub async fn migrate_file(path: &Path, plan: &MigrationPlan) -> anyhow::Result<()> {
     let mut attempt = 0u32;
     loop {
@@ -24,7 +120,7 @@ pub async fn migrate_file(path: &Path, plan: &MigrationPlan) -> anyhow::Result<(
             Ok(()) => return Ok(()),
             Err(error) if transient_migration_error(&error) && attempt < 20 => {
                 attempt += 1;
-                tokio::time::sleep(retry_delay(attempt)).await;
+                tokio::time::sleep(super::connect::retry_delay(attempt)).await;
             }
             Err(error) => return Err(error),
         }
@@ -32,9 +128,10 @@ pub async fn migrate_file(path: &Path, plan: &MigrationPlan) -> anyhow::Result<(
 }
 
 async fn migrate_file_once(path: &Path, plan: &MigrationPlan) -> anyhow::Result<()> {
+    validate_plan(plan)?;
     let path_text = path
         .to_str()
-        .ok_or_else(|| anyhow::anyhow!("database path is not valid UTF-8"))?;
+        .ok_or_else(|| anyhow::anyhow!(t!(DATABASE_PATH_NOT_UTF8).to_string()))?;
     let database = match turso::Builder::new_local(path_text)
         .experimental_multiprocess_wal(true)
         .build()
@@ -55,7 +152,12 @@ async fn migrate_file_once(path: &Path, plan: &MigrationPlan) -> anyhow::Result<
     connection.pragma_update("journal_mode", "'WAL'").await?;
     connection.pragma_update("synchronous", "NORMAL").await?;
     connection.pragma_update("foreign_keys", "ON").await?;
-    let version = read_user_version_raw(&connection).await?;
+    let version = {
+        let mut executor = TursoMigrationExecutor {
+            connection: &connection,
+        };
+        executor.user_version().await?
+    };
     ensure_supported(plan, version)?;
     if version == plan.version {
         return Ok(());
@@ -64,94 +166,32 @@ async fn migrate_file_once(path: &Path, plan: &MigrationPlan) -> anyhow::Result<
     let transaction = connection
         .transaction()
         .await
-        .with_context(|| format!("failed to begin {} schema migration", plan.label))?;
-    let inner_version = read_user_version_raw(&transaction).await?;
+        .with_context(|| t!(MIGRATION_BEGIN_FAILED, label = plan.label).to_string())?;
+    let inner_version = {
+        let mut executor = TursoMigrationExecutor {
+            connection: &transaction,
+        };
+        executor.user_version().await?
+    };
     if inner_version != version {
         transaction.rollback().await.ok();
-        bail!("{} schema version changed concurrently", plan.label);
+        bail!(t!(SCHEMA_VERSION_CHANGED_CONCURRENTLY, label = plan.label).to_string());
     }
     ensure_supported(plan, inner_version)?;
     if inner_version == plan.version {
         transaction.rollback().await.ok();
         return Ok(());
     }
-    if inner_version == 0 {
-        for statement in plan.fresh_ddl {
-            transaction
-                .execute(*statement, ())
-                .await
-                .with_context(|| format!("{} schema migration failed", plan.label))?;
-        }
-        for legacy in plan.legacy_columns {
-            ensure_column_raw(&transaction, legacy)
-                .await
-                .with_context(|| format!("{} schema migration failed", plan.label))?;
-        }
-    } else {
-        transaction.rollback().await.ok();
-        bail!(
-            "{} schema version {inner_version} cannot be migrated to version {}",
-            plan.label,
-            plan.version
-        );
+    {
+        let mut executor = TursoMigrationExecutor {
+            connection: &transaction,
+        };
+        apply_migration_steps(&mut executor, plan, inner_version).await?;
     }
-    transaction
-        .pragma_update("user_version", plan.version)
-        .await
-        .with_context(|| format!("failed to stamp {} schema version", plan.label))?;
     transaction
         .commit()
         .await
-        .with_context(|| format!("failed to commit {} schema migration", plan.label))?;
-    Ok(())
-}
-
-async fn read_user_version_raw(connection: &turso::Connection) -> anyhow::Result<i64> {
-    let mut rows = connection
-        .query("PRAGMA user_version", ())
-        .await
-        .context("failed to read database schema version")?;
-    let Some(row) = rows.next().await? else {
-        return Ok(0);
-    };
-    Ok(row.get(0)?)
-}
-
-async fn column_exists_raw(
-    connection: &turso::Connection,
-    table: &str,
-    column: &str,
-) -> anyhow::Result<bool> {
-    let mut rows = connection
-        .query(format!("PRAGMA table_info({table})"), ())
-        .await?;
-    while let Some(row) = rows.next().await? {
-        let name: String = row.get(1)?;
-        if name == column {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-async fn ensure_column_raw(
-    connection: &turso::Connection,
-    legacy: &LegacyColumn,
-) -> anyhow::Result<()> {
-    if column_exists_raw(connection, legacy.table, legacy.column).await? {
-        return Ok(());
-    }
-    if let Err(error) = connection.execute(legacy.alteration, ()).await
-        && !column_exists_raw(connection, legacy.table, legacy.column).await?
-    {
-        return Err(error.into());
-    }
-    ensure!(
-        column_exists_raw(connection, legacy.table, legacy.column).await?,
-        "failed to add {}.{} column",
-        legacy.table,
-        legacy.column
-    );
+        .with_context(|| t!(MIGRATION_COMMIT_FAILED, label = plan.label).to_string())?;
     Ok(())
 }
 
@@ -165,7 +205,7 @@ pub async fn ensure_schema_version(
             Ok(()) => return Ok(()),
             Err(error) if transient_migration_error(&error) && attempt < 20 => {
                 attempt += 1;
-                tokio::time::sleep(retry_delay(attempt)).await;
+                tokio::time::sleep(super::connect::retry_delay(attempt)).await;
             }
             Err(error) => return Err(error),
         }
@@ -173,6 +213,7 @@ pub async fn ensure_schema_version(
 }
 
 async fn migrate_once(db: &mut toasty::Db, plan: &MigrationPlan) -> anyhow::Result<()> {
+    validate_plan(plan)?;
     let version = read_user_version(&mut *db).await?;
     ensure_supported(plan, version)?;
     if version == plan.version {
@@ -183,83 +224,146 @@ async fn migrate_once(db: &mut toasty::Db, plan: &MigrationPlan) -> anyhow::Resu
         .mode(TransactionMode::Immediate)
         .begin()
         .await
-        .with_context(|| format!("failed to begin {} schema migration", plan.label))?;
+        .with_context(|| t!(MIGRATION_BEGIN_FAILED, label = plan.label).to_string())?;
     let inner_version = read_user_version(&mut transaction).await?;
     if inner_version != version {
         transaction.rollback().await.ok();
-        bail!("{} schema version changed concurrently", plan.label);
+        bail!(t!(SCHEMA_VERSION_CHANGED_CONCURRENTLY, label = plan.label).to_string());
     }
     ensure_supported(plan, inner_version)?;
     if inner_version == plan.version {
         transaction.rollback().await.ok();
         return Ok(());
     }
-    if inner_version == 0 {
-        for statement in plan.fresh_ddl {
-            toasty::sql::statement(*statement)
-                .exec(&mut transaction)
-                .await
-                .with_context(|| format!("{} schema migration failed", plan.label))?;
-        }
-        for legacy in plan.legacy_columns {
-            ensure_column(&mut transaction, legacy)
-                .await
-                .with_context(|| format!("{} schema migration failed", plan.label))?;
-        }
-    } else {
-        transaction.rollback().await.ok();
-        bail!(
-            "{} schema version {inner_version} cannot be migrated to version {}",
-            plan.label,
-            plan.version
-        );
+    {
+        let mut executor = ToastyMigrationExecutor {
+            executor: &mut transaction,
+        };
+        apply_migration_steps(&mut executor, plan, inner_version).await?;
     }
-    toasty::sql::statement(format!("PRAGMA user_version = {}", plan.version))
-        .exec(&mut transaction)
-        .await
-        .with_context(|| format!("failed to stamp {} schema version", plan.label))?;
     transaction
         .commit()
         .await
-        .with_context(|| format!("failed to commit {} schema migration", plan.label))?;
+        .with_context(|| t!(MIGRATION_COMMIT_FAILED, label = plan.label).to_string())?;
     Ok(())
 }
 
-async fn column_exists(
-    executor: &mut dyn toasty::Executor,
-    table: &str,
-    column: &str,
-) -> anyhow::Result<bool> {
-    let rows = toasty::sql::query(format!("PRAGMA table_info({table})"))
-        .exec(&mut *executor)
-        .await?;
-    Ok(rows.iter().any(|row| {
-        row.as_record()
-            .and_then(|record| record.fields.get(1))
-            .and_then(value_as_string)
-            .is_some_and(|name| name == column)
-    }))
+async fn apply_migration_steps(
+    executor: &mut dyn MigrationExecutor,
+    plan: &MigrationPlan,
+    starting_version: i64,
+) -> anyhow::Result<()> {
+    let mut current = starting_version;
+    while current < plan.version {
+        let step = plan
+            .steps
+            .iter()
+            .find(|step| step.from_version == current)
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    t!(
+                        SCHEMA_VERSION_CANNOT_MIGRATE,
+                        label = plan.label,
+                        from_version = current,
+                        to_version = plan.version
+                    )
+                    .to_string()
+                )
+            })?;
+        let to_version = current + 1;
+        for statement in step.ddl {
+            executor.execute_sql(statement).await.with_context(|| {
+                t!(
+                    MIGRATION_STEP_FAILED,
+                    label = plan.label,
+                    from_version = current,
+                    to_version = to_version
+                )
+                .to_string()
+            })?;
+        }
+        for legacy in step.legacy_columns {
+            ensure_column(executor, legacy).await.with_context(|| {
+                t!(
+                    MIGRATION_STEP_FAILED,
+                    label = plan.label,
+                    from_version = current,
+                    to_version = to_version
+                )
+                .to_string()
+            })?;
+        }
+        executor.set_user_version(to_version).await.with_context(|| {
+            t!(
+                SCHEMA_VERSION_STAMP_FAILED,
+                label = plan.label,
+                version = to_version
+            )
+            .to_string()
+        })?;
+        current = to_version;
+    }
+    Ok(())
 }
 
 async fn ensure_column(
-    executor: &mut dyn toasty::Executor,
+    executor: &mut dyn MigrationExecutor,
     legacy: &LegacyColumn,
 ) -> anyhow::Result<()> {
-    if column_exists(&mut *executor, legacy.table, legacy.column).await? {
+    if executor
+        .column_exists(legacy.table, legacy.column)
+        .await?
+    {
         return Ok(());
     }
-    if let Err(error) = toasty::sql::statement(legacy.alteration)
-        .exec(&mut *executor)
-        .await
-        && !column_exists(&mut *executor, legacy.table, legacy.column).await?
+    if let Err(error) = executor.execute_sql(legacy.alteration).await
+        && !executor
+            .column_exists(legacy.table, legacy.column)
+            .await?
     {
-        return Err(error.into());
+        return Err(error);
     }
     ensure!(
-        column_exists(executor, legacy.table, legacy.column).await?,
-        "failed to add {}.{} column",
-        legacy.table,
-        legacy.column
+        executor
+            .column_exists(legacy.table, legacy.column)
+            .await?,
+        t!(
+            COLUMN_ADD_FAILED,
+            table = legacy.table,
+            column = legacy.column
+        )
+        .to_string()
+    );
+    Ok(())
+}
+
+fn validate_plan(plan: &MigrationPlan) -> anyhow::Result<()> {
+    ensure!(
+        plan.version >= 0,
+        t!(SCHEMA_VERSION_NEGATIVE, label = plan.label).to_string()
+    );
+    let mut expected = 0i64;
+    for step in plan.steps {
+        ensure!(
+            step.from_version == expected,
+            t!(
+                MIGRATION_CHAIN_NOT_CONTIGUOUS,
+                label = plan.label,
+                version = expected
+            )
+            .to_string()
+        );
+        expected += 1;
+    }
+    ensure!(
+        expected == plan.version,
+        t!(
+            MIGRATION_CHAIN_MISMATCH,
+            label = plan.label,
+            actual = expected,
+            expected = plan.version
+        )
+        .to_string()
     );
     Ok(())
 }
@@ -267,9 +371,13 @@ async fn ensure_column(
 fn ensure_supported(plan: &MigrationPlan, version: i64) -> anyhow::Result<()> {
     ensure!(
         version <= plan.version,
-        "{} schema version {version} is newer than supported version {}; upgrade acpc",
-        plan.label,
-        plan.version
+        t!(
+            SCHEMA_VERSION_NEWER,
+            label = plan.label,
+            actual = version,
+            supported = plan.version
+        )
+        .to_string()
     );
     Ok(())
 }
@@ -278,7 +386,7 @@ pub async fn read_user_version(executor: &mut dyn toasty::Executor) -> anyhow::R
     let rows = toasty::sql::query("PRAGMA user_version")
         .exec(executor)
         .await
-        .context("failed to read database schema version")?;
+        .context(t!(SCHEMA_VERSION_READ_FAILED).to_string())?;
     let version = rows
         .first()
         .and_then(record_field)
@@ -340,12 +448,4 @@ fn transient_migration_error(error: &anyhow::Error) -> bool {
     ]
     .iter()
     .any(|part| message.contains(part))
-}
-
-fn retry_delay(attempt: u32) -> std::time::Duration {
-    let jitter = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.subsec_nanos() % 17)
-        .unwrap_or(0);
-    std::time::Duration::from_millis(u64::from(attempt.min(8)) * 15 + u64::from(jitter))
 }

@@ -67,7 +67,7 @@ fn transient_connect_error(error: &anyhow::Error) -> bool {
         .any(|part| message.contains(part))
 }
 
-fn retry_delay(attempt: u32) -> std::time::Duration {
+pub(crate) fn retry_delay(attempt: u32) -> std::time::Duration {
     let jitter = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.subsec_nanos() % 17)

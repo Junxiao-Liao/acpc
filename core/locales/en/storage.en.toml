@@ -1,1 +1,15 @@
 _version = 1
+
+"storage.database_path_not_utf8" = "database path is not valid UTF-8"
+"storage.schema_version_read_failed" = "failed to read database schema version"
+"storage.migration_begin_failed" = "failed to begin %{label} schema migration"
+"storage.schema_version_changed_concurrently" = "%{label} schema version changed concurrently"
+"storage.migration_commit_failed" = "failed to commit %{label} schema migration"
+"storage.migration_step_failed" = "%{label} schema migration %{from_version} -> %{to_version} failed"
+"storage.schema_version_stamp_failed" = "failed to stamp %{label} schema version %{version}"
+"storage.column_add_failed" = "failed to add %{table}.%{column} column"
+"storage.schema_version_cannot_migrate" = "%{label} schema version %{from_version} cannot be migrated to version %{to_version}"
+"storage.schema_version_negative" = "%{label} schema version is negative"
+"storage.migration_chain_not_contiguous" = "%{label} migration chain is not contiguous at version %{version}"
+"storage.migration_chain_mismatch" = "%{label} migration chain ends at version %{actual}, not version %{expected}"
+"storage.schema_version_newer" = "%{label} schema version %{actual} is newer than supported version %{supported}; upgrade acpc"
