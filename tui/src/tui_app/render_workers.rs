@@ -8,7 +8,7 @@ use unicode_width::UnicodeWidthStr;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::state::TuiState;
+use crate::tui_app::state::{TuiState, WorkersFocus};
 use crate::tui_app::theme::{
     EMPTY_GUTTER, FOCUS_GUTTER, accent_color, accent_style, row_focus_bg, surface_bg,
     text_faint_color, text_muted_color, text_muted_style,
@@ -17,7 +17,9 @@ use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, render_scrollbar}
 use crate::tui_app::worker_display::{
     compact_label, tier_label, worker_actor_label, worker_needs_approval, worker_status_color,
 };
-use crate::tui_app::worker_tree::{WorkerNode, WorkerStatus};
+use crate::tui_app::worker_tree::{
+    WorkerNode, WorkerStatus, first_nonempty_line, worker_error_detail,
+};
 
 struct DisplayRow {
     session_id: Option<String>,
@@ -41,7 +43,7 @@ pub fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_m
         area.width,
         area.height.saturating_sub(1),
     );
-    let title = if state.workers_focused {
+    let title = if state.workers_focus == WorkersFocus::List {
         t!(app::WORKERS_TITLE_FOCUSED)
     } else {
         t!(app::WORKERS_TITLE)
@@ -50,7 +52,7 @@ pub fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_m
         Paragraph::new(Line::from(vec![
             Span::styled(title, text_muted_style().add_modifier(Modifier::BOLD)),
             Span::styled(
-                if state.workers_focused {
+                if state.workers_focus == WorkersFocus::List {
                     t!(app::WORKERS_UNFOCUS_HINT)
                 } else {
                     "".into()
@@ -76,7 +78,7 @@ pub fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_m
     let total = rows.len();
     let max_scroll = total.saturating_sub(view_h);
     let mut scroll = state.workers_scroll.min(max_scroll);
-    if state.workers_focused
+    if state.workers_focus == WorkersFocus::List
         && let Some(selected) = rows.iter().position(|row| row.primary && row.selected)
     {
         if selected < scroll {
@@ -142,6 +144,18 @@ fn display_rows(state: &TuiState, compact: bool) -> Vec<DisplayRow> {
         let elapsed = node.elapsed_label();
         let activity = if worker_needs_approval(state, node) {
             t!(app::APPROVAL_REQUIRED).into_owned()
+        } else if node.status == WorkerStatus::Failed {
+            let error = worker_error_detail(node);
+            if error.is_empty() {
+                let report = first_nonempty_line(&node.report);
+                if report.is_empty() {
+                    node.status.label().into_owned()
+                } else {
+                    report
+                }
+            } else {
+                first_nonempty_line(&error)
+            }
         } else if node.latest_activity_label().is_empty() {
             t!(app::WAITING_FOR_WORK).into_owned()
         } else {

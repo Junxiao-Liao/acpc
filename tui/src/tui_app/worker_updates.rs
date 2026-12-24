@@ -9,7 +9,8 @@ use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::state_updates::message_text;
 use crate::tui_app::worker_transcript_rows::{flush_worker_streaming, mirror_worker_stream_row};
 use crate::tui_app::worker_tree::{
-    WorkerNode, WorkerStatus, WorkerTextKind, bounded_text, first_nonempty_line, worker_key,
+    WorkerNode, WorkerStatus, WorkerTextKind, bounded_text, first_nonempty_line,
+    worker_error_detail, worker_failure_detail_from_report, worker_key,
 };
 
 pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &Value, live: bool) {
@@ -91,14 +92,22 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
                 .map(|n| n.status.label())
                 .unwrap_or_else(|| t!(app::WORKER_STATUS_DONE));
             let elapsed = node
-                .and_then(|n| n.elapsed_ms)
-                .map(|ms| format!("{}s", ms / 1000));
+                .map(|n| n.elapsed_label())
+                .filter(|elapsed| !elapsed.is_empty());
+            let error = node
+                .map(worker_error_detail)
+                .filter(|error| !error.is_empty())
+                .map(|error| first_nonempty_line(&error));
             let reason = node.and_then(|n| n.stop_reason.clone());
             let mut parts = Vec::new();
             if let Some(elapsed) = elapsed {
                 parts.push(elapsed);
             }
-            if let Some(reason) = reason.filter(|r| !r.is_empty() && **r != *label) {
+            if let Some(error) = error {
+                parts.push(error);
+            } else if let Some(reason) =
+                reason.filter(|r| !r.is_empty() && r.as_str() != &*label)
+            {
                 parts.push(reason);
             }
             (label, parts.join(" · "))
@@ -108,6 +117,69 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
         } else {
             format!("{actor} {label} · {detail}")
         };
+        state.transcript.push(TranscriptItem::System(row));
+    }
+    state.bump_transcript();
+}
+
+
+pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update: &Value) {
+    let severity = update.get("severity").and_then(Value::as_str).unwrap_or("");
+    if severity == "info" {
+        return;
+    }
+    let title = update
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let description = update
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let text = if title.is_empty() {
+        update
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_owned()
+    } else if description.is_empty() {
+        title.to_owned()
+    } else {
+        t!(app::WORKER_NOTICE_DETAIL, title = title, description = description).into_owned()
+    };
+    if text.is_empty() {
+        return;
+    }
+    let Some(key) = state.worker_key_for_session(session_id) else {
+        return;
+    };
+    let Some(node) = state.workers.get_mut(&key) else {
+        return;
+    };
+    let text = bounded_text(&text);
+    let warning = severity.eq_ignore_ascii_case("warning");
+    if warning {
+        node.warning = text.clone();
+    } else {
+        node.error = text.clone();
+    }
+    let actor = if node.name.is_empty() {
+        session_id.to_owned()
+    } else {
+        node.name.clone()
+    };
+    let row = if warning {
+        t!(app::WORKER_WARNING_NOTICE, actor = actor.as_str(), message = text.as_str()).into_owned()
+    } else {
+        t!(app::WORKER_ERROR_NOTICE, actor = actor.as_str(), message = text.as_str()).into_owned()
+    };
+    let duplicate = state.transcript.iter().rev().take(8).any(|item| {
+        matches!(item, TranscriptItem::System(existing) if existing == &row)
+    });
+    if !duplicate {
         state.transcript.push(TranscriptItem::System(row));
     }
     state.bump_transcript();
@@ -141,6 +213,10 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
         return;
     };
     let spawn_seq = update.get("spawn_seq").and_then(Value::as_u64).unwrap_or(0);
+    let terminal_stop_reason = update
+        .get("terminalStopReason")
+        .or_else(|| update.get("terminal_stop_reason"))
+        .and_then(Value::as_str);
     let key = state
         .worker_key_for_session(worker_id)
         .unwrap_or_else(|| worker_key(parent, spawn_seq, worker_id));
@@ -154,9 +230,14 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
     if dispatched {
         node.task = bounded.clone();
         node.report.clear();
+        node.error.clear();
+        node.warning.clear();
         node.summary = first_nonempty_line(&bounded);
     } else {
         node.report = bounded.clone();
+        if terminal_stop_reason == Some("error") && node.error.is_empty() {
+            node.error = worker_failure_detail_from_report(&bounded, &node.name);
+        }
         node.summary = first_nonempty_line(&bounded);
     }
     let actor = node.name.clone();
@@ -240,7 +321,8 @@ pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str,
                     .get("title")
                     .or_else(|| update.get("name"))
                     .and_then(Value::as_str)
-                    .unwrap_or("tool");
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| t!(app::TOOL_FALLBACK).into_owned());
                 let status = update
                     .get("status")
                     .and_then(Value::as_str)
@@ -250,7 +332,7 @@ pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str,
                 if removed {
                     node.remove_tool(call_id);
                 } else {
-                    node.upsert_tool(call_id, title, status);
+                    node.upsert_tool(call_id, &title, status);
                 }
             }
             "plan_update" => {
