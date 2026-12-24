@@ -209,8 +209,8 @@ export function matchSlashCommands(
     left.category - right.category
     || left.score - right.score
     || Number(left.harnessAfter) - Number(right.harnessAfter)
-    || left.order - right.order
     || left.keyIndex - right.keyIndex
+    || left.order - right.order
   )
   return ranked.map(({ candidate, keyIndex }) => candidateOutput(candidate, keyIndex))
 }

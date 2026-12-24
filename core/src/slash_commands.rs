@@ -249,7 +249,7 @@ pub fn match_slash_commands(
         ranked.push((category, score, !candidate.builtin, candidate.order, key_index, candidate));
     }
     ranked.sort_by_key(|(category, score, harness_after, order, key_index, _)| {
-        (*category, *score, *harness_after, *order, *key_index)
+        (*category, *score, *harness_after, *key_index, *order)
     });
     ranked
         .into_iter()
