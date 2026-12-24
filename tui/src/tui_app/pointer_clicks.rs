@@ -16,6 +16,7 @@ use crate::tui_app::model_picker_input::{
 use crate::tui_app::overlay_state::{Overlay, session_matches};
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+use crate::tui_app::tiers_input::build_fusion_apply;
 use crate::tui_app::ui_chrome::HitTarget;
 
 pub fn dispatch_click(
@@ -78,6 +79,17 @@ pub fn dispatch_click(
             if let Some(Overlay::ModelPicker(mut picker)) = state.overlay.take() {
                 if let Some(return_overlay) = picker.return_overlay.take() {
                     state.overlay = Some(*return_overlay);
+                }
+                return UiAction::None;
+            }
+            if matches!(state.overlay, Some(Overlay::Tiers(_)))
+                && let Some(Overlay::Tiers(screen)) = state.overlay.take()
+            {
+                if screen.dirty() {
+                    return UiAction::ApplyFusion(build_fusion_apply(
+                        &screen,
+                        state.session_connected,
+                    ));
                 }
                 return UiAction::None;
             }

@@ -3,10 +3,11 @@ use std::collections::BTreeMap;
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel, filter_models};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 
-pub use crate::tui_app::command_line::{format_cmd_line, non_empty};
 use rust_i18n::t;
 
-use crate::strings::bridge;
+pub use crate::tui_app::command_line::{format_cmd_line, non_empty};
+
+use crate::strings::{bridge, tiers};
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::worker_tree::WorkerKey;
@@ -67,6 +68,17 @@ impl ModelPickerState {
             .get(&model_id)
             .cloned()
             .unwrap_or_else(|| self.fallback_effort_options.clone());
+        if !self.effort_options.is_empty() {
+            self.effort_options.insert(
+                0,
+                acpc_protocol::capabilities::SessionConfigChoice {
+                    value: String::new(),
+                    name: t!(tiers::EFFORT_DEFAULT).into_owned(),
+                    description: None,
+                    group: None,
+                },
+            );
+        }
         let preferred = self.model_efforts.get(&model_id).cloned();
         self.effort_selected = preferred
             .as_deref()

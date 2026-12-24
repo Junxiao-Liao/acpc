@@ -481,10 +481,9 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 }
                 return;
             }
-            let message = match (switched_to, has_live) {
-                (Some(target), _) => t!(app::SWITCHED_TO, target = target).into_owned(),
-                _ if !apply.apply_to_session => t!(app::SAVED).into_owned(),
-                _ => t!(app::TIERS_TOAST, summary = state.tier_summary()).into_owned(),
+            let message = match switched_to {
+                Some(target) => t!(app::SWITCHED_TO, target = target).into_owned(),
+                None => t!(app::TIERS_UPDATED).into_owned(),
             };
             if matches!(state.overlay.as_ref(), Some(Overlay::Tiers(_))) {
                 state.overlay = None;
