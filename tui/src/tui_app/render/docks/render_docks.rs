@@ -10,8 +10,10 @@ use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{ok_color, text_color, text_muted_color};
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, full_row, render_dock_chrome, render_scrollbar,
+    scroll_to_selection,
 };
 
+#[derive(Clone, Copy)]
 pub(crate) struct ModePickerView {
     pub native: bool,
     pub selected: usize,
@@ -48,13 +50,7 @@ pub(crate) fn render_mode_picker_dock(
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
     let view_h = inner.height as usize;
     let content_w = inner.width.saturating_sub(1) as usize;
-    let max_scroll = modes.len().saturating_sub(view_h);
-    let mut start = scroll.min(max_scroll);
-    if selected < start {
-        start = selected;
-    } else if view_h > 0 && selected >= start + view_h {
-        start = (selected + 1).saturating_sub(view_h).min(max_scroll);
-    }
+    let start = scroll_to_selection(scroll, selected, modes.len(), view_h);
     let current = crate::tui_app::preference_actions::effective_mode_id(state);
     let mut lines = Vec::new();
     for (offset, choice) in modes.iter().skip(start).take(view_h).enumerate() {

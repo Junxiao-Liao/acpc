@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -18,14 +20,18 @@ use crate::tui_app::theme::{
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, button_span, full_row, render_dock_chrome, render_scrollbar,
-    styled_field_row,
+    scroll_to_selection, styled_field_row,
 };
 
+#[derive(Clone, Copy)]
 pub(crate) struct SessionsDockView<'a> {
     pub selected: usize,
     pub scroll: usize,
     pub query: &'a TextInput,
 }
+
+const SEARCH_LABEL_WIDTH: u16 = 10;
+const SEARCH_RESERVED_WIDTH: u16 = 14;
 
 pub(crate) fn render_sessions_dock(
     frame: &mut Frame<'_>,
@@ -54,74 +60,29 @@ pub(crate) fn render_sessions_dock(
         hit_map,
     );
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-    let mut search_spans = vec![Span::styled(
-        t!(overlays::SESSIONS_SEARCH_LABEL),
-        text_muted_style(),
-    )];
-    search_spans.extend(query.render_spans(
-        true,
-        t!(overlays::SESSIONS_SEARCH_PLACEHOLDER).as_ref(),
-        false,
-        inner.width.saturating_sub(14) as usize,
-        row_focus_bg(),
-    ));
-    let search_area = Rect::new(inner.x, inner.y, inner.width.saturating_sub(1), 1);
-    hit_map.push_target(search_area, HitTarget::PickerSearchInput);
-    frame.render_widget(Paragraph::new(Line::from(search_spans)), search_area);
-    let cursor_x = inner.x.saturating_add(
-        10 + query.cursor_visual_col(inner.width.saturating_sub(14) as usize) as u16,
+    render_sessions_search(frame, inner, query, hit_map);
+
+    let list_area = Rect::new(
+        inner.x,
+        inner.y + 1,
+        inner.width,
+        inner.height.saturating_sub(1),
     );
-    if cursor_x < inner.x.saturating_add(inner.width) {
-        frame.set_cursor_position((cursor_x, inner.y));
-    }
-    let list_y = inner.y + 1;
-    let view_h = inner.height.saturating_sub(1) as usize;
-    let content_w = inner.width.saturating_sub(1) as usize;
+    let row_area_width = list_area.width.saturating_sub(1);
+    let content_w = row_area_width as usize;
+    let view_h = list_area.height as usize;
     let row_count = filtered.len() + 1;
-    let max_scroll = row_count.saturating_sub(view_h);
-    let mut start = scroll.min(max_scroll);
-    if selected < start {
-        start = selected;
-    } else if view_h > 0 && selected >= start + view_h {
-        start = (selected + 1).saturating_sub(view_h).min(max_scroll);
-    }
+    let start = scroll_to_selection(scroll, selected, row_count, view_h);
     let mut lines = Vec::new();
     for row in start..row_count.min(start + view_h) {
         let offset = row - start;
         if row == 0 {
-            lines.push(full_row(
-                selected == 0,
-                content_w,
-                t!(overlays::NEW_SESSION).as_ref(),
-                "",
-                accent_color(),
-                text_muted_color(),
-            ));
+            lines.push(new_session_row(selected == 0, content_w));
         } else if let Some(item) = filtered.get(row - 1) {
-            let short = &item.id.to_string()[..8];
-            let title = item
-                .title
-                .as_deref()
-                .filter(|text| !text.trim().is_empty())
-                .map_or_else(|| format!("#{short}"), str::to_owned);
-            let unknown_harness = t!(overlays::UNKNOWN_HARNESS);
-            let harness = item.harness.as_deref().unwrap_or(unknown_harness.as_ref());
-            lines.push(full_row(
-                row == selected,
-                content_w,
-                &title,
-                &format!("{harness} · {}", item.cwd),
-                text_color(),
-                text_muted_color(),
-            ));
+            lines.push(session_row(item, row == selected, content_w));
         }
         hit_map.push_target(
-            Rect::new(
-                inner.x,
-                list_y + offset as u16,
-                inner.width.saturating_sub(1),
-                1,
-            ),
+            Rect::new(list_area.x, list_area.y + offset as u16, row_area_width, 1),
             HitTarget::PickerRow(row),
         );
     }
@@ -133,16 +94,11 @@ pub(crate) fn render_sessions_dock(
     }
     frame.render_widget(
         Paragraph::new(lines),
-        Rect::new(
-            inner.x,
-            list_y,
-            inner.width.saturating_sub(1),
-            inner.height.saturating_sub(1),
-        ),
+        Rect::new(list_area.x, list_area.y, row_area_width, list_area.height),
     );
     if let Some(sb) = render_scrollbar(
         frame,
-        Rect::new(inner.x, list_y, inner.width, inner.height.saturating_sub(1)),
+        list_area,
         row_count,
         view_h,
         start,
@@ -150,6 +106,65 @@ pub(crate) fn render_sessions_dock(
     ) {
         hit_map.push_scrollbar(ScrollZone::OverlayList, sb);
     }
+}
+
+fn render_sessions_search(
+    frame: &mut Frame<'_>,
+    inner: Rect,
+    query: &TextInput,
+    hit_map: &mut HitMap,
+) {
+    let query_width = inner.width.saturating_sub(SEARCH_RESERVED_WIDTH) as usize;
+    let mut search_spans = vec![Span::styled(
+        t!(overlays::SESSIONS_SEARCH_LABEL),
+        text_muted_style(),
+    )];
+    search_spans.extend(query.render_spans(
+        true,
+        t!(overlays::SESSIONS_SEARCH_PLACEHOLDER).as_ref(),
+        false,
+        query_width,
+        row_focus_bg(),
+    ));
+    let search_area = Rect::new(inner.x, inner.y, inner.width.saturating_sub(1), 1);
+    hit_map.push_target(search_area, HitTarget::PickerSearchInput);
+    frame.render_widget(Paragraph::new(Line::from(search_spans)), search_area);
+    let cursor_x = inner
+        .x
+        .saturating_add(SEARCH_LABEL_WIDTH + query.cursor_visual_col(query_width) as u16);
+    if cursor_x < inner.x.saturating_add(inner.width) {
+        frame.set_cursor_position((cursor_x, inner.y));
+    }
+}
+
+fn new_session_row(selected: bool, width: usize) -> Line<'static> {
+    full_row(
+        selected,
+        width,
+        t!(overlays::NEW_SESSION).as_ref(),
+        "",
+        accent_color(),
+        text_muted_color(),
+    )
+}
+
+fn session_row(item: &LocalSessionSummary, selected: bool, width: usize) -> Line<'static> {
+    let short = &item.id.to_string()[..8];
+    let title = item
+        .title
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())
+        .map_or_else(|| format!("#{short}"), str::to_owned);
+    let unknown_harness = t!(overlays::UNKNOWN_HARNESS);
+    let harness = item.harness.as_deref().unwrap_or(unknown_harness.as_ref());
+    full_row(
+        selected,
+        width,
+        &title,
+        &format!("{harness} · {}", item.cwd),
+        text_color(),
+        text_muted_color(),
+    )
 }
 
 pub(crate) fn render_bridge_dock(
@@ -166,99 +181,48 @@ pub(crate) fn render_bridge_dock(
         t!(bridge::DOCK_HINT).as_ref(),
         hit_map,
     );
-    let w = inner.width as usize;
-    let field_w = w.saturating_sub(20).max(12);
-    let mut lines = vec![Line::from(vec![
-        Span::styled(t!(bridge::STATUS_LABEL), text_muted_style()),
-        Span::styled(
-            if ov.connected {
-                t!(bridge::STATE_CONNECTED)
-            } else if ov.enabled {
-                t!(bridge::STATE_ENABLED)
-            } else {
-                t!(bridge::STATE_DISABLED)
-            },
-            Style::default().fg(if ov.connected {
-                ok_color()
-            } else if ov.enabled {
-                warn_color()
-            } else {
-                text_faint_color()
-            }),
-        ),
-    ])];
-    let bg0 = if ov.focused == 0 {
-        row_focus_bg()
+    let width = inner.width as usize;
+    let field_width = width.saturating_sub(20).max(12);
+    let token_placeholder = if ov.has_saved_token {
+        t!(bridge::TOKEN_PLACEHOLDER_SAVED)
     } else {
-        surface_bg()
+        t!(bridge::TOKEN_PLACEHOLDER)
     };
-    lines.push(styled_field_row(
-        ov.focused == 0,
-        w,
-        t!(bridge::FIELD_HOST_URL).as_ref(),
-        14,
-        ov.origin.render_spans(
-            ov.focused == 0,
-            t!(bridge::HOST_PLACEHOLDER).as_ref(),
-            false,
-            field_w,
-            bg0,
-        ),
-        "",
-    ));
-    hit_map.push_target(
-        Rect::new(inner.x, inner.y + 1, inner.width, 1),
-        HitTarget::BridgeField(0),
-    );
-
-    let bg1 = if ov.focused == 1 {
-        row_focus_bg()
-    } else {
-        surface_bg()
-    };
-    let token_placeholder_saved = t!(bridge::TOKEN_PLACEHOLDER_SAVED);
-    let token_placeholder = t!(bridge::TOKEN_PLACEHOLDER);
-    lines.push(styled_field_row(
-        ov.focused == 1,
-        w,
-        t!(bridge::FIELD_JWT_TOKEN).as_ref(),
-        14,
-        ov.token.render_spans(
-            ov.focused == 1,
-            if ov.has_saved_token {
-                token_placeholder_saved.as_ref()
-            } else {
-                token_placeholder.as_ref()
-            },
-            true,
-            field_w,
-            bg1,
-        ),
-        "",
-    ));
-    hit_map.push_target(
-        Rect::new(inner.x, inner.y + 2, inner.width, 1),
-        HitTarget::BridgeField(1),
-    );
-    lines.push(Line::raw(""));
-    let btn = button_span(ov.primary_label().as_ref(), ov.focused == 2, accent_color());
-    let bw = btn.content.as_ref().width() as u16;
-    hit_map.push_target(
-        Rect::new(inner.x + 2, inner.y + 4, bw, 1),
-        HitTarget::BridgeSubmit,
-    );
-    let mut button_row = vec![Span::raw("  "), btn];
-    if ov.slot_count() > 3 {
-        let secondary = button_span(ov.secondary_label().as_ref(), ov.focused == 3, warn_color());
-        let sw = secondary.content.as_ref().width() as u16;
+    let fields = [
+        BridgeField {
+            label: t!(bridge::FIELD_HOST_URL),
+            input: &ov.origin,
+            placeholder: t!(bridge::HOST_PLACEHOLDER),
+            masked: false,
+        },
+        BridgeField {
+            label: t!(bridge::FIELD_JWT_TOKEN),
+            input: &ov.token,
+            placeholder: token_placeholder,
+            masked: true,
+        },
+    ];
+    let mut lines = vec![bridge_status_line(ov)];
+    for (index, field) in fields.iter().enumerate() {
+        let row_y = inner.y + lines.len() as u16;
+        let focused = ov.focused == index;
+        lines.push(field.line(focused, width, field_width));
         hit_map.push_target(
-            Rect::new(inner.x + 4 + bw, inner.y + 4, sw, 1),
-            HitTarget::BridgeSecondary,
+            Rect::new(inner.x, row_y, inner.width, 1),
+            HitTarget::BridgeField(index),
         );
-        button_row.push(Span::raw("  "));
-        button_row.push(secondary);
+        if focused {
+            let cursor_x = inner
+                .x
+                .saturating_add(16 + field.input.cursor_visual_col(field_width) as u16);
+            if cursor_x < inner.x.saturating_add(inner.width) {
+                frame.set_cursor_position((cursor_x, row_y));
+            }
+        }
     }
-    lines.push(Line::from(button_row));
+    lines.push(Line::raw(""));
+    let button_y = inner.y + lines.len() as u16;
+    lines.push(bridge_button_line(ov, inner.x, button_y, hit_map));
     if !ov.error.is_empty() {
         lines.push(Line::from(Span::styled(
             format!("  × {}", ov.error),
@@ -266,15 +230,70 @@ pub(crate) fn render_bridge_dock(
         )));
     }
     frame.render_widget(Paragraph::new(lines), inner);
-    let (input, row) = if ov.focused == 0 {
-        (&ov.origin, 1)
-    } else {
-        (&ov.token, 2)
-    };
-    let cursor_x = inner
-        .x
-        .saturating_add(16 + input.cursor_visual_col(field_w) as u16);
-    if ov.focused <= 1 && cursor_x < inner.x.saturating_add(inner.width) {
-        frame.set_cursor_position((cursor_x, inner.y + row));
+}
+
+struct BridgeField<'a> {
+    label: Cow<'a, str>,
+    input: &'a TextInput,
+    placeholder: Cow<'a, str>,
+    masked: bool,
+}
+
+impl BridgeField<'_> {
+    fn line(&self, focused: bool, width: usize, field_width: usize) -> Line<'static> {
+        let background = if focused {
+            row_focus_bg()
+        } else {
+            surface_bg()
+        };
+        styled_field_row(
+            focused,
+            width,
+            self.label.as_ref(),
+            14,
+            self.input.render_spans(
+                focused,
+                self.placeholder.as_ref(),
+                self.masked,
+                field_width,
+                background,
+            ),
+            "",
+        )
     }
+}
+
+fn bridge_status_line(ov: &BridgeOverlay) -> Line<'static> {
+    let (state, color) = if ov.connected {
+        (t!(bridge::STATE_CONNECTED), ok_color())
+    } else if ov.enabled {
+        (t!(bridge::STATE_ENABLED), warn_color())
+    } else {
+        (t!(bridge::STATE_DISABLED), text_faint_color())
+    };
+    Line::from(vec![
+        Span::styled(t!(bridge::STATUS_LABEL), text_muted_style()),
+        Span::styled(state, Style::default().fg(color)),
+    ])
+}
+
+fn bridge_button_line(ov: &BridgeOverlay, x: u16, y: u16, hit_map: &mut HitMap) -> Line<'static> {
+    let primary = button_span(ov.primary_label().as_ref(), ov.focused == 2, accent_color());
+    let primary_width = primary.content.as_ref().width() as u16;
+    hit_map.push_target(
+        Rect::new(x + 2, y, primary_width, 1),
+        HitTarget::BridgeSubmit,
+    );
+    let mut spans = vec![Span::raw("  "), primary];
+    if ov.slot_count() > 3 {
+        let secondary = button_span(ov.secondary_label().as_ref(), ov.focused == 3, warn_color());
+        let secondary_width = secondary.content.as_ref().width() as u16;
+        hit_map.push_target(
+            Rect::new(x + 4 + primary_width, y, secondary_width, 1),
+            HitTarget::BridgeSecondary,
+        );
+        spans.push(Span::raw("  "));
+        spans.push(secondary);
+    }
+    Line::from(spans)
 }
