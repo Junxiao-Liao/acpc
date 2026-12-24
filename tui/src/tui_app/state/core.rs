@@ -223,7 +223,11 @@ impl TuiState {
         kind: PendingOpKind,
         label: impl Into<String>,
     ) -> (u64, tokio_util::sync::CancellationToken) {
-        if let Some(prev) = self.notifications.pending_op.take() {
+        if let Some(prev) = self
+            .notifications
+            .pending_op
+            .take_if(|op| op.kind != PendingOpKind::SavingHarness)
+        {
             prev.cancel.cancel();
         }
         let id = self.notifications.next_op_id;

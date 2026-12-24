@@ -382,6 +382,9 @@ pub(crate) fn spawn_save_harness(
                 }
             }
         }
+        if cancel.is_cancelled() {
+            return;
+        }
         if let Some(old_id) = original_id
             && old_id != id
         {
