@@ -211,6 +211,7 @@ impl BridgeHistory {
             Some(
                 kind @ ("available_commands_update"
                 | "current_model_update"
+                | "current_mode_update"
                 | "config_option_update"),
             ) => {
                 let scope = scope.cloned();
@@ -275,6 +276,7 @@ fn control_key(event: &SessionEvent) -> Option<(Option<String>, &'static str)> {
     match update.get("sessionUpdate").and_then(Value::as_str) {
         Some("available_commands_update") => Some((scope, "available_commands_update")),
         Some("current_model_update") => Some((scope, "current_model_update")),
+        Some("current_mode_update") => Some((scope, "current_mode_update")),
         Some("config_option_update") => Some((scope, "config_option_update")),
         _ => None,
     }
