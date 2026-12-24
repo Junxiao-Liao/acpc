@@ -1,3 +1,4 @@
+pub mod approval_modes;
 pub mod support;
 pub mod structured_form;
 pub mod interactive_ux_upgrades;

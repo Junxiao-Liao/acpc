@@ -72,9 +72,12 @@ async fn interactive_ux_upgrades() -> anyhow::Result<()> {
     pty.write(SHIFT_TAB)?;
     wait_screen(&pty, "mode:Allow Edits", 5).await?;
     pty.write(SHIFT_TAB)?;
-    wait_screen(&pty, "mode:Auto", 5).await?;
-    pty.write(SHIFT_TAB)?;
     wait_screen(&pty, "mode:Bypass", 5).await?;
+    assert!(
+        !pty.screen_text().contains("mode:Auto"),
+        "unsupported native auto mode was offered:\n{}",
+        pty.screen_text()
+    );
     pty.write_str("approval keep\r")?;
     wait_screen(&pty, "approval done", 6).await?;
 

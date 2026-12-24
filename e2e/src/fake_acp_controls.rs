@@ -218,6 +218,9 @@ pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, 
 
 pub(crate) fn handle_set_mode(shared: &Arc<Shared>, id: Option<Value>, params: Value) {
     let mode = params.get("modeId").and_then(Value::as_str).unwrap_or("");
+    if shared.scenario.record_config_options {
+        shared.record("set_config", json!({"config":"mode","value":mode}));
+    }
     if !shared.scenario.controls.modes.is_empty()
         && !shared
             .scenario
