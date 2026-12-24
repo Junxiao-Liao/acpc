@@ -87,6 +87,7 @@ pub(super) async fn execute_turn(
             let (steer_request_tx, steer_request_rx) = mpsc::unbounded_channel();
             let (steer_outcome_tx, mut steer_outcome_rx) = mpsc::unbounded_channel();
             let mut steering_state = PromptSteering::new(steer_request_rx, steer_outcome_tx);
+            let prompt_cancellation = turn.cancellation.child_token();
             let run = orchestration.run_turn_to_store(
                 session,
                 OrchestrationConfig {
@@ -100,7 +101,7 @@ pub(super) async fn execute_turn(
                 &input.store,
                 input.logical_session_id,
                 input.broker.clone(),
-                turn.cancellation.clone(),
+                prompt_cancellation.clone(),
                 steering_supported.then_some(&mut steering_state),
             );
             tokio::pin!(run);
@@ -110,7 +111,7 @@ pub(super) async fn execute_turn(
                 .writer_fatal_error(input.logical_session_id)
                 .await
             {
-                turn.cancellation.cancel();
+                prompt_cancellation.cancel();
                 let _ = run.await;
                 return Err(DriverError::history_write_failed(message));
             }
@@ -148,7 +149,7 @@ pub(super) async fn execute_turn(
                         break run.await.map(|()| TurnOutcome::Finished);
                     }
                     Wait::WriterFailed(message) => {
-                        turn.cancellation.cancel();
+                        prompt_cancellation.cancel();
                         let _ = run.await;
                         break Err(DriverError::history_write_failed(message));
                     }

@@ -14,7 +14,6 @@ pub(super) const INVALID_ORCHESTRATION_SETTINGS: &str =
     "live_session.invalid_orchestration_settings";
 pub(super) const ORCHESTRATION_SESSION_UNAVAILABLE: &str =
     "live_session.orchestration_session_unavailable";
-pub(super) const HISTORY_WRITE_FAILED: &str = "live_session.history_write_failed";
 pub(super) const HISTORY_WRITER_CLOSED: &str = "live_session.history_writer_closed";
 pub(super) const STEERING_CHANNEL_CLOSED: &str = "live_session.steering_channel_closed";
 pub(super) const INVALID_SWITCH_SOURCE_TARGET: &str = "live_session.invalid_switch_source_target";
