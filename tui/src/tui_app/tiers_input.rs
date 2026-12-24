@@ -9,7 +9,9 @@ use crate::tui_app::input::{FusionApply, UiAction};
 use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget, Overlay, non_empty};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::text_input::TextInput;
-use crate::tui_app::tiers_state::{HarnessDropdown, TiersRow, TiersScreen, step_cycle};
+use crate::tui_app::tiers_state::{
+    HarnessDropdown, TiersRow, TiersScreen, step_cycle, step_delegation_timeout,
+};
 
 pub fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApply {
     let draft = &screen.draft;
@@ -57,6 +59,7 @@ pub fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> Fusio
         worker_effort: effort_for(&worker_model, &draft.worker_effort),
         worker_model,
         delegation_policy: draft.delegation_policy,
+        delegation_timeout_secs: draft.delegation_timeout_secs,
         allow_automated_workers: draft.tier_mode != TierMode::Solo,
         harness_defaults,
         apply_to_session,
@@ -284,6 +287,10 @@ fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize, rows: &
             screen.draft.delegation_policy =
                 step_cycle(&policies, screen.draft.delegation_policy, delta);
         }
+        TiersRow::DelegationTimeout => {
+            screen.draft.delegation_timeout_secs =
+                step_delegation_timeout(screen.draft.delegation_timeout_secs, delta);
+        }
         TiersRow::TierHarness(tier) => {
             step_tier_harness(screen, tier, delta);
         }
@@ -356,6 +363,11 @@ fn activate_row(screen: &mut TiersScreen, row: TiersRow, has_live: bool) -> Tier
             let policies = [DelegationPolicy::Flexible, DelegationPolicy::Coordinator];
             screen.draft.delegation_policy =
                 step_cycle(&policies, screen.draft.delegation_policy, 1);
+            TiersKeyOutcome::None
+        }
+        TiersRow::DelegationTimeout => {
+            screen.draft.delegation_timeout_secs =
+                step_delegation_timeout(screen.draft.delegation_timeout_secs, 1);
             TiersKeyOutcome::None
         }
         TiersRow::TierHarness(tier) => {

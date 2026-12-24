@@ -32,6 +32,7 @@ export function FusionPanel({
   const [tab, setTab] = useState<'tiers' | 'models'>(initialTab)
   const [tierMode, setTierMode] = useState<TierMode>(settings.tier_mode)
   const [delegationPolicy, setDelegationPolicy] = useState<DelegationPolicy>(settings.delegation_policy ?? 'flexible')
+  const [delegationTimeoutSecs, setDelegationTimeoutSecs] = useState(String(settings.delegation_timeout_secs ?? 600))
   const [leadHarness, setLeadHarness] = useState(settings.lead_harness ?? fallback)
   const [leadModel, setLeadModel] = useState(settings.lead_model ?? '')
   const [middleHarness, setMiddleHarness] = useState(settings.middle_harness ?? fallback)
@@ -53,6 +54,7 @@ export function FusionPanel({
       id && harnesses.some((h) => h.id === id) ? id : fallback
     setTierMode(settings.tier_mode)
     setDelegationPolicy(settings.delegation_policy ?? 'flexible')
+    setDelegationTimeoutSecs(String(settings.delegation_timeout_secs ?? 600))
     setLeadHarness(valid(settings.lead_harness))
     setLeadModel(settings.lead_model ?? '')
     setMiddleHarness((prev) => valid(settings.middle_harness ?? prev))
@@ -146,10 +148,12 @@ export function FusionPanel({
     if (api === undefined || busy) return
     setBusyAction('save-tiers')
     try {
+      const parsedTimeout = Number.parseInt(delegationTimeoutSecs, 10)
       const next: LocalSettings = {
         ...settings,
         tier_mode: tierMode,
         delegation_policy: delegationPolicy,
+        delegation_timeout_secs: Number.isFinite(parsedTimeout) ? Math.min(Math.max(parsedTimeout, 1), 86400) : 600,
         lead_harness: emptyToNull(leadHarness),
         lead_model: emptyToNull(leadModel),
         middle_harness: tierMode === 'three_tier' ? emptyToNull(middleHarness) : null,
@@ -341,6 +345,19 @@ export function FusionPanel({
           </div>
           <p className="muted-block">
             {STRINGS.settings.fusion.delegationDescription}
+          </p>
+
+          <label htmlFor="fusion-delegation-timeout">{STRINGS.settings.fusion.delegationTimeout}</label>
+          <input
+            id="fusion-delegation-timeout"
+            type="number"
+            min="1"
+            max="86400"
+            value={delegationTimeoutSecs}
+            onChange={(e) => setDelegationTimeoutSecs(e.currentTarget.value)}
+          />
+          <p className="muted-block">
+            {STRINGS.settings.fusion.delegationTimeoutDescription}
           </p>
 
           <label htmlFor="fusion-lead">{STRINGS.settings.fusion.leadHarness}</label>

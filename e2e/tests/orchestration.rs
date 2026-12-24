@@ -355,13 +355,17 @@ async fn mcp_http_batch_cancel_join_and_projection() {
     assert_rpc_validation(
         &lead_rows,
         "validation_delegate_neither",
-        "provide either 'task' (single) or 'tasks' (non-empty array), not both",
+        "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch",
     );
-    assert_rpc_validation(&lead_rows, "validation_delegate_both", "provide either");
+    assert_rpc_validation(
+        &lead_rows,
+        "validation_delegate_both",
+        "single-assignment keys are only valid without 'tasks'",
+    );
     assert_rpc_validation(
         &lead_rows,
         "validation_delegate_empty_tasks",
-        "provide either",
+        "provide 'task' and/or 'resume_handle'",
     );
     assert_rpc_validation(
         &lead_rows,
@@ -376,7 +380,7 @@ async fn mcp_http_batch_cancel_join_and_projection() {
     assert_rpc_validation(
         &lead_rows,
         "validation_delegate_label_with_tasks",
-        "label is only valid with 'task'",
+        "single-assignment keys are only valid without 'tasks'",
     );
     assert_rpc_validation(
         &lead_rows,

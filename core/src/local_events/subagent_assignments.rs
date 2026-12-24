@@ -1,4 +1,5 @@
 use acpc_protocol::events::Event;
+use acpc_protocol::orchestration::SubagentFailureClass;
 use anyhow::anyhow;
 
 use super::database::{LocalEventStore, immediate_transaction, now_ms};
@@ -206,12 +207,14 @@ impl LocalEventStore {
         let mut db = self.db();
         let scoped = format!("%\"session_id\":\"{handle}\"%");
         let terminal = format!("%\"sessionId\":\"{handle}\"%");
+        let sender = format!("%\"senderSessionId\":\"{handle}\"%");
         let rows = toasty::sql::query(
-            "SELECT payload FROM session_events WHERE logical_session_id = ?1 AND kind = 'orchestration_update' AND (payload LIKE ?2 OR payload LIKE ?3) ORDER BY seq ASC",
+            "SELECT payload FROM session_events WHERE logical_session_id = ?1 AND kind = 'orchestration_update' AND (payload LIKE ?2 OR payload LIKE ?3 OR payload LIKE ?4) ORDER BY seq DESC LIMIT 2048",
         )
         .bind(session_id)
         .bind(scoped)
         .bind(terminal)
+        .bind(sender)
         .exec(&mut db)
         .await?;
         let mut events = Vec::with_capacity(rows.len());
@@ -225,8 +228,42 @@ impl LocalEventStore {
                 events.push(event);
             }
         }
+        events.reverse();
         Ok(events)
     }
+}
+
+pub(crate) async fn orphan_running_assignments_tx(
+    executor: &mut dyn toasty::Executor,
+    session_id: &str,
+    summary: impl Fn(&SubagentAssignmentRecord) -> String,
+) -> anyhow::Result<Vec<SubagentAssignmentRecord>> {
+    let rows = orm::SubagentAssignmentRow::filter(
+        orm::SubagentAssignmentRow::fields()
+            .session_id()
+            .eq(session_id.to_owned())
+            .and(
+                orm::SubagentAssignmentRow::fields()
+                    .status()
+                    .eq(STATUS_RUNNING.to_owned()),
+            ),
+    )
+    .exec(&mut *executor)
+    .await?;
+    let timestamp = now_ms()?;
+    let mut orphaned = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mut record = record_from_row(row);
+        record.status = STATUS_ORPHANED.to_owned();
+        record.failure_class = Some(SubagentFailureClass::TransientCrash.as_str().to_owned());
+        record.last_summary = Some(summary(&record));
+        record.outcome_consumed = false;
+        record.updated_at_ms = timestamp;
+        record.ended_at_ms = Some(timestamp);
+        upsert_assignment_record(&mut *executor, &record).await?;
+        orphaned.push(record);
+    }
+    Ok(orphaned)
 }
 
 pub(crate) async fn assignment_by_handle(

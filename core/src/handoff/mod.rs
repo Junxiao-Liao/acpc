@@ -2,7 +2,7 @@ mod compile;
 mod strings;
 mod summary;
 mod switch_session;
-mod workspace_git;
+pub(crate) mod workspace_git;
 
 pub use compile::{compile_handoff, format_handoff};
 

@@ -44,7 +44,9 @@ pub(crate) struct RuntimeOrchestration {
     pub registry: Registry,
     pub store: LocalEventStore,
     pub local_cwd: PathBuf,
+    pub logical_session_id: String,
     pub active: ActiveOrchestration,
+    pub delegation_timeout_secs: u64,
     pub approval_mode: Option<String>,
 }
 
@@ -412,6 +414,11 @@ impl ControlShared {
 
     pub(crate) async fn take_join_snapshot(&self, scope: &str, generation: Uuid) -> JoinSnapshot {
         let mut state = self.state.lock().await;
+        let store = state
+            .active
+            .as_ref()
+            .map(|active| active.config.store.clone());
+        let mut consumed = Vec::new();
         let mut snapshot = JoinSnapshot::default();
         for entry in state.assignments.values_mut() {
             if entry.parent_scope != scope || entry.generation != generation {
@@ -424,11 +431,27 @@ impl ControlShared {
                 && let Some(outcome) = entry.outcome.clone()
             {
                 entry.outcome_consumed = true;
+                consumed.push(entry.handle.clone());
                 snapshot.results.push(outcome);
             }
             snapshot
                 .reviews
                 .extend(entry.reviews.values().map(AssignmentReview::view));
+        }
+        drop(state);
+        if let Some(store) = store
+            && !consumed.is_empty()
+            && let Err(error) = store.mark_subagent_outcomes_consumed(&consumed).await
+        {
+            crate::diagnostics::log_error(
+                "orchestration",
+                "subagent_outcome_consumed_persist_failed",
+                "subagent outcome consumption could not be persisted".to_owned(),
+                crate::diagnostics::LogFields::new().details(serde_json::json!({
+                    "error": format!("{error:#}"),
+                    "handles": consumed,
+                })),
+            );
         }
         snapshot
     }

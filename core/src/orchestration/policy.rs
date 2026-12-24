@@ -98,3 +98,65 @@ pub fn first_prompt(role: &str, task: &str) -> anyhow::Result<String> {
         &[("role", role), ("task", task)],
     )
 }
+
+pub fn resume_continuation(guidance: &str) -> anyhow::Result<String> {
+    prompts::render(
+        "delegation/resume_continuation.md",
+        prompts::RESUME_CONTINUATION,
+        &[("guidance", guidance)],
+    )
+}
+
+pub fn resume_wrapped_task(context: &str, continuation: &str) -> anyhow::Result<String> {
+    prompts::render(
+        "delegation/resume_wrapped_task.md",
+        prompts::RESUME_WRAPPED_TASK,
+        &[("context", context), ("continuation", continuation)],
+    )
+}
+
+pub fn resume_default_guidance() -> anyhow::Result<String> {
+    prompts::render_static(
+        "delegation/resume_default_guidance.md",
+        prompts::RESUME_DEFAULT_GUIDANCE,
+    )
+    .map(|text| text.trim_end().to_owned())
+}
+
+pub fn resume_instruction(handle: &str) -> anyhow::Result<String> {
+    prompts::render(
+        "delegation/resume_instruction.md",
+        prompts::RESUME_INSTRUCTION,
+        &[("handle", handle)],
+    )
+    .map(|text| text.trim_end().to_owned())
+}
+
+pub fn interrupted_report(
+    terminal_report: &str,
+    progress_snapshot: &str,
+) -> anyhow::Result<String> {
+    prompts::render(
+        "delegation/interrupted_report.md",
+        prompts::INTERRUPTED_REPORT,
+        &[
+            ("terminal_report", terminal_report),
+            ("progress_snapshot", progress_snapshot),
+        ],
+    )
+}
+
+pub fn orphaned_summary(worker: &str, progress_snapshot: Option<&str>) -> anyhow::Result<String> {
+    match progress_snapshot {
+        Some(progress_snapshot) => prompts::render(
+            "delegation/orphaned_progress_summary.md",
+            prompts::ORPHANED_PROGRESS_SUMMARY,
+            &[("worker", worker), ("progress_snapshot", progress_snapshot)],
+        ),
+        None => prompts::render(
+            "delegation/orphaned_summary.md",
+            prompts::ORPHANED_SUMMARY,
+            &[("worker", worker)],
+        ),
+    }
+}

@@ -1,13 +1,18 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use acpc_protocol::elicitation::FormOutcome;
 use acpc_protocol::events::Event;
 use anyhow::{anyhow, ensure};
+use rust_i18n::t;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::database::{insert_event, latest_seq, session_exists};
 use crate::local_events::LocalEventStore;
+use crate::local_events::subagent_assignments::{
+    SubagentAssignmentRecord, orphan_running_assignments_tx,
+};
+use crate::orchestration::strings::ORPHANED_SUBAGENT_NOTICE;
 
 const RECONCILIATION_SQL: &str = "SELECT seq, kind, payload FROM session_events WHERE logical_session_id = ?1 AND (kind IN ('prompt_queued','prompt_submitted','prompt_cancelled','prompt_finished','prompt_failed','queued_prompt_discarded','permission_requested','permission_resolved','permission_withdrawn','elicitation_requested','elicitation_resolved') OR (kind = 'orchestration_update' AND payload LIKE '%\"sessionUpdate\":\"subagent_update\"%')) ORDER BY seq ASC";
 
@@ -99,7 +104,7 @@ impl PendingReconciliation {
         }
     }
 
-    fn events(self) -> Vec<Event> {
+    fn events(self, orphaned: &[SubagentAssignmentRecord]) -> Vec<Event> {
         let mut events = Vec::new();
         for turn_id in self.submitted_prompts.ids {
             events.push(Event::PromptFailed {
@@ -126,7 +131,14 @@ impl PendingReconciliation {
                 answers: None,
             });
         }
-        for (_, (session_id, update)) in self.subagents {
+        let ledger_keys = orphaned
+            .iter()
+            .map(|record| (record.parent_scope.clone(), record.handle.clone()))
+            .collect::<HashSet<_>>();
+        for (key, (session_id, update)) in self.subagents {
+            if ledger_keys.contains(&key) {
+                continue;
+            }
             let mut update = update;
             if let Some(object) = update.as_object_mut() {
                 object.insert(
@@ -137,7 +149,47 @@ impl PendingReconciliation {
             }
             events.push(Event::OrchestrationUpdate { session_id, update });
         }
+        for record in orphaned {
+            events.push(orphaned_assignment_event(record));
+            events.push(orphaned_assignment_notice_event(record));
+        }
         events
+    }
+}
+
+fn orphaned_assignment_event(record: &SubagentAssignmentRecord) -> Event {
+    let mut update = json!({
+        "sessionUpdate":"subagent_update",
+        "sessionId":record.handle,
+        "title":record.worker_name,
+        "description":"ACP delegated worker",
+        "state":{"state":"idle","stopReason":"orphaned"},
+        "parent_session_id":record.parent_scope,
+        "tier":record.tier,
+        "worker_name":record.worker_name,
+        "spawn_seq":record.spawn_seq,
+        "harness_id":record.harness_id,
+    });
+    if let Some(native_session_id) = record.native_session_id.as_deref() {
+        update["native_session_id"] = json!(native_session_id);
+    }
+    Event::OrchestrationUpdate {
+        session_id: record.parent_scope.clone(),
+        update,
+    }
+}
+
+fn orphaned_assignment_notice_event(record: &SubagentAssignmentRecord) -> Event {
+    Event::OrchestrationUpdate {
+        session_id: record.parent_scope.clone(),
+        update: json!({
+            "sessionUpdate":"session_notice",
+            "message": t!(ORPHANED_SUBAGENT_NOTICE, worker = record.worker_name.as_str(), handle = record.handle.as_str()).to_string(),
+            "parent_session_id": record.parent_scope,
+            "tier": record.tier,
+            "worker_name": record.worker_name,
+            "spawn_seq": record.spawn_seq,
+        }),
     }
 }
 
@@ -165,10 +217,23 @@ fn subagent_key(scope: &str, update: &Value) -> Option<((String, String), bool)>
 
 impl LocalEventStore {
     pub(super) async fn reconcile_claimed(&self, logical_session_id: Uuid) -> anyhow::Result<()> {
+        let key = logical_session_id.to_string();
+        let running = self.running_subagent_assignments(&key).await?;
+        let mut progress_snapshots = HashMap::new();
+        for record in running {
+            if let Some(snapshot) = crate::orchestration::recovery::compile_progress_snapshot(
+                self,
+                &key,
+                &record.handle,
+            )
+            .await
+            {
+                progress_snapshots.insert(record.handle.clone(), snapshot);
+            }
+        }
         let _guard = self.writer.lock().await;
         let mut db = self.db();
         let mut transaction = super::database::immediate_transaction(&mut db).await?;
-        let key = logical_session_id.to_string();
         if !session_exists(&mut transaction, &key).await? {
             return Ok(());
         }
@@ -190,7 +255,17 @@ impl LocalEventStore {
                 .map_err(|_| anyhow!("stored session event is invalid"))?;
             pending.apply(event);
         }
-        let events = pending.events();
+        let orphaned = orphan_running_assignments_tx(&mut transaction, &key, |record| {
+            crate::orchestration::policy::orphaned_summary(
+                record.worker_name.as_str(),
+                progress_snapshots
+                    .get(&record.handle)
+                    .map(std::string::String::as_str),
+            )
+            .unwrap_or_default()
+        })
+        .await?;
+        let events = pending.events(&orphaned);
         if events.is_empty() {
             transaction.commit().await?;
             return Ok(());

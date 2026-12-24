@@ -1,5 +1,5 @@
 [server]
-instructions = "Delegation runs asynchronously; results and any review requests are delivered back to you automatically. End your turn when waiting for running children—never guess their output."
+instructions = "Delegation runs asynchronously; results and any review requests are delivered back to you automatically. End your turn when waiting for running children—never guess their output. A resumable failed, cancelled, or orphaned child can be continued by delegating again with its resume_handle."
 
 [tool]
 name = "delegate"
@@ -13,3 +13,12 @@ description = "One bounded independently checkable assignment."
 
 [params.tasks]
 description = "Independent assignments to start in parallel."
+
+[params.resume_handle]
+description = "Handle of a terminal failed, cancelled, or orphaned assignment to resume; task then becomes optional additional guidance."
+
+[params.timeout_secs]
+description = "Optional runtime timeout in seconds for this assignment."
+
+[params.native_resume]
+description = "When true with resume_handle, prefer the harness-native session resume when it is supported and safe, falling back to semantic handoff on any failure."

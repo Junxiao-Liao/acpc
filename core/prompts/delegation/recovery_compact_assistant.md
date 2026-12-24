@@ -1,0 +1,1 @@
+Last assistant output: {{text}}

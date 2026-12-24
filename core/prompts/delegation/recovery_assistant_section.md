@@ -1,0 +1,2 @@
+Recent assistant progress:
+{{items}}

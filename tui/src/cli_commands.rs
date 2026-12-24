@@ -330,6 +330,13 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
                         policy = settings.delegation_policy.as_str()
                     )
                 );
+                println!(
+                    "{}",
+                    t!(
+                        cli::FUSION_DELEGATION_TIMEOUT_LINE,
+                        seconds = settings.delegation_timeout_secs
+                    )
+                );
                 let workers_state = if settings.allow_automated_workers {
                     t!(cli::FUSION_WORKERS_AUTHORIZED)
                 } else {
@@ -352,6 +359,7 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
             worker_model,
             allow_automated_workers,
             delegation_policy,
+            delegation_timeout_secs,
         } => {
             let registry = store.load_registry().await?;
             let mut settings = store.load_settings().await?;
@@ -389,6 +397,12 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
                     .ok_or_else(|| {
                         anyhow!(t!(cli::INVALID_DELEGATION_POLICY, value = value).to_string())
                     })?;
+            }
+            if let Some(value) = delegation_timeout_secs {
+                if !(1..=acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS).contains(&value) {
+                    bail!(t!(cli::INVALID_DELEGATION_TIMEOUT, value = value).to_string());
+                }
+                settings.delegation_timeout_secs = value;
             }
             store.save_settings(&settings).await?;
             println!(

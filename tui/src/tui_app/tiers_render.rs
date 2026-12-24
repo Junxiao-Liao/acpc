@@ -294,6 +294,29 @@ fn render_topology_section(
             format!("      {helper}"),
             Style::default().fg(text_faint_color()),
         )));
+
+        let timeout_row = TiersRow::DelegationTimeout;
+        let focused = row_focused(screen, timeout_row, has_live);
+        let display = t!(
+            tiers::TIMEOUT_VALUE,
+            seconds = screen.draft.delegation_timeout_secs
+        )
+        .into_owned();
+        let step_hint = t!(tiers::HINT_STEP);
+        lines.push(styled_field_row(
+            focused,
+            width,
+            t!(tiers::FIELD_TIMEOUT).as_ref(),
+            LABEL_W,
+            vec![value_span(&display, focused, true)],
+            if focused { step_hint.as_ref() } else { "" },
+        ));
+        note_focus(screen, timeout_row, has_live, lines, focused_line);
+        push_line_hit(hits, lines, HitTarget::TiersRow(timeout_row));
+        lines.push(Line::from(Span::styled(
+            format!("      {}", t!(tiers::HELPER_TIMEOUT)),
+            Style::default().fg(text_faint_color()),
+        )));
     }
 }
 

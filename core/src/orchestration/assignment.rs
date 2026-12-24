@@ -1,10 +1,15 @@
 use std::sync::Arc;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 
-use acpc_protocol::orchestration::{AssignmentOutcomeStatus, SubagentOutcome};
+use acpc_protocol::orchestration::{AssignmentOutcomeStatus, SubagentFailureClass, SubagentOutcome};
 
+use crate::driver_error::{DriverError, classify_driver_error, enrich_driver_error};
+use crate::local_events::subagent_assignments::{
+    STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED, STATUS_ORPHANED, SubagentAssignmentRecord,
+};
 use crate::orchestration::answer::{collect_answer, redact_text};
 use crate::orchestration::child::ChildSession;
 use crate::orchestration::control::{
@@ -24,10 +29,42 @@ use crate::tier_preferences::{protocol_tier, resolve_tier_model};
 
 const MAX_CHILD_FALLBACK_ROUNDS: usize = 12;
 
+pub(crate) struct AssignmentSpec {
+    pub handle: String,
+    pub worker: String,
+    pub spawn_seq: u64,
+    pub task: String,
+    pub resume_record: Option<SubagentAssignmentRecord>,
+    pub native_resume: bool,
+    pub timeout_secs: u64,
+}
+
+pub(crate) fn start_timeout_watch(
+    timeout_secs: u64,
+    assignment_token: tokio_util::sync::CancellationToken,
+    parent_token: tokio_util::sync::CancellationToken,
+) -> (Arc<AtomicBool>, tokio::task::JoinHandle<()>) {
+    let hit = Arc::new(AtomicBool::new(false));
+    let timeout_hit = Arc::clone(&hit);
+    let timeout_token = assignment_token.clone();
+    let task = tokio::spawn(async move {
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(timeout_secs)) => {
+                timeout_hit.store(true, Ordering::SeqCst);
+                timeout_token.cancel();
+            }
+            _ = assignment_token.cancelled() => {}
+            _ = parent_token.cancelled() => {}
+        }
+    });
+    (hit, task)
+}
+
 pub(crate) struct OpenedAssignment {
     pub child: ChildSession,
     pub model_id: Option<String>,
     pub effort: Option<String>,
+    pub native_session_id: Option<String>,
 }
 
 pub(crate) struct StartupFailure {
@@ -35,17 +72,16 @@ pub(crate) struct StartupFailure {
     pub cancelled: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn open_assignment(
     shared: Arc<ControlShared>,
     active: ActiveContext,
-    worker: String,
-    spawn_seq: u64,
-    projection_id: String,
-    task: &str,
+    spec: &AssignmentSpec,
     launch: &AssignmentLaunch,
     assignment_token: tokio_util::sync::CancellationToken,
 ) -> Result<OpenedAssignment, StartupFailure> {
+    let worker = spec.worker.clone();
+    let spawn_seq = spec.spawn_seq;
+    let projection_id = spec.handle.clone();
     let harness = launch.harness_id.clone();
     let tier = launch.tier;
     let wire_cwd = active
@@ -74,21 +110,53 @@ pub(crate) async fn open_assignment(
         scoped_with_meta(
             &projection_id,
             &meta,
-            session_message(&active.scope, &projection_id, task),
+            session_message(&active.scope, &projection_id, &spec.task),
         ),
     )
     .await;
-    let opening = ChildSession::open(
-        &active.config,
-        &harness,
-        launch.model_id.as_deref(),
-        launch.effort.as_deref(),
-        projection_id.clone(),
-        tier,
-        worker.clone(),
-        spawn_seq,
-        active.scope.clone(),
-    );
+    let mut native_resume_session_id = native_resume_target(spec, launch);
+    let mut recovery_context = if native_resume_session_id.is_none() {
+        compile_spec_recovery_context(&active, spec).await
+    } else {
+        None
+    };
+    let opening = async {
+        loop {
+            let opened = ChildSession::open(
+                &active.config,
+                &harness,
+                launch.model_id.as_deref(),
+                launch.effort.as_deref(),
+                projection_id.clone(),
+                tier,
+                worker.clone(),
+                spawn_seq,
+                active.scope.clone(),
+                native_resume_session_id.as_deref(),
+                recovery_context.as_deref(),
+            )
+            .await;
+            match opened {
+                Err(error) if native_resume_session_id.is_some() => {
+                    crate::diagnostics::log(
+                        crate::diagnostics::LogLevel::Info,
+                        "orchestration",
+                        "worker_native_resume_fallback",
+                        format!("worker '{worker}' native resume unavailable; using semantic handoff"),
+                        crate::diagnostics::LogFields::new()
+                            .worker(worker.clone())
+                            .harness(harness.clone())
+                            .details(serde_json::json!({
+                                "error": format!("{error:#}"),
+                            })),
+                    );
+                    native_resume_session_id = None;
+                    recovery_context = compile_spec_recovery_context(&active, spec).await;
+                }
+                opened => return opened,
+            }
+        }
+    };
     tokio::pin!(opening);
     let mut cancelled_while_opening = false;
     let opened = tokio::select! {
@@ -110,6 +178,26 @@ pub(crate) async fn open_assignment(
             return Err(StartupFailure { error, cancelled });
         }
     };
+    let native_session_id = child.native_session_id().map(str::to_owned);
+    if let Some(native_session_id) = native_session_id.as_deref()
+        && let Err(error) = active
+            .config
+            .store
+            .bind_subagent_native_session(&projection_id, native_session_id)
+            .await
+    {
+        crate::diagnostics::log_error(
+            "orchestration",
+            "worker_native_session_persist_failed",
+            format!("worker '{worker}' native session binding could not be persisted"),
+            crate::diagnostics::LogFields::new()
+                .worker(worker.clone())
+                .harness(harness.clone())
+                .details(serde_json::json!({
+                    "error": format!("{error:#}"),
+                })),
+        );
+    }
     crate::diagnostics::log(
         crate::diagnostics::LogLevel::Info,
         "orchestration",
@@ -123,6 +211,9 @@ pub(crate) async fn open_assignment(
                 "tier": format!("{tier:?}"),
                 "model": child.model_id,
                 "effort": child.effort,
+                "native_session_id": native_session_id,
+                "resumed": spec.resume_record.is_some(),
+                "native_resumed": native_resume_session_id.is_some(),
             })),
     );
     if let Some(broker) = active.sender.broker.as_ref() {
@@ -132,7 +223,8 @@ pub(crate) async fn open_assignment(
         }
     }
     let actual_meta = ProjectionMeta::child(&active.scope, tier, &worker, spawn_seq)
-        .with_execution(&harness, child.model_id.as_deref(), child.effort.as_deref());
+        .with_execution(&harness, child.model_id.as_deref(), child.effort.as_deref())
+        .with_native_session(native_session_id.as_deref());
     let _ = publish(
         &active.sender,
         scoped_with_meta(
@@ -158,8 +250,46 @@ pub(crate) async fn open_assignment(
     Ok(OpenedAssignment {
         model_id: child.model_id.clone(),
         effort: child.effort.clone(),
+        native_session_id,
         child,
     })
+}
+
+fn native_resume_target(spec: &AssignmentSpec, launch: &AssignmentLaunch) -> Option<String> {
+    if !spec.native_resume {
+        return None;
+    }
+    let record = spec.resume_record.as_ref()?;
+    if record.harness_id != launch.harness_id {
+        return None;
+    }
+    let failure_class = record
+        .failure_class
+        .as_deref()
+        .and_then(SubagentFailureClass::parse);
+    if matches!(
+        failure_class,
+        Some(SubagentFailureClass::Oom | SubagentFailureClass::FatalError)
+    ) || (record.status != STATUS_ORPHANED
+        && failure_class == Some(SubagentFailureClass::TransientCrash))
+    {
+        return None;
+    }
+    record.native_session_id.clone()
+}
+
+async fn compile_spec_recovery_context(
+    active: &ActiveContext,
+    spec: &AssignmentSpec,
+) -> Option<String> {
+    let record = spec.resume_record.as_ref()?;
+    crate::orchestration::recovery::compile_recovery_context(
+        &active.config.store,
+        &active.config.logical_session_id,
+        record,
+        &active.config.local_cwd,
+    )
+    .await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -172,10 +302,31 @@ pub(crate) async fn finalize_assignment(
     launch: &AssignmentLaunch,
     model_id: Option<&str>,
     effort: Option<&str>,
+    native_session_id: Option<&str>,
     elapsed_ms: u64,
     status: AssignmentOutcomeStatus,
+    failure_class: Option<SubagentFailureClass>,
     report: String,
 ) {
+    let progress_snapshot = if status == AssignmentOutcomeStatus::Done {
+        None
+    } else {
+        crate::orchestration::recovery::compile_progress_snapshot(
+            &active.config.store,
+            &active.config.logical_session_id,
+            projection_id,
+        )
+        .await
+    };
+    let report = match progress_snapshot {
+        Some(snapshot) => match crate::orchestration::policy::interrupted_report(&report, &snapshot)
+        {
+            Ok(rendered) => rendered,
+            Err(_) => report,
+        },
+        None => report,
+    };
+    let report = bounded_report(&report);
     let report = redact_text(
         &report,
         &[shared.token.clone(), shared.endpoint().location.clone()],
@@ -219,15 +370,44 @@ pub(crate) async fn finalize_assignment(
         .and_then(|harness| harness.wire_cwd(&active.config.local_cwd))
         .unwrap_or("")
         .to_owned();
-    let meta = ProjectionMeta::child(&active.scope, tier, worker, spawn_seq).with_execution(
-        &harness,
-        model.as_deref(),
-        effort.as_deref(),
-    );
+    let meta = ProjectionMeta::child(&active.scope, tier, worker, spawn_seq)
+        .with_execution(&harness, model.as_deref(), effort.as_deref())
+        .with_native_session(native_session_id);
     let terminal_reason = match status {
         AssignmentOutcomeStatus::Done => "completed",
         AssignmentOutcomeStatus::Failed => "error",
         AssignmentOutcomeStatus::Cancelled => "cancelled",
+    };
+    let ledger_status = match status {
+        AssignmentOutcomeStatus::Done => STATUS_COMPLETED,
+        AssignmentOutcomeStatus::Failed => STATUS_FAILED,
+        AssignmentOutcomeStatus::Cancelled => STATUS_CANCELLED,
+    };
+    let ledger_persisted = match active
+        .config
+        .store
+        .finish_subagent_assignment(
+            projection_id,
+            ledger_status,
+            failure_class.map(SubagentFailureClass::as_str),
+            Some(&report),
+        )
+        .await
+    {
+        Ok(persisted) => persisted,
+        Err(error) => {
+            crate::diagnostics::log_error(
+                "orchestration",
+                "worker_terminal_persist_failed",
+                format!("worker '{worker}' terminal state could not be persisted"),
+                crate::diagnostics::LogFields::new()
+                    .worker(worker.to_owned())
+                    .details(serde_json::json!({
+                        "error": format!("{error:#}"),
+                    })),
+            );
+            false
+        }
     };
     let _ = publish_terminal(
         &active.sender,
@@ -241,6 +421,14 @@ pub(crate) async fn finalize_assignment(
         Some(elapsed_ms),
     )
     .await;
+    let resumable = ledger_persisted
+        && matches!(
+            status,
+            AssignmentOutcomeStatus::Failed | AssignmentOutcomeStatus::Cancelled
+        );
+    let resume_instruction = resumable
+        .then(|| crate::orchestration::policy::resume_instruction(projection_id))
+        .and_then(Result::ok);
     shared
         .finish_assignment(
             projection_id,
@@ -250,59 +438,76 @@ pub(crate) async fn finalize_assignment(
                 status,
                 report,
                 elapsed_ms,
+                failure_class,
+                resumable,
+                resume_instruction,
             },
         )
         .await;
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_assignment(
     shared: Arc<ControlShared>,
     active: ActiveContext,
-    worker: String,
-    spawn_seq: u64,
-    projection_id: String,
-    task: String,
+    spec: AssignmentSpec,
     assignment_token: tokio_util::sync::CancellationToken,
     launch: AssignmentLaunch,
     opened: OpenedAssignment,
     started: Instant,
+    timeout_hit: Arc<AtomicBool>,
 ) {
+    let worker = spec.worker.clone();
+    let spawn_seq = spec.spawn_seq;
+    let projection_id = spec.handle.clone();
     let model_id = opened.model_id.clone();
     let effort = opened.effort.clone();
+    let native_session_id = opened.native_session_id.clone();
     let execution = std::panic::AssertUnwindSafe(execute_assignment(
         Arc::clone(&shared),
         active.clone(),
         worker.clone(),
         projection_id.clone(),
-        task,
+        spec.task.clone(),
         assignment_token.clone(),
         opened,
     ))
     .catch_unwind()
     .await;
     let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-    let cancelled = assignment_token.is_cancelled() || active.sender.cancellation.is_cancelled();
-    let (status, report) = match execution {
-        Ok(Ok(report)) if !cancelled => (AssignmentOutcomeStatus::Done, bounded_report(&report)),
-        Ok(Ok(_)) => (
-            AssignmentOutcomeStatus::Cancelled,
-            bounded_report(&format!("worker '{worker}' cancelled")),
-        ),
-        Ok(Err(_error)) if cancelled => (
-            AssignmentOutcomeStatus::Cancelled,
-            bounded_report(&format!("worker '{worker}' cancelled")),
-        ),
-        Ok(Err(error)) => (
+    let timed_out = timeout_hit.load(Ordering::SeqCst);
+    let cancelled = !timed_out
+        && (assignment_token.is_cancelled() || active.sender.cancellation.is_cancelled());
+    let (status, failure_class, report) = if timed_out {
+        (
             AssignmentOutcomeStatus::Failed,
-            bounded_report(&format!("worker '{worker}' failed: {error:#}")),
-        ),
-        Err(_) => (
-            AssignmentOutcomeStatus::Failed,
+            Some(SubagentFailureClass::Timeout),
             bounded_report(&format!(
-                "worker '{worker}' failed: assignment task panicked"
+                "worker '{worker}' timed out after {} seconds",
+                spec.timeout_secs
             )),
-        ),
+        )
+    } else if cancelled {
+        (
+            AssignmentOutcomeStatus::Cancelled,
+            Some(SubagentFailureClass::Cancelled),
+            bounded_report(&format!("worker '{worker}' cancelled")),
+        )
+    } else {
+        match execution {
+            Ok(Ok(report)) => (AssignmentOutcomeStatus::Done, None, bounded_report(&report)),
+            Ok(Err(error)) => (
+                AssignmentOutcomeStatus::Failed,
+                Some(classify_subagent_error(&error)),
+                bounded_report(&format!("worker '{worker}' failed: {error:#}")),
+            ),
+            Err(_) => (
+                AssignmentOutcomeStatus::Failed,
+                Some(SubagentFailureClass::TransientCrash),
+                bounded_report(&format!(
+                    "worker '{worker}' failed: assignment task panicked"
+                )),
+            ),
+        }
     };
     finalize_assignment(
         &shared,
@@ -313,11 +518,48 @@ pub(crate) async fn run_assignment(
         &launch,
         model_id.as_deref(),
         effort.as_deref(),
+        native_session_id.as_deref(),
         elapsed_ms,
         status,
+        failure_class,
         report,
     )
     .await;
+}
+
+pub(crate) fn classify_subagent_error(error: &anyhow::Error) -> SubagentFailureClass {
+    if error.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| {
+                matches!(
+                    io.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                )
+            })
+    }) {
+        return SubagentFailureClass::FatalError;
+    }
+    let rendered = format!("{error:#}").to_ascii_lowercase();
+    if rendered.contains("out of memory")
+        || rendered
+            .split(|character: char| !character.is_ascii_alphanumeric())
+            .any(|part| part == "oom")
+        || rendered.contains("memory allocation failed")
+        || rendered.contains("cannot allocate memory")
+    {
+        return SubagentFailureClass::Oom;
+    }
+    match classify_driver_error(error) {
+        Some(DriverError::HarnessDisconnected(_)) => SubagentFailureClass::TransportEof,
+        Some(DriverError::HarnessCrashed(_)) => SubagentFailureClass::TransientCrash,
+        Some(DriverError::TurnTimeout(_)) => SubagentFailureClass::Timeout,
+        Some(DriverError::Cancelled(_)) => SubagentFailureClass::Cancelled,
+        Some(DriverError::ProtocolViolation(_)) | Some(DriverError::HistoryWriteFailed(_)) => {
+            SubagentFailureClass::FatalError
+        }
+        Some(DriverError::Transient(_)) | None => SubagentFailureClass::TransientCrash,
+    }
 }
 
 async fn execute_assignment(
@@ -350,7 +592,10 @@ async fn execute_assignment(
         Ok(_) => anyhow::bail!("worker '{worker}' cancelled"),
         Err(error) => {
             let detail = redact_text(&format!("{error:#}"), &secrets);
-            anyhow::bail!(detail)
+            match enrich_driver_error(&error, detail.clone()) {
+                Some(enriched) => Err(enriched),
+                None => anyhow::bail!(detail),
+            }
         }
     }
 }
@@ -422,6 +667,14 @@ pub(super) async fn run_child_prompt(
             assignment_sender.clone(),
         )
         .await;
+    crate::orchestration::root_turn::seed_recovered_outcomes(
+        &child.control,
+        &active.config,
+        &child.projection_id,
+        generation,
+        &assignment_sender,
+    )
+    .await;
     let result = async {
         let mut prompt = child.prompt_for_task(task)?;
         let meta = child_meta(child);

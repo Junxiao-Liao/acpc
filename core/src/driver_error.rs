@@ -4,6 +4,7 @@ use std::fmt::{Display, Formatter};
 #[derive(Debug, Clone)]
 pub(crate) enum DriverError {
     HarnessDisconnected(String),
+    HarnessCrashed(String),
     HistoryWriteFailed(String),
     ProtocolViolation(String),
     Cancelled(String),
@@ -14,6 +15,10 @@ pub(crate) enum DriverError {
 impl DriverError {
     pub(crate) fn harness_disconnected(message: impl Into<String>) -> anyhow::Error {
         anyhow::Error::new(Self::HarnessDisconnected(message.into()))
+    }
+
+    pub(crate) fn harness_crashed(message: impl Into<String>) -> anyhow::Error {
+        anyhow::Error::new(Self::HarnessCrashed(message.into()))
     }
 
     pub(crate) fn history_write_failed(message: impl Into<String>) -> anyhow::Error {
@@ -40,6 +45,7 @@ impl DriverError {
         matches!(
             self,
             Self::HarnessDisconnected(_)
+                | Self::HarnessCrashed(_)
                 | Self::HistoryWriteFailed(_)
                 | Self::ProtocolViolation(_)
                 | Self::TurnTimeout(_)
@@ -49,6 +55,7 @@ impl DriverError {
     fn with_message(&self, message: String) -> Self {
         match self {
             Self::HarnessDisconnected(_) => Self::HarnessDisconnected(message),
+            Self::HarnessCrashed(_) => Self::HarnessCrashed(message),
             Self::HistoryWriteFailed(_) => Self::HistoryWriteFailed(message),
             Self::ProtocolViolation(_) => Self::ProtocolViolation(message),
             Self::Cancelled(_) => Self::Cancelled(message),
@@ -62,6 +69,7 @@ impl Display for DriverError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::HarnessDisconnected(message)
+            | Self::HarnessCrashed(message)
             | Self::HistoryWriteFailed(message)
             | Self::ProtocolViolation(message)
             | Self::Cancelled(message)

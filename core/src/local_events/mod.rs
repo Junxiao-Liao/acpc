@@ -12,10 +12,11 @@ mod reconcile;
 mod registry_cache_store;
 mod schema;
 mod session_lease;
-mod subagent_assignments;
+pub(crate) mod subagent_assignments;
 
 pub use binding::StoredBinding;
 pub use config_store::TierPreferenceValues;
 pub use database::LocalEventStore;
+pub(crate) use database::now_ms;
 pub use history::EventSubscription;
 pub use session_lease::SessionLease;

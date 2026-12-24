@@ -3,10 +3,18 @@ use acpc_core::orchestration::{
     subagent_tool_call, subagent_tool_definitions,
 };
 use anyhow::{anyhow, bail};
+use rust_i18n::t;
 use serde_json::{Value, json};
 
-const MAX_MCP_REQUEST_BYTES: usize = 256 * 1024;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+use crate::strings::cli;
+
+const MAX_MCP_REQUEST_BYTES: usize = 256 * 1024;
+
+fn duplicate_option(option: &str) -> String {
+    t!(cli::WORKER_DUPLICATE_OPTION, option = option).to_string()
+}
 
 fn initialize_diagnostics() {
     if let Ok(token) = std::env::var("ACPC_SUBAGENT_TOKEN") {
@@ -22,11 +30,7 @@ fn initialize_diagnostics() {
 
 pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
     initialize_diagnostics();
-    let usage = concat!(
-        "usage: acpc-worker delegate (--task <task> | --tasks-json <json> | --stdin) [--label <slug>]\n",
-        "       acpc-worker resolve-review [--stdin] <ticket> [response-json]\n",
-        "       acpc-worker cancel <handle>"
-    );
+    let usage = || t!(cli::WORKER_USAGE).to_string();
     if std::env::var("ACPC_SUBAGENT_TOKEN").is_err() {
         bail!("ACPC_SUBAGENT_TOKEN is not configured");
     }
@@ -37,49 +41,83 @@ pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
     let mut label = None;
     let mut task = None;
     let mut tasks_json = None;
+    let mut resume_handle = None;
+    let mut timeout_secs = None;
+    let mut native_resume = false;
     let mut use_stdin = false;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
             "--label" => {
                 let Some(value) = args.get(index + 1) else {
-                    bail!(usage);
+                    bail!(usage());
                 };
                 if label.is_some() {
-                    bail!("duplicate --label option");
+                    bail!(duplicate_option("--label"));
                 }
                 label = Some(value.clone());
                 index += 2;
             }
             "--task" => {
                 let Some(value) = args.get(index + 1) else {
-                    bail!(usage);
+                    bail!(usage());
                 };
                 if task.is_some() {
-                    bail!("duplicate --task option");
+                    bail!(duplicate_option("--task"));
                 }
                 task = Some(value.clone());
                 index += 2;
             }
             "--tasks-json" => {
                 let Some(value) = args.get(index + 1) else {
-                    bail!(usage);
+                    bail!(usage());
                 };
                 if tasks_json.is_some() {
-                    bail!("duplicate --tasks-json option");
+                    bail!(duplicate_option("--tasks-json"));
                 }
                 tasks_json = Some(value.clone());
                 index += 2;
             }
+            "--resume-handle" => {
+                let Some(value) = args.get(index + 1) else {
+                    bail!(usage());
+                };
+                if resume_handle.is_some() {
+                    bail!(duplicate_option("--resume-handle"));
+                }
+                resume_handle = Some(value.clone());
+                index += 2;
+            }
+            "--timeout-secs" => {
+                let Some(value) = args.get(index + 1) else {
+                    bail!(usage());
+                };
+                if timeout_secs.is_some() {
+                    bail!(duplicate_option("--timeout-secs"));
+                }
+                timeout_secs = Some(
+                    value
+                        .parse::<u64>()
+                        .map_err(|_| anyhow!("{}", usage()))?,
+                );
+                index += 2;
+            }
+            "--native-resume" => {
+                if native_resume {
+                    bail!(duplicate_option("--native-resume"));
+                }
+                native_resume = true;
+                index += 1;
+            }
             "--stdin" => {
                 if use_stdin {
-                    bail!("duplicate --stdin option");
+                    bail!(duplicate_option("--stdin"));
                 }
                 use_stdin = true;
                 index += 1;
             }
             option if option.starts_with("--") => {
-                bail!("unknown option '{option}'; {usage}");
+                bail!("unknown option '{option}'; {}", usage());
             }
             _ => {
                 positional.push(args[index].clone());
@@ -97,7 +135,12 @@ pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
     let invocation = match action {
         "delegate" => {
             if use_stdin && (task.is_some() || tasks_json.is_some() || !positional.is_empty()) {
-                bail!(usage);
+                bail!(usage());
+            }
+            if (tasks_json.is_some() || use_stdin)
+                && (resume_handle.is_some() || timeout_secs.is_some() || native_resume)
+            {
+                bail!(t!(cli::WORKER_RESUME_FLAGS_REQUIRE_JSON).to_string());
             }
             let arguments = if let Some(raw) = tasks_json {
                 if label.is_some() {
@@ -117,15 +160,27 @@ pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
                 arguments
             } else {
                 let task = match (task, positional.is_empty()) {
-                    (Some(task), true) => task,
-                    (None, false) => positional.join(" "),
-                    _ => bail!(usage),
+                    (Some(task), true) => Some(task),
+                    (None, false) => Some(positional.join(" ")),
+                    (None, true) if resume_handle.is_some() => None,
+                    _ => bail!(usage()),
                 };
                 let mut arguments = serde_json::Map::new();
                 if let Some(label) = label.as_ref() {
                     arguments.insert("label".to_owned(), Value::String(label.clone()));
                 }
-                arguments.insert("task".to_owned(), Value::String(task));
+                if let Some(task) = task {
+                    arguments.insert("task".to_owned(), Value::String(task));
+                }
+                if let Some(handle) = resume_handle.as_ref() {
+                    arguments.insert("resume_handle".to_owned(), Value::String(handle.clone()));
+                }
+                if let Some(timeout) = timeout_secs {
+                    arguments.insert("timeout_secs".to_owned(), json!(timeout));
+                }
+                if native_resume {
+                    arguments.insert("native_resume".to_owned(), Value::Bool(true));
+                }
                 Value::Object(arguments)
             };
             parse_worker_operation("delegate", &arguments)?
@@ -134,25 +189,34 @@ pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
             if label.is_some()
                 || task.is_some()
                 || tasks_json.is_some()
+                || resume_handle.is_some()
+                || timeout_secs.is_some()
+                || native_resume
                 || use_stdin
                 || positional.len() != 1
             {
-                bail!(usage);
+                bail!(usage());
             }
             parse_worker_operation("cancel", &json!({"handle": positional.remove(0)}))?
         }
         "resolve_review" | "resolve-review" => {
-            if label.is_some() || task.is_some() || tasks_json.is_some() {
-                bail!(usage);
+            if label.is_some()
+                || task.is_some()
+                || tasks_json.is_some()
+                || resume_handle.is_some()
+                || timeout_secs.is_some()
+                || native_resume
+            {
+                bail!(usage());
             }
             let (ticket, raw) = if use_stdin {
                 if positional.len() != 1 {
-                    bail!(usage);
+                    bail!(usage());
                 }
                 (positional.remove(0), read_stdin()?)
             } else {
                 if positional.len() != 2 {
-                    bail!(usage);
+                    bail!(usage());
                 }
                 let ticket = positional.remove(0);
                 let raw = positional.remove(0);
@@ -166,7 +230,7 @@ pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
                 &json!({"ticket": ticket, "response": response}),
             )?
         }
-        _ => bail!("invalid subcommand '{action}'; {usage}"),
+        _ => bail!("invalid subcommand '{action}'; {}", usage()),
     };
     match invoke_subagent_once(&endpoint, &invocation).await {
         Ok(result) => {

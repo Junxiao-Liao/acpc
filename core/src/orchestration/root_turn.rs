@@ -1,9 +1,14 @@
 use anyhow::ensure;
 
 use crate::orchestration::answer::{collect_answer, redact_text};
-use crate::orchestration::control::{RuntimeOrchestration, SubagentControl, WorkerInvocation};
+use crate::orchestration::control::{
+    AssignmentEntry, RuntimeOrchestration, SubagentControl, WorkerInvocation,
+};
 use crate::orchestration::fallback::{
     FallbackDirective, error_prompt, parse_fallback, results_prompt,
+};
+use crate::local_events::subagent_assignments::{
+    STATUS_CANCELLED, STATUS_COMPLETED, SubagentAssignmentRecord,
 };
 use crate::orchestration::join::{JoinProgress, continuation_prompt};
 use crate::orchestration::policy::OrchestrationTier;
@@ -27,6 +32,7 @@ pub(super) async fn run_root(
     sender: ProjectionSender,
     steering: Option<&mut PromptSteering>,
 ) -> anyhow::Result<()> {
+    let runtime = prepared.runtime.clone();
     let generation = prepared
         .control
         .activate(
@@ -36,6 +42,7 @@ pub(super) async fn run_root(
             sender.clone(),
         )
         .await;
+    seed_recovered_outcomes(&prepared.control, &runtime, root_scope, generation, &sender).await;
     let result = run_root_turn(
         lead,
         &prepared.prompt,
@@ -58,6 +65,114 @@ pub(super) async fn run_root(
         ];
         anyhow::anyhow!(redact_text(&format!("{error:#}"), &secrets))
     })
+}
+
+pub(super) async fn seed_recovered_outcomes(
+    control: &SubagentControl,
+    runtime: &RuntimeOrchestration,
+    root_scope: &str,
+    generation: uuid::Uuid,
+    sender: &ProjectionSender,
+) {
+    let records = match runtime
+        .store
+        .unconsumed_subagent_assignments(&runtime.logical_session_id, root_scope)
+        .await
+    {
+        Ok(records) => records,
+        Err(error) => {
+            crate::diagnostics::log_error(
+                "orchestration",
+                "subagent_outcome_recovery_failed",
+                "unconsumed subagent outcomes could not be loaded".to_owned(),
+                crate::diagnostics::LogFields::new().details(serde_json::json!({
+                    "error": format!("{error:#}"),
+                    "scope": root_scope,
+                })),
+            );
+            return;
+        }
+    };
+    if records.is_empty() {
+        return;
+    }
+    let mut seeded = false;
+    let mut state = control.shared().state.lock().await;
+    for record in records {
+        if state
+            .assignments
+            .get(&record.handle)
+            .is_some_and(AssignmentEntry::live)
+        {
+            continue;
+        }
+        let entry = recovered_entry(record, root_scope, generation, sender);
+        state.assignments.insert(entry.handle.clone(), entry);
+        seeded = true;
+    }
+    drop(state);
+    if seeded {
+        control.shared().notify_changed();
+    }
+}
+
+fn recovered_entry(
+    record: SubagentAssignmentRecord,
+    root_scope: &str,
+    generation: uuid::Uuid,
+    sender: &ProjectionSender,
+) -> AssignmentEntry {
+    let status = if record.status == STATUS_COMPLETED {
+        acpc_protocol::orchestration::AssignmentOutcomeStatus::Done
+    } else if record.status == STATUS_CANCELLED {
+        acpc_protocol::orchestration::AssignmentOutcomeStatus::Cancelled
+    } else {
+        acpc_protocol::orchestration::AssignmentOutcomeStatus::Failed
+    };
+    let lifecycle = match status {
+        acpc_protocol::orchestration::AssignmentOutcomeStatus::Done => {
+            acpc_protocol::orchestration::AssignmentLifecycle::Done
+        }
+        acpc_protocol::orchestration::AssignmentOutcomeStatus::Failed => {
+            acpc_protocol::orchestration::AssignmentLifecycle::Failed
+        }
+        acpc_protocol::orchestration::AssignmentOutcomeStatus::Cancelled => {
+            acpc_protocol::orchestration::AssignmentLifecycle::Cancelled
+        }
+    };
+    let elapsed_ms = record
+        .ended_at_ms
+        .unwrap_or(record.updated_at_ms)
+        .saturating_sub(record.created_at_ms)
+        .max(0) as u64;
+    let failure_class = record
+        .failure_class
+        .as_deref()
+        .and_then(acpc_protocol::orchestration::SubagentFailureClass::parse);
+    let resumable = record.resumable();
+    let resume_instruction = resumable
+        .then(|| crate::orchestration::policy::resume_instruction(record.handle.as_str()))
+        .and_then(Result::ok);
+    AssignmentEntry {
+        handle: record.handle.clone(),
+        worker: record.worker_name.clone(),
+        parent_scope: root_scope.to_owned(),
+        generation,
+        state: lifecycle,
+        cancellation: sender.cancellation.child_token(),
+        outcome: Some(acpc_protocol::orchestration::SubagentOutcome {
+            handle: record.handle.clone(),
+            label: record.worker_name.clone(),
+            status,
+            report: record.last_summary.clone().unwrap_or_default(),
+            elapsed_ms,
+            failure_class,
+            resumable,
+            resume_instruction,
+        }),
+        outcome_consumed: false,
+        reviews: Default::default(),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

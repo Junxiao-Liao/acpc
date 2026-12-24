@@ -33,6 +33,9 @@ pub fn subagent_tool_definitions() -> anyhow::Result<Value> {
     let label = delegate.params["label"].description.as_str();
     let task = delegate.params["task"].description.as_str();
     let tasks = delegate.params["tasks"].description.as_str();
+    let resume_handle = delegate.params["resume_handle"].description.as_str();
+    let timeout_secs = delegate.params["timeout_secs"].description.as_str();
+    let native_resume = delegate.params["native_resume"].description.as_str();
     let ticket = resolve.params["ticket"].description.as_str();
     let response = resolve.params["response"].description.as_str();
     let decision = resolve.params["decision"].description.as_str();
@@ -47,6 +50,9 @@ pub fn subagent_tool_definitions() -> anyhow::Result<Value> {
                 "properties":{
                     "label":{"type":"string","minLength":1,"maxLength":32,"description":label},
                     "task":{"type":"string","minLength":1,"maxLength":16384,"description":task},
+                    "resume_handle":{"type":"string","minLength":1,"maxLength":128,"description":resume_handle},
+                    "timeout_secs":{"type":"integer","minimum":1,"maximum":acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,"description":timeout_secs},
+                    "native_resume":{"type":"boolean","description":native_resume},
                     "tasks":{
                         "type":"array",
                         "minItems":1,
@@ -55,16 +61,25 @@ pub fn subagent_tool_definitions() -> anyhow::Result<Value> {
                             "type":"object",
                             "properties":{
                                 "label":{"type":"string","minLength":1,"maxLength":32,"description":label},
-                                "task":{"type":"string","minLength":1,"maxLength":16384,"description":task}
+                                "task":{"type":"string","minLength":1,"maxLength":16384,"description":task},
+                                "resume_handle":{"type":"string","minLength":1,"maxLength":128,"description":resume_handle},
+                                "timeout_secs":{"type":"integer","minimum":1,"maximum":acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,"description":timeout_secs},
+                                "native_resume":{"type":"boolean","description":native_resume}
                             },
-                            "required":["task"],
+                            "anyOf":[{"required":["task"]},{"required":["resume_handle"]}],
                             "additionalProperties":false
                         },
                         "description":tasks
                     }
                 },
-                "anyOf":[{"required":["task"]},{"required":["tasks"]}],
-                "not":{"anyOf":[{"required":["task","tasks"]},{"required":["label","tasks"]}]},
+                "anyOf":[{"required":["task"]},{"required":["resume_handle"]},{"required":["tasks"]}],
+                "not":{"anyOf":[
+                    {"required":["task","tasks"]},
+                    {"required":["label","tasks"]},
+                    {"required":["resume_handle","tasks"]},
+                    {"required":["timeout_secs","tasks"]},
+                    {"required":["native_resume","tasks"]}
+                ]},
                 "additionalProperties":false
             }
         },

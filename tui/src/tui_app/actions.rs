@@ -219,6 +219,7 @@ pub async fn apply_idle_action(
                 next_settings.worker_harness = apply.worker_harness.clone();
                 next_settings.worker_model = apply.worker_model.clone();
                 next_settings.delegation_policy = apply.delegation_policy;
+                next_settings.delegation_timeout_secs = apply.delegation_timeout_secs;
                 next_settings.allow_automated_workers = apply.allow_automated_workers;
                 if !state.approval_mode.trim().is_empty() {
                     next_settings.approval_mode = state.approval_mode.clone();

@@ -39,8 +39,9 @@ impl Tier {
 pub const DELEGATION_TASK_LIMIT_BYTES: usize = 16 * 1024;
 pub const DELEGATION_BATCH_LIMIT: usize = 8;
 pub const DELEGATION_ACTION_LIMIT: usize = 8;
+pub const DELEGATION_MAX_TIMEOUT_SECS: u64 = 86_400;
 const DELEGATION_SHAPE_ERROR: &str =
-    "provide either 'task' (single) or 'tasks' (non-empty array), not both";
+    "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch";
 const FALLBACK_EXAMPLE: &str = "{\"action\":\"delegate\",\"task\":\"inspect the parser\"}";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,7 +49,14 @@ const FALLBACK_EXAMPLE: &str = "{\"action\":\"delegate\",\"task\":\"inspect the 
 pub struct DelegatedTask {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    pub task: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_handle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub native_resume: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +102,42 @@ pub enum AssignmentOutcomeStatus {
     Cancelled,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubagentFailureClass {
+    TransientCrash,
+    Oom,
+    TransportEof,
+    Timeout,
+    Cancelled,
+    FatalError,
+}
+
+impl SubagentFailureClass {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TransientCrash => "transient_crash",
+            Self::Oom => "oom",
+            Self::TransportEof => "transport_eof",
+            Self::Timeout => "timeout",
+            Self::Cancelled => "cancelled",
+            Self::FatalError => "fatal_error",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "transient_crash" => Some(Self::TransientCrash),
+            "oom" => Some(Self::Oom),
+            "transport_eof" => Some(Self::TransportEof),
+            "timeout" => Some(Self::Timeout),
+            "cancelled" => Some(Self::Cancelled),
+            "fatal_error" => Some(Self::FatalError),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SubagentDescriptor {
@@ -110,6 +154,12 @@ pub struct SubagentOutcome {
     pub status: AssignmentOutcomeStatus,
     pub report: String,
     pub elapsed_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_class: Option<SubagentFailureClass>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub resumable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_instruction: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,11 +287,37 @@ fn parse_fallback_operation(value: &Value) -> Result<DelegationOperation, String
 
 fn parse_delegate(operation: &str, value: &Value) -> Result<DelegationOperation, String> {
     let object = operation_object(operation, value)?;
-    reject_unknown_keys(object, &["label", "task", "tasks"], operation)?;
+    reject_unknown_keys(
+        object,
+        &[
+            "label",
+            "task",
+            "tasks",
+            "resume_handle",
+            "timeout_secs",
+            "native_resume",
+        ],
+        operation,
+    )?;
     let label = optional_string(object, operation, "label")?;
     let task = optional_string(object, operation, "task")?;
+    let resume_handle = optional_string(object, operation, "resume_handle")?;
+    let timeout_secs = optional_u64(object, operation, "timeout_secs")?;
+    let native_resume_value = optional_bool(object, operation, "native_resume")?;
     let tasks = optional_task_array(object, operation)?;
-    delegated_tasks(label, task, tasks).map(|tasks| DelegationOperation::Delegate { tasks })
+    if tasks.is_some() && native_resume_value.is_some() {
+        return Err("single-assignment keys are only valid without 'tasks'".to_owned());
+    }
+    let native_resume = native_resume_value.unwrap_or(false);
+    delegated_tasks(
+        label,
+        task,
+        resume_handle,
+        timeout_secs,
+        native_resume,
+        tasks,
+    )
+    .map(|tasks| DelegationOperation::Delegate { tasks })
 }
 
 fn parse_review(operation: &str, value: &Value) -> Result<DelegationOperation, String> {
@@ -308,20 +384,25 @@ fn parse_cancel(operation: &str, value: &Value) -> Result<DelegationOperation, S
     Ok(DelegationOperation::Cancel { handle })
 }
 
-pub fn delegated_tasks(
+fn delegated_tasks(
     label: Option<String>,
     task: Option<String>,
+    resume_handle: Option<String>,
+    timeout_secs: Option<u64>,
+    native_resume: bool,
     tasks: Option<Vec<DelegatedTask>>,
 ) -> Result<Vec<DelegatedTask>, String> {
-    match (task, tasks) {
-        (Some(task), None) => {
-            validate_label(label.as_deref())?;
-            validate_task_text(&task)?;
-            Ok(vec![DelegatedTask { label, task }])
-        }
-        (None, Some(tasks)) => {
-            if label.is_some() {
-                return Err("label is only valid with 'task', not 'tasks'".to_owned());
+    match tasks {
+        Some(tasks) => {
+            if label.is_some()
+                || task.is_some()
+                || resume_handle.is_some()
+                || timeout_secs.is_some()
+                || native_resume
+            {
+                return Err(
+                    "single-assignment keys are only valid without 'tasks'".to_owned()
+                );
             }
             if tasks.is_empty() {
                 return Err(DELEGATION_SHAPE_ERROR.to_owned());
@@ -333,13 +414,48 @@ pub fn delegated_tasks(
                 ));
             }
             for item in &tasks {
-                validate_label(item.label.as_deref())?;
-                validate_task_text(&item.task)?;
+                validate_delegated_task(item)?;
             }
             Ok(tasks)
         }
-        _ => Err(DELEGATION_SHAPE_ERROR.to_owned()),
+        None => {
+            let item = DelegatedTask {
+                label,
+                task,
+                resume_handle,
+                timeout_secs,
+                native_resume,
+            };
+            validate_delegated_task(&item)?;
+            Ok(vec![item])
+        }
     }
+}
+
+fn validate_delegated_task(item: &DelegatedTask) -> Result<(), String> {
+    validate_label(item.label.as_deref())?;
+    if let Some(task) = item.task.as_deref() {
+        validate_task_text(task)?;
+    }
+    if item.task.is_none() && item.resume_handle.is_none() {
+        return Err(DELEGATION_SHAPE_ERROR.to_owned());
+    }
+    if let Some(handle) = item.resume_handle.as_deref()
+        && !valid_identifier(handle)
+    {
+        return Err("resume_handle must be non-empty text without control characters".to_owned());
+    }
+    if item.native_resume && item.resume_handle.is_none() {
+        return Err("native_resume is only valid with resume_handle".to_owned());
+    }
+    if let Some(timeout) = item.timeout_secs
+        && (timeout == 0 || timeout > DELEGATION_MAX_TIMEOUT_SECS)
+    {
+        return Err(format!(
+            "timeout_secs must be between 1 and {DELEGATION_MAX_TIMEOUT_SECS}"
+        ));
+    }
+    Ok(())
 }
 
 fn validate_task_text(task: &str) -> Result<(), String> {
@@ -413,6 +529,33 @@ fn optional_string(
     }
 }
 
+fn optional_u64(
+    object: &Map<String, Value>,
+    operation: &str,
+    key: &str,
+) -> Result<Option<u64>, String> {
+    match object.get(key) {
+        None => Ok(None),
+        Some(Value::Number(value)) => value
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| format!("{operation} key '{key}' must be a positive integer")),
+        Some(_) => Err(format!("{operation} key '{key}' must be a positive integer")),
+    }
+}
+
+fn optional_bool(
+    object: &Map<String, Value>,
+    operation: &str,
+    key: &str,
+) -> Result<Option<bool>, String> {
+    match object.get(key) {
+        None => Ok(None),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(_) => Err(format!("{operation} key '{key}' must be a boolean")),
+    }
+}
+
 fn required_string(
     object: &Map<String, Value>,
     operation: &str,
@@ -439,10 +582,24 @@ fn optional_task_array(
         let item_object = item
             .as_object()
             .ok_or_else(|| format!("{operation} key 'tasks[{index}]' must be an object"))?;
-        reject_unknown_keys(item_object, &["label", "task"], operation)?;
+        reject_unknown_keys(
+            item_object,
+            &["label", "task", "resume_handle", "timeout_secs", "native_resume"],
+            operation,
+        )?;
         let label = optional_string(item_object, operation, "label")?;
-        let task = required_string(item_object, operation, "task")?;
-        tasks.push(DelegatedTask { label, task });
+        let task = optional_string(item_object, operation, "task")?;
+        let resume_handle = optional_string(item_object, operation, "resume_handle")?;
+        let timeout_secs = optional_u64(item_object, operation, "timeout_secs")?;
+        let native_resume =
+            optional_bool(item_object, operation, "native_resume")?.unwrap_or(false);
+        tasks.push(DelegatedTask {
+            label,
+            task,
+            resume_handle,
+            timeout_secs,
+            native_resume,
+        });
     }
     Ok(Some(tasks))
 }
@@ -457,4 +614,8 @@ fn bounded_operation(value: &str) -> String {
         .filter(|character| !character.is_control())
         .take(80)
         .collect()
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }

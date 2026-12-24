@@ -13,6 +13,7 @@ pub(super) fn child_meta(child: &ChildSession) -> ProjectionMeta {
         child.model_id.as_deref(),
         child.effort.as_deref(),
     )
+    .with_native_session(child.native_session_id())
 }
 
 pub(super) fn normalize_worker(requested: &str) -> String {

@@ -40,6 +40,7 @@ impl TiersSection {
 pub enum TiersRow {
     Mode,
     Delegation,
+    DelegationTimeout,
     TierHarness(Tier),
     TierModel(Tier),
     TierEffort(Tier),
@@ -67,6 +68,7 @@ pub struct HarnessDefaultDraft {
 pub struct TiersDraft {
     pub tier_mode: TierMode,
     pub delegation_policy: DelegationPolicy,
+    pub delegation_timeout_secs: u64,
     pub lead_harness: String,
     pub lead_model: String,
     pub lead_effort: String,
@@ -172,6 +174,7 @@ impl TiersScreen {
             draft: TiersDraft {
                 tier_mode: TierMode::Solo,
                 delegation_policy: DelegationPolicy::Flexible,
+                delegation_timeout_secs: acpc_core::registry::default_delegation_timeout_secs(),
                 lead_harness: String::new(),
                 lead_model: String::new(),
                 lead_effort: String::new(),
@@ -219,6 +222,7 @@ impl TiersScreen {
         if adopt {
             self.draft.tier_mode = settings.tier_mode;
             self.draft.delegation_policy = settings.delegation_policy;
+            self.draft.delegation_timeout_secs = settings.delegation_timeout_secs;
             self.draft.lead_harness =
                 if !active_harness.is_empty() && names.iter().any(|n| n == active_harness) {
                     active_harness.to_owned()
@@ -338,6 +342,7 @@ impl TiersScreen {
                 let mut rows = vec![TiersRow::Mode];
                 if self.draft.tier_mode != TierMode::Solo {
                     rows.push(TiersRow::Delegation);
+                    rows.push(TiersRow::DelegationTimeout);
                 }
                 rows
             }
@@ -488,6 +493,29 @@ pub fn step_cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: isize) 
     options[next as usize]
 }
 
+pub fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
+    let current = current.clamp(
+        1,
+        acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,
+    );
+    let mut options = vec![
+        60,
+        300,
+        600,
+        900,
+        1800,
+        3600,
+        7200,
+        21600,
+        acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,
+    ];
+    if !options.contains(&current) {
+        options.push(current);
+        options.sort_unstable();
+    }
+    step_cycle(&options, current, delta)
+}
+
 pub fn mark_tiers_saved(
     state: &mut crate::tui_app::state::TuiState,
     apply: &crate::tui_app::input::FusionApply,
@@ -513,6 +541,7 @@ pub fn mark_tiers_saved(
         .unwrap_or_else(|| screen.draft.clone());
     baseline.tier_mode = apply.tier_mode;
     baseline.delegation_policy = apply.delegation_policy;
+    baseline.delegation_timeout_secs = apply.delegation_timeout_secs;
     baseline.lead_harness = apply.lead_harness.clone();
     baseline.lead_model = apply.lead_model.clone().unwrap_or_default();
     baseline.lead_effort = apply.lead_effort.clone().unwrap_or_default();

@@ -77,6 +77,8 @@ export const SETTINGS_STRINGS = {
     saving: 'Saving...',
     tierMode: 'Tier mode',
     delegationPolicy: 'Delegation policy',
+    delegationTimeout: 'Subagent timeout (seconds)',
+    delegationTimeoutDescription: 'Runtime limit applied to each delegated child unless a delegation overrides it. Use 1-86400 seconds.',
     flexible: 'Flexible',
     coordinator: 'Coordinator',
     delegationDescription: 'Flexible lets the lead implement directly when that is simpler and delegate otherwise. Coordinator keeps mutating implementation work with workers while the lead owns review and final answers.',

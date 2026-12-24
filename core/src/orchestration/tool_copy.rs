@@ -47,7 +47,14 @@ fn delegate_copy() -> anyhow::Result<ToolCopy> {
         "tools/delegate.toml",
         include_str!("../../prompts/tools/delegate.toml"),
         "delegate",
-        &["label", "task", "tasks"],
+        &[
+            "label",
+            "task",
+            "tasks",
+            "resume_handle",
+            "timeout_secs",
+            "native_resume",
+        ],
         true,
     )
 }

@@ -138,11 +138,22 @@ pub(crate) fn invocation_request(invocation: &WorkerInvocation, token: &str) -> 
         WorkerInvocation::Delegate { tasks } => {
             request["action"] = json!("delegate");
             if tasks.len() == 1 {
-                if let Some(label) = tasks.first().and_then(|task| task.label.as_ref()) {
-                    request["label"] = json!(label);
-                }
                 if let Some(task) = tasks.first() {
-                    request["task"] = json!(task.task);
+                    if let Some(label) = task.label.as_ref() {
+                        request["label"] = json!(label);
+                    }
+                    if let Some(text) = task.task.as_ref() {
+                        request["task"] = json!(text);
+                    }
+                    if let Some(handle) = task.resume_handle.as_ref() {
+                        request["resume_handle"] = json!(handle);
+                    }
+                    if let Some(timeout) = task.timeout_secs {
+                        request["timeout_secs"] = json!(timeout);
+                    }
+                    if task.native_resume {
+                        request["native_resume"] = json!(true);
+                    }
                 }
             } else {
                 request["tasks"] = json!(tasks);

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use acpc_protocol::orchestration::{
@@ -8,6 +9,10 @@ use serde::Serialize;
 
 use crate::approvals::elicitation_request::decision_reply;
 use crate::approvals::permission_request::reply as permission_reply;
+use crate::local_events::now_ms;
+use crate::local_events::subagent_assignments::{
+    STATUS_RUNNING, SubagentAssignmentRecord,
+};
 use crate::orchestration::answer::redact_text;
 use crate::orchestration::control::{
     ActiveContext, AssignmentEntry, ControlShared, MAX_CHILDREN, MAX_MAILBOX_RESULTS,
@@ -37,26 +42,85 @@ pub(super) async fn delegate_subagents(
     }
     if tasks.is_empty() || tasks.len() > acpc_protocol::orchestration::DELEGATION_BATCH_LIMIT {
         return Err(
-            "provide either 'task' (single) or 'tasks' (non-empty array), not both".to_owned(),
+            "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch"
+                .to_owned(),
         );
     }
+    let launch = crate::orchestration::assignment::resolve_downstream_assignment(&active).await;
     let mut prepared = Vec::with_capacity(tasks.len());
+    let mut resume_handles = HashSet::new();
     for item in tasks {
-        let task = sanitize_task(&shared, item.task);
-        if task.trim().is_empty() {
-            return Err("task must be a non-empty string".to_owned());
-        }
-        if task.len() > acpc_protocol::orchestration::DELEGATION_TASK_LIMIT_BYTES {
+        let guidance = item
+            .task
+            .map(|task| sanitize_task(&shared, task))
+            .filter(|task| !task.trim().is_empty());
+        if let Some(task) = guidance.as_deref()
+            && task.len() > acpc_protocol::orchestration::DELEGATION_TASK_LIMIT_BYTES
+        {
             return Err(format!(
                 "task exceeds {}-byte limit (got {} bytes); split into smaller assignments or pass file paths instead of pasting file contents",
                 acpc_protocol::orchestration::DELEGATION_TASK_LIMIT_BYTES,
                 task.len()
             ));
         }
-        prepared.push((item.label, task));
+        let timeout_secs = item
+            .timeout_secs
+            .unwrap_or(active.config.delegation_timeout_secs)
+            .clamp(
+                1,
+                acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,
+            );
+        let resume_record = match item.resume_handle.as_deref() {
+            Some(handle) => {
+                let record = active
+                    .config
+                    .store
+                    .load_subagent_assignment(&active.config.logical_session_id, handle)
+                    .await
+                    .map_err(|_| "subagent assignment ledger unavailable".to_owned())?
+                    .ok_or_else(|| format!("unknown resumable child handle '{handle}'"))?;
+                if record.parent_scope != active.scope {
+                    return Err(format!(
+                        "child handle '{handle}' belongs to a different parent scope"
+                    ));
+                }
+                if !record.resumable() {
+                    return Err(format!(
+                        "child handle '{handle}' is not a failed, cancelled, or orphaned assignment"
+                    ));
+                }
+                if !resume_handles.insert(record.handle.clone()) {
+                    return Err(format!(
+                        "resume_handle '{}' is duplicated in the delegation batch",
+                        record.handle
+                    ));
+                }
+                Some(record)
+            }
+            None => None,
+        };
+        let (task, stored_task) = match (resume_record.as_ref(), guidance) {
+            (Some(record), guidance) => {
+                let task = match guidance {
+                    Some(guidance) => guidance,
+                    None => crate::orchestration::policy::resume_default_guidance()
+                        .map_err(|_| "failed to render subagent resume guidance".to_owned())?,
+                };
+                (task, record.task_text.clone())
+            }
+            (None, Some(task)) => (task.clone(), task),
+            (None, None) => return Err("task must be a non-empty string".to_owned()),
+        };
+        prepared.push(PreparedAssignment {
+            requested_label: item.label,
+            task,
+            stored_task,
+            resume_record,
+            native_resume: item.native_resume,
+            timeout_secs,
+        });
     }
-    let launch = crate::orchestration::assignment::resolve_downstream_assignment(&active).await;
-    let specs = {
+    let (specs, replaced_entries) = {
         let mut state = shared.state.lock().await;
         if state.active.as_ref().is_none_or(|current| {
             current.generation != active.generation || current.scope != active.scope
@@ -65,6 +129,19 @@ pub(super) async fn delegate_subagents(
         }
         if state.shutting_down {
             return Err("subagent control is shutting down".to_owned());
+        }
+        for item in &prepared {
+            if let Some(record) = item.resume_record.as_ref()
+                && state
+                    .assignments
+                    .get(&record.handle)
+                    .is_some_and(AssignmentEntry::live)
+            {
+                return Err(format!(
+                    "child handle '{}' is still running and cannot be resumed",
+                    record.handle
+                ));
+            }
         }
         let live = state
             .assignments
@@ -96,18 +173,37 @@ pub(super) async fn delegate_subagents(
                     .to_owned(),
             );
         }
+        let timestamp = now_ms().map_err(|_| "system clock unavailable".to_owned())?;
         let mut specs = Vec::with_capacity(prepared.len());
-        for (requested_label, task) in prepared {
+        let mut replaced_entries = Vec::new();
+        for item in prepared {
             state.next_spawn_seq += 1;
             let spawn_seq = state.next_spawn_seq;
-            let worker = requested_label
+            let mut resume_record = item.resume_record;
+            let handle = resume_record
+                .as_ref()
+                .map(|record| record.handle.clone())
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            let attempt = resume_record
+                .as_ref()
+                .map(|record| record.attempt.saturating_add(1).max(1))
+                .unwrap_or(1);
+            if let Some(record) = resume_record.as_mut() {
+                record.attempt = attempt;
+            }
+            let worker = item
+                .requested_label
                 .as_deref()
                 .filter(|value| !value.trim().is_empty())
                 .map(normalize_worker)
+                .or_else(|| {
+                    resume_record
+                        .as_ref()
+                        .map(|record| record.worker_name.clone())
+                })
                 .unwrap_or_else(|| format!("worker-{spawn_seq}"));
-            let handle = uuid::Uuid::new_v4().to_string();
             let cancellation = active.sender.cancellation.child_token();
-            state.assignments.insert(
+            let previous = state.assignments.insert(
                 handle.clone(),
                 AssignmentEntry {
                     handle: handle.clone(),
@@ -121,24 +217,82 @@ pub(super) async fn delegate_subagents(
                     reviews: Default::default(),
                 },
             );
-            specs.push((handle, worker, spawn_seq, task, cancellation));
+            if let Some(previous) = previous {
+                replaced_entries.push((handle.clone(), previous));
+            }
+            let record = SubagentAssignmentRecord {
+                handle: handle.clone(),
+                session_id: active.config.logical_session_id.clone(),
+                parent_scope: active.scope.clone(),
+                tier: launch.tier.as_str().to_owned(),
+                worker_name: worker.clone(),
+                spawn_seq,
+                harness_id: launch.harness_id.clone(),
+                native_session_id: resume_record
+                    .as_ref()
+                    .filter(|record| record.harness_id == launch.harness_id)
+                    .and_then(|record| record.native_session_id.clone()),
+                task_text: item.stored_task.clone(),
+                attempt,
+                status: STATUS_RUNNING.to_owned(),
+                failure_class: None,
+                last_summary: None,
+                outcome_consumed: false,
+                created_at_ms: timestamp,
+                updated_at_ms: timestamp,
+                ended_at_ms: None,
+            };
+            specs.push((
+                crate::orchestration::assignment::AssignmentSpec {
+                    handle,
+                    worker,
+                    spawn_seq,
+                    task: item.task,
+                    resume_record,
+                    native_resume: item.native_resume,
+                    timeout_secs: item.timeout_secs,
+                },
+                record,
+                cancellation,
+            ));
         }
-        specs
+        (specs, replaced_entries)
     };
+    let records = specs
+        .iter()
+        .map(|(_, record, _)| record.clone())
+        .collect::<Vec<_>>();
+    if let Err(error) = active
+        .config
+        .store
+        .upsert_subagent_assignments(records)
+        .await
+    {
+        {
+            let mut state = shared.state.lock().await;
+            for (spec, _, _) in &specs {
+                state.assignments.remove(&spec.handle);
+            }
+            for (handle, entry) in replaced_entries {
+                state.assignments.insert(handle, entry);
+            }
+        }
+        shared.notify_changed();
+        return Err(format!(
+            "subagent assignment ledger unavailable; delegation was not started: {error:#}"
+        ));
+    }
     let mut delegated = Vec::with_capacity(specs.len());
-    for (handle, worker, spawn_seq, task, cancellation) in specs {
+    for (spec, _, cancellation) in specs {
         delegated.push(acpc_protocol::orchestration::SubagentDescriptor {
-            handle: handle.clone(),
-            label: worker.clone(),
+            handle: spec.handle.clone(),
+            label: spec.worker.clone(),
             state: AssignmentLifecycle::Starting,
         });
         spawn_assignment_task(
             Arc::clone(&shared),
             active.clone(),
-            worker,
-            spawn_seq,
-            handle,
-            task,
+            spec,
             launch.clone(),
             cancellation,
         );
@@ -147,26 +301,33 @@ pub(super) async fn delegate_subagents(
     output(DelegateOutput { delegated })
 }
 
-#[allow(clippy::too_many_arguments)]
+struct PreparedAssignment {
+    requested_label: Option<String>,
+    task: String,
+    stored_task: String,
+    resume_record: Option<SubagentAssignmentRecord>,
+    native_resume: bool,
+    timeout_secs: u64,
+}
+
 fn spawn_assignment_task(
     shared: Arc<ControlShared>,
     active: ActiveContext,
-    worker: String,
-    spawn_seq: u64,
-    handle: String,
-    task: String,
+    spec: crate::orchestration::assignment::AssignmentSpec,
     launch: crate::orchestration::control::AssignmentLaunch,
     cancellation: tokio_util::sync::CancellationToken,
 ) {
     tokio::spawn(async move {
         let started = std::time::Instant::now();
+        let (timeout_hit, timeout_task) = crate::orchestration::assignment::start_timeout_watch(
+            spec.timeout_secs,
+            cancellation.clone(),
+            active.sender.cancellation.clone(),
+        );
         let opening = crate::orchestration::assignment::open_assignment(
             Arc::clone(&shared),
             active.clone(),
-            worker.clone(),
-            spawn_seq,
-            handle.clone(),
-            &task,
+            &spec,
             &launch,
             cancellation.clone(),
         );
@@ -183,11 +344,22 @@ fn spawn_assignment_task(
             };
         match opened {
             Err(failure) => {
+                timeout_task.abort();
+                let worker = spec.worker.clone();
+                let spawn_seq = spec.spawn_seq;
+                let handle = spec.handle.clone();
                 let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-                let cancelled = failure.cancelled
-                    || cancellation.is_cancelled()
-                    || active.sender.cancellation.is_cancelled();
-                let detail = if cancelled {
+                let runtime_timed_out = timeout_hit.load(std::sync::atomic::Ordering::SeqCst);
+                let cancelled = !runtime_timed_out
+                    && (failure.cancelled
+                        || cancellation.is_cancelled()
+                        || active.sender.cancellation.is_cancelled());
+                let detail = if runtime_timed_out {
+                    format!(
+                        "worker '{worker}' timed out after {} seconds",
+                        spec.timeout_secs
+                    )
+                } else if cancelled {
                     format!("worker '{worker}' cancelled")
                 } else if startup_timed_out {
                     format!(
@@ -202,6 +374,17 @@ fn spawn_assignment_task(
                 } else {
                     acpc_protocol::orchestration::AssignmentOutcomeStatus::Failed
                 };
+                let failure_class = if runtime_timed_out {
+                    Some(acpc_protocol::orchestration::SubagentFailureClass::Timeout)
+                } else if cancelled {
+                    Some(acpc_protocol::orchestration::SubagentFailureClass::Cancelled)
+                } else if startup_timed_out {
+                    Some(acpc_protocol::orchestration::SubagentFailureClass::Timeout)
+                } else {
+                    Some(crate::orchestration::assignment::classify_subagent_error(
+                        &failure.error,
+                    ))
+                };
                 crate::orchestration::assignment::finalize_assignment(
                     &shared,
                     &active,
@@ -211,8 +394,10 @@ fn spawn_assignment_task(
                     &launch,
                     launch.model_id.as_deref(),
                     launch.effort.as_deref(),
+                    None,
                     elapsed_ms,
                     status,
+                    failure_class,
                     crate::orchestration::messages::bounded_report(&detail),
                 )
                 .await;
@@ -221,16 +406,15 @@ fn spawn_assignment_task(
                 crate::orchestration::assignment::run_assignment(
                     shared,
                     active,
-                    worker,
-                    spawn_seq,
-                    handle,
-                    task,
+                    spec,
                     cancellation,
                     launch,
                     opened,
                     started,
+                    timeout_hit,
                 )
                 .await;
+                timeout_task.abort();
             }
         };
     });

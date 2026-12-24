@@ -325,6 +325,8 @@ pub enum FusionCommand {
         allow_automated_workers: Option<bool>,
         #[arg(long, help = t!(cli::HELP_FUSION_DELEGATION_POLICY).into_owned())]
         delegation_policy: Option<String>,
+        #[arg(long, help = t!(cli::HELP_FUSION_DELEGATION_TIMEOUT).into_owned())]
+        delegation_timeout_secs: Option<u64>,
     },
 }
 

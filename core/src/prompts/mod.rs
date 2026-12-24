@@ -24,6 +24,46 @@ pub(crate) const FALLBACK_ERROR: &str = include_str!("../../prompts/delegation/f
 pub(crate) const FALLBACK_RESULTS: &str =
     include_str!("../../prompts/delegation/fallback_results.md");
 pub(crate) const FIRST_PROMPT: &str = include_str!("../../prompts/delegation/first_prompt.md");
+pub(crate) const RESUME_CONTEXT: &str =
+    include_str!("../../prompts/delegation/resume_context.md");
+pub(crate) const RESUME_CONTINUATION: &str =
+    include_str!("../../prompts/delegation/resume_continuation.md");
+pub(crate) const RESUME_WRAPPED_TASK: &str =
+    include_str!("../../prompts/delegation/resume_wrapped_task.md");
+pub(crate) const RESUME_DEFAULT_GUIDANCE: &str =
+    include_str!("../../prompts/delegation/resume_default_guidance.md");
+pub(crate) const RESUME_INSTRUCTION: &str =
+    include_str!("../../prompts/delegation/resume_instruction.md");
+pub(crate) const ORPHANED_SUMMARY: &str =
+    include_str!("../../prompts/delegation/orphaned_summary.md");
+pub(crate) const INTERRUPTED_REPORT: &str =
+    include_str!("../../prompts/delegation/interrupted_report.md");
+pub(crate) const ORPHANED_PROGRESS_SUMMARY: &str =
+    include_str!("../../prompts/delegation/orphaned_progress_summary.md");
+pub(crate) const RECOVERY_TRACE_EVENTS: &str =
+    include_str!("../../prompts/delegation/recovery_trace_events.md");
+pub(crate) const RECOVERY_PROMPTS_SECTION: &str =
+    include_str!("../../prompts/delegation/recovery_prompts_section.md");
+pub(crate) const RECOVERY_ASSISTANT_SECTION: &str =
+    include_str!("../../prompts/delegation/recovery_assistant_section.md");
+pub(crate) const RECOVERY_TOOLS_SECTION: &str =
+    include_str!("../../prompts/delegation/recovery_tools_section.md");
+pub(crate) const RECOVERY_LOCATIONS_SECTION: &str =
+    include_str!("../../prompts/delegation/recovery_locations_section.md");
+pub(crate) const RECOVERY_NOTICES_SECTION: &str =
+    include_str!("../../prompts/delegation/recovery_notices_section.md");
+pub(crate) const RECOVERY_COMPACT_EVENTS: &str =
+    include_str!("../../prompts/delegation/recovery_compact_events.md");
+pub(crate) const RECOVERY_COMPACT_TOOLS: &str =
+    include_str!("../../prompts/delegation/recovery_compact_tools.md");
+pub(crate) const RECOVERY_COMPACT_RECENT_TOOLS: &str =
+    include_str!("../../prompts/delegation/recovery_compact_recent_tools.md");
+pub(crate) const RECOVERY_COMPACT_ASSISTANT: &str =
+    include_str!("../../prompts/delegation/recovery_compact_assistant.md");
+pub(crate) const RECOVERY_COMPACT_LOCATIONS: &str =
+    include_str!("../../prompts/delegation/recovery_compact_locations.md");
+pub(crate) const RECOVERY_COMPACT_NOTICE: &str =
+    include_str!("../../prompts/delegation/recovery_compact_notice.md");
 
 pub(crate) const HANDOFF_PREFIX: &str = include_str!("../../prompts/handoff/handoff_prefix.md");
 pub(crate) const SUMMARIZE_PREFIX: &str = include_str!("../../prompts/handoff/summarize_prefix.md");

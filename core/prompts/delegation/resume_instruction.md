@@ -1,0 +1,1 @@
+This assignment can be resumed. Call delegate again with resume_handle set to "{{handle}}"; optionally include task with additional guidance. Native harness resume is only used when native_resume is true and the original harness supports it; otherwise the resume uses the persisted semantic handoff.

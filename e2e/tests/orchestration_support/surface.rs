@@ -105,7 +105,7 @@ pub fn assert_mcp_surface(lead_rows: &[Value]) {
         .expect("delegate schema");
     assert_eq!(
         delegate_schema["anyOf"],
-        json!([{"required":["task"]},{"required":["tasks"]}])
+        json!([{"required":["task"]},{"required":["resume_handle"]},{"required":["tasks"]}])
     );
     assert_eq!(delegate_schema["additionalProperties"], json!(false));
     assert_eq!(delegate_schema["properties"]["tasks"]["maxItems"], json!(8));

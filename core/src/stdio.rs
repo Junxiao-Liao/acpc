@@ -207,6 +207,7 @@ async fn supervise_process(parts: Supervision) {
     let output_closed = end.output_closed();
     let end_error = end.into_error();
     let exited_before_kill = child.try_wait().ok().flatten();
+    let process_exited_before_kill = exited_before_kill.is_some();
     let _ = child.start_kill();
     let status = child.wait().await.ok();
     let spontaneous_status = if output_closed || failed {
@@ -215,15 +216,26 @@ async fn supervise_process(parts: Supervision) {
         exited_before_kill
     };
     let exit_code = spontaneous_status.and_then(|status| status.code());
-    if failed || spontaneous_status.is_some() {
+    let stderr_tail = if failed || spontaneous_status.is_some() {
+        let tail = stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES);
         stderr_capture.note_exit(exit_code);
-    }
-    let process_lost = output_closed || exited_before_kill.is_some();
+        tail
+    } else {
+        String::new()
+    };
+    let process_lost = output_closed || process_exited_before_kill;
     let terminal = if process_lost {
-        Some(DriverError::harness_disconnected(exit_message(
-            &command_label,
-            exit_code,
-        )))
+        let message = exit_message(&command_label, exit_code);
+        let error = if process_exited_before_kill {
+            DriverError::harness_crashed(message)
+        } else {
+            DriverError::harness_disconnected(message)
+        };
+        if stderr_tail.trim().is_empty() {
+            Some(error)
+        } else {
+            Some(error.context(stderr_tail))
+        }
     } else {
         end_error
     };

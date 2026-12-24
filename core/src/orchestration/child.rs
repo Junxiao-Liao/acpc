@@ -20,6 +20,9 @@ pub struct ChildSession {
     pub effort: Option<String>,
     instructions: String,
     bootstrapped: bool,
+    resume_context: Option<String>,
+    resume_context_injected: bool,
+    native_resumed: bool,
 }
 
 impl ChildSession {
@@ -34,6 +37,8 @@ impl ChildSession {
         worker_name: String,
         spawn_seq: u64,
         parent_scope: String,
+        native_resume_session_id: Option<&str>,
+        recovery_context: Option<&str>,
     ) -> anyhow::Result<Self> {
         let harness = config.registry.harness(harness_id)?.clone();
         let wire_cwd = harness.wire_cwd(&config.local_cwd)?.to_owned();
@@ -41,9 +46,33 @@ impl ChildSession {
             open_delegated_connection(&harness, &config.local_cwd, &config.active, tier, true)
                 .await?;
         let control = delegation.control();
-        let mut native = connection
-            .new_session_with_delegation(&wire_cwd, delegation)
-            .await?;
+        let native_resumed = native_resume_session_id.is_some();
+        let resume_context_injected = !native_resumed
+            && recovery_context.is_some()
+            && connection.capabilities().system_prompt;
+        let session_recovery_context = recovery_context.filter(|_| resume_context_injected);
+        let retained_resume_context = if native_resumed {
+            None
+        } else {
+            recovery_context.map(str::to_owned)
+        };
+        let mut native = match native_resume_session_id {
+            Some(native_session_id) => {
+                connection
+                    .resume_session_with_delegation(&wire_cwd, native_session_id, delegation)
+                    .await?
+            }
+            None => {
+                connection
+                    .new_session_with_context_and_delegation(
+                        &wire_cwd,
+                        session_recovery_context,
+                        &[],
+                        delegation,
+                    )
+                    .await?
+            }
+        };
         crate::model_effort::record_session_model_effort_options(
             &native,
             &config.store,
@@ -120,15 +149,33 @@ impl ChildSession {
             effort,
             instructions,
             bootstrapped,
+            resume_context: retained_resume_context,
+            resume_context_injected,
+            native_resumed,
         })
     }
 
+    pub fn native_session_id(&self) -> Option<&str> {
+        self.native.as_ref().map(|session| session.native_id.as_str())
+    }
+
     pub fn prompt_for_task(&mut self, task: &str) -> anyhow::Result<String> {
+        let mut effective = task.to_owned();
+        if self.native_resumed {
+            effective = crate::orchestration::policy::resume_continuation(task)?;
+        } else if let Some(context) = self.resume_context.take() {
+            let continuation = crate::orchestration::policy::resume_continuation(task)?;
+            effective = if self.resume_context_injected {
+                continuation
+            } else {
+                crate::orchestration::policy::resume_wrapped_task(&context, &continuation)?
+            };
+        }
         if self.bootstrapped || self.instructions.is_empty() {
-            return Ok(task.to_owned());
+            return Ok(effective);
         }
         self.bootstrapped = true;
-        crate::orchestration::policy::first_prompt(&self.instructions, task)
+        crate::orchestration::policy::first_prompt(&self.instructions, &effective)
     }
 
     pub async fn shutdown(mut self) {

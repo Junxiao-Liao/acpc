@@ -31,6 +31,7 @@ pub struct FusionApply {
     pub worker_model: Option<String>,
     pub worker_effort: Option<String>,
     pub delegation_policy: DelegationPolicy,
+    pub delegation_timeout_secs: u64,
     pub allow_automated_workers: bool,
     pub harness_defaults: Vec<(String, Option<String>, Option<String>)>,
     pub apply_to_session: bool,

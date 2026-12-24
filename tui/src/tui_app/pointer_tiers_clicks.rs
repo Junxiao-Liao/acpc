@@ -76,6 +76,14 @@ pub fn dispatch_tiers_click(state: &mut TuiState, target: HitTarget) -> UiAction
                     );
                     UiAction::None
                 }
+                TiersRow::DelegationTimeout => {
+                    screen.draft.delegation_timeout_secs =
+                        crate::tui_app::tiers_state::step_delegation_timeout(
+                            screen.draft.delegation_timeout_secs,
+                            1,
+                        );
+                    UiAction::None
+                }
                 TiersRow::TierHarness(tier) => {
                     let current = screen.draft.harness(tier);
                     let selected = screen

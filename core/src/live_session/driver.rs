@@ -311,7 +311,7 @@ async fn drive(
 fn harness_disconnected(error: &anyhow::Error) -> bool {
     matches!(
         classify_driver_error(error),
-        Some(DriverError::HarnessDisconnected(_))
+        Some(DriverError::HarnessDisconnected(_) | DriverError::HarnessCrashed(_))
     )
 }
 
