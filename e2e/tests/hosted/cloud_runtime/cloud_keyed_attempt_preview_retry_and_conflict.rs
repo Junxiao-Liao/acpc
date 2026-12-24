@@ -14,12 +14,14 @@ async fn cloud_keyed_attempt_preview_retry_and_conflict() -> anyhow::Result<()> 
     let request_id = Uuid::new_v4();
     let handle = spawn_post_turn(
         host,
-        &chat,
-        token,
-        "slow answer",
-        slow_after,
-        Some(request_id),
-        Duration::from_secs(20),
+        TurnRequest {
+            chat: &chat,
+            token,
+            text: "slow answer",
+            after_seq: slow_after,
+            request_id: Some(request_id),
+            wait: Duration::from_secs(20),
+        },
     );
     wait_attempt_visible(host, &chat, token, request_id, &["starting", "generating"]).await?;
     let mut first_view = host
@@ -68,12 +70,14 @@ async fn cloud_keyed_attempt_preview_retry_and_conflict() -> anyhow::Result<()> 
     );
     let (status, retried) = post_turn(
         host,
-        &chat,
-        token,
-        "slow answer",
-        slow_after,
-        Some(request_id),
-        TURN_TIMEOUT,
+        TurnRequest {
+            chat: &chat,
+            token,
+            text: "slow answer",
+            after_seq: slow_after,
+            request_id: Some(request_id),
+            wait: TURN_TIMEOUT,
+        },
     )
     .await?;
     ensure!(
@@ -89,12 +93,14 @@ async fn cloud_keyed_attempt_preview_retry_and_conflict() -> anyhow::Result<()> 
     );
     let (status, mismatch) = post_turn(
         host,
-        &chat,
-        token,
-        "different",
-        slow_after,
-        Some(request_id),
-        TURN_TIMEOUT,
+        TurnRequest {
+            chat: &chat,
+            token,
+            text: "different",
+            after_seq: slow_after,
+            request_id: Some(request_id),
+            wait: TURN_TIMEOUT,
+        },
     )
     .await?;
     ensure!(status == StatusCode::CONFLICT, "{status} {mismatch}");

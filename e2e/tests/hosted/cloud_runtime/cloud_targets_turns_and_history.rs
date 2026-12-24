@@ -7,7 +7,18 @@ pub async fn submit_turn(
     text: &str,
     after_seq: i64,
 ) -> anyhow::Result<Value> {
-    let (status, turn) = post_turn(host, chat, token, text, after_seq, None, TURN_TIMEOUT).await?;
+    let (status, turn) = post_turn(
+        host,
+        TurnRequest {
+            chat,
+            token,
+            text,
+            after_seq,
+            request_id: None,
+            wait: TURN_TIMEOUT,
+        },
+    )
+    .await?;
     ensure!(status == StatusCode::OK, "turn rejected: {status} {turn}");
     ensure!(turn.is_array(), "turn response was not an array");
     Ok(turn)
@@ -308,7 +319,18 @@ async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
         "{}",
         answer_text(&first)?
     );
-    let (status, stale) = post_turn(host, &chat, &token, "stale", 0, None, TURN_TIMEOUT).await?;
+    let (status, stale) = post_turn(
+        host,
+        TurnRequest {
+            chat: &chat,
+            token: &token,
+            text: "stale",
+            after_seq: 0,
+            request_id: None,
+            wait: TURN_TIMEOUT,
+        },
+    )
+    .await?;
     ensure!(
         status == StatusCode::CONFLICT && stale == json!("cloud chat cursor changed"),
         "{status} {stale}"

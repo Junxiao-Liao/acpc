@@ -28,7 +28,7 @@ impl RawResponse {
     }
 }
 
-pub async fn roundtrip(
+pub(super) async fn roundtrip(
     address: SocketAddr,
     method: &str,
     path: &str,
@@ -175,7 +175,10 @@ async fn read_chunked(reader: &mut BufReader<TcpStream>) -> anyhow::Result<Vec<u
         }
         let start = body.len();
         body.resize(start + size, 0);
-        reader.read_exact(&mut body[start..]).await?;
+        let Some(slice) = body.get_mut(start..) else {
+            anyhow::bail!("chunk buffer resize failed");
+        };
+        reader.read_exact(slice).await?;
         let mut ending = [0_u8; 2];
         reader.read_exact(&mut ending).await?;
         ensure!(&ending == b"\r\n", "malformed chunk ending");

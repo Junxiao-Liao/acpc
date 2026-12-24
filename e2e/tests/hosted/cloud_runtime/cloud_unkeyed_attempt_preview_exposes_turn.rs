@@ -13,12 +13,14 @@ async fn cloud_unkeyed_attempt_preview_exposes_turn() -> anyhow::Result<()> {
     let immediate_head = current_head(host, &chat, token).await?;
     let handle = spawn_post_turn(
         host,
-        &chat,
-        token,
-        "slow answer",
-        immediate_head,
-        None,
-        Duration::from_secs(20),
+        TurnRequest {
+            chat: &chat,
+            token,
+            text: "slow answer",
+            after_seq: immediate_head,
+            request_id: None,
+            wait: Duration::from_secs(20),
+        },
     );
     let mut view = host
         .open_sse(&format!("/api/cloud/chats/{chat}/preview"), token)

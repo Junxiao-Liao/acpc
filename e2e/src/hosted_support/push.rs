@@ -93,7 +93,7 @@ async fn handle_connection(
             "authorization" => authorization = value.to_owned(),
             "content-encoding" => encoding = value.to_owned(),
             "content-length" => {
-                content_length = value.parse().context("invalid push content-length")?
+                content_length = value.parse().context("invalid push content-length")?;
             }
             _ => {}
         }
@@ -123,7 +123,7 @@ async fn read_head(reader: &mut BufReader<TcpStream>, head: &mut Vec<u8>) -> any
             "push connection closed inside request head"
         );
         head.push(byte[0]);
-        if head.len() >= 4 && &head[head.len() - 4..] == b"\r\n\r\n" {
+        if head.len() >= 4 && head.get(head.len() - 4..) == Some(b"\r\n\r\n") {
             return Ok(());
         }
         ensure!(head.len() <= MAX_HEAD_BYTES, "oversized push request head");

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, timeout};
 use uuid::Uuid;
 
-pub use super::turns::{post_turn, spawn_post_turn};
+pub use super::turns::{TurnRequest, post_turn, spawn_post_turn};
 
 use crate::hosted_support::{
     CAPPED_EMAIL, HOSTNAME, ORIGIN, RACE_EMAIL, SECOND_EMAIL, SMTP_PASSWORD, SMTP_USER, SmtpServer,
@@ -290,9 +290,13 @@ pub async fn native_login(
         status == StatusCode::OK,
         "native verify rejected with {status}: {body}"
     );
-    ensure!(body["email"] == json!(email), "unexpected verify identity");
-    let token = body["token"]
-        .as_str()
+    ensure!(
+        body.get("email") == Some(&json!(email)),
+        "unexpected verify identity"
+    );
+    let token = body
+        .get("token")
+        .and_then(Value::as_str)
         .filter(|token| !token.is_empty())
         .context("missing native session token")?;
     Ok(token.to_owned())
@@ -404,7 +408,9 @@ pub async fn current_head(host: &CloudHost, chat: &str, token: &str) -> anyhow::
         status == StatusCode::OK,
         "history rejected: {status} {body}"
     );
-    body["head"].as_i64().context("history head missing")
+    body.get("head")
+        .and_then(Value::as_i64)
+        .context("history head missing")
 }
 
 pub fn answer_text(turn: &Value) -> anyhow::Result<String> {
@@ -464,7 +470,10 @@ pub async fn wait_attempt_finished(
             status == StatusCode::OK,
             "attempt rejected: {status} {body}"
         );
-        if matches!(body["status"].as_str(), Some("saved" | "failed")) {
+        if matches!(
+            body.get("status").and_then(Value::as_str),
+            Some("saved" | "failed")
+        ) {
             return Ok(body);
         }
         ensure!(Instant::now() < deadline, "attempt did not finish");

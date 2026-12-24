@@ -6,85 +6,65 @@ use uuid::Uuid;
 
 use super::cloud_runtime::CloudHost;
 
+#[derive(Clone, Copy)]
+pub struct TurnRequest<'a> {
+    pub chat: &'a str,
+    pub token: &'a str,
+    pub text: &'a str,
+    pub after_seq: i64,
+    pub request_id: Option<Uuid>,
+    pub wait: Duration,
+}
+
 pub async fn post_turn(
     host: &CloudHost,
-    chat: &str,
-    token: &str,
-    text: &str,
-    after_seq: i64,
-    request_id: Option<Uuid>,
-    wait: Duration,
+    request: TurnRequest<'_>,
 ) -> anyhow::Result<(StatusCode, Value)> {
-    post_turn_endpoint(
-        TurnTransport {
-            client: &host.client,
-            base: &host.base,
-        },
-        chat,
-        token,
-        text,
-        after_seq,
-        request_id,
-        wait,
-    )
-    .await
+    send_turn(&host.client, &host.base, request).await
 }
 
 pub fn spawn_post_turn(
     host: &CloudHost,
-    chat: &str,
-    token: &str,
-    text: &str,
-    after_seq: i64,
-    request_id: Option<Uuid>,
-    wait: Duration,
+    request: TurnRequest<'_>,
 ) -> tokio::task::JoinHandle<anyhow::Result<(StatusCode, Value)>> {
     let client = host.client.clone();
     let base = host.base.clone();
-    let chat = chat.to_owned();
-    let token = token.to_owned();
-    let text = text.to_owned();
+    let chat = request.chat.to_owned();
+    let token = request.token.to_owned();
+    let text = request.text.to_owned();
+    let TurnRequest {
+        after_seq,
+        request_id,
+        wait,
+        ..
+    } = request;
     tokio::spawn(async move {
-        post_turn_endpoint(
-            TurnTransport {
-                client: &client,
-                base: &base,
-            },
-            &chat,
-            &token,
-            &text,
+        let request = TurnRequest {
+            chat: &chat,
+            token: &token,
+            text: &text,
             after_seq,
             request_id,
             wait,
-        )
-        .await
+        };
+        send_turn(&client, &base, request).await
     })
 }
 
-struct TurnTransport<'a> {
-    client: &'a Client,
-    base: &'a str,
-}
-
-async fn post_turn_endpoint(
-    transport: TurnTransport<'_>,
-    chat: &str,
-    token: &str,
-    text: &str,
-    after_seq: i64,
-    request_id: Option<Uuid>,
-    wait: Duration,
+async fn send_turn(
+    client: &Client,
+    base: &str,
+    request: TurnRequest<'_>,
 ) -> anyhow::Result<(StatusCode, Value)> {
-    let mut body = json!({"text":text,"after_seq":after_seq});
-    if let Some(request_id) = request_id {
+    let mut body = json!({"text":request.text,"after_seq":request.after_seq});
+    if let Some(request_id) = request.request_id {
         body["request_id"] = json!(request_id);
     }
-    let response = transport
-        .client
-        .post(format!("{}/api/cloud/chats/{chat}/prompts", transport.base))
-        .bearer_auth(token)
+    let response = client
+        .post(format!("{base}/api/cloud/chats/{}/prompts", request.chat))
+        .bearer_auth(request.token)
         .json(&body)
-        .timeout(wait)
+        .timeout(request.wait)
         .send()
         .await?;
     let status = response.status();

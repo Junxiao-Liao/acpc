@@ -1,13 +1,5 @@
 use super::support::*;
 
-pub fn cloud_enabled() -> bool {
-    if std::env::var("ACPC_E2E_CLOUD_CATALOG").ok().as_deref() == Some("1") {
-        return true;
-    }
-    eprintln!("skipping cloud catalog test: ACPC_E2E_CLOUD_CATALOG is not 1");
-    false
-}
-
 pub async fn verify_hosted_bridge_push_and_projects() -> anyhow::Result<()> {
     let root = TempDir::new()?;
     let mut pushes = PushReceiver::start().await?;

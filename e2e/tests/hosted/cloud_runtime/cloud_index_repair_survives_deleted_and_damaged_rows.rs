@@ -16,8 +16,18 @@ async fn cloud_index_repair_survives_deleted_and_damaged_rows() -> anyhow::Resul
     } = boot;
     let chat = create_chat(&host, &token, json!({"title":"repair chat"})).await?;
     let chat = id_text(&chat)?;
-    let (status, turn) =
-        post_turn(&host, &chat, &token, "repair index", 0, None, TURN_TIMEOUT).await?;
+    let (status, turn) = post_turn(
+        &host,
+        TurnRequest {
+            chat: &chat,
+            token: &token,
+            text: "repair index",
+            after_seq: 0,
+            request_id: None,
+            wait: TURN_TIMEOUT,
+        },
+    )
+    .await?;
     ensure!(status == StatusCode::OK, "{status} {turn}");
     host.stop().await?;
     let database_path = directory.path().join("cloud.sqlite3");

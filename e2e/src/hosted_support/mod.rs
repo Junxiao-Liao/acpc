@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 pub mod bridge;
 pub mod cloud_runtime;
 mod feed;
@@ -37,6 +35,18 @@ pub const SMTP_USER: &str = "fixture-user";
 pub const SMTP_PASSWORD: &str = "fixture-password";
 const SMTP_TIMEOUT: Duration = Duration::from_secs(10);
 const DEADLINE: Duration = Duration::from_secs(10);
+
+#[expect(
+    clippy::print_stderr,
+    reason = "a skipped scenario must be visible in the test runner output"
+)]
+pub fn cloud_enabled() -> bool {
+    if std::env::var("ACPC_E2E_CLOUD_CATALOG").ok().as_deref() == Some("1") {
+        return true;
+    }
+    eprintln!("skipping cloud catalog test: ACPC_E2E_CLOUD_CATALOG is not 1");
+    false
+}
 
 pub struct HostedHost {
     _process: CliSession,
@@ -147,9 +157,10 @@ impl HostedHost {
         let verified = host.verify(&body).await?;
         assert_eq!(verified.status(), StatusCode::OK);
         let identity: Value = verified.json().await?;
-        assert_eq!(identity["email"], EMAIL);
-        let token = identity["token"]
-            .as_str()
+        assert_eq!(identity.get("email"), Some(&json!(EMAIL)));
+        let token = identity
+            .get("token")
+            .and_then(Value::as_str)
             .filter(|token| !token.is_empty())
             .context("missing native session token")?
             .to_owned();
@@ -328,9 +339,13 @@ pub async fn native_auth(
         response.status
     );
     let body = response.body.context("missing native verify body")?;
-    ensure!(body["email"] == json!(email), "unexpected verify identity");
-    let token = body["token"]
-        .as_str()
+    ensure!(
+        body.get("email") == Some(&json!(email)),
+        "unexpected verify identity"
+    );
+    let token = body
+        .get("token")
+        .and_then(Value::as_str)
         .filter(|token| !token.is_empty())
         .context("missing native session token")?;
     Ok(token.to_owned())

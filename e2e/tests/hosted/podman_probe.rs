@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use acpc_e2e::deploy_support::run_output;
 use acpc_e2e::hosted_support::cloud_runtime::{
-    CloudFixture, CloudHost, events, native_login, post_turn, spawn_post_turn,
+    CloudFixture, CloudHost, TurnRequest, events, native_login, post_turn, spawn_post_turn,
 };
 use acpc_e2e::hosted_support::{EMAIL, SECOND_EMAIL};
 use acpc_e2e::{resolve_acpc_host_bin, target_binary};
@@ -45,9 +45,9 @@ struct RealRuntime {
 async fn podman(args: Vec<String>) -> anyhow::Result<std::process::Output> {
     let mut command = Command::new("podman");
     command.args(args);
-    Ok(timeout(Duration::from_secs(30), run_output(&mut command))
+    timeout(Duration::from_secs(30), run_output(&mut command))
         .await
-        .context("podman command timed out")??)
+        .context("podman command timed out")?
 }
 
 async fn podman_ok(args: Vec<String>, label: &str) -> anyhow::Result<String> {
@@ -389,7 +389,18 @@ async fn probe_turn(
     text: &str,
     after_seq: i64,
 ) -> anyhow::Result<(StatusCode, Value)> {
-    post_turn(host, chat, token, text, after_seq, None, LONG_TURN).await
+    post_turn(
+        host,
+        TurnRequest {
+            chat,
+            token,
+            text,
+            after_seq,
+            request_id: None,
+            wait: LONG_TURN,
+        },
+    )
+    .await
 }
 
 async fn cloud_admission_case(
@@ -400,7 +411,17 @@ async fn cloud_admission_case(
 ) -> anyhow::Result<()> {
     let held = create_project_and_chat(host, token, "held chat").await?;
     let other = create_project_and_chat(host, token, "independent chat").await?;
-    let mut pending = spawn_post_turn(host, &held, token, "cloud held test", 0, None, LONG_TURN);
+    let mut pending = spawn_post_turn(
+        host,
+        TurnRequest {
+            chat: &held,
+            token,
+            text: "cloud held test",
+            after_seq: 0,
+            request_id: None,
+            wait: LONG_TURN,
+        },
+    );
     let container = wait_for_held_turn(initial, &pending).await?;
     let release = async {
         let (status, busy) = probe_turn(host, &held, token, "cloud first test", 0).await?;
@@ -408,7 +429,7 @@ async fn cloud_admission_case(
             status == StatusCode::CONFLICT && busy == json!("cloud chat turn already running"),
             "busy admission mismatch: {status} {busy}"
         );
-        let (status, inaccessible) =
+        let (status, _inaccessible) =
             probe_turn(host, &held, foreign, "cloud first test", 0).await?;
         ensure!(
             status == StatusCode::NOT_FOUND,

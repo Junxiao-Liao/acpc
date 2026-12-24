@@ -9,7 +9,18 @@ async fn drive_compaction_reuse(
     let mut head = 0;
     for index in 0..16 {
         let text = format!("compact turn {index} {}", "word ".repeat(60));
-        let (status, turn) = post_turn(host, chat, token, &text, head, None, TURN_TIMEOUT).await?;
+        let (status, turn) = post_turn(
+            host,
+            TurnRequest {
+                chat,
+                token,
+                text: &text,
+                after_seq: head,
+                request_id: None,
+                wait: TURN_TIMEOUT,
+            },
+        )
+        .await?;
         if status == StatusCode::PAYLOAD_TOO_LARGE {
             break;
         }
@@ -41,12 +52,14 @@ async fn drive_compaction_reuse(
         .count();
     let (status, reuse_turn) = post_turn(
         host,
-        chat,
-        token,
-        "reuse compacted context",
-        head,
-        None,
-        TURN_TIMEOUT,
+        TurnRequest {
+            chat,
+            token,
+            text: "reuse compacted context",
+            after_seq: head,
+            request_id: None,
+            wait: TURN_TIMEOUT,
+        },
     )
     .await?;
     ensure!(status == StatusCode::OK, "{status} {reuse_turn}");
@@ -86,12 +99,14 @@ async fn drive_compaction_reuse(
     ensure!(status == StatusCode::OK, "{status} {response}");
     let (status, cross_turn) = post_turn(
         host,
-        chat,
-        token,
-        "cross harness compacted context",
-        head,
-        None,
-        TURN_TIMEOUT,
+        TurnRequest {
+            chat,
+            token,
+            text: "cross harness compacted context",
+            after_seq: head,
+            request_id: None,
+            wait: TURN_TIMEOUT,
+        },
     )
     .await?;
     ensure!(status == StatusCode::OK, "{status} {cross_turn}");
@@ -125,12 +140,14 @@ async fn assert_oversized_rejected(
     let oversized_text = format!("oversized input {}", "x".repeat(20_000));
     let (status, oversized) = post_turn(
         host,
-        chat,
-        token,
-        &oversized_text,
-        head,
-        None,
-        LONG_TURN_TIMEOUT,
+        TurnRequest {
+            chat,
+            token,
+            text: &oversized_text,
+            after_seq: head,
+            request_id: None,
+            wait: LONG_TURN_TIMEOUT,
+        },
     )
     .await?;
     ensure!(
@@ -159,12 +176,14 @@ async fn assert_failed_compaction_atomic(host: &CloudHost, token: &str) -> anyho
     let large_history = format!("large prior turn {}", "word ".repeat(3000));
     let (status, large_turn) = post_turn(
         host,
-        &no_progress,
-        token,
-        &large_history,
-        0,
-        None,
-        LONG_TURN_TIMEOUT,
+        TurnRequest {
+            chat: &no_progress,
+            token,
+            text: &large_history,
+            after_seq: 0,
+            request_id: None,
+            wait: LONG_TURN_TIMEOUT,
+        },
     )
     .await?;
     ensure!(status == StatusCode::OK, "{status} {large_turn}");
@@ -180,12 +199,14 @@ async fn assert_failed_compaction_atomic(host: &CloudHost, token: &str) -> anyho
     ensure!(status == StatusCode::OK, "{status} {response}");
     let (status, compact_failure) = post_turn(
         host,
-        &no_progress,
-        token,
-        "small follow-up",
-        large_head,
-        None,
-        LONG_TURN_TIMEOUT,
+        TurnRequest {
+            chat: &no_progress,
+            token,
+            text: "small follow-up",
+            after_seq: large_head,
+            request_id: None,
+            wait: LONG_TURN_TIMEOUT,
+        },
     )
     .await?;
     ensure!(

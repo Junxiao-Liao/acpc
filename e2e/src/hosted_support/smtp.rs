@@ -116,6 +116,50 @@ async fn read_line(io: &mut TlsReader, line: &mut String) -> anyhow::Result<Stri
     Ok(line.trim_end().to_owned())
 }
 
+async fn accept_auth_plain(
+    io: &mut TlsReader,
+    command: &str,
+    line: &mut String,
+) -> anyhow::Result<Option<String>> {
+    let payload = match command.splitn(3, ' ').nth(2) {
+        Some(inline) if !inline.is_empty() => inline.to_owned(),
+        _ => {
+            io.write_all(b"334 \r\n").await?;
+            read_line(io, line).await?
+        }
+    };
+    let decoded = STANDARD.decode(payload.trim()).unwrap_or_default();
+    let decoded = String::from_utf8_lossy(&decoded).into_owned();
+    let pieces: Vec<&str> = decoded.split('\x00').collect();
+    let username = pieces
+        .len()
+        .checked_sub(2)
+        .and_then(|index| pieces.get(index).copied())
+        .unwrap_or("");
+    let password = pieces.last().copied().unwrap_or("");
+    if username == SMTP_USER && password == SMTP_PASSWORD {
+        write_line(io, "235 authentication successful").await?;
+        Ok(Some(username.to_owned()))
+    } else {
+        write_line(io, "535 authentication rejected").await?;
+        Ok(None)
+    }
+}
+
+async fn receive_message_data(io: &mut TlsReader, line: &mut String) -> anyhow::Result<String> {
+    write_line(io, "354 end with termination sequence").await?;
+    let mut data = Vec::new();
+    loop {
+        let content = read_line(io, line).await?;
+        if content == "." {
+            break;
+        }
+        data.push(content);
+    }
+    write_line(io, "250 accepted").await?;
+    Ok(data.join("\n"))
+}
+
 async fn handle_connection(
     acceptor: TlsAcceptor,
     socket: TcpStream,
@@ -133,54 +177,24 @@ async fn handle_connection(
             io.write_all(b"250-localhost\r\n250-AUTH PLAIN\r\n250 8BITMIME\r\n")
                 .await?;
         } else if upper.starts_with("AUTH PLAIN") {
-            let payload = match command.splitn(3, ' ').nth(2) {
-                Some(inline) if !inline.is_empty() => inline.to_owned(),
-                _ => {
-                    io.write_all(b"334 \r\n").await?;
-                    read_line(&mut io, &mut line).await?
-                }
-            };
-            let decoded = STANDARD.decode(payload.trim()).unwrap_or_default();
-            let decoded = String::from_utf8_lossy(&decoded).into_owned();
-            let pieces: Vec<&str> = decoded.split('\x00').collect();
-            let username = if pieces.len() >= 2 {
-                pieces[pieces.len() - 2]
-            } else {
-                ""
-            };
-            let password = pieces.last().copied().unwrap_or("");
-            if username == SMTP_USER && password == SMTP_PASSWORD {
-                authenticated = Some(username.to_owned());
-                write_line(&mut io, "235 authentication successful").await?;
-            } else {
-                write_line(&mut io, "535 authentication rejected").await?;
+            if let Some(username) = accept_auth_plain(&mut io, &command, &mut line).await? {
+                authenticated = Some(username);
             }
-        } else if upper.starts_with("MAIL FROM:") {
+        } else if upper.starts_with("MAIL FROM:") || upper == "NOOP" {
             write_line(&mut io, "250 accepted").await?;
         } else if upper.starts_with("RCPT TO:") {
             recipient = Some(extract_recipient(&command));
             write_line(&mut io, "250 accepted").await?;
         } else if upper == "DATA" {
-            write_line(&mut io, "354 end with termination sequence").await?;
-            let mut data = Vec::new();
-            loop {
-                let content = read_line(&mut io, &mut line).await?;
-                if content == "." {
-                    break;
-                }
-                data.push(content);
-            }
-            write_line(&mut io, "250 accepted").await?;
+            let data = receive_message_data(&mut io, &mut line).await?;
             let delivery = SmtpDelivery {
                 recipient: recipient.clone(),
                 authenticated: authenticated.clone(),
-                data: data.join("\n"),
+                data,
             };
             let _ = sender.send(delivery);
         } else if upper == "RSET" {
             recipient = None;
-            write_line(&mut io, "250 accepted").await?;
-        } else if upper == "NOOP" {
             write_line(&mut io, "250 accepted").await?;
         } else if upper == "QUIT" {
             write_line(&mut io, "221 closing").await?;
@@ -199,8 +213,7 @@ fn extract_recipient(command: &str) -> String {
     }
     command
         .split_once(':')
-        .map(|(_, rest)| rest.trim().to_owned())
-        .unwrap_or_default()
+        .map_or_default(|(_, rest)| rest.trim().to_owned())
 }
 
 pub fn extract_otp(data: &str) -> anyhow::Result<String> {

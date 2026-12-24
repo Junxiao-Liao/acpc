@@ -14,12 +14,14 @@ async fn cloud_failed_attempt_is_not_committed() -> anyhow::Result<()> {
     let failed_id = Uuid::new_v4();
     let (status, failure) = post_turn(
         host,
-        &chat,
-        token,
-        "fail now",
-        fail_head,
-        Some(failed_id),
-        TURN_TIMEOUT,
+        TurnRequest {
+            chat: &chat,
+            token,
+            text: "fail now",
+            after_seq: fail_head,
+            request_id: Some(failed_id),
+            wait: TURN_TIMEOUT,
+        },
     )
     .await?;
     ensure!(status == StatusCode::BAD_GATEWAY, "{status} {failure}");

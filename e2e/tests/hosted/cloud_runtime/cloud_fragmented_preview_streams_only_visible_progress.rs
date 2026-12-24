@@ -13,12 +13,14 @@ async fn cloud_fragmented_preview_streams_only_visible_progress() -> anyhow::Res
     let request_id = Uuid::new_v4();
     let handle = spawn_post_turn(
         host,
-        &chat,
-        token,
-        "fragmented answer",
-        0,
-        Some(request_id),
-        Duration::from_secs(20),
+        TurnRequest {
+            chat: &chat,
+            token,
+            text: "fragmented answer",
+            after_seq: 0,
+            request_id: Some(request_id),
+            wait: Duration::from_secs(20),
+        },
     );
     wait_attempt_visible(host, &chat, token, request_id, &["generating"]).await?;
     let mut view = host

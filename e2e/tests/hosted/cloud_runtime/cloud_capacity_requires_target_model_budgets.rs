@@ -16,7 +16,18 @@ async fn cloud_capacity_requires_target_model_budgets() -> anyhow::Result<()> {
     )
     .await?;
     let chat = id_text(&chat)?;
-    let (status, body) = post_turn(host, &chat, token, "hello", 0, None, TURN_TIMEOUT).await?;
+    let (status, body) = post_turn(
+        host,
+        TurnRequest {
+            chat: &chat,
+            token,
+            text: "hello",
+            after_seq: 0,
+            request_id: None,
+            wait: TURN_TIMEOUT,
+        },
+    )
+    .await?;
     ensure!(
         status == StatusCode::PAYLOAD_TOO_LARGE
             && body == json!("hosted chat capacity is not configured"),

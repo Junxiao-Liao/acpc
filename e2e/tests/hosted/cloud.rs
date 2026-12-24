@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use acpc_e2e::hosted_support::{EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, native_auth};
+use acpc_e2e::hosted_support::{
+    EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, cloud_enabled, native_auth,
+};
 use anyhow::{Context, ensure};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -10,14 +12,6 @@ const PROJECTS: &str = "/api/cloud/projects";
 const CHATS: &str = "/api/cloud/chats";
 const CHANGES: &str = "/api/cloud/catalog/changes";
 const ZERO_UUID: &str = "00000000-0000-0000-0000-000000000000";
-
-fn cloud_enabled() -> bool {
-    if std::env::var("ACPC_E2E_CLOUD_CATALOG").ok().as_deref() == Some("1") {
-        return true;
-    }
-    eprintln!("skipping cloud catalog test: ACPC_E2E_CLOUD_CATALOG is not 1");
-    false
-}
 
 async fn boot_cloud(root: &TempDir) -> anyhow::Result<(HostedFixture, HostedHost)> {
     let fixture = HostedFixture::cloud(root.path()).await?;
@@ -122,7 +116,7 @@ async fn catalog_pages(
         let expected_page: Vec<Value> = ordered.iter().skip(index).take(1).cloned().collect();
         assert_eq!(
             page.body,
-            Some(json!(expected_page.clone())),
+            Some(json!(expected_page)),
             "catalog page {index} mismatch"
         );
         if let Some(last) = expected_page.last() {

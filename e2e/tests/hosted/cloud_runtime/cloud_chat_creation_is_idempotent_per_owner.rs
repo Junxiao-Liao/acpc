@@ -46,15 +46,12 @@ async fn cloud_chat_creation_is_idempotent_per_owner() -> anyhow::Result<()> {
         .api_json(Method::GET, "/api/cloud/chats", &token, None)
         .await?;
     ensure!(status == StatusCode::OK, "{status} {chats}");
-    let matches = chats
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter(|item| item.get("id") == Some(&json!(first_id)))
-                .count()
-        })
-        .unwrap_or(0);
+    let matches = chats.as_array().map_or(0, |items| {
+        items
+            .iter()
+            .filter(|item| item.get("id") == Some(&json!(first_id)))
+            .count()
+    });
     ensure!(matches == 1, "duplicate idempotent chat in {chats}");
     Ok(())
 }

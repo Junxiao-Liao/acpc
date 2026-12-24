@@ -1,5 +1,6 @@
 pub use acpc_e2e::hosted_support::{
     bridge::{BridgeSocket, OWNER_EMAIL, TEST_AUTH_B64, TEST_P256_PUB_B64, VapidFixture},
+    cloud_enabled,
     push::PushReceiver,
 };
 pub use acpc_e2e::{

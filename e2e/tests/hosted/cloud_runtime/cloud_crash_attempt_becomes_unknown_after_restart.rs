@@ -36,12 +36,14 @@ async fn cloud_crash_attempt_becomes_unknown_after_restart() -> anyhow::Result<(
     );
     let (status, retry) = post_turn(
         &host,
-        &chat,
-        &token,
-        "slow answer",
-        0,
-        Some(request_id),
-        TURN_TIMEOUT,
+        TurnRequest {
+            chat: &chat,
+            token: &token,
+            text: "slow answer",
+            after_seq: 0,
+            request_id: Some(request_id),
+            wait: TURN_TIMEOUT,
+        },
     )
     .await?;
     ensure!(status == StatusCode::CONFLICT, "{status} {retry}");

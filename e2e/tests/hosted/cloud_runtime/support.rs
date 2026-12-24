@@ -1,9 +1,9 @@
 pub use acpc_e2e::hosted_support::cloud_runtime::{
-    CloudFixture, CloudHost, SseReader, answer_text, attempt, connect_cloud_database, current_head,
-    events, native_login, post_turn, read_jsonl, read_text_or_empty, spawn_post_turn,
+    CloudFixture, CloudHost, SseReader, TurnRequest, answer_text, attempt, connect_cloud_database,
+    current_head, events, native_login, post_turn, read_jsonl, read_text_or_empty, spawn_post_turn,
     wait_attempt_finished, write_runtime_fixture,
 };
-pub use acpc_e2e::hosted_support::{EMAIL, SECOND_EMAIL};
+pub use acpc_e2e::hosted_support::{EMAIL, SECOND_EMAIL, cloud_enabled};
 pub use acpc_e2e::resolve_acpc_host_bin;
 pub use anyhow::{Context, ensure};
 pub use reqwest::{Method, StatusCode};
@@ -26,13 +26,6 @@ pub struct CloudBoot {
     pub fixture: CloudFixture,
     pub host: CloudHost,
     pub token: String,
-}
-pub fn cloud_enabled() -> bool {
-    if std::env::var("ACPC_E2E_CLOUD_CATALOG").ok().as_deref() == Some("1") {
-        return true;
-    }
-    eprintln!("skipping cloud catalog test: ACPC_E2E_CLOUD_CATALOG is not 1");
-    false
 }
 pub async fn boot_cloud(targets: bool, tiny: bool) -> anyhow::Result<CloudBoot> {
     let directory = tempfile::tempdir()?;

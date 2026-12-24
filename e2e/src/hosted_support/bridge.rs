@@ -115,9 +115,10 @@ impl BridgeSocket {
             reqwest::header::AUTHORIZATION,
             format!("Bearer {token}").parse()?,
         );
-        let (socket, response) = timeout(DEADLINE, tokio_tungstenite::connect_async(request))
-            .await
-            .context("bridge websocket handshake timed out")??;
+        let (socket, response) =
+            Box::pin(timeout(DEADLINE, tokio_tungstenite::connect_async(request)))
+                .await
+                .context("bridge websocket handshake timed out")??;
         ensure!(
             response.status() == reqwest::StatusCode::SWITCHING_PROTOCOLS,
             "bridge websocket rejected with {}",
