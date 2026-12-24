@@ -349,16 +349,15 @@ pub(super) async fn handle_idle_command(
             };
             match result {
                 Ok(applied) => {
-                    active
-                        .live
-                        .broker()
-                        .set_policy(acpc_protocol::approval_mode::classify_mode_id(&applied))
-                        .await;
+                    let controls = active.live.controls().await;
+                    let policy = controls.classify_mode(&applied);
+                    active.live.broker().set_policy(policy).await;
+                    state.approval_mode = applied.clone();
                     if let Ok(mut settings) = store.load_settings().await {
                         settings.approval_mode = applied.clone();
                         let _ = store.save_settings(&settings).await;
                     }
-                    state.controls = active.live.controls().await;
+                    state.controls = controls;
                     let _ = cmd
                         .reply
                         .send(BridgeClientMessage::Controls {

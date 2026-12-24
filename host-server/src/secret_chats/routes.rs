@@ -252,7 +252,8 @@ async fn set_mode(
             .set_mode(body.mode_id.clone())
             .await
             .map_err(|_| ApiError(StatusCode::CONFLICT, MODE_UPDATE_REJECTED))?;
-        Ok(Json(json!({"mode_id": body.mode_id})))
+        let active_mode = session.active_mode().await.unwrap_or(body.mode_id);
+        Ok(Json(json!({"mode_id": active_mode})))
     })
     .await
 }

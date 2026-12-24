@@ -32,6 +32,7 @@ _version = 1
 "api.session_recording_failed" = "session recording failed"
 "api.session_active" = "session is active"
 "api.session_resume_failed" = "session resume failed"
+"api.session_resume_failed_with_error" = "session resume failed: %{error}"
 "api.session_not_resumable" = "session is not resumable"
 "api.local_session_catalog_unavailable" = "local session catalog unavailable"
 "api.harnesses_unavailable" = "harnesses unavailable"

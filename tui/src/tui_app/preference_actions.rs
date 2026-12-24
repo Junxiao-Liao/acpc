@@ -1,5 +1,5 @@
 use acpc_core::LocalEventStore;
-use acpc_protocol::approval_mode::{ApprovalPolicy, classify_mode_id, match_requested_mode};
+use acpc_protocol::approval_mode::{ApprovalPolicy, match_requested_mode};
 
 use rust_i18n::t;
 
@@ -29,7 +29,7 @@ pub fn effective_mode_badge(state: &TuiState) -> (String, ApprovalPolicy) {
         .find(|choice| choice.value.eq_ignore_ascii_case(&mode_id))
         .map(|choice| choice.name.clone())
         .unwrap_or_else(|| mode_id.clone());
-    (label, classify_mode_id(&mode_id))
+    (label, state.controls.classify_mode(&mode_id))
 }
 
 pub fn open_mode_picker(state: &mut TuiState) {

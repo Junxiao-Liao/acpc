@@ -83,7 +83,10 @@ impl ChildSession {
             .await;
         }
         if let Some(mode_id) = config.approval_mode.as_deref() {
-            let _ = native.set_mode(mode_id).await;
+            if let Err(error) = native.set_mode_or_manual_fallback(mode_id).await {
+                native.shutdown().await;
+                return Err(error);
+            }
         }
         let fallback_enabled = tier != OrchestrationTier::Worker
             && native

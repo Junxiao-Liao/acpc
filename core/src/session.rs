@@ -194,6 +194,9 @@ impl Session {
         steer_tx: Option<mpsc::UnboundedSender<SteerOutcome>>,
     ) -> anyhow::Result<TurnOutcome> {
         ensure!(!text.is_empty(), t!(PROMPT_EMPTY).to_string());
+        if let Some(broker) = broker {
+            broker.set_native_auto(self.controls.supports_native_auto_mode());
+        }
         let version = self.negotiated.version;
         let mut pending_replies = FuturesUnordered::new();
         let primary = async {

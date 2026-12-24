@@ -7,6 +7,7 @@ pub(super) const SESSION_CANNOT_SWITCH: &str = "live_session.session_cannot_swit
 pub(super) const SESSION_ACTIVE_OR_QUEUED: &str = "live_session.session_active_or_queued";
 pub(super) const SESSION_CLOSED_DURING_SWITCH: &str = "live_session.session_closed_during_switch";
 pub(super) const MODE_ID_EMPTY: &str = "session_controls.mode_id_empty";
+pub(super) const MODE_CHANGE_FAILED: &str = "live_session.mode_change_failed";
 pub(super) const SESSION_CANNOT_CHANGE_ACTION: &str = "live_session.session_cannot_change_action";
 pub(super) const SESSION_CLOSED_DURING_ACTION_UPDATE: &str =
     "live_session.session_closed_during_action_update";

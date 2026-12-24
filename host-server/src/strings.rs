@@ -30,6 +30,8 @@ pub(crate) const SESSION_ACTIVE_ELSEWHERE: &str = "api.session_active_elsewhere"
 pub(crate) const SESSION_RECORDING_FAILED: &str = "api.session_recording_failed";
 pub(crate) const SESSION_ACTIVE: &str = "api.session_active";
 pub(crate) const SESSION_RESUME_FAILED: &str = "api.session_resume_failed";
+pub(crate) const SESSION_RESUME_FAILED_WITH_ERROR: &str =
+    "api.session_resume_failed_with_error";
 pub(crate) const SESSION_NOT_RESUMABLE: &str = "api.session_not_resumable";
 pub(crate) const LOCAL_SESSION_CATALOG_UNAVAILABLE: &str = "api.local_session_catalog_unavailable";
 pub(crate) const HARNESSES_UNAVAILABLE: &str = "api.harnesses_unavailable";

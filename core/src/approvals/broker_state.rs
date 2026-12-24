@@ -42,6 +42,7 @@ pub(crate) struct PendingDecision {
     pub(crate) allow_always: Option<String>,
     pub(crate) grant_key: Option<crate::approvals::permission_request::SessionGrantKey>,
     pub(crate) workspace_edit: bool,
+    pub(crate) native_auto: bool,
     pub(crate) response: oneshot::Sender<Value>,
     pub(crate) sequence: u64,
     pub(crate) params: Value,
@@ -90,8 +91,15 @@ pub(crate) fn policy_strictness(policy: ApprovalPolicy) -> u8 {
     }
 }
 
-pub(crate) fn policy_allows(policy: ApprovalPolicy, workspace_edit: bool) -> bool {
-    policy == ApprovalPolicy::Bypass || (policy == ApprovalPolicy::AllowEdits && workspace_edit)
+pub(crate) fn policy_allows(
+    policy: ApprovalPolicy,
+    workspace_edit: bool,
+    native_auto: bool,
+) -> bool {
+    policy == ApprovalPolicy::Bypass
+        || (workspace_edit
+            && (policy == ApprovalPolicy::AllowEdits
+                || (policy == ApprovalPolicy::Auto && native_auto)))
 }
 
 pub(crate) fn duplicate_rpc(state: &DecisionState, rpc_id: &Value, scope: Uuid) -> bool {

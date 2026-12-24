@@ -216,7 +216,10 @@ pub(crate) async fn stage_switch(
     if let Ok(settings) = store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
     {
-        let _ = session.set_mode(&settings.approval_mode).await;
+        if let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
+            session.shutdown().await;
+            return Err(error);
+        }
     }
     let active_model = session.controls().current_model.clone().or(requested_model);
     let events = vec![

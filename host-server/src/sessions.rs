@@ -189,7 +189,16 @@ async fn create_session_inner(
         )
         .await;
     }
-    let initial_mode = apply_initial_mode(&mut session, &settings.approval_mode).await;
+    let initial_mode = match apply_initial_mode(&mut session, &settings.approval_mode).await {
+        Ok(mode) => mode,
+        Err(error) => {
+            session.shutdown().await;
+            return Err(DetailedError::message(
+                StatusCode::CONFLICT,
+                t!(SESSION_LAUNCH_FAILED_WITH_ERROR, error = error).into_owned(),
+            ));
+        }
+    };
     let binding = Event::HarnessBound {
         harness_id,
         native_session_id: session.native_id.clone(),
@@ -262,16 +271,14 @@ async fn delete_session_inner(state: HostState, id: Uuid) -> Result<StatusCode, 
 pub(crate) async fn apply_initial_mode(
     session: &mut acpc_core::Session,
     approval_mode: &str,
-) -> Option<String> {
-    if !approval_mode.trim().is_empty()
-        && let Ok(resolved) = session.set_mode(approval_mode).await
-    {
-        return Some(resolved);
+) -> anyhow::Result<Option<String>> {
+    if !approval_mode.trim().is_empty() {
+        return session.set_mode_or_manual_fallback(approval_mode).await.map(Some);
     }
-    session
+    Ok(session
         .controls()
         .mode_option()
-        .and_then(|option| option.current_value_str().map(str::to_owned))
+        .and_then(|option| option.current_value_str().map(str::to_owned)))
 }
 
 pub(crate) async fn live_session(state: &HostState, id: Uuid) -> Result<LiveSession, ApiError> {

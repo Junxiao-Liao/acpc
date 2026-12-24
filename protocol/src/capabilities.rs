@@ -203,6 +203,30 @@ impl SessionControls {
         self.find_option_by_category("mode")
     }
 
+    pub fn supports_native_auto_mode(&self) -> bool {
+        self.mode_option()
+            .and_then(SessionConfigOption::select_options)
+            .and_then(|choices| {
+                crate::approval_mode::match_native_mode(
+                    crate::approval_mode::ApprovalPolicy::Auto,
+                    choices,
+                )
+            })
+            .is_some()
+    }
+
+    pub fn classify_mode(&self, mode_id: &str) -> crate::approval_mode::ApprovalPolicy {
+        self.mode_option()
+            .and_then(SessionConfigOption::select_options)
+            .and_then(|choices| {
+                choices
+                    .iter()
+                    .find(|choice| choice.value.eq_ignore_ascii_case(mode_id))
+            })
+            .and_then(crate::approval_mode::mode_choice_policy)
+            .unwrap_or_else(|| crate::approval_mode::classify_mode_id(mode_id))
+    }
+
     fn find_option_by_category(&self, target: &str) -> Option<&SessionConfigOption> {
         self.config_options
             .iter()
@@ -226,15 +250,31 @@ impl SessionControls {
             .and_then(SessionConfigOption::select_options)
             .filter(|choices| !choices.is_empty())
         else {
-            return (client, false);
+            return (
+                client
+                    .into_iter()
+                    .filter(|choice| {
+                        crate::approval_mode::classify_mode_id(&choice.value)
+                            != crate::approval_mode::ApprovalPolicy::Auto
+                    })
+                    .collect(),
+                false,
+            );
         };
+        let native_auto = crate::approval_mode::match_native_mode(
+            crate::approval_mode::ApprovalPolicy::Auto,
+            native,
+        )
+        .is_some();
         let mut choices = Vec::new();
         for policy in client {
-            if let Some(native_choice) = crate::approval_mode::match_native_mode(
-                crate::approval_mode::classify_mode_id(&policy.value),
-                native,
-            )
-            .and_then(|value| native.iter().find(|choice| choice.value == value))
+            let policy_kind = crate::approval_mode::classify_mode_id(&policy.value);
+            if policy_kind == crate::approval_mode::ApprovalPolicy::Auto && !native_auto {
+                continue;
+            }
+            if let Some(native_choice) =
+                crate::approval_mode::match_native_mode(policy_kind, native)
+                    .and_then(|value| native.iter().find(|choice| choice.value == value))
             {
                 choices.push(native_choice.clone());
             } else {

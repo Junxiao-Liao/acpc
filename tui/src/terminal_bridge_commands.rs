@@ -342,7 +342,7 @@ pub(super) async fn handle_plain_bridge_command(
             match result {
                 Ok(applied) => {
                     broker
-                        .set_policy(acpc_protocol::approval_mode::classify_mode_id(&applied))
+                        .set_policy(session.controls().classify_mode(&applied))
                         .await;
                     if let Ok(mut settings) = store.load_settings().await {
                         settings.approval_mode = applied.clone();
