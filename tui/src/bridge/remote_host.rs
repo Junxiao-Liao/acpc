@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::terminal_output::{print_output_line, print_output_prompt, print_status_line};
+use crate::cli::terminal_output::{write_stderr_line, write_stdout_line, write_stdout_text};
 use crate::strings::bridge;
 
 #[derive(Deserialize)]
@@ -66,8 +66,8 @@ pub(crate) async fn run_remote_cloud(
         origin,
         token,
     };
-    print_output_line(&t!(bridge::CLOUD_CONNECTED, origin = host.origin))?;
-    print_output_line(&t!(bridge::CLOUD_COMMANDS_HINT))?;
+    write_stdout_line(&t!(bridge::CLOUD_CONNECTED, origin = host.origin))?;
+    write_stdout_line(&t!(bridge::CLOUD_COMMANDS_HINT))?;
     let mut active_chat = None;
     let stdin = io::stdin();
     for line in stdin.lock().lines() {
@@ -122,7 +122,7 @@ async fn run_cloud_command(
         CloudCommand::SendPrompt { text } => match active_chat {
             Some(chat) => host.send_prompt(chat, text).await,
             None => {
-                print_status_line(&t!(bridge::CLOUD_OPEN_CHAT_FIRST));
+                write_stderr_line(&t!(bridge::CLOUD_OPEN_CHAT_FIRST));
                 Ok(())
             }
         },
@@ -133,7 +133,7 @@ impl CloudHost {
     async fn list_projects(&self) -> anyhow::Result<()> {
         let projects: Vec<ProjectItem> = self.get("/api/cloud/projects").await?;
         for project in projects {
-            print_output_line(&t!(
+            write_stdout_line(&t!(
                 bridge::CLOUD_PROJECT_LINE,
                 id = project.id,
                 title = project.title
@@ -148,7 +148,7 @@ impl CloudHost {
             let project = chat
                 .project_id
                 .map_or_default(|id| t!(bridge::CLOUD_PROJECT_SUFFIX, id = id).into_owned());
-            print_output_line(&t!(
+            write_stdout_line(&t!(
                 bridge::CLOUD_CHAT_LINE,
                 id = chat.id,
                 title = chat.title,
@@ -161,7 +161,7 @@ impl CloudHost {
     async fn create_project(&self, title: &str) -> anyhow::Result<()> {
         let body = json!({"title":title,"instructions":""});
         let created: ProjectItem = self.post("/api/cloud/projects", &body).await?;
-        print_output_line(&t!(
+        write_stdout_line(&t!(
             bridge::CLOUD_PROJECT_CREATED,
             id = created.id,
             title = created.title
@@ -172,7 +172,7 @@ impl CloudHost {
     async fn create_chat(&self, title: &str) -> anyhow::Result<OpenChat> {
         let body = json!({"title":title,"project_id":null});
         let created: ChatItem = self.post("/api/cloud/chats", &body).await?;
-        print_output_line(&t!(
+        write_stdout_line(&t!(
             bridge::CLOUD_CHAT_CREATED,
             id = created.id,
             title = created.title
@@ -189,7 +189,7 @@ impl CloudHost {
         let events: Vec<Value> = self.get(&path).await?;
         let mut chat = OpenChat { id, last_seq: 0 };
         show_cloud_events(&mut chat, &events)?;
-        print_output_line(&t!(
+        write_stdout_line(&t!(
             bridge::CLOUD_CHAT_OPENED,
             id = chat.id,
             seq = chat.last_seq
@@ -261,14 +261,14 @@ async fn sign_in_otp(client: &Client, origin: &str) -> anyhow::Result<String> {
         t!(bridge::CLOUD_OTP_VERIFY_FAILED, status = response.status()).to_string()
     );
     let verified: VerifyResponse = response.json().await?;
-    print_status_line(&t!(bridge::CLOUD_SIGNED_IN, email = verified.email));
+    write_stderr_line(&t!(bridge::CLOUD_SIGNED_IN, email = verified.email));
     verified
         .token
         .ok_or_else(|| anyhow!(t!(bridge::CLOUD_NO_NATIVE_JWT).to_string()))
 }
 
 fn ask_for_line(prompt: &str) -> io::Result<String> {
-    print_output_prompt(prompt)?;
+    write_stdout_text(prompt)?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
     Ok(answer.trim().to_owned())
@@ -287,11 +287,11 @@ fn show_cloud_events(chat: &mut OpenChat, events: &[Value]) -> io::Result<()> {
 fn print_cloud_event(event: &Value) -> io::Result<()> {
     match event.get("kind").and_then(Value::as_str) {
         Some("prompt_submitted") => match event.get("text").and_then(Value::as_str) {
-            Some(text) => print_output_line(&format!("> {text}")),
+            Some(text) => write_stdout_line(format!("> {text}")),
             None => Ok(()),
         },
         Some("agent_update") => match agent_update_text(event) {
-            Some(text) => print_output_line(text),
+            Some(text) => write_stdout_line(text),
             None => Ok(()),
         },
         _ => Ok(()),

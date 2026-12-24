@@ -12,7 +12,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::controller::{BridgeFrontEnd, BridgeReplyChannel, BridgeResponse};
-use super::terminal_output::print_status_line;
+use crate::cli::terminal_output::write_stderr_line;
 pub(crate) use crate::remote_bridge::recv_bridge;
 use crate::remote_bridge::{BridgeRegistration, LiveBridge, start_bridge};
 use crate::strings::{bridge, cli};
@@ -117,11 +117,11 @@ pub(crate) async fn open_plain_bridge(
     };
     match start_bridge(registration, store.clone()).await {
         Ok(bridge) => {
-            print_status_line(&t!(bridge::STATUS_CONNECTED));
+            write_stderr_line(&t!(bridge::STATUS_CONNECTED));
             Some(bridge)
         }
         Err(error) => {
-            print_status_line(&t!(bridge::CONNECT_FAILED, error = error));
+            write_stderr_line(&t!(bridge::CONNECT_FAILED, error = error));
             None
         }
     }
@@ -136,7 +136,7 @@ pub(crate) async fn handle_switch(
     broker: &mut DecisionBroker,
 ) {
     let Some(harness) = command.strip_prefix("/switch ") else {
-        print_status_line(&t!(cli::PLAIN_SWITCH_INVALID_HARNESS));
+        write_stderr_line(&t!(cli::PLAIN_SWITCH_INVALID_HARNESS));
         return;
     };
     switch_plain_harness(session, store, logical_session_id, context, harness, broker).await;
@@ -155,13 +155,13 @@ async fn switch_plain_harness(
         || next == context.current_harness.as_str()
         || next.chars().any(char::is_control)
     {
-        print_status_line(&t!(cli::PLAIN_SWITCH_INVALID_HARNESS));
+        write_stderr_line(&t!(cli::PLAIN_SWITCH_INVALID_HARNESS));
         return;
     }
     let registry = match store.load_registry().await {
         Ok(registry) => registry,
         Err(error) => {
-            print_status_line(&t!(cli::PLAIN_SWITCH_FAILED, error = error));
+            write_stderr_line(&t!(cli::PLAIN_SWITCH_FAILED, error = error));
             return;
         }
     };
@@ -186,8 +186,8 @@ async fn switch_plain_harness(
             old.shutdown().await;
             next.clone_into(&mut context.current_harness);
             *broker = DecisionBroker::new(store.clone(), logical_session_id);
-            print_status_line(&t!(cli::PLAIN_HARNESS_SWITCHED, harness = next));
+            write_stderr_line(&t!(cli::PLAIN_HARNESS_SWITCHED, harness = next));
         }
-        Err(error) => print_status_line(&t!(cli::PLAIN_SWITCH_FAILED, error = error)),
+        Err(error) => write_stderr_line(&t!(cli::PLAIN_SWITCH_FAILED, error = error)),
     }
 }
