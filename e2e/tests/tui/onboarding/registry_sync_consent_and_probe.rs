@@ -13,6 +13,7 @@ pub fn registry_payload() -> Vec<u8> {
                     "binary": {
                         "linux-x86_64": {"cmd": "./mock-local-acp", "args": ["acp"]},
                         "darwin-aarch64": {"cmd": "./mock-local-acp", "args": ["acp"]},
+                        "windows-x86_64": {"cmd": "./mock-local-acp", "args": ["acp"]},
                     }
                 },
             },
@@ -47,13 +48,12 @@ async fn registry_sync_consent_and_probe() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let bin_dir = world.path("bin");
     std::fs::create_dir_all(&bin_dir)?;
-    executable_script(&bin_dir.join("mock-local-acp"), "#!/bin/sh\nexit 0\n")?;
+    install_mock_launcher(&bin_dir, "mock-local-acp")?;
 
     let server =
         StaticHttpServer::start(vec![("/registry.json".into(), registry_payload())]).await?;
 
-    let inherited_path = std::env::var("PATH").unwrap_or_default();
-    let merged_path = format!("{}:{inherited_path}", bin_dir.display());
+    let merged_path = prepend_path(&bin_dir)?;
     let registry_url = format!("{}/registry.json", server.url);
 
     let mut sync_command = world.command();

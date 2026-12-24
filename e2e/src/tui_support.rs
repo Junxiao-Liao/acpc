@@ -276,12 +276,3 @@ pub fn sha256_hex(data: &[u8]) -> String {
     format!("{:x}", sha2::Sha256::digest(data))
 }
 
-pub fn create_tar_gz(archive: &Path, staging_dir: &Path, entry: &str) -> anyhow::Result<()> {
-    let output = std::fs::File::create(archive)?;
-    let encoder = flate2::write::GzEncoder::new(output, flate2::Compression::default());
-    let mut builder = tar::Builder::new(encoder);
-    builder.append_path_with_name(staging_dir.join(entry), entry)?;
-    let encoder = builder.into_inner()?;
-    encoder.finish()?;
-    Ok(())
-}

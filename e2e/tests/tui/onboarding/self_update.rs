@@ -5,6 +5,8 @@ pub fn update_asset_name() -> Option<&'static str> {
         Some("acpc-x86_64-unknown-linux-gnu.tar.gz")
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Some("acpc-aarch64-apple-darwin.tar.gz")
+    } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        Some("acpc-x86_64-pc-windows-msvc.zip")
     } else {
         None
     }
@@ -18,15 +20,10 @@ async fn self_update() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let install_dir = world.path("self-update-bin");
     std::fs::create_dir_all(&install_dir)?;
-    let copied = install_dir.join("acpc");
+    let copied = install_dir.join(format!("acpc{}", std::env::consts::EXE_SUFFIX));
     std::fs::copy(acpc_e2e::resolve_acpc_bin(), &copied)?;
 
-    let staging = world.path("update-staging");
-    std::fs::create_dir_all(&staging)?;
-    executable_script(&staging.join("acpc"), "#!/bin/sh\necho 'acpc 9.9.9-test'\n")?;
-    let archive_path = world.path(asset_name);
-    create_tar_gz(&archive_path, &staging, "acpc")?;
-    let archive_bytes = std::fs::read(&archive_path)?;
+    let archive_bytes = noisy_update_archive(&world, asset_name, 64 * 1024)?;
     let digest = sha256_hex(&archive_bytes);
     let sums = format!("{digest}  {asset_name}\n").into_bytes();
     let meta = serde_json::to_vec(&json!({"tag_name": "9.9.9-test"}))?;

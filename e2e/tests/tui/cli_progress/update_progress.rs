@@ -3,7 +3,7 @@ use super::support::*;
 fn copied_update_binary(world: &AcpcWorld, name: &str) -> anyhow::Result<std::path::PathBuf> {
     let install_dir = world.path(name);
     std::fs::create_dir_all(&install_dir)?;
-    let copied = install_dir.join("acpc");
+    let copied = install_dir.join(format!("acpc{}", std::env::consts::EXE_SUFFIX));
     std::fs::copy(acpc_e2e::resolve_acpc_bin(), &copied)?;
     Ok(copied)
 }
@@ -28,8 +28,14 @@ async fn update_tty_renders_live_single_line_download_progress() -> anyhow::Resu
     };
     let world = AcpcWorld::new();
     let copied = copied_update_binary(&world, "tty-update-bin")?;
-    let archive_bytes = noisy_tar_archive(&world, asset_name, 512 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 20)).await?;
+    let archive_bytes = noisy_update_archive(&world, asset_name, 512 * 1024)?;
+    let server = ChunkedHttpServer::start(release_routes(
+        asset_name,
+        archive_bytes,
+        16 * 1024,
+        20,
+    ))
+    .await?;
     let env = update_env(&server);
     let args = vec![
         "update".to_owned(),
@@ -61,7 +67,7 @@ async fn update_tty_renders_live_single_line_download_progress() -> anyhow::Resu
         "TTY update output missing throughput:\n{raw}"
     );
     assert!(
-        raw.contains('\r') && raw.contains("\x1b[K"),
+        has_redraw_carriage_return(&raw) && raw.contains("\x1b[K"),
         "TTY update did not redraw and clear one status line:\n{raw}"
     );
     assert!(
@@ -93,8 +99,14 @@ async fn update_tty_no_color_disables_redraws() -> anyhow::Result<()> {
     };
     let world = AcpcWorld::new();
     let copied = copied_update_binary(&world, "no-color-update-bin")?;
-    let archive_bytes = noisy_tar_archive(&world, asset_name, 64 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 2)).await?;
+    let archive_bytes = noisy_update_archive(&world, asset_name, 64 * 1024)?;
+    let server = ChunkedHttpServer::start(release_routes(
+        asset_name,
+        archive_bytes,
+        16 * 1024,
+        2,
+    ))
+    .await?;
     let mut env = update_env(&server);
     env.push(("NO_COLOR".into(), "1".into()));
     let args = vec![
@@ -123,7 +135,7 @@ async fn update_tty_no_color_disables_redraws() -> anyhow::Result<()> {
         );
     }
     assert!(
-        !raw.contains('\r') && !raw.contains("\x1b["),
+        !has_redraw_carriage_return(&raw) && !raw.contains("\x1b["),
         "NO_COLOR TTY update emitted redraw or ANSI noise:\n{raw}"
     );
     Ok(())
@@ -136,8 +148,14 @@ async fn update_piped_no_color_uses_clean_stage_lines() -> anyhow::Result<()> {
     };
     let world = AcpcWorld::new();
     let copied = copied_update_binary(&world, "piped-update-bin")?;
-    let archive_bytes = noisy_tar_archive(&world, asset_name, 64 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 2)).await?;
+    let archive_bytes = noisy_update_archive(&world, asset_name, 64 * 1024)?;
+    let server = ChunkedHttpServer::start(release_routes(
+        asset_name,
+        archive_bytes,
+        16 * 1024,
+        2,
+    ))
+    .await?;
     let mut command = tokio::process::Command::new(&copied);
     command
         .arg("update")
@@ -227,7 +245,7 @@ async fn update_rejects_oversized_archive_mid_stream() -> anyhow::Result<()> {
     settle(150).await;
     let written = server.written_bytes();
     assert!(
-        written < 72 * 1024 * 1024,
+        written < total,
         "client consumed the whole oversized archive before failing: {written} bytes written"
     );
     Ok(())

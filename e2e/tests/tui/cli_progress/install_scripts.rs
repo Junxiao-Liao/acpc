@@ -45,8 +45,14 @@ async fn install_sh_tty_shows_live_download_progress() -> anyhow::Result<()> {
         return Ok(());
     };
     let world = AcpcWorld::new();
-    let archive_bytes = noisy_tar_archive(&world, asset_name, 384 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 8 * 1024, 10)).await?;
+    let archive_bytes = noisy_update_archive(&world, asset_name, 384 * 1024)?;
+    let server = ChunkedHttpServer::start(release_routes(
+        asset_name,
+        archive_bytes,
+        8 * 1024,
+        10,
+    ))
+    .await?;
     let install_dir = world.path("install-sh-tty-bin");
     let home = world.path("install-sh-tty-home");
     std::fs::create_dir_all(&home)?;
@@ -68,7 +74,7 @@ async fn install_sh_tty_shows_live_download_progress() -> anyhow::Result<()> {
         );
     }
     assert!(
-        raw.contains('\r'),
+        has_redraw_carriage_return(&raw),
         "interactive install.sh did not redraw download progress:\n{raw}"
     );
     assert!(
@@ -91,8 +97,14 @@ async fn install_sh_noninteractive_stays_clean_and_silent() -> anyhow::Result<()
         return Ok(());
     };
     let world = AcpcWorld::new();
-    let archive_bytes = noisy_tar_archive(&world, asset_name, 32 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 0)).await?;
+    let archive_bytes = noisy_update_archive(&world, asset_name, 32 * 1024)?;
+    let server = ChunkedHttpServer::start(release_routes(
+        asset_name,
+        archive_bytes,
+        16 * 1024,
+        0,
+    ))
+    .await?;
     let install_dir = world.path("install-sh-piped-bin");
     let home = world.path("install-sh-piped-home");
     std::fs::create_dir_all(&home)?;
@@ -144,37 +156,11 @@ async fn install_sh_noninteractive_stays_clean_and_silent() -> anyhow::Result<()
     Ok(())
 }
 
-fn deterministic_binary_noise(len: usize) -> Vec<u8> {
-    let mut state = 0x6a09e667f3bcc909u64;
-    (0..len)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            (state & 0xff) as u8
-        })
-        .collect()
-}
-
-fn powershell_quote(path: &Path) -> String {
-    path.display().to_string().replace('\'', "''")
-}
-
-fn create_windows_zip(staging: &Path, archive: &Path) -> anyhow::Result<()> {
-    let binary = staging.join("acpc.exe");
-    let command = format!(
-        "Compress-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-        powershell_quote(&binary),
-        powershell_quote(archive)
-    );
-    let status = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &command])
-        .status()?;
-    assert!(status.success(), "Compress-Archive failed: {status}");
-    Ok(())
-}
-
-fn powershell_install_args(script: &Path, install_dir: &Path, noninteractive: bool) -> Vec<String> {
+fn powershell_install_args(
+    script: &Path,
+    install_dir: &Path,
+    noninteractive: bool,
+) -> Vec<String> {
     let mut args = vec![
         "-NoProfile".into(),
         "-ExecutionPolicy".into(),
@@ -206,24 +192,21 @@ fn powershell_install_env(server: &ChunkedHttpServer) -> Vec<(String, String)> {
     ]
 }
 
-fn windows_zip_fixture(world: &AcpcWorld) -> anyhow::Result<Vec<u8>> {
-    let staging = world.path("windows-install-staging");
-    std::fs::create_dir_all(&staging)?;
-    std::fs::write(staging.join("acpc.exe"), deterministic_binary_noise(512 * 1024))?;
-    let archive = world.path("acpc-x86_64-pc-windows-msvc.zip");
-    create_windows_zip(&staging, &archive)?;
-    Ok(std::fs::read(&archive)?)
-}
-
 #[tokio::test]
 async fn install_ps1_tty_shows_live_download_progress() -> anyhow::Result<()> {
     if !cfg!(target_os = "windows") {
         return Ok(());
     }
     let world = AcpcWorld::new();
-    let archive_bytes = windows_zip_fixture(&world)?;
     let asset = "acpc-x86_64-pc-windows-msvc.zip";
-    let server = ChunkedHttpServer::start(release_routes(asset, archive_bytes, 8 * 1024, 10)).await?;
+    let archive_bytes = noisy_update_archive(&world, asset, 512 * 1024)?;
+    let server = ChunkedHttpServer::start(release_routes(
+        asset,
+        archive_bytes,
+        8 * 1024,
+        10,
+    ))
+    .await?;
     let install_dir = world.path("install-ps1-tty-bin");
     let script = install_script_path("install.ps1");
     let args = powershell_install_args(&script, &install_dir, false);
@@ -243,7 +226,7 @@ async fn install_ps1_tty_shows_live_download_progress() -> anyhow::Result<()> {
         );
     }
     assert!(
-        raw.contains('\r'),
+        has_redraw_carriage_return(&raw),
         "interactive install.ps1 did not redraw download progress:\n{raw}"
     );
     assert!(
@@ -263,9 +246,15 @@ async fn install_ps1_noninteractive_uses_clean_stage_lines() -> anyhow::Result<(
         return Ok(());
     }
     let world = AcpcWorld::new();
-    let archive_bytes = windows_zip_fixture(&world)?;
     let asset = "acpc-x86_64-pc-windows-msvc.zip";
-    let server = ChunkedHttpServer::start(release_routes(asset, archive_bytes, 16 * 1024, 0)).await?;
+    let archive_bytes = noisy_update_archive(&world, asset, 512 * 1024)?;
+    let server = ChunkedHttpServer::start(release_routes(
+        asset,
+        archive_bytes,
+        16 * 1024,
+        0,
+    ))
+    .await?;
     let install_dir = world.path("install-ps1-piped-bin");
     let script = install_script_path("install.ps1");
     let args = powershell_install_args(&script, &install_dir, true);
@@ -296,9 +285,21 @@ async fn install_ps1_noninteractive_uses_clean_stage_lines() -> anyhow::Result<(
         !combined.contains('\r') && !combined.contains("\x1b[") && !combined.contains('%'),
         "non-interactive install.ps1 emitted progress noise:\n{combined}"
     );
+    let binary = install_dir.join("acpc.exe");
+    assert!(binary.exists(), "non-interactive install.ps1 missing binary");
+    let mut version = tokio::process::Command::new(&binary);
+    version
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let version = run_capture(&mut version, 10).await;
     assert!(
-        install_dir.join("acpc.exe").exists(),
-        "non-interactive install.ps1 missing binary"
+        version.success() && version.stdout.contains("acpc 9.9.9-test"),
+        "installed PowerShell binary did not run: {} {}",
+        version.stdout,
+        version.stderr
     );
     Ok(())
 }

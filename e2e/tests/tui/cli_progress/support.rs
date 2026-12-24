@@ -146,27 +146,6 @@ async fn write_chunked_body(
     }
 }
 
-pub fn noisy_update_script(path: &Path, noise_bytes: usize) -> anyhow::Result<()> {
-    let alphabet = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/+";
-    let mut state = 0x9e3779b97f4a7c15u64;
-    let mut body = String::from("#!/bin/sh\necho 'acpc 9.9.9-test'\nexit 0\n");
-    let mut column = 0usize;
-    body.push('#');
-    for _ in 0..noise_bytes {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        body.push(alphabet[(state as usize) % alphabet.len()] as char);
-        column += 1;
-        if column == 117 {
-            body.push_str("\n#");
-            column = 0;
-        }
-    }
-    body.push('\n');
-    executable_script(path, &body)
-}
-
 pub fn release_routes(
     asset_name: &str,
     archive_bytes: Vec<u8>,
@@ -209,15 +188,9 @@ pub fn percent_below_100(output: &str) -> bool {
         .any(|percent| percent < 100)
 }
 
-pub fn noisy_tar_archive(
-    world: &AcpcWorld,
-    asset_name: &str,
-    noise_bytes: usize,
-) -> anyhow::Result<Vec<u8>> {
-    let staging = world.path("progress-update-staging");
-    std::fs::create_dir_all(&staging)?;
-    noisy_update_script(&staging.join("acpc"), noise_bytes)?;
-    let archive_path = world.path(asset_name);
-    create_tar_gz(&archive_path, &staging, "acpc")?;
-    Ok(std::fs::read(&archive_path)?)
+pub fn has_redraw_carriage_return(output: &str) -> bool {
+    let bytes = output.as_bytes();
+    bytes.iter().enumerate().any(|(index, byte)| {
+        *byte == b'\r' && bytes.get(index + 1) != Some(&b'\n')
+    })
 }

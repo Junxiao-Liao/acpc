@@ -1,14 +1,7 @@
 use super::support::*;
 
-pub fn write_mock_login(world: &AcpcWorld) -> anyhow::Result<PathBuf> {
-    let path = world.path("mock-login");
-    std::fs::write(
-        &path,
-        "#!/bin/sh\nprintf '%s\\n' 'Visit https://auth.example.invalid/device and enter code: ABCD-1234'\nsleep 1\nprintf '%s\\n' 'Authorized'\n",
-    )?;
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
-    Ok(path)
+pub fn mock_login_command() -> PathBuf {
+    acpc_e2e::target_binary("mock_login")
 }
 
 pub fn tail_chars(text: &str, count: usize) -> String {
@@ -20,7 +13,7 @@ pub fn tail_chars(text: &str, count: usize) -> String {
 async fn connect_login_flow() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let scenario = generic_echo_scenario(&world);
-    let login_command = write_mock_login(&world)?;
+    let login_command = mock_login_command();
     seed_fake_harness_with_options(&world, "main", &scenario, true, false, Some(&login_command))?;
     seed_fake_harness_with_options(&world, "lead", &scenario, false, false, None)?;
     seed_fake_harness_with_options(&world, "worker", &scenario, false, true, None)?;

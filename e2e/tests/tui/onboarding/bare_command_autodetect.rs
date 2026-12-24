@@ -5,24 +5,10 @@ async fn bare_command_autodetect() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let bin_dir = world.path("bin");
     std::fs::create_dir_all(&bin_dir)?;
-    let fake = acpc_e2e::resolve_fake_acp_bin();
-    executable_script(
-        &bin_dir.join("mock-subcmd"),
-        &format!(
-            "#!/bin/sh\nif [ \"$1\" = \"acp\" ]; then\n  exec \"{}\"\nfi\nexit 1\n",
-            fake.display()
-        ),
-    )?;
-    executable_script(
-        &bin_dir.join("mock-bare"),
-        &format!(
-            "#!/bin/sh\nif [ \"$#\" -eq 0 ]; then\n  exec \"{}\"\nfi\nexit 1\n",
-            fake.display()
-        ),
-    )?;
+    install_mock_launcher(&bin_dir, "mock-subcmd")?;
+    install_mock_launcher(&bin_dir, "mock-bare")?;
 
-    let inherited_path = std::env::var("PATH").unwrap_or_default();
-    let merged_path = format!("{}:{inherited_path}", bin_dir.display());
+    let merged_path = prepend_path(&bin_dir)?;
     let scenario_json = pty_mock_scenario(&world.fixture_log).to_json();
     let pty = spawn_tui(
         &world,

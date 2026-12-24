@@ -5,16 +5,13 @@ fn copied_uninstall_binary(
     install_dir: &Path,
 ) -> anyhow::Result<std::path::PathBuf> {
     std::fs::create_dir_all(install_dir)?;
-    let copied = install_dir.join("acpc");
+    let copied = install_dir.join(format!("acpc{}", std::env::consts::EXE_SUFFIX));
     std::fs::copy(acpc_e2e::resolve_acpc_bin(), &copied)?;
     Ok(copied)
 }
 
 #[tokio::test]
 async fn uninstall_tty_purge_renders_live_item_progress() -> anyhow::Result<()> {
-    if !cfg!(any(target_os = "linux", target_os = "macos")) {
-        return Ok(());
-    }
     let world = AcpcWorld::new();
     let install_dir = world.path("tty-uninstall-bin");
     let copied = copied_uninstall_binary(&world, &install_dir)?;
@@ -58,7 +55,7 @@ async fn uninstall_tty_purge_renders_live_item_progress() -> anyhow::Result<()> 
         );
     }
     assert!(
-        raw.contains('\r') && raw.contains("\x1b[K"),
+        has_redraw_carriage_return(&raw) && raw.contains("\x1b[K"),
         "TTY uninstall did not redraw and clear one status line:\n{raw}"
     );
     assert!(
@@ -91,9 +88,6 @@ async fn uninstall_tty_purge_renders_live_item_progress() -> anyhow::Result<()> 
 
 #[tokio::test]
 async fn uninstall_piped_no_color_uses_plain_step_lines() -> anyhow::Result<()> {
-    if !cfg!(any(target_os = "linux", target_os = "macos")) {
-        return Ok(());
-    }
     let world = AcpcWorld::new();
     let install_dir = world.path("piped-uninstall-bin");
     let copied = copied_uninstall_binary(&world, &install_dir)?;
