@@ -74,7 +74,13 @@ pub fn render_overlay(
             frame, area, state, sessions, *selected, *scroll, query, hit_map,
         ),
         Overlay::Bridge(ov) => render_bridge_dock(frame, area, ov, hit_map),
-        Overlay::Form(form) => render_form_dock(frame, area, form, hit_map),
+        Overlay::Form(form) => render_form_dock(
+            frame,
+            area,
+            form,
+            state.active_scrollbar_drag == Some(ScrollZone::Form),
+            hit_map,
+        ),
         Overlay::WorkerInspector { worker, scroll } => {
             render_worker_inspector(frame, area, state, worker, *scroll, hit_map)
         }

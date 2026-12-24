@@ -10,7 +10,9 @@ use rust_i18n::t;
 use crate::strings::{app, bridge};
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::render_approval::{approval_height_for, render_approval_card};
+use crate::tui_app::render_approval::{
+    ApprovalRenderState, approval_height_for, render_approval_card,
+};
 use crate::tui_app::render_overlays::render_overlay;
 use crate::tui_app::render_popups::{render_file_popup, render_slash_popup};
 use crate::tui_app::render_transcript::render_body;
@@ -21,7 +23,7 @@ use crate::tui_app::theme::{
     text_faint_color, text_muted_color, text_muted_style, text_strong_style, tool_color,
     warn_color,
 };
-use crate::tui_app::ui_chrome::{HitMap, HitTarget};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone};
 use crate::tui_app::ui_hover::apply_hover_highlight;
 
 pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics) {
@@ -123,8 +125,12 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
                 approval_area,
                 card,
                 approval_actor.as_deref(),
-                state.approval_selected,
-                state.approval_in_grace(),
+                ApprovalRenderState {
+                    selected: state.approval_selected,
+                    in_grace: state.approval_in_grace(),
+                    scroll: state.approval_scroll,
+                    scrollbar_dragging: state.active_scrollbar_drag == Some(ScrollZone::Approval),
+                },
                 &mut metrics.hit_map,
             );
         }

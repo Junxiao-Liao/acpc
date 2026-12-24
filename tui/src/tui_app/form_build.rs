@@ -268,6 +268,7 @@ pub fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
         focus: QuestionFocus::Options,
         review_selected: 0,
         scroll: 0,
+        follow_focus: true,
     }
 }
 

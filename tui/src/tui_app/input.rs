@@ -18,6 +18,7 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::theme::ThemeId;
+use crate::tui_app::ui_chrome::ScrollZone;
 
 pub struct FusionApply {
     pub tier_mode: TierMode,
@@ -159,6 +160,22 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         match key.code {
+            KeyCode::Up => {
+                scroll_approval_by(state, metrics, -1);
+                return UiAction::None;
+            }
+            KeyCode::Down => {
+                scroll_approval_by(state, metrics, 1);
+                return UiAction::None;
+            }
+            KeyCode::PageUp => {
+                scroll_approval_page(state, metrics, -1);
+                return UiAction::None;
+            }
+            KeyCode::PageDown => {
+                scroll_approval_page(state, metrics, 1);
+                return UiAction::None;
+            }
             KeyCode::Left => {
                 state.approval_selected = state.approval_selected.saturating_sub(1);
                 return UiAction::None;
@@ -563,4 +580,36 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         }
         _ => UiAction::None,
     }
+}
+
+fn approval_scroll_metrics(metrics: &RenderMetrics, fallback: usize) -> (usize, usize, usize) {
+    metrics
+        .hit_map
+        .scrollbar_for_zone(ScrollZone::Approval)
+        .map(|scrollbar| {
+            (
+                scrollbar.max_offset,
+                scrollbar.viewport_items,
+                scrollbar.offset,
+            )
+        })
+        .unwrap_or((0, 1, fallback))
+}
+
+fn scroll_approval_by(state: &mut TuiState, metrics: &RenderMetrics, delta: isize) {
+    let (max_scroll, _, current) = approval_scroll_metrics(metrics, state.approval_scroll);
+    state.approval_scroll = if delta < 0 {
+        current.saturating_sub(delta.unsigned_abs())
+    } else {
+        current.saturating_add(delta as usize).min(max_scroll)
+    };
+}
+
+fn scroll_approval_page(state: &mut TuiState, metrics: &RenderMetrics, direction: isize) {
+    let (_, viewport, _) = approval_scroll_metrics(metrics, state.approval_scroll);
+    scroll_approval_by(
+        state,
+        metrics,
+        direction * (viewport.saturating_sub(1).max(1) as isize),
+    );
 }

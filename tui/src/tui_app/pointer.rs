@@ -350,6 +350,28 @@ fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics:
         ScrollZone::Transcript => {
             state.scroll_transcript_by(metrics, delta);
         }
+        ScrollZone::Approval => {
+            let current = metrics
+                .hit_map
+                .scrollbar_for_zone(zone)
+                .map(|scrollbar| scrollbar.offset)
+                .unwrap_or(state.approval_scroll);
+            state.approval_scroll = apply(current);
+        }
+        ScrollZone::Form => {
+            if let Some(Overlay::Form(form)) = state.overlay.as_mut()
+                && let crate::tui_app::form_state::FormLayout::Questions(qform) =
+                    &mut form.layout
+            {
+                let current = metrics
+                    .hit_map
+                    .scrollbar_for_zone(zone)
+                    .map(|scrollbar| scrollbar.offset)
+                    .unwrap_or(qform.scroll);
+                qform.scroll = apply(current);
+                qform.follow_focus = false;
+            }
+        }
         ScrollZone::Workers => state.workers_scroll = apply(state.workers_scroll),
         ScrollZone::ConnectLeft => {
             if let Some(Overlay::Connect(connect)) = state.overlay.as_mut() {
@@ -385,6 +407,16 @@ fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_of
         ScrollZone::Transcript => {
             state.scroll_top = clamped;
             state.follow_tail = clamped >= max_offset;
+        }
+        ScrollZone::Approval => state.approval_scroll = clamped,
+        ScrollZone::Form => {
+            if let Some(Overlay::Form(form)) = state.overlay.as_mut()
+                && let crate::tui_app::form_state::FormLayout::Questions(qform) =
+                    &mut form.layout
+            {
+                qform.scroll = clamped;
+                qform.follow_focus = false;
+            }
         }
         ScrollZone::Workers => state.workers_scroll = clamped,
         ScrollZone::ConnectLeft => {
