@@ -4,8 +4,6 @@
     "lib": ["es2022", "DOM", "DOM.Iterable"],
     "module": "commonjs",
     "moduleResolution": "node",
-    "allowJs": true,
-    "checkJs": true,
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
@@ -17,15 +15,9 @@
     "types": ["node"]
   },
   "include": [
-    "*.cjs",
-    "*.js",
     "src/**/*.ts",
-    "src/**/*.tsx",
-    "scripts/**/*.cjs",
-    "scripts/**/*.js",
     "scripts/**/*.ts",
-    "checks/**/*.cjs",
     "checks/**/*.ts"
   ],
-  "exclude": ["node_modules", "dist", "release-dist", "test-results", "playwright-report"]
+  "exclude": ["node_modules", "build", "dist", "release-dist", "test-results", "playwright-report"]
 }

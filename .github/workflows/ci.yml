@@ -221,7 +221,7 @@ jobs:
         working-directory: desktop
         run: |
           if [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || true) == 1 ]]; then
-            binary=$(realpath "dist/acpc-linux-$(node -p 'process.arch')/acpc")
+            binary=$(realpath "dist/linux-unpacked/acpc")
             sudo --non-interactive apparmor_parser -r <<EOF
           abi <abi/4.0>,
           include <tunables/global>

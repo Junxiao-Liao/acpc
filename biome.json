@@ -11,8 +11,6 @@
     "includes": [
       "web/src/**",
       "web/checks/**",
-      "desktop/*.cjs",
-      "desktop/launcher.js",
       "desktop/src/**",
       "desktop/scripts/**",
       "desktop/checks/**",
@@ -80,13 +78,7 @@
   "overrides": [
     {
       "includes": [
-        "desktop/main.cjs",
-        "desktop/src/main.ts",
-        "desktop/src/main.tsx",
-        "desktop/src/logger.ts",
-        "desktop/package.cjs",
-        "desktop/build_installer.cjs",
-        "web/checks/desk_trace.mjs"
+        "desktop/scripts/build_installer.ts"
       ],
       "linter": {
         "rules": {

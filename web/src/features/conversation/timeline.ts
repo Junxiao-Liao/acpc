@@ -1,5 +1,5 @@
-import { activityKey, formatActor, identifier, modelFromUpdate, record, rootOrchestrationUpdate, updateActivity } from '../../hosted/activityProjection'
-import type { Activity } from '../../hosted/activityProjection'
+import { activityKey, formatActor, identifier, modelFromUpdate, record, rootOrchestrationUpdate, updateActivity } from '../../hosted/projection/activityProjection'
+import type { Activity } from '../../hosted/projection/activityProjection'
 import type { HistoryPage, SessionEvent } from './types'
 
 export type TimelineRow =

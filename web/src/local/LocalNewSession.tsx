@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { Composer } from '../features/conversation/Composer'
+import { Composer } from '../features/conversation/composer/Composer'
 import { clearDraftIfUnchanged, draftKey, getDraft, moveDraft, useDraft, writeDraft } from '../features/conversation/useDraft'
 import { errorMessage, requireData, requireSuccess } from './api'
 import { STRINGS } from '../strings'

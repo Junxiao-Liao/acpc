@@ -1,5 +1,5 @@
-import type { FormDecision, FormView } from '../hosted/formProjection'
-import type { PermissionDecision, PermissionStatus } from '../hosted/permissions'
+import type { FormDecision, FormView } from '../hosted/projection/formProjection'
+import type { PermissionDecision, PermissionStatus } from '../hosted/auth/permissions'
 import { STRINGS } from '../strings'
 import type {
   ModelSearchResult,

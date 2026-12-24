@@ -1,6 +1,6 @@
 module.exports = {
   testDir: 'checks',
-  testMatch: /.*\.spec\.cjs/,
+  testMatch: /.*\.spec\.ts/,
   workers: 1,
   timeout: 60_000,
 }

@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "scripts",
+    "outDir": "build/scripts"
+  },
+  "include": ["scripts/**/*.ts"],
+  "exclude": ["node_modules", "build", "dist", "release-dist", "test-results", "playwright-report"]
+}

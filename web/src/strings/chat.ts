@@ -15,7 +15,6 @@ export const CHAT_STRINGS = {
     effortSuffix: (effort: string) => ` · ${effort}`,
   },
   markdown: {
-    copyButtonHtml: '<pre><button type="button" class="copy-code">Copy</button><code',
     copy: 'Copy',
     copied: 'Copied',
   },
