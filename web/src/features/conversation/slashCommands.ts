@@ -273,15 +273,18 @@ export function projectSlashState(
 ): { commands: SessionCommand[]; harness?: string } {
   let commands = [...(initialCommands ?? [])]
   let harness = initialHarness
-  for (const event of events) {
-    if (event.kind === 'harness_bound') {
-      const next = typeof event.harness_id === 'string' && event.harness_id !== '' ? event.harness_id : undefined
-      if (next !== undefined) {
-        if (harness !== next) commands = []
-        harness = next
-      }
-      continue
+  let lastBindingIndex = -1
+  for (const [index, event] of events.entries()) {
+    if (event.kind !== 'harness_bound') continue
+    const next = typeof event.harness_id === 'string' && event.harness_id !== '' ? event.harness_id : undefined
+    if (next !== undefined) {
+      harness = next
+      lastBindingIndex = index
     }
+  }
+  if (harness !== initialHarness) commands = []
+  for (const [index, event] of events.entries()) {
+    if (index <= lastBindingIndex) continue
     if ((event.kind !== 'agent_update' && event.kind !== 'orchestration_update') || !scopedRoot(event, logicalId)) continue
     const update = objectRecord(event.update)
     if (update?.sessionUpdate !== 'available_commands_update') continue
