@@ -46,6 +46,50 @@ rust-i18n = "4"
 process-wrap = { version = "10", default-features = false, features = ["tokio1", "process-group", "job-object", "creation-flags", "kill-on-drop"] }
 windows = { version = "0.62", features = ["Win32_System_Threading"] }
 
+[workspace.lints.rust]
+unsafe_code = "forbid"
+dead_code = "deny"
+unused_imports = "deny"
+unused_must_use = "deny"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "warn"
+exit = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+too_many_lines = "deny"
+too_many_arguments = "deny"
+cognitive_complexity = "deny"
+excessive_nesting = "deny"
+type_complexity = "deny"
+large_enum_variant = "deny"
+large_futures = "deny"
+clone_on_ref_ptr = "deny"
+needless_pass_by_value = "warn"
+redundant_clone = "deny"
+manual_let_else = "deny"
+match_wildcard_for_single_variants = "deny"
+wildcard_imports = "deny"
+implicit_clone = "deny"
+inefficient_to_string = "deny"
+str_to_string = "warn"
+semicolon_if_nothing_returned = "deny"
+explicit_iter_loop = "deny"
+flat_map_option = "deny"
+map_unwrap_or = "deny"
+await_holding_lock = "deny"
+mutex_atomic = "deny"
+rc_mutex = "deny"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

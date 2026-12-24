@@ -3,6 +3,9 @@ name = "acpc-core"
 version.workspace = true
 edition.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 acpc-protocol = { path = "../protocol" }
 anyhow.workspace = true
