@@ -65,12 +65,30 @@ fn dispatch_theme(state: &mut TuiState, arg: &str) -> UiAction {
     UiAction::None
 }
 
+pub fn record_prompt_history(state: &mut TuiState, text: &str) {
+    if state.history.last().map(String::as_str) == Some(text) {
+        return;
+    }
+    state.history.push(text.to_owned());
+    if state.history.len() > 100 {
+        state.history.remove(0);
+    }
+    if let Some(store) = state.history_store.clone() {
+        let cwd = state.local_cwd.to_string_lossy().into_owned();
+        let prompt = text.to_owned();
+        tokio::spawn(async move {
+            let _ = store.append_prompt_history(&cwd, &prompt).await;
+        });
+    }
+}
+
 pub fn dispatch_slash_selection(state: &mut TuiState, chosen: &SlashMatch) -> UiAction {
     if matches!(
         &chosen.unified.source,
         acpc_core::slash_commands::SlashCommandSource::Harness { .. }
     ) {
         state.scroll_transcript_bottom();
+        record_prompt_history(state, &chosen.unified.dispatch_text);
         return UiAction::SubmitPrompt(chosen.unified.dispatch_text.clone());
     }
     dispatch_composer_line(state, &chosen.unified.dispatch_text)

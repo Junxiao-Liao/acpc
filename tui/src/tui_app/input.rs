@@ -559,19 +559,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             if text.is_empty() {
                 return UiAction::None;
             }
-            if state.history.last().map(String::as_str) != Some(text.as_str()) {
-                state.history.push(text.clone());
-                if state.history.len() > 100 {
-                    state.history.remove(0);
-                }
-                if let Some(store) = state.history_store.clone() {
-                    let cwd = state.local_cwd.to_string_lossy().into_owned();
-                    let prompt = text.clone();
-                    tokio::spawn(async move {
-                        let _ = store.append_prompt_history(&cwd, &prompt).await;
-                    });
-                }
-            }
+            crate::tui_app::composer_commands::record_prompt_history(state, &text);
             dispatch_composer_line(state, &text)
         }
         KeyCode::Backspace => {
