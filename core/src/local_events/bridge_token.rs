@@ -49,25 +49,8 @@ fn token_path(dir: &Path) -> std::path::PathBuf {
 
 fn write_token_file(dir: &Path, token: &str) -> anyhow::Result<()> {
     let path = token_path(dir);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&path)
-            .and_then(|mut file| std::io::Write::write_all(&mut file, token.as_bytes()))
-            .with_context(|| "bridge token write failed")?;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
-            .with_context(|| "bridge token permission update failed")?;
-    }
-    #[cfg(not(unix))]
-    {
-        std::fs::write(&path, token.as_bytes()).with_context(|| "bridge token write failed")?;
-    }
+    crate::private_fs::write_private_file(&path, token.as_bytes())
+        .with_context(|| "bridge token write failed")?;
     Ok(())
 }
 

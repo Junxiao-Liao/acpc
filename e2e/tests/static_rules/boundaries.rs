@@ -267,8 +267,9 @@ fn cross_platform_control_violations(
     )
     .expect("platform command pattern");
     let mut violations = Vec::new();
+    let nix_pattern = regex::Regex::new(r"\bnix::").expect("nix platform pattern");
     for source in production {
-        if source.text.contains("nix::") {
+        if nix_pattern.is_match(&source.text) {
             violations.push(format!(
                 "{}: nix platform control is forbidden in production crates",
                 source.relative
@@ -377,7 +378,8 @@ fn disk_safety_violations(root: &Path, production: &[SourceFile]) -> Vec<String>
 }
 
 fn write_boundary_allowed(relative: &str) -> bool {
-    relative.starts_with("core/src/db/")
+    relative == "core/src/private_fs.rs"
+        || relative.starts_with("core/src/db/")
         || relative.starts_with("core/src/local_events/")
         || relative.starts_with("host-server/src/hosted_runtime/")
         || relative.ends_with("core/src/diagnostics/sink.rs")

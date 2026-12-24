@@ -13,6 +13,7 @@ pub mod local_events;
 mod logical_resume;
 pub mod model_effort;
 pub mod orchestration;
+pub mod private_fs;
 pub mod peer;
 pub mod prompts;
 pub mod registry;
