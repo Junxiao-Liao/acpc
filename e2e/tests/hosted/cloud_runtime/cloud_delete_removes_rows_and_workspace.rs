@@ -174,7 +174,7 @@ async fn seed_probe_rows(
             "VALUES ('{owner}', '{project}', 'probe-harness', 'probe-model');",
             "INSERT INTO project_files (owner, project_id, id, name, content, created_at_ms) ",
             "VALUES ('{owner}', '{project}', 'probe-file', 'probe.md', 'probe content', 1);"
-        )))
+        ), owner = owner, chat = chat, project = project))
         .await?;
     Ok(())
 }
