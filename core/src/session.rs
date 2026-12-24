@@ -28,6 +28,8 @@ use strings::{
 
 mod strings;
 
+const STEER_RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
+
 #[derive(Debug)]
 pub(crate) enum SteerOutcome {
     Accepted(String),
@@ -210,7 +212,7 @@ impl Session {
             };
             let mut cancel_requested = false;
             let mut cancel_deadline = None::<Instant>;
-            let mut steer_inflight = None::<(Value, String)>;
+            let mut steer_inflight = None::<(Value, String, Instant)>;
             let mut steer_waiting = VecDeque::<String>::new();
             loop {
                 if version == Version::V2
@@ -247,7 +249,13 @@ impl Session {
                                 let _ = id;
                                 report_steer(&steer_tx, SteerOutcome::Accepted(text));
                             }
-                            Ok(id) => steer_inflight = Some((Value::from(id), text)),
+                            Ok(id) => {
+                                steer_inflight = Some((
+                                    Value::from(id),
+                                    text,
+                                    Instant::now() + STEER_RESPONSE_TIMEOUT,
+                                ));
+                            }
                             Err(_) => report_steer(&steer_tx, SteerOutcome::Rejected(text)),
                         }
                         continue;
@@ -281,14 +289,44 @@ impl Session {
                     }, if cancel_deadline.is_some() => {
                         return Err(anyhow!(t!(CANCELLED_PROMPT_UNFINISHED).to_string()));
                     }
+                    _ = async {
+                        if let Some((_, _, deadline)) = steer_inflight.as_ref() {
+                            sleep_until(*deadline).await;
+                        }
+                    }, if steer_inflight.is_some() => {
+                        let Some((_, text, _)) = steer_inflight.take() else {
+                            continue;
+                        };
+                        report_steer(&steer_tx, SteerOutcome::Rejected(text));
+                        if let Some(next) = steer_waiting.pop_front() {
+                            match start_steer_request(
+                                &mut self.peer,
+                                &self.native_id,
+                                &next,
+                                steer_method,
+                            )
+                            .await
+                            {
+                                Ok(id) => {
+                                    steer_inflight = Some((
+                                        Value::from(id),
+                                        next,
+                                        Instant::now() + STEER_RESPONSE_TIMEOUT,
+                                    ));
+                                }
+                                Err(_) => report_steer(&steer_tx, SteerOutcome::Rejected(next)),
+                            }
+                        }
+                        continue;
+                    }
                 };
                 match message {
                     RpcMessage::Response { id, outcome }
                         if steer_inflight
                             .as_ref()
-                            .is_some_and(|(expected, _)| expected == &id) =>
+                            .is_some_and(|(expected, _, _)| expected == &id) =>
                     {
-                        let Some((_, text)) = steer_inflight.take() else {
+                        let Some((_, text, _)) = steer_inflight.take() else {
                             continue;
                         };
                         let accepted = outcome
@@ -325,7 +363,13 @@ impl Session {
                             )
                             .await
                             {
-                                Ok(id) => steer_inflight = Some((Value::from(id), next)),
+                                Ok(id) => {
+                                    steer_inflight = Some((
+                                        Value::from(id),
+                                        next,
+                                        Instant::now() + STEER_RESPONSE_TIMEOUT,
+                                    ));
+                                }
                                 Err(_) => report_steer(&steer_tx, SteerOutcome::Rejected(next)),
                             }
                         }
