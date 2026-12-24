@@ -136,6 +136,9 @@ impl AppEventLoop {
 
     async fn follow_active_session(&mut self) {
         let active_id = self.active.as_ref().map(|live| live.logical_session_id);
+        if self.subscription_failed_for != active_id {
+            self.subscription_failed_for = None;
+        }
         if self.event_subscription.as_ref().map(|(id, _)| *id) != active_id {
             self.event_subscription = None;
         }
