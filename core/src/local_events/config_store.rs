@@ -6,8 +6,8 @@ use anyhow::ensure;
 use super::database::{LocalEventStore, immediate_transaction, now_ms};
 use super::orm;
 use crate::registry::{
-    DelegationPolicy, FusionProfile, HandoffPolicy, Harness, LocalSettings, Registry, TierMode,
-    validate_harness_id, validate_profile_name,
+    DelegationPolicy, FusionProfile, HandoffPolicy, Harness, LocalSettings, Registry,
+    StorageSettings, TierMode, validate_harness_id, validate_profile_name,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -270,6 +270,14 @@ fn settings_from_row(row: orm::LocalSettingsRow) -> anyhow::Result<LocalSettings
         bridge_enabled: row.bridge_enabled,
         delegation_timeout_secs: u64::try_from(row.delegation_timeout_secs)
             .unwrap_or_else(|_| crate::registry::default_delegation_timeout_secs()),
+        storage: StorageSettings {
+            max_sessions: u64::try_from(row.storage_max_sessions)
+                .unwrap_or(StorageSettings::default().max_sessions),
+            max_session_age_days: u64::try_from(row.storage_max_session_age_days)
+                .unwrap_or(StorageSettings::default().max_session_age_days),
+            max_db_bytes: u64::try_from(row.storage_max_db_bytes)
+                .unwrap_or(StorageSettings::default().max_db_bytes),
+        },
     })
 }
 
@@ -420,6 +428,11 @@ async fn save_settings_tx(db: &mut toasty::Db, settings: LocalSettings) -> anyho
         .bridge_origin(nullable_text(settings.bridge_origin.as_deref()))
         .bridge_enabled(settings.bridge_enabled)
         .delegation_timeout_secs(i64::try_from(settings.delegation_timeout_secs).unwrap_or(600))
+        .storage_max_sessions(i64::try_from(settings.storage.max_sessions).unwrap_or(i64::MAX))
+        .storage_max_session_age_days(
+            i64::try_from(settings.storage.max_session_age_days).unwrap_or(i64::MAX),
+        )
+        .storage_max_db_bytes(i64::try_from(settings.storage.max_db_bytes).unwrap_or(i64::MAX))
         .exec(&mut transaction)
         .await?;
     for (tier, harness, model) in [

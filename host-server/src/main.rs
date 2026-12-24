@@ -128,6 +128,7 @@ async fn main() -> anyhow::Result<()> {
         .transpose()?;
     println!("Listening: http://{address}");
     std::io::stdout().flush()?;
+    let retention = store.spawn_retention_maintenance();
     let (cause_tx, cause_rx) = tokio::sync::oneshot::channel();
     let (shutdown_started, shutdown_watch) = tokio::sync::watch::channel(false);
     let result = {
@@ -140,6 +141,8 @@ async fn main() -> anyhow::Result<()> {
         }
     };
     state.stop_local_sessions().await;
+    retention.abort();
+    let _ = retention.await;
     store.checkpoint_wal().await;
     result?;
     if let Ok(Some(Err(error))) = cause_rx.await {

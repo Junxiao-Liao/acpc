@@ -110,6 +110,11 @@ export type HarnessProbeReply =
 export type TierMode = 'solo' | 'two_tier' | 'three_tier'
 export type DelegationPolicy = 'flexible' | 'coordinator'
 export type HandoffPolicy = { summarize_with: string; minimum_events: number }
+export type StorageSettings = {
+  max_sessions?: number
+  max_session_age_days?: number
+  max_db_bytes?: number
+}
 export type LocalSettings = {
   tier_mode: TierMode
   lead_harness: string | null
@@ -123,6 +128,7 @@ export type LocalSettings = {
   approval_mode?: string
   theme?: string
   delegation_timeout_secs?: number
+  storage?: StorageSettings
   handoff: HandoffPolicy | null
   additional_directories: string[]
 }
