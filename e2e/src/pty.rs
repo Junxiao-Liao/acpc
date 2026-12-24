@@ -6,6 +6,8 @@ use base64::Engine as _;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use tokio::sync::Notify;
 
+const RAW_OUTPUT_TAIL_BYTES: usize = 2048;
+
 struct CursorQueryScanner {
     matched: usize,
 }
@@ -111,6 +113,7 @@ pub struct PtySession {
     parser: Arc<Mutex<vt100::Parser>>,
     tap: Arc<Mutex<Osc52Tap>>,
     capture: Arc<Mutex<Vec<u8>>>,
+    tail: Arc<Mutex<Vec<u8>>>,
     notify: Arc<Notify>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
@@ -172,11 +175,13 @@ impl PtySession {
         )));
         let tap = Arc::new(Mutex::new(Osc52Tap::new()));
         let capture = Arc::new(Mutex::new(Vec::new()));
+        let tail = Arc::new(Mutex::new(Vec::new()));
         let notify = Arc::new(Notify::new());
         let inner = PtySession {
             parser: Arc::clone(&parser),
             tap: Arc::clone(&tap),
             capture: Arc::clone(&capture),
+            tail: Arc::clone(&tail),
             notify: Arc::clone(&notify),
             writer: Arc::clone(&writer),
             child: Mutex::new(child),
@@ -189,6 +194,7 @@ impl PtySession {
             let parser_task = Arc::clone(&parser);
             let tap_task = Arc::clone(&tap);
             let capture_task = Arc::clone(&capture);
+            let tail_task = Arc::clone(&tail);
             let notify_task = Arc::clone(&notify);
             let writer_task = Arc::clone(&writer);
             let mut query_scanner = CursorQueryScanner::new();
@@ -209,6 +215,23 @@ impl PtySession {
                             captured.extend_from_slice(bytes);
                         }
                         drop(captured);
+                        {
+                            let mut tail = tail_task
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            if bytes.len() >= RAW_OUTPUT_TAIL_BYTES {
+                                tail.clear();
+                                tail.extend_from_slice(
+                                    &bytes[bytes.len() - RAW_OUTPUT_TAIL_BYTES..],
+                                );
+                            } else {
+                                tail.extend_from_slice(bytes);
+                                let overflow = tail.len().saturating_sub(RAW_OUTPUT_TAIL_BYTES);
+                                if overflow > 0 {
+                                    tail.drain(..overflow);
+                                }
+                            }
+                        }
                         tap_task
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -298,17 +321,19 @@ impl PtySessionHandle {
             let terminal = parser.screen();
             (terminal.contents(), terminal.cursor_position())
         };
-        let capture = self
+        let capture_len = self
             .inner
             .capture
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len();
+        let tail = self
+            .inner
+            .tail
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
-        let capture_len = capture.len();
-        let tail_start = capture_len.saturating_sub(2048);
-        let raw_tail: String = String::from_utf8_lossy(&capture[tail_start..])
-            .escape_default()
-            .collect();
+        let raw_tail: String = String::from_utf8_lossy(&tail).escape_default().collect();
         let numbered = screen
             .lines()
             .enumerate()
@@ -318,7 +343,7 @@ impl PtySessionHandle {
         format!(
             concat!(
                 "pty diagnostics: size={}x{} cursor=(row {}, col {}) elapsed={:?} child={}",
-                "\nnumbered screen:\n{}\nraw output tail ({} bytes captured):\n{}"
+                "\nnumbered screen:\n{}\nraw output tail (last {} of {} captured bytes):\n{}"
             ),
             self.inner.cols,
             self.inner.rows,
@@ -327,6 +352,7 @@ impl PtySessionHandle {
             self.inner.started.elapsed(),
             self.child_status(),
             numbered,
+            tail.len(),
             capture_len,
             raw_tail
         )
