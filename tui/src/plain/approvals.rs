@@ -6,6 +6,7 @@ use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::events::Event;
 use serde_json::Value;
 use std::future::Future;
+use std::io;
 
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
@@ -39,7 +40,7 @@ pub(crate) async fn run_queued_turn(
     lines: &mut TerminalInput,
     input: TurnInput<'_>,
     input_locked: bool,
-    display: impl FnMut(Value),
+    display: impl FnMut(Value) -> io::Result<()>,
 ) -> anyhow::Result<Option<String>> {
     let prompt = session_output::queued_prompt(session, turn, input, display);
     drive_queued_turn(prompt, turn, lines, input, input_locked).await

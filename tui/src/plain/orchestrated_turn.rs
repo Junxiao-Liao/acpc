@@ -118,7 +118,7 @@ impl TurnDisplay<'_> {
             write_stderr_line(card);
         }
         if is_lead_update(&event, self.root_scope) {
-            display_text(&self.text.push(&event.update));
+            display_text(&self.text.push(&event.update))?;
         } else if self.detail_full.load(Ordering::Relaxed)
             && let Some(chunk) = stream_text(&event.update)
         {

@@ -100,7 +100,7 @@ async fn record_and_show(
         write_stderr_line(card);
     }
     match rendered {
-        Some(text) if lead_scoped => display_text(&text),
+        Some(text) if lead_scoped => display_text(&text)?,
         Some(text) => write_stderr_text(text),
         None => {}
     }

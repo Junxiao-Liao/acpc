@@ -1,10 +1,11 @@
+use std::io::{self, Write};
+
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::orchestration::OrchestrationConfig;
 use acpc_core::{LocalEventStore, Session};
 use uuid::Uuid;
 
 use super::interactive_session::InteractiveSession;
-use crate::cli::terminal_output::write_stdout_text;
 use crate::terminal_session::TerminalSessionContext;
 use crate::terminal_text::TerminalText;
 use crate::{orchestration_output, session_output};
@@ -66,8 +67,12 @@ async fn run_oneshot(
     .await
 }
 
-pub(super) fn display_text(text: &str) {
-    if !text.is_empty() {
-        let _ = write_stdout_text(text);
+pub(super) fn display_text(text: &str) -> io::Result<()> {
+    if text.is_empty() {
+        return Ok(());
     }
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(text.as_bytes())?;
+    let _ = stdout.flush();
+    Ok(())
 }

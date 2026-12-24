@@ -1,3 +1,5 @@
+use std::io;
+
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome};
 use acpc_core::{LocalEventStore, Session};
@@ -14,7 +16,7 @@ pub(crate) async fn prompt(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     text: &str,
-    mut display_update: impl FnMut(Value),
+    mut display_update: impl FnMut(Value) -> io::Result<()>,
     broker: Option<&DecisionBroker>,
 ) -> anyhow::Result<()> {
     store
@@ -70,7 +72,7 @@ pub(crate) async fn queued_prompt(
     session: &mut Session,
     turn: &QueuedTurn,
     input: TurnInput<'_>,
-    mut display_update: impl FnMut(Value),
+    mut display_update: impl FnMut(Value) -> io::Result<()>,
 ) -> anyhow::Result<()> {
     let prompt_cancellation = turn.cancellation.child_token();
     let write_cancellation = prompt_cancellation.clone();
@@ -109,7 +111,7 @@ async fn record_update(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     update: Value,
-    display_update: &mut impl FnMut(Value),
+    display_update: &mut impl FnMut(Value) -> io::Result<()>,
 ) -> anyhow::Result<()> {
     store
         .append(
@@ -119,6 +121,6 @@ async fn record_update(
             },
         )
         .await?;
-    display_update(update);
+    display_update(update)?;
     Ok(())
 }
