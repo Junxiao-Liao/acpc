@@ -1,4 +1,49 @@
 use super::support::*;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+struct WalSampler {
+    stop: Arc<AtomicBool>,
+    maximum: Arc<AtomicU64>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl WalSampler {
+    fn start(world: &AcpcWorld) -> Self {
+        let path = world.data_dir.join("acpc.db-wal");
+        let stop = Arc::new(AtomicBool::new(false));
+        let maximum = Arc::new(AtomicU64::new(0));
+        let thread_stop = Arc::clone(&stop);
+        let thread_maximum = Arc::clone(&maximum);
+        let thread = std::thread::spawn(move || {
+            while !thread_stop.load(Ordering::Relaxed) {
+                let len = std::fs::metadata(&path)
+                    .map(|metadata| metadata.len())
+                    .unwrap_or(0);
+                thread_maximum.fetch_max(len, Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        Self {
+            stop,
+            maximum,
+            thread: Some(thread),
+        }
+    }
+
+    fn maximum(&self) -> u64 {
+        self.maximum.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for WalSampler {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
 
 fn burst_pieces() -> Vec<String> {
     (0..64)
@@ -56,10 +101,11 @@ async fn wal_stays_bounded_during_large_burst_and_truncates_on_clean_close() -> 
         "--prompt",
         "wal burst",
     ]);
+    let sampler = WalSampler::start(&world);
     let process = CliSession::spawn_command(command)?;
     process.wait_stdout("WALBURST", 64, 20).await?;
     wait_agent_update_count(&world, 64).await?;
-    let active_wal = wal_len(&world);
+    let active_wal = sampler.maximum();
     assert!(
         active_wal <= 9 * 1024 * 1024,
         "active WAL exceeded the bounded checkpoint ceiling: {active_wal} bytes"
@@ -94,7 +140,8 @@ async fn auto_vacuum_mode(data_dir: &Path) -> anyhow::Result<i64> {
 }
 
 #[tokio::test]
-async fn non_text_update_burst_is_coalesced_without_loss_and_database_uses_incremental_vacuum() -> anyhow::Result<()> {
+async fn non_text_update_burst_is_coalesced_without_loss_and_database_uses_incremental_vacuum()
+-> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let usage_count = 192usize;
     let mut steps: Vec<Step> = (0..usage_count)

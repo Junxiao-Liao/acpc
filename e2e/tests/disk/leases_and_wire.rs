@@ -51,7 +51,8 @@ async fn clean_close_unlinks_session_leases_and_startup_sweeps_stale_files() -> 
 }
 
 #[tokio::test]
-async fn startup_sweep_preserves_locked_leases_but_removes_unlocked_deleted_sessions() -> anyhow::Result<()> {
+async fn startup_sweep_preserves_locked_leases_but_removes_unlocked_deleted_sessions()
+-> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let lease_id = Uuid::new_v4();
     let file = create_lease_file(&world, lease_id)?;
@@ -110,7 +111,8 @@ async fn wire_trace_count_cap_evicts_oldest_before_creating_a_new_trace() -> any
 }
 
 #[tokio::test]
-async fn wire_trace_total_byte_cap_evicts_seeded_traces_before_creating_a_new_trace() -> anyhow::Result<()> {
+async fn wire_trace_total_byte_cap_evicts_seeded_traces_before_creating_a_new_trace()
+-> anyhow::Result<()> {
     let world = AcpcWorld::new();
     world.seed_fake_harness("wire-bytes", &simple_scenario("wire bytes"));
     seed_wire_files(&world, 8 * 1024 * 1024)?;

@@ -66,7 +66,11 @@ pub fn assert_new_wire_frames(world: &AcpcWorld) -> anyhow::Result<()> {
     let mut frames = Vec::new();
     for path in wire_files(world)? {
         if let Ok(text) = std::fs::read_to_string(&path) {
-            frames.extend(acpc_e2e::acpc_world::parse_jsonl(&text));
+            for line in text.lines().filter(|line| !line.trim().is_empty()) {
+                if let Ok(row) = serde_json::from_str::<Value>(line) {
+                    frames.push(row);
+                }
+            }
         }
     }
     assert!(

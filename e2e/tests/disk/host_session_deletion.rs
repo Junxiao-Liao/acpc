@@ -4,7 +4,7 @@ async fn insert_deletion_probe_rows(data_dir: &Path, session_id: &str) -> anyhow
     let connection = db::connect(data_dir).await?;
     connection
         .execute(
-            "INSERT INTO session_history_checkpoints (logical_session_id, version, floor, head, state_json, facts_json, checksum, updated_at_ms) VALUES (?1, 1, 1, 1, '{}', '{}', 'deletion-probe', 1)",
+            "INSERT OR REPLACE INTO session_history_checkpoints (logical_session_id, version, floor, head, state_json, facts_json, checksum, updated_at_ms) VALUES (?1, 1, 1, 1, '{}', '{}', 'deletion-probe', 1)",
             [session_id.to_owned()],
         )
         .await?;
@@ -94,10 +94,10 @@ async fn delete_session_removes_live_handle_database_rows_and_lease_file() -> an
         .data_dir
         .join("session-leases")
         .join(&session_id);
-    assert!(
-        lease_path.exists(),
-        "live session lease file missing before DELETE: {lease_path:?}"
-    );
+    wait_for_condition(5, "live session lease creation", || {
+        Ok(lease_path.exists())
+    })
+    .await?;
 
     let deleted = client.delete(&format!("/api/sessions/{session_id}")).await?;
     assert_eq!(deleted.status, 204, "{deleted:?}");

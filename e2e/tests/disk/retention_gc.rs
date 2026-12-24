@@ -106,7 +106,8 @@ async fn wait_for_retention_prune(data_dir: &Path, session_id: &str) -> anyhow::
 }
 
 #[tokio::test]
-async fn retention_gc_prunes_expired_inactive_sessions_without_touching_recent_or_locked_rows() -> anyhow::Result<()> {
+async fn retention_gc_prunes_expired_inactive_sessions_without_touching_recent_or_locked_rows()
+-> anyhow::Result<()> {
     let world = AcpcWorld::new();
     db::seed_legacy_v0(&world.data_dir).await?;
     let now = now_ms()?;
@@ -146,7 +147,8 @@ async fn retention_gc_prunes_expired_inactive_sessions_without_touching_recent_o
 }
 
 #[tokio::test]
-async fn retention_gc_enforces_session_count_cap_by_pruning_oldest_inactive_rows() -> anyhow::Result<()> {
+async fn retention_gc_enforces_session_count_cap_by_pruning_oldest_inactive_rows()
+-> anyhow::Result<()> {
     let world = AcpcWorld::new();
     db::seed_legacy_v0(&world.data_dir).await?;
     let base = now_ms()? - 3_600_000;

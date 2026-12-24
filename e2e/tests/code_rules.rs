@@ -113,7 +113,7 @@ fn walk_files(root: &Path) -> Vec<PathBuf> {
 
 fn e2e_layout_violations(root: &Path) -> Vec<String> {
     let tests = root.join("e2e").join("tests");
-    let domains = ["host", "hosted", "orchestration", "session", "tui"];
+    let domains = ["disk", "host", "hosted", "orchestration", "session", "tui"];
     let mut violations = Vec::new();
     for entry in std::fs::read_dir(&tests).expect("read e2e tests") {
         let entry = entry.expect("read e2e test entry");
