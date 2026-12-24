@@ -1,10 +1,9 @@
 use super::support::*;
 
-async fn drive_compaction_reuse(
+async fn post_turns_until_capacity(
     host: &CloudHost,
     chat: &str,
     token: &str,
-    runtime_dir: &std::path::Path,
 ) -> anyhow::Result<i64> {
     let mut head = 0;
     for index in 0..16 {
@@ -28,7 +27,10 @@ async fn drive_compaction_reuse(
         head += turn_len(&turn);
     }
     ensure!(head > 0, "no compaction turn committed");
-    let entries = read_jsonl(&runtime_dir.join("prompts.jsonl"))?;
+    Ok(head)
+}
+
+fn assert_summary_reached_a_prompt(entries: &[Value]) -> anyhow::Result<()> {
     let conversation_entries: Vec<&Value> = entries
         .iter()
         .filter(|entry| entry.get("conversation_summary").is_some())
@@ -46,6 +48,18 @@ async fn drive_compaction_reuse(
         }),
         "compaction summary was not used"
     );
+    Ok(())
+}
+
+async fn drive_compaction_reuse(
+    host: &CloudHost,
+    chat: &str,
+    token: &str,
+    runtime_dir: &std::path::Path,
+) -> anyhow::Result<i64> {
+    let mut head = post_turns_until_capacity(host, chat, token).await?;
+    let entries = read_jsonl(&runtime_dir.join("prompts.jsonl"))?;
+    assert_summary_reached_a_prompt(&entries)?;
     let summarized = entries
         .iter()
         .filter(|entry| entry.get("message") == Some(&json!("summary")))

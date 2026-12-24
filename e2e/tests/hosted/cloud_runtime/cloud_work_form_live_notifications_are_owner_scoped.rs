@@ -13,6 +13,43 @@ pub fn json_truthy(value: Option<&Value>) -> bool {
     }
 }
 
+async fn wait_for_form_attention(
+    host: &CloudHost,
+    token: &str,
+    work: &str,
+) -> anyhow::Result<String> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut form_id = None;
+    let mut last_attention = Value::Null;
+    while Instant::now() < deadline {
+        let (status, attention) = host
+            .api_json(Method::GET, "/api/attention", token, None)
+            .await?;
+        ensure!(status == StatusCode::OK, "{status} {attention}");
+        last_attention = attention.clone();
+        if let Some(forms) = attention.as_array().map(|items| {
+            items
+                .iter()
+                .filter(|item| {
+                    item.get("kind") == Some(&json!("work"))
+                        && item.get("id") == Some(&json!(work))
+                        && item.get("type") == Some(&json!("form"))
+                })
+                .collect::<Vec<_>>()
+        }) && let Some(form) = forms.first()
+        {
+            form_id = form
+                .get("decision_id")
+                .and_then(Value::as_str)
+                .filter(|decision| !decision.is_empty())
+                .map(str::to_owned);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    form_id.context(format!("form attention missing: {last_attention}"))
+}
+
 #[tokio::test]
 async fn cloud_work_form_live_notifications_are_owner_scoped() -> anyhow::Result<()> {
     if !cloud_enabled() {
@@ -53,36 +90,7 @@ async fn cloud_work_form_live_notifications_are_owner_scoped() -> anyhow::Result
         )
         .await?;
     ensure!(status == StatusCode::ACCEPTED, "{status} {accepted}");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let mut form_id = None;
-    let mut last_attention = Value::Null;
-    while Instant::now() < deadline {
-        let (status, attention) = host
-            .api_json(Method::GET, "/api/attention", &token, None)
-            .await?;
-        ensure!(status == StatusCode::OK, "{status} {attention}");
-        last_attention = attention.clone();
-        if let Some(forms) = attention.as_array().map(|items| {
-            items
-                .iter()
-                .filter(|item| {
-                    item.get("kind") == Some(&json!("work"))
-                        && item.get("id") == Some(&json!(work))
-                        && item.get("type") == Some(&json!("form"))
-                })
-                .collect::<Vec<_>>()
-        }) && let Some(form) = forms.first()
-        {
-            form_id = form
-                .get("decision_id")
-                .and_then(Value::as_str)
-                .filter(|decision| !decision.is_empty())
-                .map(str::to_owned);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let form_id = form_id.context(format!("form attention missing: {last_attention}"))?;
+    let form_id = wait_for_form_attention(host, &token, &work).await?;
     let data = expect_sse_data(&mut owner_live, "live_changed", SSE_WINDOW).await?;
     ensure!(data == json!({}), "{data}");
     let form_path = format!("/api/works/{work}/forms/{form_id}");

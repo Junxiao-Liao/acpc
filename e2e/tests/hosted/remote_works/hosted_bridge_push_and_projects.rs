@@ -1,4 +1,9 @@
+use super::cloud_projects::{
+    assert_project_chat_refuses_switch_without_runtime, assert_project_file_round_trip,
+    create_project_with_defaults,
+};
 use super::support::*;
+use acpc_e2e::hosted_support::HostedHost;
 
 pub async fn verify_hosted_bridge_push_and_projects() -> anyhow::Result<()> {
     let root = TempDir::new()?;
@@ -35,148 +40,14 @@ pub async fn verify_hosted_bridge_push_and_projects() -> anyhow::Result<()> {
         subscribe.status
     );
 
-    let project = authed(
-        &host,
-        &token,
-        "POST",
-        "/api/cloud/projects",
-        Some(&json!({
-            "title":"Architecture",
-            "instructions":"Be concise",
-            "default_harness":"lh",
-            "default_model":"model-alpha",
-        })),
-    )
-    .await?;
-    ensure!(
-        project.status == StatusCode::CREATED
-            && project
-                .body
-                .as_ref()
-                .is_some_and(|body| body["default_harness"] == "lh"),
-        "project creation failed: {} {:?}",
-        project.status,
-        project.body
-    );
-    let project = project.body.context("missing project record")?;
-    let pid = project["id"]
-        .as_str()
-        .context("missing project id")?
-        .to_owned();
-
-    let updated = authed(
-        &host,
-        &token,
-        "PATCH",
-        &format!("/api/cloud/projects/{pid}"),
-        Some(&json!({
-            "instructions":"Updated guidance",
-            "default_harness":"codex",
-            "default_model":"model-beta",
-        })),
-    )
-    .await?;
-    ensure!(
-        updated.status == StatusCode::OK
-            && updated
-                .body
-                .as_ref()
-                .is_some_and(|body| body["default_harness"] == "codex"),
-        "project update failed: {} {:?}",
-        updated.status,
-        updated.body
-    );
-
-    let added_file = authed(
-        &host,
-        &token,
-        "POST",
-        &format!("/api/cloud/projects/{pid}/files"),
-        Some(&json!({"name":"notes.md","content":"# Design Notes\nKeep modules small."})),
-    )
-    .await?;
-    ensure!(
-        added_file.status == StatusCode::CREATED
-            && added_file
-                .body
-                .as_ref()
-                .is_some_and(|body| body["name"] == "notes.md"),
-        "project file creation failed: {} {:?}",
-        added_file.status,
-        added_file.body
-    );
-    let files = authed(
-        &host,
-        &token,
-        "GET",
-        &format!("/api/cloud/projects/{pid}/files"),
-        None,
-    )
-    .await?;
-    ensure!(
-        files.status == StatusCode::OK
-            && files
-                .body
-                .as_ref()
-                .and_then(Value::as_array)
-                .is_some_and(|rows| rows.len() == 1),
-        "project files mismatch: {} {:?}",
-        files.status,
-        files.body
-    );
-
-    let chat = authed(
-        &host,
-        &token,
-        "POST",
-        "/api/cloud/chats",
-        Some(&json!({"title":"Sprint Review","project_id":pid})),
-    )
-    .await?;
-    ensure!(
-        chat.status == StatusCode::CREATED,
-        "chat creation failed: {} {:?}",
-        chat.status,
-        chat.body
-    );
-    let chat = chat.body.context("missing chat record")?;
-    let cid = chat["id"].as_str().context("missing chat id")?.to_owned();
-
-    let switch = authed(
-        &host,
-        &token,
-        "POST",
-        &format!("/api/cloud/chats/{cid}/switch"),
-        Some(&json!({"harness":"codex","model":"model-beta"})),
-    )
-    .await?;
-    ensure!(
-        switch.status == StatusCode::NOT_FOUND
-            && switch.body == Some(Value::String("hosted runtime unavailable".into())),
-        "unexpected switch response: {} {:?}",
-        switch.status,
-        switch.body
-    );
-    let rejected_events = authed(
-        &host,
-        &token,
-        "GET",
-        &format!("/api/cloud/chats/{cid}/events?after_seq=0"),
-        None,
-    )
-    .await?;
-    ensure!(
-        rejected_events.status == StatusCode::OK && rejected_events.body == Some(json!([])),
-        "unexpected chat events after rejected switch: {} {:?}",
-        rejected_events.status,
-        rejected_events.body
-    );
-
+    let pid = create_project_with_defaults(&host, &token).await?;
+    assert_project_file_round_trip(&host, &token, &pid).await?;
+    assert_project_chat_refuses_switch_without_runtime(&host, &token, &pid).await?;
     run_bridge_scenario(&host, &token, &mut pushes).await
 }
 
 pub async fn authed(
-    host: &acpc_e2e::hosted_support::HostedHost,
+    host: &HostedHost,
     token: &str,
     method: &str,
     path: &str,
@@ -188,7 +59,7 @@ pub async fn authed(
 }
 
 pub async fn snapshot_at_head(
-    host: &acpc_e2e::hosted_support::HostedHost,
+    host: &HostedHost,
     token: &str,
     work_id: Uuid,
     expected_head: i64,
@@ -213,7 +84,7 @@ pub async fn snapshot_at_head(
     anyhow::bail!("snapshot did not reach {expected_head}: {latest:?}")
 }
 
-pub fn work_event(work_id: Uuid, seq: i64, kind: &str, rest: Value) -> Value {
+pub fn work_event(work_id: Uuid, seq: i64, kind: &str, rest: &Value) -> Value {
     let mut event = json!({
         "logical_session_id":work_id,
         "seq":seq,
@@ -232,19 +103,16 @@ pub fn agent_update_event(work_id: Uuid, seq: i64, text: &str) -> Value {
         work_id,
         seq,
         "agent_update",
-        json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}}),
+        &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}}),
     )
 }
 
-pub async fn run_bridge_scenario(
-    host: &acpc_e2e::hosted_support::HostedHost,
+async fn register_bridged_work(
+    host: &HostedHost,
     token: &str,
-    pushes: &mut PushReceiver,
+    bridge: &mut BridgeSocket,
+    work_id: Uuid,
 ) -> anyhow::Result<()> {
-    let work_id = Uuid::new_v4();
-    let perm_id = Uuid::new_v4();
-    let mut bridge = BridgeSocket::connect(host, token).await?;
-
     bridge
         .send_json(&json!({
             "type":"register",
@@ -286,12 +154,21 @@ pub async fn run_bridge_scenario(
         "bridged work leaked into cloud chats: {status} {chats}"
     );
 
+    Ok(())
+}
+
+async fn assert_permission_is_pushed(
+    bridge: &BridgeSocket,
+    pushes: &mut PushReceiver,
+    work_id: Uuid,
+    perm_id: Uuid,
+) -> anyhow::Result<()> {
     bridge
         .send_json(&work_event(
             work_id,
             1,
             "permission_requested",
-            json!({"card":{
+            &json!({"card":{
                 "decision_id":perm_id,
                 "title":"Run tests",
                 "can_approve":true,
@@ -313,6 +190,16 @@ pub async fn run_bridge_scenario(
     );
     ensure!(push.body_len > 86, "push body too small: {push:?}");
 
+    Ok(())
+}
+
+async fn assert_commands_reach_bridge(
+    host: &HostedHost,
+    token: &str,
+    bridge: &mut BridgeSocket,
+    work_id: Uuid,
+    perm_id: Uuid,
+) -> anyhow::Result<()> {
     let mut prompt_received = false;
     let mut perm_received = false;
 
@@ -323,7 +210,7 @@ pub async fn run_bridge_scenario(
         json!({"text":"check bridge"}),
     );
     let first = bridge.next_message().await?;
-    handle_command(&bridge, &first, &mut prompt_received, &mut perm_received).await?;
+    handle_command(bridge, &first, &mut prompt_received, &mut perm_received).await?;
     let (status, reply) = prompt_post.await??;
     ensure!(
         status == StatusCode::ACCEPTED && reply.get("turn_id").is_some(),
@@ -337,7 +224,7 @@ pub async fn run_bridge_scenario(
         json!({"decision":"approve"}),
     );
     let second = bridge.next_message().await?;
-    handle_command(&bridge, &second, &mut prompt_received, &mut perm_received).await?;
+    handle_command(bridge, &second, &mut prompt_received, &mut perm_received).await?;
     let (status, perm_reply) = perm_post.await??;
     ensure!(
         status == StatusCode::OK && perm_reply["status"] == "resolved",
@@ -348,37 +235,10 @@ pub async fn run_bridge_scenario(
         "bridge did not receive both commands: prompt={prompt_received} perm={perm_received}"
     );
 
-    let (status, events) = host
-        .api_json(
-            Method::GET,
-            &format!("/api/works/{work_id}/events?after_seq=0"),
-            token,
-            None,
-        )
-        .await?;
-    ensure!(
-        status == StatusCode::OK
-            && events.as_array().is_some_and(|rows| rows.len() == 1)
-            && events[0]["seq"] == 1,
-        "unexpected events: {status} {events}"
-    );
+    Ok(())
+}
 
-    for seq in 2..4098 {
-        bridge
-            .send_json(&work_event(
-                work_id,
-                seq,
-                "agent_update",
-                json!({"update":{
-                    "sessionUpdate":"agent_message_chunk",
-                    "messageId":"long-tail",
-                    "content":{"type":"text","text":format!("event {seq}")},
-                }}),
-            ))
-            .await?;
-    }
-
-    let snapshot = snapshot_at_head(host, token, work_id, 4097).await?;
+fn assert_snapshot_window(snapshot: &Value, work_id: Uuid) -> anyhow::Result<()> {
     ensure!(
         snapshot["version"] == 1 && snapshot["logical_session_id"] == json!(work_id),
         "unexpected snapshot header: {snapshot}"
@@ -428,12 +288,21 @@ pub async fn run_bridge_scenario(
         state[0]
     );
 
+    Ok(())
+}
+
+async fn assert_duplicate_event_is_ignored(
+    host: &HostedHost,
+    token: &str,
+    bridge: &BridgeSocket,
+    work_id: Uuid,
+) -> anyhow::Result<()> {
     bridge
         .send_json(&work_event(
             work_id,
             4097,
             "agent_update",
-            json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"duplicate"}}}),
+            &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"duplicate"}}}),
         ))
         .await?;
     sleep(Duration::from_millis(250)).await;
@@ -462,6 +331,10 @@ pub async fn run_bridge_scenario(
         snapshot["floor"]
     );
 
+    Ok(())
+}
+
+async fn assert_event_tail(host: &HostedHost, token: &str, work_id: Uuid) -> anyhow::Result<()> {
     let (status, tail) = host
         .api_json(
             Method::GET,
@@ -490,6 +363,55 @@ pub async fn run_bridge_scenario(
         "unexpected events end: {status} {empty}"
     );
 
+    Ok(())
+}
+
+pub async fn run_bridge_scenario(
+    host: &HostedHost,
+    token: &str,
+    pushes: &mut PushReceiver,
+) -> anyhow::Result<()> {
+    let work_id = Uuid::new_v4();
+    let perm_id = Uuid::new_v4();
+    let mut bridge = BridgeSocket::connect(host, token).await?;
+
+    register_bridged_work(host, token, &mut bridge, work_id).await?;
+    assert_permission_is_pushed(&bridge, pushes, work_id, perm_id).await?;
+    assert_commands_reach_bridge(host, token, &mut bridge, work_id, perm_id).await?;
+    let (status, events) = host
+        .api_json(
+            Method::GET,
+            &format!("/api/works/{work_id}/events?after_seq=0"),
+            token,
+            None,
+        )
+        .await?;
+    ensure!(
+        status == StatusCode::OK
+            && events.as_array().is_some_and(|rows| rows.len() == 1)
+            && events[0]["seq"] == 1,
+        "unexpected events: {status} {events}"
+    );
+
+    for seq in 2..4098 {
+        bridge
+            .send_json(&work_event(
+                work_id,
+                seq,
+                "agent_update",
+                &json!({"update":{
+                    "sessionUpdate":"agent_message_chunk",
+                    "messageId":"long-tail",
+                    "content":{"type":"text","text":format!("event {seq}")},
+                }}),
+            ))
+            .await?;
+    }
+
+    let snapshot = snapshot_at_head(host, token, work_id, 4097).await?;
+    assert_snapshot_window(&snapshot, work_id)?;
+    assert_duplicate_event_is_ignored(host, token, &bridge, work_id).await?;
+    assert_event_tail(host, token, work_id).await?;
     bridge
         .send_json(&agent_update_event(work_id, 4100, "gap"))
         .await?;
@@ -552,7 +474,7 @@ pub async fn handle_command(
 }
 
 pub fn spawn_post(
-    host: &acpc_e2e::hosted_support::HostedHost,
+    host: &HostedHost,
     token: &str,
     path: &str,
     body: Value,

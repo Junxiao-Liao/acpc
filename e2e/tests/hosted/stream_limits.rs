@@ -49,7 +49,7 @@ async fn open_ws(
     request
         .headers_mut()
         .insert(header::AUTHORIZATION, format!("Bearer {token}").parse()?);
-    match timeout(DEADLINE, tokio_tungstenite::connect_async(request))
+    match Box::pin(timeout(DEADLINE, tokio_tungstenite::connect_async(request)))
         .await
         .context("hosted websocket handshake timed out")?
     {
@@ -118,6 +118,41 @@ async fn check_stream(mut response: Response) -> anyhow::Result<Response> {
     .await
     .context("missing initial SSE frame")??;
     Ok(response)
+}
+
+async fn assert_revoked_streams_close(
+    mut stream: Response,
+    mut socket: HostedSocket,
+) -> anyhow::Result<()> {
+    timeout(DEADLINE, async {
+        tokio::try_join!(
+            async {
+                while stream.chunk().await?.is_some() {}
+                Ok::<_, anyhow::Error>(())
+            },
+            async {
+                loop {
+                    match socket
+                        .next()
+                        .await
+                        .context("websocket ended without normal close on logout")??
+                    {
+                        Message::Close(Some(frame)) => {
+                            assert_eq!(frame.code, CloseCode::Normal);
+                            break;
+                        }
+                        Message::Ping(_) => socket.flush().await?,
+                        _ => {}
+                    }
+                }
+                Ok::<_, anyhow::Error>(())
+            }
+        )?;
+        Ok::<_, anyhow::Error>(())
+    })
+    .await
+    .context("revoked session streams stayed open")??;
+    Ok(())
 }
 
 #[tokio::test]
@@ -209,37 +244,10 @@ async fn hosted_stream_slots_recover_after_disconnected_clients() -> anyhow::Res
         open_ws(&host, &ws_path, &token).await?,
         Err(StatusCode::UNAUTHORIZED)
     ));
-    let mut stream = active_http
+    let stream = active_http
         .pop()
         .context("SSE stream missing after logout")?;
-    let mut socket = active_ws.pop().context("websocket missing after logout")?;
-    timeout(DEADLINE, async {
-        tokio::try_join!(
-            async {
-                while stream.chunk().await?.is_some() {}
-                Ok::<_, anyhow::Error>(())
-            },
-            async {
-                loop {
-                    match socket
-                        .next()
-                        .await
-                        .context("websocket ended without normal close on logout")??
-                    {
-                        Message::Close(Some(frame)) => {
-                            assert_eq!(frame.code, CloseCode::Normal);
-                            break;
-                        }
-                        Message::Ping(_) => socket.flush().await?,
-                        _ => {}
-                    }
-                }
-                Ok::<_, anyhow::Error>(())
-            }
-        )?;
-        Ok::<_, anyhow::Error>(())
-    })
-    .await
-    .context("revoked session streams stayed open")??;
+    let socket = active_ws.pop().context("websocket missing after logout")?;
+    assert_revoked_streams_close(stream, socket).await?;
     Ok(())
 }

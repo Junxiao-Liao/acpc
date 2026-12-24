@@ -78,6 +78,109 @@ pub async fn launch_local_host(world: &AcpcWorld, token: &str) -> anyhow::Result
     })
 }
 
+async fn assert_login_succeeds_without_leaking(
+    host: &LocalHost,
+    token: &str,
+) -> anyhow::Result<()> {
+    let client = &host.client;
+    let base = &host.base;
+    let (status, login_start) = api_json(
+        client,
+        base,
+        Method::POST,
+        "/api/harnesses/demo/login",
+        token,
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::ACCEPTED, "{login_start}");
+    let attempt_id = login_start["attempt_id"]
+        .as_str()
+        .context("missing login attempt id")?;
+    let mut succeeded = false;
+    for _ in 0..40 {
+        let (status, polled) = api_json(
+            client,
+            base,
+            Method::GET,
+            &format!("/api/harnesses/demo/login/{attempt_id}"),
+            token,
+            None,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK, "{polled}");
+        assert!(
+            !serde_json::to_string(&polled)?.contains("do-not-leak"),
+            "secret env value leaked into login status: {polled}"
+        );
+        if polled["status"]["state"] == "succeeded" {
+            succeeded = true;
+            break;
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    assert!(succeeded, "harness login did not complete");
+
+    Ok(())
+}
+
+async fn assert_model_search_and_switch(
+    host: &LocalHost,
+    token: &str,
+    sid: &str,
+) -> anyhow::Result<()> {
+    let client = &host.client;
+    let base = &host.base;
+    let (status, empty_search) = api_json(
+        client,
+        base,
+        Method::GET,
+        &format!("/api/sessions/{sid}/models?q="),
+        token,
+        None,
+    )
+    .await?;
+    assert!(
+        status == StatusCode::OK
+            && empty_search["matches"]
+                .as_array()
+                .is_some_and(|m| m.len() == 3)
+            && empty_search["total_available"] == 3,
+        "{empty_search}"
+    );
+
+    let (status, found) = api_json(
+        client,
+        base,
+        Method::GET,
+        &format!("/api/sessions/{sid}/models?q=beta"),
+        token,
+        None,
+    )
+    .await?;
+    assert!(
+        status == StatusCode::OK
+            && found["matches"].as_array().is_some_and(|m| m.len() == 1)
+            && found["matches"][0]["id"] == "model-beta",
+        "{found}"
+    );
+
+    let (status, switched) = api_json(
+        client,
+        base,
+        Method::POST,
+        &format!("/api/sessions/{sid}/model"),
+        token,
+        Some(&json!({"model_id":"model-beta"})),
+    )
+    .await?;
+    assert!(
+        status == StatusCode::OK && switched["model_id"] == "model-beta",
+        "{status} {switched}"
+    );
+    Ok(())
+}
+
 pub async fn verify_local_login_models_and_skills() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     seed_demo_harness(&world)?;
@@ -99,43 +202,7 @@ pub async fn verify_local_login_models_and_skills() -> anyhow::Result<()> {
         "{names:?}"
     );
 
-    let (status, login_start) = api_json(
-        client,
-        base,
-        Method::POST,
-        "/api/harnesses/demo/login",
-        &token,
-        None,
-    )
-    .await?;
-    assert_eq!(status, StatusCode::ACCEPTED, "{login_start}");
-    let attempt_id = login_start["attempt_id"]
-        .as_str()
-        .context("missing login attempt id")?;
-    let mut succeeded = false;
-    for _ in 0..40 {
-        let (status, polled) = api_json(
-            client,
-            base,
-            Method::GET,
-            &format!("/api/harnesses/demo/login/{attempt_id}"),
-            &token,
-            None,
-        )
-        .await?;
-        assert_eq!(status, StatusCode::OK, "{polled}");
-        assert!(
-            !serde_json::to_string(&polled)?.contains("do-not-leak"),
-            "secret env value leaked into login status: {polled}"
-        );
-        if polled["status"]["state"] == "succeeded" {
-            succeeded = true;
-            break;
-        }
-        sleep(Duration::from_millis(100)).await;
-    }
-    assert!(succeeded, "harness login did not complete");
-
+    assert_login_succeeds_without_leaking(&host, &token).await?;
     let (status, created) = api_json(
         client,
         base,
@@ -148,53 +215,7 @@ pub async fn verify_local_login_models_and_skills() -> anyhow::Result<()> {
     assert_eq!(status, StatusCode::CREATED, "{created}");
     let sid = created["id"].as_str().context("missing session id")?;
 
-    let (status, empty_search) = api_json(
-        client,
-        base,
-        Method::GET,
-        &format!("/api/sessions/{sid}/models?q="),
-        &token,
-        None,
-    )
-    .await?;
-    assert!(
-        status == StatusCode::OK
-            && empty_search["matches"]
-                .as_array()
-                .is_some_and(|m| m.len() == 3)
-            && empty_search["total_available"] == 3,
-        "{empty_search}"
-    );
-
-    let (status, found) = api_json(
-        client,
-        base,
-        Method::GET,
-        &format!("/api/sessions/{sid}/models?q=beta"),
-        &token,
-        None,
-    )
-    .await?;
-    assert!(
-        status == StatusCode::OK
-            && found["matches"].as_array().is_some_and(|m| m.len() == 1)
-            && found["matches"][0]["id"] == "model-beta",
-        "{found}"
-    );
-
-    let (status, switched) = api_json(
-        client,
-        base,
-        Method::POST,
-        &format!("/api/sessions/{sid}/model"),
-        &token,
-        Some(&json!({"model_id":"model-beta"})),
-    )
-    .await?;
-    assert!(
-        status == StatusCode::OK && switched["model_id"] == "model-beta",
-        "{status} {switched}"
-    );
+    assert_model_search_and_switch(&host, &token, sid).await?;
     Ok(())
 }
 

@@ -1,5 +1,37 @@
 use super::support::*;
 
+async fn assert_both_previews_follow_attempt(
+    host: &CloudHost,
+    chat: &str,
+    token: &str,
+    request_id: Uuid,
+) -> anyhow::Result<()> {
+    let mut first_view = host
+        .open_sse(&format!("/api/cloud/chats/{chat}/preview"), token)
+        .await?;
+    let mut second_view = host
+        .open_sse(&format!("/api/cloud/chats/{chat}/preview"), token)
+        .await?;
+    let mut seen = Vec::<String>::new();
+    let deadline = Instant::now() + SSE_WINDOW;
+    while Instant::now() < deadline && !seen.iter().any(|status| status == "saved") {
+        let data = expect_sse_data(&mut first_view, "preview", SSE_WINDOW).await?;
+        if let Some(status) = data.get("status").and_then(Value::as_str) {
+            seen.push(status.to_owned());
+        }
+    }
+    ensure!(
+        seen.iter()
+            .any(|status| matches!(status.as_str(), "generating" | "saving" | "saved")),
+        "{seen:?}"
+    );
+    let data = expect_sse_data(&mut second_view, "preview", SSE_WINDOW).await?;
+    ensure!(data.get("request_id") == Some(&json!(request_id)), "{data}");
+    drop(first_view);
+    drop(second_view);
+    Ok(())
+}
+
 #[tokio::test]
 async fn cloud_keyed_attempt_preview_retry_and_conflict() -> anyhow::Result<()> {
     if !cloud_enabled() {
@@ -24,29 +56,7 @@ async fn cloud_keyed_attempt_preview_retry_and_conflict() -> anyhow::Result<()> 
         },
     );
     wait_attempt_visible(host, &chat, token, request_id, &["starting", "generating"]).await?;
-    let mut first_view = host
-        .open_sse(&format!("/api/cloud/chats/{chat}/preview"), token)
-        .await?;
-    let mut second_view = host
-        .open_sse(&format!("/api/cloud/chats/{chat}/preview"), token)
-        .await?;
-    let mut seen = Vec::<String>::new();
-    let deadline = Instant::now() + SSE_WINDOW;
-    while Instant::now() < deadline && !seen.iter().any(|status| status == "saved") {
-        let data = expect_sse_data(&mut first_view, "preview", SSE_WINDOW).await?;
-        if let Some(status) = data.get("status").and_then(Value::as_str) {
-            seen.push(status.to_owned());
-        }
-    }
-    ensure!(
-        seen.iter()
-            .any(|status| matches!(status.as_str(), "generating" | "saving" | "saved")),
-        "{seen:?}"
-    );
-    let data = expect_sse_data(&mut second_view, "preview", SSE_WINDOW).await?;
-    ensure!(data.get("request_id") == Some(&json!(request_id)), "{data}");
-    drop(first_view);
-    drop(second_view);
+    assert_both_previews_follow_attempt(host, &chat, token, request_id).await?;
     let (status, committed) = finish_post(handle).await?;
     ensure!(status == StatusCode::OK, "{status} {committed}");
     let final_attempt = wait_attempt_finished(host, &chat, token, request_id).await?;

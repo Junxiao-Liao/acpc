@@ -187,17 +187,10 @@ async fn wait_paths_removed(paths: &[PathBuf]) -> anyhow::Result<()> {
     .context("workspace artifacts were not removed")
 }
 
-#[tokio::test]
-async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace_artifacts()
--> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
-    let (directory, mut fixture, host, token, workspace_root) = boot_workspace_cloud().await?;
-    let foreign = native_login(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+async fn create_project_with_file(host: &CloudHost, token: &str) -> anyhow::Result<String> {
     let project = create_project(
-        &host,
-        &token,
+        host,
+        token,
         json!({"title":"deletion project","instructions":"delete cleanly"}),
     )
     .await?;
@@ -206,7 +199,7 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
         .api_json(
             Method::POST,
             &format!("/api/cloud/projects/{project_id}/files"),
-            &token,
+            token,
             Some(&json!({"name":"notes.md","content":"deletion probe"})),
         )
         .await?;
@@ -214,6 +207,18 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
         (file_status, file_body["name"].as_str()),
         (StatusCode::CREATED, Some("notes.md"))
     );
+    Ok(project_id)
+}
+
+#[tokio::test]
+async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace_artifacts()
+-> anyhow::Result<()> {
+    if !cloud_enabled() {
+        return Ok(());
+    }
+    let (directory, mut fixture, host, token, workspace_root) = boot_workspace_cloud().await?;
+    let foreign = native_login(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let project_id = create_project_with_file(&host, &token).await?;
     let chat = create_chat(
         &host,
         &token,

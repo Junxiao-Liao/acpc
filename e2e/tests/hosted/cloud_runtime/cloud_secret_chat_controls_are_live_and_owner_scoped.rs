@@ -1,5 +1,42 @@
 use super::support::*;
 
+fn assert_initial_controls(controls: &Value) -> anyhow::Result<()> {
+    let model_items = controls
+        .get("models")
+        .and_then(Value::as_array)
+        .context("secret models missing")?;
+    let mut models = Vec::new();
+    for item in model_items {
+        models.push(
+            item.get("id")
+                .and_then(Value::as_str)
+                .context("secret model id missing")?,
+        );
+    }
+    ensure!(models == ["alpha-fast", "beta-deep", "tiny"], "{controls}");
+    ensure!(
+        controls.get("current_model") == Some(&json!("alpha-fast")),
+        "{controls}"
+    );
+    let thought = controls
+        .get("config_options")
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| item.get("category") == Some(&json!("thought_level")))
+        })
+        .context("thought-level control missing")?;
+    ensure!(
+        thought
+            .get("kind")
+            .and_then(|kind| kind.get("current_value"))
+            == Some(&json!("medium")),
+        "{controls}"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn cloud_secret_chat_controls_are_live_and_owner_scoped() -> anyhow::Result<()> {
     if !cloud_enabled() {
@@ -34,39 +71,7 @@ async fn cloud_secret_chat_controls_are_live_and_owner_scoped() -> anyhow::Resul
         .api_json(Method::GET, &format!("{base}/controls"), &token, None)
         .await?;
     ensure!(status == StatusCode::OK, "{status} {controls}");
-    let model_items = controls
-        .get("models")
-        .and_then(Value::as_array)
-        .context("secret models missing")?;
-    let mut models = Vec::new();
-    for item in model_items {
-        models.push(
-            item.get("id")
-                .and_then(Value::as_str)
-                .context("secret model id missing")?,
-        );
-    }
-    ensure!(models == ["alpha-fast", "beta-deep", "tiny"], "{controls}");
-    ensure!(
-        controls.get("current_model") == Some(&json!("alpha-fast")),
-        "{controls}"
-    );
-    let thought = controls
-        .get("config_options")
-        .and_then(Value::as_array)
-        .and_then(|items| {
-            items
-                .iter()
-                .find(|item| item.get("category") == Some(&json!("thought_level")))
-        })
-        .context("thought-level control missing")?;
-    ensure!(
-        thought
-            .get("kind")
-            .and_then(|kind| kind.get("current_value"))
-            == Some(&json!("medium")),
-        "{controls}"
-    );
+    assert_initial_controls(&controls)?;
     let (status, response) = host
         .api_json(Method::GET, &format!("{base}/controls"), &foreign, None)
         .await?;
