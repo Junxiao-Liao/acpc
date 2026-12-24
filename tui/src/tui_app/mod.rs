@@ -99,7 +99,7 @@ use uuid::Uuid;
 
 pub(crate) use runner::run_app;
 
-pub struct AppLaunch {
+pub(crate) struct AppLaunch {
     pub store: LocalEventStore,
     pub local_cwd: PathBuf,
     pub harness_override: Option<String>,
@@ -111,6 +111,6 @@ pub struct AppLaunch {
     pub bridge_token: Option<String>,
 }
 
-pub fn should_use_fullscreen(plain: bool) -> bool {
+pub(crate) fn should_use_fullscreen(plain: bool) -> bool {
     !plain && io::stdin().is_terminal() && io::stdout().is_terminal()
 }

@@ -12,7 +12,7 @@ use crate::tui_app::session_ops::{
 };
 use crate::tui_app::state::TuiState;
 
-pub fn spawn_connect_current(
+pub(crate) fn spawn_connect_current(
     store: &LocalEventStore,
     local_cwd: &Path,
     state: &mut TuiState,

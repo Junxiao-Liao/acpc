@@ -10,7 +10,7 @@ use crate::tui_app::overlay_state::{HarnessForm, Overlay};
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::HitTarget;
 
-pub fn is_connect_target(target: &HitTarget) -> bool {
+pub(crate) fn is_connect_target(target: &HitTarget) -> bool {
     matches!(
         target,
         HitTarget::ConnectAddCustom
@@ -23,7 +23,7 @@ pub fn is_connect_target(target: &HitTarget) -> bool {
     )
 }
 
-pub fn dispatch_connect_click(
+pub(crate) fn dispatch_connect_click(
     state: &mut TuiState,
     target: HitTarget,
     is_double: bool,
@@ -125,7 +125,7 @@ pub fn dispatch_connect_click(
     }
 }
 
-pub fn dispatch_connect_form_click(
+pub(crate) fn dispatch_connect_form_click(
     state: &mut TuiState,
     target: HitTarget,
     metrics: &RenderMetrics,

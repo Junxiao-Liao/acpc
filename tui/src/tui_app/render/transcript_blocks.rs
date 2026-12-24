@@ -182,8 +182,7 @@ pub(crate) fn wrap_block(
                 input
                     .as_deref()
                     .filter(|input| !input.trim().is_empty())
-                    .map(|input| input.lines().count())
-                    .unwrap_or(0)
+                    .map_or(0, |input| input.lines().count())
             };
             let hidden = detail_lines
                 .len()

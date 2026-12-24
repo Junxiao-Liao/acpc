@@ -6,7 +6,7 @@ use crate::tui_app::state::core::{
 use crate::tui_app::worker_tree::{WorkerKey, WorkerNode};
 
 #[derive(Default)]
-pub struct StreamingState {
+pub(crate) struct StreamingState {
     pub transcript: Vec<TranscriptItem>,
     pub expanded_transcript_folds: BTreeSet<usize>,
     pub expanded_streaming_thoughts: BTreeSet<String>,

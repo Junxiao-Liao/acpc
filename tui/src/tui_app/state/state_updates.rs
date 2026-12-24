@@ -152,7 +152,7 @@ fn bounded_bytes(bytes: Vec<u8>) -> Vec<u8> {
     output
 }
 
-pub fn apply_agent_update(state: &mut TuiState, update: &Value) {
+pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
     let kind = update
         .get("sessionUpdate")
         .and_then(Value::as_str)
@@ -297,7 +297,7 @@ pub fn apply_agent_update(state: &mut TuiState, update: &Value) {
     }
 }
 
-pub fn apply_orchestration_update(
+pub(crate) fn apply_orchestration_update(
     state: &mut TuiState,
     session_id: &str,
     update: &Value,
@@ -311,7 +311,7 @@ pub fn apply_orchestration_update(
         "subagent_update" => apply_worker_snapshot(state, session_id, update, live),
         "session_message" => apply_worker_session_message(state, session_id, update),
         "notice" if !is_lead_scoped(state, session_id) => {
-            apply_worker_notice(state, session_id, update)
+            apply_worker_notice(state, session_id, update);
         }
         "usage_update" => {
             if is_lead_scoped(state, session_id) {
@@ -408,7 +408,7 @@ fn apply_full_message(state: &mut TuiState, message_id: &str, content: Option<&V
         return;
     };
     if state.streaming.streaming_message_id.as_deref() == Some(message_id) {
-        state.streaming.streaming_assistant = text.clone();
+        state.streaming.streaming_assistant = text;
         state.bump_transcript();
         return;
     }

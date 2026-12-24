@@ -11,7 +11,7 @@ use rust_i18n::t;
 use crate::strings::cli;
 use crate::terminal_text::TerminalText;
 
-pub async fn prompt(
+pub(crate) async fn prompt(
     session: &mut Session,
     store: &LocalEventStore,
     logical_session_id: Uuid,
@@ -60,8 +60,7 @@ pub async fn prompt(
                 .update
                 .get("tier")
                 .and_then(Value::as_str)
-                .map(|tier| tier == "lead")
-                .unwrap_or(update.session_id == root_scope);
+                .map_or(update.session_id == root_scope, |tier| tier == "lead");
             let rendered = if lead_scoped {
                 let text = terminal_text.push(&update.update);
                 (!text.is_empty()).then_some(text)
@@ -129,10 +128,10 @@ pub async fn prompt(
 }
 
 #[derive(Clone)]
-pub struct PlainWorkerTracker;
+pub(crate) struct PlainWorkerTracker;
 
 impl PlainWorkerTracker {
-    pub fn note(&self, update: &Value) -> Option<String> {
+    pub(crate) fn note(&self, update: &Value) -> Option<String> {
         if update.get("sessionUpdate").and_then(Value::as_str) == Some("session_message") {
             let sender = update.get("senderSessionId").and_then(Value::as_str)?;
             let parent = update
@@ -177,8 +176,7 @@ impl PlainWorkerTracker {
             .and_then(Value::as_str)
             .map(str::to_owned);
         let suffix = stop_reason
-            .map(|reason| t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned())
-            .unwrap_or_default();
+            .map_or_default(|reason| t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned());
         Some(
             t!(
                 cli::WORKER_SUBAGENT_LINE,
@@ -191,7 +189,7 @@ impl PlainWorkerTracker {
     }
 }
 
-pub fn stream_text(update: &Value) -> Option<String> {
+pub(crate) fn stream_text(update: &Value) -> Option<String> {
     let kind = update.get("sessionUpdate").and_then(Value::as_str)?;
     if !matches!(
         kind,
@@ -223,8 +221,7 @@ fn subagent_card(update: &Value) -> Option<String> {
     let stop_reason = snapshot
         .get("stopReason")
         .and_then(Value::as_str)
-        .map(|reason| t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned())
-        .unwrap_or_default();
+        .map_or_default(|reason| t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned());
     Some(
         t!(
             cli::WORKER_SUBAGENT_LINE,

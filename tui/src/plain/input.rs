@@ -1,9 +1,9 @@
-pub struct TerminalInput {
+pub(crate) struct TerminalInput {
     lines: tokio::sync::mpsc::Receiver<std::io::Result<String>>,
 }
 
 impl TerminalInput {
-    pub fn new() -> std::io::Result<Self> {
+    pub(crate) fn new() -> std::io::Result<Self> {
         let (sender, lines) = tokio::sync::mpsc::channel(8);
         std::thread::Builder::new()
             .name("acpc-terminal-input".into())
@@ -19,7 +19,7 @@ impl TerminalInput {
         Ok(Self { lines })
     }
 
-    pub async fn next_line(&mut self) -> std::io::Result<Option<String>> {
+    pub(crate) async fn next_line(&mut self) -> std::io::Result<Option<String>> {
         self.lines.recv().await.transpose()
     }
 }

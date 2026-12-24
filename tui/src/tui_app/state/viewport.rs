@@ -2,7 +2,7 @@ use crate::tui_app::screen_selection::ScreenSelection;
 use crate::tui_app::selection::DragSelection;
 use crate::tui_app::ui_chrome::{DividerId, HitTarget, ScrollZone};
 
-pub struct ViewportState {
+pub(crate) struct ViewportState {
     pub follow_tail: bool,
     pub scroll_top: usize,
     pub hover_target: Option<HitTarget>,

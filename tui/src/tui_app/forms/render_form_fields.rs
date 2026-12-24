@@ -219,8 +219,7 @@ pub(crate) fn render_compact_fields_dock(
             FormFieldKind::Enum { options, selected } => {
                 let choice = options
                     .get(*selected)
-                    .map(|c| c.label.as_str())
-                    .unwrap_or("");
+                    .map_or("", |c| c.label.as_str());
                 vec![Span::styled(
                     format!("‹ {choice} ›"),
                     Style::default().fg(user_color()).bg(bg),

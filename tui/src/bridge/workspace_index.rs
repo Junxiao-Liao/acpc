@@ -87,7 +87,7 @@ async fn cached_workspace_index(root: &Path) -> Result<Arc<WorkspaceFileIndex>, 
     Ok(index)
 }
 
-pub async fn workspace_files_payload(
+pub(crate) async fn workspace_files_payload(
     root: &Path,
     query: &str,
     limit: usize,

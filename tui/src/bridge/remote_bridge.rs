@@ -23,7 +23,7 @@ use crate::strings::bridge;
 use rust_i18n::t;
 
 #[derive(Clone)]
-pub struct BridgeRegistration {
+pub(crate) struct BridgeRegistration {
     pub host_origin: String,
     pub bearer_token: String,
     pub logical_session_id: Uuid,
@@ -33,19 +33,19 @@ pub struct BridgeRegistration {
     pub controls: SessionControls,
 }
 
-pub struct BridgeCommand {
+pub(crate) struct BridgeCommand {
     pub message: BridgeServerMessage,
     pub reply: mpsc::Sender<BridgeClientMessage>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum BridgeStatus {
+pub(crate) enum BridgeStatus {
     Connected,
     Reconnecting,
     AuthFailed,
 }
 
-pub struct LiveBridge {
+pub(crate) struct LiveBridge {
     pub commands: mpsc::Receiver<BridgeCommand>,
     pub cancel: CancellationToken,
     pub status: tokio::sync::watch::Receiver<BridgeStatus>,
@@ -110,7 +110,7 @@ async fn register_stream(
     Ok(())
 }
 
-pub async fn start_bridge(
+pub(crate) async fn start_bridge(
     registration: BridgeRegistration,
     store: LocalEventStore,
 ) -> anyhow::Result<LiveBridge> {
@@ -371,7 +371,7 @@ fn reconnect_delay(attempt: u32) -> Duration {
     Duration::from_millis(base + jitter)
 }
 
-pub async fn reply_bridge(
+pub(crate) async fn reply_bridge(
     reply: &mpsc::Sender<BridgeClientMessage>,
     request_id: Uuid,
     ok: bool,
@@ -386,7 +386,7 @@ pub async fn reply_bridge(
         .await;
 }
 
-pub fn error_payload(message: &str) -> Value {
+pub(crate) fn error_payload(message: &str) -> Value {
     json!({"error": message})
 }
 

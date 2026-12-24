@@ -46,7 +46,7 @@ pub(crate) fn extend_source_map(map: &mut Vec<(usize, usize)>, text: &str, sourc
 }
 
 #[derive(Clone, Debug)]
-pub struct RenderedLine {
+pub(crate) struct RenderedLine {
     pub line: Line<'static>,
     pub source: String,
     pub gutter_cols: usize,
@@ -61,7 +61,7 @@ pub struct RenderedLine {
 }
 
 impl RenderedLine {
-    pub fn empty() -> Self {
+    pub(crate) fn empty() -> Self {
         Self {
             line: Line::default(),
             source: String::new(),
@@ -77,7 +77,7 @@ impl RenderedLine {
         }
     }
 
-    pub fn plain(
+    pub(crate) fn plain(
         line: Line<'static>,
         source: String,
         gutter_cols: usize,
@@ -105,7 +105,7 @@ impl RenderedLine {
         }
     }
 
-    pub fn from_styled_spans(
+    pub(crate) fn from_styled_spans(
         gutter_cols: usize,
         spans: Vec<Span<'static>>,
         join_with_previous: Option<&'static str>,
@@ -128,7 +128,7 @@ impl RenderedLine {
         }
     }
 
-    pub fn mapped(
+    pub(crate) fn mapped(
         line: Line<'static>,
         source: String,
         gutter_cols: usize,
@@ -150,39 +150,39 @@ impl RenderedLine {
         }
     }
 
-    pub fn with_copy_block(mut self, block_index: usize) -> Self {
+    pub(crate) fn with_copy_block(mut self, block_index: usize) -> Self {
         self.copy_block = Some(block_index);
         self
     }
 
-    pub fn non_copyable(mut self) -> Self {
+    pub(crate) fn non_copyable(mut self) -> Self {
         self.copyable = false;
         self.source.clear();
         self.col_to_source_range.clear();
         self
     }
 
-    pub fn with_fold_key(mut self, key: usize) -> Self {
+    pub(crate) fn with_fold_key(mut self, key: usize) -> Self {
         self.fold_key = Some(key);
         self
     }
 
-    pub fn with_streaming_thought_key(mut self, key: &str) -> Self {
+    pub(crate) fn with_streaming_thought_key(mut self, key: &str) -> Self {
         self.streaming_thought_key = Some(key.to_owned());
         self
     }
 
-    pub fn with_tool_card_key(mut self, key: &str) -> Self {
+    pub(crate) fn with_tool_card_key(mut self, key: &str) -> Self {
         self.tool_card_key = Some(key.to_owned());
         self
     }
 
-    pub fn with_worker_session(mut self, session_id: &str) -> Self {
+    pub(crate) fn with_worker_session(mut self, session_id: &str) -> Self {
         self.worker_session = Some(session_id.to_owned());
         self
     }
 
-    pub fn visible_width(&self) -> usize {
+    pub(crate) fn visible_width(&self) -> usize {
         self.line
             .spans
             .iter()
@@ -190,7 +190,7 @@ impl RenderedLine {
             .sum()
     }
 
-    pub fn slice_source(&self, start_col: usize, end_col: usize) -> &str {
+    pub(crate) fn slice_source(&self, start_col: usize, end_col: usize) -> &str {
         if !self.copyable || self.source.is_empty() || start_col >= end_col {
             return "";
         }
@@ -274,7 +274,7 @@ fn expand_line_tabs(mut line: Line<'static>) -> Line<'static> {
     if !line.spans.iter().any(|span| span.content.contains('\t')) {
         return line;
     }
-    for span in line.spans.iter_mut() {
+    for span in &mut line.spans {
         if span.content.contains('\t') {
             let expanded = span.content.replace('\t', "    ");
             span.content = expanded.into();
@@ -290,7 +290,7 @@ fn build_linear_map(source: &str, gutter_cols: usize) -> Vec<(usize, usize)> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DragSelection {
+pub(crate) struct DragSelection {
     pub anchor_line: usize,
     pub anchor_col: usize,
     pub focus_line: usize,
@@ -299,7 +299,7 @@ pub struct DragSelection {
 }
 
 impl DragSelection {
-    pub fn start(line: usize, col: usize) -> Self {
+    pub(crate) fn start(line: usize, col: usize) -> Self {
         Self {
             anchor_line: line,
             anchor_col: col,
@@ -309,22 +309,22 @@ impl DragSelection {
         }
     }
 
-    pub fn update(&mut self, line: usize, col: usize) {
+    pub(crate) fn update(&mut self, line: usize, col: usize) {
         self.focus_line = line;
         self.focus_col = col;
     }
 
-    pub fn finish(&mut self, line: usize, col: usize) {
+    pub(crate) fn finish(&mut self, line: usize, col: usize) {
         self.focus_line = line;
         self.focus_col = col;
         self.dragging = false;
     }
 
-    pub fn is_non_empty(&self) -> bool {
+    pub(crate) fn is_non_empty(&self) -> bool {
         self.anchor_line != self.focus_line || self.anchor_col != self.focus_col
     }
 
-    pub fn ordered(&self) -> ((usize, usize), (usize, usize)) {
+    pub(crate) fn ordered(&self) -> ((usize, usize), (usize, usize)) {
         if (self.anchor_line, self.anchor_col) <= (self.focus_line, self.focus_col) {
             (
                 (self.anchor_line, self.anchor_col),
@@ -339,7 +339,7 @@ impl DragSelection {
     }
 }
 
-pub fn extract_markdown(lines: &[RenderedLine], selection: &DragSelection) -> Option<String> {
+pub(super) fn extract_markdown(lines: &[RenderedLine], selection: &DragSelection) -> Option<String> {
     if !selection.is_non_empty() || lines.is_empty() {
         return None;
     }
@@ -368,7 +368,7 @@ pub fn extract_markdown(lines: &[RenderedLine], selection: &DragSelection) -> Op
     (!trimmed.is_empty()).then_some(trimmed)
 }
 
-pub fn apply_transcript_highlight(
+pub(super) fn apply_transcript_highlight(
     lines: &[RenderedLine],
     viewport_start_line: usize,
     selection: Option<&DragSelection>,
@@ -393,7 +393,7 @@ pub fn apply_transcript_highlight(
         .collect()
 }
 
-pub fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(usize, usize)> {
+pub(super) fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(usize, usize)> {
     if column < rendered.gutter_cols {
         return None;
     }
@@ -436,9 +436,9 @@ pub fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(usize, 
     Some((cells[first].0, cells[last].1))
 }
 
-pub fn line_selection(rendered: &RenderedLine) -> Option<(usize, usize)> { (rendered.visible_width() > 0).then_some((0, rendered.visible_width())) }
+pub(super) fn line_selection(rendered: &RenderedLine) -> Option<(usize, usize)> { (rendered.visible_width() > 0).then_some((0, rendered.visible_width())) }
 
-pub fn trim_copied_edges(text: &str) -> String {
+pub(super) fn trim_copied_edges(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let nonempty = |line: &&str| !line.trim().is_empty();
     match (lines.iter().position(nonempty), lines.iter().rposition(nonempty)) {

@@ -8,7 +8,7 @@ use crate::arguments::CliCommand;
 use crate::arguments::ConfigCommand;
 use crate::strings::cli;
 
-pub async fn run(
+pub(crate) async fn run(
     store: &LocalEventStore,
     command: CliCommand,
     cwd: Option<&Path>,

@@ -4,7 +4,7 @@ use ratatui::style::Modifier;
 use crate::tui_app::theme::hover_bg;
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
-pub fn apply_hover_highlight(buffer: &mut Buffer, hit_map: &HitMap, target: Option<&HitTarget>) {
+pub(crate) fn apply_hover_highlight(buffer: &mut Buffer, hit_map: &HitMap, target: Option<&HitTarget>) {
     let Some(target) = target else {
         return;
     };

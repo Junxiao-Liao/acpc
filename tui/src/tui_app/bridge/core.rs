@@ -57,7 +57,7 @@ pub(crate) async fn handle_idle_command(
         BridgeServerMessage::SubmitPrompt { request_id, text } => {
             match active.live.submit(text).await {
                 Ok(turn_id) => {
-                    reply_bridge(&cmd.reply, request_id, true, json!({"turn_id": turn_id})).await
+                    reply_bridge(&cmd.reply, request_id, true, json!({"turn_id": turn_id})).await;
                 }
                 Err(error) => {
                     reply_bridge(
@@ -66,7 +66,7 @@ pub(crate) async fn handle_idle_command(
                         false,
                         error_payload(&error.to_string()),
                     )
-                    .await
+                    .await;
                 }
             }
         }
@@ -89,7 +89,7 @@ pub(crate) async fn handle_idle_command(
             decision,
         } => match active.live.broker().resolve(decision_id, decision).await {
             Ok(status) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await
+                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await;
             }
             Err(error) => {
                 reply_bridge(
@@ -98,7 +98,7 @@ pub(crate) async fn handle_idle_command(
                     false,
                     error_payload(&error.to_string()),
                 )
-                .await
+                .await;
             }
         },
         BridgeServerMessage::ResolveForm {
@@ -112,7 +112,7 @@ pub(crate) async fn handle_idle_command(
             .await
         {
             Ok(status) => {
-                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await
+                reply_bridge(&cmd.reply, request_id, true, json!({"status": status})).await;
             }
             Err(error) => {
                 reply_bridge(
@@ -121,7 +121,7 @@ pub(crate) async fn handle_idle_command(
                     false,
                     error_payload(&error.to_string()),
                 )
-                .await
+                .await;
             }
         },
         BridgeServerMessage::SwitchHarness {
@@ -181,7 +181,7 @@ pub(crate) async fn handle_idle_command(
                                 "applied": "next-assignment",
                             }),
                         )
-                        .await
+                        .await;
                     }
                     Err(error) => {
                         reply_bridge(
@@ -190,7 +190,7 @@ pub(crate) async fn handle_idle_command(
                             false,
                             error_payload(&error.to_string()),
                         )
-                        .await
+                        .await;
                     }
                 }
             }
@@ -212,7 +212,7 @@ pub(crate) async fn handle_idle_command(
                         false,
                         error_payload(&error.to_string()),
                     )
-                    .await
+                    .await;
                 }
             },
         },
@@ -264,7 +264,7 @@ pub(crate) async fn handle_idle_command(
                                 "applied": "next-assignment",
                             }),
                         )
-                        .await
+                        .await;
                     }
                     Err(error) => {
                         reply_bridge(
@@ -273,7 +273,7 @@ pub(crate) async fn handle_idle_command(
                             false,
                             error_payload(&error.to_string()),
                         )
-                        .await
+                        .await;
                     }
                 }
             }
@@ -301,7 +301,7 @@ pub(crate) async fn handle_idle_command(
                         false,
                         error_payload(&error.to_string()),
                     )
-                    .await
+                    .await;
                 }
             },
         },
@@ -317,7 +317,7 @@ pub(crate) async fn handle_idle_command(
                     false,
                     error_payload(&t!(bridge::ERROR_FORM_UNAVAILABLE)),
                 )
-                .await
+                .await;
             }
         },
         BridgeServerMessage::SetMode {
@@ -370,7 +370,7 @@ pub(crate) async fn handle_idle_command(
                         true,
                         json!({"mode_id": applied, "persisted": true}),
                     )
-                    .await
+                    .await;
                 }
                 Err(error) => {
                     reply_bridge(
@@ -379,7 +379,7 @@ pub(crate) async fn handle_idle_command(
                         false,
                         error_payload(&error.to_string()),
                     )
-                    .await
+                    .await;
                 }
             }
         }
@@ -394,7 +394,7 @@ pub(crate) async fn handle_idle_command(
                 match workspace_files_payload(&root, &q, limit).await {
                     Ok(payload) => reply_bridge(&reply, request_id, true, payload).await,
                     Err(error) => {
-                        reply_bridge(&reply, request_id, false, error_payload(&error)).await
+                        reply_bridge(&reply, request_id, false, error_payload(&error)).await;
                     }
                 }
             });

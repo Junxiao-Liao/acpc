@@ -6,18 +6,18 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
 
 const ANIMATION_INTERVAL: Duration = Duration::from_millis(100);
-pub const APPROVAL_GRACE_MS: u64 = 300;
+pub(crate) const APPROVAL_GRACE_MS: u64 = 300;
 
-pub struct FrameScheduler {
+pub(crate) struct FrameScheduler {
     animation: Option<Interval>,
 }
 
 impl FrameScheduler {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { animation: None }
     }
 
-    pub fn sync_animation(&mut self, state: &TuiState, has_login: bool) {
+    pub(crate) fn sync_animation(&mut self, state: &TuiState, has_login: bool) {
         if needs_animation(state, has_login) {
             if self.animation.is_none() {
                 let mut ticker =
@@ -30,7 +30,7 @@ impl FrameScheduler {
         }
     }
 
-    pub async fn next_wakeup(&mut self, state: &TuiState, has_login: bool) {
+    pub(crate) async fn next_wakeup(&mut self, state: &TuiState, has_login: bool) {
         self.sync_animation(state, has_login);
         let deadline = next_deadline(state);
         match (&mut self.animation, deadline) {
@@ -53,7 +53,7 @@ impl FrameScheduler {
     }
 }
 
-pub fn needs_animation(state: &TuiState, has_login: bool) -> bool {
+pub(crate) fn needs_animation(state: &TuiState, has_login: bool) -> bool {
     let overlay_loading = match &state.overlay.overlay {
         Some(Overlay::Tiers(screen)) => screen.loading,
         Some(Overlay::ModelPicker(picker)) => picker.loading,

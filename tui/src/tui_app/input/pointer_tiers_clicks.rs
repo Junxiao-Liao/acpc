@@ -4,7 +4,7 @@ use crate::tui_app::state::TuiState;
 use crate::tui_app::tiers_state::TiersRow;
 use crate::tui_app::ui_chrome::HitTarget;
 
-pub fn is_tiers_target(target: &HitTarget) -> bool {
+pub(crate) fn is_tiers_target(target: &HitTarget) -> bool {
     matches!(
         target,
         HitTarget::TiersRow(_) | HitTarget::TiersDropdownOption(_)
@@ -18,7 +18,7 @@ fn locate_row(
     screen.rows().iter().position(|r| *r == row)
 }
 
-pub fn dispatch_tiers_click(state: &mut TuiState, target: HitTarget) -> UiAction {
+pub(crate) fn dispatch_tiers_click(state: &mut TuiState, target: HitTarget) -> UiAction {
     match target {
         HitTarget::TiersRow(row) => {
             let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() else {
@@ -116,8 +116,7 @@ pub fn dispatch_tiers_click(state: &mut TuiState, target: HitTarget) -> UiAction
                         .draft
                         .defaults
                         .get(&id)
-                        .map(|default| default.effort.clone())
-                        .unwrap_or_default();
+                        .map_or_default(|default| default.effort.clone());
                     let next = crate::tui_app::tiers_state::step_cycle(
                         &values.iter().map(String::as_str).collect::<Vec<_>>(),
                         current.as_str(),
@@ -204,14 +203,13 @@ fn open_picker_for_row(state: &mut TuiState, row: TiersRow) -> UiAction {
     picker.return_overlay = Some(Box::new(Overlay::Tiers(screen)));
     state.overlay.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
     probe
-        .map(|harness_id| UiAction::ProbeActiveHarnessForPicker {
+        .map_or(UiAction::None, |harness_id| UiAction::ProbeActiveHarnessForPicker {
             harness_id,
             model_id: probe_model,
         })
-        .unwrap_or(UiAction::None)
 }
 
-pub fn scroll_tiers_focus(state: &mut TuiState, delta: isize) {
+pub(crate) fn scroll_tiers_focus(state: &mut TuiState, delta: isize) {
     if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() {
         if screen.dropdown.is_some() {
             return;

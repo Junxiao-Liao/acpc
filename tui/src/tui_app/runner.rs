@@ -65,8 +65,7 @@ fn maybe_scan_file_index(
     }
     let stale = state
         .composer.file_index_loaded_at
-        .map(|loaded| loaded.elapsed().as_secs() > 30)
-        .unwrap_or(true);
+        .is_none_or(|loaded| loaded.elapsed().as_secs() > 30);
     if !stale {
         return;
     }
@@ -83,7 +82,7 @@ fn maybe_scan_file_index(
     );
 }
 
-pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
+pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     let AppLaunch {
         store,
         local_cwd,

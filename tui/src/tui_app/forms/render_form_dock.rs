@@ -26,7 +26,7 @@ use crate::tui_app::ui_chrome::{
     render_scrollbar,
 };
 
-pub fn render_form_dock(
+pub(crate) fn render_form_dock(
     frame: &mut Frame<'_>,
     area: Rect,
     form: &FormState,
@@ -35,7 +35,7 @@ pub fn render_form_dock(
 ) {
     match &form.layout {
         FormLayout::Questions(qform) => {
-            render_question_dock(frame, area, form, qform, scrollbar_dragging, hit_map)
+            render_question_dock(frame, area, form, qform, scrollbar_dragging, hit_map);
         }
         FormLayout::RawJson => render_raw_json_dock(frame, area, form, hit_map),
         FormLayout::CompactFields => render_compact_fields_dock(frame, area, form, hit_map),

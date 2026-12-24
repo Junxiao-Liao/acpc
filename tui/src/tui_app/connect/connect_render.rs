@@ -25,7 +25,7 @@ use crate::tui_app::ui_chrome::{
     render_screen_chrome, render_scrollbar,
 };
 
-pub fn render_connect_screen(
+pub(crate) fn render_connect_screen(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,
@@ -321,10 +321,8 @@ fn render_configured_pane(
             let sel = focused && connect.left_selected == idx + 2;
             let is_active = state.session.harness == *id;
             let model_tag = harness
-                .default_model()
-                .map(|m| t!(connect::MODEL_TAG, model = m).into_owned())
-                .unwrap_or_else(|| t!(connect::MODEL_TAG_DEFAULT).into_owned());
-            let cached_count = connect.harness_models.get(id).map(Vec::len).unwrap_or(0);
+                .default_model().map_or_else(|| t!(connect::MODEL_TAG_DEFAULT).into_owned(), |m| t!(connect::MODEL_TAG, model = m).into_owned());
+            let cached_count = connect.harness_models.get(id).map_or(0, Vec::len);
             let left = if is_active {
                 format!("● {id}")
             } else {

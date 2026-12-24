@@ -11,7 +11,7 @@ use crate::tui_app::background::SetupSnapshot;
 use crate::tui_app::history_view::SessionHistoryView;
 
 #[derive(Default)]
-pub struct SessionState {
+pub(crate) struct SessionState {
     pub logical_session_id: Option<Uuid>,
     pub local_cwd: PathBuf,
     pub harness: String,

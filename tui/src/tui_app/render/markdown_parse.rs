@@ -163,7 +163,7 @@ fn parse_code_block(events: &mut MarkdownEvents<'_>, kind: CodeBlockKind<'_>) ->
 
 fn parse_text_block(events: &mut MarkdownEvents<'_>, end: TagEnd) -> String {
     let mut text = String::new();
-    while let Some((event, _)) = events.next() {
+    for (event, _) in events.by_ref() {
         match event {
             Event::Text(part) | Event::Html(part) => text.push_str(&part),
             Event::End(tag) if tag == end => break,
@@ -179,7 +179,7 @@ fn parse_inline_until(
     base: Style,
 ) -> Vec<InlineAtom> {
     let mut inline = InlineBuilder::new(base);
-    while let Some((event, _)) = events.next() {
+    for (event, _) in events.by_ref() {
         let reached_end = matches!(&event, Event::End(tag) if *tag == end);
         if reached_end {
             break;

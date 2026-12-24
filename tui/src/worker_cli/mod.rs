@@ -73,7 +73,7 @@ fn initialize_diagnostics() {
     }
 }
 
-pub async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
+pub(crate) async fn run_worker(action: &str, args: &[String]) -> anyhow::Result<()> {
     initialize_diagnostics();
     if std::env::var("ACPC_SUBAGENT_TOKEN").is_err() {
         bail!(t!(cli::WORKER_TOKEN_NOT_CONFIGURED).to_string());
@@ -233,7 +233,7 @@ fn delegate_json_arguments(raw: &str) -> anyhow::Result<Value> {
     }
 }
 
-pub async fn run_mcp() -> anyhow::Result<()> {
+pub(crate) async fn run_mcp() -> anyhow::Result<()> {
     initialize_diagnostics();
     let stdin = tokio::io::stdin();
     let mut reader = BufReader::new(stdin);

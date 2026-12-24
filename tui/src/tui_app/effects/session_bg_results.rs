@@ -13,7 +13,7 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, finalize_active};
 use crate::tui_app::state::{ToastKind, TuiState};
 
-pub struct SessionBgContext<'a> {
+pub(crate) struct SessionBgContext<'a> {
     pub active: &'a mut Option<ActiveSession>,
     pub bridge: &'a mut Option<LiveBridge>,
     pub bridge_config: &'a Option<(String, String)>,
@@ -23,7 +23,7 @@ pub struct SessionBgContext<'a> {
     pub state: &'a mut TuiState,
 }
 
-pub async fn apply_session_bg_result(result: SessionBgResult, ctx: SessionBgContext<'_>) {
+pub(crate) async fn apply_session_bg_result(result: SessionBgResult, ctx: SessionBgContext<'_>) {
     let SessionBgContext {
         active,
         bridge,

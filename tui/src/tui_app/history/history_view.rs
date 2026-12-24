@@ -11,7 +11,7 @@ use crate::tui_app::state::TuiState;
 const DISPLAYED_PAGE_LIMIT: usize = 4;
 
 #[derive(Default)]
-pub struct SessionHistoryView {
+pub(crate) struct SessionHistoryView {
     pages: VecDeque<HistoryPage>,
     live_events: BTreeMap<i64, SessionEvent>,
     pub loading_older: bool,
@@ -19,21 +19,21 @@ pub struct SessionHistoryView {
 }
 
 impl SessionHistoryView {
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.pages.clear();
         self.live_events.clear();
         self.loading_older = false;
         self.truncated_newer = false;
     }
 
-    pub fn replace_latest(&mut self, page: HistoryPage) {
+    pub(crate) fn replace_latest(&mut self, page: HistoryPage) {
         self.pages.clear();
         self.live_events.clear();
         self.pages.push_back(page);
         self.truncated_newer = false;
     }
 
-    pub fn prepend_older(&mut self, page: HistoryPage) -> anyhow::Result<()> {
+    pub(crate) fn prepend_older(&mut self, page: HistoryPage) -> anyhow::Result<()> {
         let Some(oldest) = self.pages.front() else {
             self.replace_latest(page);
             return Ok(());
@@ -51,19 +51,19 @@ impl SessionHistoryView {
         Ok(())
     }
 
-    pub fn can_load_older(&self) -> bool {
+    pub(crate) fn can_load_older(&self) -> bool {
         !self.loading_older && self.pages.front().is_some_and(|page| page.floor > 1)
     }
 
-    pub fn oldest_floor(&self) -> Option<i64> {
+    pub(crate) fn oldest_floor(&self) -> Option<i64> {
         self.pages.front().map(|page| page.floor)
     }
 
-    pub fn remember_live(&mut self, event: &SessionEvent) {
+    pub(crate) fn remember_live(&mut self, event: &SessionEvent) {
         self.live_events.insert(event.seq, event.clone());
     }
 
-    pub fn events(&self) -> Vec<SessionEvent> {
+    pub(crate) fn events(&self) -> Vec<SessionEvent> {
         let mut by_seq = BTreeMap::new();
         if let Some(oldest) = self.pages.front() {
             for event in &oldest.state {
@@ -82,18 +82,18 @@ impl SessionHistoryView {
     }
 }
 
-pub fn apply_latest_page(state: &mut TuiState, page: HistoryPage) {
+pub(crate) fn apply_latest_page(state: &mut TuiState, page: HistoryPage) {
     state.session.session_history.replace_latest(page);
     rebuild_history_projection(state);
 }
 
-pub fn prepend_older_page(state: &mut TuiState, page: HistoryPage) -> anyhow::Result<()> {
+pub(crate) fn prepend_older_page(state: &mut TuiState, page: HistoryPage) -> anyhow::Result<()> {
     state.session.session_history.prepend_older(page)?;
     rebuild_history_projection(state);
     Ok(())
 }
 
-pub fn rebuild_history_projection(state: &mut TuiState) {
+pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     let live = state.session.session_connected;
     let workers = state.streaming.workers.clone();
     let usage_summary = state.notifications.usage_summary.clone();
@@ -128,7 +128,7 @@ pub fn rebuild_history_projection(state: &mut TuiState) {
     state.bump_transcript();
 }
 
-pub fn clear_to_disconnected_draft(state: &mut TuiState) {
+pub(crate) fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.session.logical_session_id = None;
     state.streaming.transcript.clear();
     state.streaming.expanded_transcript_folds.clear();

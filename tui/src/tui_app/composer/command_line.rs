@@ -1,4 +1,4 @@
-pub fn split_tokens(input: &str) -> Vec<String> {
+pub(crate) fn split_tokens(input: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut quote: Option<char> = None;
@@ -21,7 +21,7 @@ pub fn split_tokens(input: &str) -> Vec<String> {
     tokens
 }
 
-pub fn format_cmd_line(command: &str, args: &[String]) -> String {
+pub(crate) fn format_cmd_line(command: &str, args: &[String]) -> String {
     if command.is_empty() {
         return String::new();
     }
@@ -43,7 +43,7 @@ fn quote_if_needed(token: &str) -> String {
     }
 }
 
-pub fn derive_id_from_command(cmd_line: &str) -> String {
+pub(crate) fn derive_id_from_command(cmd_line: &str) -> String {
     let tokens = split_tokens(cmd_line);
     let Some(first) = tokens.first() else {
         return String::new();
@@ -80,7 +80,7 @@ pub fn derive_id_from_command(cmd_line: &str) -> String {
     cleaned
 }
 
-pub fn non_empty(value: &str) -> Option<String> {
+pub(crate) fn non_empty(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         None

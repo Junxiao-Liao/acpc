@@ -5,7 +5,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::tui_app::selection::trim_copied_edges;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScreenSelection {
+pub(crate) struct ScreenSelection {
     pub anchor_row: u16,
     pub anchor_col: u16,
     pub focus_row: u16,
@@ -15,7 +15,7 @@ pub struct ScreenSelection {
 }
 
 impl ScreenSelection {
-    pub fn start(row: u16, col: u16, bounds: ratatui::layout::Rect) -> Self {
+    pub(crate) fn start(row: u16, col: u16, bounds: ratatui::layout::Rect) -> Self {
         Self {
             anchor_row: row,
             anchor_col: col,
@@ -38,24 +38,24 @@ impl ScreenSelection {
         )
     }
 
-    pub fn update(&mut self, row: u16, col: u16) {
+    pub(crate) fn update(&mut self, row: u16, col: u16) {
         let (row, col) = self.clamped(row, col);
         self.focus_row = row;
         self.focus_col = col;
     }
 
-    pub fn finish(&mut self, row: u16, col: u16) {
+    pub(crate) fn finish(&mut self, row: u16, col: u16) {
         let (row, col) = self.clamped(row, col);
         self.focus_row = row;
         self.focus_col = col;
         self.dragging = false;
     }
 
-    pub fn is_non_empty(&self) -> bool {
+    pub(crate) fn is_non_empty(&self) -> bool {
         self.anchor_row != self.focus_row || self.anchor_col != self.focus_col
     }
 
-    pub fn ordered(&self) -> ((u16, u16), (u16, u16)) {
+    pub(crate) fn ordered(&self) -> ((u16, u16), (u16, u16)) {
         if (self.anchor_row, self.anchor_col) <= (self.focus_row, self.focus_col) {
             (
                 (self.anchor_row, self.anchor_col),
@@ -70,7 +70,7 @@ impl ScreenSelection {
     }
 }
 
-pub fn apply_screen_highlight(buffer: &mut Buffer, selection: Option<&ScreenSelection>) {
+pub(crate) fn apply_screen_highlight(buffer: &mut Buffer, selection: Option<&ScreenSelection>) {
     let Some(sel) = selection.filter(|s| s.is_non_empty()) else {
         return;
     };
@@ -111,7 +111,7 @@ pub fn apply_screen_highlight(buffer: &mut Buffer, selection: Option<&ScreenSele
     }
 }
 
-pub fn extract_screen_text(buffer: &Buffer, selection: &ScreenSelection) -> Option<String> {
+pub(crate) fn extract_screen_text(buffer: &Buffer, selection: &ScreenSelection) -> Option<String> {
     if !selection.is_non_empty() {
         return None;
     }

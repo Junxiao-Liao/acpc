@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::tui_app::overlay_state::Overlay;
 
 #[derive(Default)]
-pub struct OverlayState {
+pub(crate) struct OverlayState {
     pub overlay: Option<Overlay>,
     pub pending_permissions: Vec<PermissionCard>,
     pub approval_selected: usize,

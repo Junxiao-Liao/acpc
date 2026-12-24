@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use crate::tui_app::editor::ComposerEditor;
 
 #[derive(Default)]
-pub struct ComposerState {
+pub(crate) struct ComposerState {
     pub editor: ComposerEditor,
     pub slash_selected: usize,
     pub slash_popup_dismissed: Option<String>,

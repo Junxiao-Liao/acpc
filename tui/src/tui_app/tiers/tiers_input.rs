@@ -10,7 +10,7 @@ use crate::tui_app::tiers_state::{
     HarnessDropdown, TiersRow, TiersScreen, step_cycle, step_delegation_timeout,
 };
 
-pub fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApply {
+pub(crate) fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApply {
     let draft = &screen.draft;
     let harness_defaults = screen
         .configured
@@ -67,7 +67,7 @@ pub fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> Fusio
     }
 }
 
-pub fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
+pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     let Some(Overlay::Tiers(mut screen)) = state.overlay.overlay.take() else {
         return UiAction::None;
     };
@@ -145,11 +145,10 @@ pub fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
                 picker.return_overlay = Some(Box::new(Overlay::Tiers(screen)));
                 state.overlay.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
                 return probe
-                    .map(|harness_id| UiAction::ProbeActiveHarnessForPicker {
+                    .map_or(UiAction::None, |harness_id| UiAction::ProbeActiveHarnessForPicker {
                         harness_id,
                         model_id: probe_model,
-                    })
-                    .unwrap_or(UiAction::None);
+                    });
             }
             if let TiersKeyOutcome::Action(action) = action {
                 state.overlay.overlay = Some(Overlay::Tiers(screen));
@@ -162,7 +161,7 @@ pub fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     UiAction::None
 }
 
-pub enum TiersKeyOutcome {
+pub(crate) enum TiersKeyOutcome {
     None,
     Action(UiAction),
     Picker(ModelPickerState),
@@ -221,7 +220,7 @@ fn set_tier_harness(screen: &mut TiersScreen, tier: Tier, harness_id: String) {
     screen.draft.set_effort(tier, String::new());
 }
 
-pub fn step_tier_harness(screen: &mut TiersScreen, tier: Tier, delta: isize) {
+pub(crate) fn step_tier_harness(screen: &mut TiersScreen, tier: Tier, delta: isize) {
     let names: Vec<String> = screen.configured.iter().map(|(id, _)| id.clone()).collect();
     if names.is_empty() {
         return;
@@ -283,8 +282,7 @@ fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize) {
                 .draft
                 .defaults
                 .get(&id)
-                .map(|default| default.effort.clone())
-                .unwrap_or_default();
+                .map_or_default(|default| default.effort.clone());
             let next = step_cycle(
                 &values.iter().map(String::as_str).collect::<Vec<_>>(),
                 current.as_str(),

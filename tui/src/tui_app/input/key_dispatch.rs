@@ -344,8 +344,7 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
                 let candidates = state
                     .composer.file_index
                     .clone()
-                    .map(|index| crate::tui_app::file_completion::match_files(&token.query, &index, 8))
-                    .unwrap_or_default();
+                    .map_or_default(|index| crate::tui_app::file_completion::match_files(&token.query, &index, 8));
                 let popup_visible = !candidates.is_empty() || state.composer.file_index_loading;
                 if popup_visible {
                     if !candidates.is_empty() {
@@ -365,7 +364,7 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
                             return UiAction::None;
                         }
                         KeyCode::Esc => {
-                            state.composer.file_popup_dismissed = Some((token.start, token.query.clone()));
+                            state.composer.file_popup_dismissed = Some((token.start, token.query));
                             return UiAction::None;
                         }
                         KeyCode::Enter | KeyCode::Tab if key.modifiers.is_empty() => {

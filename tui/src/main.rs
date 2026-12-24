@@ -56,7 +56,7 @@ async fn main() -> anyhow::Result<()> {
         return worker_cli::run_mcp().await;
     }
     if raw_args.first().is_some_and(|arg| arg == "_worker") {
-        let action = raw_args.get(1).map(String::as_str).unwrap_or("");
+        let action = raw_args.get(1).map_or("", String::as_str);
         let args = raw_args.get(2..).unwrap_or(&[]);
         return worker_cli::run_worker(action, args).await;
     }

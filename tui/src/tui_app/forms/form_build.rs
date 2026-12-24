@@ -11,7 +11,7 @@ use crate::tui_app::form_state::{
 };
 use crate::tui_app::text_input::TextInput;
 
-pub fn build_compact_kind(field: &FormFieldView, needs_raw_json: &mut bool) -> FormFieldKind {
+pub(crate) fn build_compact_kind(field: &FormFieldView, needs_raw_json: &mut bool) -> FormFieldKind {
     if field.kind == "string" && !field.choices.is_empty() {
         let selected = field
             .default
@@ -34,8 +34,7 @@ pub fn build_compact_kind(field: &FormFieldView, needs_raw_json: &mut bool) -> F
             .default
             .as_ref()
             .and_then(Value::as_array)
-            .map(|items| items.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
+            .map_or_default(|items| items.iter().filter_map(Value::as_str).collect());
         let checked = field
             .choices
             .iter()
@@ -60,8 +59,7 @@ pub fn build_compact_kind(field: &FormFieldView, needs_raw_json: &mut bool) -> F
                 field
                     .default
                     .as_ref()
-                    .map(Value::to_string)
-                    .unwrap_or_default(),
+                    .map_or_default(Value::to_string),
             ),
             integer: true,
         },
@@ -70,8 +68,7 @@ pub fn build_compact_kind(field: &FormFieldView, needs_raw_json: &mut bool) -> F
                 field
                     .default
                     .as_ref()
-                    .map(Value::to_string)
-                    .unwrap_or_default(),
+                    .map_or_default(Value::to_string),
             ),
             integer: false,
         },
@@ -89,7 +86,7 @@ pub fn build_compact_kind(field: &FormFieldView, needs_raw_json: &mut bool) -> F
     }
 }
 
-pub fn should_use_question_layout(fields: &[FormFieldView]) -> bool {
+pub(crate) fn should_use_question_layout(fields: &[FormFieldView]) -> bool {
     if fields.iter().any(|field| {
         field.name == "answer"
             || field.name.starts_with("question_")
@@ -128,7 +125,7 @@ fn companion_names(base: &str) -> (Vec<String>, Vec<String>) {
     }
 }
 
-pub fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
+pub(crate) fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
     let mut companion_indexes = HashSet::new();
     for (base_idx, base) in fields.iter().enumerate() {
         let (other_candidates, note_candidates) = companion_names(&base.name);
@@ -194,8 +191,7 @@ pub fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
                 .default
                 .as_ref()
                 .and_then(Value::as_array)
-                .map(|vals| vals.iter().filter_map(Value::as_str).collect())
-                .unwrap_or_default();
+                .map_or_default(|vals| vals.iter().filter_map(Value::as_str).collect());
             let checked = field
                 .choices
                 .iter()
@@ -229,8 +225,7 @@ pub fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
                     field
                         .default
                         .as_ref()
-                        .map(Value::to_string)
-                        .unwrap_or_default(),
+                        .map_or_default(Value::to_string),
                 ),
                 integer: field.kind == "integer",
             }
@@ -272,7 +267,7 @@ pub fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
     }
 }
 
-pub fn build_compact_answer(fields: &[FormField]) -> Result<Map<String, Value>, String> {
+pub(crate) fn build_compact_answer(fields: &[FormField]) -> Result<Map<String, Value>, String> {
     let mut content = Map::new();
     for field in fields {
         match &field.kind {
@@ -325,7 +320,7 @@ pub fn build_compact_answer(fields: &[FormField]) -> Result<Map<String, Value>, 
     Ok(content)
 }
 
-pub fn build_question_answer(
+pub(crate) fn build_question_answer(
     qform: &QuestionForm,
 ) -> Result<
     (

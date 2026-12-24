@@ -13,7 +13,7 @@ use crate::strings::cli;
     about = t!(cli::ABOUT).into_owned(),
     after_help = t!(cli::EXAMPLES).into_owned()
 )]
-pub struct Arguments {
+pub(crate) struct Arguments {
     #[command(subcommand)]
     pub command: Option<CliCommand>,
 
@@ -193,7 +193,7 @@ pub struct Arguments {
 }
 
 #[derive(Subcommand)]
-pub enum CliCommand {
+pub(crate) enum CliCommand {
     #[command(about = t!(cli::ABOUT_HARNESS).into_owned())]
     Harness {
         #[command(subcommand)]
@@ -233,7 +233,7 @@ pub enum CliCommand {
 }
 
 #[derive(Subcommand)]
-pub enum HarnessCommand {
+pub(crate) enum HarnessCommand {
     #[command(about = t!(cli::ABOUT_HARNESS_LIST).into_owned())]
     List,
     #[command(about = t!(cli::ABOUT_HARNESS_SYNC).into_owned())]
@@ -302,7 +302,7 @@ pub enum HarnessCommand {
 }
 
 #[derive(Subcommand)]
-pub enum FusionCommand {
+pub(crate) enum FusionCommand {
     #[command(about = t!(cli::ABOUT_FUSION_SHOW).into_owned())]
     Show,
     #[command(about = t!(cli::ABOUT_FUSION_SET).into_owned())]
@@ -333,7 +333,7 @@ pub enum FusionCommand {
 }
 
 #[derive(Subcommand)]
-pub enum ConfigCommand {
+pub(crate) enum ConfigCommand {
     #[command(about = t!(cli::ABOUT_CONFIG_HANDOFF).into_owned())]
     Handoff {
         #[arg(

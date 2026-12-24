@@ -1,8 +1,8 @@
-pub fn is_word_char(ch: char) -> bool {
+pub(crate) fn is_word_char(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }
 
-pub fn boundary_left(text: &str, cursor: usize) -> usize {
+pub(crate) fn boundary_left(text: &str, cursor: usize) -> usize {
     let before = &text[..cursor];
     let chars: Vec<(usize, char)> = before.char_indices().collect();
     let mut pos = chars.len();
@@ -17,10 +17,10 @@ pub fn boundary_left(text: &str, cursor: usize) -> usize {
     {
         pos -= 1;
     }
-    chars.get(pos).map(|(idx, _)| *idx).unwrap_or(0)
+    chars.get(pos).map_or(0, |(idx, _)| *idx)
 }
 
-pub fn boundary_right(text: &str, cursor: usize) -> usize {
+pub(crate) fn boundary_right(text: &str, cursor: usize) -> usize {
     let after = &text[cursor..];
     let chars: Vec<(usize, char)> = after.char_indices().collect();
     let mut pos = 0;
@@ -36,5 +36,5 @@ pub fn boundary_right(text: &str, cursor: usize) -> usize {
     while pos < chars.len() && chars[pos].1.is_whitespace() {
         pos += 1;
     }
-    cursor + chars.get(pos).map(|(idx, _)| *idx).unwrap_or(after.len())
+    cursor + chars.get(pos).map_or(after.len(), |(idx, _)| *idx)
 }

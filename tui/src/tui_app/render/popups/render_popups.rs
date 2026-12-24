@@ -240,8 +240,7 @@ pub(crate) fn render_slash_popup(
             .unified
             .description
             .as_deref()
-            .map(|description| truncate_width(description, description_width))
-            .unwrap_or_default();
+            .map_or_default(|description| truncate_width(description, description_width));
         let mut spans = vec![
             Span::styled(
                 marker,
@@ -355,8 +354,7 @@ pub(crate) fn render_file_popup(
     let candidates = state
         .composer.file_index
         .as_ref()
-        .map(|index| crate::tui_app::file_completion::match_files(&token.query, index, 8))
-        .unwrap_or_default();
+        .map_or_default(|index| crate::tui_app::file_completion::match_files(&token.query, index, 8));
     if !loading && candidates.is_empty() {
         return;
     }

@@ -8,7 +8,7 @@ use crate::tui_app::form_state::{
 use crate::tui_app::input::UiAction;
 use crate::tui_app::state::TuiState;
 
-pub fn handle_form_paste(form: &mut FormState, text: &str) {
+pub(crate) fn handle_form_paste(form: &mut FormState, text: &str) {
     match &mut form.layout {
         FormLayout::RawJson => form.raw_json.insert_str(text),
         FormLayout::CompactFields => {
@@ -50,7 +50,7 @@ pub fn handle_form_paste(form: &mut FormState, text: &str) {
     }
 }
 
-pub fn handle_form_esc(form: &mut FormState) -> Option<UiAction> {
+pub(crate) fn handle_form_esc(form: &mut FormState) -> Option<UiAction> {
     if form.resolving {
         return Some(UiAction::None);
     }
@@ -69,7 +69,7 @@ pub fn handle_form_esc(form: &mut FormState) -> Option<UiAction> {
     Some(UiAction::None)
 }
 
-pub fn handle_form_key(
+pub(crate) fn handle_form_key(
     form: &mut FormState,
     state: &mut TuiState,
     key: KeyEvent,
@@ -219,7 +219,7 @@ fn handle_question_form_key(form: &mut FormState, state: &mut TuiState, key: Key
             activate_question_row(form, state, idx, in_grace)
         }
         KeyCode::Enter => {
-            let cursor = qform.current_item().map(|item| item.cursor).unwrap_or(0);
+            let cursor = qform.current_item().map_or(0, |item| item.cursor);
             activate_question_row(form, state, cursor, in_grace)
         }
         _ => UiAction::None,
@@ -370,7 +370,7 @@ fn toggle_current_option(qform: &mut QuestionForm) {
     }
 }
 
-pub fn activate_question_row(
+pub(crate) fn activate_question_row(
     form: &mut FormState,
     state: &mut TuiState,
     row_idx: usize,

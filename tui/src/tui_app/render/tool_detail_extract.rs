@@ -147,8 +147,7 @@ pub(super) fn collect_diffs(value: Option<&Value>, diffs: &mut Vec<ToolDiff>) {
         let patch = object
             .get("patch")
             .and_then(diff_patch_text)
-            .map(bounded_copy)
-            .unwrap_or_default();
+            .map_or_default(bounded_copy);
         let mut paths = Vec::new();
         collect_diff_paths(object.get("changes"), &mut paths);
         if let Some(path) = object.get("path").and_then(Value::as_str)

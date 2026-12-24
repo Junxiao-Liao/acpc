@@ -53,8 +53,7 @@ pub(crate) fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
             return false;
         };
         fs::canonicalize(dir)
-            .map(|resolved| resolved == canonical_install)
-            .unwrap_or(false)
+            .is_ok_and(|resolved| resolved == canonical_install)
     };
     for name in [".zshrc", ".bashrc", ".profile"] {
         let profile = home.join(name);

@@ -15,7 +15,7 @@ struct TextInputSnapshot {
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
-pub struct TextInput {
+pub(crate) struct TextInput {
     text: String,
     cursor: usize,
     undo: Vec<TextInputSnapshot>,
@@ -23,7 +23,7 @@ pub struct TextInput {
 }
 
 impl TextInput {
-    pub fn new(initial: impl Into<String>) -> Self {
+    pub(crate) fn new(initial: impl Into<String>) -> Self {
         let text = initial.into();
         let cursor = text.len();
         Self {
@@ -34,29 +34,29 @@ impl TextInput {
         }
     }
 
-    pub fn value(&self) -> &str {
+    pub(crate) fn value(&self) -> &str {
         &self.text
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
 
-    pub fn set_value(&mut self, value: impl Into<String>) {
+    pub(crate) fn set_value(&mut self, value: impl Into<String>) {
         self.text = value.into();
         self.cursor = self.text.len();
         self.undo.clear();
         self.redo.clear();
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.text.clear();
         self.cursor = 0;
         self.undo.clear();
         self.redo.clear();
     }
 
-    pub fn insert_str(&mut self, value: &str) {
+    pub(crate) fn insert_str(&mut self, value: &str) {
         let clean: String = value
             .chars()
             .map(|ch| if ch == '\n' || ch == '\r' { ' ' } else { ch })
@@ -69,7 +69,7 @@ impl TextInput {
         self.cursor += clean.len();
     }
 
-    pub fn handle_key(&mut self, key: KeyEvent) -> bool {
+    pub(crate) fn handle_key(&mut self, key: KeyEvent) -> bool {
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             return match key.code {
                 KeyCode::Left => {
@@ -192,7 +192,7 @@ impl TextInput {
         }
     }
 
-    pub fn render_spans(
+    pub(crate) fn render_spans(
         &self,
         focused: bool,
         placeholder: &str,
@@ -254,9 +254,7 @@ impl TextInput {
                 Style::default().fg(user_color()).bg(bg),
             ));
         }
-        let cursor_str = at_cursor
-            .map(|ch| ch.to_string())
-            .unwrap_or_else(|| " ".to_owned());
+        let cursor_str = at_cursor.map_or_else(|| " ".to_owned(), |ch| ch.to_string());
         spans.push(Span::styled(
             cursor_str,
             Style::default()
@@ -273,7 +271,7 @@ impl TextInput {
         spans
     }
 
-    pub fn cursor_visual_col(&self, max_width: usize) -> usize {
+    pub(crate) fn cursor_visual_col(&self, max_width: usize) -> usize {
         if self.text.is_empty() {
             return 0;
         }
@@ -287,7 +285,7 @@ impl TextInput {
             .sum()
     }
 
-    pub fn move_cursor_to_visual_col(&mut self, max_width: usize, col: usize) {
+    pub(crate) fn move_cursor_to_visual_col(&mut self, max_width: usize, col: usize) {
         let cursor_char_idx = self.text[..self.cursor].chars().count();
         let chars: Vec<char> = self.text.chars().collect();
         let budget = max_width.max(4);

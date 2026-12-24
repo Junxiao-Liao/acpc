@@ -26,7 +26,7 @@ use crate::tui_app::ui_chrome::{
     render_scrollbar,
 };
 
-pub fn render_overlay(
+pub(crate) fn render_overlay(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,
@@ -38,7 +38,7 @@ pub fn render_overlay(
             frame, area, state, connect, hit_map,
         ),
         Overlay::Tiers(screen) => {
-            crate::tui_app::tiers_render::render_tiers_screen(frame, area, state, screen, hit_map)
+            crate::tui_app::tiers_render::render_tiers_screen(frame, area, state, screen, hit_map);
         }
         Overlay::Help { scroll } => render_help_screen(frame, area, state, *scroll, hit_map),
         Overlay::ModelPicker(picker) => {
@@ -55,7 +55,7 @@ pub fn render_overlay(
                 let mut backdrop_hits = HitMap::default();
                 render_overlay(frame, area, state, base, &mut backdrop_hits);
             }
-            render_model_picker_dock(frame, area, state, picker, hit_map)
+            render_model_picker_dock(frame, area, state, picker, hit_map);
         }
         Overlay::ModePicker {
             modes,
@@ -100,15 +100,15 @@ pub fn render_overlay(
             hit_map,
         ),
         Overlay::WorkerInspector { worker, scroll } => {
-            render_worker_inspector(frame, area, state, worker, *scroll, hit_map)
+            render_worker_inspector(frame, area, state, worker, *scroll, hit_map);
         }
         Overlay::Tree(tree) => {
-            crate::tui_app::tree_overlay::render_tree_overlay(frame, area, tree, hit_map)
+            crate::tui_app::tree_overlay::render_tree_overlay(frame, area, tree, hit_map);
         }
     }
 }
 
-pub fn help_lines() -> Vec<Line<'static>> {
+pub(crate) fn help_lines() -> Vec<Line<'static>> {
     let keys: Vec<String> = crate::tui_app::commands::SLASH_COMMANDS
         .iter()
         .map(|cmd| {
@@ -317,8 +317,7 @@ fn render_model_picker_dock(
             Span::styled("● ", accent_style().add_modifier(Modifier::BOLD)),
             Span::styled(
                 selected
-                    .map(|choice| choice.name.clone())
-                    .unwrap_or_default(),
+                    .map_or_default(|choice| choice.name.clone()),
                 accent_style().add_modifier(Modifier::BOLD),
             ),
             Span::styled(

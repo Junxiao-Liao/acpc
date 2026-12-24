@@ -1,7 +1,7 @@
 use acpc_core::LocalEventStore;
 use uuid::Uuid;
 
-pub async fn run(
+pub(crate) async fn run(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     mut after_seq: i64,

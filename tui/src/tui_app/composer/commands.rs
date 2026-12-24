@@ -7,7 +7,7 @@ use rust_i18n::t;
 use crate::strings::commands;
 
 #[derive(Clone, Copy)]
-pub struct SlashCommand {
+pub(crate) struct SlashCommand {
     pub name: &'static str,
     pub aliases: &'static [&'static str],
     pub description_key: &'static str,
@@ -16,24 +16,24 @@ pub struct SlashCommand {
 }
 
 #[derive(Clone)]
-pub struct SlashMatch {
+pub(crate) struct SlashMatch {
     pub unified: UnifiedSlashMatch,
     pub command: Option<&'static SlashCommand>,
 }
 
 impl SlashMatch {
-    pub fn fills_on_enter(&self) -> bool {
+    pub(crate) fn fills_on_enter(&self) -> bool {
         self.command
             .is_some_and(|command| command.completes_on_enter)
             || self.unified.input_hint.is_some()
     }
 
-    pub fn insert_text(&self) -> String {
+    pub(crate) fn insert_text(&self) -> String {
         format!("{} ", self.unified.display_token)
     }
 }
 
-pub const SLASH_COMMANDS: &[SlashCommand] = &[
+pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
         name: "/connect",
         aliases: &["/harnesses", "/login"],
@@ -113,7 +113,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     },
 ];
 
-pub fn resolve_slash_command(token: &str) -> Option<&'static SlashCommand> {
+pub(crate) fn resolve_slash_command(token: &str) -> Option<&'static SlashCommand> {
     let token = token.trim();
     if token.is_empty() {
         return None;
@@ -143,7 +143,7 @@ fn builtin_specs() -> Vec<SlashCommandSpec> {
         .collect()
 }
 
-pub fn match_slash_commands(
+pub(crate) fn match_slash_commands(
     input: &str,
     controls: &SessionControls,
     harness: &str,
@@ -160,7 +160,7 @@ pub fn match_slash_commands(
         .collect()
 }
 
-pub fn visible_slash_matches(
+pub(crate) fn visible_slash_matches(
     input: &str,
     controls: &SessionControls,
     harness: &str,
@@ -172,6 +172,6 @@ pub fn visible_slash_matches(
     match_slash_commands(input, controls, harness)
 }
 
-pub fn harness_qualified_submission(input: &str, harness: &str) -> Option<String> {
+pub(crate) fn harness_qualified_submission(input: &str, harness: &str) -> Option<String> {
     slash_commands::harness_qualified_command(input, harness)
 }

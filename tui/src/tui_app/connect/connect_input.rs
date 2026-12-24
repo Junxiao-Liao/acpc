@@ -12,7 +12,7 @@ use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{HarnessForm, Overlay};
 use crate::tui_app::state::TuiState;
 
-pub fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
+pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     let Some(Overlay::Connect(mut connect)) = state.overlay.overlay.take() else {
         return UiAction::None;
     };
@@ -329,7 +329,7 @@ fn move_selection(connect: &mut ConnectScreen, delta: isize) {
     }
 }
 
-pub fn activate_registry_row(connect: &mut ConnectScreen, index: usize) -> UiAction {
+pub(crate) fn activate_registry_row(connect: &mut ConnectScreen, index: usize) -> UiAction {
     let reg_list: Vec<_> = connect.filtered_registry().into_iter().cloned().collect();
     let Some(agent) = reg_list.get(index) else {
         return UiAction::None;

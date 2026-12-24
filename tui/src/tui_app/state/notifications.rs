@@ -3,7 +3,7 @@ use std::time::Instant;
 use crate::tui_app::background::PendingOp;
 use crate::tui_app::state::core::Toast;
 
-pub struct NotificationState {
+pub(crate) struct NotificationState {
     pub notice: String,
     pub toast: Option<Toast>,
     pub pending_op: Option<PendingOp>,

@@ -237,7 +237,7 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                     if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
                         overlay_handled = true;
                         if in_form && let Some(form) = connect.form.as_mut() {
-                            form.probe_status = Some(Err(error.clone()));
+                            form.probe_status = Some(Err(error));
                             return;
                         }
                         connect.status =

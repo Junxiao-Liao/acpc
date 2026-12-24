@@ -19,7 +19,7 @@ use crate::strings::cli;
 
 use crate::native_session::select_session;
 
-pub struct LaunchInput<'a> {
+pub(crate) struct LaunchInput<'a> {
     pub registry: &'a Registry,
     pub store: &'a LocalEventStore,
     pub cwd: Option<&'a Path>,
@@ -30,7 +30,7 @@ pub struct LaunchInput<'a> {
     pub orchestration: Option<&'a ActiveOrchestration>,
 }
 
-pub struct LaunchedSession {
+pub(crate) struct LaunchedSession {
     pub session_lease: SessionLease,
     pub session: Session,
     pub logical_session_id: Uuid,
@@ -39,7 +39,7 @@ pub struct LaunchedSession {
     pub orchestration: Option<ActiveOrchestration>,
 }
 
-pub async fn start(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
+pub(crate) async fn start(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     if let Some(logical_session_id) = input.resume {
         return resume(input, logical_session_id).await;
     }
@@ -123,12 +123,10 @@ async fn resume(
     }
     if let Ok(settings) = input.store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
-    {
-        if let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
+        && let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
             session.shutdown().await;
             return Err(error);
         }
-    }
     Ok(LaunchedSession {
         session_lease,
         session,
@@ -226,12 +224,10 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     }
     if let Ok(settings) = input.store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
-    {
-        if let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
+        && let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
             session.shutdown().await;
             return Err(error);
         }
-    }
     let active_model = session.controls().current_model.clone().or(requested_model);
     if let Err(error) = input.store.create(logical_session_id, &wire_cwd).await {
         session.shutdown().await;
@@ -257,7 +253,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     })
 }
 
-pub async fn fork_launch(
+pub(crate) async fn fork_launch(
     input: LaunchInput<'_>,
     forked_logical_session_id: Uuid,
     verbatim_prefix: Option<String>,
@@ -365,12 +361,10 @@ pub async fn fork_launch(
     }
     if let Ok(settings) = input.store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
-    {
-        if let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
+        && let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
             session.shutdown().await;
             return Err(error);
         }
-    }
     let active_model = session.controls().current_model.clone().or(requested_model);
     let events = vec![Event::HarnessBound {
         harness_id: harness_id.to_owned(),

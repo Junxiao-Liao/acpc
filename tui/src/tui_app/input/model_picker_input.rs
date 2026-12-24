@@ -11,7 +11,7 @@ fn selected_effort(picker: &ModelPickerState) -> Option<String> {
         .and_then(|choice| (!choice.value.is_empty()).then(|| choice.value.clone()))
 }
 
-pub fn apply_model_picker_choice(
+pub(crate) fn apply_model_picker_choice(
     picker: &mut ModelPickerState,
     chosen_id: String,
     keep_overlay: &mut bool,
@@ -112,11 +112,11 @@ fn after_model_row_change(picker: &mut ModelPickerState, probe: bool) -> UiActio
     }
 }
 
-pub fn sync_model_picker_row_change(picker: &mut ModelPickerState) -> UiAction {
+pub(crate) fn sync_model_picker_row_change(picker: &mut ModelPickerState) -> UiAction {
     after_model_row_change(picker, true)
 }
 
-pub fn handle_model_picker_key(
+pub(crate) fn handle_model_picker_key(
     picker: &mut ModelPickerState,
     key: KeyEvent,
     keep_overlay: &mut bool,
@@ -193,7 +193,7 @@ pub fn handle_model_picker_key(
     }
 }
 
-pub fn resolve_picker_selection(picker: &ModelPickerState) -> Option<String> {
+pub(crate) fn resolve_picker_selection(picker: &ModelPickerState) -> Option<String> {
     let result = filter_models(
         &picker.models,
         picker.current_model.as_deref(),

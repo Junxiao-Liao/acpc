@@ -11,13 +11,13 @@ use crate::tui_app::overlay_state::{HarnessForm, RunnerConsent};
 use crate::tui_app::text_input::TextInput;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ConnectPane {
+pub(crate) enum ConnectPane {
     Configured,
     Registry,
 }
 
 #[derive(Clone)]
-pub struct ConnectScreen {
+pub(crate) struct ConnectScreen {
     pub first_run: bool,
     pub loading: bool,
     pub configured: Vec<(String, Harness)>,
@@ -44,7 +44,7 @@ pub struct ConnectScreen {
 }
 
 impl ConnectScreen {
-    pub fn from_snapshot(snapshot: SetupSnapshot, first_run: bool) -> Self {
+    pub(crate) fn from_snapshot(snapshot: SetupSnapshot, first_run: bool) -> Self {
         let mut screen = Self {
             first_run,
             loading: true,
@@ -79,7 +79,7 @@ impl ConnectScreen {
         screen
     }
 
-    pub fn apply_snapshot(&mut self, snapshot: SetupSnapshot) {
+    pub(crate) fn apply_snapshot(&mut self, snapshot: SetupSnapshot) {
         self.loading = false;
         self.configured = snapshot.harnesses;
         self.harness_models = snapshot.harness_models;
@@ -93,14 +93,14 @@ impl ConnectScreen {
         self.clamp_selections();
     }
 
-    pub fn clamp_selections(&mut self) {
+    pub(crate) fn clamp_selections(&mut self) {
         let left_total = 2 + self.configured.len();
         self.left_selected = self.left_selected.min(left_total.saturating_sub(1));
         let reg_len = self.filtered_registry().len();
         self.right_selected = self.right_selected.min(reg_len.saturating_sub(1));
     }
 
-    pub fn filtered_registry(&self) -> Vec<&RegistryAgentCandidate> {
+    pub(crate) fn filtered_registry(&self) -> Vec<&RegistryAgentCandidate> {
         let query = self.filter.value().trim().to_ascii_lowercase();
         self.registry_agents
             .iter()
@@ -114,7 +114,7 @@ impl ConnectScreen {
             .collect()
     }
 
-    pub fn selected_configured(&self) -> Option<&(String, Harness)> {
+    pub(crate) fn selected_configured(&self) -> Option<&(String, Harness)> {
         if self.active_pane != ConnectPane::Configured || self.left_selected < 2 {
             return None;
         }

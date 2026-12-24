@@ -2,7 +2,7 @@ use rust_i18n::t;
 
 use crate::strings::app;
 
-pub fn validate_export_path(relative: &str) -> anyhow::Result<()> {
+pub(crate) fn validate_export_path(relative: &str) -> anyhow::Result<()> {
     let path = std::path::Path::new(relative);
     if path.is_absolute()
         || path
@@ -14,7 +14,7 @@ pub fn validate_export_path(relative: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn render_transcript_markdown(
+pub(crate) async fn render_transcript_markdown(
     store: &acpc_core::LocalEventStore,
     logical_session_id: uuid::Uuid,
 ) -> anyhow::Result<String> {
@@ -80,7 +80,7 @@ pub async fn render_transcript_markdown(
     Ok(out)
 }
 
-pub async fn export_plain_transcript(
+pub(crate) async fn export_plain_transcript(
     store: &acpc_core::LocalEventStore,
     logical_session_id: uuid::Uuid,
     relative: &str,

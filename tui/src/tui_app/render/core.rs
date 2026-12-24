@@ -23,7 +23,7 @@ use crate::tui_app::theme::{accent_color, accent_style, border_color, border_foc
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone};
 use crate::tui_app::ui_hover::apply_hover_highlight;
 
-pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics) {
+pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics) {
     metrics.hit_map = HitMap::default();
     let area = frame.area();
     metrics.screen_area = area;
@@ -59,8 +59,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         let approval_height = state
             .overlay.pending_permissions
             .first()
-            .map(|card| approval_height_for(area.width, card))
-            .unwrap_or(0);
+            .map_or(0, |card| approval_height_for(area.width, card));
         let composer_max = (area.height / 3).clamp(1, 6) as usize;
         let composer_rows = state
             .composer.editor
@@ -322,7 +321,7 @@ pub(super) fn configured_tier_model<'a>(
                 }
             };
             (configured_harness.as_deref() == Some(harness))
-                .then(|| model.as_deref())
+                .then_some(model.as_deref())
                 .flatten()
                 .filter(|value| !value.is_empty())
         })

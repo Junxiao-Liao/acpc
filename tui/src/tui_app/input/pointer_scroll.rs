@@ -5,14 +5,12 @@ use crate::tui_app::ui_chrome::ScrollZone;
 pub(super) fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics: &RenderMetrics) {
     let max_scroll = metrics
         .hit_map
-        .scrollbar_for_zone(zone)
-        .map(|scrollbar| scrollbar.max_offset)
-        .unwrap_or_else(|| match zone {
+        .scrollbar_for_zone(zone).map_or_else(|| match zone {
             ScrollZone::Transcript => metrics
                 .total_lines
                 .saturating_sub(metrics.transcript_area.height as usize),
             _ => 0,
-        });
+        }, |scrollbar| scrollbar.max_offset);
     let apply = |current: usize| {
         if delta < 0 {
             current.saturating_sub((-delta) as usize)
@@ -28,8 +26,7 @@ pub(super) fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isiz
             let current = metrics
                 .hit_map
                 .scrollbar_for_zone(zone)
-                .map(|scrollbar| scrollbar.offset)
-                .unwrap_or(state.overlay.approval_scroll);
+                .map_or(state.overlay.approval_scroll, |scrollbar| scrollbar.offset);
             state.overlay.approval_scroll = apply(current);
         }
         ScrollZone::Form => {
@@ -40,8 +37,7 @@ pub(super) fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isiz
                 let current = metrics
                     .hit_map
                     .scrollbar_for_zone(zone)
-                    .map(|scrollbar| scrollbar.offset)
-                    .unwrap_or(qform.scroll);
+                    .map_or(qform.scroll, |scrollbar| scrollbar.offset);
                 qform.scroll = apply(current);
                 qform.follow_focus = false;
             }

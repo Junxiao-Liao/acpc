@@ -19,7 +19,7 @@ use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, preserve_inner_spaces, render_scrollbar,
 };
 
-pub fn approval_height_for(width: u16, card: &PermissionCard) -> u16 {
+pub(crate) fn approval_height_for(width: u16, card: &PermissionCard) -> u16 {
     let clean = sanitize_single_line(&card.title);
     let rows = wrap_source_plain(&clean, width.saturating_sub(2).max(8) as usize)
         .len()
@@ -27,14 +27,14 @@ pub fn approval_height_for(width: u16, card: &PermissionCard) -> u16 {
     rows + 3
 }
 
-pub struct ApprovalRenderState {
+pub(crate) struct ApprovalRenderState {
     pub selected: usize,
     pub in_grace: bool,
     pub scroll: usize,
     pub scrollbar_dragging: bool,
 }
 
-pub fn render_approval_card(
+pub(crate) fn render_approval_card(
     frame: &mut Frame<'_>,
     area: Rect,
     card: &PermissionCard,
@@ -134,7 +134,7 @@ pub fn render_approval_card(
     preserve_inner_spaces(frame, area);
 }
 
-pub fn approval_choices(
+pub(crate) fn approval_choices(
     card: &PermissionCard,
 ) -> Vec<(&'static str, std::borrow::Cow<'static, str>)> {
     let mut list = Vec::new();

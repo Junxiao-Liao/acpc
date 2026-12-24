@@ -9,7 +9,7 @@ use crate::tui_app::session_ops::ActiveSession;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{ThemeId, set_active_theme};
 
-pub fn effective_mode_id(state: &TuiState) -> String {
+pub(crate) fn effective_mode_id(state: &TuiState) -> String {
     if !state.session.approval_mode.trim().is_empty() {
         return state.session.approval_mode.clone();
     }
@@ -21,18 +21,16 @@ pub fn effective_mode_id(state: &TuiState) -> String {
         .unwrap_or_else(|| "manual".to_owned())
 }
 
-pub fn effective_mode_badge(state: &TuiState) -> (String, ApprovalPolicy) {
+pub(crate) fn effective_mode_badge(state: &TuiState) -> (String, ApprovalPolicy) {
     let mode_id = effective_mode_id(state);
     let (choices, _) = state.session.controls.effective_mode_choices();
     let label = choices
         .iter()
-        .find(|choice| choice.value.eq_ignore_ascii_case(&mode_id))
-        .map(|choice| choice.name.clone())
-        .unwrap_or_else(|| mode_id.clone());
+        .find(|choice| choice.value.eq_ignore_ascii_case(&mode_id)).map_or_else(|| mode_id.clone(), |choice| choice.name.clone());
     (label, state.session.controls.classify_mode(&mode_id))
 }
 
-pub fn open_mode_picker(state: &mut TuiState) {
+pub(crate) fn open_mode_picker(state: &mut TuiState) {
     let (modes, native) = state.session.controls.effective_mode_choices();
     let current = effective_mode_id(state);
     let selected = modes
@@ -47,7 +45,7 @@ pub fn open_mode_picker(state: &mut TuiState) {
     });
 }
 
-pub async fn apply_mode(
+pub(crate) async fn apply_mode(
     active: Option<&ActiveSession>,
     store: &LocalEventStore,
     state: &mut TuiState,
@@ -145,9 +143,7 @@ pub async fn apply_mode(
     };
     let display = choices
         .iter()
-        .find(|choice| choice.value.eq_ignore_ascii_case(&applied_target))
-        .map(|choice| choice.name.clone())
-        .unwrap_or_else(|| applied_target.clone());
+        .find(|choice| choice.value.eq_ignore_ascii_case(&applied_target)).map_or_else(|| applied_target.clone(), |choice| choice.name.clone());
     if let Ok(mut settings) = store.load_settings().await {
         settings.approval_mode = applied_target.clone();
         let _ = store.save_settings(&settings).await;
@@ -174,7 +170,7 @@ pub async fn apply_mode(
     state.set_toast(note, ToastKind::Success);
 }
 
-pub async fn apply_set_theme(store: &LocalEventStore, state: &mut TuiState, theme: ThemeId) {
+pub(crate) async fn apply_set_theme(store: &LocalEventStore, state: &mut TuiState, theme: ThemeId) {
     match store.load_settings().await {
         Ok(mut settings) => {
             settings.theme = theme.as_str().to_owned();

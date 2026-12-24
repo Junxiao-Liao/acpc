@@ -17,7 +17,7 @@ pub(crate) fn worker_row_actor(state: &TuiState, session_id: &str) -> String {
         .unwrap_or_else(|| session_id.to_owned())
 }
 
-pub fn flush_worker_streaming(state: &mut TuiState, session_id: &str) {
+pub(crate) fn flush_worker_streaming(state: &mut TuiState, session_id: &str) {
     let Some(buffer) = state.streaming.worker_streaming.remove(session_id) else {
         return;
     };

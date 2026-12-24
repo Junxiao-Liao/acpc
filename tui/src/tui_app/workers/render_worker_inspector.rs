@@ -21,7 +21,7 @@ use crate::tui_app::worker_tree::{
     WorkerActivity, WorkerKey, WorkerNode, WorkerTextKind, worker_error_detail,
 };
 
-pub fn render_worker_inspector(
+pub(crate) fn render_worker_inspector(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,
@@ -35,9 +35,7 @@ pub fn render_worker_inspector(
     ];
     let title = state
         .streaming.workers
-        .get(worker_key)
-        .map(|node| format!("{} · {} ", tier_label(&node.tier), node.name))
-        .unwrap_or_else(|| t!(app::WORKER_UNAVAILABLE_TITLE).into_owned());
+        .get(worker_key).map_or_else(|| t!(app::WORKER_UNAVAILABLE_TITLE).into_owned(), |node| format!("{} · {} ", tier_label(&node.tier), node.name));
     let right_spans = vec![Span::styled(title, accent_style())];
     let body = render_screen_chrome(
         frame,
@@ -55,14 +53,12 @@ pub fn render_worker_inspector(
     let width = body.width.max(24) as usize;
     let lines = state
         .streaming.workers
-        .get(worker_key)
-        .map(|node| inspector_lines(state, node, width))
-        .unwrap_or_else(|| {
+        .get(worker_key).map_or_else(|| {
             vec![Line::from(Span::styled(
                 t!(app::WORKER_GONE),
                 text_muted_style(),
             ))]
-        });
+        }, |node| inspector_lines(state, node, width));
     let total = lines.len();
     let view_h = body.height as usize;
     let max_scroll = total.saturating_sub(view_h);
@@ -84,7 +80,7 @@ pub fn render_worker_inspector(
     }
 }
 
-pub fn worker_inspector_line_count(
+pub(crate) fn worker_inspector_line_count(
     state: &TuiState,
     worker_key: &WorkerKey,
     width: usize,
@@ -92,8 +88,7 @@ pub fn worker_inspector_line_count(
     state
         .streaming.workers
         .get(worker_key)
-        .map(|node| inspector_lines(state, node, width).len())
-        .unwrap_or(1)
+        .map_or(1, |node| inspector_lines(state, node, width).len())
 }
 
 fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {

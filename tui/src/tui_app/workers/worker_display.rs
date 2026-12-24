@@ -17,7 +17,7 @@ use crate::tui_app::worker_tree::{
     worker_tree_keys,
 };
 
-pub fn worker_status_color(status: WorkerStatus) -> ratatui::style::Color {
+pub(crate) fn worker_status_color(status: WorkerStatus) -> ratatui::style::Color {
     match status {
         WorkerStatus::Running => tool_color(),
         WorkerStatus::Waiting => text_muted_color(),
@@ -27,7 +27,7 @@ pub fn worker_status_color(status: WorkerStatus) -> ratatui::style::Color {
     }
 }
 
-pub fn tier_label(tier: &str) -> String {
+pub(crate) fn tier_label(tier: &str) -> String {
     let mut chars = tier.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
@@ -35,7 +35,7 @@ pub fn tier_label(tier: &str) -> String {
     }
 }
 
-pub fn active_actor_label(state: &TuiState) -> Option<String> {
+pub(crate) fn active_actor_label(state: &TuiState) -> Option<String> {
     let harness = state.session.harness.trim();
     let model = state
         .session.controls
@@ -51,7 +51,7 @@ pub fn active_actor_label(state: &TuiState) -> Option<String> {
     }
 }
 
-pub fn worker_actor_label(node: &WorkerNode, state: &TuiState) -> String {
+pub(crate) fn worker_actor_label(node: &WorkerNode, state: &TuiState) -> String {
     let configured = state.session.orchestration.as_ref();
     let harness = node
         .harness_id
@@ -72,7 +72,7 @@ pub fn worker_actor_label(node: &WorkerNode, state: &TuiState) -> String {
     }
 }
 
-pub fn worker_configuration(node: &WorkerNode, state: &TuiState) -> String {
+pub(crate) fn worker_configuration(node: &WorkerNode, state: &TuiState) -> String {
     let configured = state.session.orchestration.as_ref();
     let harness = node
         .harness_id
@@ -106,7 +106,7 @@ pub fn worker_configuration(node: &WorkerNode, state: &TuiState) -> String {
     }
 }
 
-pub fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> Vec<RenderedLine> {
+pub(crate) fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> Vec<RenderedLine> {
     let Some(node) = state
         .streaming.workers
         .values()
@@ -181,7 +181,7 @@ pub fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> 
                     Span::styled("    ↳ ", Style::default().fg(text_faint_color())),
                     Span::styled(detail.clone(), accent_style()),
                 ]),
-                detail.clone(),
+                detail,
                 6,
                 None,
             )
@@ -191,7 +191,7 @@ pub fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> 
     lines
 }
 
-pub fn worker_needs_approval(state: &TuiState, node: &WorkerNode) -> bool {
+pub(crate) fn worker_needs_approval(state: &TuiState, node: &WorkerNode) -> bool {
     state.overlay.pending_permissions.iter().any(|card| {
         card.origin
             .as_deref()
@@ -199,7 +199,7 @@ pub fn worker_needs_approval(state: &TuiState, node: &WorkerNode) -> bool {
     })
 }
 
-pub fn compact_label(text: &str, width: usize) -> String {
+pub(crate) fn compact_label(text: &str, width: usize) -> String {
     let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if normalized.width() <= width {
         normalized
@@ -209,17 +209,17 @@ pub fn compact_label(text: &str, width: usize) -> String {
 }
 
 impl TuiState {
-    pub fn workers_pane_visible(&self) -> bool {
+    pub(crate) fn workers_pane_visible(&self) -> bool {
         self.session.orchestration.is_some()
     }
 
-    pub fn focus_workers_badge(&mut self) {
+    pub(crate) fn focus_workers_badge(&mut self) {
         if self.workers_pane_visible() {
             self.streaming.workers_focus = crate::tui_app::state::WorkersFocus::Badge;
         }
     }
 
-    pub fn focus_workers_list(&mut self) {
+    pub(crate) fn focus_workers_list(&mut self) {
         if !self.workers_pane_visible() {
             return;
         }
@@ -227,11 +227,11 @@ impl TuiState {
         let _ = self.selected_worker_key();
     }
 
-    pub fn unfocus_workers(&mut self) {
+    pub(crate) fn unfocus_workers(&mut self) {
         self.streaming.workers_focus = crate::tui_app::state::WorkersFocus::None;
     }
 
-    pub fn toggle_workers_focus(&mut self) {
+    pub(crate) fn toggle_workers_focus(&mut self) {
         if !self.workers_pane_visible() {
             return;
         }
@@ -242,22 +242,21 @@ impl TuiState {
         }
     }
 
-    pub fn worker_key_for_session(&self, session_id: &str) -> Option<WorkerKey> {
+    pub(crate) fn worker_key_for_session(&self, session_id: &str) -> Option<WorkerKey> {
         self.streaming.workers
             .values()
             .find(|w| w.session_id == session_id)
             .map(WorkerNode::key)
     }
 
-    pub fn worker_tree_keys(&self) -> Vec<WorkerKey> {
+    pub(crate) fn worker_tree_keys(&self) -> Vec<WorkerKey> {
         let root = self
             .session.logical_session_id
-            .map(|id| id.to_string())
-            .unwrap_or_default();
+            .map_or_default(|id| id.to_string());
         worker_tree_keys(&self.streaming.workers, &root)
     }
 
-    pub fn move_worker_selection(&mut self, delta: isize) {
+    pub(crate) fn move_worker_selection(&mut self, delta: isize) {
         let keys = self.worker_tree_keys();
         if keys.is_empty() {
             self.streaming.worker_selected = None;
@@ -277,7 +276,7 @@ impl TuiState {
         self.streaming.worker_selected = keys.get(next).cloned();
     }
 
-    pub fn selected_worker_key(&mut self) -> Option<WorkerKey> {
+    pub(crate) fn selected_worker_key(&mut self) -> Option<WorkerKey> {
         let keys = self.worker_tree_keys();
         if keys.is_empty() {
             self.streaming.worker_selected = None;

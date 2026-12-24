@@ -16,11 +16,11 @@ pub(super) use crate::tui_app::theme::{
     text_muted_color, text_muted_style, text_strong_style,
 };
 
-pub use crate::tui_app::hit_targets::{
+pub(crate) use crate::tui_app::hit_targets::{
     DividerId, DividerMetrics, HitMap, HitTarget, ScrollZone, ScrollbarMetrics,
 };
 
-pub fn render_scrollbar(
+pub(crate) fn render_scrollbar(
     frame: &mut Frame<'_>,
     area: Rect,
     total_items: usize,
@@ -39,7 +39,7 @@ pub fn render_scrollbar(
     )
 }
 
-pub fn render_scrollbar_always(
+pub(crate) fn render_scrollbar_always(
     frame: &mut Frame<'_>,
     area: Rect,
     total_items: usize,
@@ -113,7 +113,7 @@ fn render_scrollbar_impl(
     })
 }
 
-pub fn render_divider(frame: &mut Frame<'_>, rect: Rect, active: bool) {
+pub(crate) fn render_divider(frame: &mut Frame<'_>, rect: Rect, active: bool) {
     let glyph = if active { DIVIDER_ACTIVE } else { DIVIDER_IDLE };
     let color = if active {
         accent_color()
@@ -126,11 +126,11 @@ pub fn render_divider(frame: &mut Frame<'_>, rect: Rect, active: bool) {
     }
 }
 
-pub fn panel_block(_title: &str, _focused: bool) -> Block<'static> {
+pub(crate) fn panel_block(_title: &str, _focused: bool) -> Block<'static> {
     Block::default().style(Style::default().bg(surface_bg()))
 }
 
-pub fn render_screen_chrome<L: AsRef<str>>(
+pub(crate) fn render_screen_chrome<L: AsRef<str>>(
     frame: &mut Frame<'_>,
     area: Rect,
     breadcrumbs: &[&str],
@@ -201,7 +201,7 @@ pub fn render_screen_chrome<L: AsRef<str>>(
     )
 }
 
-pub fn render_dock_chrome(
+pub(crate) fn render_dock_chrome(
     frame: &mut Frame<'_>,
     area: Rect,
     desired_height: u16,
@@ -297,7 +297,7 @@ pub fn render_dock_chrome(
     )
 }
 
-pub fn render_dock_footer(frame: &mut Frame<'_>, inner: Rect, text: &str) {
+pub(crate) fn render_dock_footer(frame: &mut Frame<'_>, inner: Rect, text: &str) {
     if inner.width == 0 || inner.height == 0 || text.is_empty() {
         return;
     }
@@ -315,7 +315,7 @@ pub fn render_dock_footer(frame: &mut Frame<'_>, inner: Rect, text: &str) {
     );
 }
 
-pub fn render_action_bar<L: AsRef<str>>(
+pub(crate) fn render_action_bar<L: AsRef<str>>(
     frame: &mut Frame<'_>,
     area: Rect,
     hints: &[(&str, L, Option<HitTarget>)],
@@ -351,7 +351,7 @@ pub fn render_action_bar<L: AsRef<str>>(
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-pub fn full_row(
+pub(crate) fn full_row(
     selected: bool,
     width: usize,
     left: &str,
@@ -406,7 +406,7 @@ pub fn full_row(
     Line::from(spans)
 }
 
-pub fn button_span(label: &str, focused: bool, accent: Color) -> Span<'static> {
+pub(crate) fn button_span(label: &str, focused: bool, accent: Color) -> Span<'static> {
     if focused {
         Span::styled(
             format!(" {label} "),

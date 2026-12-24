@@ -21,7 +21,7 @@ use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, button_span, full_row, panel_block, styled_field_row,
 };
 
-pub fn render_harness_form_view(
+pub(crate) fn render_harness_form_view(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,

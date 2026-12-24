@@ -18,7 +18,7 @@ use crate::tui_app::ui_chrome::{
     render_scrollbar_always,
 };
 
-pub fn render_body(
+pub(crate) fn render_body(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,
@@ -215,7 +215,7 @@ fn render_transcript(
     metrics.total_lines = total_lines;
 }
 
-pub fn measure_transcript_lines(
+pub(crate) fn measure_transcript_lines(
     state: &TuiState,
     wrap_width: usize,
 ) -> (Vec<RenderedLine>, Vec<String>) {

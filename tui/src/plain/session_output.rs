@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::strings::cli;
 
-pub async fn prompt(
+pub(crate) async fn prompt(
     session: &mut Session,
     store: &LocalEventStore,
     logical_session_id: Uuid,
@@ -68,7 +68,7 @@ pub async fn prompt(
     result
 }
 
-pub async fn queued_prompt(
+pub(crate) async fn queued_prompt(
     session: &mut Session,
     store: &LocalEventStore,
     logical_session_id: Uuid,

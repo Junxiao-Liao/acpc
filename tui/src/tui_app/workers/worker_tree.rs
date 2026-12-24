@@ -5,13 +5,13 @@ use rust_i18n::t;
 
 use crate::strings::app;
 
-pub type WorkerKey = (String, u64, String);
+pub(crate) type WorkerKey = (String, u64, String);
 
-pub const MAX_WORKER_MESSAGES: usize = 64;
-pub const MAX_WORKER_ACTIVITY: usize = 96;
-pub const MAX_WORKER_TEXT_CHARS: usize = 4096;
+pub(crate) const MAX_WORKER_MESSAGES: usize = 64;
+pub(crate) const MAX_WORKER_ACTIVITY: usize = 96;
+pub(crate) const MAX_WORKER_TEXT_CHARS: usize = 4096;
 
-pub fn worker_key(parent_session_id: &str, spawn_seq: u64, session_id: &str) -> WorkerKey {
+pub(crate) fn worker_key(parent_session_id: &str, spawn_seq: u64, session_id: &str) -> WorkerKey {
     (
         parent_session_id.to_owned(),
         spawn_seq,
@@ -20,7 +20,7 @@ pub fn worker_key(parent_session_id: &str, spawn_seq: u64, session_id: &str) -> 
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorkerStatus {
+pub(crate) enum WorkerStatus {
     Running,
     Waiting,
     Done,
@@ -29,7 +29,7 @@ pub enum WorkerStatus {
 }
 
 impl WorkerStatus {
-    pub fn from_state(state: &str, stop_reason: Option<&str>) -> Self {
+    pub(crate) fn from_state(state: &str, stop_reason: Option<&str>) -> Self {
         if state == "running" {
             return Self::Running;
         }
@@ -45,7 +45,7 @@ impl WorkerStatus {
         }
     }
 
-    pub fn label(self) -> std::borrow::Cow<'static, str> {
+    pub(crate) fn label(self) -> std::borrow::Cow<'static, str> {
         match self {
             Self::Running => t!(app::WORKER_STATUS_RUNNING),
             Self::Waiting => t!(app::WORKER_STATUS_WAITING),
@@ -55,7 +55,7 @@ impl WorkerStatus {
         }
     }
 
-    pub fn glyph(self) -> &'static str {
+    pub(crate) fn glyph(self) -> &'static str {
         match self {
             Self::Running => "●",
             Self::Waiting => "◌",
@@ -65,13 +65,13 @@ impl WorkerStatus {
         }
     }
 
-    pub fn terminal(self) -> bool {
+    pub(crate) fn terminal(self) -> bool {
         matches!(self, Self::Done | Self::Failed | Self::Cancelled)
     }
 }
 
 #[derive(Clone, Default)]
-pub struct WorkerUsage {
+pub(crate) struct WorkerUsage {
     pub used: Option<u64>,
     pub size: Option<u64>,
     pub cost_amount: Option<f64>,
@@ -80,7 +80,7 @@ pub struct WorkerUsage {
 }
 
 impl WorkerUsage {
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         let mut parts = Vec::new();
         if let (Some(used), Some(size)) = (self.used, self.size) {
             parts.push(t!(app::USAGE_CTX_RATIO, used = used, size = size).into_owned());
@@ -99,7 +99,7 @@ impl WorkerUsage {
         parts.join(" · ")
     }
 
-    pub fn compact_label(&self) -> String {
+    pub(crate) fn compact_label(&self) -> String {
         let mut parts = Vec::new();
         if let (Some(used), Some(size)) = (self.used, self.size) {
             parts.push(format!("{used}/{size}"));
@@ -120,20 +120,20 @@ impl WorkerUsage {
 }
 
 #[derive(Clone)]
-pub struct WorkerMessage {
+pub(crate) struct WorkerMessage {
     pub dispatched: bool,
     pub text: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum WorkerTextKind {
+pub(crate) enum WorkerTextKind {
     Thought,
     Output,
     Plan,
 }
 
 #[derive(Clone)]
-pub enum WorkerActivity {
+pub(crate) enum WorkerActivity {
     Tool {
         call_id: String,
         title: String,
@@ -147,7 +147,7 @@ pub enum WorkerActivity {
 }
 
 #[derive(Clone)]
-pub struct WorkerNode {
+pub(crate) struct WorkerNode {
     pub session_id: String,
     pub parent_session_id: String,
     pub spawn_seq: u64,
@@ -176,7 +176,7 @@ pub struct WorkerNode {
 }
 
 impl WorkerNode {
-    pub fn new(parent_session_id: &str, spawn_seq: u64, session_id: &str) -> Self {
+    pub(crate) fn new(parent_session_id: &str, spawn_seq: u64, session_id: &str) -> Self {
         Self {
             session_id: session_id.to_owned(),
             parent_session_id: parent_session_id.to_owned(),
@@ -206,11 +206,11 @@ impl WorkerNode {
         }
     }
 
-    pub fn key(&self) -> WorkerKey {
+    pub(crate) fn key(&self) -> WorkerKey {
         worker_key(&self.parent_session_id, self.spawn_seq, &self.session_id)
     }
 
-    pub fn push_message(&mut self, dispatched: bool, text: &str) {
+    pub(crate) fn push_message(&mut self, dispatched: bool, text: &str) {
         let text = bounded_text(text);
         if text.is_empty() {
             return;
@@ -221,7 +221,7 @@ impl WorkerNode {
         }
     }
 
-    pub fn push_text_activity(
+    pub(crate) fn push_text_activity(
         &mut self,
         kind: WorkerTextKind,
         message_id: &str,
@@ -255,13 +255,13 @@ impl WorkerNode {
         }
     }
 
-    pub fn remove_text_activity(&mut self, kind: WorkerTextKind, message_id: &str) {
+    pub(crate) fn remove_text_activity(&mut self, kind: WorkerTextKind, message_id: &str) {
         self.activity.retain(|item| {
             !matches!(item, WorkerActivity::Text { kind: item_kind, message_id: id, .. } if *item_kind == kind && id == message_id)
         });
     }
 
-    pub fn upsert_tool(&mut self, call_id: &str, title: &str, status: &str) {
+    pub(crate) fn upsert_tool(&mut self, call_id: &str, title: &str, status: &str) {
         let index = self
             .activity
             .iter()
@@ -293,20 +293,20 @@ impl WorkerNode {
         }
     }
 
-    pub fn remove_tool(&mut self, call_id: &str) {
+    pub(crate) fn remove_tool(&mut self, call_id: &str) {
         self.activity.retain(|item| {
             !matches!(item, WorkerActivity::Tool { call_id: id, .. } if !call_id.is_empty() && id == call_id)
         });
     }
 
-    pub fn push_activity(&mut self, item: WorkerActivity) {
+    pub(crate) fn push_activity(&mut self, item: WorkerActivity) {
         self.activity.push_back(item);
         while self.activity.len() > MAX_WORKER_ACTIVITY {
             self.activity.pop_front();
         }
     }
 
-    pub fn latest_activity_label(&self) -> String {
+    pub(crate) fn latest_activity_label(&self) -> String {
         if !self.current_tool.is_empty() {
             return self.current_tool.clone();
         }
@@ -332,7 +332,7 @@ impl WorkerNode {
         first_nonempty_line(&self.task)
     }
 
-    pub fn elapsed_label(&self) -> String {
+    pub(crate) fn elapsed_label(&self) -> String {
         if self.status.terminal()
             && let Some(elapsed_ms) = self.elapsed_ms
         {
@@ -346,7 +346,7 @@ impl WorkerNode {
     }
 }
 
-pub fn elapsed_ms_label(elapsed_ms: u64) -> String {
+pub(crate) fn elapsed_ms_label(elapsed_ms: u64) -> String {
     if elapsed_ms < 1_000 {
         return t!(app::DURATION_MS, ms = elapsed_ms).into_owned();
     }
@@ -367,7 +367,7 @@ pub fn elapsed_ms_label(elapsed_ms: u64) -> String {
     t!(app::DURATION_SECONDS, seconds = elapsed_ms / 1000).into_owned()
 }
 
-pub fn worker_error_detail(node: &WorkerNode) -> String {
+pub(crate) fn worker_error_detail(node: &WorkerNode) -> String {
     let explicit = node.error.trim();
     if !explicit.is_empty() {
         return explicit.to_owned();
@@ -378,7 +378,7 @@ pub fn worker_error_detail(node: &WorkerNode) -> String {
     worker_failure_detail_from_report(&node.report, &node.name)
 }
 
-pub fn worker_failure_detail_from_report(report: &str, worker_name: &str) -> String {
+pub(crate) fn worker_failure_detail_from_report(report: &str, worker_name: &str) -> String {
     let report = report.trim();
     if report.is_empty() {
         return String::new();
@@ -399,7 +399,7 @@ pub fn worker_failure_detail_from_report(report: &str, worker_name: &str) -> Str
     report.to_owned()
 }
 
-pub fn worker_tree_keys(
+pub(crate) fn worker_tree_keys(
     workers: &BTreeMap<WorkerKey, WorkerNode>,
     root_session_id: &str,
 ) -> Vec<WorkerKey> {
@@ -448,7 +448,7 @@ fn visit_worker_key(
     visit_worker_children(&key.2, children, seen, out);
 }
 
-pub fn first_nonempty_line(text: &str) -> String {
+pub(crate) fn first_nonempty_line(text: &str) -> String {
     text.lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
@@ -456,7 +456,7 @@ pub fn first_nonempty_line(text: &str) -> String {
         .to_owned()
 }
 
-pub fn bounded_text(text: &str) -> String {
+pub(crate) fn bounded_text(text: &str) -> String {
     let filtered = text
         .chars()
         .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))

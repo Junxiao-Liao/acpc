@@ -2,7 +2,7 @@ use acpc_core::orchestration::SessionDelegation;
 use acpc_core::{NativeConnection, Session};
 use acpc_protocol::native_sessions::NativeSession;
 
-pub async fn select_session(
+pub(crate) async fn select_session(
     connection: NativeConnection,
     cwd: &str,
     delegation: Option<SessionDelegation>,
@@ -17,7 +17,7 @@ pub async fn select_session(
     }
 }
 
-pub fn write_native_list(sessions: &[NativeSession]) -> anyhow::Result<()> {
+pub(crate) fn write_native_list(sessions: &[NativeSession]) -> anyhow::Result<()> {
     for session in sessions {
         println!("{}", serde_json::to_string(session)?);
     }

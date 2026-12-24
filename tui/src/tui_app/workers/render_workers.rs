@@ -31,7 +31,7 @@ struct DisplayRow {
     selected: bool,
 }
 
-pub fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
+pub(crate) fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -293,8 +293,7 @@ fn render_display_row(row: &DisplayRow, width: usize) -> Line<'static> {
     }
     let color = row
         .status
-        .map(worker_status_color)
-        .unwrap_or(text_muted_color());
+        .map_or(text_muted_color(), worker_status_color);
     let mut spans = vec![
         Span::styled(
             gutter,

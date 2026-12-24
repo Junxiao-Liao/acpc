@@ -5,7 +5,7 @@ use crate::tui_app::background::SetupSnapshot;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{ToastKind, TuiState};
 
-pub fn apply_harness_saved(
+pub(crate) fn apply_harness_saved(
     state: &mut TuiState,
     op_id: u64,
     id: String,
@@ -72,7 +72,7 @@ pub fn apply_harness_saved(
     }
 }
 
-pub fn apply_harness_deleted(
+pub(crate) fn apply_harness_deleted(
     state: &mut TuiState,
     op_id: u64,
     id: String,

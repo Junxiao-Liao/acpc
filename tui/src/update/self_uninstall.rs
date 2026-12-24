@@ -10,7 +10,7 @@ use crate::cli_progress::{CliStatusBar, format_bytes};
 use crate::self_uninstall_path::{print_removed_path_entries, remove_path_entries};
 use crate::strings::cli;
 
-pub fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
+pub(crate) fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
     let current_exe = env::current_exe().context(t!(cli::EXE_PATH_UNRESOLVED).to_string())?;
     let target_exe = fs::canonicalize(&current_exe).unwrap_or(current_exe);
     let install_dir = target_exe
@@ -209,8 +209,7 @@ fn scan_removal_plan(root: &Path) -> anyhow::Result<RemovalPlan> {
             let byte_size = if is_directory { 0 } else { metadata.len() };
             let depth = path
                 .strip_prefix(root)
-                .map(|relative| relative.components().count())
-                .unwrap_or(1);
+                .map_or(1, |relative| relative.components().count());
             if is_directory {
                 directories.push(path.clone());
             }

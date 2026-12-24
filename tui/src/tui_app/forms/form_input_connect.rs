@@ -8,7 +8,7 @@ use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessFormSlot};
 
-pub fn handle_connect_form_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiAction {
+pub(crate) fn handle_connect_form_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiAction {
     let Some(form) = connect.form.as_mut() else {
         return UiAction::None;
     };
@@ -100,7 +100,7 @@ pub fn handle_connect_form_key(connect: &mut ConnectScreen, key: KeyEvent) -> Ui
     UiAction::None
 }
 
-pub fn trigger_form_probe(form: &mut HarnessForm) -> UiAction {
+pub(crate) fn trigger_form_probe(form: &mut HarnessForm) -> UiAction {
     match form.to_harness() {
         Ok((id, harness)) => {
             form.error.clear();
@@ -118,7 +118,7 @@ pub fn trigger_form_probe(form: &mut HarnessForm) -> UiAction {
     }
 }
 
-pub fn submit_form(form: &mut HarnessForm) -> UiAction {
+pub(crate) fn submit_form(form: &mut HarnessForm) -> UiAction {
     match form.to_harness() {
         Ok((id, harness)) => {
             form.error.clear();
@@ -141,7 +141,7 @@ pub fn submit_form(form: &mut HarnessForm) -> UiAction {
     }
 }
 
-pub fn take_connect_form_model_picker(
+pub(crate) fn take_connect_form_model_picker(
     connect: &ConnectScreen,
     action: &UiAction,
 ) -> Option<crate::tui_app::overlay_state::ModelPickerState> {

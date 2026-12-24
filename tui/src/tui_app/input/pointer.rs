@@ -18,7 +18,7 @@ use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::ui_chrome::{DividerId, HitTarget, ScrollZone};
 
 #[derive(Default)]
-pub struct PointerState {
+pub(crate) struct PointerState {
     press_origin: Option<(u16, u16)>,
     pending_target: Option<HitTarget>,
     scrollbar_drag: Option<(ScrollZone, u16)>,
@@ -28,7 +28,7 @@ pub struct PointerState {
     last_transcript_click: Option<(Instant, usize, usize, usize)>,
 }
 
-pub fn handle_mouse(
+pub(crate) fn handle_mouse(
     state: &mut TuiState,
     mouse: MouseEvent,
     metrics: &RenderMetrics,
@@ -302,8 +302,7 @@ fn pointer_up(
                     && *prev_line == line
                     && prev_col.abs_diff(c) <= 1
             })
-            .map(|(_, _, _, cnt)| (*cnt + 1).min(3))
-            .unwrap_or(1);
+            .map_or(1, |(_, _, _, cnt)| (*cnt + 1).min(3));
         pointer.last_transcript_click = Some((now, line, c, count));
         if count >= 2
             && let Some(rendered) = metrics.transcript_cache.lines.get(line)

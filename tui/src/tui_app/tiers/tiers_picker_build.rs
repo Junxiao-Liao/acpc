@@ -54,12 +54,12 @@ pub(crate) fn build_tier_model_picker(
     let current = screen.draft.model(tier);
     let model = non_empty(current).unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
     if let Some(effort) = non_empty(screen.draft.effort(tier)) {
-        model_efforts.insert(model.clone(), effort);
+        model_efforts.insert(model, effort);
     } else if let Some(effort) = screen.harness_current_effort.get(harness_id).cloned() {
         let has_saved_effort = model_efforts.contains_key(&model)
             || model_efforts.contains_key(DEFAULT_MODEL_EFFORT_KEY);
         if !has_saved_effort {
-            model_efforts.insert(model.clone(), effort);
+            model_efforts.insert(model, effort);
         }
     }
     let mut picker = ModelPickerState {

@@ -29,7 +29,7 @@ struct ChatItem {
     title: String,
 }
 
-pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> anyhow::Result<()> {
+pub(crate) async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> anyhow::Result<()> {
     let origin = validate_origin(origin)?;
     let client = Client::builder().timeout(Duration::from_secs(30)).build()?;
     let token = match existing_token {
@@ -63,8 +63,7 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
             for item in items {
                 let project = item
                     .project_id
-                    .map(|id| t!(bridge::CLOUD_PROJECT_SUFFIX, id = id).into_owned())
-                    .unwrap_or_default();
+                    .map_or_default(|id| t!(bridge::CLOUD_PROJECT_SUFFIX, id = id).into_owned());
                 println!(
                     "{}",
                     t!(
@@ -157,7 +156,7 @@ pub async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> a
     Ok(())
 }
 
-pub fn validate_origin(origin: &str) -> anyhow::Result<String> {
+pub(crate) fn validate_origin(origin: &str) -> anyhow::Result<String> {
     let trimmed = origin.trim().trim_end_matches('/');
     ensure!(
         trimmed.starts_with("https://") || trimmed.starts_with("http://127.0.0.1:"),

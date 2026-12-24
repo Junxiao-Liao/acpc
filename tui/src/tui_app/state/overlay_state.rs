@@ -6,24 +6,24 @@ use acpc_protocol::local_sessions::LocalSessionSummary;
 
 use rust_i18n::t;
 
-pub use crate::tui_app::command_line::{format_cmd_line, non_empty};
+pub(crate) use crate::tui_app::command_line::{format_cmd_line, non_empty};
 
 use crate::strings::{bridge, tiers};
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::worker_tree::WorkerKey;
 
-pub use crate::tui_app::harness_form_state::{HarnessForm, HarnessFormSlot, RunnerConsent};
+pub(crate) use crate::tui_app::harness_form_state::{HarnessForm, HarnessFormSlot, RunnerConsent};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ModelPickerTarget {
+pub(crate) enum ModelPickerTarget {
     TierModel(acpc_protocol::orchestration::Tier),
     HarnessDefault { harness_id_index: usize },
     FormDefaultModel,
 }
 
 #[derive(Clone)]
-pub struct ModelPickerState {
+pub(crate) struct ModelPickerState {
     pub title: String,
     pub harness_id: String,
     pub models: Vec<SessionModel>,
@@ -43,7 +43,7 @@ pub struct ModelPickerState {
 }
 
 impl ModelPickerState {
-    pub fn highlighted_model_id(&self) -> Option<String> {
+    pub(crate) fn highlighted_model_id(&self) -> Option<String> {
         filter_models(
             &self.models,
             self.current_model.as_deref(),
@@ -54,13 +54,13 @@ impl ModelPickerState {
         .map(|model| model.id.clone())
     }
 
-    pub fn highlighted_model_probed(&self) -> bool {
+    pub(crate) fn highlighted_model_probed(&self) -> bool {
         self.highlighted_model_id().is_some_and(|model_id| {
             model_id.is_empty() || self.model_effort_options.contains_key(&model_id)
         })
     }
 
-    pub fn sync_effort_to_highlighted(&mut self) {
+    pub(crate) fn sync_effort_to_highlighted(&mut self) {
         let Some(model_id) = self.highlighted_model_id() else {
             return;
         };
@@ -102,10 +102,10 @@ impl ModelPickerState {
     }
 }
 
-pub const BRIDGE_TOKEN_MASK: &str = "••••••••";
+pub(crate) const BRIDGE_TOKEN_MASK: &str = "••••••••";
 
 #[derive(Clone)]
-pub struct BridgeOverlay {
+pub(crate) struct BridgeOverlay {
     pub origin: TextInput,
     pub token: TextInput,
     pub focused: usize,
@@ -116,7 +116,7 @@ pub struct BridgeOverlay {
 }
 
 impl BridgeOverlay {
-    pub fn slot_count(&self) -> usize {
+    pub(crate) fn slot_count(&self) -> usize {
         if self.enabled || self.has_saved_token {
             4
         } else {
@@ -124,7 +124,7 @@ impl BridgeOverlay {
         }
     }
 
-    pub fn primary_label(&self) -> std::borrow::Cow<'static, str> {
+    pub(crate) fn primary_label(&self) -> std::borrow::Cow<'static, str> {
         if self.enabled {
             t!(bridge::PRIMARY_RECONNECT)
         } else {
@@ -132,7 +132,7 @@ impl BridgeOverlay {
         }
     }
 
-    pub fn secondary_label(&self) -> std::borrow::Cow<'static, str> {
+    pub(crate) fn secondary_label(&self) -> std::borrow::Cow<'static, str> {
         if self.enabled {
             t!(bridge::SECONDARY_DISABLE)
         } else {
@@ -140,7 +140,7 @@ impl BridgeOverlay {
         }
     }
 
-    pub fn resolved_token(&self) -> Option<String> {
+    pub(crate) fn resolved_token(&self) -> Option<String> {
         let value = self.token.value().trim();
         if value == BRIDGE_TOKEN_MASK {
             None
@@ -149,7 +149,7 @@ impl BridgeOverlay {
         }
     }
 
-    pub fn inputs_valid(&self) -> bool {
+    pub(crate) fn inputs_valid(&self) -> bool {
         if self.origin.value().trim().is_empty() {
             return false;
         }
@@ -161,7 +161,7 @@ impl BridgeOverlay {
     }
 }
 
-pub fn session_matches(item: &LocalSessionSummary, query: &str) -> bool {
+pub(crate) fn session_matches(item: &LocalSessionSummary, query: &str) -> bool {
     let query = query.trim().to_ascii_lowercase();
     if query.is_empty() {
         return true;
@@ -183,7 +183,7 @@ pub fn session_matches(item: &LocalSessionSummary, query: &str) -> bool {
 }
 
 #[derive(Clone)]
-pub enum Overlay {
+pub(crate) enum Overlay {
     Help {
         scroll: usize,
     },

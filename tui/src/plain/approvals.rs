@@ -17,21 +17,21 @@ use crate::strings::cli;
 use crate::terminal_form::{parse_answer, render_form};
 use crate::terminal_input::TerminalInput;
 
-pub struct TurnInput<'a> {
+pub(crate) struct TurnInput<'a> {
     pub store: &'a LocalEventStore,
     pub logical_session_id: Uuid,
     pub queue: &'a TurnQueue,
     pub broker: &'a DecisionBroker,
 }
 
-pub async fn submit_interactive(queue: &TurnQueue, text: String) {
+pub(crate) async fn submit_interactive(queue: &TurnQueue, text: String) {
     match queue.submit(text).await {
         Ok(_) => eprintln!("{}", t!(cli::PLAIN_PROMPT_QUEUED)),
         Err(error) => eprintln!("{}", t!(cli::PLAIN_PROMPT_NOT_QUEUED, error = error)),
     }
 }
 
-pub async fn run_queued_turn(
+pub(crate) async fn run_queued_turn(
     session: &mut Session,
     turn: &QueuedTurn,
     lines: &mut TerminalInput,
@@ -51,7 +51,7 @@ pub async fn run_queued_turn(
     drive_queued_turn(prompt, turn, lines, input, input_locked).await
 }
 
-pub async fn drive_queued_turn(
+pub(crate) async fn drive_queued_turn(
     prompt: impl Future<Output = anyhow::Result<()>>,
     turn: &QueuedTurn,
     lines: &mut TerminalInput,

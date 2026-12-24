@@ -1,13 +1,13 @@
 use acpc_core::workspace_files::{WorkspaceFileIndex, WorkspaceFileMatch, search_workspace_files};
 
 #[derive(Clone, Debug)]
-pub struct AtToken {
+pub(crate) struct AtToken {
     pub start: usize,
     pub end: usize,
     pub query: String,
 }
 
-pub fn at_token_at_cursor(text: &str, cursor: usize) -> Option<AtToken> {
+pub(crate) fn at_token_at_cursor(text: &str, cursor: usize) -> Option<AtToken> {
     let mut cursor = cursor.min(text.len());
     while !text.is_char_boundary(cursor) {
         cursor -= 1;
@@ -17,8 +17,7 @@ pub fn at_token_at_cursor(text: &str, cursor: usize) -> Option<AtToken> {
         .char_indices()
         .rev()
         .find(|(_, ch)| ch.is_whitespace())
-        .map(|(idx, ch)| idx + ch.len_utf8())
-        .unwrap_or(0);
+        .map_or(0, |(idx, ch)| idx + ch.len_utf8());
     let word = &before[word_start..];
     if !word.starts_with('@') {
         return None;
@@ -27,8 +26,7 @@ pub fn at_token_at_cursor(text: &str, cursor: usize) -> Option<AtToken> {
         + text[cursor..]
             .char_indices()
             .find(|(_, ch)| ch.is_whitespace())
-            .map(|(idx, _)| idx)
-            .unwrap_or(text.len() - cursor);
+            .map_or(text.len() - cursor, |(idx, _)| idx);
     Some(AtToken {
         start: word_start,
         end: word_end,
@@ -36,7 +34,7 @@ pub fn at_token_at_cursor(text: &str, cursor: usize) -> Option<AtToken> {
     })
 }
 
-pub fn match_files(
+pub(crate) fn match_files(
     query: &str,
     index: &WorkspaceFileIndex,
     limit: usize,
@@ -44,7 +42,7 @@ pub fn match_files(
     search_workspace_files(index, query, limit)
 }
 
-pub fn accept_completion(text: &str, cursor: usize, path: &str) -> Option<(String, usize)> {
+pub(crate) fn accept_completion(text: &str, cursor: usize, path: &str) -> Option<(String, usize)> {
     let token = at_token_at_cursor(text, cursor)?;
     let mut result = String::with_capacity(text.len() + path.len() + 2);
     result.push_str(&text[..token.start]);

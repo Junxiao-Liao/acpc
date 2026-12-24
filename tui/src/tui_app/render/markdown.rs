@@ -14,7 +14,7 @@ use crate::tui_app::theme::{
     accent_style, code_color, surface_bg, text_faint_color, text_muted_style, tool_color,
 };
 
-pub struct RenderedMarkdown {
+pub(crate) struct RenderedMarkdown {
     pub lines: Vec<RenderedLine>,
     pub code_blocks: Vec<String>,
 }
@@ -24,7 +24,7 @@ struct MarkdownOutput {
     code_blocks: Vec<String>,
 }
 
-pub fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown {
+pub(crate) fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown {
     let clean = crate::tui_app::text_sanitize::sanitize_terminal_text(text);
     let width = max_width.max(12);
     let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
@@ -278,7 +278,7 @@ fn push_wrapped_atoms(
     }
 }
 
-pub fn wrap_source_plain(text: &str, max_width: usize) -> Vec<String> {
+pub(crate) fn wrap_source_plain(text: &str, max_width: usize) -> Vec<String> {
     if text.is_empty() {
         return vec![String::new()];
     }

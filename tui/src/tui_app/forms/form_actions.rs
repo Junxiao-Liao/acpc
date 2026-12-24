@@ -13,7 +13,7 @@ fn invalid_message() -> std::borrow::Cow<'static, str> {
     t!(app::FORM_INVALID_ANSWER)
 }
 
-pub async fn resolve_form(
+pub(crate) async fn resolve_form(
     active: Option<&ActiveSession>,
     state: &mut TuiState,
     id: Uuid,

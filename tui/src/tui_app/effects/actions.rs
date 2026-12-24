@@ -28,7 +28,7 @@ use crate::tui_app::session_ops::{
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::tiers_actions::{open_tiers, spawn_picker_probe};
 
-pub struct IdleActionContext<'a> {
+pub(crate) struct IdleActionContext<'a> {
     pub active: &'a mut Option<ActiveSession>,
     pub store: &'a LocalEventStore,
     pub local_cwd: &'a Path,
@@ -42,7 +42,7 @@ pub struct IdleActionContext<'a> {
     pub quitting: &'a mut bool,
 }
 
-pub async fn apply_idle_action(action: UiAction, ctx: IdleActionContext<'_>) {
+pub(crate) async fn apply_idle_action(action: UiAction, ctx: IdleActionContext<'_>) {
     let IdleActionContext {
         active,
         store,
@@ -222,8 +222,7 @@ pub async fn apply_idle_action(action: UiAction, ctx: IdleActionContext<'_>) {
                 let mut next_settings = state
                     .session.cached_setup
                     .as_ref()
-                    .map(|snap| snap.settings.clone())
-                    .unwrap_or_default();
+                    .map_or_default(|snap| snap.settings.clone());
                 next_settings.tier_mode = apply.tier_mode;
                 next_settings.lead_harness = Some(apply.lead_harness.clone());
                 next_settings.lead_model = apply.lead_model.clone();

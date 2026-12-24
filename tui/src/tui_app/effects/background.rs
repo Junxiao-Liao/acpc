@@ -16,12 +16,12 @@ use tokio_util::sync::CancellationToken;
 
 use crate::strings::app;
 
-pub use crate::tui_app::background_fusion::{
+pub(crate) use crate::tui_app::background_fusion::{
     FusionApplyRequest, FusionOutcome, spawn_apply_fusion,
 };
 
 #[derive(Clone, PartialEq, Eq)]
-pub enum PendingOpKind {
+pub(crate) enum PendingOpKind {
     LoadingSetup,
     SyncingRegistry,
     ProbingHarness(String),
@@ -34,7 +34,7 @@ pub enum PendingOpKind {
 }
 
 impl PendingOpKind {
-    pub fn uses_scoped_indicator(&self) -> bool {
+    pub(crate) fn uses_scoped_indicator(&self) -> bool {
         matches!(
             self,
             Self::LoadingSetup
@@ -45,12 +45,12 @@ impl PendingOpKind {
         )
     }
 
-    pub fn blocks_launch(&self) -> bool {
+    pub(crate) fn blocks_launch(&self) -> bool {
         matches!(self, Self::ConnectingSession | Self::ResumingSession)
     }
 }
 
-pub struct PendingOp {
+pub(crate) struct PendingOp {
     pub id: u64,
     pub kind: PendingOpKind,
     pub label: String,
@@ -59,7 +59,7 @@ pub struct PendingOp {
 }
 
 #[derive(Clone, Default)]
-pub struct SetupSnapshot {
+pub(crate) struct SetupSnapshot {
     pub harnesses: Vec<(String, Harness)>,
     pub settings: LocalSettings,
     pub catalog: RegistryCatalogSnapshot,
@@ -72,7 +72,7 @@ pub struct SetupSnapshot {
     pub load_error: Option<String>,
 }
 
-pub enum BgResult {
+pub(crate) enum BgResult {
     FileIndexLoaded {
         scan_id: u64,
         outcome: Result<acpc_core::workspace_files::WorkspaceFileIndex, String>,
@@ -131,7 +131,7 @@ async fn load_tier_preferences<'a>(
     values
 }
 
-pub async fn load_startup_snapshot(store: &LocalEventStore) -> anyhow::Result<SetupSnapshot> {
+pub(crate) async fn load_startup_snapshot(store: &LocalEventStore) -> anyhow::Result<SetupSnapshot> {
     let harnesses = store.list_harnesses().await?;
     let settings = store.load_settings().await?;
     let tier_preferences = load_tier_preferences(store, harnesses.keys()).await;
@@ -154,7 +154,7 @@ pub async fn load_startup_snapshot(store: &LocalEventStore) -> anyhow::Result<Se
     })
 }
 
-pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
+pub(crate) async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
     let (
         harnesses_res,
         settings_res,
@@ -216,7 +216,7 @@ pub async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapshot {
     }
 }
 
-pub fn spawn_sync_registry(
+pub(crate) fn spawn_sync_registry(
     op_id: u64,
     store: LocalEventStore,
     cancel: CancellationToken,
@@ -237,7 +237,7 @@ pub fn spawn_sync_registry(
     });
 }
 
-pub struct ProbeRequest {
+pub(crate) struct ProbeRequest {
     pub op_id: u64,
     pub label: String,
     pub harness_id: Option<String>,
@@ -247,7 +247,7 @@ pub struct ProbeRequest {
     pub model_id: Option<String>,
 }
 
-pub fn spawn_probe_harness(
+pub(crate) fn spawn_probe_harness(
     store: LocalEventStore,
     req: ProbeRequest,
     cancel: CancellationToken,
@@ -315,7 +315,7 @@ pub fn spawn_probe_harness(
     });
 }
 
-pub struct SaveHarnessRequest {
+pub(crate) struct SaveHarnessRequest {
     pub op_id: u64,
     pub original_id: Option<String>,
     pub id: String,
@@ -328,7 +328,7 @@ pub struct SaveHarnessRequest {
     pub auto_detect: bool,
 }
 
-pub fn spawn_save_harness(
+pub(crate) fn spawn_save_harness(
     store: LocalEventStore,
     req: SaveHarnessRequest,
     cancel: CancellationToken,
@@ -430,7 +430,7 @@ pub fn spawn_save_harness(
     });
 }
 
-pub fn spawn_delete_harness(
+pub(crate) fn spawn_delete_harness(
     op_id: u64,
     store: LocalEventStore,
     id: String,
@@ -448,7 +448,7 @@ pub fn spawn_delete_harness(
     });
 }
 
-pub fn spawn_reload_setup(
+pub(crate) fn spawn_reload_setup(
     op_id: Option<u64>,
     store: LocalEventStore,
     tx: mpsc::UnboundedSender<BgResult>,
@@ -459,7 +459,7 @@ pub fn spawn_reload_setup(
     });
 }
 
-pub fn spawn_load_sessions(store: LocalEventStore, tx: mpsc::UnboundedSender<BgResult>) {
+pub(crate) fn spawn_load_sessions(store: LocalEventStore, tx: mpsc::UnboundedSender<BgResult>) {
     tokio::spawn(async move {
         let sessions = store
             .recent_sessions()
@@ -469,7 +469,7 @@ pub fn spawn_load_sessions(store: LocalEventStore, tx: mpsc::UnboundedSender<BgR
     });
 }
 
-pub fn spawn_file_index_scan(
+pub(crate) fn spawn_file_index_scan(
     root: PathBuf,
     scan_id: u64,
     cancellation: CancellationToken,

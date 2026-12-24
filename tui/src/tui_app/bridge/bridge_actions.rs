@@ -13,7 +13,7 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult};
 use crate::tui_app::state::{ToastKind, TuiState};
 
-pub async fn open_bridge_overlay(
+pub(crate) async fn open_bridge_overlay(
     store: &LocalEventStore,
     bridge_config: &Option<(String, String)>,
     state: &mut TuiState,
@@ -48,7 +48,7 @@ pub async fn open_bridge_overlay(
     state.overlay.overlay = Some(Overlay::Bridge(overlay));
 }
 
-pub struct EnableBridgeContext<'a> {
+pub(crate) struct EnableBridgeContext<'a> {
     pub active: &'a Option<ActiveSession>,
     pub store: &'a LocalEventStore,
     pub local_cwd: &'a Path,
@@ -58,7 +58,7 @@ pub struct EnableBridgeContext<'a> {
     pub state: &'a mut TuiState,
 }
 
-pub async fn enable_bridge(
+pub(crate) async fn enable_bridge(
     origin: String,
     token: Option<String>,
     ctx: EnableBridgeContext<'_>,
@@ -135,7 +135,7 @@ pub async fn enable_bridge(
     }
 }
 
-pub async fn disable_bridge(
+pub(crate) async fn disable_bridge(
     store: &LocalEventStore,
     bridge_config: &mut Option<(String, String)>,
     bridge: &mut Option<LiveBridge>,
@@ -160,7 +160,7 @@ pub async fn disable_bridge(
     state.set_toast(t!(bridge::DISABLED_TOAST).into_owned(), ToastKind::Info);
 }
 
-pub async fn clear_bridge(
+pub(crate) async fn clear_bridge(
     store: &LocalEventStore,
     bridge_config: &mut Option<(String, String)>,
     bridge: &mut Option<LiveBridge>,

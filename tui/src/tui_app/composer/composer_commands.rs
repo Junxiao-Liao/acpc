@@ -65,7 +65,7 @@ fn dispatch_theme(state: &mut TuiState, arg: &str) -> UiAction {
     UiAction::None
 }
 
-pub fn record_prompt_history(state: &mut TuiState, text: &str) {
+pub(crate) fn record_prompt_history(state: &mut TuiState, text: &str) {
     if state.composer.history.last().map(String::as_str) == Some(text) {
         return;
     }
@@ -82,7 +82,7 @@ pub fn record_prompt_history(state: &mut TuiState, text: &str) {
     }
 }
 
-pub fn dispatch_slash_selection(state: &mut TuiState, chosen: &SlashMatch) -> UiAction {
+pub(crate) fn dispatch_slash_selection(state: &mut TuiState, chosen: &SlashMatch) -> UiAction {
     if matches!(
         &chosen.unified.source,
         acpc_core::slash_commands::SlashCommandSource::Harness { .. }
@@ -94,7 +94,7 @@ pub fn dispatch_slash_selection(state: &mut TuiState, chosen: &SlashMatch) -> Ui
     dispatch_composer_line(state, &chosen.unified.dispatch_text)
 }
 
-pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
+pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     let trimmed = text.trim_end();
     if !trimmed.starts_with('/') {
         state.scroll_transcript_bottom();

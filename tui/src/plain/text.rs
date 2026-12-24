@@ -10,12 +10,12 @@ const MAX_MESSAGE_ID_BYTES: usize = 256;
 const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 
 #[derive(Default)]
-pub struct TerminalText {
+pub(crate) struct TerminalText {
     messages: BTreeMap<String, String>,
 }
 
 impl TerminalText {
-    pub fn push(&mut self, update: &Value) -> String {
+    pub(crate) fn push(&mut self, update: &Value) -> String {
         let kind = update.get("sessionUpdate").and_then(Value::as_str);
         let Some(content) = update.get("content") else {
             return String::new();

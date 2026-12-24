@@ -9,7 +9,7 @@ use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::theme::{text_muted_color, text_muted_style};
 use crate::tui_app::worker_display::worker_anchor_lines;
 
-pub fn append_transcript_items(
+pub(crate) fn append_transcript_items(
     lines: &mut Vec<RenderedLine>,
     code_blocks: &mut Vec<String>,
     state: &TuiState,

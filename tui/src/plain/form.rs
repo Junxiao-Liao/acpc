@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 
 use crate::strings::cli;
 
-pub fn render_form(view: &FormView) {
+pub(crate) fn render_form(view: &FormView) {
     eprintln!(
         "{}",
         t!(cli::PLAIN_FORM_INPUT_REQUESTED, message = view.card.message)
@@ -30,7 +30,7 @@ pub fn render_form(view: &FormView) {
     eprintln!("{}", t!(cli::PLAIN_FORM_ACTIONS_LINE));
 }
 
-pub fn parse_answer(line: &str) -> Result<Map<String, Value>, ()> {
+pub(crate) fn parse_answer(line: &str) -> Result<Map<String, Value>, ()> {
     let Some(encoded) = line.strip_prefix("/answer ") else {
         return Err(());
     };

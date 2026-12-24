@@ -223,8 +223,7 @@ pub(super) fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiSt
         let spin = SPINNER[(state.viewport.tick as usize) % SPINNER.len()];
         let elapsed = state
             .session.turn_started_at
-            .map(|start| format!("{}s", start.elapsed().as_secs()))
-            .unwrap_or_default();
+            .map_or_default(|start| format!("{}s", start.elapsed().as_secs()));
         (
             t!(app::WORKING, spin = spin, elapsed = elapsed).into_owned(),
             accent_color(),

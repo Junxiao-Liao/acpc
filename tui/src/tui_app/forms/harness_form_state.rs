@@ -12,7 +12,7 @@ use crate::tui_app::command_line::{
 use crate::tui_app::text_input::TextInput;
 
 #[derive(Clone)]
-pub struct HarnessForm {
+pub(crate) struct HarnessForm {
     pub original_id: Option<String>,
     pub command_line: TextInput,
     pub default_model: TextInput,
@@ -34,7 +34,7 @@ pub struct HarnessForm {
 }
 
 impl HarnessForm {
-    pub fn empty() -> Self {
+    pub(crate) fn empty() -> Self {
         Self {
             original_id: None,
             command_line: TextInput::default(),
@@ -57,7 +57,7 @@ impl HarnessForm {
         }
     }
 
-    pub fn prefill_from_registry(agent: &RegistryAgentCandidate) -> Self {
+    pub(crate) fn prefill_from_registry(agent: &RegistryAgentCandidate) -> Self {
         let cmd_line = match &agent.resolution {
             RegistryResolution::LocalBinary { command, args } => format_cmd_line(command, args),
             RegistryResolution::PackageRunner { command, args, .. } => {
@@ -72,8 +72,7 @@ impl HarnessForm {
             .website
             .as_deref()
             .or(agent.repository.as_deref())
-            .map(|url| t!(connect::FORM_INSTALL_INFO, url = url).into_owned())
-            .unwrap_or_default();
+            .map_or_default(|url| t!(connect::FORM_INSTALL_INFO, url = url).into_owned());
         Self {
             original_id: None,
             command_line: TextInput::new(cmd_line),
@@ -96,7 +95,7 @@ impl HarnessForm {
         }
     }
 
-    pub fn from_existing(
+    pub(crate) fn from_existing(
         id: &str,
         harness: &Harness,
         cached_models: Vec<SessionModel>,
@@ -111,8 +110,7 @@ impl HarnessForm {
         let login = harness
             .login
             .as_ref()
-            .map(|cfg| format_cmd_line(&cfg.command, &cfg.args))
-            .unwrap_or_default();
+            .map_or_default(|cfg| format_cmd_line(&cfg.command, &cfg.args));
         let has_advanced = !env.is_empty() || harness.consumer_subscription;
         Self {
             original_id: Some(id.to_owned()),
@@ -136,14 +134,14 @@ impl HarnessForm {
         }
     }
 
-    pub fn derived_id(&self) -> String {
+    pub(crate) fn derived_id(&self) -> String {
         if self.id_touched && !self.id_override.value().trim().is_empty() {
             return self.id_override.value().trim().to_owned();
         }
         derive_id_from_command(self.command_line.value())
     }
 
-    pub fn focus_slots(&self) -> Vec<HarnessFormSlot> {
+    pub(crate) fn focus_slots(&self) -> Vec<HarnessFormSlot> {
         let mut slots = vec![
             HarnessFormSlot::CommandLine,
             HarnessFormSlot::DefaultModel,
@@ -161,12 +159,12 @@ impl HarnessForm {
         slots
     }
 
-    pub fn focused_slot(&self) -> HarnessFormSlot {
+    pub(crate) fn focused_slot(&self) -> HarnessFormSlot {
         let slots = self.focus_slots();
         slots[self.focused.min(slots.len().saturating_sub(1))]
     }
 
-    pub fn to_harness(&self) -> Result<(String, Harness), String> {
+    pub(crate) fn to_harness(&self) -> Result<(String, Harness), String> {
         let tokens = split_tokens(self.command_line.value());
         let Some(command) = tokens.first().cloned() else {
             return Err(t!(connect::FORM_COMMAND_REQUIRED).into_owned());
@@ -213,7 +211,7 @@ impl HarnessForm {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HarnessFormSlot {
+pub(crate) enum HarnessFormSlot {
     CommandLine,
     DefaultModel,
     ToggleAdvanced,
@@ -227,7 +225,7 @@ pub enum HarnessFormSlot {
 }
 
 #[derive(Clone)]
-pub struct RunnerConsent {
+pub(crate) struct RunnerConsent {
     pub id: String,
     pub name: String,
     pub runner: String,

@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use ratatui::style::{Color, Modifier};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ThemeId {
+pub(crate) enum ThemeId {
     #[default]
     Auto,
     Light,
@@ -13,7 +13,7 @@ pub enum ThemeId {
 }
 
 impl ThemeId {
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Auto => "auto",
             Self::Light => "light",
@@ -23,7 +23,7 @@ impl ThemeId {
         }
     }
 
-    pub fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "auto" => Some(Self::Auto),
             "light" => Some(Self::Light),
@@ -34,7 +34,7 @@ impl ThemeId {
         }
     }
 
-    pub fn names() -> &'static str {
+    pub(crate) fn names() -> &'static str {
         "auto, light, dark, 16-color, high-contrast"
     }
 }
@@ -162,7 +162,7 @@ const HIGH_CONTRAST: Palette = Palette {
 
 static ACTIVE_THEME: AtomicUsize = AtomicUsize::new(0);
 
-pub fn active_theme() -> ThemeId {
+pub(super) fn active_theme() -> ThemeId {
     match ACTIVE_THEME.load(Ordering::Relaxed) {
         1 => ThemeId::Light,
         2 => ThemeId::Dark,
@@ -172,7 +172,7 @@ pub fn active_theme() -> ThemeId {
     }
 }
 
-pub fn set_active_theme(theme: ThemeId) {
+pub(super) fn set_active_theme(theme: ThemeId) {
     let value = match theme {
         ThemeId::Auto => 0,
         ThemeId::Light => 1,
@@ -193,71 +193,71 @@ fn palette() -> Palette {
     }
 }
 
-pub fn canvas_bg() -> Color {
+pub(super) fn canvas_bg() -> Color {
     palette().canvas_bg
 }
 
-pub fn surface_bg() -> Color {
+pub(super) fn surface_bg() -> Color {
     palette().surface_bg
 }
 
-pub fn row_focus_bg() -> Color {
+pub(super) fn row_focus_bg() -> Color {
     palette().row_focus_bg
 }
 
-pub fn text_color() -> Color {
+pub(super) fn text_color() -> Color {
     palette().text
 }
 
-pub fn text_strong_color() -> Color {
+pub(super) fn text_strong_color() -> Color {
     palette().text_strong
 }
 
-pub fn text_muted_color() -> Color {
+pub(super) fn text_muted_color() -> Color {
     palette().text_muted
 }
 
-pub fn text_faint_color() -> Color {
+pub(super) fn text_faint_color() -> Color {
     palette().text_faint
 }
 
-pub fn border_color() -> Color {
+pub(super) fn border_color() -> Color {
     palette().rule
 }
 
-pub fn border_focus_color() -> Color {
+pub(super) fn border_focus_color() -> Color {
     palette().accent
 }
 
-pub fn accent_color() -> Color {
+pub(super) fn accent_color() -> Color {
     palette().accent
 }
 
-pub fn warn_color() -> Color {
+pub(super) fn warn_color() -> Color {
     palette().warn
 }
 
-pub fn err_color() -> Color {
+pub(super) fn err_color() -> Color {
     palette().error
 }
 
-pub fn ok_color() -> Color {
+pub(super) fn ok_color() -> Color {
     palette().ok
 }
 
-pub fn user_color() -> Color {
+pub(super) fn user_color() -> Color {
     palette().user
 }
 
-pub fn tool_color() -> Color {
+pub(super) fn tool_color() -> Color {
     palette().tool
 }
 
-pub fn code_color() -> Color {
+pub(super) fn code_color() -> Color {
     palette().code
 }
 
-pub fn hover_bg() -> Color {
+pub(super) fn hover_bg() -> Color {
     match active_theme() {
         ThemeId::Light => Color::Rgb(226, 216, 190),
         ThemeId::Dark => Color::Rgb(33, 45, 41),
@@ -266,15 +266,15 @@ pub fn hover_bg() -> Color {
     }
 }
 
-pub fn scroll_track_color() -> Color {
+pub(super) fn scroll_track_color() -> Color {
     palette().scroll_track
 }
 
-pub fn scroll_thumb_color() -> Color {
+pub(super) fn scroll_thumb_color() -> Color {
     palette().scroll_thumb
 }
 
-pub fn enforce_token_modifiers(mut style: ratatui::style::Style) -> ratatui::style::Style {
+pub(super) fn enforce_token_modifiers(mut style: ratatui::style::Style) -> ratatui::style::Style {
     if active_theme() == ThemeId::HighContrast {
         if (style.fg == Some(text_muted_color()) || style.fg == Some(text_faint_color()))
             && !style.add_modifier.contains(Modifier::BOLD)
@@ -286,7 +286,7 @@ pub fn enforce_token_modifiers(mut style: ratatui::style::Style) -> ratatui::sty
     style
 }
 
-pub fn enforce_status_modifiers(mut style: ratatui::style::Style) -> ratatui::style::Style {
+pub(super) fn enforce_status_modifiers(mut style: ratatui::style::Style) -> ratatui::style::Style {
     if active_theme() == ThemeId::HighContrast
         && matches!(
             style.fg,
@@ -299,7 +299,7 @@ pub fn enforce_status_modifiers(mut style: ratatui::style::Style) -> ratatui::st
     style
 }
 
-pub fn on_accent_color() -> Color {
+pub(super) fn on_accent_color() -> Color {
     if active_theme() == ThemeId::Light {
         canvas_bg()
     } else {
@@ -307,13 +307,13 @@ pub fn on_accent_color() -> Color {
     }
 }
 
-pub fn text_strong_style() -> ratatui::style::Style {
+pub(super) fn text_strong_style() -> ratatui::style::Style {
     ratatui::style::Style::default()
         .fg(text_strong_color())
         .add_modifier(Modifier::BOLD)
 }
 
-pub fn text_muted_style() -> ratatui::style::Style {
+pub(super) fn text_muted_style() -> ratatui::style::Style {
     let style = ratatui::style::Style::default().fg(text_muted_color());
     if active_theme() == ThemeId::HighContrast {
         style.add_modifier(Modifier::DIM)
@@ -322,19 +322,19 @@ pub fn text_muted_style() -> ratatui::style::Style {
     }
 }
 
-pub fn accent_style() -> ratatui::style::Style {
+pub(super) fn accent_style() -> ratatui::style::Style {
     high_contrast_bold(ratatui::style::Style::default().fg(accent_color()))
 }
 
-pub fn warn_style() -> ratatui::style::Style {
+pub(super) fn warn_style() -> ratatui::style::Style {
     high_contrast_bold(ratatui::style::Style::default().fg(warn_color()))
 }
 
-pub fn err_style() -> ratatui::style::Style {
+pub(super) fn err_style() -> ratatui::style::Style {
     high_contrast_bold(ratatui::style::Style::default().fg(err_color()))
 }
 
-pub fn ok_style() -> ratatui::style::Style {
+pub(super) fn ok_style() -> ratatui::style::Style {
     high_contrast_bold(ratatui::style::Style::default().fg(ok_color()))
 }
 
@@ -346,19 +346,19 @@ fn high_contrast_bold(style: ratatui::style::Style) -> ratatui::style::Style {
     }
 }
 
-pub fn focus_modifier() -> Modifier {
+pub(super) fn focus_modifier() -> Modifier {
     match active_theme() {
         ThemeId::HighContrast => Modifier::REVERSED,
         _ => Modifier::empty(),
     }
 }
 
-pub const FOCUS_GUTTER: &str = "▸ ";
-pub const EMPTY_GUTTER: &str = "  ";
-pub const CRUMB_SEP: &str = " › ";
-pub const HAIRLINE: &str = "─";
-pub const SCROLL_TRACK: &str = "│";
-pub const SCROLL_THUMB: &str = "┃";
-pub const DIVIDER_IDLE: &str = "│";
-pub const DIVIDER_ACTIVE: &str = "┃";
-pub const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+pub(super) const FOCUS_GUTTER: &str = "▸ ";
+pub(super) const EMPTY_GUTTER: &str = "  ";
+pub(super) const CRUMB_SEP: &str = " › ";
+pub(super) const HAIRLINE: &str = "─";
+pub(super) const SCROLL_TRACK: &str = "│";
+pub(super) const SCROLL_THUMB: &str = "┃";
+pub(super) const DIVIDER_IDLE: &str = "│";
+pub(super) const DIVIDER_ACTIVE: &str = "┃";
+pub(super) const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];

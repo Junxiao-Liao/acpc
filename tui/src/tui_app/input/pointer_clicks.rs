@@ -20,7 +20,7 @@ use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::tiers_input::build_fusion_apply;
 use crate::tui_app::ui_chrome::HitTarget;
 
-pub fn dispatch_click(
+pub(crate) fn dispatch_click(
     state: &mut TuiState,
     target: HitTarget,
     is_double: bool,

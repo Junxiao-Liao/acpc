@@ -10,7 +10,7 @@ use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::theme::ThemeId;
 use crate::tui_app::ui_chrome::ScrollZone;
 
-pub struct FusionApply {
+pub(crate) struct FusionApply {
     pub tier_mode: TierMode,
     pub lead_harness: String,
     pub lead_model: Option<String>,
@@ -28,7 +28,7 @@ pub struct FusionApply {
     pub apply_to_session: bool,
 }
 
-pub enum UiAction {
+pub(crate) enum UiAction {
     None,
     SubmitPrompt(String),
     ForkSession {
@@ -89,7 +89,7 @@ pub enum UiAction {
     Quit,
 }
 
-pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) -> UiAction {
+pub(crate) fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) -> UiAction {
     handle_key_impl(state, key, metrics)
 }
 
@@ -97,14 +97,13 @@ fn approval_scroll_metrics(metrics: &RenderMetrics, fallback: usize) -> (usize, 
     metrics
         .hit_map
         .scrollbar_for_zone(ScrollZone::Approval)
-        .map(|scrollbar| {
+        .map_or((0, 1, fallback), |scrollbar| {
             (
                 scrollbar.max_offset,
                 scrollbar.viewport_items,
                 scrollbar.offset,
             )
         })
-        .unwrap_or((0, 1, fallback))
 }
 
 pub(super) fn scroll_approval_by(state: &mut TuiState, metrics: &RenderMetrics, delta: isize) {

@@ -191,7 +191,7 @@ impl CliStatusBar {
         force
             || self
                 .last_render
-                .map_or(true, |last| now.duration_since(last) >= REDRAW_INTERVAL)
+                .is_none_or(|last| now.duration_since(last) >= REDRAW_INTERVAL)
     }
 
     fn stage_prefix(&self) -> String {
@@ -394,8 +394,7 @@ fn progress_bar(fraction: f64, width: usize) -> String {
 
 fn terminal_width() -> usize {
     crossterm::terminal::size()
-        .map(|(columns, _)| usize::from(columns).saturating_sub(1).max(1))
-        .unwrap_or(FALLBACK_WIDTH)
+        .map_or(FALLBACK_WIDTH, |(columns, _)| usize::from(columns).saturating_sub(1).max(1))
 }
 
 fn first_fitting_line(lines: Vec<String>) -> String {

@@ -14,7 +14,7 @@ use crate::strings::app;
 use crate::tui_app::background::BgResult;
 use crate::tui_app::input::FusionApply;
 
-pub struct FusionApplyRequest {
+pub(crate) struct FusionApplyRequest {
     pub op_id: u64,
     pub apply: FusionApply,
     pub orchestration: Option<ActiveOrchestration>,
@@ -25,7 +25,7 @@ pub struct FusionApplyRequest {
     pub local_cwd: PathBuf,
 }
 
-pub struct FusionOutcome {
+pub(crate) struct FusionOutcome {
     pub apply: FusionApply,
     pub orchestration: Option<ActiveOrchestration>,
     pub saved_settings: Option<LocalSettings>,
@@ -34,7 +34,7 @@ pub struct FusionOutcome {
     pub model_error: Option<String>,
 }
 
-pub fn spawn_apply_fusion(
+pub(crate) fn spawn_apply_fusion(
     store: LocalEventStore,
     req: FusionApplyRequest,
     cancel: CancellationToken,

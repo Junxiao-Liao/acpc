@@ -3,7 +3,7 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 
-pub fn last_assistant_message(state: &TuiState) -> Option<String> {
+pub(crate) fn last_assistant_message(state: &TuiState) -> Option<String> {
     for item in state.streaming.transcript.iter().rev() {
         if let TranscriptItem::Assistant { text, .. } = item {
             let trimmed = text.trim_end();
@@ -18,7 +18,7 @@ pub fn last_assistant_message(state: &TuiState) -> Option<String> {
     None
 }
 
-pub fn last_code_block(state: &TuiState) -> Option<String> {
+pub(crate) fn last_code_block(state: &TuiState) -> Option<String> {
     for item in state.streaming.transcript.iter().rev() {
         if let TranscriptItem::Assistant { text, .. } = item
             && let Some(block) = extract_last_fence(text)
@@ -54,7 +54,7 @@ fn extract_last_fence(text: &str) -> Option<String> {
     last.filter(|block| !block.trim().is_empty())
 }
 
-pub fn transcript_text(state: &TuiState, count: Option<usize>, turn_only: bool) -> String {
+pub(crate) fn transcript_text(state: &TuiState, count: Option<usize>, turn_only: bool) -> String {
     let items = if turn_only {
         last_turn_items(state)
     } else {

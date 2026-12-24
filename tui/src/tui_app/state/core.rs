@@ -16,7 +16,7 @@ use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::ui_chrome::HitMap;
 
 #[derive(Clone, PartialEq, Eq)]
-pub struct ToolDiff {
+pub(crate) struct ToolDiff {
     pub path: String,
     pub old_text: String,
     pub new_text: String,
@@ -24,7 +24,7 @@ pub struct ToolDiff {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub enum TranscriptItem {
+pub(crate) enum TranscriptItem {
     User(String),
     Assistant {
         text: String,
@@ -53,20 +53,20 @@ pub enum TranscriptItem {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ToastKind {
+pub(crate) enum ToastKind {
     Info,
     Success,
     Error,
 }
 
-pub struct Toast {
+pub(crate) struct Toast {
     pub message: String,
     pub kind: ToastKind,
     pub expires_at: Instant,
 }
 
 #[derive(Default)]
-pub struct TranscriptCache {
+pub(crate) struct TranscriptCache {
     pub version: u64,
     pub wrap_width: usize,
     pub full_detail: bool,
@@ -81,7 +81,7 @@ pub struct TranscriptCache {
 }
 
 #[derive(Default)]
-pub struct RenderMetrics {
+pub(crate) struct RenderMetrics {
     pub hit_map: HitMap,
     pub screen_area: Rect,
     pub transcript_area: Rect,
@@ -94,7 +94,7 @@ pub struct RenderMetrics {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WorkersFocus {
+pub(crate) enum WorkersFocus {
     #[default]
     None,
     Badge,
@@ -102,7 +102,7 @@ pub enum WorkersFocus {
 }
 
 #[derive(Clone, Default)]
-pub struct TerminalStream {
+pub(crate) struct TerminalStream {
     pub command: Option<String>,
     pub output: Vec<u8>,
     pub has_output: bool,
@@ -111,14 +111,14 @@ pub struct TerminalStream {
 }
 
 #[derive(Clone, Default)]
-pub struct WorkerStreaming {
+pub(crate) struct WorkerStreaming {
     pub thought: String,
     pub assistant: String,
     pub message_id: Option<String>,
     pub actor: String,
 }
 
-pub struct TuiState {
+pub(crate) struct TuiState {
     pub session: crate::tui_app::state::session::SessionState,
     pub streaming: crate::tui_app::state::streaming::StreamingState,
     pub composer: crate::tui_app::state::composer::ComposerState,
@@ -128,7 +128,7 @@ pub struct TuiState {
 }
 
 impl TuiState {
-    pub fn new(local_cwd: PathBuf) -> Self {
+    pub(crate) fn new(local_cwd: PathBuf) -> Self {
         let session = crate::tui_app::state::session::SessionState {
             local_cwd,
             approval_mode: "manual".to_owned(),
@@ -144,7 +144,7 @@ impl TuiState {
         }
     }
 
-    pub fn transcript_top(&self, metrics: &RenderMetrics) -> usize {
+    pub(crate) fn transcript_top(&self, metrics: &RenderMetrics) -> usize {
         let max_scroll = metrics
             .total_lines
             .saturating_sub(metrics.transcript_area.height as usize);
@@ -155,7 +155,7 @@ impl TuiState {
         }
     }
 
-    pub fn scroll_transcript_by(&mut self, metrics: &RenderMetrics, delta: isize) {
+    pub(crate) fn scroll_transcript_by(&mut self, metrics: &RenderMetrics, delta: isize) {
         let max_scroll = metrics
             .total_lines
             .saturating_sub(metrics.transcript_area.height as usize);
@@ -170,7 +170,7 @@ impl TuiState {
         }
     }
 
-    pub fn scroll_transcript_to(&mut self, top: usize, metrics: &RenderMetrics) {
+    pub(crate) fn scroll_transcript_to(&mut self, top: usize, metrics: &RenderMetrics) {
         let max_scroll = metrics
             .total_lines
             .saturating_sub(metrics.transcript_area.height as usize);
@@ -178,11 +178,11 @@ impl TuiState {
         self.viewport.follow_tail = self.viewport.scroll_top >= max_scroll;
     }
 
-    pub fn scroll_transcript_bottom(&mut self) {
+    pub(crate) fn scroll_transcript_bottom(&mut self) {
         self.viewport.follow_tail = true;
     }
 
-    pub fn transcript_unread_lines(&self, metrics: &RenderMetrics) -> usize {
+    pub(crate) fn transcript_unread_lines(&self, metrics: &RenderMetrics) -> usize {
         if self.viewport.follow_tail {
             return 0;
         }
@@ -192,11 +192,11 @@ impl TuiState {
         max_scroll.saturating_sub(self.viewport.scroll_top.min(max_scroll))
     }
 
-    pub fn bump_transcript(&mut self) {
+    pub(crate) fn bump_transcript(&mut self) {
         self.streaming.transcript_version = self.streaming.transcript_version.wrapping_add(1).max(1);
     }
 
-    pub fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {
+    pub(crate) fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {
         self.notifications.toast = Some(Toast {
             message: message.into(),
             kind,
@@ -204,7 +204,7 @@ impl TuiState {
         });
     }
 
-    pub fn prune_expired_toast(&mut self) -> bool {
+    pub(crate) fn prune_expired_toast(&mut self) -> bool {
         if self
             .notifications.toast
             .as_ref()
@@ -216,7 +216,7 @@ impl TuiState {
         false
     }
 
-    pub fn start_pending_op(
+    pub(crate) fn start_pending_op(
         &mut self,
         kind: PendingOpKind,
         label: impl Into<String>,
@@ -237,17 +237,17 @@ impl TuiState {
         (id, cancel)
     }
 
-    pub fn pending_op_kind(&self) -> Option<&PendingOpKind> {
+    pub(crate) fn pending_op_kind(&self) -> Option<&PendingOpKind> {
         self.notifications.pending_op.as_ref().map(|op| &op.kind)
     }
 
-    pub fn pending_op_blocks_launch(&self) -> bool {
+    pub(crate) fn pending_op_blocks_launch(&self) -> bool {
         self.notifications.pending_op
             .as_ref()
             .is_some_and(|op| op.kind.blocks_launch())
     }
 
-    pub fn finish_pending_op(&mut self, op_id: u64) -> bool {
+    pub(crate) fn finish_pending_op(&mut self, op_id: u64) -> bool {
         if self.notifications.pending_op.as_ref().is_some_and(|op| op.id == op_id) {
             self.notifications.pending_op = None;
             return true;
@@ -255,7 +255,7 @@ impl TuiState {
         false
     }
 
-    pub fn cancel_pending_op(&mut self) -> bool {
+    pub(crate) fn cancel_pending_op(&mut self) -> bool {
         if self
             .notifications.pending_op
             .as_ref()
@@ -274,14 +274,14 @@ impl TuiState {
         false
     }
 
-    pub fn approval_in_grace(&self) -> bool {
+    pub(crate) fn approval_in_grace(&self) -> bool {
         self.overlay.approval_shown_at.is_some_and(|shown| {
             shown.elapsed()
                 < Duration::from_millis(crate::tui_app::frame_scheduler::APPROVAL_GRACE_MS)
         })
     }
 
-    pub fn reset_for_session(
+    pub(crate) fn reset_for_session(
         &mut self,
         logical_session_id: Uuid,
         harness: String,
@@ -326,28 +326,28 @@ impl TuiState {
         self.bump_transcript();
     }
 
-    pub fn clear_worker_tree(&mut self) {
+    pub(crate) fn clear_worker_tree(&mut self) {
         self.streaming.workers.clear();
         self.streaming.worker_selected = None;
         self.streaming.workers_focus = WorkersFocus::None;
         self.streaming.workers_scroll = 0;
     }
 
-    pub fn push_system(&mut self, text: impl Into<String>) {
+    pub(crate) fn push_system(&mut self, text: impl Into<String>) {
         self.flush_streaming();
         self.streaming.transcript.push(TranscriptItem::System(text.into()));
         self.bump_transcript();
     }
 
-    pub fn apply_event(&mut self, record: &SessionEvent) {
+    pub(crate) fn apply_event(&mut self, record: &SessionEvent) {
         crate::tui_app::state_events::apply_event_mode(self, record, true);
     }
 
-    pub fn apply_historical_event(&mut self, record: &SessionEvent) {
+    pub(crate) fn apply_historical_event(&mut self, record: &SessionEvent) {
         crate::tui_app::state_events::apply_event_mode(self, record, false);
     }
 
-    pub fn remove_transcript_item(&mut self, index: usize) {
+    pub(crate) fn remove_transcript_item(&mut self, index: usize) {
         if index >= self.streaming.transcript.len() {
             return;
         }
@@ -366,7 +366,7 @@ impl TuiState {
         self.bump_transcript();
     }
 
-    pub fn commit_streaming_thought(&mut self) -> bool {
+    pub(crate) fn commit_streaming_thought(&mut self) -> bool {
         if self.streaming.streaming_thought.is_empty() {
             return false;
         }
@@ -384,7 +384,7 @@ impl TuiState {
         true
     }
 
-    pub fn flush_streaming(&mut self) {
+    pub(crate) fn flush_streaming(&mut self) {
         let mut changed = self.commit_streaming_thought();
         let actor = self
             .streaming.streaming_actor
@@ -406,7 +406,7 @@ impl TuiState {
         }
     }
 
-    pub fn update_usage_summary(&mut self, update: &serde_json::Value) {
+    pub(crate) fn update_usage_summary(&mut self, update: &serde_json::Value) {
         let used = update.get("used").and_then(serde_json::Value::as_u64);
         let size = update.get("size").and_then(serde_json::Value::as_u64);
         let partial = if update
@@ -429,7 +429,7 @@ impl TuiState {
         let mut parts = Vec::new();
         match (used, size) {
             (Some(used), Some(size)) => {
-                parts.push(t!(app::USAGE_CTX_RATIO, used = used, size = size).into_owned())
+                parts.push(t!(app::USAGE_CTX_RATIO, used = used, size = size).into_owned());
             }
             (Some(used), None) => parts.push(t!(app::USAGE_CTX, used = used).into_owned()),
             _ => {}

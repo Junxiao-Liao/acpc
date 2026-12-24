@@ -88,9 +88,7 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
             .unwrap_or_else(|| child_id.to_owned());
         let (label, detail) = {
             let node = state.streaming.workers.get(&key);
-            let label = node
-                .map(|n| n.status.label())
-                .unwrap_or_else(|| t!(app::WORKER_STATUS_DONE));
+            let label = node.map_or_else(|| t!(app::WORKER_STATUS_DONE), |n| n.status.label());
             let elapsed = node
                 .map(|n| n.elapsed_label())
                 .filter(|elapsed| !elapsed.is_empty());
@@ -320,9 +318,7 @@ pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str,
                 let title = update
                     .get("title")
                     .or_else(|| update.get("name"))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| t!(app::TOOL_FALLBACK).into_owned());
+                    .and_then(Value::as_str).map_or_else(|| t!(app::TOOL_FALLBACK).into_owned(), str::to_owned);
                 let status = update
                     .get("status")
                     .and_then(Value::as_str)

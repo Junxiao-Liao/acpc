@@ -16,18 +16,18 @@ const MAX_INLINE_PASTE_CHARS: usize = 1000;
 const UNDO_CAP: usize = 200;
 
 #[derive(Clone, Debug, Default)]
-pub struct PasteChips {
+pub(crate) struct PasteChips {
     next_id: usize,
     entries: Vec<(String, std::sync::Arc<str>)>,
 }
 
 impl PasteChips {
-    pub fn should_collapse(text: &str) -> bool {
+    pub(crate) fn should_collapse(text: &str) -> bool {
         text.lines().count() > MAX_INLINE_PASTE_LINES
             || text.chars().count() > MAX_INLINE_PASTE_CHARS
     }
 
-    pub fn register(&mut self, text: &str) -> String {
+    pub(crate) fn register(&mut self, text: &str) -> String {
         self.next_id += 1;
         let line_count = text.lines().count();
         let token = if line_count > 1 {
@@ -45,7 +45,7 @@ impl PasteChips {
         token
     }
 
-    pub fn expand(&self, text: &str) -> String {
+    pub(crate) fn expand(&self, text: &str) -> String {
         let mut expanded = text.to_owned();
         for (token, content) in &self.entries {
             expanded = expanded.replace(token, content.as_ref());
@@ -53,7 +53,7 @@ impl PasteChips {
         expanded
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.next_id = 0;
         self.entries.clear();
     }
@@ -67,7 +67,7 @@ struct EditorSnapshot {
 }
 
 #[derive(Default, Clone)]
-pub struct ComposerEditor {
+pub(crate) struct ComposerEditor {
     text: String,
     cursor: usize,
     chips: PasteChips,
@@ -75,35 +75,35 @@ pub struct ComposerEditor {
     redo: Vec<EditorSnapshot>,
 }
 
-pub struct RenderedComposer {
+pub(crate) struct RenderedComposer {
     pub lines: Vec<Line<'static>>,
     pub cursor_col: u16,
     pub cursor_row: u16,
 }
 
 impl ComposerEditor {
-    pub fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         &self.text
     }
 
-    pub fn cursor(&self) -> usize {
+    pub(crate) fn cursor(&self) -> usize {
         self.cursor
     }
 
-    pub fn set_cursor(&mut self, cursor: usize) {
+    pub(crate) fn set_cursor(&mut self, cursor: usize) {
         self.cursor = cursor.min(self.text.len());
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
 
-    pub fn set_text(&mut self, value: String) {
+    pub(crate) fn set_text(&mut self, value: String) {
         self.cursor = value.len();
         self.text = value;
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         if !self.text.is_empty() {
             self.snapshot();
         }
@@ -112,7 +112,7 @@ impl ComposerEditor {
         self.chips.clear();
     }
 
-    pub fn take_trimmed(&mut self) -> String {
+    pub(crate) fn take_trimmed(&mut self) -> String {
         let value = self.chips.expand(&self.text).trim().to_owned();
         self.clear();
         self.undo.clear();
@@ -120,27 +120,27 @@ impl ComposerEditor {
         value
     }
 
-    pub fn undo(&mut self) {
+    pub(crate) fn undo(&mut self) {
         if let Some(snapshot) = self.undo.pop() {
             self.redo.push(self.snapshot_value());
             self.restore(snapshot);
         }
     }
 
-    pub fn redo(&mut self) {
+    pub(crate) fn redo(&mut self) {
         if let Some(snapshot) = self.redo.pop() {
             self.undo.push(self.snapshot_value());
             self.restore(snapshot);
         }
     }
 
-    pub fn insert_char(&mut self, ch: char) {
+    pub(crate) fn insert_char(&mut self, ch: char) {
         self.snapshot();
         self.text.insert(self.cursor, ch);
         self.cursor += ch.len_utf8();
     }
 
-    pub fn insert_str(&mut self, value: &str) {
+    pub(crate) fn insert_str(&mut self, value: &str) {
         let normalized = value.replace("\r\n", "\n").replace('\r', "\n");
         if normalized.is_empty() {
             return;
@@ -156,7 +156,7 @@ impl ComposerEditor {
         self.cursor += normalized.len();
     }
 
-    pub fn backspace(&mut self) {
+    pub(crate) fn backspace(&mut self) {
         if self.cursor == 0 {
             return;
         }
@@ -166,7 +166,7 @@ impl ComposerEditor {
         self.cursor = prev;
     }
 
-    pub fn delete(&mut self) {
+    pub(crate) fn delete(&mut self) {
         if self.cursor >= self.text.len() {
             return;
         }
@@ -175,47 +175,45 @@ impl ComposerEditor {
         self.text.drain(self.cursor..next);
     }
 
-    pub fn move_left(&mut self) {
+    pub(crate) fn move_left(&mut self) {
         if self.cursor > 0 {
             self.cursor = prev_char_boundary(&self.text, self.cursor);
         }
     }
 
-    pub fn move_right(&mut self) {
+    pub(crate) fn move_right(&mut self) {
         if self.cursor < self.text.len() {
             self.cursor = next_char_boundary(&self.text, self.cursor);
         }
     }
 
-    pub fn move_word_left(&mut self) {
+    pub(crate) fn move_word_left(&mut self) {
         self.cursor = boundary_left(&self.text, self.cursor);
     }
 
-    pub fn move_word_right(&mut self) {
+    pub(crate) fn move_word_right(&mut self) {
         self.cursor = boundary_right(&self.text, self.cursor);
     }
 
-    pub fn move_line_start(&mut self) {
+    pub(crate) fn move_line_start(&mut self) {
         let start = self.text[..self.cursor]
             .rfind('\n')
-            .map(|idx| idx + 1)
-            .unwrap_or(0);
+            .map_or(0, |idx| idx + 1);
         self.cursor = start;
     }
 
-    pub fn move_line_end(&mut self) {
+    pub(crate) fn move_line_end(&mut self) {
         let end = self.text[self.cursor..]
             .find('\n')
-            .map(|idx| self.cursor + idx)
-            .unwrap_or(self.text.len());
+            .map_or(self.text.len(), |idx| self.cursor + idx);
         self.cursor = end;
     }
 
-    pub fn move_document_end(&mut self) {
+    pub(crate) fn move_document_end(&mut self) {
         self.cursor = self.text.len();
     }
 
-    pub fn delete_word_back(&mut self) {
+    pub(crate) fn delete_word_back(&mut self) {
         let start = boundary_left(&self.text, self.cursor);
         if start < self.cursor {
             self.snapshot();
@@ -224,7 +222,7 @@ impl ComposerEditor {
         }
     }
 
-    pub fn delete_word_forward(&mut self) {
+    pub(crate) fn delete_word_forward(&mut self) {
         let end = boundary_right(&self.text, self.cursor);
         if end > self.cursor {
             self.snapshot();
@@ -232,43 +230,41 @@ impl ComposerEditor {
         }
     }
 
-    pub fn is_on_first_line(&self) -> bool {
+    pub(crate) fn is_on_first_line(&self) -> bool {
         !self.text[..self.cursor].contains('\n')
     }
 
-    pub fn is_on_last_line(&self) -> bool {
+    pub(crate) fn is_on_last_line(&self) -> bool {
         !self.text[self.cursor..].contains('\n')
     }
 
-    pub fn move_up(&mut self) -> bool {
+    pub(crate) fn move_up(&mut self) -> bool {
         let Some(prev_nl) = self.text[..self.cursor].rfind('\n') else {
             return false;
         };
         let col = self.text[prev_nl + 1..self.cursor].chars().count();
-        let line_start = self.text[..prev_nl].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let line_start = self.text[..prev_nl].rfind('\n').map_or(0, |i| i + 1);
         self.cursor = byte_index_at_char_col(&self.text[line_start..prev_nl], col) + line_start;
         true
     }
 
-    pub fn move_down(&mut self) -> bool {
+    pub(crate) fn move_down(&mut self) -> bool {
         let Some(rel_nl) = self.text[self.cursor..].find('\n') else {
             return false;
         };
         let line_start = self.text[..self.cursor]
             .rfind('\n')
-            .map(|i| i + 1)
-            .unwrap_or(0);
+            .map_or(0, |i| i + 1);
         let col = self.text[line_start..self.cursor].chars().count();
         let next_start = self.cursor + rel_nl + 1;
         let next_end = self.text[next_start..]
             .find('\n')
-            .map(|i| next_start + i)
-            .unwrap_or(self.text.len());
+            .map_or(self.text.len(), |i| next_start + i);
         self.cursor = byte_index_at_char_col(&self.text[next_start..next_end], col) + next_start;
         true
     }
 
-    pub fn visual_height(&self, width: usize, max_height: usize) -> u16 {
+    pub(crate) fn visual_height(&self, width: usize, max_height: usize) -> u16 {
         let body_width = width.saturating_sub(2).max(1);
         let rows: usize = self
             .text
@@ -278,7 +274,7 @@ impl ComposerEditor {
         rows.clamp(1, max_height.max(1)) as u16
     }
 
-    pub fn render(
+    pub(crate) fn render(
         &self,
         width: usize,
         max_height: usize,
@@ -377,7 +373,7 @@ impl ComposerEditor {
         }
     }
 
-    pub fn move_to_visual_position(&mut self, width: usize, height: usize, row: usize, col: usize) {
+    pub(crate) fn move_to_visual_position(&mut self, width: usize, height: usize, row: usize, col: usize) {
         let body_width = width.saturating_sub(2).max(1);
         let (cursor_line, cursor_char_col) = self.cursor_line_col();
         let mut visual_rows = Vec::new();
@@ -436,8 +432,7 @@ impl ComposerEditor {
             .sum::<usize>();
         let line_end = self.text[line_start..]
             .find('\n')
-            .map(|idx| line_start + idx)
-            .unwrap_or(self.text.len());
+            .map_or(self.text.len(), |idx| line_start + idx);
         let line_text = &self.text[line_start..line_end];
         self.cursor = line_start + byte_index_at_char_col(line_text, logical_col);
     }
@@ -445,7 +440,7 @@ impl ComposerEditor {
     fn cursor_line_col(&self) -> (usize, usize) {
         let before = &self.text[..self.cursor];
         let line = before.bytes().filter(|&b| b == b'\n').count();
-        let line_start = before.rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let line_start = before.rfind('\n').map_or(0, |i| i + 1);
         let col = before[line_start..].chars().count();
         (line, col)
     }

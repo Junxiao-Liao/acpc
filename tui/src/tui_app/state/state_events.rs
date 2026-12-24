@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use crate::tui_app::state::{ToastKind, TranscriptItem, TuiState};
 
-pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool) {
+pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool) {
     if record.seq <= state.session.last_seq {
         return;
     }
@@ -123,7 +123,7 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 state.session.turn_started_at = None;
                 match reason.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                     Some(msg) => {
-                        state.push_system(t!(app::TURN_FAILED_REASON, reason = msg).into_owned())
+                        state.push_system(t!(app::TURN_FAILED_REASON, reason = msg).into_owned());
                     }
                     None => state.push_system(t!(app::TURN_FAILED).into_owned()),
                 }

@@ -12,7 +12,7 @@ use crate::tui_app::session_ops::{
 };
 use crate::tui_app::state::{ToastKind, TuiState};
 
-pub async fn fork_session(
+pub(crate) async fn fork_session(
     active: &mut Option<ActiveSession>,
     store: &LocalEventStore,
     bridge: &mut Option<LiveBridge>,
@@ -50,7 +50,7 @@ pub async fn fork_session(
     );
 }
 
-pub async fn open_tree(
+pub(crate) async fn open_tree(
     active: &Option<ActiveSession>,
     store: &LocalEventStore,
     state: &mut TuiState,
@@ -62,7 +62,7 @@ pub async fn open_tree(
     crate::tui_app::tree_overlay::open_tree_overlay(active, store, state).await;
 }
 
-pub async fn export_transcript(
+pub(crate) async fn export_transcript(
     state: &mut TuiState,
     active: Option<&ActiveSession>,
     store: &LocalEventStore,

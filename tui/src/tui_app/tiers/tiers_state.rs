@@ -6,7 +6,7 @@ use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::orchestration::Tier;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TiersRow {
+pub(crate) enum TiersRow {
     Mode,
     Delegation,
     DelegationTimeout,
@@ -19,20 +19,20 @@ pub enum TiersRow {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct HarnessDropdown {
+pub(crate) struct HarnessDropdown {
     pub tier: Tier,
     pub selected: usize,
     pub scroll: usize,
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub struct HarnessDefaultDraft {
+pub(crate) struct HarnessDefaultDraft {
     pub model: String,
     pub effort: String,
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub struct TiersDraft {
+pub(crate) struct TiersDraft {
     pub tier_mode: TierMode,
     pub delegation_policy: DelegationPolicy,
     pub delegation_timeout_secs: u64,
@@ -49,7 +49,7 @@ pub struct TiersDraft {
 }
 
 impl TiersDraft {
-    pub fn harness(&self, tier: Tier) -> &str {
+    pub(crate) fn harness(&self, tier: Tier) -> &str {
         match tier {
             Tier::Lead => &self.lead_harness,
             Tier::Middle => &self.middle_harness,
@@ -57,7 +57,7 @@ impl TiersDraft {
         }
     }
 
-    pub fn model(&self, tier: Tier) -> &str {
+    pub(crate) fn model(&self, tier: Tier) -> &str {
         match tier {
             Tier::Lead => &self.lead_model,
             Tier::Middle => &self.middle_model,
@@ -65,7 +65,7 @@ impl TiersDraft {
         }
     }
 
-    pub fn effort(&self, tier: Tier) -> &str {
+    pub(crate) fn effort(&self, tier: Tier) -> &str {
         match tier {
             Tier::Lead => &self.lead_effort,
             Tier::Middle => &self.middle_effort,
@@ -73,7 +73,7 @@ impl TiersDraft {
         }
     }
 
-    pub fn set_harness(&mut self, tier: Tier, value: String) {
+    pub(crate) fn set_harness(&mut self, tier: Tier, value: String) {
         match tier {
             Tier::Lead => self.lead_harness = value,
             Tier::Middle => self.middle_harness = value,
@@ -81,7 +81,7 @@ impl TiersDraft {
         }
     }
 
-    pub fn set_model(&mut self, tier: Tier, value: String) {
+    pub(crate) fn set_model(&mut self, tier: Tier, value: String) {
         match tier {
             Tier::Lead => self.lead_model = value,
             Tier::Middle => self.middle_model = value,
@@ -89,7 +89,7 @@ impl TiersDraft {
         }
     }
 
-    pub fn set_effort(&mut self, tier: Tier, value: String) {
+    pub(crate) fn set_effort(&mut self, tier: Tier, value: String) {
         match tier {
             Tier::Lead => self.lead_effort = value,
             Tier::Middle => self.middle_effort = value,
@@ -97,7 +97,7 @@ impl TiersDraft {
         }
     }
 
-    pub fn active_tiers(&self) -> Vec<Tier> {
+    pub(crate) fn active_tiers(&self) -> Vec<Tier> {
         let mut tiers = vec![Tier::Lead];
         if self.tier_mode == TierMode::ThreeTier {
             tiers.push(Tier::Middle);
@@ -110,7 +110,7 @@ impl TiersDraft {
 }
 
 #[derive(Clone)]
-pub struct TiersScreen {
+pub(crate) struct TiersScreen {
     pub loading: bool,
     pub configured: Vec<(String, Harness)>,
     pub harness_models: BTreeMap<String, Vec<SessionModel>>,

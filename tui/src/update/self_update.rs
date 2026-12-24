@@ -67,7 +67,7 @@ impl PlatformAsset {
     }
 }
 
-pub async fn run(
+pub(crate) async fn run(
     requested_version: Option<&str>,
     check_only: bool,
     force: bool,

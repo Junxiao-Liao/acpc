@@ -19,24 +19,24 @@ use crate::tui_app::input::FusionApply;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
 
-pub struct ActiveSession {
+pub(crate) struct ActiveSession {
     pub live: LiveSession,
     pub logical_session_id: Uuid,
     pub decision_events: Option<broadcast::Receiver<SessionEvent>>,
 }
 
 impl ActiveSession {
-    pub async fn shutdown(self) {
+    pub(crate) async fn shutdown(self) {
         self.live.stop().await;
     }
 }
 
-pub struct StartedOutcome {
+pub(crate) struct StartedOutcome {
     pub launched: launch_session::LaunchedSession,
     pub history: Result<HistoryPage, String>,
 }
 
-pub enum SessionBgResult {
+pub(crate) enum SessionBgResult {
     Started {
         op_id: u64,
         outcome: Result<Box<StartedOutcome>, String>,
@@ -51,7 +51,7 @@ pub enum SessionBgResult {
     },
 }
 
-pub struct StartSessionRequest {
+pub(crate) struct StartSessionRequest {
     pub op_id: u64,
     pub local_cwd: PathBuf,
     pub harness_id: Option<String>,
@@ -73,7 +73,7 @@ async fn started_outcome(
     Ok(Box::new(StartedOutcome { launched, history }))
 }
 
-pub fn spawn_start_session(
+pub(crate) fn spawn_start_session(
     store: LocalEventStore,
     req: StartSessionRequest,
     cancel: CancellationToken,
@@ -114,7 +114,7 @@ pub fn spawn_start_session(
     });
 }
 
-pub struct ResumeSessionRequest {
+pub(crate) struct ResumeSessionRequest {
     pub op_id: u64,
     pub store: LocalEventStore,
     pub logical_session_id: Uuid,
@@ -123,7 +123,7 @@ pub struct ResumeSessionRequest {
     pub initial_prompt: Option<String>,
 }
 
-pub struct ForkSessionRequest {
+pub(crate) struct ForkSessionRequest {
     pub op_id: u64,
     pub store: LocalEventStore,
     pub source_session_id: Uuid,
@@ -133,7 +133,7 @@ pub struct ForkSessionRequest {
     pub initial_prompt: Option<String>,
 }
 
-pub fn spawn_resume_session(
+pub(crate) fn spawn_resume_session(
     req: ResumeSessionRequest,
     cancel: CancellationToken,
     tx: mpsc::UnboundedSender<SessionBgResult>,
@@ -172,7 +172,7 @@ pub fn spawn_resume_session(
     });
 }
 
-pub fn spawn_fork_session(
+pub(crate) fn spawn_fork_session(
     req: ForkSessionRequest,
     cancel: CancellationToken,
     tx: mpsc::UnboundedSender<SessionBgResult>,
@@ -256,7 +256,7 @@ pub fn spawn_fork_session(
     });
 }
 
-pub struct SwitchHarnessRequest {
+pub(crate) struct SwitchHarnessRequest {
     pub op_id: u64,
     pub live: LiveSession,
     pub local_cwd: PathBuf,
@@ -265,7 +265,7 @@ pub struct SwitchHarnessRequest {
     pub bridge_reply: Option<(mpsc::Sender<BridgeClientMessage>, Uuid)>,
 }
 
-pub fn spawn_switch_harness(
+pub(crate) fn spawn_switch_harness(
     store: LocalEventStore,
     req: SwitchHarnessRequest,
     cancel: CancellationToken,
@@ -324,7 +324,7 @@ pub fn spawn_switch_harness(
     });
 }
 
-pub async fn start_new_session_raw(
+pub(crate) async fn start_new_session_raw(
     store: &LocalEventStore,
     local_cwd: &Path,
     harness_id: Option<&str>,
@@ -357,7 +357,7 @@ pub async fn start_new_session_raw(
     .await
 }
 
-pub async fn resume_existing_raw(
+pub(crate) async fn resume_existing_raw(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     model_override: Option<&str>,
@@ -378,7 +378,7 @@ pub async fn resume_existing_raw(
     .await
 }
 
-pub async fn finalize_active(
+pub(crate) async fn finalize_active(
     started: StartedOutcome,
     store: &LocalEventStore,
     state: &mut TuiState,
@@ -417,7 +417,7 @@ pub async fn finalize_active(
     }
 }
 
-pub fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestration> {
+pub(crate) fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestration> {
     if !apply.allow_automated_workers {
         return None;
     }
@@ -450,11 +450,11 @@ pub fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestrati
     }
 }
 
-pub async fn open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
+pub(crate) async fn open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
     open_pending_form_from_broker(active.map(|active| active.live.broker()), state).await;
 }
 
-pub async fn open_pending_form_from_broker(broker: Option<&DecisionBroker>, state: &mut TuiState) {
+pub(crate) async fn open_pending_form_from_broker(broker: Option<&DecisionBroker>, state: &mut TuiState) {
     let Some(first) = state.overlay.pending_forms.first() else {
         return;
     };

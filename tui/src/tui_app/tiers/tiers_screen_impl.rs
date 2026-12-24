@@ -10,7 +10,7 @@ use crate::strings::tiers;
 use crate::tui_app::background::SetupSnapshot;
 
 impl TiersScreen {
-    pub fn empty() -> Self {
+    pub(crate) fn empty() -> Self {
         Self {
             loading: true,
             configured: Vec::new(),
@@ -42,7 +42,7 @@ impl TiersScreen {
         }
     }
 
-    pub fn from_snapshot(snapshot: SetupSnapshot, active_harness: &str) -> Self {
+    pub(crate) fn from_snapshot(snapshot: SetupSnapshot, active_harness: &str) -> Self {
         let mut screen = Self::empty();
         if let Some(error) = snapshot.load_error.clone() {
             screen.status = t!(tiers::CONFIG_LOAD_FAILED, error = error).into_owned();
@@ -52,7 +52,7 @@ impl TiersScreen {
         screen
     }
 
-    pub fn apply_snapshot(&mut self, snapshot: SetupSnapshot, active_harness: &str) {
+    pub(crate) fn apply_snapshot(&mut self, snapshot: SetupSnapshot, active_harness: &str) {
         let adopt = self.loading && !self.dirty();
         self.loading = false;
         self.configured = snapshot.harnesses;
@@ -179,14 +179,14 @@ impl TiersScreen {
         self.clamp_focus();
     }
 
-    pub fn dirty(&self) -> bool {
+    pub(crate) fn dirty(&self) -> bool {
         match &self.saved_draft {
             Some(saved) => *saved != self.draft,
             None => false,
         }
     }
 
-    pub fn rows(&self) -> Vec<TiersRow> {
+    pub(crate) fn rows(&self) -> Vec<TiersRow> {
         let mut rows = vec![TiersRow::Mode];
         if self.draft.tier_mode != TierMode::Solo {
             rows.push(TiersRow::Delegation);
@@ -207,7 +207,7 @@ impl TiersScreen {
         rows
     }
 
-    pub fn catalog_stale(&self, harness_id: &str) -> bool {
+    pub(crate) fn catalog_stale(&self, harness_id: &str) -> bool {
         match self.harness_models.get(harness_id) {
             None => true,
             Some(models) => {
@@ -219,11 +219,11 @@ impl TiersScreen {
         }
     }
 
-    pub fn focused_row(&self) -> Option<TiersRow> {
+    pub(crate) fn focused_row(&self) -> Option<TiersRow> {
         self.rows().get(self.focused).copied()
     }
 
-    pub fn clamp_focus(&mut self) {
+    pub(crate) fn clamp_focus(&mut self) {
         self.clamp_focus_for();
         if let Some(dropdown) = self.dropdown.as_mut()
             && !self.draft.active_tiers().contains(&dropdown.tier)
@@ -232,20 +232,19 @@ impl TiersScreen {
         }
     }
 
-    pub fn clamp_focus_for(&mut self) {
+    pub(crate) fn clamp_focus_for(&mut self) {
         let count = self.rows().len().max(1);
         self.focused = self.focused.min(count.saturating_sub(1));
     }
 
-    pub fn effort_options_for_tier(&self, tier: Tier) -> Vec<SessionConfigChoice> {
+    pub(crate) fn effort_options_for_tier(&self, tier: Tier) -> Vec<SessionConfigChoice> {
         let harness_id = self.draft.harness(tier);
         let explicit = self.draft.model(tier);
         let model_id = if explicit.is_empty() {
             self.draft
                 .defaults
                 .get(harness_id)
-                .map(|default| default.model.as_str())
-                .unwrap_or("")
+                .map_or("", |default| default.model.as_str())
         } else {
             explicit
         };
@@ -264,7 +263,7 @@ impl TiersScreen {
             .unwrap_or_default()
     }
 
-    pub fn effort_options_for_default(&self, harness_index: usize) -> Vec<SessionConfigChoice> {
+    pub(crate) fn effort_options_for_default(&self, harness_index: usize) -> Vec<SessionConfigChoice> {
         let Some((id, _)) = self.configured.get(harness_index) else {
             return Vec::new();
         };
@@ -272,8 +271,7 @@ impl TiersScreen {
             .draft
             .defaults
             .get(id)
-            .map(|default| default.model.as_str())
-            .unwrap_or("");
+            .map_or("", |default| default.model.as_str());
         if !model_id.is_empty()
             && let Some(options) = self
                 .harness_model_effort_options
@@ -289,7 +287,7 @@ impl TiersScreen {
             .unwrap_or_default()
     }
 
-    pub fn consumer_warning_harnesses(&self) -> Vec<String> {
+    pub(crate) fn consumer_warning_harnesses(&self) -> Vec<String> {
         if self.draft.tier_mode == TierMode::Solo {
             return Vec::new();
         }

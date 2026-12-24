@@ -10,7 +10,7 @@ use crate::tui_app::history_view::{
 use crate::tui_app::session_ops::ActiveSession;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 
-pub async fn replace_with_disconnected_new(
+pub(crate) async fn replace_with_disconnected_new(
     active: &mut Option<ActiveSession>,
     bridge: &mut Option<LiveBridge>,
     state: &mut TuiState,
@@ -28,7 +28,7 @@ pub async fn replace_with_disconnected_new(
     true
 }
 
-pub async fn load_older_history(
+pub(crate) async fn load_older_history(
     store: &LocalEventStore,
     state: &mut TuiState,
     metrics: &RenderMetrics,
@@ -73,7 +73,7 @@ pub async fn load_older_history(
     state.session.session_history.loading_older = false;
 }
 
-pub async fn jump_latest_history(store: &LocalEventStore, state: &mut TuiState) {
+pub(crate) async fn jump_latest_history(store: &LocalEventStore, state: &mut TuiState) {
     let Some(id) = state.session.logical_session_id else {
         return;
     };
@@ -89,18 +89,18 @@ pub async fn jump_latest_history(store: &LocalEventStore, state: &mut TuiState) 
     }
 }
 
-pub async fn busy_active(active: &Option<ActiveSession>) -> bool {
+pub(crate) async fn busy_active(active: &Option<ActiveSession>) -> bool {
     match active.as_ref() {
         Some(live) => !live.live.is_idle().await,
         None => false,
     }
 }
 
-pub fn busy_toast(state: &mut TuiState) {
+pub(crate) fn busy_toast(state: &mut TuiState) {
     state.set_toast(t!(app::WAIT_FOR_TURNS).into_owned(), ToastKind::Info);
 }
 
-pub async fn shutdown_replacement(
+pub(crate) async fn shutdown_replacement(
     active: &mut Option<ActiveSession>,
     bridge: &mut Option<LiveBridge>,
     state: &mut TuiState,

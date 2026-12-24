@@ -50,8 +50,7 @@ pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
         .and_then(Value::as_str);
     let input_kind = kind.as_deref().or(title_kind);
     let (command, target) = raw_input
-        .map(|input| primary_input_fields(input, input_kind))
-        .unwrap_or_default();
+        .map_or_default(|input| primary_input_fields(input, input_kind));
     let raw_output_text = update
         .get("rawOutput")
         .map(|value| extract_text_value(value).unwrap_or_default());
@@ -162,9 +161,7 @@ pub(crate) fn patch_text_field(update: &Value, keys: &[&str], default: &str) -> 
         .map(|key| {
             update
                 .get(key)
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .unwrap_or_else(|| default.to_owned())
+                .and_then(Value::as_str).map_or_else(|| default.to_owned(), str::to_owned)
         })
 }
 

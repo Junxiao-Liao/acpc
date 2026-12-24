@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use acpc_core::ActiveOrchestration;
 
-pub struct TerminalSessionContext {
+pub(crate) struct TerminalSessionContext {
     pub local_cwd: PathBuf,
     pub current_harness: String,
     pub orchestration: Option<ActiveOrchestration>,
@@ -14,7 +14,7 @@ pub struct TerminalSessionContext {
 }
 
 impl TerminalSessionContext {
-    pub fn tier_harness(&self, tier: acpc_protocol::orchestration::Tier) -> Option<String> {
+    pub(crate) fn tier_harness(&self, tier: acpc_protocol::orchestration::Tier) -> Option<String> {
         match tier {
             acpc_protocol::orchestration::Tier::Lead => Some(self.current_harness.clone()),
             acpc_protocol::orchestration::Tier::Middle => self

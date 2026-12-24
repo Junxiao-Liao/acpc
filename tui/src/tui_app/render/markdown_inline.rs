@@ -5,7 +5,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::tui_app::selection::grapheme_width;
 
 #[derive(Clone)]
-pub struct InlineAtom {
+pub(crate) struct InlineAtom {
     pub text: String,
     pub width: usize,
     pub style: Style,
@@ -36,7 +36,7 @@ pub(crate) fn atom_spans<'a>(
         })
 }
 
-pub fn wrap_atoms(atoms: &[InlineAtom], max_width: usize) -> Vec<WrappedAtoms> {
+pub(crate) fn wrap_atoms(atoms: &[InlineAtom], max_width: usize) -> Vec<WrappedAtoms> {
     if atoms.is_empty() {
         return Vec::new();
     }

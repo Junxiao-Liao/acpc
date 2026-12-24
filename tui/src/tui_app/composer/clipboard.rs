@@ -4,7 +4,7 @@ use base64::Engine as _;
 
 const MAX_OSC52_RAW_BYTES: usize = 100_000;
 
-pub fn copy_text(text: &str) -> io::Result<()> {
+pub(crate) fn copy_text(text: &str) -> io::Result<()> {
     let osc_result = if text.len() <= MAX_OSC52_RAW_BYTES {
         write_osc52(text)
     } else {
@@ -25,8 +25,7 @@ fn write_osc52(text: &str) -> io::Result<()> {
     if std::env::var_os("TMUX").is_some() {
         write!(stdout, "\x1bPtmux;\x1b\x1b]52;c;{encoded}\x07\x1b\\")?;
     } else if std::env::var("TERM")
-        .map(|term| term.starts_with("screen"))
-        .unwrap_or(false)
+        .is_ok_and(|term| term.starts_with("screen"))
     {
         write!(stdout, "\x1bP\x1b]52;c;{encoded}\x07\x1b\\")?;
     } else {

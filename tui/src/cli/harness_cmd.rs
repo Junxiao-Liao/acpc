@@ -36,8 +36,7 @@ pub(super) async fn run_harness(
                 let args = format_args(&harness.args);
                 let model = harness
                     .default_model()
-                    .map(|m| t!(cli::HARNESS_MODEL_SUFFIX, model = m).into_owned())
-                    .unwrap_or_default();
+                    .map_or_default(|m| t!(cli::HARNESS_MODEL_SUFFIX, model = m).into_owned());
                 println!("{id}{marker}\t{}{args}{model}", harness.command);
             }
             Ok(())

@@ -153,8 +153,7 @@ pub(crate) fn validate_url(raw_url: &str) -> anyhow::Result<()> {
     let loopback_http = parsed.scheme() == "http"
         && parsed
             .host_str()
-            .map(|host| host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1")
-            .unwrap_or(false);
+            .is_some_and(|host| host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1");
     ensure!(
         parsed.username().is_empty()
             && parsed.password().is_none()

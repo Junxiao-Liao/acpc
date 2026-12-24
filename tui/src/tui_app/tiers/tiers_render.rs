@@ -27,7 +27,7 @@ pub(super) struct RowHit {
     target: HitTarget,
 }
 
-pub fn render_tiers_screen(
+pub(crate) fn render_tiers_screen(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,

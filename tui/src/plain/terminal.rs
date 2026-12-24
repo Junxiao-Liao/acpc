@@ -24,7 +24,7 @@ use crate::terminal_session::TerminalSessionContext;
 use crate::terminal_text::TerminalText;
 use crate::{orchestration_output, session_output, terminal_approvals};
 
-pub async fn run_plain_or_oneshot(
+pub(crate) async fn run_plain_or_oneshot(
     session: &mut Session,
     store: &LocalEventStore,
     logical_session_id: Uuid,
@@ -129,8 +129,7 @@ pub async fn run_plain_or_oneshot(
                                     .update
                                     .get("tier")
                                     .and_then(serde_json::Value::as_str)
-                                    .map(|tier| tier == "lead")
-                                    .unwrap_or(event.session_id == display_root);
+                                    .map_or(event.session_id == display_root, |tier| tier == "lead");
                                 let scope_id = event.session_id.clone();
                                 update_store
                                     .append(
@@ -361,7 +360,7 @@ pub async fn run_plain_or_oneshot(
                     {
                         Ok(path) => eprintln!("{}", t!(cli::PLAIN_EXPORTED, path = path)),
                         Err(error) => {
-                            eprintln!("{}", t!(cli::PLAIN_EXPORT_FAILED, error = error))
+                            eprintln!("{}", t!(cli::PLAIN_EXPORT_FAILED, error = error));
                         }
                     }
                     continue;

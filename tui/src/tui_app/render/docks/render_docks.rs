@@ -12,13 +12,13 @@ use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, full_row, render_dock_chrome, render_scrollbar,
 };
 
-pub struct ModePickerView {
+pub(crate) struct ModePickerView {
     pub native: bool,
     pub selected: usize,
     pub scroll: usize,
 }
 
-pub fn render_mode_picker_dock(
+pub(crate) fn render_mode_picker_dock(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,
@@ -68,9 +68,7 @@ pub fn render_mode_picker_dock(
         let right = choice
             .description
             .as_deref()
-            .filter(|desc| !desc.is_empty())
-            .map(|desc| format!("{} · {desc}", choice.value))
-            .unwrap_or_else(|| choice.value.clone());
+            .filter(|desc| !desc.is_empty()).map_or_else(|| choice.value.clone(), |desc| format!("{} · {desc}", choice.value));
         lines.push(full_row(
             abs == selected,
             content_w,

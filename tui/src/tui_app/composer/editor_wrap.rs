@@ -19,8 +19,7 @@ pub(super) fn next_char_boundary(text: &str, index: usize) -> usize {
 pub(super) fn byte_index_at_char_col(line: &str, col: usize) -> usize {
     line.char_indices()
         .nth(col)
-        .map(|(idx, _)| idx)
-        .unwrap_or(line.len())
+        .map_or(line.len(), |(idx, _)| idx)
 }
 
 pub(super) fn wrap_chars(text: &str, max_width: usize) -> Vec<Vec<char>> {

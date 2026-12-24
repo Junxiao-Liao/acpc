@@ -17,7 +17,7 @@ use crate::tui_app::text_input::TextInput;
 const FORM_GRACE_MS: u64 = 250;
 
 #[derive(Clone)]
-pub enum FormFieldKind {
+pub(crate) enum FormFieldKind {
     Text(TextInput),
     Number {
         text: TextInput,
@@ -36,7 +36,7 @@ pub enum FormFieldKind {
 }
 
 #[derive(Clone)]
-pub struct FormField {
+pub(crate) struct FormField {
     pub key: String,
     pub label: String,
     pub required: bool,
@@ -44,14 +44,14 @@ pub struct FormField {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum QuestionFocus {
+pub(crate) enum QuestionFocus {
     Options,
     Other,
     Note,
 }
 
 #[derive(Clone)]
-pub enum QuestionKind {
+pub(crate) enum QuestionKind {
     SingleChoice {
         options: Vec<FormChoiceView>,
         chosen: Option<usize>,
@@ -69,7 +69,7 @@ pub enum QuestionKind {
 }
 
 #[derive(Clone)]
-pub struct QuestionItem {
+pub(crate) struct QuestionItem {
     pub key: String,
     pub label: String,
     pub description: Option<String>,
@@ -83,7 +83,7 @@ pub struct QuestionItem {
 }
 
 impl QuestionItem {
-    pub fn option_count(&self) -> usize {
+    pub(crate) fn option_count(&self) -> usize {
         match &self.kind {
             QuestionKind::SingleChoice { options, .. }
             | QuestionKind::MultiChoice { options, .. } => options.len(),
@@ -91,16 +91,16 @@ impl QuestionItem {
         }
     }
 
-    pub fn other_row_index(&self) -> Option<usize> {
+    pub(crate) fn other_row_index(&self) -> Option<usize> {
         (self.option_count() > 0 && self.other_key.is_some()).then_some(self.option_count())
     }
 
-    pub fn done_row_index(&self) -> Option<usize> {
+    pub(crate) fn done_row_index(&self) -> Option<usize> {
         matches!(self.kind, QuestionKind::MultiChoice { .. })
             .then_some(self.option_count() + usize::from(self.other_key.is_some()))
     }
 
-    pub fn row_count(&self) -> usize {
+    pub(crate) fn row_count(&self) -> usize {
         let base = self.option_count();
         if base == 0 {
             0
@@ -110,17 +110,17 @@ impl QuestionItem {
         }
     }
 
-    pub fn trimmed_other(&self) -> Option<String> {
+    pub(crate) fn trimmed_other(&self) -> Option<String> {
         let trimmed = self.other_input.value().trim();
         (!trimmed.is_empty()).then(|| trimmed.to_owned())
     }
 
-    pub fn trimmed_note(&self) -> Option<String> {
+    pub(crate) fn trimmed_note(&self) -> Option<String> {
         let trimmed = self.note_input.value().trim();
         (!trimmed.is_empty()).then(|| trimmed.to_owned())
     }
 
-    pub fn is_answered(&self) -> bool {
+    pub(crate) fn is_answered(&self) -> bool {
         match &self.kind {
             QuestionKind::SingleChoice { options, chosen } => match *chosen {
                 Some(idx) if idx < options.len() => true,
@@ -137,7 +137,7 @@ impl QuestionItem {
         }
     }
 
-    pub fn summary_text(&self) -> String {
+    pub(crate) fn summary_text(&self) -> String {
         let mut base = match &self.kind {
             QuestionKind::SingleChoice { options, chosen } => match *chosen {
                 Some(idx) if idx < options.len() => options[idx].label.clone(),
@@ -184,7 +184,7 @@ impl QuestionItem {
 }
 
 #[derive(Clone)]
-pub struct QuestionForm {
+pub(crate) struct QuestionForm {
     pub items: Vec<QuestionItem>,
     pub current: usize,
     pub focus: QuestionFocus,
@@ -194,11 +194,11 @@ pub struct QuestionForm {
 }
 
 impl QuestionForm {
-    pub fn hide_submit_tab(&self) -> bool {
+    pub(crate) fn hide_submit_tab(&self) -> bool {
         self.items.len() == 1 && matches!(self.items[0].kind, QuestionKind::SingleChoice { .. })
     }
 
-    pub fn tab_count(&self) -> usize {
+    pub(crate) fn tab_count(&self) -> usize {
         if self.hide_submit_tab() {
             1
         } else {
@@ -206,17 +206,17 @@ impl QuestionForm {
         }
     }
 
-    pub fn is_in_review(&self) -> bool {
+    pub(crate) fn is_in_review(&self) -> bool {
         !self.hide_submit_tab() && self.current >= self.items.len()
     }
 
-    pub fn current_item(&self) -> Option<&QuestionItem> {
+    pub(crate) fn current_item(&self) -> Option<&QuestionItem> {
         (!self.is_in_review())
             .then(|| self.items.get(self.current))
             .flatten()
     }
 
-    pub fn current_item_mut(&mut self) -> Option<&mut QuestionItem> {
+    pub(crate) fn current_item_mut(&mut self) -> Option<&mut QuestionItem> {
         if self.is_in_review() {
             None
         } else {
@@ -224,7 +224,7 @@ impl QuestionForm {
         }
     }
 
-    pub fn is_editing_text(&self) -> bool {
+    pub(crate) fn is_editing_text(&self) -> bool {
         if self.is_in_review() {
             return false;
         }
@@ -239,7 +239,7 @@ impl QuestionForm {
         })
     }
 
-    pub fn go_to_tab(&mut self, idx: usize) {
+    pub(crate) fn go_to_tab(&mut self, idx: usize) {
         let max_tab = self.tab_count().saturating_sub(1);
         self.current = idx.min(max_tab);
         self.scroll = 0;
@@ -250,29 +250,29 @@ impl QuestionForm {
         }
     }
 
-    pub fn advance_tab(&mut self) {
+    pub(crate) fn advance_tab(&mut self) {
         let next = (self.current + 1).min(self.tab_count().saturating_sub(1));
         self.go_to_tab(next);
     }
 
-    pub fn prev_tab(&mut self) {
+    pub(crate) fn prev_tab(&mut self) {
         self.go_to_tab(self.current.saturating_sub(1));
     }
 
-    pub fn next_tab(&mut self) {
+    pub(crate) fn next_tab(&mut self) {
         self.advance_tab();
     }
 }
 
 #[derive(Clone)]
-pub enum FormLayout {
+pub(crate) enum FormLayout {
     Questions(QuestionForm),
     CompactFields,
     RawJson,
 }
 
 #[derive(Clone)]
-pub struct FormState {
+pub(crate) struct FormState {
     pub decision_id: Uuid,
     pub message: String,
     pub layout: FormLayout,
@@ -286,11 +286,11 @@ pub struct FormState {
 }
 
 impl FormState {
-    pub fn in_grace(&self) -> bool {
+    pub(crate) fn in_grace(&self) -> bool {
         self.opened_at.elapsed() < Duration::from_millis(FORM_GRACE_MS)
     }
 
-    pub fn from_view(view: &FormView) -> Self {
+    pub(crate) fn from_view(view: &FormView) -> Self {
         let mut needs_raw_json = false;
         let mut default_content = Map::new();
         let fields: Vec<FormField> = view
@@ -337,7 +337,7 @@ impl FormState {
         }
     }
 
-    pub fn from_card(card: &ElicitationCard) -> Self {
+    pub(crate) fn from_card(card: &ElicitationCard) -> Self {
         Self {
             decision_id: card.decision_id,
             message: card.message.clone(),
@@ -352,7 +352,7 @@ impl FormState {
         }
     }
 
-    pub fn build_answer(
+    pub(crate) fn build_answer(
         &self,
     ) -> Result<
         (

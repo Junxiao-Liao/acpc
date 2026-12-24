@@ -13,7 +13,7 @@ use crate::tui_app::render_worker_inspector::worker_inspector_line_count;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::ScrollZone;
 
-pub fn handle_overlay_key(
+pub(crate) fn handle_overlay_key(
     state: &mut TuiState,
     key: KeyEvent,
     metrics: &RenderMetrics,
@@ -31,14 +31,13 @@ pub fn handle_overlay_key(
         let (max_scroll, viewport, current) = metrics
             .hit_map
             .scrollbar_for_zone(ScrollZone::Form)
-            .map(|scrollbar| {
+            .map_or((0, 1, qform.scroll), |scrollbar| {
                 (
                     scrollbar.max_offset,
                     scrollbar.viewport_items,
                     scrollbar.offset,
                 )
-            })
-            .unwrap_or((0, 1, qform.scroll));
+            });
         let page = viewport.saturating_sub(1).max(1);
         qform.scroll = if key.code == KeyCode::PageUp {
             current.saturating_sub(page)
