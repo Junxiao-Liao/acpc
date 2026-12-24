@@ -129,7 +129,7 @@ fn protocol_purity_violations(root: &Path, sources: &[SourceFile]) -> Vec<String
     }
     let manifest_path = root.join("protocol").join("Cargo.toml");
     let manifest = read_text(&manifest_path);
-    for dependency in nonworkspace_dependencies(&manifest) {
+    for dependency in dependency_names(&manifest) {
         if matches!(
             dependency.as_str(),
             "tokio" | "reqwest" | "axum" | "turso" | "toasty" | "toasty-core" | "dirs"
@@ -188,26 +188,59 @@ fn dependency_hygiene_violations(root: &Path) -> Vec<String> {
     violations
 }
 
+fn dependency_names(manifest: &str) -> BTreeSet<String> {
+    manifest_dependency_names(manifest, false)
+}
+
 fn nonworkspace_dependencies(manifest: &str) -> BTreeSet<String> {
+    manifest_dependency_names(manifest, true)
+}
+
+fn manifest_dependency_names(manifest: &str, nonworkspace_only: bool) -> BTreeSet<String> {
     let mut dependencies = BTreeSet::new();
     let Ok(value) = toml::from_str::<toml::Value>(manifest) else {
         return dependencies;
     };
-    collect_nonworkspace_dependencies(value.get("dependencies"), &mut dependencies);
-    collect_nonworkspace_dependencies(value.get("dev-dependencies"), &mut dependencies);
-    collect_nonworkspace_dependencies(value.get("build-dependencies"), &mut dependencies);
+    collect_dependency_names(
+        value.get("dependencies"),
+        nonworkspace_only,
+        &mut dependencies,
+    );
+    collect_dependency_names(
+        value.get("dev-dependencies"),
+        nonworkspace_only,
+        &mut dependencies,
+    );
+    collect_dependency_names(
+        value.get("build-dependencies"),
+        nonworkspace_only,
+        &mut dependencies,
+    );
     if let Some(targets) = value.get("target").and_then(|target| target.as_table()) {
         for target in targets.values() {
-            collect_nonworkspace_dependencies(target.get("dependencies"), &mut dependencies);
-            collect_nonworkspace_dependencies(target.get("dev-dependencies"), &mut dependencies);
-            collect_nonworkspace_dependencies(target.get("build-dependencies"), &mut dependencies);
+            collect_dependency_names(
+                target.get("dependencies"),
+                nonworkspace_only,
+                &mut dependencies,
+            );
+            collect_dependency_names(
+                target.get("dev-dependencies"),
+                nonworkspace_only,
+                &mut dependencies,
+            );
+            collect_dependency_names(
+                target.get("build-dependencies"),
+                nonworkspace_only,
+                &mut dependencies,
+            );
         }
     }
     dependencies
 }
 
-fn collect_nonworkspace_dependencies(
+fn collect_dependency_names(
     table: Option<&toml::Value>,
+    nonworkspace_only: bool,
     dependencies: &mut BTreeSet<String>,
 ) {
     let Some(entries) = table.and_then(|value| value.as_table()) else {
@@ -219,7 +252,7 @@ fn collect_nonworkspace_dependencies(
             .and_then(|dependency| dependency.get("workspace"))
             .and_then(|workspace| workspace.as_bool())
             == Some(true);
-        if !workspace {
+        if !nonworkspace_only || !workspace {
             dependencies.insert(name.clone());
         }
     }
