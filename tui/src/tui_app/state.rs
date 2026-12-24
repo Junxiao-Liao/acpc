@@ -25,6 +25,14 @@ use crate::tui_app::ui_chrome::{DividerId, HitMap, HitTarget, ScrollZone};
 use crate::tui_app::worker_tree::{WorkerKey, WorkerNode};
 
 #[derive(Clone, PartialEq, Eq)]
+pub struct ToolDiff {
+    pub path: String,
+    pub old_text: String,
+    pub new_text: String,
+    pub patch: String,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub enum TranscriptItem {
     User(String),
     Assistant {
@@ -44,6 +52,10 @@ pub enum TranscriptItem {
         input: Option<String>,
         output: String,
         exit_code: Option<i32>,
+        command: Option<String>,
+        target: Option<String>,
+        locations: Vec<String>,
+        diffs: Vec<ToolDiff>,
     },
     WorkerAnchor(String),
     System(String),
@@ -69,6 +81,8 @@ pub struct TranscriptCache {
     pub full_detail: bool,
     pub theme_id: Option<crate::tui_app::theme::ThemeId>,
     pub lines: Vec<RenderedLine>,
+    pub expanded_tool_cards: BTreeSet<String>,
+    pub focused_tool_card: Option<String>,
     pub code_blocks: Vec<String>,
     pub items: Vec<TranscriptItem>,
     pub item_lines: Vec<Vec<RenderedLine>>,
@@ -86,6 +100,23 @@ pub struct RenderMetrics {
     pub total_lines: usize,
     pub transcript_cache: TranscriptCache,
     pub frame_buffer: Option<Buffer>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WorkersFocus {
+    #[default]
+    None,
+    Badge,
+    List,
+}
+
+#[derive(Clone, Default)]
+pub struct TerminalStream {
+    pub command: Option<String>,
+    pub output: Vec<u8>,
+    pub has_output: bool,
+    pub exit_code: Option<i32>,
+    pub exited: bool,
 }
 
 #[derive(Clone, Default)]
@@ -108,6 +139,9 @@ pub struct TuiState {
     pub controls: SessionControls,
     pub transcript: Vec<TranscriptItem>,
     pub expanded_transcript_folds: BTreeSet<usize>,
+    pub expanded_streaming_thoughts: BTreeSet<String>,
+    pub expanded_tool_cards: BTreeSet<String>,
+    pub focused_tool_card: Option<String>,
     pub full_detail: bool,
     pub streaming_assistant: String,
     pub streaming_thought: String,
@@ -115,11 +149,13 @@ pub struct TuiState {
     pub form_cards: std::collections::HashMap<Uuid, String>,
     pub streaming_message_id: Option<String>,
     pub message_positions: BTreeMap<String, usize>,
+    pub terminal_streams: HashMap<String, TerminalStream>,
+    pub terminal_tool_calls: HashMap<String, String>,
     pub worker_streaming: BTreeMap<String, WorkerStreaming>,
     pub binding_start_index: usize,
     pub workers: BTreeMap<WorkerKey, WorkerNode>,
     pub worker_selected: Option<WorkerKey>,
-    pub workers_focused: bool,
+    pub workers_focus: WorkersFocus,
     pub workers_scroll: usize,
     pub usage_summary: String,
     pub workers_split_pct: u16,
@@ -180,6 +216,9 @@ impl TuiState {
             controls: SessionControls::default(),
             transcript: Vec::new(),
             expanded_transcript_folds: BTreeSet::new(),
+            expanded_streaming_thoughts: BTreeSet::new(),
+            expanded_tool_cards: BTreeSet::new(),
+            focused_tool_card: None,
             full_detail: false,
             streaming_assistant: String::new(),
             streaming_thought: String::new(),
@@ -187,11 +226,13 @@ impl TuiState {
             form_cards: std::collections::HashMap::new(),
             streaming_message_id: None,
             message_positions: BTreeMap::new(),
+            terminal_streams: HashMap::new(),
+            terminal_tool_calls: HashMap::new(),
             worker_streaming: BTreeMap::new(),
             binding_start_index: 0,
             workers: BTreeMap::new(),
             worker_selected: None,
-            workers_focused: false,
+            workers_focus: WorkersFocus::None,
             workers_scroll: 0,
             usage_summary: String::new(),
             workers_split_pct: 70,
@@ -387,12 +428,17 @@ impl TuiState {
         self.controls = controls;
         self.transcript.clear();
         self.expanded_transcript_folds.clear();
+        self.expanded_streaming_thoughts.clear();
+        self.expanded_tool_cards.clear();
+        self.focused_tool_card = None;
         self.streaming_assistant.clear();
         self.streaming_thought.clear();
         self.streaming_actor = None;
         self.streaming_message_id = None;
         self.form_cards.clear();
         self.message_positions.clear();
+        self.terminal_streams.clear();
+        self.terminal_tool_calls.clear();
         self.binding_start_index = 0;
         self.clear_worker_tree();
         self.usage_summary.clear();
@@ -418,7 +464,7 @@ impl TuiState {
     pub fn clear_worker_tree(&mut self) {
         self.workers.clear();
         self.worker_selected = None;
-        self.workers_focused = false;
+        self.workers_focus = WorkersFocus::None;
         self.workers_scroll = 0;
     }
 
@@ -476,20 +522,30 @@ impl TuiState {
         self.bump_transcript();
     }
 
-    pub fn flush_streaming(&mut self) {
-        let mut changed = false;
+    pub fn commit_streaming_thought(&mut self) -> bool {
+        if self.streaming_thought.is_empty() {
+            return false;
+        }
+        let expanded = self.expanded_streaming_thoughts.remove("");
+        let text = std::mem::take(&mut self.streaming_thought);
         let actor = self
             .streaming_actor
             .clone()
             .or_else(|| crate::tui_app::worker_display::active_actor_label(self));
-        if !self.streaming_thought.is_empty() {
-            let text = std::mem::take(&mut self.streaming_thought);
-            self.transcript.push(TranscriptItem::Thought {
-                text,
-                actor: actor.clone(),
-            });
-            changed = true;
+        let index = self.transcript.len();
+        self.transcript.push(TranscriptItem::Thought { text, actor });
+        if expanded {
+            self.expanded_transcript_folds.insert(index);
         }
+        true
+    }
+
+    pub fn flush_streaming(&mut self) {
+        let mut changed = self.commit_streaming_thought();
+        let actor = self
+            .streaming_actor
+            .clone()
+            .or_else(|| crate::tui_app::worker_display::active_actor_label(self));
         if !self.streaming_assistant.is_empty() {
             let text = std::mem::take(&mut self.streaming_assistant);
             let index = self.transcript.len();

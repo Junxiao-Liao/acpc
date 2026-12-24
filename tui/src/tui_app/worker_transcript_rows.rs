@@ -1,6 +1,8 @@
+use crate::strings::app;
 use crate::tui_app::state::{TranscriptItem, TuiState};
-use crate::tui_app::state_updates::message_text;
+use crate::tui_app::state_updates::{apply_terminal_event, link_terminal_calls, message_text};
 
+use rust_i18n::t;
 use serde_json::Value;
 
 pub(crate) fn scoped_stream_key(session_id: &str, item_id: &str) -> String {
@@ -26,10 +28,15 @@ pub fn flush_worker_streaming(state: &mut TuiState, session_id: &str) {
     };
     let actor = if actor.is_empty() { None } else { Some(actor) };
     if !buffer.thought.is_empty() {
+        let expanded = state.expanded_streaming_thoughts.remove(session_id);
+        let index = state.transcript.len();
         state.transcript.push(TranscriptItem::Thought {
             text: buffer.thought,
             actor: actor.clone(),
         });
+        if expanded {
+            state.expanded_transcript_folds.insert(index);
+        }
     }
     if !buffer.assistant.is_empty() {
         let index = state.transcript.len();
@@ -57,7 +64,7 @@ fn worker_buffer<'a>(
         .worker_streaming
         .entry(session_id.to_owned())
         .or_default();
-    if entry.actor.is_empty() {
+    if entry.actor.is_empty() || entry.actor == session_id {
         entry.actor = actor;
     }
     entry
@@ -184,72 +191,84 @@ pub(crate) fn mirror_worker_stream_row(
                 .or_else(|| update.get("id"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            let title = update
-                .get("title")
-                .or_else(|| update.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or("tool")
-                .to_owned();
-            let status = update
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("running")
-                .to_owned();
-            let removed =
-                status == "deleted" || update.get("deleted").and_then(Value::as_bool) == Some(true);
+            let fallback_title = t!(app::TOOL_FALLBACK).into_owned();
+            let title = crate::tui_app::tool_detail::patch_text_field(
+                update,
+                &["title", "name"],
+                &fallback_title,
+            );
+            let status = crate::tui_app::tool_detail::patch_text_field(
+                update,
+                &["status"],
+                "pending",
+            );
+            let removed = status.as_deref() == Some("deleted")
+                || update.get("deleted").and_then(Value::as_bool) == Some(true);
             let scoped = scoped_stream_key(session_id, call_id);
             if removed && !call_id.is_empty() {
                 state.transcript.retain(|item| {
                     !matches!(item, TranscriptItem::Tool { call_id: cid, .. } if cid == &scoped)
                 });
+                state.expanded_tool_cards.remove(&scoped);
+                if state.focused_tool_card.as_deref() == Some(scoped.as_str()) {
+                    state.focused_tool_card = None;
+                }
                 return;
             }
             let patch = crate::tui_app::tool_detail::patch_from_update(update);
-            if !call_id.is_empty() && let Some(TranscriptItem::Tool {
-                title: existing_title,
-                status: existing_status,
-                kind: existing_kind,
-                input: existing_input,
-                output: existing_output,
-                exit_code: existing_exit,
-                ..
-            }) = state.transcript.iter_mut().rev().find(
-                |item| matches!(item, TranscriptItem::Tool { call_id: cid, .. } if cid == &scoped),
-            ) {
-                if title != "tool" {
-                    *existing_title = title;
-                }
-                *existing_status = status;
-                if patch.kind.is_some() {
-                    *existing_kind = patch.kind;
-                }
-                if patch.input.is_some() {
-                    *existing_input = patch.input;
-                }
-                if let Some(text) = patch.output_replace {
-                    crate::tui_app::tool_detail::replace_bounded(existing_output, &text);
-                }
-                if patch.exit_code.is_some() {
-                    *existing_exit = patch.exit_code;
-                }
+            let terminals = patch.terminals.clone();
+            if !call_id.is_empty()
+                && let Some(existing) = state.transcript.iter_mut().rev().find(
+                    |item| matches!(item, TranscriptItem::Tool { call_id: cid, .. } if cid == &scoped),
+                )
+            {
+                crate::tui_app::tool_detail::apply_patch(
+                    existing,
+                    patch,
+                    title.as_deref(),
+                    status.as_deref(),
+                );
+                link_terminal_calls(state, session_id, &scoped, &terminals);
                 return;
             }
             let actor = worker_row_actor(state, session_id);
             let actor = if actor.is_empty() { None } else { Some(actor) };
             let mut output = String::new();
-            if let Some(text) = patch.output_replace {
-                crate::tui_app::tool_detail::replace_bounded(&mut output, &text);
+            if let Some(text) = patch.output_replace.as_deref() {
+                crate::tui_app::tool_detail::replace_bounded(&mut output, text);
             }
             state.transcript.push(TranscriptItem::Tool {
-                call_id: scoped,
-                title,
-                status,
+                call_id: scoped.clone(),
+                title: title.unwrap_or_else(|| t!(app::TOOL_FALLBACK).into_owned()),
+                status: status.unwrap_or_else(|| "pending".to_owned()),
                 actor,
                 kind: patch.kind,
                 input: patch.input,
                 output,
                 exit_code: patch.exit_code,
+                command: patch.command,
+                target: patch.target,
+                locations: patch.locations,
+                diffs: patch.diffs,
             });
+            link_terminal_calls(state, session_id, &scoped, &terminals);
+        }
+        "terminal_update" | "terminal_output_chunk" => {
+            apply_terminal_event(state, session_id, update);
+        }
+        "tool_call_content_chunk" => {
+            let Some(call_id) = crate::tui_app::tool_detail::chunk_call_id(update) else {
+                return;
+            };
+            let scoped = scoped_stream_key(session_id, &call_id);
+            let patch = crate::tui_app::tool_detail::patch_from_chunk(update);
+            let terminals = patch.terminals.clone();
+            if let Some(existing) = state.transcript.iter_mut().rev().find(
+                |item| matches!(item, TranscriptItem::Tool { call_id: cid, .. } if cid == &scoped),
+            ) {
+                crate::tui_app::tool_detail::apply_patch(existing, patch, None, None);
+                link_terminal_calls(state, session_id, &scoped, &terminals);
+            }
         }
         _ => {}
     }
@@ -269,9 +288,14 @@ pub(crate) fn flush_worker_thought_row(state: &mut TuiState, session_id: &str) {
         buffer.actor.clone()
     };
     let actor = if actor.is_empty() { None } else { Some(actor) };
+    let expanded = state.expanded_streaming_thoughts.remove(session_id);
+    let index = state.transcript.len();
     state
         .transcript
         .push(TranscriptItem::Thought { text, actor });
+    if expanded {
+        state.expanded_transcript_folds.insert(index);
+    }
 }
 
 pub(crate) fn flush_worker_message_row(state: &mut TuiState, session_id: &str) {
