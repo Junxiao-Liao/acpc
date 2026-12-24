@@ -8,17 +8,6 @@ pub struct SlashCommandSpec {
     pub input_hint: Option<String>,
 }
 
-impl SlashCommandSpec {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            aliases: Vec::new(),
-            description: None,
-            input_hint: None,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SlashCommandSource {
     BuiltIn { index: usize },

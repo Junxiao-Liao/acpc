@@ -7,7 +7,6 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use tokio_util::sync::CancellationToken;
 
 pub const MAX_WORKSPACE_SCAN_ENTRIES: usize = 40_000;
-pub const FILE_COMPLETION_LIMIT: usize = 8;
 
 const HEAVY_DIRECTORIES: &[&str] = &[
     "target",
