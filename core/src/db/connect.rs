@@ -3,6 +3,7 @@ use std::path::Path;
 use anyhow::Context;
 
 use super::driver::PragmaTurso;
+pub(crate) use super::open::{retry_delay, transient_sqlite_error};
 
 pub async fn connect_file(path: &Path, models: toasty::ModelSet) -> anyhow::Result<toasty::Db> {
     let driver = PragmaTurso::file(path);
@@ -60,23 +61,3 @@ async fn build(driver: PragmaTurso, models: toasty::ModelSet) -> anyhow::Result<
     Ok(db)
 }
 
-pub(crate) fn transient_sqlite_error(error: &anyhow::Error) -> bool {
-    let message = format!("{error:#}").to_ascii_lowercase();
-    [
-        "lock",
-        "busy",
-        "snapshot",
-        "shared wal coordination",
-        "changed concurrently",
-    ]
-        .iter()
-        .any(|part| message.contains(part))
-}
-
-pub(crate) fn retry_delay(attempt: u32) -> std::time::Duration {
-    let jitter = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.subsec_nanos() % 17)
-        .unwrap_or(0);
-    std::time::Duration::from_millis(u64::from(attempt.min(8)) * 15 + u64::from(jitter))
-}

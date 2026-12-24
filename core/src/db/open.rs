@@ -1,0 +1,68 @@
+use std::time::Duration;
+
+pub(crate) const BUSY_TIMEOUT_SQL: &str = "PRAGMA busy_timeout = 5000";
+pub(crate) const JOURNAL_MODE_WAL_SQL: &str = "PRAGMA journal_mode = WAL";
+pub(crate) const JOURNAL_SIZE_LIMIT_SQL: &str = "PRAGMA journal_size_limit = 8388608";
+pub(crate) const WAL_AUTOCHECKPOINT_SQL: &str = "PRAGMA wal_autocheckpoint = 1000";
+pub(crate) const SYNCHRONOUS_NORMAL_SQL: &str = "PRAGMA synchronous = NORMAL";
+pub(crate) const FOREIGN_KEYS_ON_SQL: &str = "PRAGMA foreign_keys = ON";
+pub(crate) const AUTO_VACUUM_INCREMENTAL_SQL: &str = "PRAGMA auto_vacuum = INCREMENTAL";
+
+pub(crate) fn unsupported_multiprocess_wal(error: impl std::fmt::Display) -> bool {
+    error
+        .to_string()
+        .contains("experimental multiprocess WAL is not supported")
+}
+
+pub(crate) async fn open_local_database(path_text: &str) -> anyhow::Result<turso::Database> {
+    let multiprocess_wal = !cfg!(windows);
+    match turso::Builder::new_local(path_text)
+        .experimental_multiprocess_wal(multiprocess_wal)
+        .build()
+        .await
+    {
+        Ok(database) => Ok(database),
+        Err(error) if multiprocess_wal && unsupported_multiprocess_wal(&error) => {
+            Ok(turso::Builder::new_local(path_text).build().await?)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(crate) async fn configure_file_connection(
+    connection: &turso::Connection,
+) -> anyhow::Result<()> {
+    connection.busy_timeout(Duration::from_secs(5))?;
+    for statement in [
+        JOURNAL_MODE_WAL_SQL,
+        JOURNAL_SIZE_LIMIT_SQL,
+        WAL_AUTOCHECKPOINT_SQL,
+        SYNCHRONOUS_NORMAL_SQL,
+        FOREIGN_KEYS_ON_SQL,
+        AUTO_VACUUM_INCREMENTAL_SQL,
+    ] {
+        connection.execute(statement, ()).await?;
+    }
+    Ok(())
+}
+
+pub(crate) fn transient_sqlite_error(error: &anyhow::Error) -> bool {
+    let message = format!("{error:#}").to_ascii_lowercase();
+    [
+        "lock",
+        "busy",
+        "snapshot",
+        "shared wal coordination",
+        "changed concurrently",
+    ]
+        .iter()
+        .any(|part| message.contains(part))
+}
+
+pub(crate) fn retry_delay(attempt: u32) -> Duration {
+    let jitter = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.subsec_nanos() % 17)
+        .unwrap_or(0);
+    Duration::from_millis(u64::from(attempt.min(8)) * 15 + u64::from(jitter))
+}

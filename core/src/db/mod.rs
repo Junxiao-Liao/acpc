@@ -1,6 +1,7 @@
 mod connect;
 mod driver;
 mod migrate;
+mod open;
 mod path;
 mod strings;
 

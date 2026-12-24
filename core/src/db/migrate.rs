@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::Duration;
 
 use anyhow::{Context, bail, ensure};
 use rust_i18n::t;
@@ -118,9 +117,9 @@ pub async fn migrate_file(path: &Path, plan: &MigrationPlan) -> anyhow::Result<(
     loop {
         match migrate_file_once(path, plan).await {
             Ok(()) => return Ok(()),
-            Err(error) if super::connect::transient_sqlite_error(&error) && attempt < 20 => {
+            Err(error) if super::open::transient_sqlite_error(&error) && attempt < 20 => {
                 attempt += 1;
-                tokio::time::sleep(super::connect::retry_delay(attempt)).await;
+                tokio::time::sleep(super::open::retry_delay(attempt)).await;
             }
             Err(error) => return Err(error),
         }
@@ -132,35 +131,9 @@ async fn migrate_file_once(path: &Path, plan: &MigrationPlan) -> anyhow::Result<
     let path_text = path
         .to_str()
         .ok_or_else(|| anyhow::anyhow!(t!(DATABASE_PATH_NOT_UTF8).to_string()))?;
-    let database = match turso::Builder::new_local(path_text)
-        .experimental_multiprocess_wal(true)
-        .build()
-        .await
-    {
-        Ok(database) => database,
-        Err(error)
-            if error
-                .to_string()
-                .contains("experimental multiprocess WAL is not supported") =>
-        {
-            turso::Builder::new_local(path_text).build().await?
-        }
-        Err(error) => return Err(error.into()),
-    };
+    let database = super::open::open_local_database(path_text).await?;
     let mut connection = database.connect()?;
-    connection.busy_timeout(Duration::from_secs(5))?;
-    connection.pragma_update("journal_mode", "'WAL'").await?;
-    connection
-        .pragma_update("journal_size_limit", 8_388_608_i64)
-        .await?;
-    connection
-        .pragma_update("wal_autocheckpoint", 1_000_i64)
-        .await?;
-    connection.pragma_update("synchronous", "NORMAL").await?;
-    connection.pragma_update("foreign_keys", "ON").await?;
-    connection
-        .execute("PRAGMA auto_vacuum = INCREMENTAL", ())
-        .await?;
+    super::open::configure_file_connection(&connection).await?;
     let version = {
         let mut executor = TursoMigrationExecutor {
             connection: &connection,
@@ -212,9 +185,9 @@ pub async fn ensure_schema_version(
     loop {
         match migrate_once(db, plan).await {
             Ok(()) => return Ok(()),
-            Err(error) if super::connect::transient_sqlite_error(&error) && attempt < 20 => {
+            Err(error) if super::open::transient_sqlite_error(&error) && attempt < 20 => {
                 attempt += 1;
-                tokio::time::sleep(super::connect::retry_delay(attempt)).await;
+                tokio::time::sleep(super::open::retry_delay(attempt)).await;
             }
             Err(error) => return Err(error),
         }

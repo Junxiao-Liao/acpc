@@ -50,11 +50,6 @@ impl PragmaTurso {
     }
 }
 
-fn unsupported_multiprocess_wal(error: &toasty_core::Error) -> bool {
-    error
-        .to_string()
-        .contains("experimental multiprocess WAL is not supported")
-}
 
 #[async_trait::async_trait]
 impl Driver for PragmaTurso {
@@ -78,7 +73,7 @@ impl Driver for PragmaTurso {
         }
         let inner = match self.inner.connect(cx).await {
             Ok(inner) => inner,
-            Err(error) if self.multiprocess_wal && unsupported_multiprocess_wal(&error) => {
+            Err(error) if self.multiprocess_wal && super::open::unsupported_multiprocess_wal(&error) => {
                 self.degraded_driver().connect(cx).await?
             }
             Err(error) => return Err(error),
@@ -116,14 +111,15 @@ struct PragmaConnection {
 
 impl PragmaConnection {
     async fn apply_pragmas(&mut self) -> toasty_core::Result<()> {
-        let mut statements = vec!["PRAGMA busy_timeout = 5000"];
+        let mut statements = vec![super::open::BUSY_TIMEOUT_SQL];
         if self.journal_wal {
-            statements.push("PRAGMA journal_mode = WAL");
-            statements.push("PRAGMA journal_size_limit = 8388608");
-            statements.push("PRAGMA wal_autocheckpoint = 1000");
+            statements.push(super::open::JOURNAL_MODE_WAL_SQL);
+            statements.push(journal_size_limit_pragma());
+            statements.push(wal_autocheckpoint_pragma());
         }
-        statements.push("PRAGMA synchronous = NORMAL");
-        statements.push("PRAGMA foreign_keys = ON");
+        statements.push(super::open::SYNCHRONOUS_NORMAL_SQL);
+        statements.push(super::open::FOREIGN_KEYS_ON_SQL);
+        statements.push(super::open::AUTO_VACUUM_INCREMENTAL_SQL);
         for statement in statements {
             self.inner.exec(&self.schema, raw_query(statement)).await?;
         }
@@ -165,6 +161,14 @@ impl Connection for PragmaConnection {
     ) -> toasty_core::Result<()> {
         self.inner.apply_migration(id, name, migration).await
     }
+}
+
+fn journal_size_limit_pragma() -> &'static str {
+    super::open::JOURNAL_SIZE_LIMIT_SQL
+}
+
+fn wal_autocheckpoint_pragma() -> &'static str {
+    super::open::WAL_AUTOCHECKPOINT_SQL
 }
 
 fn raw_query(sql: &str) -> Operation {
