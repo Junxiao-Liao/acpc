@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'r
 import { createTimeline, liveControlEvents, projectionEvents } from '../../features/conversation/timeline'
 import type { TimelineRow } from '../../features/conversation/timeline'
 import type { SessionEvent } from '../api'
+import { openLocalEventStream } from './localEventStream'
 
 type LocalEventsState = {
   events: SessionEvent[]
@@ -16,10 +17,6 @@ type LocalEventsState = {
   atLatest: boolean
   loadOlder: () => void
   returnToLatest: () => void
-}
-
-function urgent(event: SessionEvent): boolean {
-  return event.kind === 'permission_requested' || event.kind === 'elicitation_requested'
 }
 
 type LocalStatus = {
@@ -75,121 +72,16 @@ export function useLocalEvents(id: string): LocalEventsState {
     statusStore.set(next)
   }, [statusStore])
 
-  useEffect(() => {
-    let dead = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let unsubscribe: (() => void) | undefined
-    failedRef.current = false
-    loadingRef.current = false
-    readyRef.current = false
-    queuedRef.current = []
-    setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
-
-    const flushQueued = () => {
-      frameRef.current = null
-      const batch = queuedRef.current
-      queuedRef.current = []
-      if (batch.length === 0) return
-      if (!timeline.apply(batch)) {
-        failedRef.current = true
-        setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
-        closeStream()
-        scheduleReconnect(1000)
-      }
-    }
-
-    const queueLive = (event: SessionEvent) => {
-      queuedRef.current.push(event)
-      if (urgent(event)) {
-        if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current)
-        flushQueued()
-      } else if (frameRef.current === null) {
-        frameRef.current = window.requestAnimationFrame(flushQueued)
-      }
-    }
-
-    const scheduleReconnect = (delayMs: number) => {
-      if (dead) return
-      if (timer !== undefined) clearTimeout(timer)
-      timer = setTimeout(() => startStream(), delayMs)
-    }
-
-    const closeStream = () => {
-      if (unsubscribe !== undefined) {
-        unsubscribe()
-        unsubscribe = undefined
-      }
-    }
-
-    const startStream = () => {
-      if (dead) return
-      const api = window.acpcLocal
-      if (api === undefined || typeof api.subscribeSession !== 'function') {
-        failedRef.current = true
-        setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
-        return
-      }
-      closeStream()
-      unsubscribe = api.subscribeSession(
-        id,
-        timeline.cursor(),
-        (event) => {
-          if (dead || event.logical_session_id !== id || event.seq <= timeline.cursor()) return
-          if (failedRef.current) {
-            failedRef.current = false
-            setStatus({ failed: false, ready: readyRef.current })
-          }
-          queueLive(event)
-        },
-        () => {
-          if (dead) return
-          closeStream()
-          if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current)
-          flushQueued()
-          failedRef.current = true
-          setStatus({ failed: true, ready: readyRef.current })
-          scheduleReconnect(1200)
-        },
-      )
-    }
-
-    const open = async () => {
-      const api = window.acpcLocal
-      if (api === undefined) {
-        failedRef.current = true
-        setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
-        return
-      }
-      try {
-        const reply = await api.history(id)
-        if (dead) return
-        if (reply.status < 200 || reply.status >= 300 || reply.data === null || !timeline.open(reply.data)) {
-          failedRef.current = true
-          setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
-          timer = setTimeout(() => void open(), 1000)
-          return
-        }
-        failedRef.current = false
-        readyRef.current = true
-        setStatus({ failed: false, ready: true })
-        startStream()
-      } catch {
-        if (!dead) {
-          failedRef.current = true
-          setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
-          timer = setTimeout(() => void open(), 1000)
-        }
-      }
-    }
-
-    void open()
-    return () => {
-      dead = true
-      if (timer !== undefined) clearTimeout(timer)
-      if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current)
-      closeStream()
-    }
-  }, [id, setStatus, timeline])
+  useEffect(() => openLocalEventStream({
+    id,
+    timeline,
+    setStatus,
+    failedRef,
+    loadingRef,
+    readyRef,
+    queuedRef,
+    frameRef,
+  }), [id, setStatus, timeline, failedRef, loadingRef, readyRef, queuedRef, frameRef])
 
   const loadOlder = useCallback(() => {
     const api = window.acpcLocal

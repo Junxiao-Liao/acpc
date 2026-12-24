@@ -2,10 +2,10 @@ import { useMemo } from 'react'
 
 import type { PermissionDecision } from '../../auth/permissions'
 import { useHosted } from '../../auth/store'
-import { useConversationActions } from './useConversationActions'
+import { useConversationActions } from './actions/useConversationActions'
 import { useConversationControls } from './useConversationControls'
 import { useConversationState } from './useConversationState'
-import { useConversationStream } from './useConversationStream'
+import { useConversationStream } from './stream/useConversationStream'
 import type { TimelineRow } from '../../../features/conversation/timeline'
 import type { AttemptPreview, Conversation, ModelSearchResult, SessionControls, SessionEvent } from '../../types'
 

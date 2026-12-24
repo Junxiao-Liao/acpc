@@ -1,4 +1,4 @@
-import type { ConversationState } from './useConversationState'
+import type { ConversationState } from '../useConversationState'
 
 type StreamResetState = Pick<ConversationState, 'lifetimeRef' | 'eventsRef' | 'cursorRef' | 'floorRef' | 'readyRef' | 'closedRef' | 'probeRef' | 'previewReconcileRef' | 'promptRequestRef' | 'setEvents' | 'setControlEvents' | 'setWorkerEvents' | 'setRows' | 'setReady' | 'setNotice' | 'setClosed' | 'setPreview' | 'setEarlierHistoryUnavailable' | 'setCanLoadOlder' | 'setLoadingOlder'>
 

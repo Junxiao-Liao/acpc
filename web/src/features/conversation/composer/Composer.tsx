@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 
 import type { SessionCommand } from '../../../hosted/types'
 import { STRINGS } from '../../../strings'
 import { harnessQualifiedCommand } from '../slashCommands'
-import { coarsePointer } from './composerCompletionUtils'
 import { FileMentionPopup } from './FileMentionPopup'
 import { SlashMenuPopup } from './SlashMenuPopup'
 import { useComposerCompletions } from './useComposerCompletions'
 import { useComposerCursor } from './useComposerCursor'
+import { useComposerKeyDown } from './useComposerKeyDown'
 
 export type ComposerFileMatch = {
   path: string
@@ -98,41 +98,14 @@ export function Composer({
     void onSend()
   }
 
-  const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (completionKind !== undefined && !composing && !event.nativeEvent.isComposing) {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        dismissCompletion()
-        return
-      }
-      if (completionCount > 0) {
-        if (event.key === 'ArrowUp') {
-          event.preventDefault()
-          setSelected((current) => Math.max(0, current - 1))
-          return
-        }
-        if (event.key === 'ArrowDown') {
-          event.preventDefault()
-          setSelected((current) => Math.min(completionCount - 1, current + 1))
-          return
-        }
-      }
-      if (event.key === 'Tab' && !event.shiftKey) {
-        event.preventDefault()
-        activateCompletion(false)
-        return
-      }
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault()
-        activateCompletion(true)
-        return
-      }
-    }
-    if (event.key !== 'Enter' || event.shiftKey || composing || event.nativeEvent.isComposing || coarsePointer()) return
-    event.preventDefault()
-    event.currentTarget.form?.requestSubmit()
-  }
+  const keyDown = useComposerKeyDown({
+    completionKind,
+    completionCount,
+    composing,
+    setSelected,
+    activateCompletion,
+    dismissCompletion,
+  })
 
   return (
     <form className="composer" onSubmit={submit}>

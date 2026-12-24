@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
-import type { FormEvent } from 'react'
 
 import type { Harness } from '../api'
+import { useLocalBridgeActions } from './useLocalBridgeActions'
 import { replyError } from '../api'
 import { getDraft } from '../../features/conversation/useDraft'
 import type { PermissionDecision } from '../../hosted/auth/permissions'
@@ -131,43 +131,20 @@ export function useLocalConversationActions({
     }
   }
 
-  const connectBridge = async (event: FormEvent) => {
-    event.preventDefault()
-    const api = window.acpcLocal
-    if (api === undefined || !active || actionBusy) return
-    setActionBusy(true)
-    try {
-      const result = await api.bridgeConnect(
-        id,
-        switchTarget || harnesses[0]?.id || 'local',
-        bridgeHost,
-        bridgeToken,
-      )
-      if (result.ok) {
-        setBridged(true)
-        setShowBridge(false)
-        setBridgeToken('')
-        setNotice(STRINGS.works.localConversation.bridgeConnected)
-      } else {
-        setNotice(result.error ?? STRINGS.errors.local.connectRemoteBridge)
-      }
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
-  const disconnectBridge = async () => {
-    const api = window.acpcLocal
-    if (api === undefined || actionBusy) return
-    setActionBusy(true)
-    try {
-      await api.bridgeDisconnect(id)
-      setBridged(false)
-      setNotice(STRINGS.works.localConversation.bridgeDisconnected)
-    } finally {
-      setActionBusy(false)
-    }
-  }
+  const { connectBridge, disconnectBridge } = useLocalBridgeActions({
+    id,
+    active,
+    actionBusy,
+    harnesses,
+    switchTarget,
+    bridgeHost,
+    bridgeToken,
+    setNotice,
+    setActionBusy,
+    setBridgeToken,
+    setShowBridge,
+    setBridged,
+  })
 
   return {
     sending,

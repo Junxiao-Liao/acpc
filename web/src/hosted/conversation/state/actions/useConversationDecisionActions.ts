@@ -12,12 +12,12 @@ import {
   setWorkMode,
   setWorkModel,
   HostedError,
-} from '../../catalog/api'
-import type { ConversationActionContext } from './conversationActionTypes'
-import type { PermissionDecision } from '../../auth/permissions'
-import { useHosted } from '../../auth/store'
-import type { ModelSearchResult } from '../../types'
-import { STRINGS } from '../../../strings'
+} from '../../../catalog/api'
+import type { ConversationActionContext } from '../conversationActionTypes'
+import type { PermissionDecision } from '../../../auth/permissions'
+import { useHosted } from '../../../auth/store'
+import type { ModelSearchResult } from '../../../types'
+import { STRINGS } from '../../../../strings'
 
 export function useConversationDecisionActions({
   kind,

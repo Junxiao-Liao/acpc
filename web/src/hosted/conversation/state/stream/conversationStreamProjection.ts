@@ -1,7 +1,7 @@
-import { fetchEvents } from '../../catalog/api'
-import type { ConversationState } from './useConversationState'
-import { urgentEvent, validSessionEvent } from '../../projection/conversationValidation'
-import type { AttemptPreview, Conversation, SessionEvent } from '../../types'
+import { fetchEvents } from '../../../catalog/api'
+import type { ConversationState } from '../useConversationState'
+import { urgentEvent, validSessionEvent } from '../../../projection/conversationValidation'
+import type { AttemptPreview, Conversation, SessionEvent } from '../../../types'
 
 type StreamProjectionOptions = {
   kind: Conversation['kind']

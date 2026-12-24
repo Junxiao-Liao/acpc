@@ -1,6 +1,6 @@
-import type { Ref } from './conversationActionTypes'
-import type { SessionEvent } from '../../types'
-import { STRINGS } from '../../../strings'
+import type { Ref } from '../conversationActionTypes'
+import type { SessionEvent } from '../../../types'
+import { STRINGS } from '../../../../strings'
 
 export type StreamApplyResult = 'applied' | 'stale' | 'gap'
 

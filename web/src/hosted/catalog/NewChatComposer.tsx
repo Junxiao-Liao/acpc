@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { Composer } from '../../features/conversation/composer/Composer'
-import { draftKey, getDraft, moveDraft, useDraft } from '../../features/conversation/useDraft'
-import { createChat, fetchAttempt, submitCloud, HostedError } from './api'
+import { draftKey, useDraft } from '../../features/conversation/useDraft'
+import { createChat, submitCloud, HostedError } from './api'
 import type { AttemptPreview, Project } from '../types'
 import { useHosted } from '../auth/store'
+import { finishNewChatCreation, reconcileNewChatFirstSend, watchNewChatFirstPreview } from './newChatFirstSend'
+import { useNewChatCreationLifetime } from './useNewChatCreationLifetime'
+import { NewChatMetadataFields, NewChatPreview } from './NewChatComposerSections'
 import { STRINGS } from '../../strings'
 
 export function NewChatComposer({
@@ -38,73 +41,15 @@ export function NewChatComposer({
     }
   }, [draft, titleEdited])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    lifetimeRef.current = controller
-    createdRef.current = null
-    createIdRef.current = null
-    creatingRef.current = false
-    setFirstPreview(null)
-    return () => {
-      controller.abort()
-      lifetimeRef.current = null
-      createdRef.current = null
-      creatingRef.current = false
-      previewStreamRef.current?.close()
-      previewStreamRef.current = null
-    }
-  }, [identity])
-
-  const finishCreated = (chatId: string, original: string, title: string) => {
-    const targetKey = draftKey(identity, 'cloud', chatId)
-    const current = getDraft(draftId)
-    if (current !== original && current.trim() !== '' && getDraft(targetKey) === '') moveDraft(draftId, targetKey)
-    setDraft('')
-    onCreated({ kind: 'cloud', id: chatId, title })
-  }
-
-  const watchFirstPreview = (chatId: string, requestId: string, signal: AbortSignal) => {
-    previewStreamRef.current?.close()
-    let expectedTurn: string | null = null
-    const stream = new EventSource(`/api/cloud/chats/${encodeURIComponent(chatId)}/preview`)
-    previewStreamRef.current = stream
-    stream.addEventListener('preview', (frame) => {
-      if (signal.aborted) return
-      try {
-        const value = JSON.parse((frame as MessageEvent).data as string) as AttemptPreview
-        if (typeof value.request_id === 'string') {
-          if (value.request_id !== requestId) return
-          if (typeof value.turn_id === 'string') expectedTurn = value.turn_id
-        } else if (expectedTurn === null || value.turn_id !== expectedTurn) return
-        if (typeof value.status === 'string' && value.status !== 'idle') setFirstPreview(value)
-        if (value.status === 'saved' || value.status === 'failed') {
-          stream.close()
-          if (previewStreamRef.current === stream) previewStreamRef.current = null
-        }
-      } catch {
-        return
-      }
-    })
-    stream.onerror = () => {
-      if (stream.readyState === EventSource.CLOSED && previewStreamRef.current === stream) previewStreamRef.current = null
-    }
-  }
-
-  const reconcileFirstSend = async (chatId: string, requestId: string, signal: AbortSignal): Promise<'saved' | 'failed' | 'unknown' | 'uncertain'> => {
-    for (let attempt = 0; attempt < 12; attempt += 1) {
-      try {
-        if (signal.aborted) return 'uncertain'
-        const state = await fetchAttempt(chatId, requestId, signal)
-        if (state.status === 'saved') return 'saved'
-        if (state.status === 'failed') return 'failed'
-        if (state.status === 'unknown') return 'unknown'
-      } catch (error) {
-        if (error instanceof HostedError && error.status === 404) return 'uncertain'
-      }
-      await new Promise((resolve) => window.setTimeout(resolve, 500))
-    }
-    return 'uncertain'
-  }
+  useNewChatCreationLifetime({
+    identity,
+    createdRef,
+    createIdRef,
+    creatingRef,
+    lifetimeRef,
+    previewStreamRef,
+    setFirstPreview,
+  })
 
   const send = async (): Promise<boolean> => {
     const original = draft
@@ -138,19 +83,19 @@ export function NewChatComposer({
         created = { ...created, requestId: crypto.randomUUID(), text }
         createdRef.current = created
       }
-      watchFirstPreview(created.id, created.requestId, signal)
+      watchNewChatFirstPreview(previewStreamRef, setFirstPreview, created.id, created.requestId, signal)
       await submitCloud(created.id, text, 0, created.requestId, signal)
       if (signal.aborted) return false
-      finishCreated(created.id, original, created.title)
+      finishNewChatCreation(identity, draftId, created.id, original, created.title, setDraft, onCreated)
       return true
     } catch (error) {
       const created = createdRef.current
       const uncertain = created !== null && (!(error instanceof HostedError) || error.status >= 500 || error.status === 409)
       if (uncertain) {
-        const outcome = await reconcileFirstSend(created.id, created.requestId, signal)
+        const outcome = await reconcileNewChatFirstSend(created.id, created.requestId, signal)
         if (signal.aborted) return false
         if (outcome === 'saved') {
-          finishCreated(created.id, original, created.title)
+          finishNewChatCreation(identity, draftId, created.id, original, created.title, setDraft, onCreated)
           return true
         }
         if (outcome === 'failed') {
@@ -182,35 +127,17 @@ export function NewChatComposer({
           <h1>{STRINGS.works.newChat.title}</h1>
           <p className="muted-block">{STRINGS.works.newChat.explanation}</p>
         </div>
-        <div className="new-chat-fields">
-          <label htmlFor="new-chat-title">{STRINGS.works.newChat.titleLabel}</label>
-          <input
-            id="new-chat-title"
-            value={title}
-            maxLength={200}
-            onChange={(event) => {
-              setTitle(event.currentTarget.value)
-              setTitleEdited(true)
-            }}
-          />
-          <label htmlFor="new-chat-project">{STRINGS.works.newChat.projectLabel}</label>
-          <select id="new-chat-project" value={projectId} onChange={(event) => setProjectId(event.currentTarget.value)}>
-            <option value="">{STRINGS.works.newChat.noProject}</option>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>{project.title}</option>
-            ))}
-          </select>
-        </div>
+        <NewChatMetadataFields
+          title={title}
+          setTitle={setTitle}
+          setTitleEdited={setTitleEdited}
+          projectId={projectId}
+          setProjectId={setProjectId}
+          projects={projects}
+        />
       </div>
       <div className="new-chat-spacer">
-        {firstPreview === null || firstPreview.text == null || firstPreview.text === '' ? (
-          <p className="transcript-empty">{STRINGS.works.newChat.readyBody}</p>
-        ) : (
-          <section className="provisional-preview" aria-label={STRINGS.works.newChat.unsavedPreview}>
-            <p className="provisional-label">{STRINGS.works.newChat.unsavedPrefix} {STRINGS.works.newChat.firstAttemptStatus(firstPreview.status)}</p>
-            <p>{firstPreview.text}</p>
-          </section>
-        )}
+        <NewChatPreview firstPreview={firstPreview} />
       </div>
       {notice !== '' && <p role="status" className="conversation-notice">{notice}</p>}
       <Composer

@@ -1,6 +1,6 @@
-import { fetchEvents, session, HostedError } from '../../catalog/api'
-import type { Ref } from './conversationActionTypes'
-import type { Conversation } from '../../types'
+import { fetchEvents, session, HostedError } from '../../../catalog/api'
+import type { Ref } from '../conversationActionTypes'
+import type { Conversation } from '../../../types'
 
 type ProbeOptions = {
   kind: Conversation['kind']

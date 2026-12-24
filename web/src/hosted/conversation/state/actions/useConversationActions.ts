@@ -1,4 +1,4 @@
-import type { ConversationActionContext } from './conversationActionTypes'
+import type { ConversationActionContext } from '../conversationActionTypes'
 import { useConversationDecisionActions } from './useConversationDecisionActions'
 import { useConversationTurnActions } from './useConversationTurnActions'
 

@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 
 import type { Chat, Conversation, Project, RemoteWorkSummary } from '../types'
 import { ThemeToggle } from '../../features/appearance/ThemeToggle'
+import { SidebarProjectGroup } from './SidebarProjectGroup'
+import { SidebarWorksSection } from './SidebarWorksSection'
 import { STRINGS } from '../../strings'
 
 type SidebarProps = {
@@ -116,37 +118,18 @@ export function Sidebar({
           )}
         </div>
         {grouped.map(({ project, chats: members }) => (
-          <section key={project.id} className="nav-group">
-            <div className="nav-project-row">
-              <button
-                type="button"
-                className="nav-project-edit"
-                aria-expanded={expandedProjects.has(project.id)}
-                onClick={() => toggleProject(project.id)}
-              >
-                {expandedProjects.has(project.id) ? STRINGS.works.sidebar.hide : STRINGS.works.sidebar.chats}
-              </button>
-              <h3 className="nav-project">{project.title}</h3>
-              <button
-                type="button"
-                className="nav-project-edit"
-                aria-label={STRINGS.works.sidebar.projectSettings(project.title)}
-                onClick={() => { onInspectProject(project); closeOnPhone() }}
-              >
-                {STRINGS.works.sidebar.notes}
-              </button>
-            </div>
-            {expandedProjects.has(project.id) && members.length > 0 && (
-              <ul className="nav-list">
-                {members.map((chat) => chatButton({ kind: 'cloud', id: chat.id, title: chat.title }))}
-              </ul>
-            )}
-            {expandedProjects.has(project.id) && projectChatMore[project.id] === true && (
-              <button type="button" className="quiet-button" onClick={() => onLoadProjectChats(project.id)}>
-                {STRINGS.works.sidebar.loadProjectChats}
-              </button>
-            )}
-          </section>
+          <SidebarProjectGroup
+            key={project.id}
+            project={project}
+            members={members}
+            expanded={expandedProjects.has(project.id)}
+            hasMore={projectChatMore[project.id] === true}
+            chatButton={chatButton}
+            onInspectProject={onInspectProject}
+            onLoadProjectChats={onLoadProjectChats}
+            onToggleProject={toggleProject}
+            closeOnPhone={closeOnPhone}
+          />
         ))}
         {standalone.length > 0 && (
           <section className="nav-group">
@@ -166,28 +149,7 @@ export function Sidebar({
             {staleOlder ? STRINGS.works.sidebar.loadOlderChatsStale : STRINGS.works.sidebar.loadOlderChats}
           </button>
         )}
-        {works.length > 0 && (
-          <section className="nav-group" aria-label={STRINGS.works.sidebar.liveAgenticWorks}>
-            <h3 className="nav-project">{STRINGS.works.sidebar.agenticWorks}</h3>
-            <ul className="nav-list">
-              {works.map((work) =>
-                chatButton(
-                  {
-                    kind: 'work',
-                    id: work.id,
-                    title: work.title,
-                    origin: work.origin,
-                    harness: work.harness,
-                    cwd: work.cwd,
-                    controls: work.controls,
-                    bridge_capabilities: work.bridge_capabilities,
-                  },
-                  work.origin === 'local' ? STRINGS.works.sidebar.local : STRINGS.works.sidebar.hosted,
-                ),
-              )}
-            </ul>
-          </section>
-        )}
+        <SidebarWorksSection works={works} chatButton={chatButton} />
         {secret !== null && (
           <section className="nav-group">
             <h3 className="nav-project">{STRINGS.works.sidebar.secret}</h3>

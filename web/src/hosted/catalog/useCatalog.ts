@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Dispatch, RefObject, SetStateAction } from 'react'
 
 import { catalogCursor, catalogPage, session, HostedError } from './api'
 import type { Chat, Identity, Project } from '../types'
@@ -21,33 +22,39 @@ function appendPage<T extends { id: string }>(current: T[] | null, page: T[]): T
   return [...(current ?? []), ...page.filter((item) => !seen.has(item.id))]
 }
 
-export function useCatalog(setIdentity: (identity: Identity | null) => void) {
-  const [projects, setProjects] = useState<Project[] | null>(null)
-  const [chats, setChats] = useState<Chat[] | null>(null)
-  const [catalogNotice, setCatalogNotice] = useState<string | null>(null)
-  const [staleOlder, setStaleOlder] = useState(false)
-  const [hasMoreChats, setHasMoreChats] = useState(false)
-  const [hasMoreProjects, setHasMoreProjects] = useState(false)
-  const [projectChatMore, setProjectChatMore] = useState<Record<string, boolean>>({})
-  const lifetime = useRef<AbortController | null>(null)
-  const trigger = useRef<(() => Promise<void>) | null>(null)
-  const projectCursor = useRef<string | null>(null)
-  const chatCursor = useRef<string | null>(null)
-  const projectMore = useRef(true)
-  const chatMore = useRef(true)
-  const projectChatCursors = useRef(new Map<string, string | null>())
-  const olderLoaded = useRef(false)
+type CatalogSyncOptions = {
+  setIdentity: (identity: Identity | null) => void
+  setProjects: Dispatch<SetStateAction<Project[] | null>>
+  setChats: Dispatch<SetStateAction<Chat[] | null>>
+  setCatalogNotice: Dispatch<SetStateAction<string | null>>
+  setStaleOlder: Dispatch<SetStateAction<boolean>>
+  setHasMoreChats: Dispatch<SetStateAction<boolean>>
+  setHasMoreProjects: Dispatch<SetStateAction<boolean>>
+  lifetime: RefObject<AbortController | null>
+  trigger: RefObject<(() => Promise<void>) | null>
+  projectCursor: RefObject<string | null>
+  chatCursor: RefObject<string | null>
+  projectMore: RefObject<boolean>
+  chatMore: RefObject<boolean>
+  olderLoaded: RefObject<boolean>
+}
 
-  const authFailure = useCallback((error: unknown): boolean => {
-    if (error instanceof HostedError && error.status === 401) {
-      setIdentity(null)
-      return true
-    }
-    return false
-  }, [setIdentity])
-
-  const reload = useCallback(() => trigger.current?.() ?? Promise.resolve(), [])
-
+function useCatalogSync({
+  setIdentity,
+  setProjects,
+  setChats,
+  setCatalogNotice,
+  setStaleOlder,
+  setHasMoreChats,
+  setHasMoreProjects,
+  lifetime,
+  trigger,
+  projectCursor,
+  chatCursor,
+  projectMore,
+  chatMore,
+  olderLoaded,
+}: CatalogSyncOptions) {
   useEffect(() => {
     const controller = new AbortController()
     lifetime.current = controller
@@ -130,7 +137,67 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
       if (lifetime.current === controller) lifetime.current = null
       if (trigger.current === invalidate) trigger.current = null
     }
+  }, [
+    setIdentity,
+    setProjects,
+    setChats,
+    setCatalogNotice,
+    setStaleOlder,
+    setHasMoreChats,
+    setHasMoreProjects,
+    lifetime,
+    trigger,
+    projectCursor,
+    chatCursor,
+    projectMore,
+    chatMore,
+    olderLoaded,
+  ])
+}
+
+export function useCatalog(setIdentity: (identity: Identity | null) => void) {
+  const [projects, setProjects] = useState<Project[] | null>(null)
+  const [chats, setChats] = useState<Chat[] | null>(null)
+  const [catalogNotice, setCatalogNotice] = useState<string | null>(null)
+  const [staleOlder, setStaleOlder] = useState(false)
+  const [hasMoreChats, setHasMoreChats] = useState(false)
+  const [hasMoreProjects, setHasMoreProjects] = useState(false)
+  const [projectChatMore, setProjectChatMore] = useState<Record<string, boolean>>({})
+  const lifetime = useRef<AbortController | null>(null)
+  const trigger = useRef<(() => Promise<void>) | null>(null)
+  const projectCursor = useRef<string | null>(null)
+  const chatCursor = useRef<string | null>(null)
+  const projectMore = useRef(true)
+  const chatMore = useRef(true)
+  const projectChatCursors = useRef(new Map<string, string | null>())
+  const olderLoaded = useRef(false)
+
+  const authFailure = useCallback((error: unknown): boolean => {
+    if (error instanceof HostedError && error.status === 401) {
+      setIdentity(null)
+      return true
+    }
+    return false
   }, [setIdentity])
+
+  const reload = useCallback(() => trigger.current?.() ?? Promise.resolve(), [])
+
+  useCatalogSync({
+    setIdentity,
+    setProjects,
+    setChats,
+    setCatalogNotice,
+    setStaleOlder,
+    setHasMoreChats,
+    setHasMoreProjects,
+    lifetime,
+    trigger,
+    projectCursor,
+    chatCursor,
+    projectMore,
+    chatMore,
+    olderLoaded,
+  })
 
   const loadMoreProjects = useCallback(async () => {
     const signal = lifetime.current?.signal
