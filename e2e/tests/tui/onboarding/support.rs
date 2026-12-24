@@ -108,16 +108,15 @@ pub fn powershell_quote(path: &Path) -> String {
 }
 
 pub fn create_windows_zip(staging: &Path, archive: &Path) -> anyhow::Result<()> {
-    let command = format!(
-        "Compress-Archive -LiteralPath '{}','{}' -DestinationPath '{}' -Force",
-        powershell_quote(&staging.join("acpc.exe")),
-        powershell_quote(&staging.join("noise.bin")),
-        powershell_quote(archive)
-    );
-    let status = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &command])
-        .status()?;
-    assert!(status.success(), "Compress-Archive failed: {status}");
+    let output = std::fs::File::create(archive)?;
+    let mut writer = zip::ZipWriter::new(output);
+    let options = zip::write::SimpleFileOptions::default();
+    for name in ["acpc.exe", "noise.bin"] {
+        writer.start_file(name, options)?;
+        let bytes = std::fs::read(staging.join(name))?;
+        std::io::Write::write_all(&mut writer, &bytes)?;
+    }
+    writer.finish()?;
     Ok(())
 }
 
@@ -137,7 +136,7 @@ pub fn noisy_update_archive(
     asset_name: &str,
     noise_bytes: usize,
 ) -> anyhow::Result<Vec<u8>> {
-    let staging = world.path(format!("progress-update-staging-{asset_name}"));
+    let staging = world.path(&format!("progress-update-staging-{asset_name}"));
     std::fs::create_dir_all(&staging)?;
     let archive_path = world.path(asset_name);
     std::fs::write(

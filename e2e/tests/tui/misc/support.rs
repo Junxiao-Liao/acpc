@@ -33,7 +33,7 @@ impl Drop for BridgeServer {
     }
 }
 impl BridgeServer {
-    async fn start() -> anyhow::Result<Self> {
+    pub async fn start() -> anyhow::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let port = listener.local_addr()?.port();
         let state = Arc::new(BridgeState {
@@ -52,11 +52,11 @@ impl BridgeServer {
         Ok(Self { state, port, task })
     }
 
-    fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.state.registrations.lock().expect("poisoned").len()
     }
 
-    fn registration_ids(&self) -> Vec<String> {
+    pub fn registration_ids(&self) -> Vec<String> {
         self.state
             .registrations
             .lock()
@@ -66,7 +66,7 @@ impl BridgeServer {
             .collect()
     }
 
-    fn registrations(&self) -> Vec<(String, String, String)> {
+    pub fn registrations(&self) -> Vec<(String, String, String)> {
         self.state
             .registrations
             .lock()
@@ -76,7 +76,7 @@ impl BridgeServer {
             .collect()
     }
 
-    fn active_count(&self) -> isize {
+    pub fn active_count(&self) -> isize {
         self.state.active.load(Ordering::SeqCst)
     }
 }

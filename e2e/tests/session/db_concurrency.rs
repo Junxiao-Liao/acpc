@@ -97,7 +97,7 @@ fn assert_writer_outcomes(writer_outcomes: &[acpc_e2e::process::CliOutcome]) {
 }
 
 fn assert_config_outcomes(config_outcomes: &[Vec<(String, acpc_e2e::acpc_world::Completed)>]) {
-    for outcomes in &config_outcomes {
+    for outcomes in config_outcomes {
         for (id, outcome) in outcomes {
             assert!(
                 outcome.success(),

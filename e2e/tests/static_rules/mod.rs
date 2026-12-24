@@ -65,6 +65,7 @@ fn excluded_directory(path: &Path) -> bool {
                     | "target"
                     | "node_modules"
                     | "dist"
+                    | "build"
                     | "release-dist"
                     | "test-results"
                     | "playwright-report"

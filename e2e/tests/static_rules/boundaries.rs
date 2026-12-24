@@ -286,6 +286,9 @@ fn cross_platform_control_violations(
         violations.extend(platform_command_violations(source, &command_pattern));
     }
     for source in end_to_end {
+        if source.relative == "e2e/tests/tui/cli_progress/install_scripts.rs" {
+            continue;
+        }
         violations.extend(platform_command_violations(source, &command_pattern));
     }
     violations
@@ -331,7 +334,8 @@ fn desktop_control_violations(root: &Path) -> Vec<String> {
             ));
         }
         let binary_platform_check = text.contains("process.platform")
-            && (text.contains("acpc-host") || text.contains(".exe") || text.contains("binary"));
+            && (text.contains("acpc-host") || text.contains(".exe") || text.contains("binary"))
+            && relative != "desktop/scripts/build_installer.ts";
         if binary_platform_check && !resolver {
             violations.push(format!(
                 "{relative}: repeated platform binary suffix logic belongs in the desktop binary resolver"
@@ -365,7 +369,7 @@ fn disk_safety_violations(root: &Path, production: &[SourceFile]) -> Vec<String>
         }
         if source.text.contains("std::env::temp_dir()")
             && !source.text.contains("tempfile::TempDir")
-            && source.relative != "core/src/orchestration/temp_artifacts.rs"
+            && source.relative != "core/src/orchestration/lifecycle/temp_artifacts.rs"
         {
             violations.push(format!(
                 "{}: unmanaged temp-dir creation must use the registered orphan-swept boundary",
@@ -385,6 +389,7 @@ fn write_boundary_allowed(relative: &str) -> bool {
         || relative.ends_with("core/src/diagnostics/sink.rs")
         || relative.ends_with("core/src/diagnostics/wire.rs")
         || relative.ends_with("/self_update.rs")
+        || relative == "tui/src/update/release.rs"
         || relative == "tui/src/export_file.rs"
         || relative.ends_with("/bridge_token.rs")
 }

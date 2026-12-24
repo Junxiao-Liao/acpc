@@ -22,7 +22,8 @@ use serde_json::{Value, json};
 
 use super::{RESPONSES, completed_event, configure_codex, events, register_codex, response_events};
 use super::{
-    MODEL, STATIC_PROVIDER, clean_command, install_provider, prepare_workspace, seed_harness,
+    MODEL, NATIVE_MODEL, STATIC_PROVIDER, clean_command, install_provider, prepare_workspace,
+    seed_harness,
 };
 
 const ROOT_TASK: &str = "fixture root coordination task";

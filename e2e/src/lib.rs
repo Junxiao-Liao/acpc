@@ -1,13 +1,12 @@
 pub mod acpc_world;
 pub mod db_fixtures;
 pub mod deploy_support;
-pub mod fake_acp_controls;
-pub mod fake_acp_runtime;
-pub mod fake_acp_session;
-pub mod fake_acp_spec;
-pub mod fake_acp_steps;
-pub mod fake_acp_steps_worker;
-pub mod fake_acp_turns;
+pub mod fake_acp;
+pub use fake_acp::{
+    controls as fake_acp_controls, runtime as fake_acp_runtime, session as fake_acp_session,
+    spec as fake_acp_spec, steps as fake_acp_steps, steps_worker as fake_acp_steps_worker,
+    turns as fake_acp_turns,
+};
 pub mod host_client;
 pub mod hosted_support;
 pub mod interactive;
