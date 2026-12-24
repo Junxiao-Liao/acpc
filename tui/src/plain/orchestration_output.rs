@@ -1,4 +1,6 @@
-use acpc_core::orchestration::{OrchestrationConfig, TurnRequest, orchestrate_turn};
+use acpc_core::orchestration::{
+    OrchestrationConfig, OrchestrationUpdate, TurnRequest, orchestrate_turn,
+};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
 use serde_json::Value;
@@ -6,7 +8,9 @@ use uuid::Uuid;
 
 use rust_i18n::t;
 
-use crate::cli::terminal_output::{write_stderr_line, write_stderr_text, write_stdout_text};
+use super::session_output::record_prompt_outcome;
+use super::terminal::display_text;
+use crate::cli::terminal_output::{write_stderr_line, write_stderr_text};
 use crate::strings::cli;
 use crate::terminal_text::TerminalText;
 
@@ -30,19 +34,14 @@ pub(crate) async fn prompt(
         )
         .await?;
     let root_scope = logical_session_id.to_string();
-    let posture_summary = posture_summary(&posture);
-    write_stderr_line(t!(cli::POSTURE_SUMMARY_LINE, summary = posture_summary));
-    if posture.allow_all {
-        write_stderr_line(t!(cli::POSTURE_ALLOW_ALL_WARNING));
-    }
+    announce_posture(&posture);
     let broker = acpc_core::approvals::DecisionBroker::new(store.clone(), logical_session_id)
         .with_posture(posture);
     session.set_mode("manual").await?;
     let cancellation = tokio_util::sync::CancellationToken::new();
     let _posture_supervisor = spawn_posture_supervisor(&broker, cancellation.clone());
-    let tracker = PlainWorkerTracker;
     let mut terminal_text = TerminalText::default();
-    let result = orchestrate_turn(
+    let result = Box::pin(orchestrate_turn(
         session,
         TurnRequest {
             config,
@@ -52,73 +51,73 @@ pub(crate) async fn prompt(
             cancellation: cancellation.clone(),
         },
         async |update| -> anyhow::Result<()> {
-            let lead_scoped = update
-                .update
-                .get("tier")
-                .and_then(Value::as_str)
-                .map_or(update.session_id == root_scope, |tier| tier == "lead");
-            let rendered = if lead_scoped {
-                let text = terminal_text.push(&update.update);
-                (!text.is_empty()).then_some(text)
-            } else {
-                crate::orchestration_output::stream_text(&update.update)
-                    .filter(|chunk| !chunk.is_empty())
-                    .map(|chunk| {
-                        let scope = &update.session_id;
-                        let short = &scope[..scope.len().min(8)];
-                        format!("[{short}] {chunk}")
-                    })
-            };
-            let card = tracker
-                .note(&update.update)
-                .or_else(|| subagent_card(&update.update));
-            store
-                .append(
-                    logical_session_id,
-                    Event::OrchestrationUpdate {
-                        session_id: update.session_id,
-                        update: update.update,
-                    },
-                )
-                .await?;
-            if let Some(card) = card {
-                write_stderr_line(card);
-            }
-            if let Some(text) = rendered {
-                if lead_scoped {
-                    let _ = write_stdout_text(text);
-                } else {
-                    write_stderr_text(text);
-                }
-            }
-            Ok(())
+            record_and_show(
+                store,
+                logical_session_id,
+                update,
+                &root_scope,
+                &mut terminal_text,
+            )
+            .await
         },
-    )
+    ))
     .await;
-    let recorded = match &result {
-        Ok(()) => {
-            store
-                .append(logical_session_id, Event::PromptFinished { turn_id: None })
-                .await
-        }
-        Err(error) => {
-            store
-                .append(
-                    logical_session_id,
-                    Event::PromptFailed {
-                        turn_id: None,
-                        reason: Some(error.to_string()),
-                    },
-                )
-                .await
-        }
-    };
+    let recorded = record_prompt_outcome(store, logical_session_id, &result).await;
     if result.is_ok() {
         recorded?;
-    } else {
-        let _ = recorded;
     }
     result
+}
+
+async fn record_and_show(
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    update: OrchestrationUpdate,
+    root_scope: &str,
+    terminal_text: &mut TerminalText,
+) -> anyhow::Result<()> {
+    let lead_scoped = is_lead_update(&update, root_scope);
+    let rendered = if lead_scoped {
+        Some(terminal_text.push(&update.update))
+    } else {
+        stream_text(&update.update)
+            .filter(|chunk| !chunk.is_empty())
+            .map(|chunk| worker_text_line(&update.session_id, &chunk))
+    };
+    let card = PlainWorkerTracker
+        .note(&update.update)
+        .or_else(|| subagent_card(&update.update));
+    store
+        .append(
+            logical_session_id,
+            Event::OrchestrationUpdate {
+                session_id: update.session_id,
+                update: update.update,
+            },
+        )
+        .await?;
+    if let Some(card) = card {
+        write_stderr_line(card);
+    }
+    match rendered {
+        Some(text) if lead_scoped => display_text(&text),
+        Some(text) => write_stderr_text(text),
+        None => {}
+    }
+    Ok(())
+}
+
+pub(super) fn is_lead_update(update: &OrchestrationUpdate, root_scope: &str) -> bool {
+    update
+        .update
+        .get("tier")
+        .and_then(Value::as_str)
+        .map_or(update.session_id == root_scope, |tier| tier == "lead")
+}
+
+pub(super) fn worker_text_line(session_id: &str, chunk: &str) -> String {
+    let short = session_id.get(..8).unwrap_or(session_id);
+    format!("[{short}] {chunk}")
 }
 
 #[derive(Clone)]
@@ -232,7 +231,17 @@ fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or("").trim()
 }
 
-pub(crate) fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -> String {
+pub(crate) fn announce_posture(posture: &acpc_core::approvals::HeadlessPosture) {
+    write_stderr_line(t!(
+        cli::POSTURE_SUMMARY_LINE,
+        summary = posture_summary(posture)
+    ));
+    if posture.allow_all {
+        write_stderr_line(t!(cli::POSTURE_ALLOW_ALL_WARNING));
+    }
+}
+
+fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -> String {
     if posture.allow_all {
         return t!(cli::POSTURE_UNRESTRICTED).into_owned();
     }

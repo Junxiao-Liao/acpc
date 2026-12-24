@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use acpc_core::model_effort::{
     persist_remembered_thought_level, restore_remembered_thought_level_for_tier,
 };
@@ -6,6 +8,7 @@ use acpc_core::{LocalEventStore, Session};
 use rust_i18n::t;
 use uuid::Uuid;
 
+use super::export::export_plain_transcript;
 use crate::cli::terminal_output::write_stderr_line;
 use crate::strings::cli;
 use crate::terminal_session::TerminalSessionContext;
@@ -98,10 +101,10 @@ pub(super) async fn handle_effort_command(
         write_stderr_line(t!(cli::PLAIN_NO_SELECTABLE_EFFORT_LEVELS));
         return;
     };
-    if choices.is_empty() {
+    let Some(highest) = choices.last() else {
         write_stderr_line(t!(cli::PLAIN_EFFORT_LEVELS_EMPTY));
         return;
-    }
+    };
     let selected = if arg.is_empty() {
         let current = option.current_value_str().unwrap_or("");
         let index = choices
@@ -111,7 +114,7 @@ pub(super) async fn handle_effort_command(
                     || choice.name.eq_ignore_ascii_case(current)
             })
             .unwrap_or(0);
-        choices[(index + 1).min(choices.len() - 1)].value.clone()
+        choices.get(index + 1).unwrap_or(highest).value.clone()
     } else {
         match choices
             .iter()
@@ -138,5 +141,36 @@ pub(super) async fn handle_effort_command(
             write_stderr_line(t!(cli::PLAIN_EFFORT_SET, level = selected));
         }
         Err(error) => write_stderr_line(t!(cli::PLAIN_EFFORT_FAILED, error = error)),
+    }
+}
+
+pub(super) fn handle_detail_command(context: &TerminalSessionContext, level: &str) {
+    match level {
+        "full" => {
+            context.detail_full.store(true, Ordering::Relaxed);
+            write_stderr_line(t!(cli::PLAIN_DETAIL_FULL));
+        }
+        "concise" | "" => {
+            context.detail_full.store(false, Ordering::Relaxed);
+            write_stderr_line(t!(cli::PLAIN_DETAIL_CONCISE));
+        }
+        other => write_stderr_line(t!(cli::PLAIN_UNKNOWN_DETAIL_LEVEL, level = other)),
+    }
+}
+
+pub(super) async fn handle_export_command(
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    path: &str,
+) {
+    let relative = if path.is_empty() {
+        let id = logical_session_id.to_string();
+        format!("acpc-session-{}.md", id.get(..8).unwrap_or(&id))
+    } else {
+        path.to_owned()
+    };
+    match export_plain_transcript(store, logical_session_id, &relative).await {
+        Ok(path) => write_stderr_line(t!(cli::PLAIN_EXPORTED, path = path)),
+        Err(error) => write_stderr_line(t!(cli::PLAIN_EXPORT_FAILED, error = error)),
     }
 }
