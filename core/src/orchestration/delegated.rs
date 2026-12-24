@@ -4,7 +4,7 @@ use crate::orchestration::answer::redact_text;
 use crate::orchestration::control::{
     SessionDelegation, SubagentControl, configure_session_delegation,
 };
-use crate::orchestration::ipc_bridge::inject_harness_env;
+use crate::orchestration::ipc_shim::inject_harness_env;
 use crate::orchestration::policy::OrchestrationTier;
 use crate::registry::{ActiveOrchestration, Harness};
 use crate::{NativeConnection, Peer, connect};

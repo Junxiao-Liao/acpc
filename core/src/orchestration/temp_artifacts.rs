@@ -10,10 +10,25 @@ pub(crate) const PID_FILE_NAME: &str = "pid";
 const GRACE_PERIOD_ENV: &str = "ACPC_SCAVENGE_GRACE_MS";
 const DEFAULT_GRACE_PERIOD: Duration = Duration::from_secs(60);
 
+pub(crate) fn artifact_directory(name: &str) -> PathBuf {
+    std::env::temp_dir().join(name)
+}
+
+#[cfg(unix)]
+pub(crate) fn socket_artifact_directories(name: &str) -> (PathBuf, Option<PathBuf>) {
+    let owner_directory = artifact_directory(name);
+    let mut socket_directory = owner_directory.clone();
+    if socket_directory.join("control.sock").as_os_str().len() > 96 {
+        socket_directory = Path::new("/tmp").join(name);
+    }
+    let owner = (socket_directory != owner_directory).then_some(owner_directory);
+    (socket_directory, owner)
+}
+
 pub(crate) fn write_pid_marker(directory: &Path) -> std::io::Result<()> {
-    std::fs::write(
-        directory.join(PID_FILE_NAME),
-        format!("{}\n", std::process::id()),
+    crate::private_fs::write_private_file(
+        &directory.join(PID_FILE_NAME),
+        format!("{}\n", std::process::id()).as_bytes(),
     )
 }
 
@@ -112,19 +127,9 @@ fn read_owner_pid(directory: &Path) -> Option<u32> {
     contents.strip_suffix('\n')?.parse::<u32>().ok()
 }
 
-#[cfg(unix)]
 fn pid_alive(pid: u32) -> bool {
-    let Ok(raw) = i32::try_from(pid) else {
-        return true;
-    };
-    match nix::sys::signal::kill(nix::unistd::Pid::from_raw(raw), None) {
-        Ok(()) => true,
-        Err(nix::errno::Errno::EPERM) => true,
-        Err(_) => false,
-    }
-}
-
-#[cfg(not(unix))]
-fn pid_alive(_pid: u32) -> bool {
-    true
+    let mut system = sysinfo::System::new();
+    let target = sysinfo::Pid::from_u32(pid);
+    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[target]), true);
+    system.process(target).is_some()
 }

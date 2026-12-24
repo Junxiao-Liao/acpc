@@ -94,7 +94,7 @@ impl StderrCapture {
 }
 
 fn sanitize_line(raw: &str) -> String {
-    let stripped = strip_ansi(raw);
+    let stripped = strip_ansi_escapes::strip_str(raw);
     let filtered: String = stripped
         .chars()
         .map(|ch| {
@@ -118,35 +118,3 @@ fn sanitize_line(raw: &str) -> String {
     }
 }
 
-fn strip_ansi(input: &str) -> String {
-    let mut output = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch != '\x1b' {
-            output.push(ch);
-            continue;
-        }
-        match chars.peek() {
-            Some('[') => {
-                chars.next();
-                for inner in chars.by_ref() {
-                    if ('\x40'..='\x7e').contains(&inner) {
-                        break;
-                    }
-                }
-            }
-            Some(']') => {
-                chars.next();
-                let mut previous = '\0';
-                for inner in chars.by_ref() {
-                    if inner == '\x07' || (previous == '\x1b' && inner == '\\') {
-                        break;
-                    }
-                    previous = inner;
-                }
-            }
-            _ => {}
-        }
-    }
-    output
-}

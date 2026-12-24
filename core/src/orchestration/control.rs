@@ -20,9 +20,8 @@ use crate::approvals::review_routing::{
     RoutedPermissionReview,
 };
 use crate::local_events::LocalEventStore;
-use crate::orchestration::ipc_bridge::{
-    IpcEndpoint, PreparedShim, fallback_command, prepare_shim, start_listener,
-};
+use crate::orchestration::ipc_bridge::{IpcEndpoint, start_listener};
+use crate::orchestration::ipc_shim::{PreparedShim, fallback_command, prepare_shim};
 use crate::orchestration::mcp_bridge::start_http;
 use crate::orchestration::operations;
 use crate::orchestration::policy::{DelegationChannel, OrchestrationTier, role_prompt};

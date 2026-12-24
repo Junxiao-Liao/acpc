@@ -6,6 +6,7 @@ mod delegated;
 mod driver;
 mod fallback;
 mod ipc_bridge;
+mod ipc_shim;
 mod join;
 mod mcp_bridge;
 mod mcp_http_policy;

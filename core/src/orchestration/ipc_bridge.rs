@@ -1,6 +1,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[cfg(unix)]
+use interprocess::local_socket::{GenericFilePath, ToFsName};
+#[cfg(not(unix))]
+use interprocess::local_socket::{GenericNamespaced, ToNsName};
+use interprocess::local_socket::traits::tokio::Listener as _;
+use interprocess::local_socket::{ConnectOptions, ListenerOptions, Name};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::task::JoinHandle;
@@ -8,9 +14,8 @@ use uuid::Uuid;
 
 use crate::orchestration::control::{ControlShared, WorkerInvocation};
 #[cfg(unix)]
-use crate::orchestration::temp_artifacts::SOCKET_DIRECTORY_PREFIX;
-use crate::orchestration::temp_artifacts::{SHIM_DIRECTORY_PREFIX, write_pid_marker};
-use crate::registry::Harness;
+use crate::orchestration::temp_artifacts::socket_artifact_directories;
+use crate::orchestration::temp_artifacts::{SOCKET_DIRECTORY_PREFIX, write_pid_marker};
 
 pub(crate) const SOCKET_ENV: &str = "ACPC_SUBAGENT_SOCK";
 pub(crate) const TOKEN_ENV: &str = "ACPC_SUBAGENT_TOKEN";
@@ -42,87 +47,6 @@ impl IpcEndpoint {
             let _ = std::fs::remove_dir_all(path);
         }
     }
-}
-
-#[derive(Clone)]
-pub(crate) struct PreparedShim {
-    pub command: String,
-    pub directory: PathBuf,
-}
-
-pub(crate) fn prepare_shim() -> anyhow::Result<Option<PreparedShim>> {
-    let executable = std::env::current_exe()?;
-    let directory = std::env::temp_dir().join(format!("{SHIM_DIRECTORY_PREFIX}{}", Uuid::new_v4()));
-    std::fs::create_dir_all(&directory)?;
-    if let Err(error) = write_pid_marker(&directory) {
-        let _ = std::fs::remove_dir(&directory);
-        return Err(error.into());
-    }
-    #[cfg(windows)]
-    {
-        let path = directory.join("acpc-worker.cmd");
-        let script = format!("@echo off\r\n\"{}\" _worker %*\r\n", executable.display());
-        std::fs::write(&path, script)?;
-        Ok(Some(PreparedShim {
-            command: "acpc-worker".to_owned(),
-            directory,
-        }))
-    }
-    #[cfg(not(windows))]
-    {
-        use std::os::unix::fs::PermissionsExt;
-
-        let path = directory.join("acpc-worker");
-        let script = format!(
-            "#!/bin/sh\nexec {} _worker \"$@\"\n",
-            shell_quote(&executable.to_string_lossy())
-        );
-        std::fs::write(&path, script)?;
-        let mut permissions = std::fs::metadata(&path)?.permissions();
-        permissions.set_mode(0o700);
-        std::fs::set_permissions(&path, permissions)?;
-        Ok(Some(PreparedShim {
-            command: "acpc-worker".to_owned(),
-            directory,
-        }))
-    }
-}
-
-pub(crate) fn fallback_command() -> String {
-    let executable = std::env::current_exe()
-        .map(|path| shell_quote(&path.to_string_lossy()))
-        .unwrap_or_else(|_| "acpc".to_owned());
-    format!("{executable} _worker")
-}
-
-pub(crate) fn inject_harness_env(
-    harness: &Harness,
-    endpoint: &IpcEndpoint,
-    token: &str,
-    shim: Option<&PreparedShim>,
-) -> Harness {
-    let mut harness = harness.clone();
-    harness
-        .env
-        .insert(SOCKET_ENV.to_owned(), endpoint.location.clone());
-    harness.env.insert(TOKEN_ENV.to_owned(), token.to_owned());
-    if let Some(shim) = shim {
-        let existing = harness
-            .env
-            .get("PATH")
-            .map(std::ffi::OsString::from)
-            .or_else(|| std::env::var_os("PATH"))
-            .unwrap_or_default();
-        let mut path = std::ffi::OsString::from(&shim.directory);
-        if !existing.is_empty() {
-            path.push(if cfg!(windows) { ";" } else { ":" });
-            path.push(existing);
-        }
-        if let Some(path) = path.to_str() {
-            harness.env.insert("PATH".to_owned(), path.to_owned());
-        }
-    }
-    harness
 }
 
 pub(crate) async fn invoke_once(
@@ -279,24 +203,20 @@ async fn write_response(
 #[cfg(unix)]
 fn endpoint() -> IpcEndpoint {
     let name = format!("{SOCKET_DIRECTORY_PREFIX}{}", Uuid::new_v4());
-    let owner_directory = std::env::temp_dir().join(&name);
-    let mut directory = owner_directory.clone();
-    if directory.join("control.sock").as_os_str().len() > 96 {
-        directory = std::path::Path::new("/tmp").join(&name);
-    }
+    let (directory, owner_directory) = socket_artifact_directories(&name);
     let path = directory.join("control.sock");
     IpcEndpoint {
         location: path.to_string_lossy().into_owned(),
         cleanup_path: Some(path),
-        cleanup_directory: Some(directory.clone()),
-        owner_directory: (directory != owner_directory).then_some(owner_directory),
+        cleanup_directory: Some(directory),
+        owner_directory,
     }
 }
 
 #[cfg(not(unix))]
 fn endpoint() -> IpcEndpoint {
     IpcEndpoint {
-        location: "tcp://127.0.0.1:0".to_owned(),
+        location: format!("{SOCKET_DIRECTORY_PREFIX}{}", Uuid::new_v4()),
         cleanup_path: None,
         cleanup_directory: None,
         owner_directory: None,
@@ -304,10 +224,16 @@ fn endpoint() -> IpcEndpoint {
 }
 
 #[cfg(unix)]
-pub(crate) async fn start_listener(
-    endpoint: &IpcEndpoint,
-    shared: Arc<ControlShared>,
-) -> anyhow::Result<(IpcEndpoint, JoinHandle<()>)> {
+fn endpoint_name(endpoint: &str) -> std::io::Result<Name<'_>> {
+    endpoint.to_fs_name::<GenericFilePath>()
+}
+
+#[cfg(not(unix))]
+fn endpoint_name(endpoint: &str) -> std::io::Result<Name<'_>> {
+    endpoint.to_ns_name::<GenericNamespaced>()
+}
+
+fn prepare_endpoint_artifacts(endpoint: &IpcEndpoint) -> std::io::Result<()> {
     let mut artifact_directories = Vec::new();
     for directory in [&endpoint.cleanup_directory, &endpoint.owner_directory]
         .into_iter()
@@ -318,29 +244,35 @@ pub(crate) async fn start_listener(
         }
     }
     for directory in artifact_directories {
-        std::fs::create_dir_all(&directory)?;
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if let Ok(metadata) = std::fs::metadata(&directory) {
-                let mut permissions = metadata.permissions();
-                permissions.set_mode(0o700);
-                let _ = std::fs::set_permissions(&directory, permissions);
-            }
-        }
+        crate::private_fs::create_private_dir_all(&directory)?;
         if let Err(error) = write_pid_marker(&directory) {
-            let _ = std::fs::remove_dir(&directory);
-            return Err(error.into());
+            let _ = std::fs::remove_dir_all(&directory);
+            return Err(error);
         }
     }
-    let listener = tokio::net::UnixListener::bind(&endpoint.location)?;
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = std::fs::metadata(&endpoint.location)?.permissions();
-        permissions.set_mode(0o600);
-        std::fs::set_permissions(&endpoint.location, permissions)?;
-    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn restrict_endpoint_file(endpoint: &IpcEndpoint) -> std::io::Result<()> {
+    crate::private_fs::set_private_file_mode(std::path::Path::new(&endpoint.location))
+}
+
+#[cfg(not(unix))]
+fn restrict_endpoint_file(_: &IpcEndpoint) -> std::io::Result<()> {
+    Ok(())
+}
+
+pub(crate) async fn start_listener(
+    endpoint: &IpcEndpoint,
+    shared: Arc<ControlShared>,
+) -> anyhow::Result<(IpcEndpoint, JoinHandle<()>)> {
+    prepare_endpoint_artifacts(endpoint)?;
+    let name = endpoint_name(&endpoint.location)?;
+    let listener = ListenerOptions::new().name(name).create_tokio()?;
+    restrict_endpoint_file(endpoint)?;
     let task = tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
+        while let Ok(stream) = listener.accept().await {
             let shared = Arc::clone(&shared);
             tokio::spawn(async move {
                 let _ = handle_connection(stream, shared).await;
@@ -350,42 +282,11 @@ pub(crate) async fn start_listener(
     Ok((endpoint.clone(), task))
 }
 
-#[cfg(not(unix))]
-pub(crate) async fn start_listener(
-    endpoint: &IpcEndpoint,
-    shared: Arc<ControlShared>,
-) -> anyhow::Result<(IpcEndpoint, JoinHandle<()>)> {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let port = listener.local_addr()?.port();
-    let mut endpoint = endpoint.clone();
-    endpoint.location = format!("tcp://127.0.0.1:{port}");
-    let task = tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            let shared = Arc::clone(&shared);
-            tokio::spawn(async move {
-                let _ = handle_connection(stream, shared).await;
-            });
-        }
-    });
-    Ok((endpoint, task))
-}
-
-#[cfg(unix)]
 async fn invoke_once_impl(endpoint: &str, invocation: &WorkerInvocation) -> anyhow::Result<String> {
-    use tokio::net::UnixStream;
-
-    let stream = UnixStream::connect(endpoint)
-        .await
-        .map_err(|error| anyhow::anyhow!("subagent control socket is unavailable: {error}"))?;
-    invoke_stream(stream, invocation).await
-}
-
-#[cfg(not(unix))]
-async fn invoke_once_impl(endpoint: &str, invocation: &WorkerInvocation) -> anyhow::Result<String> {
-    let address = endpoint
-        .strip_prefix("tcp://")
-        .ok_or_else(|| anyhow::anyhow!("invalid subagent endpoint"))?;
-    let stream = tokio::net::TcpStream::connect(address)
+    let name = endpoint_name(endpoint)?;
+    let options = ConnectOptions::new().name(name);
+    let stream = options
+        .connect_tokio()
         .await
         .map_err(|error| anyhow::anyhow!("subagent control socket is unavailable: {error}"))?;
     invoke_stream(stream, invocation).await
@@ -429,12 +330,4 @@ async fn invoke_stream(
         .unwrap_or("subagent operation failed")
         .to_owned();
     Err(anyhow::anyhow!(message))
-}
-
-fn shell_quote(text: &str) -> String {
-    if cfg!(windows) {
-        format!("\"{}\"", text.replace('"', "\\\""))
-    } else {
-        format!("'{}'", text.replace('\'', "'\"'\"'"))
-    }
 }

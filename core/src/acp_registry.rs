@@ -1,7 +1,6 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::env;
-use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -428,78 +427,35 @@ fn path_to_string(path: PathBuf, fallback: &str) -> String {
         .unwrap_or_else(|| fallback.to_owned())
 }
 
-#[derive(Clone)]
 struct PathIndex {
-    entries: HashMap<OsString, (usize, PathBuf)>,
+    entries: Mutex<HashMap<String, Option<PathBuf>>>,
 }
 
 impl PathIndex {
-    fn scan() -> Self {
-        let mut entries = HashMap::new();
-        let mut seen = HashSet::new();
-        let paths = env::var_os("PATH")
-            .map(|value| env::split_paths(&value).collect::<Vec<_>>())
-            .unwrap_or_default();
-        let mut dir_index = 0usize;
-        for raw_dir in paths {
-            let directory = if raw_dir.as_os_str().is_empty() {
-                PathBuf::from(".")
-            } else {
-                raw_dir
-            };
-            if !seen.insert(directory.clone()) || !directory.is_dir() {
-                continue;
-            }
-            let Ok(read_dir) = std::fs::read_dir(&directory) else {
-                continue;
-            };
-            for entry in read_dir.flatten() {
-                entries
-                    .entry(index_key(&entry.file_name()))
-                    .or_insert_with(|| (dir_index, entry.path()));
-            }
-            dir_index += 1;
+    fn new() -> Self {
+        Self {
+            entries: Mutex::new(HashMap::new()),
         }
-        Self { entries }
     }
 
     fn find(&self, binary: &str) -> Option<PathBuf> {
-        #[cfg(windows)]
         {
-            let candidates = [
-                binary.to_owned(),
-                format!("{binary}.exe"),
-                format!("{binary}.cmd"),
-                format!("{binary}.bat"),
-            ];
-            candidates
-                .iter()
-                .enumerate()
-                .filter_map(|(extension_rank, candidate)| {
-                    self.entries
-                        .get(&index_key(OsStr::new(candidate)))
-                        .filter(|(_, path)| is_executable(path))
-                        .map(|(dir_rank, path)| (*dir_rank, extension_rank, path.clone()))
-                })
-                .min_by_key(|(dir_rank, extension_rank, _)| (*dir_rank, *extension_rank))
-                .map(|(_, _, path)| path)
+            let guard = self
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(entry) = guard.get(binary).cloned() {
+                return entry;
+            }
         }
-        #[cfg(not(windows))]
-        {
-            let (_, path) = self.entries.get(&index_key(OsStr::new(binary)))?;
-            is_executable(path).then(|| path.clone())
-        }
+        let resolved = which::which(binary).ok();
+        let mut guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.insert(binary.to_owned(), resolved.clone());
+        resolved
     }
-}
-
-#[cfg(windows)]
-fn index_key(name: &OsStr) -> OsString {
-    name.to_string_lossy().to_lowercase().into()
-}
-
-#[cfg(not(windows))]
-fn index_key(name: &OsStr) -> OsString {
-    name.to_os_string()
 }
 
 fn cached_path_index() -> Arc<PathIndex> {
@@ -515,7 +471,7 @@ fn cached_path_index() -> Arc<PathIndex> {
             return index.clone();
         }
     }
-    let scanned = Arc::new(PathIndex::scan());
+    let scanned = Arc::new(PathIndex::new());
     let mut guard = cache
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -529,20 +485,5 @@ fn invalidate_path_index() {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take();
-    }
-}
-
-fn is_executable(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        metadata.is_file()
     }
 }
