@@ -1,8 +1,8 @@
 import type { Harness } from './api'
-import { HarnessCard } from './HarnessCard'
-import { HarnessFormModal } from './HarnessFormModal'
-import { RegistrySyncSection } from './RegistrySyncSection'
-import { useHarnessesPanel } from './useHarnessesPanel'
+import { HarnessCard } from './panels/HarnessCard'
+import { HarnessFormModal } from './panels/HarnessFormModal'
+import { RegistrySyncSection } from './panels/RegistrySyncSection'
+import { useHarnessesPanel } from './panels/useHarnessesPanel'
 import { STRINGS } from '../strings'
 
 type Props = {

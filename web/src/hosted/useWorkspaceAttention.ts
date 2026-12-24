@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import type { useAttention } from './useAttention'
+import type { useAttention } from './conversation/useAttention'
 import type { AttentionItem, Chat, Conversation as ConversationSelection, RemoteWorkSummary } from './types'
 import { STRINGS } from '../strings'
 

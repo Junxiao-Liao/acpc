@@ -9,12 +9,12 @@ import {
   listWorks,
   logout,
   HostedError,
-} from './api'
-import { pushCapable, subscribePush, unsubscribePush } from './push'
-import { useAttention } from './useAttention'
-import { useHosted } from './store'
+} from './catalog/api'
+import { pushCapable, subscribePush, unsubscribePush } from './auth/push'
+import { useAttention } from './conversation/useAttention'
+import { useHosted } from './auth/store'
 import type { Conversation as ConversationSelection, Project, RemoteWorkSummary } from './types'
-import { useCatalog } from './useCatalog'
+import { useCatalog } from './catalog/useCatalog'
 import { useWorkspaceAttention } from './useWorkspaceAttention'
 import { subscribeLiveChanges } from './liveChanges'
 import { draftKey, purgeDrafts } from '../features/conversation/useDraft'

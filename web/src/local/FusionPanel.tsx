@@ -1,8 +1,8 @@
 import type { Harness, LocalSettings } from './api'
-import { HarnessDefaultsSection } from './HarnessDefaultsSection'
-import { TierRow } from './TierRow'
-import { TopologySelector } from './TopologySelector'
-import { useFusionDraft } from './useFusionDraft'
+import { HarnessDefaultsSection } from './panels/HarnessDefaultsSection'
+import { TierRow } from './panels/TierRow'
+import { TopologySelector } from './panels/TopologySelector'
+import { useFusionDraft } from './panels/useFusionDraft'
 import { STRINGS } from '../strings'
 
 type Props = {

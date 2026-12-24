@@ -1,4 +1,4 @@
-import { record } from '../../../hosted/activityProjection'
+import { record } from '../../../hosted/projection/activityProjection'
 import { STRINGS } from '../../../strings'
 
 import { bounded, firstLine, textValue } from './text'

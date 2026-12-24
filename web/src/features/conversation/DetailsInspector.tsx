@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 
 import { useSheetDismiss } from '../useSheetDismiss'
-import { UsageBadge } from '../../hosted/UsageBadge'
+import { UsageBadge } from '../../hosted/conversation/UsageBadge'
 import type { SessionEvent } from './types'
 import type { WorkerNode } from './workers'
 import { STRINGS } from '../../strings'

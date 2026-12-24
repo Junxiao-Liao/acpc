@@ -1,6 +1,6 @@
 import type { FormEvent } from 'react'
 
-import { TargetCatalogFields } from './TargetCatalogFields'
+import { TargetCatalogFields } from './controls/TargetCatalogFields'
 import type { AttentionItem } from './types'
 import { STRINGS } from '../strings'
 

@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react'
 
-import { formatActor } from '../../hosted/activityProjection'
+import { formatActor } from '../../hosted/projection/activityProjection'
 import type { WorkerTreeRow } from './workers'
 import { latestWorkerActivity, workerActive, workerAttention, workerElapsedLabel, workerUsageLabel } from './workers'
 import { STRINGS } from '../../strings'

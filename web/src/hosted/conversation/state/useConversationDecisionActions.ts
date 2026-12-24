@@ -1,0 +1,121 @@
+import { useCallback } from 'react'
+
+import {
+  resolveSecretPermission,
+  resolveWorkPermission,
+  searchSecretModels,
+  searchWorkModels,
+  setSecretEffort,
+  setSecretMode,
+  setSecretModel,
+  setWorkEffort,
+  setWorkMode,
+  setWorkModel,
+  HostedError,
+} from '../../catalog/api'
+import type { ConversationActionContext } from './conversationActionTypes'
+import type { PermissionDecision } from '../../auth/permissions'
+import { useHosted } from '../../auth/store'
+import type { ModelSearchResult } from '../../types'
+import { STRINGS } from '../../../strings'
+
+export function useConversationDecisionActions({
+  kind,
+  id,
+  closed,
+  lifetimeRef,
+  setIdentity,
+  setNotice,
+  onClosed,
+}: ConversationActionContext) {
+  const decidePermission = useCallback(
+    async (decisionId: string, decision: PermissionDecision): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || signal.aborted || closed || (kind !== 'secret' && kind !== 'work')) return false
+      try {
+        const { status } =
+          kind === 'work'
+            ? await resolveWorkPermission(id, decisionId, decision, signal)
+            : await resolveSecretPermission(id, decisionId, decision, signal)
+        if (signal.aborted) return false
+        if (status === 'resolved' || status === 'already_resolved') return true
+        setNotice(status === 'unknown' ? STRINGS.errors.hosted.approvalUnavailable : STRINGS.errors.hosted.approvalOptionRejected)
+        return false
+      } catch (error) {
+        if (signal.aborted) return false
+        if (error instanceof HostedError && error.status === 401) setIdentity(null)
+        else if (error instanceof HostedError && error.status === 404 && useHosted.getState().active?.id === id) onClosed(id)
+        else setNotice(STRINGS.errors.hosted.sendApprovalDecision)
+        return false
+      }
+    },
+    [closed, id, kind, lifetimeRef, onClosed, setIdentity, setNotice],
+  )
+
+  const searchModels = useCallback(
+    async (query: string): Promise<ModelSearchResult> => {
+      const signal = lifetimeRef.current?.signal
+      if (kind === 'work') return searchWorkModels(id, query, signal)
+      if (kind === 'secret') return searchSecretModels(id, query, signal)
+      return {
+        guidance: STRINGS.errors.hosted.noModelsReported,
+        matches: [],
+        total_available: 0,
+      }
+    },
+    [id, kind, lifetimeRef],
+  )
+
+  const selectModel = useCallback(
+    async (modelId: string): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret')) return false
+      try {
+        if (kind === 'secret') await setSecretModel(id, modelId, signal)
+        else await setWorkModel(id, modelId, signal)
+        setNotice(STRINGS.chat.conversation.modelSwitched(modelId))
+        return true
+      } catch {
+        if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeModelNow)
+        return false
+      }
+    },
+    [id, kind, lifetimeRef, setNotice],
+  )
+
+  const selectEffort = useCallback(
+    async (thoughtLevel: string): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret')) return false
+      try {
+        if (kind === 'secret') await setSecretEffort(id, thoughtLevel, signal)
+        else await setWorkEffort(id, thoughtLevel, signal)
+        setNotice(STRINGS.chat.conversation.effortSwitched(thoughtLevel))
+        return true
+      } catch {
+        if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeEffortNow)
+        return false
+      }
+    },
+    [id, kind, lifetimeRef, setNotice],
+  )
+
+  const selectMode = useCallback(
+    async (modeId: string): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret')) return false
+      try {
+        if (kind === 'secret') await setSecretMode(id, modeId, signal)
+        else await setWorkMode(id, modeId, signal)
+        setNotice(STRINGS.chat.conversation.executionModeSwitched(modeId))
+        return true
+      } catch {
+        if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeExecutionModeNow)
+        return false
+      }
+    },
+    [id, kind, lifetimeRef, setNotice],
+  )
+
+  return { decidePermission, searchModels, selectModel, selectEffort, selectMode }
+}

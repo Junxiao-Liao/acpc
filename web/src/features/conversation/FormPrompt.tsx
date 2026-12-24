@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { SecretFormField } from '../../hosted/SecretFormField'
-import { formContent } from '../../hosted/formProjection'
-import type { FormDecision, FormField, FormRequest } from '../../hosted/formProjection'
+import { SecretFormField } from '../../hosted/conversation/SecretFormField'
+import { formContent } from '../../hosted/projection/formProjection'
+import type { FormDecision, FormField, FormRequest } from '../../hosted/projection/formProjection'
 import { STRINGS } from '../../strings'
 
 export type FormPromptLoadResult =

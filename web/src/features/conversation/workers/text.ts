@@ -1,4 +1,4 @@
-import { record } from '../../../hosted/activityProjection'
+import { record } from '../../../hosted/projection/activityProjection'
 
 const MAX_WORKER_TEXT_CHARS = 4096
 

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 
-import { session, HostedError } from './hosted/api'
-import { SignIn } from './hosted/SignIn'
-import { useHosted } from './hosted/store'
+import { session, HostedError } from './hosted/catalog/api'
+import { SignIn } from './hosted/auth/SignIn'
+import { useHosted } from './hosted/auth/store'
 import { Workspace } from './hosted/Workspace'
 import { purgeDrafts } from './features/conversation/useDraft'
 import { STRINGS } from './strings'

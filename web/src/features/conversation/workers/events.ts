@@ -1,4 +1,4 @@
-import { record } from '../../../hosted/activityProjection'
+import { record } from '../../../hosted/projection/activityProjection'
 import type { SessionEvent } from '../types'
 import { STRINGS } from '../../../strings'
 

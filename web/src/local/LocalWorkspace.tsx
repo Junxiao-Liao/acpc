@@ -5,8 +5,8 @@ import { FusionPanel } from './FusionPanel'
 import { HarnessesPanel } from './HarnessesPanel'
 import { LocalConversation } from './LocalConversation'
 import { LocalNewSession } from './LocalNewSession'
-import { LocalSidebar } from './LocalSidebar'
-import { useLocalWorkspace } from './useLocalWorkspace'
+import { LocalSidebar } from './workspace/LocalSidebar'
+import { useLocalWorkspace } from './workspace/useLocalWorkspace'
 import { STRINGS } from '../strings'
 
 export function LocalWorkspace() {

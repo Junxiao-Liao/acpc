@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from 'react'
 
-import type { Artifact } from '../../hosted/artifacts'
+import type { Artifact } from '../../hosted/artifacts/artifacts'
 import type { SessionEvent } from './types'
 import type { TimelineRow } from './timeline'
 import type { WorkerNode } from './workers'
