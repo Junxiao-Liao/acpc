@@ -12,14 +12,18 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-$ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+if (-not ([System.Management.Automation.PSTypeName]"System.Net.Http.HttpClient").Type) {
+    Add-Type -AssemblyName System.Net.Http
+}
 
 if ($ModifyPath -and $NoModifyPath) {
     throw "Cannot specify both -ModifyPath and -NoModifyPath."
 }
 
 $isNonInteractive = $NonInteractive.IsPresent -or $Yes.IsPresent -or ($env:ACPC_NON_INTERACTIVE -eq "1")
+$showInteractiveProgress = (-not $isNonInteractive) -and ([Console]::IsOutputRedirected -eq $false) -and ([Console]::IsErrorRedirected -eq $false) -and ($null -eq $env:NO_COLOR)
+$script:InstallProgressLength = 0
 
 function Assert-ValidTag {
     param([string]$TagValue)
@@ -41,6 +45,163 @@ function Assert-AllowedUrl {
         return
     }
     throw "Refusing insecure URL '$Url' (HTTPS is required)"
+}
+
+function Format-InstallByteCount {
+    param([double]$Bytes)
+    if ($Bytes -lt 1024) {
+        return ("{0} B" -f [int64]$Bytes)
+    }
+    $units = @("KB", "MB", "GB", "TB")
+    $value = [double]$Bytes
+    $unitIndex = -1
+    while ($value -ge 1024 -and $unitIndex -lt ($units.Count - 1)) {
+        $value /= 1024
+        $unitIndex += 1
+    }
+    return ("{0:N1} {1}" -f $value, $units[$unitIndex])
+}
+
+function Write-InstallProgressLine {
+    param([string]$Line)
+    $width = 80
+    try {
+        $width = [Console]::WindowWidth
+    } catch {
+    }
+    $availableWidth = [Math]::Max(20, $width - 1)
+    $output = $Line
+    if ($output.Length -gt $availableWidth) {
+        $output = $output.Substring(0, $availableWidth)
+    }
+    $padding = [Math]::Max(0, $script:InstallProgressLength - $output.Length)
+    [Console]::Error.Write("`r" + $output + (" " * $padding))
+    $script:InstallProgressLength = $output.Length
+}
+
+function Write-InstallDownloadProgress {
+    param(
+        [string]$Label,
+        [int64]$DownloadedBytes,
+        [object]$TotalBytes,
+        [double]$ElapsedSeconds
+    )
+    $width = 80
+    try {
+        $width = [Console]::WindowWidth
+    } catch {
+    }
+    $availableWidth = [Math]::Max(20, $width - 1)
+    $rateText = "0 B/s"
+    if ($ElapsedSeconds -gt 0) {
+        $rateText = (Format-InstallByteCount -Bytes ($DownloadedBytes / $ElapsedSeconds)) + "/s"
+    }
+    $downloadedText = Format-InstallByteCount -Bytes $DownloadedBytes
+    $hasTotal = $false
+    $totalValue = 0L
+    if ($null -ne $TotalBytes) {
+        try {
+            $totalValue = [int64]$TotalBytes
+            $hasTotal = $totalValue -gt 0
+        } catch {
+            $hasTotal = $false
+        }
+    }
+    if ($hasTotal) {
+        $fraction = [Math]::Min(1.0, [double]$DownloadedBytes / [double]$totalValue)
+        $percent = [int][Math]::Floor($fraction * 100)
+        $totalText = Format-InstallByteCount -Bytes $totalValue
+        $details = @(
+            "$($percent)% $downloadedText / $totalText ($rateText)",
+            "$($percent)% $downloadedText / $totalText",
+            "$($percent)%"
+        )
+    } else {
+        $fraction = 0.0
+        $spinnerFrames = @("|", "/", "-", "\")
+        $spinner = $spinnerFrames[[int][Math]::Floor($ElapsedSeconds * 10) % $spinnerFrames.Count]
+        $details = @(
+            "$spinner $downloadedText ($rateText)",
+            "$spinner $downloadedText",
+            "$downloadedText"
+        )
+    }
+    foreach ($detail in $details) {
+        if ($hasTotal) {
+            $barAvailable = $availableWidth - $Label.Length - $detail.Length - 5
+            if ($barAvailable -ge 8) {
+                $barWidth = [Math]::Min(20, $barAvailable)
+                $filled = [int][Math]::Floor($fraction * $barWidth)
+                $filled = [Math]::Max(0, [Math]::Min($barWidth, $filled))
+                $bar = ("#" * $filled) + ("-" * ($barWidth - $filled))
+                Write-InstallProgressLine -Line "$Label [$bar] $detail"
+                return
+            }
+        }
+        $plain = "$Label $detail"
+        if ($plain.Length -le $availableWidth) {
+            Write-InstallProgressLine -Line $plain
+            return
+        }
+    }
+    Write-InstallProgressLine -Line $Label
+}
+
+function Save-FileWithProgress {
+    param(
+        [string]$Url,
+        [string]$Destination,
+        [string]$Label,
+        [bool]$ShowProgress
+    )
+    Assert-AllowedUrl -Url $Url
+    $client = [System.Net.Http.HttpClient]::new()
+    $response = $null
+    $inputStream = $null
+    $fileStream = $null
+    try {
+        $client.DefaultRequestHeaders.UserAgent.ParseAdd("acpc-installer")
+        $response = $client.GetAsync($Url, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        if (-not $response.IsSuccessStatusCode) {
+            throw "Download failed ($Url): HTTP $([int]$response.StatusCode)"
+        }
+        $totalBytes = $response.Content.Headers.ContentLength
+        $inputStream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+        $fileStream = [System.IO.File]::Create($Destination)
+        $buffer = New-Object byte[] 65536
+        $downloaded = 0L
+        $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+        $lastProgressAt = -1.0
+        while (($read = $inputStream.ReadAsync($buffer, 0, $buffer.Length).GetAwaiter().GetResult()) -gt 0) {
+            $fileStream.Write($buffer, 0, $read)
+            $downloaded += $read
+            $elapsedSeconds = $stopwatch.Elapsed.TotalSeconds
+            if ($ShowProgress -and ($elapsedSeconds - $lastProgressAt -ge 0.05)) {
+                Write-InstallDownloadProgress -Label $Label -DownloadedBytes $downloaded -TotalBytes $totalBytes -ElapsedSeconds $elapsedSeconds
+                $lastProgressAt = $elapsedSeconds
+            }
+        }
+        if ($ShowProgress -and $script:InstallProgressLength -gt 0) {
+            Write-InstallDownloadProgress -Label $Label -DownloadedBytes $downloaded -TotalBytes $totalBytes -ElapsedSeconds $stopwatch.Elapsed.TotalSeconds
+            [Console]::Error.WriteLine()
+            $script:InstallProgressLength = 0
+        }
+    } finally {
+        if ($null -ne $fileStream) {
+            $fileStream.Dispose()
+        }
+        if ($null -ne $inputStream) {
+            $inputStream.Dispose()
+        }
+        if ($null -ne $response) {
+            $response.Dispose()
+        }
+        $client.Dispose()
+        if ($ShowProgress -and $script:InstallProgressLength -gt 0) {
+            [Console]::Error.WriteLine()
+            $script:InstallProgressLength = 0
+        }
+    }
 }
 
 function Resolve-ReleaseTag {
@@ -110,11 +271,10 @@ try {
 
     $archivePath = Join-Path $tmpDir $asset
     $sumsPath = Join-Path $tmpDir "SHA256SUMS.txt"
-    $headers = @{ "User-Agent" = "acpc-installer" }
 
     Write-Host "[2/4] Downloading acpc $tag ($target)..."
-    Invoke-WebRequest -Uri $archiveUrl -Headers $headers -OutFile $archivePath
-    Invoke-WebRequest -Uri $sumsUrl -Headers $headers -OutFile $sumsPath
+    Save-FileWithProgress -Url $archiveUrl -Destination $archivePath -Label "Downloading acpc" -ShowProgress $showInteractiveProgress
+    Save-FileWithProgress -Url $sumsUrl -Destination $sumsPath -Label "Downloading checksums" -ShowProgress $false
 
     Write-Host "[3/4] Verifying SHA-256 checksum..."
     Assert-Checksum -SumsPath $sumsPath -AssetName $asset -ArchivePath $archivePath
