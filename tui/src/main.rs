@@ -33,21 +33,19 @@ pub(crate) use update::release as self_update_release;
 pub(crate) use update::self_uninstall;
 pub(crate) use update::self_update;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use acpc_core::local_events::LocalEventStore;
-use acpc_core::orchestration::consumer_subscription_warning;
 use acpc_core::peer::Peer;
 use acpc_core::{ActiveOrchestration, NativeConnection, connect, default_data_dir};
 use anyhow::{anyhow, bail};
 use arguments::Arguments;
 use clap::Parser;
-use launch_session::{LaunchInput, canonical_cwd};
+use launch_session::canonical_cwd;
+use plain::launch::PlainLaunch;
 use rust_i18n::t;
-use terminal_session::TerminalSessionContext;
 use uuid::Uuid;
 
-use crate::cli::terminal_output::write_stderr_line;
 use crate::strings::cli as cli_strings;
 
 #[tokio::main]
@@ -93,7 +91,7 @@ async fn main() -> anyhow::Result<()> {
     let store = LocalEventStore::open(&data_dir).await?;
     let maintenance = args.command.is_none() && args.replay.is_none() && !args.list_native;
     let retention = maintenance.then(|| store.spawn_retention_maintenance());
-    let result = local_main(args, bridge_token, store.clone()).await;
+    let result = Box::pin(local_main(args, bridge_token, store.clone())).await;
     if let Some(retention) = retention {
         retention.abort();
         let _ = retention.await;
@@ -108,7 +106,7 @@ async fn local_main(
     store: LocalEventStore,
 ) -> anyhow::Result<()> {
     if let Some(command) = args.command {
-        return cli_commands::run(&store, command, args.cwd.as_deref()).await;
+        return Box::pin(cli_commands::run(&store, command, args.cwd.as_deref())).await;
     }
     if let Some(logical_session_id) = args.replay {
         return replay::run(&store, logical_session_id, args.after_seq.unwrap_or(0)).await;
@@ -124,21 +122,7 @@ async fn local_main(
     )?;
 
     if args.list_native {
-        let registry = store.load_registry().await?;
-        let settings = store.load_settings().await?;
-        let harness_id = args
-            .harness
-            .as_deref()
-            .or_else(|| settings.effective_lead(&registry))
-            .ok_or_else(|| anyhow!(t!(cli_strings::NO_HARNESS_CONFIGURED).to_string()))?;
-        let harness = registry.harness(harness_id)?;
-        let wire_cwd = harness.wire_cwd(&local_cwd)?.to_owned();
-        let transport = connect(harness, &local_cwd).await?;
-        let mut connection = NativeConnection::open(Peer::new(transport)).await?;
-        let listed = connection.list_sessions(&wire_cwd).await;
-        connection.shutdown().await;
-        let sessions = listed?;
-        return native_session::write_native_list(&sessions);
+        return list_native_sessions(&store, args.harness.as_deref(), &local_cwd).await;
     }
 
     let (resume_id, open_resume_picker) = parse_resume_arg(
@@ -159,7 +143,7 @@ async fn local_main(
     )?;
 
     if prompt.is_none() && tui_app::should_use_fullscreen(args.plain) {
-        return tui_app::run_app(tui_app::AppLaunch {
+        return Box::pin(tui_app::run_app(tui_app::AppLaunch {
             store,
             local_cwd,
             harness_override: args.harness,
@@ -169,89 +153,51 @@ async fn local_main(
             orchestration_override: cli_orchestration,
             bridge_host: args.bridge_host,
             bridge_token,
-        })
+        }))
         .await;
     }
 
+    Box::pin(plain::launch::run(
+        &store,
+        PlainLaunch {
+            cwd: args.cwd,
+            harness: args.harness,
+            model: args.model,
+            resume_id,
+            prompt,
+            orchestration_override: cli_orchestration,
+            bridge_host: args.bridge_host,
+            bridge_token,
+            headless_posture,
+        },
+    ))
+    .await
+}
+
+async fn list_native_sessions(
+    store: &LocalEventStore,
+    harness_override: Option<&str>,
+    local_cwd: &Path,
+) -> anyhow::Result<()> {
     let registry = store.load_registry().await?;
     let settings = store.load_settings().await?;
-    let orchestration = match cli_orchestration {
-        Some(active) => Some(active),
-        None => settings.active_orchestration(),
-    };
-    if let Some(active) = orchestration.as_ref() {
-        registry.harness(&active.worker)?;
-        if let Some(middle_id) = active.middle.as_deref() {
-            registry.harness(middle_id)?;
-        }
-        write_stderr_line(t!(cli_strings::AUTOMATED_WORKERS_TERMS_WARNING));
-        if let Some(warning) =
-            consumer_subscription_warning(&registry, active.middle.as_deref(), &active.worker)
-        {
-            write_stderr_line(warning);
-        }
-    }
-
-    let harness_id = if resume_id.is_some() {
-        None
-    } else {
-        Some(
-            args.harness
-                .as_deref()
-                .or_else(|| settings.effective_lead(&registry))
-                .ok_or_else(|| anyhow!(t!(cli_strings::NO_HARNESSES_CONFIGURED).to_string()))?,
-        )
-    };
-    let model_id = args.model.as_deref().or_else(|| {
-        if args.harness.is_none() || args.harness == settings.lead_harness {
-            settings.lead_model.as_deref()
-        } else {
-            None
-        }
-    });
-
-    let launched = launch_session::start(LaunchInput {
-        registry: &registry,
-        store: &store,
-        cwd: args.cwd.as_deref(),
-        harness_id,
-        model_id,
-        resume: resume_id,
-        forms: prompt.is_none(),
-        orchestration: orchestration.as_ref(),
-    })
-    .await?;
-    let _session_lease = launched.session_lease;
-    let mut session = launched.session;
-    let logical_session_id = launched.logical_session_id;
-    write_stderr_line(t!(cli_strings::SESSION_LABEL, id = logical_session_id));
-    let mut context = TerminalSessionContext {
-        local_cwd: launched.local_cwd,
-        current_harness: launched.harness_id,
-        orchestration,
-        bridge_host: args.bridge_host,
-        bridge_token,
-        workers: crate::orchestration_output::PlainWorkerTracker,
-        detail_full: Default::default(),
-        headless_posture,
-    };
-    let result = terminal::run_plain_or_oneshot(
-        &mut session,
-        &store,
-        logical_session_id,
-        prompt,
-        &mut context,
-    )
-    .await;
-    session.shutdown().await;
-    result
+    let harness_id = harness_override
+        .or_else(|| settings.effective_lead(&registry))
+        .ok_or_else(|| anyhow!(t!(cli_strings::NO_HARNESS_CONFIGURED).to_string()))?;
+    let harness = registry.harness(harness_id)?;
+    let wire_cwd = harness.wire_cwd(local_cwd)?.to_owned();
+    let transport = connect(harness, local_cwd).await?;
+    let mut connection = NativeConnection::open(Peer::new(transport)).await?;
+    let listed = connection.list_sessions(&wire_cwd).await;
+    connection.shutdown().await;
+    native_session::write_native_list(&listed?)
 }
 
 fn build_headless_posture(
     allow_write: bool,
     allow_exec: &[String],
     dangerously_allow_all: bool,
-    local_cwd: &std::path::Path,
+    local_cwd: &Path,
 ) -> anyhow::Result<acpc_core::approvals::HeadlessPosture> {
     let mut exec_rules = Vec::new();
     for spec in allow_exec {
@@ -303,7 +249,7 @@ fn build_cli_orchestration(
 
 async fn parse_resume_arg(
     store: &LocalEventStore,
-    local_cwd: &std::path::Path,
+    local_cwd: &Path,
     continue_latest: bool,
     resume: Option<&str>,
 ) -> anyhow::Result<(Option<Uuid>, bool)> {
