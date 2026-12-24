@@ -111,6 +111,70 @@ fn walk_files(root: &Path) -> Vec<PathBuf> {
     files
 }
 
+fn e2e_layout_violations(root: &Path) -> Vec<String> {
+    let tests = root.join("e2e").join("tests");
+    let domains = ["host", "hosted", "orchestration", "session", "tui"];
+    let mut violations = Vec::new();
+    for entry in std::fs::read_dir(&tests).expect("read e2e tests") {
+        let entry = entry.expect("read e2e test entry");
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if path.is_file() {
+            if name != "code_rules.rs" {
+                violations.push(format!(
+                    "{}: flat integration test target forbidden",
+                    path.strip_prefix(root).unwrap_or(&path).display()
+                ));
+            }
+        } else if path.is_dir() {
+            if !domains.iter().any(|domain| *domain == name.as_str()) {
+                violations.push(format!(
+                    "{}: unexpected e2e feature directory",
+                    path.strip_prefix(root).unwrap_or(&path).display()
+                ));
+            }
+            if !path.join("main.rs").is_file() {
+                violations.push(format!(
+                    "{}: feature directory lacks main.rs",
+                    path.strip_prefix(root).unwrap_or(&path).display()
+                ));
+            }
+        }
+    }
+    for path in walk_files(&tests) {
+        if path.extension().and_then(|extension| extension.to_str()) != Some("rs") {
+            continue;
+        }
+        let relative = path.strip_prefix(root).unwrap_or(&path);
+        let text = std::fs::read_to_string(&path).expect("read e2e test source");
+        let lines = text.lines().count();
+        if lines > MAX_SOURCE_LINES {
+            violations.push(format!(
+                "{}: {lines} lines exceeds {MAX_SOURCE_LINES}",
+                relative.display()
+            ));
+        }
+        for (index, line) in text.lines().enumerate() {
+            let stripped = line.trim_start();
+            if stripped.starts_with("//") || stripped.starts_with("/*") {
+                violations.push(format!(
+                    "{}:{}: Rust comment forbidden",
+                    relative.display(),
+                    index + 1
+                ));
+            }
+            if stripped.contains("#[cfg(test)]") {
+                violations.push(format!(
+                    "{}:{}: unit test module forbidden",
+                    relative.display(),
+                    index + 1
+                ));
+            }
+        }
+    }
+    violations
+}
+
 fn e2e_metadata_violations(root: &Path) -> Vec<String> {
     let manifest = root.join("e2e").join("Cargo.toml");
     let text = std::fs::read_to_string(&manifest).expect("read e2e manifest");
@@ -228,6 +292,7 @@ fn repository_static_rules_hold() {
     let violations = rust_rule_violations(&root)
         .into_iter()
         .chain(frontend_rule_violations(&root))
+        .chain(e2e_layout_violations(&root))
         .chain(e2e_metadata_violations(&root))
         .chain(locale_rule_violations(&root))
         .collect::<Vec<_>>();

@@ -1,0 +1,46 @@
+pub use std::time::Duration;
+pub use acpc_e2e::{
+    acpc_world::AcpcWorld,
+    fake_acp_spec::{FakeModelSpec, Scenario},
+    process::CliSession,
+    resolve_acpc_bin, resolve_acpc_host_bin, resolve_fake_acp_bin, workspace_root,
+};
+pub use anyhow::{Context, ensure};
+pub use acpc_e2e::hosted_support::{
+    bridge::{BridgeSocket, OWNER_EMAIL, TEST_AUTH_B64, TEST_P256_PUB_B64, VapidFixture},
+    push::PushReceiver,
+};
+pub use reqwest::{Method, StatusCode};
+pub use serde_json::{Value, json};
+pub use tempfile::TempDir;
+pub use tokio::time::{Instant, sleep, timeout};
+pub use uuid::Uuid;
+pub const DEADLINE: Duration = Duration::from_secs(10);
+pub const CASE_ONE_BUDGET: Duration = Duration::from_secs(60);
+pub const CASE_TWO_BUDGET: Duration = Duration::from_secs(120);
+pub struct LocalHost {
+    pub _process: CliSession,
+    pub base: String,
+    pub client: reqwest::Client,
+}
+pub async fn api_json(
+    client: &reqwest::Client,
+    base: &str,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: Option<&Value>,
+) -> anyhow::Result<(StatusCode, Value)> {
+    let mut request = client
+        .request(method, format!("{base}{path}"))
+        .bearer_auth(token)
+        .timeout(DEADLINE);
+    if let Some(body) = body {
+        request = request.json(body);
+    }
+    let response = request.send().await?;
+    let status = response.status();
+    let text = response.text().await?;
+    let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
+    Ok((status, value))
+}

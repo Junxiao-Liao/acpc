@@ -1,0 +1,157 @@
+use super::support::*;
+
+pub fn conversation_scenario(world: &AcpcWorld) -> Scenario {
+    let mut scenario = pty_mock_scenario(world);
+    scenario.prompts = vec![
+        echo_prompt_script(),
+        PromptScript {
+            expect_text: Some("code sample".into()),
+            ack: None,
+            steps: vec![
+                text("here is code:\n```python\nprint('hello')\n```\ndone"),
+                finish(),
+            ],
+        },
+        echo_prompt_script(),
+    ];
+    scenario.repeat_last_prompt = true;
+    scenario
+}
+
+pub async fn session_lineage(data_dir: &Path) -> anyhow::Result<Vec<SessionLineageRow>> {
+    let connection = connect(data_dir).await?;
+    let mut rows = connection
+        .query(
+            "SELECT logical_session_id, parent_session_id, fork_seq FROM sessions ORDER BY created_at_ms",
+            (),
+        )
+        .await?;
+    let mut lineage = Vec::new();
+    while let Some(row) = rows.next().await? {
+        lineage.push(SessionLineageRow {
+            logical_session_id: row.get::<String>(0)?,
+            parent_session_id: row.get::<Option<String>>(1)?,
+            fork_seq: row.get::<Option<i64>>(2)?,
+        });
+    }
+    Ok(lineage)
+}
+
+#[tokio::test]
+async fn conversation_commands() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let scenario = conversation_scenario(&world);
+    seed_python_trio(&world, &scenario)?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "turn one").await?;
+    wait_screen(&pty, "echo(model-alpha): turn one", 8).await?;
+    type_line(&pty, "code sample").await?;
+    wait_screen(&pty, "here is code", 8).await?;
+    type_line(&pty, "turn three").await?;
+    wait_screen(&pty, "echo(model-alpha): turn three", 8).await?;
+
+    type_line(&pty, "/copy").await?;
+    wait_screen(&pty, "Copied message", 5).await?;
+    type_line(&pty, "/copy code").await?;
+    wait_screen(&pty, "Copied code block", 5).await?;
+    type_line(&pty, "/copy all").await?;
+    wait_screen(&pty, "Copied transcript", 5).await?;
+
+    type_line(&pty, "/export").await?;
+    wait_screen(&pty, "Exported transcript", 5).await?;
+
+    type_line(&pty, "/tree").await?;
+    wait_screen(&pty, "Conversation tree", 5).await?;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("turn one") || screen.contains("turn 1") || screen.contains("#1"),
+        "tree overlay missing turn rows:\n{screen}"
+    );
+    std::fs::write(world.workspace.join("rewind-marker.txt"), "untouched")?;
+    pty.write(b"\x1b[H")?;
+    settle(200).await;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "Forked into session", 6).await?;
+    settle(800).await;
+    anyhow::ensure!(
+        std::fs::read_to_string(world.workspace.join("rewind-marker.txt"))? == "untouched",
+        "rewind modified workspace files"
+    );
+    assert_screen(&pty, "turn one");
+    assert_screen_absent(&pty, "turn three");
+
+    type_line(&pty, "branch alpha").await?;
+    wait_screen(&pty, "echo(model-alpha): branch alpha", 8).await?;
+    settle(300).await;
+
+    type_line(&pty, "/tree").await?;
+    wait_screen(&pty, "1 branch", 5).await?;
+    assert_screen(&pty, "branch alpha");
+    close_overlay_with_esc(&pty, "Conversation tree").await?;
+
+    type_line(&pty, "/fork").await?;
+    wait_screen(&pty, "Forked into session", 6).await?;
+    settle(800).await;
+    assert_screen(&pty, "turn one");
+    assert_screen(&pty, "echo(model-alpha): branch alpha");
+    exit_success(pty, "conversation commands TUI").await?;
+
+    let mut exports = std::fs::read_dir(&world.workspace)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("acpc-session-") && name.ends_with(".md"))
+        })
+        .collect::<Vec<_>>();
+    exports.sort();
+    anyhow::ensure!(
+        !exports.is_empty(),
+        "/export wrote no file in {}",
+        world.workspace.display()
+    );
+    let content = std::fs::read_to_string(&exports[0])?;
+    anyhow::ensure!(
+        content.contains("turn one") && content.contains("echo(model-alpha): turn three"),
+        "export content incomplete:\n{}",
+        content.chars().take(400).collect::<String>()
+    );
+    anyhow::ensure!(
+        content.contains("print('hello')"),
+        "export missing tool/code content:\n{}",
+        content.chars().take(400).collect::<String>()
+    );
+
+    let lineage = session_lineage(&world.data_dir).await?;
+    let forks: Vec<&SessionLineageRow> = lineage
+        .iter()
+        .filter(|row| row.parent_session_id.is_some())
+        .collect();
+    anyhow::ensure!(
+        forks.len() >= 2,
+        "expected at least two forked sessions, got {lineage:?}"
+    );
+    let roots: Vec<&str> = lineage
+        .iter()
+        .filter(|row| row.parent_session_id.is_none())
+        .map(|row| row.logical_session_id.as_str())
+        .collect();
+    let rewind_fork = forks[0];
+    let head_fork = forks[1];
+    let rewind_parent = rewind_fork.parent_session_id.as_deref().unwrap_or_default();
+    anyhow::ensure!(
+        roots.contains(&rewind_parent),
+        "rewind fork parent is not the root session: {lineage:?}"
+    );
+    anyhow::ensure!(
+        head_fork.parent_session_id.as_deref() == Some(rewind_fork.logical_session_id.as_str()),
+        "head fork should descend from the rewound session: {lineage:?}"
+    );
+    anyhow::ensure!(
+        rewind_fork.fork_seq.is_some() && head_fork.fork_seq.is_some(),
+        "fork rows missing fork_seq linkage: {lineage:?}"
+    );
+    world.assert_clean_fixture();
+    Ok(())
+}

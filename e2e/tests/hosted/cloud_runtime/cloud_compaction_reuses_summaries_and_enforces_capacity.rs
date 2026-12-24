@@ -1,0 +1,168 @@
+use super::support::*;
+
+#[tokio::test]
+async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Result<()> {
+    if !cloud_enabled() {
+        return Ok(());
+    }
+    let boot = boot_cloud(true, true).await?;
+    let host = &boot.host;
+    let token = &boot.token;
+    let project = create_project(host, token, json!({"title":"compact project"})).await?;
+    let chat = create_chat(
+        host,
+        token,
+        json!({"title":"compact chat","project_id":id_text(&project)?}),
+    )
+    .await?;
+    let chat = id_text(&chat)?;
+    let (status, response) = host
+        .api_json(
+            Method::POST,
+            &format!("/api/cloud/chats/{chat}/switch"),
+            token,
+            Some(&json!({"harness":"alpha","model":"tiny"})),
+        )
+        .await?;
+    ensure!(status == StatusCode::OK, "{status} {response}");
+    let mut head = 0;
+    for index in 0..16 {
+        let text = format!("compact turn {index} {}", "word ".repeat(60));
+        let (status, turn) = post_turn(host, &chat, token, &text, head, None, TURN_TIMEOUT).await?;
+        if status == StatusCode::PAYLOAD_TOO_LARGE {
+            break;
+        }
+        ensure!(status == StatusCode::OK, "{status} {turn}");
+        head += turn_len(&turn);
+    }
+    ensure!(head > 0, "no compaction turn committed");
+    let entries = read_jsonl(&boot.runtime_dir.join("prompts.jsonl"))?;
+    let conversation_entries: Vec<&Value> = entries
+        .iter()
+        .filter(|entry| entry.get("conversation_summary").is_some())
+        .collect();
+    ensure!(
+        !conversation_entries.is_empty(),
+        "mock did not capture hosted prompts"
+    );
+    ensure!(
+        conversation_entries.iter().any(|entry| {
+            entry
+                .get("conversation_summary")
+                .and_then(Value::as_str)
+                .is_some_and(|summary| !summary.is_empty())
+        }),
+        "compaction summary was not used"
+    );
+    let summarized = entries
+        .iter()
+        .filter(|entry| entry.get("message") == Some(&json!("summary")))
+        .count();
+    let (status, reuse_turn) = post_turn(
+        host,
+        &chat,
+        token,
+        "reuse compacted context",
+        head,
+        None,
+        TURN_TIMEOUT,
+    )
+    .await?;
+    ensure!(status == StatusCode::OK, "{status} {reuse_turn}");
+    head += turn_len(&reuse_turn);
+    let entries = read_jsonl(&boot.runtime_dir.join("prompts.jsonl"))?;
+    let later_summaries: Vec<&Value> = entries
+        .iter()
+        .filter(|entry| entry.get("message") == Some(&json!("summary")))
+        .collect();
+    ensure!(
+        later_summaries.len() == summarized
+            || later_summaries.iter().skip(summarized).any(|entry| {
+                entry
+                    .get("prior_summary")
+                    .and_then(Value::as_str)
+                    .is_some_and(|summary| !summary.is_empty())
+            }),
+        "compaction did not reuse the stored summary: {entries:?}"
+    );
+    ensure!(
+        entries
+            .last()
+            .and_then(|entry| entry.get("conversation_summary"))
+            .and_then(Value::as_str)
+            .is_some_and(|summary| !summary.is_empty()),
+        "reuse prompt omitted compaction summary: {entries:?}"
+    );
+    let oversized_text = format!("oversized input {}", "x".repeat(20_000));
+    let (status, oversized) = post_turn(
+        host,
+        &chat,
+        token,
+        &oversized_text,
+        head,
+        None,
+        LONG_TURN_TIMEOUT,
+    )
+    .await?;
+    ensure!(
+        status == StatusCode::PAYLOAD_TOO_LARGE,
+        "{status} {oversized}"
+    );
+    ensure!(
+        current_head(host, &chat, token).await? == head,
+        "oversized input committed"
+    );
+
+    let no_progress = create_chat(host, token, json!({"title":"no progress chat"})).await?;
+    let no_progress = id_text(&no_progress)?;
+    let (status, response) = host
+        .api_json(
+            Method::POST,
+            &format!("/api/cloud/chats/{no_progress}/switch"),
+            token,
+            Some(&json!({"harness":"alpha","model":"alpha-fast"})),
+        )
+        .await?;
+    ensure!(status == StatusCode::OK, "{status} {response}");
+    let large_history = format!("large prior turn {}", "word ".repeat(3000));
+    let (status, large_turn) = post_turn(
+        host,
+        &no_progress,
+        token,
+        &large_history,
+        0,
+        None,
+        LONG_TURN_TIMEOUT,
+    )
+    .await?;
+    ensure!(status == StatusCode::OK, "{status} {large_turn}");
+    let large_head = events(host, &no_progress, token, 0).await?.len() as i64;
+    let (status, response) = host
+        .api_json(
+            Method::POST,
+            &format!("/api/cloud/chats/{no_progress}/switch"),
+            token,
+            Some(&json!({"harness":"alpha","model":"tiny"})),
+        )
+        .await?;
+    ensure!(status == StatusCode::OK, "{status} {response}");
+    let (status, compact_failure) = post_turn(
+        host,
+        &no_progress,
+        token,
+        "small follow-up",
+        large_head,
+        None,
+        LONG_TURN_TIMEOUT,
+    )
+    .await?;
+    ensure!(
+        status == StatusCode::PAYLOAD_TOO_LARGE,
+        "{status} {compact_failure}"
+    );
+    ensure!(
+        events(host, &no_progress, token, 0).await?.len() as i64 == large_head,
+        "failed compaction partially committed"
+    );
+    Ok(())
+}
