@@ -42,9 +42,14 @@ impl ChildSession {
     ) -> anyhow::Result<Self> {
         let harness = config.registry.harness(harness_id)?.clone();
         let wire_cwd = harness.wire_cwd(&config.local_cwd)?.to_owned();
-        let (connection, delegation) =
+        let (connection, mut delegation) =
             open_delegated_connection(&harness, &config.local_cwd, &config.active, tier, true)
                 .await?;
+        if let Some(brief) =
+            crate::orchestration::session_brief::session_context_brief(config).await
+        {
+            append_session_brief(&mut delegation, &brief);
+        }
         let control = delegation.control();
         let native_resumed = native_resume_session_id.is_some();
         let resume_context_injected = !native_resumed
@@ -184,4 +189,19 @@ impl ChildSession {
         }
         self.control.shutdown_children().await;
     }
+}
+
+fn append_session_brief(
+    delegation: &mut crate::orchestration::control::SessionDelegation,
+    brief: &str,
+) {
+    if let Some(prompt) = delegation.system_prompt.as_mut() {
+        *prompt = append_block(prompt, brief);
+    } else {
+        delegation.instructions = append_block(&delegation.instructions, brief);
+    }
+}
+
+fn append_block(base: &str, block: &str) -> String {
+    format!("{}\n\n{}", base.trim_end(), block)
 }

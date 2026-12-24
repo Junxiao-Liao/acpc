@@ -118,6 +118,8 @@ pub(crate) struct ChatSwitchBindingRow {
     pub(crate) updated_at_ms: i64,
 }
 
+pub(crate) const SUMMARY_VERSION: i64 = 3;
+
 #[derive(Debug, Model)]
 #[table = "chat_context_summaries"]
 #[key(owner, chat_id)]
@@ -128,6 +130,10 @@ pub(crate) struct ChatContextSummaryRow {
     pub(crate) harness: String,
     pub(crate) model: String,
     pub(crate) revision_hash: String,
+    pub(crate) content_revision_hash: String,
+    pub(crate) budget_profile_hash: String,
+    pub(crate) budget_context_tokens: i64,
+    pub(crate) budget_reserve_tokens: i64,
     pub(crate) summary_version: i64,
     pub(crate) summary: String,
     pub(crate) updated_at_ms: i64,

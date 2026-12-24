@@ -123,11 +123,17 @@ async fn run_handoff(
 fn evidence() -> Value {
     json!({
         "objective":"hello",
+        "decisions":[],
+        "touched_files":[],
+        "active_plan":[],
+        "open_items":[],
+        "verification":[],
         "recent_user_requests":["hello"],
         "recent_agent_messages":[SOURCE_ANSWER],
-        "open_errors":["A tool call failed"],
+        "open_errors":[{"source":"Fixture tool","error":"failed"}],
         "workspace_status":null,
         "workspace_diff_summary":null,
+        "worker_outcomes":[],
         "next_step":NEXT_STEP.trim(),
     })
 }

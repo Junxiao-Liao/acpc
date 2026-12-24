@@ -64,6 +64,8 @@ pub(crate) const RECOVERY_COMPACT_LOCATIONS: &str =
     include_str!("../../prompts/delegation/recovery_compact_locations.md");
 pub(crate) const RECOVERY_COMPACT_NOTICE: &str =
     include_str!("../../prompts/delegation/recovery_compact_notice.md");
+pub(crate) const SESSION_CONTEXT_BRIEF: &str =
+    include_str!("../../prompts/delegation/session_context_brief.md");
 
 pub(crate) const HANDOFF_PREFIX: &str = include_str!("../../prompts/handoff/handoff_prefix.md");
 pub(crate) const SUMMARIZE_PREFIX: &str = include_str!("../../prompts/handoff/summarize_prefix.md");

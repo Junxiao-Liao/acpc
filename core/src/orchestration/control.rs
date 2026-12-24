@@ -48,6 +48,7 @@ pub(crate) struct RuntimeOrchestration {
     pub active: ActiveOrchestration,
     pub delegation_timeout_secs: u64,
     pub approval_mode: Option<String>,
+    pub root_scope: String,
 }
 
 #[derive(Clone)]

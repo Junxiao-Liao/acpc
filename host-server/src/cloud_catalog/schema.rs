@@ -2,7 +2,7 @@
 
 use acpc_core::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
-pub(crate) const SCHEMA_VERSION: i64 = 1;
+pub(crate) const SCHEMA_VERSION: i64 = 2;
 
 const CREATE_CHAT_PROJECTS: &str = "CREATE TABLE IF NOT EXISTS chat_projects (
     owner TEXT NOT NULL,
@@ -128,6 +128,10 @@ const CREATE_CHAT_CONTEXT_SUMMARIES: &str = "CREATE TABLE IF NOT EXISTS chat_con
     harness TEXT NOT NULL,
     model TEXT NOT NULL,
     revision_hash TEXT NOT NULL,
+    content_revision_hash TEXT NOT NULL,
+    budget_profile_hash TEXT NOT NULL,
+    budget_context_tokens INTEGER NOT NULL,
+    budget_reserve_tokens INTEGER NOT NULL,
     summary_version INTEGER NOT NULL,
     summary TEXT NOT NULL,
     updated_at_ms INTEGER NOT NULL,
@@ -218,8 +222,37 @@ const MIGRATE_V0_TO_V1: MigrationStep = MigrationStep {
     legacy_columns: LEGACY_COLUMNS,
 };
 
+const V2_LEGACY_COLUMNS: &[LegacyColumn] = &[
+    LegacyColumn {
+        table: "chat_context_summaries",
+        column: "content_revision_hash",
+        alteration: "ALTER TABLE chat_context_summaries ADD COLUMN content_revision_hash TEXT NOT NULL DEFAULT ''",
+    },
+    LegacyColumn {
+        table: "chat_context_summaries",
+        column: "budget_profile_hash",
+        alteration: "ALTER TABLE chat_context_summaries ADD COLUMN budget_profile_hash TEXT NOT NULL DEFAULT ''",
+    },
+    LegacyColumn {
+        table: "chat_context_summaries",
+        column: "budget_context_tokens",
+        alteration: "ALTER TABLE chat_context_summaries ADD COLUMN budget_context_tokens INTEGER NOT NULL DEFAULT 0",
+    },
+    LegacyColumn {
+        table: "chat_context_summaries",
+        column: "budget_reserve_tokens",
+        alteration: "ALTER TABLE chat_context_summaries ADD COLUMN budget_reserve_tokens INTEGER NOT NULL DEFAULT 0",
+    },
+];
+
+const MIGRATE_V1_TO_V2: MigrationStep = MigrationStep {
+    from_version: 1,
+    ddl: &[],
+    legacy_columns: V2_LEGACY_COLUMNS,
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "cloud.sqlite3",
-    steps: &[MIGRATE_V0_TO_V1],
+    steps: &[MIGRATE_V0_TO_V1, MIGRATE_V1_TO_V2],
 };

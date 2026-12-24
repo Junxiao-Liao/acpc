@@ -1,6 +1,6 @@
 use crate::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
-pub(crate) const SCHEMA_VERSION: i64 = 3;
+pub(crate) const SCHEMA_VERSION: i64 = 4;
 
 const CREATE_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS sessions (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
@@ -165,6 +165,7 @@ const CREATE_LOCAL_SETTINGS: &str = "CREATE TABLE IF NOT EXISTS local_settings (
     bridge_origin TEXT,
     bridge_enabled INTEGER NOT NULL DEFAULT 0,
     delegation_timeout_secs INTEGER NOT NULL DEFAULT 600,
+    delegation_include_session_brief INTEGER NOT NULL DEFAULT 1,
     storage_max_sessions INTEGER NOT NULL DEFAULT 200,
     storage_max_session_age_days INTEGER NOT NULL DEFAULT 90,
     storage_max_db_bytes INTEGER NOT NULL DEFAULT 536870912,
@@ -392,8 +393,26 @@ const MIGRATE_V2_TO_V3: MigrationStep = MigrationStep {
     legacy_columns: V3_LEGACY_COLUMNS,
 };
 
+const V4_LEGACY_COLUMNS: &[LegacyColumn] = &[LegacyColumn {
+    table: "local_settings",
+    column: "delegation_include_session_brief",
+    alteration:
+        "ALTER TABLE local_settings ADD COLUMN delegation_include_session_brief INTEGER NOT NULL DEFAULT 1",
+}];
+
+const MIGRATE_V3_TO_V4: MigrationStep = MigrationStep {
+    from_version: 3,
+    ddl: &[],
+    legacy_columns: V4_LEGACY_COLUMNS,
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "acpc.db",
-    steps: &[MIGRATE_V0_TO_V1, MIGRATE_V1_TO_V2, MIGRATE_V2_TO_V3],
+    steps: &[
+        MIGRATE_V0_TO_V1,
+        MIGRATE_V1_TO_V2,
+        MIGRATE_V2_TO_V3,
+        MIGRATE_V3_TO_V4,
+    ],
 };

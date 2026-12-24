@@ -327,6 +327,8 @@ pub enum FusionCommand {
         delegation_policy: Option<String>,
         #[arg(long, help = t!(cli::HELP_FUSION_DELEGATION_TIMEOUT).into_owned())]
         delegation_timeout_secs: Option<u64>,
+        #[arg(long, help = t!(cli::HELP_FUSION_INCLUDE_SESSION_BRIEF).into_owned())]
+        include_session_brief: Option<bool>,
     },
 }
 

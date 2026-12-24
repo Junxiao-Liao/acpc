@@ -270,6 +270,7 @@ fn settings_from_row(row: orm::LocalSettingsRow) -> anyhow::Result<LocalSettings
         bridge_enabled: row.bridge_enabled,
         delegation_timeout_secs: u64::try_from(row.delegation_timeout_secs)
             .unwrap_or_else(|_| crate::registry::default_delegation_timeout_secs()),
+        delegation_include_session_brief: row.delegation_include_session_brief,
         storage: StorageSettings {
             max_sessions: u64::try_from(row.storage_max_sessions)
                 .unwrap_or(StorageSettings::default().max_sessions),
@@ -433,6 +434,7 @@ async fn save_settings_tx(db: &mut toasty::Db, settings: LocalSettings) -> anyho
             i64::try_from(settings.storage.max_session_age_days).unwrap_or(i64::MAX),
         )
         .storage_max_db_bytes(i64::try_from(settings.storage.max_db_bytes).unwrap_or(i64::MAX))
+        .delegation_include_session_brief(settings.delegation_include_session_brief)
         .exec(&mut transaction)
         .await?;
     for (tier, harness, model) in [

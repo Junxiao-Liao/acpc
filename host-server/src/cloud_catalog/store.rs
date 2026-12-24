@@ -112,7 +112,10 @@ pub(super) struct TurnCommitMeta {
 #[derive(Clone)]
 pub(super) struct SummaryCommit {
     pub covered_seq: i64,
-    pub revision_hash: String,
+    pub content_revision_hash: String,
+    pub budget_profile_hash: String,
+    pub budget_context_tokens: usize,
+    pub budget_reserve_tokens: usize,
     pub summary: String,
 }
 
@@ -518,8 +521,15 @@ async fn commit_events(
             .covered_seq(summary.covered_seq)
             .harness(meta.harness.clone())
             .model(meta.model.clone())
-            .revision_hash(summary.revision_hash.clone())
-            .summary_version(2)
+            .revision_hash(format!(
+                "{}:{}",
+                summary.content_revision_hash, summary.budget_profile_hash
+            ))
+            .content_revision_hash(summary.content_revision_hash.clone())
+            .budget_profile_hash(summary.budget_profile_hash.clone())
+            .budget_context_tokens(i64::try_from(summary.budget_context_tokens).unwrap_or(i64::MAX))
+            .budget_reserve_tokens(i64::try_from(summary.budget_reserve_tokens).unwrap_or(i64::MAX))
+            .summary_version(orm::SUMMARY_VERSION)
             .summary(summary.summary.clone())
             .updated_at_ms(now_ms())
             .exec(&mut transaction)

@@ -216,9 +216,7 @@ impl OrchestrationSession {
             broker,
             cancellation: turn_cancellation.clone(),
         };
-        let prepared = self
-            .prepare_root(lead, config, text, root_scope)
-            .await?;
+        let prepared = self.prepare_root(lead, config, text, root_scope).await?;
         let bootstrap_attempt = prepared.bootstrap_attempt;
         let usage = usage_for(&mut self.usage, root_scope);
         let mut budget = ProjectionBudget {
@@ -297,11 +295,9 @@ impl OrchestrationSession {
             broker: Some(broker),
             cancellation: turn_cancellation.clone(),
         };
-        let prepared = self
-            .prepare_root(lead, config, text, &logical_session_id.to_string())
-            .await?;
-        let bootstrap_attempt = prepared.bootstrap_attempt;
         let root_scope = logical_session_id.to_string();
+        let prepared = self.prepare_root(lead, config, text, &root_scope).await?;
+        let bootstrap_attempt = prepared.bootstrap_attempt;
         let usage = usage_for(&mut self.usage, &root_scope);
         let mut budget = ProjectionBudget {
             count: 0,
@@ -363,7 +359,7 @@ impl OrchestrationSession {
         lead: &Session,
         config: OrchestrationConfig<'_>,
         text: &str,
-        logical_session_id: &str,
+        root_scope: &str,
     ) -> anyhow::Result<PreparedRoot> {
         let control = self.control_for(lead).await?;
         self.control = Some(control.clone());
@@ -378,10 +374,11 @@ impl OrchestrationSession {
             registry: config.registry.clone(),
             store: config.store.clone(),
             local_cwd: config.local_cwd.to_path_buf(),
-            logical_session_id: logical_session_id.to_owned(),
+            logical_session_id: root_scope.to_owned(),
             active: config.active.clone(),
             delegation_timeout_secs,
             approval_mode: config.approval_mode.map(str::to_owned),
+            root_scope: root_scope.to_owned(),
         };
         let (prompt, bootstrap_attempt) = self.root_prompt(lead, config.active, text)?;
         let fallback_enabled = lead

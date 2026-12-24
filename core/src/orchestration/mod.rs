@@ -20,6 +20,7 @@ pub(crate) mod recovery;
 mod redaction;
 mod review_escalation;
 mod root_turn;
+mod session_brief;
 mod shell_syntax;
 mod stream_filter;
 pub(crate) mod strings;

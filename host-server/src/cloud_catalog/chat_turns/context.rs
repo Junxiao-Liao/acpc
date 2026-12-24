@@ -12,8 +12,6 @@ use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::strings::{CHAT_NOT_FOUND, REQUESTED_HOSTED_TARGET_UNAVAILABLE};
 use crate::hosted_runtime::HostedRuntime;
 
-pub(crate) const SUMMARY_VERSION: i64 = 2;
-
 #[derive(Clone, Debug)]
 pub(crate) struct Exchange {
     pub start_seq: i64,
@@ -28,7 +26,8 @@ pub(crate) struct TurnSnapshot {
     pub notes: Vec<(String, String)>,
     pub choice: routing::EffectiveTarget,
     pub summary: Option<derived::SummaryRecord>,
-    pub revision: String,
+    pub budget_profile_hash: String,
+    pub budget: crate::hosted_runtime::ModelBudget,
     pub exchanges: Vec<Exchange>,
 }
 
@@ -121,14 +120,7 @@ pub(crate) async fn turn_snapshot(
         .models
         .get(&choice.model)
         .ok_or_else(unavailable_target)?;
-    let revision = derived::revision_hash(
-        &instructions,
-        &notes,
-        &choice.harness,
-        &choice.model,
-        target,
-        budget,
-    );
+    let budget_profile_hash = derived::budget_profile_hash(budget);
     let summary_row = orm::ChatContextSummaryRow::filter(
         orm::ChatContextSummaryRow::fields()
             .owner()
@@ -145,10 +137,10 @@ pub(crate) async fn turn_snapshot(
     .map_err(|_| unavailable())?;
     let stored = match summary_row {
         Some(row)
-            if row.summary_version == SUMMARY_VERSION
-                && row.revision_hash == revision
-                && row.harness == choice.harness
-                && row.model == choice.model =>
+            if row.summary_version == orm::SUMMARY_VERSION
+                && row.content_revision_hash
+                    == derived::content_revision_hash(&instructions, &notes, row.covered_seq)
+                && budget_compatible(&row, budget, &budget_profile_hash) =>
         {
             Some(derived::SummaryRecord {
                 covered_seq: row.covered_seq,
@@ -182,9 +174,24 @@ pub(crate) async fn turn_snapshot(
         notes,
         choice,
         summary: stored,
-        revision,
+        budget_profile_hash,
+        budget: budget.clone(),
         exchanges,
     })
+}
+
+fn budget_compatible(
+    row: &orm::ChatContextSummaryRow,
+    current: &crate::hosted_runtime::ModelBudget,
+    current_hash: &str,
+) -> bool {
+    if row.budget_profile_hash == current_hash {
+        return true;
+    }
+    let context_tokens = usize::try_from(row.budget_context_tokens).unwrap_or(0);
+    let reserve_tokens = usize::try_from(row.budget_reserve_tokens).unwrap_or(0);
+    row.budget_profile_hash == derived::budget_profile_values(context_tokens, reserve_tokens)
+        && derived::expanded_budget_compatible(context_tokens, reserve_tokens, current)
 }
 
 async fn chat_events_head(

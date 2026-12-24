@@ -33,6 +33,7 @@ export function FusionPanel({
   const [tierMode, setTierMode] = useState<TierMode>(settings.tier_mode)
   const [delegationPolicy, setDelegationPolicy] = useState<DelegationPolicy>(settings.delegation_policy ?? 'flexible')
   const [delegationTimeoutSecs, setDelegationTimeoutSecs] = useState(String(settings.delegation_timeout_secs ?? 600))
+  const [includeSessionBrief, setIncludeSessionBrief] = useState(settings.delegation_include_session_brief ?? true)
   const [leadHarness, setLeadHarness] = useState(settings.lead_harness ?? fallback)
   const [leadModel, setLeadModel] = useState(settings.lead_model ?? '')
   const [middleHarness, setMiddleHarness] = useState(settings.middle_harness ?? fallback)
@@ -55,6 +56,7 @@ export function FusionPanel({
     setTierMode(settings.tier_mode)
     setDelegationPolicy(settings.delegation_policy ?? 'flexible')
     setDelegationTimeoutSecs(String(settings.delegation_timeout_secs ?? 600))
+    setIncludeSessionBrief(settings.delegation_include_session_brief ?? true)
     setLeadHarness(valid(settings.lead_harness))
     setLeadModel(settings.lead_model ?? '')
     setMiddleHarness((prev) => valid(settings.middle_harness ?? prev))
@@ -154,6 +156,7 @@ export function FusionPanel({
         tier_mode: tierMode,
         delegation_policy: delegationPolicy,
         delegation_timeout_secs: Number.isFinite(parsedTimeout) ? Math.min(Math.max(parsedTimeout, 1), 86400) : 600,
+        delegation_include_session_brief: includeSessionBrief,
         lead_harness: emptyToNull(leadHarness),
         lead_model: emptyToNull(leadModel),
         middle_harness: tierMode === 'three_tier' ? emptyToNull(middleHarness) : null,
@@ -360,6 +363,17 @@ export function FusionPanel({
             {STRINGS.settings.fusion.delegationTimeoutDescription}
           </p>
 
+          <label>
+            <input
+              type="checkbox"
+              checked={includeSessionBrief}
+              onChange={(e) => setIncludeSessionBrief(e.currentTarget.checked)}
+            />{' '}
+            {STRINGS.settings.fusion.sessionBrief}
+          </label>
+          <p className="muted-block">
+            {STRINGS.settings.fusion.sessionBriefDescription}
+          </p>
           <label htmlFor="fusion-lead">{STRINGS.settings.fusion.leadHarness}</label>
           <select
             id="fusion-lead"

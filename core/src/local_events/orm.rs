@@ -174,6 +174,7 @@ pub(crate) struct LocalSettingsRow {
     pub(crate) bridge_origin: Option<String>,
     pub(crate) bridge_enabled: bool,
     pub(crate) delegation_timeout_secs: i64,
+    pub(crate) delegation_include_session_brief: bool,
     pub(crate) storage_max_sessions: i64,
     pub(crate) storage_max_session_age_days: i64,
     pub(crate) storage_max_db_bytes: i64,
