@@ -1,0 +1,108 @@
+use std::path::{Path, PathBuf};
+
+use anyhow::ensure;
+use tempfile::TempDir;
+
+pub struct ComposeGuard {
+    project: String,
+    files: Vec<PathBuf>,
+    env: Vec<(String, String)>,
+}
+
+impl ComposeGuard {
+    pub fn new(project: String, files: Vec<PathBuf>, env: Vec<(String, String)>) -> Self {
+        Self { project, files, env }
+    }
+}
+
+impl Drop for ComposeGuard {
+    fn drop(&mut self) {
+        let mut command = std::process::Command::new("podman");
+        command.arg("compose");
+        for file in &self.files {
+            command.arg("--file").arg(file);
+        }
+        command.args(["down", "--volumes"]);
+        command.env("COMPOSE_PROJECT_NAME", &self.project);
+        for (key, value) in &self.env {
+            command.env(key, value);
+        }
+        let _ = command.output();
+    }
+}
+
+pub fn stage_deploy_fixture() -> anyhow::Result<TempDir> {
+    let root = tempfile::tempdir()?;
+    let deploy = root.path().join("deploy");
+    let target = root.path().join("target/debug");
+    std::fs::create_dir_all(&deploy)?;
+    std::fs::create_dir_all(&target)?;
+    for name in [
+        "Dockerfile",
+        "Dockerfile.dockerignore",
+        "Caddyfile",
+        "compose.tunnel.yml",
+        "compose.pages.yml",
+        "auth.example.json",
+    ] {
+        std::fs::copy(crate::workspace_root().join("deploy").join(name), deploy.join(name))?;
+    }
+    std::fs::copy(crate::resolve_acpc_host_bin(), target.join("acpc-host"))?;
+    Ok(root)
+}
+
+pub fn write_auth_fixture(deploy: &Path) -> anyhow::Result<()> {
+    std::fs::copy(deploy.join("auth.example.json"), deploy.join("auth.json"))?;
+    std::fs::write(
+        deploy.join("host.env"),
+        format!(
+            "ACPC_SIGNING_KEY={}\nACPC_RESEND_API_KEY=fixture-not-a-key\n",
+            "0".repeat(63) + "1"
+        ),
+    )?;
+    Ok(())
+}
+
+pub async fn run_output(command: &mut tokio::process::Command) -> anyhow::Result<std::process::Output> {
+    Ok(command.output().await?)
+}
+
+pub async fn run_ok(command: &mut tokio::process::Command, label: &str) -> anyhow::Result<String> {
+    let output = run_output(command).await?;
+    ensure!(
+        output.status.success(),
+        "{label} failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+pub fn compose_command(
+    deploy: &Path,
+    project: &str,
+    files: &[PathBuf],
+    env: &[(String, String)],
+) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new("podman");
+    command.arg("compose");
+    for file in files {
+        command.arg("--file").arg(file);
+    }
+    command.current_dir(deploy);
+    command.env("COMPOSE_PROJECT_NAME", project);
+    command.env(
+        "PODMAN_COMPOSE_PROVIDER",
+        std::env::var("PODMAN_COMPOSE_PROVIDER").unwrap_or_else(|_| "podman-compose".into()),
+    );
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    command
+}
+
+pub fn podman_command(args: &[&str]) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new("podman");
+    command.args(args);
+    command
+}

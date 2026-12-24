@@ -1,5 +1,6 @@
 pub mod acpc_world;
 pub mod db_fixtures;
+pub mod deploy_support;
 pub mod fake_acp_controls;
 pub mod fake_acp_runtime;
 pub mod fake_acp_session;
