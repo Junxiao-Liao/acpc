@@ -1,7 +1,5 @@
 use acpc_core::workspace_files::{WorkspaceFileIndex, WorkspaceFileMatch, search_workspace_files};
 
-pub type FileCandidate = WorkspaceFileMatch;
-
 #[derive(Clone, Debug)]
 pub struct AtToken {
     pub start: usize,
@@ -42,7 +40,7 @@ pub fn match_files(
     query: &str,
     index: &WorkspaceFileIndex,
     limit: usize,
-) -> Vec<FileCandidate> {
+) -> Vec<WorkspaceFileMatch> {
     search_workspace_files(index, query, limit)
 }
 

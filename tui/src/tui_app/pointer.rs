@@ -356,6 +356,7 @@ fn scroll_completion_popup(
             if matches.is_empty() {
                 return false;
             }
+            state.slash_selected = state.slash_selected.min(matches.len() - 1);
             if delta < 0 {
                 state.slash_selected = state.slash_selected.saturating_sub(1);
             } else if state.slash_selected + 1 < matches.len() {
@@ -377,6 +378,7 @@ fn scroll_completion_popup(
             if count == 0 {
                 return false;
             }
+            state.file_popup_selected = state.file_popup_selected.min(count - 1);
             if delta < 0 {
                 state.file_popup_selected = state.file_popup_selected.saturating_sub(1);
             } else if state.file_popup_selected + 1 < count {

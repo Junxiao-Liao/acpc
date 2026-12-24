@@ -222,6 +222,10 @@ export function Composer({
   }, [completionKey])
 
   useEffect(() => {
+    setSelected((current) => completionCount === 0 ? 0 : Math.min(current, completionCount - 1))
+  }, [completionCount])
+
+  useEffect(() => {
     if (completionKind === undefined) return
     const element = document.getElementById(`${listId}-${selected}`)
     element?.scrollIntoView({ block: 'nearest' })
@@ -335,16 +339,16 @@ export function Composer({
           setSelected((current) => Math.min(completionCount - 1, current + 1))
           return
         }
-        if (event.key === 'Tab' && !event.shiftKey) {
-          event.preventDefault()
-          activateCompletion(false)
-          return
-        }
-        if (event.key === 'Enter' && !event.shiftKey && !composing && !event.nativeEvent.isComposing) {
-          event.preventDefault()
-          activateCompletion(true)
-          return
-        }
+      }
+      if (event.key === 'Tab' && !event.shiftKey) {
+        event.preventDefault()
+        activateCompletion(false)
+        return
+      }
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault()
+        activateCompletion(true)
+        return
       }
     }
     if (event.key !== 'Enter' || event.shiftKey || composing || event.nativeEvent.isComposing || coarsePointer()) return
@@ -399,7 +403,7 @@ export function Composer({
               <div className="completion-footer">
                 {selectedSlash !== undefined && (
                   <div className="completion-detail">
-                    {slashLabel(selectedSlash)}
+                    {slashLabel(selectedSlash)} [{slashSource(selectedSlash)}]
                     {selectedSlash.description !== undefined && <div>{selectedSlash.description}</div>}
                   </div>
                 )}

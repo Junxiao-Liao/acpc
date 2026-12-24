@@ -47,6 +47,7 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
     }
     state.editor.insert_str(text);
     state.slash_selected = 0;
+    state.file_popup_selected = 0;
 }
 
 pub(crate) fn hotkey_to_decision(hotkey: &str) -> PermissionDecision {

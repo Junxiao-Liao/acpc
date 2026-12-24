@@ -357,6 +357,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         state.slash_popup_dismissed.as_deref(),
     );
     if !slash_matches.is_empty() {
+        state.slash_selected = state.slash_selected.min(slash_matches.len() - 1);
         match key.code {
             KeyCode::Up => {
                 state.slash_selected = state.slash_selected.saturating_sub(1);
@@ -372,7 +373,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 state.slash_popup_dismissed = Some(state.editor.text().to_owned());
                 return UiAction::None;
             }
-            KeyCode::Enter => {
+            KeyCode::Enter if key.modifiers.is_empty() => {
                 let idx = state.slash_selected.min(slash_matches.len() - 1);
                 let chosen = &slash_matches[idx];
                 if chosen.fills_on_enter() {
@@ -415,6 +416,11 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                     .unwrap_or_default();
                 let popup_visible = !candidates.is_empty() || state.file_index_loading;
                 if popup_visible {
+                    if !candidates.is_empty() {
+                        state.file_popup_selected = state
+                            .file_popup_selected
+                            .min(candidates.len() - 1);
+                    }
                     match key.code {
                         KeyCode::Up if !candidates.is_empty() => {
                             state.file_popup_selected = state.file_popup_selected.saturating_sub(1);
@@ -571,16 +577,19 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         KeyCode::Backspace => {
             state.editor.backspace();
             state.slash_selected = 0;
+            state.file_popup_selected = 0;
             UiAction::None
         }
         KeyCode::Delete => {
             state.editor.delete();
             state.slash_selected = 0;
+            state.file_popup_selected = 0;
             UiAction::None
         }
         KeyCode::Char(ch) => {
             state.editor.insert_char(ch);
             state.slash_selected = 0;
+            state.file_popup_selected = 0;
             UiAction::None
         }
         _ => UiAction::None,

@@ -69,7 +69,7 @@ fn slash_source(item: &SlashMatch) -> String {
 }
 
 fn slash_detail(item: &SlashMatch) -> Vec<String> {
-    let mut lines = vec![slash_label(item)];
+    let mut lines = vec![format!("{} [{}]", slash_label(item), slash_source(item))];
     if let Some(description) = &item.unified.description
         && !description.trim().is_empty()
     {
@@ -378,9 +378,10 @@ pub(crate) fn render_file_popup(
         detail_lines(&[candidates[focused].path.clone()], row_width, detail_capacity)
     };
     let mut visible = candidates.len().min(8).max(1);
+    let loading_extra = usize::from(loading && !candidates.is_empty());
     let mut height = 0u16;
     loop {
-        let content = visible + 1 + detail_rows.len() + 1;
+        let content = visible + loading_extra + 1 + detail_rows.len() + 1;
         height = content as u16 + 2;
         if height <= anchor.y || visible == 1 {
             break;
