@@ -7,6 +7,7 @@ pub(crate) const ERROR_TIER_NOT_ACTIVE: &str = "bridge.error_tier_not_active";
 pub(crate) const ERROR_SELECT_MODEL_FIRST: &str = "bridge.error_select_model_first";
 pub(crate) const ERROR_UNKNOWN_MODE: &str = "bridge.error_unknown_mode";
 pub(crate) const ERROR_FORM_UNAVAILABLE: &str = "bridge.error_form_unavailable";
+pub(crate) const ERROR_COMMAND_QUEUE_FULL: &str = "bridge.error_command_queue_full";
 
 pub(crate) const CLOUD_CONNECTED: &str = "cloud.connected";
 pub(crate) const CLOUD_COMMANDS_HINT: &str = "cloud.commands_hint";

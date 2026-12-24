@@ -139,11 +139,11 @@ pub async fn start_bridge(
                 &task_cancel,
             )
             .await;
+            let _ = status_tx.send(BridgeStatus::Reconnecting);
             if task_cancel.is_cancelled() {
                 break;
             }
             if connected {
-                let _ = status_tx.send(BridgeStatus::Reconnecting);
                 loop {
                     let retry = tokio::select! {
                         _ = task_cancel.cancelled() => break 'outer,
@@ -265,10 +265,25 @@ async fn serve_connection(
                                     }
                                 }
                                 message => {
-                                    let _ = cmd_tx.send(BridgeCommand {
+                                    let command = BridgeCommand {
                                         message,
                                         reply: out_tx.clone(),
-                                    }).await;
+                                    };
+                                    match cmd_tx.try_send(command) {
+                                        Ok(()) => {}
+                                        Err(mpsc::error::TrySendError::Full(command)) => {
+                                            if let Some(request_id) = bridge_request_id(&command.message) {
+                                                let _ = out_tx.try_send(BridgeClientMessage::Response {
+                                                    request_id,
+                                                    ok: false,
+                                                    payload: error_payload(&t!(
+                                                        bridge::ERROR_COMMAND_QUEUE_FULL
+                                                    )),
+                                                });
+                                            }
+                                        }
+                                        Err(mpsc::error::TrySendError::Closed(_)) => return false,
+                                    }
                                 }
                             }
                         }
@@ -286,8 +301,23 @@ async fn serve_connection(
     }
 }
 
+fn bridge_request_id(message: &BridgeServerMessage) -> Option<Uuid> {
+    match message {
+        BridgeServerMessage::SubmitPrompt { request_id, .. }
+        | BridgeServerMessage::CancelTurn { request_id, .. }
+        | BridgeServerMessage::ResolvePermission { request_id, .. }
+        | BridgeServerMessage::ResolveForm { request_id, .. }
+        | BridgeServerMessage::GetForm { request_id, .. }
+        | BridgeServerMessage::SwitchHarness { request_id, .. }
+        | BridgeServerMessage::SetModel { request_id, .. }
+        | BridgeServerMessage::SetThoughtLevel { request_id, .. }
+        | BridgeServerMessage::SetMode { request_id, .. } => Some(*request_id),
+        BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => None,
+    }
+}
+
 fn reconnect_delay(attempt: u32) -> Duration {
-    let base = 500_u64.saturating_mul(1_u64 << attempt.min(5)).min(15_000);
+    let base = 500_u64.saturating_mul(1_u64 << attempt.min(6)).min(15_000);
     let jitter_bound = (base / 2).min(1_000) + 1;
     let jitter = u64::try_from(Uuid::new_v4().as_u128() % u128::from(jitter_bound)).unwrap_or(0);
     Duration::from_millis(base + jitter)
