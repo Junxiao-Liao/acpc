@@ -1,12 +1,10 @@
-use ratatui::Frame;
-use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use rust_i18n::t;
 
+use super::render_form_body::{FormBodyCanvas, FormLine};
 use crate::strings::app;
 use crate::tui_app::form_state::{
     FormState, QuestionFocus, QuestionForm, QuestionItem, QuestionKind,
@@ -17,7 +15,7 @@ use crate::tui_app::theme::{
     text_color, text_faint_color, text_muted_color, text_muted_style, text_strong_style,
     warn_style,
 };
-use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, button_span, render_scrollbar};
+use crate::tui_app::ui_chrome::{HitTarget, button_span};
 
 pub(super) fn question_kind_badge(kind: &QuestionKind) -> std::borrow::Cow<'static, str> {
     match kind {
@@ -52,11 +50,7 @@ pub(super) fn padded_line(
     Line::from(spans)
 }
 
-pub(super) fn push_form_message_lines(
-    lines: &mut Vec<(Line<'static>, Option<HitTarget>)>,
-    message: &str,
-    w: usize,
-) {
+pub(super) fn push_form_message_lines(lines: &mut Vec<FormLine>, message: &str, w: usize) {
     if message.trim().is_empty() {
         return;
     }
@@ -72,11 +66,7 @@ pub(super) fn push_form_message_lines(
     lines.push((Line::raw(""), None));
 }
 
-pub(super) fn push_form_error_lines(
-    lines: &mut Vec<(Line<'static>, Option<HitTarget>)>,
-    error: &str,
-    w: usize,
-) {
+pub(super) fn push_form_error_lines(lines: &mut Vec<FormLine>, error: &str, w: usize) {
     if error.trim().is_empty() {
         return;
     }
@@ -93,7 +83,7 @@ pub(super) fn push_form_error_lines(
 }
 
 pub(super) fn push_other_row(
-    lines: &mut Vec<(Line<'static>, Option<HitTarget>)>,
+    lines: &mut Vec<FormLine>,
     item: &QuestionItem,
     focus: QuestionFocus,
     other_idx: usize,
@@ -150,12 +140,8 @@ pub(super) struct OptionLineSpec<'a> {
     pub picked: bool,
 }
 
-pub(super) fn push_option_lines(
-    lines: &mut Vec<(Line<'static>, Option<HitTarget>)>,
-    spec: OptionLineSpec<'_>,
-    w: usize,
-) {
-    let OptionLineSpec {
+pub(super) fn push_option_lines(lines: &mut Vec<FormLine>, spec: &OptionLineSpec<'_>, w: usize) {
+    let &OptionLineSpec {
         idx,
         glyph,
         label,
@@ -224,15 +210,12 @@ pub(super) fn push_option_lines(
 }
 
 pub(super) fn render_review_body(
-    frame: &mut Frame<'_>,
-    area: Rect,
+    canvas: &mut FormBodyCanvas<'_, '_>,
     qform: &QuestionForm,
     form: &FormState,
-    scrollbar_dragging: bool,
-    hit_map: &mut HitMap,
 ) {
-    let w = area.width as usize;
-    let mut lines: Vec<(Line<'static>, Option<HitTarget>)> = Vec::new();
+    let w = canvas.width();
+    let mut lines: Vec<FormLine> = Vec::new();
     push_form_message_lines(&mut lines, &form.message, w);
     push_form_error_lines(&mut lines, &form.error, w);
     let mut focus_line = 0usize;
@@ -294,34 +277,5 @@ pub(super) fn render_review_body(
         let btn = button_span(label.as_ref(), focused, color);
         lines.push((Line::from(vec![Span::raw("  "), btn]), Some(target)));
     }
-
-    let view_h = area.height as usize;
-    if view_h == 0 {
-        return;
-    }
-    let total = lines.len();
-    let max_scroll = total.saturating_sub(view_h);
-    let mut scroll = qform.scroll.min(max_scroll);
-    if qform.follow_focus {
-        if focus_line < scroll {
-            scroll = focus_line;
-        } else if focus_line >= scroll + view_h {
-            scroll = focus_line.saturating_add(1).saturating_sub(view_h);
-        }
-    }
-    hit_map.push_scroll_zone(area, ScrollZone::Form);
-    let mut rendered = Vec::with_capacity(view_h);
-    for (offset, (line, target)) in lines.into_iter().skip(scroll).take(view_h).enumerate() {
-        if let Some(hit) = target {
-            hit_map.push_target(
-                Rect::new(area.x, area.y + offset as u16, area.width, 1),
-                hit,
-            );
-        }
-        rendered.push(line);
-    }
-    frame.render_widget(Paragraph::new(rendered), area);
-    if let Some(sb) = render_scrollbar(frame, area, total, view_h, scroll, scrollbar_dragging) {
-        hit_map.push_scrollbar(ScrollZone::Form, sb);
-    }
+    canvas.render_scrolled_lines(lines, qform, focus_line);
 }
