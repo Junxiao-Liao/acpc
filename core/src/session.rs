@@ -93,6 +93,10 @@ impl Session {
         &self.controls
     }
 
+    pub(crate) fn uses_forms(&self) -> bool {
+        self.forms
+    }
+
     pub fn approval_policy(&self) -> Option<&str> {
         self.approval_policy.as_deref()
     }
