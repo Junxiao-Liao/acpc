@@ -111,11 +111,15 @@ fn apply_probe_to_tiers(
 
 pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
     match result {
-        BgResult::FileIndexLoaded { outcome } => {
+        BgResult::FileIndexLoaded { scan_id, outcome } => {
+            if scan_id != state.file_scan_generation {
+                return;
+            }
             state.file_index_loading = false;
-            if let Ok(entries) = outcome {
-                state.file_index = Some(std::sync::Arc::new(entries));
-                state.file_index_loaded_at = Some(std::time::Instant::now());
+            state.file_scan_cancel = None;
+            state.file_index_loaded_at = Some(std::time::Instant::now());
+            if let Ok(index) = outcome {
+                state.file_index = Some(std::sync::Arc::new(index));
             }
         }
         BgResult::RegistrySynced { op_id, outcome } => {

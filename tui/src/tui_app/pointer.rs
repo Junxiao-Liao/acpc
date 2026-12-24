@@ -6,6 +6,7 @@ use rust_i18n::t;
 
 use crate::strings::app;
 use crate::tui_app::clipboard::copy_text;
+use crate::tui_app::commands::visible_slash_matches;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer_clicks::dispatch_click;
@@ -41,6 +42,9 @@ pub fn handle_mouse(
             (UiAction::None, false)
         }
         MouseEventKind::ScrollUp => {
+            if scroll_completion_popup(state, mouse.column, mouse.row, -1, metrics) {
+                return (UiAction::None, true);
+            }
             let zone = metrics
                 .hit_map
                 .scroll_zone_at(mouse.column, mouse.row)
@@ -60,6 +64,9 @@ pub fn handle_mouse(
             (UiAction::None, true)
         }
         MouseEventKind::ScrollDown => {
+            if scroll_completion_popup(state, mouse.column, mouse.row, 1, metrics) {
+                return (UiAction::None, true);
+            }
             let zone = metrics
                 .hit_map
                 .scroll_zone_at(mouse.column, mouse.row)
@@ -326,6 +333,59 @@ fn pointer_up(
     pointer.press_origin = None;
     pointer.dragged = false;
     (UiAction::None, true)
+}
+
+fn scroll_completion_popup(
+    state: &mut TuiState,
+    col: u16,
+    row: u16,
+    delta: isize,
+    metrics: &RenderMetrics,
+) -> bool {
+    let Some(target) = metrics.hit_map.hit_test(col, row) else {
+        return false;
+    };
+    match target {
+        HitTarget::SlashItem(_) => {
+            let matches = visible_slash_matches(
+                state.editor.text(),
+                &state.controls,
+                &state.harness,
+                state.slash_popup_dismissed.as_deref(),
+            );
+            if matches.is_empty() {
+                return false;
+            }
+            if delta < 0 {
+                state.slash_selected = state.slash_selected.saturating_sub(1);
+            } else if state.slash_selected + 1 < matches.len() {
+                state.slash_selected += 1;
+            }
+            true
+        }
+        HitTarget::FileCompletion(_) => {
+            let Some(token) = crate::tui_app::file_completion::at_token_at_cursor(
+                state.editor.text(),
+                state.editor.cursor(),
+            ) else {
+                return false;
+            };
+            let Some(index) = state.file_index.as_ref() else {
+                return false;
+            };
+            let count = crate::tui_app::file_completion::match_files(&token.query, index, 8).len();
+            if count == 0 {
+                return false;
+            }
+            if delta < 0 {
+                state.file_popup_selected = state.file_popup_selected.saturating_sub(1);
+            } else if state.file_popup_selected + 1 < count {
+                state.file_popup_selected += 1;
+            }
+            true
+        }
+        _ => false,
+    }
 }
 
 fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics: &RenderMetrics) {

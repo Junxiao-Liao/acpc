@@ -11,8 +11,8 @@ use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use uuid::Uuid;
 
-use crate::tui_app::commands::match_slash_commands;
-use crate::tui_app::composer_commands::dispatch_composer_line;
+use crate::tui_app::commands::visible_slash_matches;
+use crate::tui_app::composer_commands::{dispatch_composer_line, dispatch_slash_selection};
 use crate::tui_app::input_overlays::handle_overlay_key;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render_approval::approval_choices;
@@ -350,7 +350,12 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
         }
     }
 
-    let slash_matches = match_slash_commands(state.editor.text());
+    let slash_matches = visible_slash_matches(
+        state.editor.text(),
+        &state.controls,
+        &state.harness,
+        state.slash_popup_dismissed.as_deref(),
+    );
     if !slash_matches.is_empty() {
         match key.code {
             KeyCode::Up => {
@@ -364,28 +369,29 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                 return UiAction::None;
             }
             KeyCode::Esc => {
-                state.editor.clear();
-                state.slash_selected = 0;
+                state.slash_popup_dismissed = Some(state.editor.text().to_owned());
                 return UiAction::None;
             }
             KeyCode::Enter => {
                 let idx = state.slash_selected.min(slash_matches.len() - 1);
-                let chosen = slash_matches[idx].command;
-                if chosen.completes_on_enter {
-                    state.editor.set_text(format!("{} ", chosen.name));
+                let chosen = &slash_matches[idx];
+                if chosen.fills_on_enter() {
+                    state.editor.set_text(chosen.insert_text());
                     state.slash_selected = 0;
+                    state.slash_popup_dismissed = None;
                     return UiAction::None;
                 }
-                let name = chosen.name;
                 state.editor.clear();
                 state.slash_selected = 0;
-                return dispatch_composer_line(state, name);
+                state.slash_popup_dismissed = None;
+                return dispatch_slash_selection(state, chosen);
             }
             KeyCode::Tab if key.modifiers.is_empty() => {
                 let idx = state.slash_selected.min(slash_matches.len() - 1);
-                let chosen = slash_matches[idx].command.name;
-                state.editor.set_text(format!("{chosen} "));
+                let chosen = slash_matches[idx].insert_text();
+                state.editor.set_text(chosen);
                 state.slash_selected = 0;
+                state.slash_popup_dismissed = None;
                 return UiAction::None;
             }
             _ => {}
@@ -401,18 +407,20 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             if state.file_popup_dismissed.as_ref() != Some(&(token.start, token.query.clone())) {
                 state.file_popup_dismissed = None;
             }
-            if state.file_popup_dismissed.is_none()
-                && let Some(index) = state.file_index.clone()
-            {
-                let candidates =
-                    crate::tui_app::file_completion::match_files(&token.query, &index, 8);
-                if !candidates.is_empty() {
+            if state.file_popup_dismissed.is_none() {
+                let candidates = state
+                    .file_index
+                    .clone()
+                    .map(|index| crate::tui_app::file_completion::match_files(&token.query, &index, 8))
+                    .unwrap_or_default();
+                let popup_visible = !candidates.is_empty() || state.file_index_loading;
+                if popup_visible {
                     match key.code {
-                        KeyCode::Up => {
+                        KeyCode::Up if !candidates.is_empty() => {
                             state.file_popup_selected = state.file_popup_selected.saturating_sub(1);
                             return UiAction::None;
                         }
-                        KeyCode::Down => {
+                        KeyCode::Down if !candidates.is_empty() => {
                             if state.file_popup_selected + 1 < candidates.len() {
                                 state.file_popup_selected += 1;
                             }
@@ -422,7 +430,9 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
                             state.file_popup_dismissed = Some((token.start, token.query.clone()));
                             return UiAction::None;
                         }
-                        KeyCode::Enter | KeyCode::Tab if key.modifiers.is_empty() => {
+                        KeyCode::Enter | KeyCode::Tab
+                            if key.modifiers.is_empty() && !candidates.is_empty() =>
+                        {
                             let idx = state.file_popup_selected.min(candidates.len() - 1);
                             let path = candidates[idx].path.clone();
                             if let Some((text, cursor)) =
@@ -538,6 +548,7 @@ pub fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) 
             let text = state.editor.take_trimmed();
             state.history_index = None;
             state.slash_selected = 0;
+            state.slash_popup_dismissed = None;
             if text.is_empty() {
                 return UiAction::None;
             }

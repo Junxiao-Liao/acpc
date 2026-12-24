@@ -4,8 +4,8 @@ use rust_i18n::t;
 
 use crate::strings::{app, bridge};
 use crate::tui_app::clipboard::copy_text;
-use crate::tui_app::commands::match_slash_commands;
-use crate::tui_app::composer_commands::dispatch_composer_line;
+use crate::tui_app::commands::visible_slash_matches;
+use crate::tui_app::composer_commands::{dispatch_composer_line, dispatch_slash_selection};
 use crate::tui_app::form_input::activate_question_row;
 use crate::tui_app::form_state::{FormLayout, QuestionFocus};
 use crate::tui_app::input::UiAction;
@@ -135,12 +135,47 @@ pub fn dispatch_click(
             UiAction::None
         }
         HitTarget::SlashItem(idx) => {
-            let matches = match_slash_commands(state.editor.text());
-            if let Some(cmd) = matches.get(idx).map(|m| m.command) {
-                let name = cmd.name;
+            let matches = visible_slash_matches(
+                state.editor.text(),
+                &state.controls,
+                &state.harness,
+                state.slash_popup_dismissed.as_deref(),
+            );
+            if let Some(chosen) = matches.get(idx) {
+                if chosen.fills_on_enter() {
+                    state.editor.set_text(chosen.insert_text());
+                    state.slash_selected = 0;
+                    state.slash_popup_dismissed = None;
+                    return UiAction::None;
+                }
                 state.editor.clear();
                 state.slash_selected = 0;
-                return dispatch_composer_line(state, name);
+                state.slash_popup_dismissed = None;
+                return dispatch_slash_selection(state, chosen);
+            }
+            UiAction::None
+        }
+        HitTarget::FileCompletion(idx) => {
+            let Some(token) = crate::tui_app::file_completion::at_token_at_cursor(
+                state.editor.text(),
+                state.editor.cursor(),
+            ) else {
+                return UiAction::None;
+            };
+            let Some(index) = state.file_index.clone() else {
+                return UiAction::None;
+            };
+            let candidates = crate::tui_app::file_completion::match_files(&token.query, &index, 8);
+            if let Some(candidate) = candidates.get(idx)
+                && let Some((text, cursor)) = crate::tui_app::file_completion::accept_completion(
+                    state.editor.text(),
+                    state.editor.cursor(),
+                    &candidate.path,
+                )
+            {
+                state.editor.set_text(text);
+                state.editor.set_cursor(cursor);
+                state.file_popup_selected = 0;
             }
             UiAction::None
         }

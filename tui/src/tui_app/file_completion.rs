@@ -1,10 +1,6 @@
-use std::path::Path;
+use acpc_core::workspace_files::{WorkspaceFileIndex, WorkspaceFileMatch, search_workspace_files};
 
-#[derive(Clone, Debug)]
-pub struct FileCandidate {
-    pub path: String,
-    pub score: usize,
-}
+pub type FileCandidate = WorkspaceFileMatch;
 
 #[derive(Clone, Debug)]
 pub struct AtToken {
@@ -14,7 +10,10 @@ pub struct AtToken {
 }
 
 pub fn at_token_at_cursor(text: &str, cursor: usize) -> Option<AtToken> {
-    let cursor = cursor.min(text.len());
+    let mut cursor = cursor.min(text.len());
+    while !text.is_char_boundary(cursor) {
+        cursor -= 1;
+    }
     let before = &text[..cursor];
     let word_start = before
         .char_indices()
@@ -39,71 +38,12 @@ pub fn at_token_at_cursor(text: &str, cursor: usize) -> Option<AtToken> {
     })
 }
 
-pub fn scan_workspace(root: &Path, cap: usize) -> Vec<String> {
-    let mut entries = Vec::new();
-    let walker = ignore::WalkBuilder::new(root)
-        .hidden(true)
-        .git_ignore(true)
-        .git_global(true)
-        .git_exclude(true)
-        .filter_entry(|entry| {
-            let name = entry.file_name().to_string_lossy();
-            name != ".git" && name != "target" && name != "node_modules"
-        })
-        .build();
-    for entry in walker.flatten() {
-        if entries.len() >= cap {
-            break;
-        }
-        if entry.file_type().is_some_and(|kind| kind.is_file())
-            && let Ok(relative) = entry.path().strip_prefix(root)
-        {
-            entries.push(relative.to_string_lossy().replace('\\', "/"));
-        }
-    }
-    entries
-}
-
-pub fn match_files(query: &str, entries: &[String], limit: usize) -> Vec<FileCandidate> {
-    let needle = query.to_ascii_lowercase();
-    let mut candidates: Vec<FileCandidate> = entries
-        .iter()
-        .filter_map(|path| score_candidate(&needle, path))
-        .collect();
-    candidates.sort_by(|a, b| {
-        a.score
-            .cmp(&b.score)
-            .then_with(|| a.path.len().cmp(&b.path.len()))
-            .then_with(|| a.path.cmp(&b.path))
-    });
-    candidates.truncate(limit);
-    candidates
-}
-
-fn score_candidate(needle: &str, path: &str) -> Option<FileCandidate> {
-    if needle.is_empty() {
-        return Some(FileCandidate {
-            path: path.to_owned(),
-            score: 4,
-        });
-    }
-    let lower = path.to_ascii_lowercase();
-    let filename = lower.rsplit('/').next().unwrap_or(&lower);
-    let score = if filename == needle {
-        0
-    } else if filename.starts_with(needle) {
-        1
-    } else if lower.starts_with(needle) {
-        2
-    } else if lower.contains(needle) {
-        3
-    } else {
-        return None;
-    };
-    Some(FileCandidate {
-        path: path.to_owned(),
-        score,
-    })
+pub fn match_files(
+    query: &str,
+    index: &WorkspaceFileIndex,
+    limit: usize,
+) -> Vec<FileCandidate> {
+    search_workspace_files(index, query, limit)
 }
 
 pub fn accept_completion(text: &str, cursor: usize, path: &str) -> Option<(String, usize)> {
