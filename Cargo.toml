@@ -21,6 +21,8 @@ toml = "0.9"
 dirs = "6"
 axum = { version = "0.8", features = ["json", "tokio", "http1", "ws"] }
 subtle = "2"
+url = "2"
+http-body-util = "0.1"
 jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto"] }
 hmac = "0.12"
 sha2 = "0.10"

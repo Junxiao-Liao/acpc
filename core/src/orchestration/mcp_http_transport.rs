@@ -1,274 +1,174 @@
+use std::error::Error as _;
 use std::sync::Arc;
 
+use axum::body::{Body, to_bytes};
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{Router, any};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use crate::orchestration::control::ControlShared;
 use crate::orchestration::mcp_bridge::{
     MAX_BODY_BYTES, MAX_HEADER_BYTES, MCP_PROTOCOL_VERSIONS, handle_mcp_message,
 };
-use crate::orchestration::mcp_http_policy::{accepts_streamable_response, allowed_local_origin};
+use crate::orchestration::mcp_http_policy::{
+    accepts_streamable_response, allowed_local_origin, bearer_token_matches,
+};
 
-pub(crate) async fn handle_http(
-    mut stream: tokio::net::TcpStream,
+pub(crate) async fn serve(
+    listener: tokio::net::TcpListener,
     shared: Arc<ControlShared>,
 ) -> anyhow::Result<()> {
-    let (read, mut write) = stream.split();
-    let mut reader = BufReader::new(read);
-    let request_bytes = read_bounded_line(&mut reader).await?;
-    if request_bytes.is_empty() {
-        return Ok(());
+    let router = Router::new()
+        .route("/mcp", any(handle_http_request))
+        .fallback(handle_http_request)
+        .with_state(shared);
+    axum::serve(listener, router).await?;
+    Ok(())
+}
+
+async fn handle_http_request(
+    State(shared): State<Arc<ControlShared>>,
+    request: Request,
+) -> Response {
+    let method = request.method().clone();
+    let path = request.uri().path().to_owned();
+    let headers = request.headers().clone();
+    if header_bytes(&headers) > MAX_HEADER_BYTES {
+        return rejection(StatusCode::PAYLOAD_TOO_LARGE, crate::diagnostics::LogLevel::Error);
     }
-    if request_bytes.len() > MAX_HEADER_BYTES {
-        write_http(
-            &mut write,
-            413,
-            "Payload Too Large",
-            b"{}",
-            crate::diagnostics::LogLevel::Error,
-        )
-        .await?;
-        return Ok(());
-    }
-    let request_line = String::from_utf8_lossy(&request_bytes);
-    let mut request_parts = request_line.split_whitespace();
-    let method = request_parts
-        .next()
-        .unwrap_or_default()
-        .to_ascii_uppercase();
-    let path = request_parts.next().unwrap_or_default();
+
     let mut content_length = 0usize;
-    let mut content_length_count = 0usize;
-    let mut chunked_encoding = false;
-    let mut content_type_count = 0usize;
-    let mut authorization_count = 0usize;
-    let mut origin_count = 0usize;
-    let mut protocol_version_count = 0usize;
-    let mut authorized = false;
-    let mut json_content = false;
     let mut invalid_headers = false;
-    let mut invalid_origin = false;
-    let mut unsupported_protocol = false;
-    let mut accept_seen = false;
-    let mut accept_allowed = false;
-    let mut header_bytes = request_line.len();
-    loop {
-        let bytes = read_bounded_line(&mut reader).await?;
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        header_bytes += bytes.len();
-        if header_bytes > MAX_HEADER_BYTES || bytes.len() > MAX_HEADER_BYTES {
-            write_http(
-                &mut write,
-                413,
-                "Payload Too Large",
-                b"{}",
-                crate::diagnostics::LogLevel::Error,
-            )
-            .await?;
-            return Ok(());
-        }
-        let line = String::from_utf8_lossy(&bytes);
-        let trimmed = line.trim_end();
-        if trimmed.is_empty() {
-            break;
-        }
-        let lowercase = trimmed.to_ascii_lowercase();
-        if let Some(value) = lowercase.strip_prefix("content-length:") {
-            content_length_count += 1;
-            match value.trim().parse() {
-                Ok(length) => content_length = length,
-                Err(_) => invalid_headers = true,
-            }
-        }
-        if let Some(value) = lowercase.strip_prefix("transfer-encoding:").map(str::trim)
-            && value.split(',').any(|token| token.trim() == "chunked")
+    let content_length_values: Vec<_> = headers.get_all(header::CONTENT_LENGTH).iter().collect();
+    for value in &content_length_values {
+        match value
+            .to_str()
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
         {
-            chunked_encoding = true;
+            Some(length) => content_length = length,
+            None => invalid_headers = true,
         }
-        if let Some(value) = lowercase.strip_prefix("content-type:").map(str::trim) {
-            content_type_count += 1;
-            json_content = value
+    }
+    let chunked_encoding = headers
+        .get_all(header::TRANSFER_ENCODING)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|value| {
+            value
+                .split(',')
+                .any(|token| token.trim().eq_ignore_ascii_case("chunked"))
+        });
+
+    let content_type_values: Vec<_> = headers.get_all(header::CONTENT_TYPE).iter().collect();
+    let json_content = content_type_values.first().and_then(|value| value.to_str().ok()).is_some_and(
+        |value| {
+            value
                 .split(';')
                 .next()
-                .is_some_and(|media_type| media_type.trim() == "application/json");
-        }
-        if let Some(origin) = lowercase.strip_prefix("origin:").map(str::trim) {
-            origin_count += 1;
-            if !allowed_local_origin(origin) {
-                invalid_origin = true;
-            }
-        }
-        if let Some(version) = lowercase
-            .strip_prefix("mcp-protocol-version:")
-            .map(str::trim)
-        {
-            protocol_version_count += 1;
-            if !MCP_PROTOCOL_VERSIONS.contains(&version) {
-                unsupported_protocol = true;
-            }
-        }
-        if let Some(accept) = lowercase.strip_prefix("accept:").map(str::trim) {
-            accept_seen = true;
+                .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"))
+        },
+    );
+
+    let origin_values: Vec<_> = headers.get_all(header::ORIGIN).iter().collect();
+    let invalid_origin = origin_values.iter().any(|value| {
+        value
+            .to_str()
+            .ok()
+            .is_none_or(|origin| !allowed_local_origin(origin))
+    });
+
+    let protocol_values: Vec<_> = headers.get_all("mcp-protocol-version").iter().collect();
+    let unsupported_protocol = protocol_values.iter().any(|value| {
+        value
+            .to_str()
+            .ok()
+            .is_none_or(|version| !MCP_PROTOCOL_VERSIONS.contains(&version))
+    });
+
+    let mut accept_seen = false;
+    let mut accept_allowed = false;
+    for value in headers.get_all(header::ACCEPT) {
+        accept_seen = true;
+        if let Ok(accept) = value.to_str() {
             accept_allowed |= accepts_streamable_response(accept);
         }
-        let expected = format!("bearer {}", shared.token);
-        if let Some(value) = lowercase.strip_prefix("authorization:").map(str::trim) {
-            authorization_count += 1;
-            if value == expected {
-                authorized = true;
-            }
-        }
     }
-    let bad_framing = if method == "POST" {
+
+    let authorization_values: Vec<_> = headers.get_all(header::AUTHORIZATION).iter().collect();
+    let authorized = authorization_values.len() == 1
+        && authorization_values[0]
+            .to_str()
+            .ok()
+            .is_some_and(|value| bearer_token_matches(value, &shared.token));
+
+    let bad_framing = if method == Method::POST {
         if chunked_encoding {
-            content_length_count > 0
+            !content_length_values.is_empty()
         } else {
-            content_length_count != 1
+            content_length_values.len() != 1
         }
     } else {
-        content_length_count > 1
+        content_length_values.len() > 1
     };
     if bad_framing
-        || content_type_count > 1
-        || authorization_count > 1
-        || origin_count > 1
-        || protocol_version_count > 1
+        || content_type_values.len() > 1
+        || authorization_values.len() > 1
+        || origin_values.len() > 1
+        || protocol_values.len() > 1
     {
         invalid_headers = true;
     }
     if content_length > MAX_BODY_BYTES {
-        write_http(
-            &mut write,
-            413,
-            "Payload Too Large",
-            b"{}",
-            crate::diagnostics::LogLevel::Error,
-        )
-        .await?;
-        return Ok(());
+        return rejection(StatusCode::PAYLOAD_TOO_LARGE, crate::diagnostics::LogLevel::Error);
     }
-    let body = if method == "POST" && chunked_encoding && !invalid_headers {
-        match read_chunked_body(&mut reader).await {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => {
-                write_http(
-                    &mut write,
-                    413,
-                    "Payload Too Large",
-                    b"{}",
-                    crate::diagnostics::LogLevel::Error,
-                )
-                .await?;
-                return Ok(());
-            }
-            Err(_) => {
-                write_http(
-                    &mut write,
-                    400,
-                    "Bad Request",
-                    b"{}",
-                    crate::diagnostics::LogLevel::Error,
-                )
-                .await?;
-                return Ok(());
-            }
+    let body = match to_bytes(request.into_body(), MAX_BODY_BYTES).await {
+        Ok(body) => body,
+        Err(error) => {
+            let status = if error.source().is_some_and(|source| {
+                source.is::<http_body_util::LengthLimitError>()
+            }) {
+                StatusCode::PAYLOAD_TOO_LARGE
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            return rejection(status, crate::diagnostics::LogLevel::Error);
         }
-    } else if content_length > 0 {
-        let mut body = vec![0; content_length];
-        reader.read_exact(&mut body).await?;
-        body
-    } else {
-        Vec::new()
     };
     if invalid_headers {
-        write_http(
-            &mut write,
-            400,
-            "Bad Request",
-            b"{}",
-            crate::diagnostics::LogLevel::Error,
-        )
-        .await?;
-        return Ok(());
+        return rejection(StatusCode::BAD_REQUEST, crate::diagnostics::LogLevel::Error);
     }
     if invalid_origin {
-        write_http(
-            &mut write,
-            403,
-            "Forbidden",
-            b"{}",
-            crate::diagnostics::LogLevel::Error,
-        )
-        .await?;
-        return Ok(());
+        return rejection(StatusCode::FORBIDDEN, crate::diagnostics::LogLevel::Error);
     }
     if unsupported_protocol {
-        write_http(
-            &mut write,
-            400,
-            "Bad Request",
-            b"{}",
-            crate::diagnostics::LogLevel::Debug,
-        )
-        .await?;
-        return Ok(());
+        return rejection(StatusCode::BAD_REQUEST, crate::diagnostics::LogLevel::Debug);
     }
     if accept_seen && !accept_allowed {
-        write_http(
-            &mut write,
-            406,
-            "Not Acceptable",
-            b"{}",
+        return rejection(
+            StatusCode::NOT_ACCEPTABLE,
             crate::diagnostics::LogLevel::Error,
-        )
-        .await?;
-        return Ok(());
+        );
     }
     if path != "/mcp" {
-        write_http(
-            &mut write,
-            404,
-            "Not Found",
-            b"{}",
-            crate::diagnostics::LogLevel::Debug,
-        )
-        .await?;
-        return Ok(());
+        return rejection(StatusCode::NOT_FOUND, crate::diagnostics::LogLevel::Debug);
     }
     if !authorized {
-        write_http(
-            &mut write,
-            401,
-            "Unauthorized",
-            b"{}",
-            crate::diagnostics::LogLevel::Error,
-        )
-        .await?;
-        return Ok(());
+        return rejection(StatusCode::UNAUTHORIZED, crate::diagnostics::LogLevel::Error);
     }
-    if method != "POST" {
-        write_http(
-            &mut write,
-            405,
-            "Method Not Allowed",
-            b"{}",
+    if method != Method::POST {
+        return rejection(
+            StatusCode::METHOD_NOT_ALLOWED,
             crate::diagnostics::LogLevel::Error,
-        )
-        .await?;
-        return Ok(());
+        );
     }
     if !json_content {
-        write_http(
-            &mut write,
-            415,
-            "Unsupported Media Type",
-            b"{}",
+        return rejection(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
             crate::diagnostics::LogLevel::Error,
-        )
-        .await?;
-        return Ok(());
+        );
     }
     let response = match serde_json::from_slice::<Value>(&body) {
         Ok(Value::Array(messages)) => {
@@ -297,89 +197,34 @@ pub(crate) async fn handle_http(
     };
     match response {
         Some(response) => {
-            write_http(
-                &mut write,
-                200,
-                "OK",
-                serde_json::to_string(&response)?.as_bytes(),
-                crate::diagnostics::LogLevel::Error,
-            )
-            .await?;
+            let body = serde_json::to_vec(&response).unwrap_or_else(|_| b"{}".to_vec());
+            (StatusCode::OK, [(header::CONTENT_TYPE, "application/json")], body).into_response()
         }
-        None => {
-            write_http(
-                &mut write,
-                202,
-                "Accepted",
-                b"",
-                crate::diagnostics::LogLevel::Error,
-            )
-            .await?;
-        }
-    }
-    Ok(())
-}
-
-async fn read_chunked_body<R: tokio::io::AsyncRead + Unpin>(
-    reader: &mut BufReader<R>,
-) -> anyhow::Result<Option<Vec<u8>>> {
-    let mut out = Vec::new();
-    loop {
-        let line = read_bounded_line(reader).await?;
-        if line.is_empty() {
-            anyhow::bail!("unexpected eof in chunked body");
-        }
-        let header = String::from_utf8_lossy(&line);
-        let size_hex = header.split(';').next().unwrap_or("").trim();
-        let chunk_len = usize::from_str_radix(size_hex, 16)
-            .map_err(|_| anyhow::anyhow!("invalid chunk size"))?;
-        if chunk_len == 0 {
-            let _ = read_bounded_line(reader).await?;
-            return Ok(Some(out));
-        }
-        if out.len().saturating_add(chunk_len) > MAX_BODY_BYTES {
-            return Ok(None);
-        }
-        let mut chunk = vec![0u8; chunk_len];
-        reader.read_exact(&mut chunk).await?;
-        out.extend_from_slice(&chunk);
-        let crlf = read_bounded_line(reader).await?;
-        if crlf != b"\r\n" && crlf != b"\n" {
-            anyhow::bail!("invalid chunk terminator");
-        }
+        None => (
+            StatusCode::ACCEPTED,
+            [(header::CONTENT_TYPE, "application/json")],
+            Body::empty(),
+        )
+            .into_response(),
     }
 }
 
-async fn read_bounded_line(reader: &mut (impl AsyncBufReadExt + Unpin)) -> anyhow::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    let mut limited = reader.take((MAX_HEADER_BYTES + 1) as u64);
-    limited.read_until(b'\n', &mut bytes).await?;
-    Ok(bytes)
+fn header_bytes(headers: &HeaderMap) -> usize {
+    headers
+        .iter()
+        .map(|(name, value)| name.as_str().len() + value.as_bytes().len() + 4)
+        .sum()
 }
 
-async fn write_http(
-    write: &mut tokio::net::tcp::WriteHalf<'_>,
-    status: u16,
-    reason: &str,
-    body: &[u8],
-    level: crate::diagnostics::LogLevel,
-) -> anyhow::Result<()> {
-    if status >= 400 {
-        crate::diagnostics::log(
-            level,
-            "mcp_bridge",
-            "http_rejection",
-            format!("MCP HTTP request rejected with {status} {reason}"),
-            crate::diagnostics::LogFields::new()
-                .details(json!({"status": status, "reason": reason})),
-        );
-    }
-    let head = format!(
-        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-        body.len()
+fn rejection(status: StatusCode, level: crate::diagnostics::LogLevel) -> Response {
+    let reason = status.canonical_reason().unwrap_or_default();
+    crate::diagnostics::log(
+        level,
+        "mcp_bridge",
+        "http_rejection",
+        format!("MCP HTTP request rejected with {status}"),
+        crate::diagnostics::LogFields::new()
+            .details(json!({"status": status.as_u16(), "reason": reason})),
     );
-    write.write_all(head.as_bytes()).await?;
-    write.write_all(body).await?;
-    write.flush().await?;
-    Ok(())
+    (status, [(header::CONTENT_TYPE, "application/json")], "{}").into_response()
 }

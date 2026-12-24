@@ -1,3 +1,5 @@
+use subtle::ConstantTimeEq;
+
 pub(crate) fn accepts_streamable_response(header: &str) -> bool {
     header.split(',').any(|entry| {
         let mut parts = entry.trim().split(';');
@@ -26,18 +28,37 @@ pub(crate) fn accepts_streamable_response(header: &str) -> bool {
 }
 
 pub(crate) fn allowed_local_origin(origin: &str) -> bool {
-    let lower = origin.to_ascii_lowercase();
-    let Some(rest) = lower
-        .strip_prefix("http://")
-        .or_else(|| lower.strip_prefix("https://"))
-    else {
+    let Ok(url) = url::Url::parse(origin) else {
         return false;
     };
-    let authority = rest.split('/').next().unwrap_or_default();
-    let host = if let Some(ipv6) = authority.strip_prefix('[') {
-        ipv6.split(']').next().unwrap_or_default()
-    } else {
-        authority.split(':').next().unwrap_or_default()
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return false;
+    }
+    let Some(host) = url.host_str().map(|host| host.to_ascii_lowercase()) else {
+        return false;
     };
-    matches!(host, "localhost" | "127.0.0.1" | "::1")
+    matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1")
+}
+
+pub(crate) fn bearer_token_matches(header: &str, expected: &str) -> bool {
+    let mut parts = header.split_whitespace();
+    let Some(scheme) = parts.next() else {
+        return false;
+    };
+    let Some(credentials) = parts.next() else {
+        return false;
+    };
+    if parts.next().is_some() || !scheme.eq_ignore_ascii_case("bearer") {
+        return false;
+    }
+    credentials
+        .as_bytes()
+        .ct_eq(expected.as_bytes())
+        .into()
 }

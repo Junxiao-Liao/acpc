@@ -130,12 +130,7 @@ pub(crate) async fn start_http(
         crate::diagnostics::LogFields::new().details(json!({"port": port, "url": endpoint.url})),
     );
     let task = tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            let shared = Arc::clone(&shared);
-            tokio::spawn(async move {
-                let _ = crate::orchestration::mcp_http_transport::handle_http(stream, shared).await;
-            });
-        }
+        let _ = crate::orchestration::mcp_http_transport::serve(listener, shared).await;
     });
     Ok((endpoint, task))
 }
