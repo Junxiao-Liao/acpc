@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify'
 
 import { renderMarkdown } from './markdownPreview'
 import { renderMermaidSvg } from './mermaidPreview'
-import { renderCsvHtml, renderJsonHtml } from './structuredPreview'
+import { escapeHtml, renderCsvHtml, renderJsonHtml } from './structuredPreview'
 import { STRINGS } from '../strings'
 
 import type { Artifact } from './artifacts'
@@ -61,12 +61,12 @@ function sanitize(source: string, svg: boolean): string {
   return STRINGS.chat.artifacts.svgUnavailableHtml
 }
 
-export function artifactDocument(artifact: Artifact): string {
+export async function artifactDocument(artifact: Artifact): Promise<string> {
   let body: string
   try {
     if (artifact.kind === 'mermaid') {
-      const svg = renderMermaidSvg(artifact.body)
-      body = svg !== null ? sanitize(svg, true) : `<pre><code>${DOMPurify.sanitize(artifact.body, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] })}</code></pre>`
+      const svg = await renderMermaidSvg(artifact.body)
+      body = svg !== null ? sanitize(svg, true) : `<pre><code>${escapeHtml(artifact.body)}</code></pre>`
     } else if (artifact.kind === 'csv') {
       body = sanitize(renderCsvHtml(artifact.body), false)
     } else if (artifact.kind === 'json') {
