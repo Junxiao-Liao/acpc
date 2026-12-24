@@ -1,32 +1,46 @@
 use sha2::{Digest, Sha256};
+
 #[derive(Clone)]
 pub(crate) struct SummaryRecord {
     pub covered_seq: i64,
     pub summary: String,
 }
 
-pub(crate) fn revision_hash(
+pub(crate) fn content_revision_hash(
     instructions: &str,
     notes: &[(String, String)],
-    harness: &str,
-    model: &str,
-    target: &crate::hosted_runtime::Target,
-    budget: &crate::hosted_runtime::ModelBudget,
+    covered_seq: i64,
 ) -> String {
     let encoded = serde_json::to_string(&serde_json::json!({
         "instructions": instructions,
         "notes": notes,
-        "harness": harness,
-        "model": model,
-        "target_image": target.image,
-        "target_command": target.command,
-        "target_args": target.args,
-        "context_tokens": budget.context_tokens,
-        "reserve_tokens": budget.reserve_tokens,
-        "tokenizer": budget.tokenizer,
+        "history_prefix_seq": covered_seq,
     }))
     .unwrap_or_default();
-    format!("v2:{}", hex::encode(Sha256::digest(encoded.as_bytes())))
+    format!("content-v1:{}", hex::encode(Sha256::digest(encoded.as_bytes())))
+}
+
+pub(crate) fn budget_profile_hash(budget: &crate::hosted_runtime::ModelBudget) -> String {
+    budget_profile_values(budget.context_tokens, budget.reserve_tokens)
+}
+
+pub(crate) fn budget_profile_values(context_tokens: usize, reserve_tokens: usize) -> String {
+    let encoded = serde_json::to_string(&serde_json::json!({
+        "context_tokens": context_tokens,
+        "reserve_tokens": reserve_tokens,
+    }))
+    .unwrap_or_default();
+    format!("budget-v1:{}", hex::encode(Sha256::digest(encoded.as_bytes())))
+}
+
+pub(crate) fn expanded_budget_compatible(
+    summarized_context_tokens: usize,
+    summarized_reserve_tokens: usize,
+    current: &crate::hosted_runtime::ModelBudget,
+) -> bool {
+    let summarized = summarized_context_tokens.saturating_sub(summarized_reserve_tokens);
+    let current = current.context_tokens.saturating_sub(current.reserve_tokens);
+    summarized > 0 && current >= summarized
 }
 
 pub(crate) fn index_row_hash(

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::chat_turns::{budget, compaction, context};
+use super::chat_turns::{budget, compaction, context, derived};
 use super::store::{CloudCatalog, SummaryCommit, TurnCommitMeta};
 use super::strings::{
     HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN, HOSTED_CHAT_CAPACITY_NOT_CONFIGURED,
@@ -353,10 +353,20 @@ async fn prepare_prompt(
     ))?;
     Ok(PromptPlan {
         prompt,
-        summary: Some(SummaryCommit {
-            covered_seq: snapshot.exchanges[covered - 1].end_seq,
-            revision_hash: snapshot.revision.clone(),
-            summary: summary_text,
+        summary: Some({
+            let covered_seq = snapshot.exchanges[covered - 1].end_seq;
+            SummaryCommit {
+                covered_seq,
+                content_revision_hash: derived::content_revision_hash(
+                    &snapshot.instructions,
+                    &snapshot.notes,
+                    covered_seq,
+                ),
+                budget_profile_hash: snapshot.budget_profile_hash.clone(),
+                budget_context_tokens: snapshot.budget.context_tokens,
+                budget_reserve_tokens: snapshot.budget.reserve_tokens,
+                summary: summary_text,
+            }
         }),
     })
 }
