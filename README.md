@@ -12,14 +12,15 @@ This is a monorepo of:
 
 ## Architecture conventions
 
-- User-facing UI, CLI, and error text lives outside inline code: Rust crates use `rust-i18n` domain files under `locales/en/` (`<domain>.en.toml`) with per-module string-key constants; the Web and Desktop apps use typed catalogs under `web/src/strings/` and `desktop/strings.cjs`.
+- User-facing UI, CLI, and error text lives outside inline code: Rust crates use `rust-i18n` domain files under `locales/en/` (`<domain>.en.toml`) with per-module string-key constants; the Web and Desktop apps use typed catalogs under `web/src/strings/` and `desktop/src/strings.ts`.
 - Model-facing prompts and delegation tool descriptions live in readable embedded files under `core/prompts/` and `host-server/prompts/`, keeping prompt prose reviewable and cache-stable.
-- Local and hosted SQLite storage uses Toasty models over Turso with forward-only `PRAGMA user_version` migrations in immediate transactions. Raw SQL is limited to the batched event writer and SQLite-specific hot paths; legacy pre-versioned databases upgrade in place without data loss, while newer schema versions are refused cleanly.
+- Local and hosted SQLite storage uses Toasty models over Turso with forward-only `PRAGMA user_version` migrations in immediate transactions. Raw SQL is limited to the database modules (`core/src/db/`, `core/src/local_events/`, `host-server/src/cloud_catalog/`); older and pre-versioned databases upgrade in place without data loss, while newer schema versions are refused.
 
 ## Core features
 
 - **Zero-config, config-only ACP client**: no hardcoded harnesses; sync the official ACP Registry (local `PATH` first, explicit consent for `npx`/`uvx`) or add any custom local ACP command with ACP v2 preferred and v1 fallback
-- **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model/effort preferences, live worker inspection, and hybrid delegation (`Flexible` or `Coordinator` policy over native ACP MCP, shell IPC, or bounded text fallback). The three delegation operations are delegate, resolve review, and cancel: delegate starts one bounded assignment or a parallel batch and returns handles immediately, completed outcomes and pending review tickets are consumed once and automatically delivered back to the parent through the coalescing join loop, cancel is idempotent for terminal handles, and parents join every child before finishing, with resources released at completion. Assignments are persisted in `acpc.db` with bounded runtime timeouts; when a worker dies, the parent surfaces the crash and can resume the assignment through a semantic handoff built from the persisted worker trace and workspace diff, with native ACP session resume used when the harness supports it
+- **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model/effort preferences, and live worker inspection. A parent delegates one bounded assignment or a parallel batch, keeps working, and receives each result or question once it is ready; delegation uses ACP MCP servers, shell IPC, or a bounded text fallback, depending on what the harness supports. The `Flexible` policy lets the lead also work directly; `Coordinator` denies it workspace edits so that it must delegate
+- **Recoverable assignments**: each assignment is stored in `acpc.db` and has a runtime limit (ten minutes by default). When a worker fails, times out, is cancelled, or is lost with `acpc` itself, the parent is told and can resume the assignment in a new worker that starts from the stored trace and the workspace diff. The harness's own session resume is used only when the parent asks for it and the worker did not crash, and otherwise the handoff applies
 - **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` resume, and semantic handoff when activating another harness in `/connect` (or `/switch` in `--plain` mode)
 - **Live remote control & hosted Web PWA**: optional cloud Chats/Projects with sandboxed previews and Web Push, ephemeral Secret Chats, and live-bridged local Agentic Works excluded from cloud persistence
 - **Single [Rust](https://www.rust-lang.org/) core**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/), [Axum](https://github.com/tokio-rs/axum), [React](https://react.dev/), and [Electron](https://www.electronjs.org/)
@@ -77,9 +78,11 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 
 The full-screen TUI has no `/setup`, `/switch`, or standalone `/login` command. `/login` is an alias of `/connect`, while `/model` and `/effort` are pure aliases of `/tiers` with no quick-argument forms. In `--plain` mode, compatibility commands remain available for harness switching, model/effort selection, detail control, and login.
 
-The unified `/` menu in the TUI, Web, and Desktop composers merges built-in commands with top-tier commands exposed by the active harness. Entries carry source badges, fuzzy matching connects abbreviations such as `/mod` with `/model`, inline aliases keep related commands visible together, harness collisions can be disambiguated as `/<harness>:<command>`, and descriptions remain readable through sizing or wrapping instead of meaningless clipping.
+The `/` menu in the TUI, Web, and Desktop composers merges built-in commands with the commands the active lead harness exposes, each labelled with its source. Matching is fuzzy, so `/mod` finds `/tiers` through its `/model` alias. When a harness command has the same name as a built-in, type `/<harness>:<command>` to reach it.
 
-In the composer, typing `@` at the start or after whitespace starts cancellable workspace-file completion in the TUI, Web, and Desktop apps: traversal is `.gitignore`-aware and bounded, nearby subdirectory matches are boosted, fuzzy matching and mouse selection are supported, and accepting a match inserts an `@path` citation without expanding file content. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls prompts persisted across restarts. The workers pane follows topology: always visible in multi-tier orchestration, hidden in solo mode, and reachable from the composer keyboard flow for worker inspection and return navigation.
+In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the last 200 prompts of the workspace across restarts.
+
+The workers pane is visible in multi-tier orchestration and hidden in solo mode. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer.
 
 ## CLI commands
 
@@ -92,7 +95,7 @@ In the composer, typing `@` at the start or after whitespace starts cancellable 
 | `acpc --replay <uuid> [--after-seq <n>]` | Print canonical stored session events as JSONL |
 | `acpc --bridge-host <url>` / `--remote-host <url>` | Bridge a live local session to a hosted server, or open hosted cloud Projects/Chats (`--bridge-token`) |
 | `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Manage ACP Registry and custom local harnesses |
-| `acpc fusion <show\|set>` | Inspect or configure saved 1/2/3-tier orchestration defaults |
+| `acpc fusion <show\|set>` | Inspect or configure saved 1/2/3-tier orchestration defaults, including `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
 | `acpc config <handoff\|add-dir\|clear-dirs>` | Configure mid-session handoff summarization and extra workspace directories |
 | `acpc sessions` | List recent local sessions |
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
@@ -113,7 +116,11 @@ One-shot runs (`-p`/`--prompt` or a positional prompt) have no terminal for a hu
 
 Denials are printed to stderr as they happen. After 20 denials in one run the run aborts (non-zero exit) so agents cannot burn tokens retrying a boundary the operator did not grant. Forms and free-form questions still require a human and are always cancelled.
 
-Interactive sessions are unaffected: the TUI and plain terminal keep the approval policy ladder (Manual, Allow Edits, Auto, Bypass; cycled with `Shift+Tab` or the status-bar mode badge) with per-session "always" grants. `Auto` is shown and selected only when the active harness exposes a native auto approval mode; harnesses without one skip it rather than silently falling back to manual behavior while displaying Auto. As a hardening measure, commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
+Interactive sessions are unaffected: the TUI and plain terminal keep the approval policy ladder (Manual, Allow Edits, Auto, Bypass; cycled with `Shift+Tab` or the status-bar mode badge) with per-session "always" grants. `Auto` is offered only when the active harness has a native auto approval mode; with other harnesses it is skipped, and a saved `Auto` falls back to Manual and is shown as Manual. Commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
+
+## Local history retention
+
+While it runs, `acpc` checks local history at most once a day and deletes sessions beyond the newest 200, sessions created more than 90 days ago, and then the oldest sessions while `acpc.db` exceeds 512 MiB. Sessions that are open anywhere are kept.
 
 ## Diagnostics
 
@@ -122,17 +129,18 @@ Healthy runs write no log files. Genuine failures (harness crashes with their ca
 Opt-in verbose diagnostics:
 
 - `--log-file <path>` or `ACPC_LOG=error|warn|info|debug|trace` — full structured lifecycle logs (orchestration, approvals, MCP bridge) as JSONL; with `ACPC_LOG` alone the file is `<data-dir>/logs/acpc.jsonl`
-- `--trace-acp` or `ACPC_LOG_ACP=1` — redacted ACP frames per connection in `<data-dir>/logs/acp-wire-<connection-id>.jsonl`; rows include the native session ID once known.
+- `--trace-acp` or `ACPC_LOG_ACP=1` — redacted ACP frames per connection in `<data-dir>/logs/acp-wire-<connection-id>.jsonl`; rows include the native session ID once known. Files are keyed by connection because harnesses can share a native session ID, and only the newest eight are kept, at most 8 MiB each
 
 All diagnostic output is secret-redacted (bearer tokens, bridge tokens, credential fields) before it reaches any file or failure report, and never writes to the terminal.
 
 ## Development checks
 
-Build the workspace (including the compiled ACP fixture) before running the Rust end-to-end suite. The strict static gates are:
+Build the workspace (including the compiled ACP fixture) before running the Rust end-to-end suite. The gates are:
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --locked --all-targets -- -D warnings
+cargo clippy --locked -p acpc-host-server --no-default-features --all-targets -- -D warnings
 cargo clippy --locked -p acpc-host-server --features cloud-catalog --all-targets -- -D warnings
 cargo build --workspace --locked
 cargo nextest run --locked -p acpc-e2e --no-fail-fast
@@ -140,12 +148,12 @@ npm --prefix web run lint
 npm --prefix desktop run lint
 ```
 
-The end-to-end crate is feature-mirrored: reusable harness, process, PTY, fixture, and host support lives in `e2e/src/`, integration suites live in `e2e/tests/`, and `code_rules` enforces the repository architecture, boundary, disk-safety, locale, and file-shape contracts. CI runs the Rust suite, including `code_rules`, on Linux, macOS, and Windows. Web linting combines Biome with `tsc --noEmit`; desktop linting applies the same Biome contracts plus strict checked JavaScript/TypeScript compilation. Deployment probes live under `deploy/`; the repository has no root `checks/` grab-bag or Python test harness.
+`e2e/src/` holds the shared harness, process, PTY and host support. `e2e/tests/` has one test target per feature (`disk`, `host`, `hosted`, `orchestration`, `session`, `tui`) and `code_rules`, which enforces architecture boundaries, disk safety, locale keys, and file size and layout limits. CI runs the whole Rust suite on Linux, macOS, and Windows. Web and desktop linting combines Biome with `tsc --noEmit`; their Playwright checks live in `web/checks/` and `desktop/checks/`.
 
-On Linux, run the real `lh` checks for parallel workers, native resume, and remembered model effort with `ACPC_LH_BIN` pointing to an absolute path to a local build or release:
+Checks against real harnesses are ignored by default. To check parallel workers, native resume, and remembered model effort with `lh`, point `ACPC_LH_BIN` at an absolute path to a local build or release:
 
 ```sh
-ACPC_LH_BIN=/path/to/lh cargo nextest run --locked -p acpc-e2e --test released_harnesses --run-ignored only -E 'test(/(^|::)lh_/)'
+ACPC_LH_BIN=/path/to/lh cargo nextest run --locked -p acpc-e2e --test host --run-ignored only -E 'test(/(^|::)lh_/)'
 ```
 
-The tests install local fixture providers in temporary home directories. CI runs them against the pinned `lh` release in a loopback-only network namespace. For Codex resume and delegation, set `ACPC_CODEX_BIN=/path/to/codex-acp` and select `test(/(^|::)codex_/)`. To check mixed Codex and `lh` delegation, set both variables and select `test(/(^|::)mixed_/)`.
+For Codex resume and delegation, set `ACPC_CODEX_BIN=/path/to/codex-acp` and select `test(/(^|::)codex_/)`. To check mixed Codex and `lh` delegation, set both variables and select `test(/(^|::)mixed_/)`. The tests install local fixture providers in temporary home directories; CI runs them on Linux against pinned releases in a loopback-only network namespace.
