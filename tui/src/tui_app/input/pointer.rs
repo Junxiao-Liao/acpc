@@ -1,3 +1,6 @@
+use super::completion_popup::{
+    current_file_token, current_slash_matches, matching_files, step_popup_selection,
+};
 use super::pointer_scroll::{
     point_in_transcript, scroll_zone_by, set_zone_scroll, transcript_pos, update_selection,
 };
@@ -9,7 +12,6 @@ use rust_i18n::t;
 
 use crate::strings::app;
 use crate::tui_app::clipboard::copy_text;
-use crate::tui_app::commands::visible_slash_matches;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::pointer_clicks::dispatch_click;
 use crate::tui_app::screen_selection::{ScreenSelection, extract_screen_text};
@@ -286,7 +288,7 @@ fn pointer_up(
             } else {
                 Some((now, pending.clone()))
             };
-            let action = dispatch_click(state, pending, is_double, metrics, col, row);
+            let action = dispatch_click(state, &pending, is_double, metrics, col, row);
             return (action, true);
         }
         return (UiAction::None, true);
@@ -349,44 +351,22 @@ fn scroll_completion_popup(
     };
     match target {
         HitTarget::SlashItem(_) => {
-            let matches = visible_slash_matches(
-                state.composer.editor.text(),
-                &state.session.controls,
-                &state.session.harness,
-                state.composer.slash_popup_dismissed.as_deref(),
-            );
-            if matches.is_empty() {
-                return false;
-            }
-            state.composer.slash_selected = state.composer.slash_selected.min(matches.len() - 1);
-            if delta < 0 {
-                state.composer.slash_selected = state.composer.slash_selected.saturating_sub(1);
-            } else if state.composer.slash_selected + 1 < matches.len() {
-                state.composer.slash_selected += 1;
-            }
-            true
-        }
-        HitTarget::FileCompletion(_) => {
-            let Some(token) = crate::tui_app::file_completion::at_token_at_cursor(
-                state.composer.editor.text(),
-                state.composer.editor.cursor(),
-            ) else {
-                return false;
-            };
-            let Some(index) = state.composer.file_index.as_ref() else {
-                return false;
-            };
-            let count = crate::tui_app::file_completion::match_files(&token.query, index, 8).len();
+            let count = current_slash_matches(state).len();
             if count == 0 {
                 return false;
             }
-            state.composer.file_popup_selected = state.composer.file_popup_selected.min(count - 1);
-            if delta < 0 {
-                state.composer.file_popup_selected =
-                    state.composer.file_popup_selected.saturating_sub(1);
-            } else if state.composer.file_popup_selected + 1 < count {
-                state.composer.file_popup_selected += 1;
+            let selected = state.composer.slash_selected.min(count - 1);
+            state.composer.slash_selected = step_popup_selection(selected, count, delta);
+            true
+        }
+        HitTarget::FileCompletion(_) => {
+            let count = current_file_token(state)
+                .map_or(0, |token| matching_files(state, &token.query).len());
+            if count == 0 {
+                return false;
             }
+            let selected = state.composer.file_popup_selected.min(count - 1);
+            state.composer.file_popup_selected = step_popup_selection(selected, count, delta);
             true
         }
         _ => false,

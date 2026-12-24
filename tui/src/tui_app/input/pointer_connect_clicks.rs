@@ -25,7 +25,7 @@ pub(crate) fn is_connect_target(target: &HitTarget) -> bool {
 
 pub(crate) fn dispatch_connect_click(
     state: &mut TuiState,
-    target: HitTarget,
+    target: &HitTarget,
     is_double: bool,
     metrics: &RenderMetrics,
     col: u16,
@@ -62,7 +62,7 @@ pub(crate) fn dispatch_connect_click(
             }
             UiAction::None
         }
-        HitTarget::ConnectConfiguredRow(idx) => {
+        &HitTarget::ConnectConfiguredRow(idx) => {
             if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
                 let was_selected = connect.active_pane == ConnectPane::Configured
                     && connect.left_selected == idx + 2;
@@ -78,7 +78,7 @@ pub(crate) fn dispatch_connect_click(
             }
             UiAction::None
         }
-        HitTarget::ConnectRegistryRow(idx) => {
+        &HitTarget::ConnectRegistryRow(idx) => {
             if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
                 let was_selected =
                     connect.active_pane == ConnectPane::Registry && connect.right_selected == idx;
@@ -127,7 +127,7 @@ pub(crate) fn dispatch_connect_click(
 
 pub(crate) fn dispatch_connect_form_click(
     state: &mut TuiState,
-    target: HitTarget,
+    target: &HitTarget,
     metrics: &RenderMetrics,
     col: u16,
 ) -> Option<UiAction> {
@@ -137,38 +137,7 @@ pub(crate) fn dispatch_connect_form_click(
     match target {
         HitTarget::FormField(idx) => {
             if let Some(form) = connect.form.as_mut() {
-                let target_slot = match idx {
-                    0 => 0,
-                    1 => 1,
-                    4 => 2,
-                    2 => 4,
-                    3 => 5,
-                    5 => {
-                        form.consumer_subscription = !form.consumer_subscription;
-                        6
-                    }
-                    _ => form.focused,
-                };
-                let max = form.focus_slots().len().saturating_sub(1);
-                form.focused = target_slot.min(max);
-                if let Some(rect) = metrics.hit_map.rect_for_target(&HitTarget::FormField(idx)) {
-                    let width = rect.width.saturating_sub(24).max(12) as usize;
-                    let cursor_col = col.saturating_sub(rect.x + 20) as usize;
-                    match idx {
-                        0 => form
-                            .command_line
-                            .move_cursor_to_visual_col(width, cursor_col),
-                        1 => form
-                            .default_model
-                            .move_cursor_to_visual_col(width, cursor_col),
-                        2 => form
-                            .id_override
-                            .move_cursor_to_visual_col(width, cursor_col),
-                        3 => form.env.move_cursor_to_visual_col(width, cursor_col),
-                        4 => form.login.move_cursor_to_visual_col(width, cursor_col),
-                        _ => {}
-                    }
-                }
+                click_connect_form_field(form, *idx, metrics, col);
             }
             Some(UiAction::None)
         }
@@ -197,4 +166,35 @@ pub(crate) fn dispatch_connect_form_click(
         }
         _ => None,
     }
+}
+
+fn click_connect_form_field(form: &mut HarnessForm, idx: usize, metrics: &RenderMetrics, col: u16) {
+    let slot = match idx {
+        0 => 0,
+        1 => 1,
+        4 => 2,
+        2 => 4,
+        3 => 5,
+        5 => {
+            form.consumer_subscription = !form.consumer_subscription;
+            6
+        }
+        _ => form.focused,
+    };
+    form.focused = slot.min(form.focus_slots().len().saturating_sub(1));
+    let Some(rect) = metrics.hit_map.rect_for_target(&HitTarget::FormField(idx)) else {
+        return;
+    };
+    let input = match idx {
+        0 => &mut form.command_line,
+        1 => &mut form.default_model,
+        2 => &mut form.id_override,
+        3 => &mut form.env,
+        4 => &mut form.login,
+        _ => return,
+    };
+    input.move_cursor_to_visual_col(
+        rect.width.saturating_sub(24).max(12) as usize,
+        col.saturating_sub(rect.x + 20) as usize,
+    );
 }

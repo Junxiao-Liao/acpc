@@ -48,7 +48,7 @@ pub(super) fn scroll_zone_by(
             }
         }
         ScrollZone::Workers => {
-            state.streaming.workers_scroll = apply(state.streaming.workers_scroll)
+            state.streaming.workers_scroll = apply(state.streaming.workers_scroll);
         }
         ScrollZone::ConnectLeft => {
             if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {

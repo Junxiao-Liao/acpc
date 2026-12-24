@@ -100,32 +100,31 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
     }
 
     let rows = screen.rows();
-    if rows.is_empty() {
+    let last = rows.len().saturating_sub(1);
+    let Some(&focused) = rows.get(screen.focused.min(last)) else {
         state.overlay.overlay = Some(Overlay::Tiers(screen));
         return UiAction::None;
-    }
-    let count = rows.len();
-    screen.focused = screen.focused.min(count - 1);
-    let focused = rows[screen.focused];
+    };
+    screen.focused = screen.focused.min(last);
 
     match key.code {
         KeyCode::Up => {
             screen.focused = screen.focused.saturating_sub(1);
         }
         KeyCode::Down => {
-            screen.focused = (screen.focused + 1).min(count - 1);
+            screen.focused = (screen.focused + 1).min(last);
         }
         KeyCode::PageUp => {
             screen.focused = screen.focused.saturating_sub(8);
         }
         KeyCode::PageDown => {
-            screen.focused = (screen.focused + 8).min(count - 1);
+            screen.focused = (screen.focused + 8).min(last);
         }
         KeyCode::Home => {
             screen.focused = 0;
         }
         KeyCode::End => {
-            screen.focused = count - 1;
+            screen.focused = last;
         }
         KeyCode::Left => {
             step_row_value(&mut screen, focused, -1);
@@ -134,27 +133,7 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
             step_row_value(&mut screen, focused, 1);
         }
         KeyCode::Enter | KeyCode::Char(' ') => {
-            let action = activate_row(&mut screen, focused);
-            if let TiersKeyOutcome::Picker(picker) = action {
-                let probe = picker.loading.then(|| picker.harness_id.clone());
-                let probe_model = picker.highlighted_model_id();
-                let mut picker = picker;
-                if probe.is_some() {
-                    picker.probing_model = probe_model.clone();
-                }
-                picker.return_overlay = Some(Box::new(Overlay::Tiers(screen)));
-                state.overlay.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
-                return probe.map_or(UiAction::None, |harness_id| {
-                    UiAction::ProbeActiveHarnessForPicker {
-                        harness_id,
-                        model_id: probe_model,
-                    }
-                });
-            }
-            if let TiersKeyOutcome::Action(action) = action {
-                state.overlay.overlay = Some(Overlay::Tiers(screen));
-                return action;
-            }
+            return activate_tiers_row(state, screen, focused);
         }
         _ => {}
     }
@@ -162,7 +141,45 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
     UiAction::None
 }
 
-pub(crate) enum TiersKeyOutcome {
+pub(crate) fn activate_tiers_row(
+    state: &mut TuiState,
+    mut screen: Box<TiersScreen>,
+    row: TiersRow,
+) -> UiAction {
+    match activate_row(&mut screen, row) {
+        TiersRowOutcome::None => {
+            state.overlay.overlay = Some(Overlay::Tiers(screen));
+            UiAction::None
+        }
+        TiersRowOutcome::Action(action) => {
+            state.overlay.overlay = Some(Overlay::Tiers(screen));
+            action
+        }
+        TiersRowOutcome::Picker(picker) => open_tiers_model_picker(state, screen, picker),
+    }
+}
+
+fn open_tiers_model_picker(
+    state: &mut TuiState,
+    screen: Box<TiersScreen>,
+    mut picker: ModelPickerState,
+) -> UiAction {
+    let action = if picker.loading {
+        let model_id = picker.highlighted_model_id();
+        picker.probing_model = model_id.clone();
+        UiAction::ProbeActiveHarnessForPicker {
+            harness_id: picker.harness_id.clone(),
+            model_id,
+        }
+    } else {
+        UiAction::None
+    };
+    picker.return_overlay = Some(Box::new(Overlay::Tiers(screen)));
+    state.overlay.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
+    action
+}
+
+enum TiersRowOutcome {
     None,
     Action(UiAction),
     Picker(ModelPickerState),
@@ -212,7 +229,7 @@ fn handle_dropdown_key(screen: &mut TiersScreen, dropdown: HarnessDropdown, key:
     }
 }
 
-fn set_tier_harness(screen: &mut TiersScreen, tier: Tier, harness_id: String) {
+pub(crate) fn set_tier_harness(screen: &mut TiersScreen, tier: Tier, harness_id: String) {
     if screen.draft.harness(tier) == harness_id {
         return;
     }
@@ -297,24 +314,24 @@ fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize) {
     }
 }
 
-fn activate_row(screen: &mut TiersScreen, row: TiersRow) -> TiersKeyOutcome {
+fn activate_row(screen: &mut TiersScreen, row: TiersRow) -> TiersRowOutcome {
     match row {
         TiersRow::Mode => {
             let modes = [TierMode::Solo, TierMode::TwoTier, TierMode::ThreeTier];
             screen.draft.tier_mode = step_cycle(&modes, screen.draft.tier_mode, 1);
             screen.clamp_focus();
-            TiersKeyOutcome::None
+            TiersRowOutcome::None
         }
         TiersRow::Delegation => {
             let policies = [DelegationPolicy::Flexible, DelegationPolicy::Coordinator];
             screen.draft.delegation_policy =
                 step_cycle(&policies, screen.draft.delegation_policy, 1);
-            TiersKeyOutcome::None
+            TiersRowOutcome::None
         }
         TiersRow::DelegationTimeout => {
             screen.draft.delegation_timeout_secs =
                 step_delegation_timeout(screen.draft.delegation_timeout_secs, 1);
-            TiersKeyOutcome::None
+            TiersRowOutcome::None
         }
         TiersRow::TierHarness(tier) => {
             let current = screen.draft.harness(tier);
@@ -328,36 +345,36 @@ fn activate_row(screen: &mut TiersScreen, row: TiersRow) -> TiersKeyOutcome {
                 selected,
                 scroll: 0,
             });
-            TiersKeyOutcome::None
+            TiersRowOutcome::None
         }
         TiersRow::TierModel(tier) => {
             let harness_id = screen.draft.harness(tier).to_owned();
             if harness_id.is_empty() {
-                return TiersKeyOutcome::None;
+                return TiersRowOutcome::None;
             }
             let picker = build_tier_model_picker(screen, tier, &harness_id);
-            TiersKeyOutcome::Picker(picker)
+            TiersRowOutcome::Picker(picker)
         }
         TiersRow::TierEffort(_) => {
             step_row_value(screen, row, 1);
-            TiersKeyOutcome::None
+            TiersRowOutcome::None
         }
         TiersRow::DefaultModel(index) => {
             let Some((id, harness)) = screen.configured.get(index) else {
-                return TiersKeyOutcome::None;
+                return TiersRowOutcome::None;
             };
             let picker = build_default_model_picker(screen, index, id, harness);
-            TiersKeyOutcome::Picker(picker)
+            TiersRowOutcome::Picker(picker)
         }
         TiersRow::DefaultEffort(index) => {
             step_row_value(screen, TiersRow::DefaultEffort(index), 1);
-            TiersKeyOutcome::None
+            TiersRowOutcome::None
         }
         TiersRow::ProbeModels(index) => {
             let Some((id, harness)) = screen.configured.get(index) else {
-                return TiersKeyOutcome::None;
+                return TiersRowOutcome::None;
             };
-            TiersKeyOutcome::Action(UiAction::ProbeHarness {
+            TiersRowOutcome::Action(UiAction::ProbeHarness {
                 label: id.clone(),
                 harness_id: Some(id.clone()),
                 harness: harness.clone(),
