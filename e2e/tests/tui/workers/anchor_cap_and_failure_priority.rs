@@ -13,61 +13,63 @@ pub fn delegate_batch(tasks: &[(&str, &str)]) -> Step {
     })
 }
 
+fn batch_then_failing_lead_prompts() -> Vec<PromptScript> {
+    vec![
+        script(vec![
+            lead_usage(),
+            delegate_batch(&[
+                ("w1", "batch task 1"),
+                ("w2", "batch task 2"),
+                ("w3", "batch task 3"),
+                ("w4", "batch task 4"),
+            ]),
+            finish(),
+        ]),
+        script(vec![
+            Step::ExpectPromptContains {
+                text: "ACPC SUBAGENT UPDATE".into(),
+            },
+            lead_usage(),
+            delegate("w5", "fail worker"),
+            finish(),
+        ]),
+        script(vec![
+            Step::ExpectPromptContains {
+                text: "ACPC SUBAGENT UPDATE".into(),
+            },
+            lead_usage(),
+            text("lead-final: results synthesis"),
+            finish(),
+        ]),
+    ]
+}
+
+fn batch_worker_steps() -> Vec<Step> {
+    vec![
+        worker_thought(),
+        worker_tool("running"),
+        worker_usage(),
+        worker_tool("completed"),
+        Step::Chunks {
+            pieces: vec!["batch-done: {{task}}".into()],
+            message_id: Some("{{task}}".into()),
+        },
+        Step::Update {
+            update: json!({
+                "sessionUpdate": "agent_message",
+                "messageId": "fail worker",
+                "content": Value::Null,
+            }),
+        },
+        finish(),
+    ]
+}
+
 #[tokio::test]
 async fn anchor_cap_and_failure_priority() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    let lead = lead_scenario(
-        &world,
-        vec![
-            script(vec![
-                lead_usage(),
-                delegate_batch(&[
-                    ("w1", "batch task 1"),
-                    ("w2", "batch task 2"),
-                    ("w3", "batch task 3"),
-                    ("w4", "batch task 4"),
-                ]),
-                finish(),
-            ]),
-            script(vec![
-                Step::ExpectPromptContains {
-                    text: "ACPC SUBAGENT UPDATE".into(),
-                },
-                lead_usage(),
-                delegate("w5", "fail worker"),
-                finish(),
-            ]),
-            script(vec![
-                Step::ExpectPromptContains {
-                    text: "ACPC SUBAGENT UPDATE".into(),
-                },
-                lead_usage(),
-                text("lead-final: results synthesis"),
-                finish(),
-            ]),
-        ],
-    );
-    let worker = worker_scenario(
-        &world,
-        vec![
-            worker_thought(),
-            worker_tool("running"),
-            worker_usage(),
-            worker_tool("completed"),
-            Step::Chunks {
-                pieces: vec!["batch-done: {{task}}".into()],
-                message_id: Some("{{task}}".into()),
-            },
-            Step::Update {
-                update: json!({
-                    "sessionUpdate": "agent_message",
-                    "messageId": "fail worker",
-                    "content": Value::Null,
-                }),
-            },
-            finish(),
-        ],
-    );
+    let lead = lead_scenario(&world, batch_then_failing_lead_prompts());
+    let worker = worker_scenario(&world, batch_worker_steps());
     let main = main_scenario(&world);
     seed_harnesses(
         &world,

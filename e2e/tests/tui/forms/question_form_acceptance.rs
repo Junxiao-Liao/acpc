@@ -50,7 +50,7 @@ async fn complete_single_question(pty: &PtySessionHandle) -> anyhow::Result<()> 
     Ok(())
 }
 
-async fn complete_multi_question(pty: &PtySessionHandle) -> anyhow::Result<()> {
+async fn answer_storage_question_with_custom_choice(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write_str("question test\r")?;
     wait_screen(pty, "Which storage engine?", 6).await?;
     wait_screen(pty, "1-9/Enter select", 6).await?;
@@ -88,6 +88,10 @@ async fn complete_multi_question(pty: &PtySessionHandle) -> anyhow::Result<()> {
     settle(80).await;
     pty.write_str("\r")?;
     wait_screen(pty, "Target platforms?", 5).await?;
+    Ok(())
+}
+
+async fn answer_platform_question_with_note(pty: &PtySessionHandle) -> anyhow::Result<()> {
     let screen = pty.screen_text();
     assert!(
         screen.contains("Multiple choice"),
@@ -120,20 +124,10 @@ async fn complete_multi_question(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write_str("\r")?;
     settle(80).await;
     pty.write(TAB)?;
-    wait_screen(pty, "Review answers", 5).await?;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains("custom storage"),
-        "custom Other missing from review:\n{screen}"
-    );
-    settle(300).await;
-    pty.write_str("\r")?;
-    wait_screen(
-        pty,
-        "q:custom storage:storage note:linux,macos:platform note",
-        6,
-    )
-    .await?;
+    Ok(())
+}
+
+fn assert_custom_answers_summarized(pty: &PtySessionHandle) {
     let flat = flat_screen(pty);
     assert!(
         flat.contains("Which storage engine?: custom storage"),
@@ -150,6 +144,26 @@ async fn complete_multi_question(pty: &PtySessionHandle) -> anyhow::Result<()> {
         "custom Other summary used the companion field title:\n{}",
         pty.screen_text()
     );
+}
+
+async fn complete_multi_question(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    answer_storage_question_with_custom_choice(pty).await?;
+    answer_platform_question_with_note(pty).await?;
+    wait_screen(pty, "Review answers", 5).await?;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("custom storage"),
+        "custom Other missing from review:\n{screen}"
+    );
+    settle(300).await;
+    pty.write_str("\r")?;
+    wait_screen(
+        pty,
+        "q:custom storage:storage note:linux,macos:platform note",
+        6,
+    )
+    .await?;
+    assert_custom_answers_summarized(pty);
     Ok(())
 }
 

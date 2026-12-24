@@ -8,11 +8,11 @@ pub async fn seed_history_boundary(data_dir: &Path, cwd: &str, count: i64) -> an
     ];
     for _seq in 3..(count - 1) {
         events.push(agent_update(
-            json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "x"}}),
+            &json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "x"}}),
         ));
     }
     events.push(agent_update(
-        json!({"sessionUpdate": "agent_message", "content": {"type": "text", "text": format!("boundary-{count}")}}),
+        &json!({"sessionUpdate": "agent_message", "content": {"type": "text", "text": format!("boundary-{count}")}}),
     ));
     events.push(json!({"kind": "prompt_finished"}));
     insert_seed(data_dir, &session_id, cwd, now_ms() + count, events).await

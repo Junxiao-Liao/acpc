@@ -76,6 +76,48 @@ pub fn steering_variant_scenario(
     scenario
 }
 
+fn assert_steered_prompt_joined_active_turn(events: &[(String, Value)]) {
+    let submitted = submitted_rows(events);
+    assert_eq!(
+        submitted.len(),
+        13,
+        "expected steered turn plus replay filler submissions: {events:?}"
+    );
+    assert_eq!(
+        submitted[0].get("text").and_then(Value::as_str),
+        Some("slow steer"),
+        "unexpected first submission: {submitted:?}"
+    );
+    assert_eq!(
+        submitted[1].get("text").and_then(Value::as_str),
+        Some("mid correction"),
+        "unexpected steered submission: {submitted:?}"
+    );
+    let first_turn = submitted[0].get("turn_id").and_then(Value::as_str);
+    assert!(
+        first_turn.is_some() && first_turn == submitted[1].get("turn_id").and_then(Value::as_str),
+        "steered input did not join the active turn: {submitted:?}"
+    );
+    assert_eq!(
+        submitted[1].get("steered").and_then(Value::as_bool),
+        Some(true),
+        "steering metadata missing: {submitted:?}"
+    );
+    let source_turn = submitted[1].get("source_turn_id").and_then(Value::as_str);
+    assert!(
+        source_turn.is_some() && source_turn != first_turn,
+        "steered source queue metadata missing: {submitted:?}"
+    );
+    let cancelled = events
+        .iter()
+        .filter(|(kind, _)| kind == "prompt_cancel_requested" || kind == "prompt_cancelled")
+        .count();
+    assert_eq!(
+        cancelled, 0,
+        "native steering cancelled the active turn: {events:?}"
+    );
+}
+
 pub async fn run_mid_turn_steering(variant: SteerTransport) -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let marker = world.path("steer-turn-active");
@@ -128,45 +170,7 @@ pub async fn run_mid_turn_steering(variant: SteerTransport) -> anyhow::Result<()
     );
 
     let events = session_event_rows(&world.data_dir).await?;
-    let submitted = submitted_rows(&events);
-    assert_eq!(
-        submitted.len(),
-        13,
-        "expected steered turn plus replay filler submissions: {events:?}"
-    );
-    assert_eq!(
-        submitted[0].get("text").and_then(Value::as_str),
-        Some("slow steer"),
-        "unexpected first submission: {submitted:?}"
-    );
-    assert_eq!(
-        submitted[1].get("text").and_then(Value::as_str),
-        Some("mid correction"),
-        "unexpected steered submission: {submitted:?}"
-    );
-    let first_turn = submitted[0].get("turn_id").and_then(Value::as_str);
-    assert!(
-        first_turn.is_some() && first_turn == submitted[1].get("turn_id").and_then(Value::as_str),
-        "steered input did not join the active turn: {submitted:?}"
-    );
-    assert_eq!(
-        submitted[1].get("steered").and_then(Value::as_bool),
-        Some(true),
-        "steering metadata missing: {submitted:?}"
-    );
-    let source_turn = submitted[1].get("source_turn_id").and_then(Value::as_str);
-    assert!(
-        source_turn.is_some() && source_turn != first_turn,
-        "steered source queue metadata missing: {submitted:?}"
-    );
-    let cancelled = events
-        .iter()
-        .filter(|(kind, _)| kind == "prompt_cancel_requested" || kind == "prompt_cancelled")
-        .count();
-    assert_eq!(
-        cancelled, 0,
-        "native steering cancelled the active turn: {events:?}"
-    );
+    assert_steered_prompt_joined_active_turn(&events);
     world.assert_clean_fixture();
     Ok(())
 }

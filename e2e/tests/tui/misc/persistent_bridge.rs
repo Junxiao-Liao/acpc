@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::support::*;
 
 pub async fn wait_bridge_registration(
@@ -51,7 +53,7 @@ pub async fn exit_bridge_tui(pty: PtySessionHandle, label: &str) -> anyhow::Resu
     Ok(())
 }
 
-pub fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> anyhow::Result<()> {
+pub fn copy_dir_all(src: &Path, dst: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
@@ -62,6 +64,75 @@ pub fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> anyhow::Res
             std::fs::copy(entry.path(), &target)?;
         }
     }
+    Ok(())
+}
+
+async fn assert_bridge_settings_enabled(data_dir: &Path, origin: &str) -> anyhow::Result<()> {
+    let connection = acpc_e2e::db_fixtures::connect(data_dir).await?;
+    let mut rows = connection
+        .query(
+            "SELECT bridge_origin, bridge_enabled FROM local_settings WHERE id = 1",
+            (),
+        )
+        .await?;
+    let row = rows.next().await?.context("local_settings row missing")?;
+    let stored_origin: String = row.get(0)?;
+    let enabled: i64 = row.get(1)?;
+    ensure!(
+        stored_origin == origin && enabled == 1,
+        "bridge settings not persisted: {stored_origin} enabled={enabled}"
+    );
+
+    Ok(())
+}
+
+#[cfg(unix)]
+fn assert_owner_only_token_file(token_path: &Path) -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(token_path)?.permissions().mode() & 0o777;
+    ensure!(
+        mode == 0o600,
+        "bridge token file permissions {mode:o} != 600"
+    );
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn assert_owner_only_token_file(_token_path: &Path) -> anyhow::Result<()> {
+    Ok(())
+}
+
+fn assert_bridge_token_stored_privately(data_dir: &Path, token: &str) -> anyhow::Result<()> {
+    let token_path = data_dir.join("bridge_token");
+    ensure!(
+        token_path.exists(),
+        "bridge token file missing after enable"
+    );
+    assert_owner_only_token_file(&token_path)?;
+    let token_text = std::fs::read_to_string(&token_path)?;
+    ensure!(
+        token_text.contains(token),
+        "bridge token file content mismatch"
+    );
+
+    Ok(())
+}
+
+async fn assert_bridge_settings_disabled(world: &AcpcWorld) -> anyhow::Result<()> {
+    let snapshot = world.path("db-snapshot");
+    copy_dir_all(&world.data_dir, &snapshot)?;
+    let connection = acpc_e2e::db_fixtures::connect(&snapshot).await?;
+    let mut rows = connection
+        .query("SELECT bridge_enabled FROM local_settings WHERE id = 1", ())
+        .await?;
+    let row = rows.next().await?.context("local_settings row missing")?;
+    let enabled: i64 = row.get(0)?;
+    drop(connection);
+    ensure!(
+        enabled == 0,
+        "bridge_enabled not cleared after disable: {enabled}"
+    );
+
     Ok(())
 }
 
@@ -106,42 +177,8 @@ async fn persistent_bridge() -> anyhow::Result<()> {
         "bridge connect path wrong: {first_path}"
     );
 
-    let connection = acpc_e2e::db_fixtures::connect(&world.data_dir).await?;
-    let mut rows = connection
-        .query(
-            "SELECT bridge_origin, bridge_enabled FROM local_settings WHERE id = 1",
-            (),
-        )
-        .await?;
-    let row = rows.next().await?.context("local_settings row missing")?;
-    let stored_origin: String = row.get(0)?;
-    let enabled: i64 = row.get(1)?;
-    ensure!(
-        stored_origin == origin && enabled == 1,
-        "bridge settings not persisted: {stored_origin} enabled={enabled}"
-    );
-    drop(connection);
-
-    let token_path = world.data_dir.join("bridge_token");
-    ensure!(
-        token_path.exists(),
-        "bridge token file missing after enable"
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&token_path)?.permissions().mode() & 0o777;
-        ensure!(
-            mode == 0o600,
-            "bridge token file permissions {mode:o} != 600"
-        );
-    }
-    let token_text = std::fs::read_to_string(&token_path)?;
-    ensure!(
-        token_text.contains(token),
-        "bridge token file content mismatch"
-    );
-
+    assert_bridge_settings_enabled(&world.data_dir, &origin).await?;
+    assert_bridge_token_stored_privately(&world.data_dir, token)?;
     let pty = spawn_bridge_tui(&world)?;
     wait_bridge_registration(&server, 2, 10).await?;
     let startup_id = server.registration_ids()[1].clone();
@@ -189,20 +226,7 @@ async fn persistent_bridge() -> anyhow::Result<()> {
         server.registration_ids()
     );
 
-    let snapshot = world.path("db-snapshot");
-    copy_dir_all(&world.data_dir, &snapshot)?;
-    let connection = acpc_e2e::db_fixtures::connect(&snapshot).await?;
-    let mut rows = connection
-        .query("SELECT bridge_enabled FROM local_settings WHERE id = 1", ())
-        .await?;
-    let row = rows.next().await?.context("local_settings row missing")?;
-    let enabled: i64 = row.get(0)?;
-    drop(connection);
-    ensure!(
-        enabled == 0,
-        "bridge_enabled not cleared after disable: {enabled}"
-    );
-
+    assert_bridge_settings_disabled(&world).await?;
     let before = server.count();
     let pty = spawn_bridge_tui(&world)?;
     settle(3000).await;

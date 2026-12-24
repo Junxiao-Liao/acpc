@@ -1,5 +1,51 @@
 use super::support::*;
 
+async fn corrupt_checkpoint(data_dir: &Path) -> anyhow::Result<String> {
+    let connection = acpc_e2e::db_fixtures::connect(data_dir).await?;
+    let mut rows = connection
+        .query(
+            "SELECT head, state_json, facts_json, checksum FROM session_history_checkpoints LIMIT 1",
+            (),
+        )
+        .await?;
+    let original_checksum = {
+        let row = rows
+            .next()
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("opening latest history did not create a checkpoint"))?;
+        row.get::<String>(3)?
+    };
+    drop(rows);
+    connection
+        .execute(
+            "UPDATE session_history_checkpoints SET checksum = 'corrupted'",
+            (),
+        )
+        .await?;
+    Ok(original_checksum)
+}
+
+async fn assert_checkpoint_rebuilt(data_dir: &Path, original_checksum: &str) -> anyhow::Result<()> {
+    let connection = acpc_e2e::db_fixtures::connect(data_dir).await?;
+    let mut rows = connection
+        .query(
+            "SELECT checksum FROM session_history_checkpoints LIMIT 1",
+            (),
+        )
+        .await?;
+    let repaired = rows
+        .next()
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("checkpoint row missing after rebuild"))?
+        .get::<String>(0)?;
+    assert_ne!(repaired, "corrupted", "mutated checkpoint was not rebuilt");
+    assert_eq!(
+        repaired, original_checksum,
+        "rebuilt checkpoint changed unexpectedly"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn large_history_paging_and_checkpoint() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -26,28 +72,7 @@ async fn large_history_paging_and_checkpoint() -> anyhow::Result<()> {
         "oldest turn unexpectedly included in latest page"
     );
 
-    let connection = acpc_e2e::db_fixtures::connect(&world.data_dir).await?;
-    let mut rows = connection
-        .query(
-            "SELECT head, state_json, facts_json, checksum FROM session_history_checkpoints LIMIT 1",
-            (),
-        )
-        .await?;
-    let original_checksum = {
-        let row = rows
-            .next()
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("opening latest history did not create a checkpoint"))?;
-        row.get::<String>(3)?
-    };
-    drop(rows);
-    connection
-        .execute(
-            "UPDATE session_history_checkpoints SET checksum = 'corrupted'",
-            (),
-        )
-        .await?;
-    drop(connection);
+    let original_checksum = corrupt_checkpoint(&world.data_dir).await?;
 
     let pty = spawn_tui(&world, &["--continue"])?;
     wait_output(&pty, "answer-12", 20).await?;
@@ -63,25 +88,7 @@ async fn large_history_paging_and_checkpoint() -> anyhow::Result<()> {
         out.contains("answer-12"),
         "mutated checkpoint prevented correct rebuild"
     );
-    let connection = acpc_e2e::db_fixtures::connect(&world.data_dir).await?;
-    let mut rows = connection
-        .query(
-            "SELECT checksum FROM session_history_checkpoints LIMIT 1",
-            (),
-        )
-        .await?;
-    let repaired = rows
-        .next()
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("checkpoint row missing after rebuild"))?
-        .get::<String>(0)?;
-    assert_ne!(repaired, "corrupted", "mutated checkpoint was not rebuilt");
-    assert_eq!(
-        repaired, original_checksum,
-        "rebuilt checkpoint changed unexpectedly"
-    );
-    drop(rows);
-    drop(connection);
+    assert_checkpoint_rebuilt(&world.data_dir, &original_checksum).await?;
 
     let pty = spawn_tui(&world, &["--continue"])?;
     wait_screen(&pty, "answer-12", 15).await?;

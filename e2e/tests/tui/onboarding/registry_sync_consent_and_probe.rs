@@ -43,25 +43,13 @@ pub fn registry_payload() -> Vec<u8> {
     .expect("registry payload json")
 }
 
-#[tokio::test]
-async fn registry_sync_consent_and_probe() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    let bin_dir = world.path("bin");
-    std::fs::create_dir_all(&bin_dir)?;
-    install_mock_launcher(&bin_dir, "mock-local-acp")?;
-
-    let server =
-        StaticHttpServer::start(vec![("/registry.json".into(), registry_payload())]).await?;
-
-    let merged_path = prepend_path(&bin_dir)?;
-    let registry_url = format!("{}/registry.json", server.url);
-
+async fn assert_sync_resolves_launchers(world: &AcpcWorld, merged_path: &str, registry_url: &str) {
     let mut sync_command = world.command();
     sync_command
         .arg("harness")
         .arg("sync")
-        .env("PATH", &merged_path)
-        .env("ACPC_ACP_REGISTRY_URL", &registry_url);
+        .env("PATH", merged_path)
+        .env("ACPC_ACP_REGISTRY_URL", registry_url);
     let synced = run_capture(&mut sync_command, 15).await;
     assert!(synced.success(), "harness sync failed: {}", synced.stderr);
     assert!(
@@ -79,7 +67,55 @@ async fn registry_sync_consent_and_probe() -> anyhow::Result<()> {
         "missing npx resolution: {}",
         synced.stdout
     );
+}
 
+async fn assert_package_install_needs_consent(world: &AcpcWorld, merged_path: &str) {
+    let mut install_denied_command = world.command();
+    install_denied_command
+        .arg("harness")
+        .arg("install")
+        .arg("npx-agent")
+        .env("PATH", merged_path);
+    let install_denied = run_capture(&mut install_denied_command, 15).await;
+    assert!(
+        !install_denied.success(),
+        "npx install should require --consent-runner"
+    );
+    assert!(
+        install_denied.stderr.contains("--consent-runner"),
+        "missing consent error: {}",
+        install_denied.stderr
+    );
+
+    let mut install_consented_command = world.command();
+    install_consented_command
+        .arg("harness")
+        .arg("install")
+        .arg("npx-agent")
+        .arg("--consent-runner")
+        .env("PATH", merged_path);
+    let install_consented = run_capture(&mut install_consented_command, 15).await;
+    assert!(
+        install_consented.success(),
+        "consented npx install failed: {}",
+        install_consented.stderr
+    );
+}
+
+#[tokio::test]
+async fn registry_sync_consent_and_probe() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let bin_dir = world.path("bin");
+    std::fs::create_dir_all(&bin_dir)?;
+    install_mock_launcher(&bin_dir, "mock-local-acp")?;
+
+    let server =
+        StaticHttpServer::start(vec![("/registry.json".into(), registry_payload())]).await?;
+
+    let merged_path = prepend_path(&bin_dir)?;
+    let registry_url = format!("{}/registry.json", server.url);
+
+    assert_sync_resolves_launchers(&world, &merged_path, &registry_url).await;
     let mut catalog_command = world.command();
     catalog_command
         .arg("harness")
@@ -110,37 +146,7 @@ async fn registry_sync_consent_and_probe() -> anyhow::Result<()> {
         install_local.stderr
     );
 
-    let mut install_denied_command = world.command();
-    install_denied_command
-        .arg("harness")
-        .arg("install")
-        .arg("npx-agent")
-        .env("PATH", &merged_path);
-    let install_denied = run_capture(&mut install_denied_command, 15).await;
-    assert!(
-        !install_denied.success(),
-        "npx install should require --consent-runner"
-    );
-    assert!(
-        install_denied.stderr.contains("--consent-runner"),
-        "missing consent error: {}",
-        install_denied.stderr
-    );
-
-    let mut install_consented_command = world.command();
-    install_consented_command
-        .arg("harness")
-        .arg("install")
-        .arg("npx-agent")
-        .arg("--consent-runner")
-        .env("PATH", &merged_path);
-    let install_consented = run_capture(&mut install_consented_command, 15).await;
-    assert!(
-        install_consented.success(),
-        "consented npx install failed: {}",
-        install_consented.stderr
-    );
-
+    assert_package_install_needs_consent(&world, &merged_path).await;
     world.seed_fake_harness_as(
         "probe-target",
         &pty_mock_scenario(&world.fixture_log),

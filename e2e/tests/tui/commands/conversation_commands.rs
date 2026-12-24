@@ -37,6 +37,68 @@ pub async fn session_lineage(data_dir: &Path) -> anyhow::Result<Vec<SessionLinea
     Ok(lineage)
 }
 
+fn assert_export_is_complete(workspace: &Path) -> anyhow::Result<()> {
+    let mut exports = std::fs::read_dir(workspace)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("acpc-session-") && name.ends_with(".md"))
+        })
+        .collect::<Vec<_>>();
+    exports.sort();
+    anyhow::ensure!(
+        !exports.is_empty(),
+        "/export wrote no file in {}",
+        workspace.display()
+    );
+    let content = std::fs::read_to_string(&exports[0])?;
+    anyhow::ensure!(
+        content.contains("turn one") && content.contains("echo(model-alpha): turn three"),
+        "export content incomplete:\n{}",
+        content.chars().take(400).collect::<String>()
+    );
+    anyhow::ensure!(
+        content.contains("print('hello')"),
+        "export missing tool/code content:\n{}",
+        content.chars().take(400).collect::<String>()
+    );
+
+    Ok(())
+}
+
+fn assert_forks_descend_from_root(lineage: &[SessionLineageRow]) -> anyhow::Result<()> {
+    let forks: Vec<&SessionLineageRow> = lineage
+        .iter()
+        .filter(|row| row.parent_session_id.is_some())
+        .collect();
+    anyhow::ensure!(
+        forks.len() >= 2,
+        "expected at least two forked sessions, got {lineage:?}"
+    );
+    let roots: Vec<&str> = lineage
+        .iter()
+        .filter(|row| row.parent_session_id.is_none())
+        .map(|row| row.logical_session_id.as_str())
+        .collect();
+    let rewind_fork = forks[0];
+    let head_fork = forks[1];
+    let rewind_parent = rewind_fork.parent_session_id.as_deref().unwrap_or_default();
+    anyhow::ensure!(
+        roots.contains(&rewind_parent),
+        "rewind fork parent is not the root session: {lineage:?}"
+    );
+    anyhow::ensure!(
+        head_fork.parent_session_id.as_deref() == Some(rewind_fork.logical_session_id.as_str()),
+        "head fork should descend from the rewound session: {lineage:?}"
+    );
+    anyhow::ensure!(
+        rewind_fork.fork_seq.is_some() && head_fork.fork_seq.is_some(),
+        "fork rows missing fork_seq linkage: {lineage:?}"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn conversation_commands() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -97,61 +159,9 @@ async fn conversation_commands() -> anyhow::Result<()> {
     assert_screen(&pty, "echo(model-alpha): branch alpha");
     exit_success(pty, "conversation commands TUI").await?;
 
-    let mut exports = std::fs::read_dir(&world.workspace)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("acpc-session-") && name.ends_with(".md"))
-        })
-        .collect::<Vec<_>>();
-    exports.sort();
-    anyhow::ensure!(
-        !exports.is_empty(),
-        "/export wrote no file in {}",
-        world.workspace.display()
-    );
-    let content = std::fs::read_to_string(&exports[0])?;
-    anyhow::ensure!(
-        content.contains("turn one") && content.contains("echo(model-alpha): turn three"),
-        "export content incomplete:\n{}",
-        content.chars().take(400).collect::<String>()
-    );
-    anyhow::ensure!(
-        content.contains("print('hello')"),
-        "export missing tool/code content:\n{}",
-        content.chars().take(400).collect::<String>()
-    );
-
+    assert_export_is_complete(&world.workspace)?;
     let lineage = session_lineage(&world.data_dir).await?;
-    let forks: Vec<&SessionLineageRow> = lineage
-        .iter()
-        .filter(|row| row.parent_session_id.is_some())
-        .collect();
-    anyhow::ensure!(
-        forks.len() >= 2,
-        "expected at least two forked sessions, got {lineage:?}"
-    );
-    let roots: Vec<&str> = lineage
-        .iter()
-        .filter(|row| row.parent_session_id.is_none())
-        .map(|row| row.logical_session_id.as_str())
-        .collect();
-    let rewind_fork = forks[0];
-    let head_fork = forks[1];
-    let rewind_parent = rewind_fork.parent_session_id.as_deref().unwrap_or_default();
-    anyhow::ensure!(
-        roots.contains(&rewind_parent),
-        "rewind fork parent is not the root session: {lineage:?}"
-    );
-    anyhow::ensure!(
-        head_fork.parent_session_id.as_deref() == Some(rewind_fork.logical_session_id.as_str()),
-        "head fork should descend from the rewound session: {lineage:?}"
-    );
-    anyhow::ensure!(
-        rewind_fork.fork_seq.is_some() && head_fork.fork_seq.is_some(),
-        "fork rows missing fork_seq linkage: {lineage:?}"
-    );
+    assert_forks_descend_from_root(&lineage)?;
     world.assert_clean_fixture();
     Ok(())
 }

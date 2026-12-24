@@ -23,14 +23,12 @@ fn live_thinking_row(screen: &str, collapsed: bool) -> anyhow::Result<u16> {
         .ok_or_else(|| anyhow::anyhow!("missing live thinking header:\n{screen}"))
 }
 
-#[tokio::test]
-async fn streaming_thinking_is_incremental_and_preserves_fold_choice() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    let release_first = world.path("release-first-thought");
-    let release_first_finish = world.path("release-first-finish");
-    let release_second = world.path("release-second-thought");
-    let mut scenario = pty_mock_scenario(&world);
-    scenario.prompts = vec![
+fn thought_prompts(
+    release_first: &Path,
+    release_first_finish: &Path,
+    release_second: &Path,
+) -> Vec<PromptScript> {
+    vec![
         PromptScript {
             expect_text: Some("stream thought".into()),
             ack: None,
@@ -63,7 +61,49 @@ async fn streaming_thinking_is_incremental_and_preserves_fold_choice() -> anyhow
                 finish(),
             ],
         },
-    ];
+    ]
+}
+
+async fn assert_second_thought_commits_collapsed(
+    pty: &PtySessionHandle,
+    release_second: &Path,
+) -> anyhow::Result<String> {
+    type_line(pty, "folded thought").await?;
+    wait_screen(pty, "▸ Thinking", 6).await?;
+    settle(200).await;
+    let screen = pty.screen_text();
+    assert!(
+        !screen.contains("COPY_THOUGHT_GAMMA"),
+        "second live thought did not start collapsed:\n{screen}"
+    );
+    std::fs::write(release_second, "release")?;
+    wait_screen(pty, "fold done", 8).await?;
+    settle(500).await;
+    let screen = pty.screen_text();
+    let header = screen
+        .lines()
+        .find(|line| line.contains("▸ Thought"))
+        .unwrap_or_else(|| panic!("default collapsed thought header missing:\n{screen}"));
+    assert!(
+        header.contains("(2 lines)"),
+        "committed two-line thought used the wrong summary: {header:?}\n{screen}"
+    );
+    assert!(
+        !screen.contains("COPY_THOUGHT_GAMMA") && !screen.contains("COPY_THOUGHT_DELTA"),
+        "default committed thought body remained visible:\n{screen}"
+    );
+
+    Ok(screen)
+}
+
+#[tokio::test]
+async fn streaming_thinking_is_incremental_and_preserves_fold_choice() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let release_first = world.path("release-first-thought");
+    let release_first_finish = world.path("release-first-finish");
+    let release_second = world.path("release-second-thought");
+    let mut scenario = pty_mock_scenario(&world);
+    scenario.prompts = thought_prompts(&release_first, &release_first_finish, &release_second);
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
@@ -107,31 +147,7 @@ async fn streaming_thinking_is_incremental_and_preserves_fold_choice() -> anyhow
         );
     }
 
-    type_line(&pty, "folded thought").await?;
-    wait_screen(&pty, "▸ Thinking", 6).await?;
-    settle(200).await;
-    let screen = pty.screen_text();
-    assert!(
-        !screen.contains("COPY_THOUGHT_GAMMA"),
-        "second live thought did not start collapsed:\n{screen}"
-    );
-    std::fs::write(&release_second, "release")?;
-    wait_screen(&pty, "fold done", 8).await?;
-    settle(500).await;
-    let screen = pty.screen_text();
-    let header = screen
-        .lines()
-        .find(|line| line.contains("▸ Thought"))
-        .unwrap_or_else(|| panic!("default collapsed thought header missing:\n{screen}"));
-    assert!(
-        header.contains("(2 lines)"),
-        "committed two-line thought used the wrong summary: {header:?}\n{screen}"
-    );
-    assert!(
-        !screen.contains("COPY_THOUGHT_GAMMA") && !screen.contains("COPY_THOUGHT_DELTA"),
-        "default committed thought body remained visible:\n{screen}"
-    );
-
+    let screen = assert_second_thought_commits_collapsed(&pty, &release_second).await?;
     let row = screen_row(&screen, "▸ Thought")?;
     pty.write(&mouse_click(4, row))?;
     wait_screen(&pty, "COPY_THOUGHT_DELTA", 4).await?;

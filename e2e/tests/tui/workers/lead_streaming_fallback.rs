@@ -1,4 +1,5 @@
 use super::support::*;
+use std::path::Path;
 
 fn lead_thought(text: &str) -> Step {
     Step::Update {
@@ -22,6 +23,48 @@ fn live_thinking_row(screen: &str) -> anyhow::Result<(u16, u16)> {
     anyhow::bail!("missing live lead thinking header:\n{screen}")
 }
 
+fn fallback_lead_prompts(
+    release_thought: &Path,
+    release_finish: &Path,
+    worker_gate: &Path,
+) -> Vec<PromptScript> {
+    vec![
+        script(vec![
+            lead_thought("LEAD_STREAM_ALPHA lead-thought-end-a ```acpc-delegate\n"),
+            Step::WaitFile {
+                path: release_thought.display().to_string(),
+                timeout_ms: Some(8_000),
+            },
+            lead_thought("LEAD_STREAM_BETA lead-thought-end-b"),
+            Step::WaitFile {
+                path: release_finish.display().to_string(),
+                timeout_ms: Some(8_000),
+            },
+            text(
+                "```acpc-delegate\n{\"action\":\"delegate\",\"label\":\"helper\",\"task\":\"fallback worker task\"}\n```",
+            ),
+            finish(),
+        ]),
+        script(vec![
+            Step::ExpectPromptContains {
+                text: "ACPC SUBAGENT OPERATION RESULTS".into(),
+            },
+            Step::WriteFile {
+                path: worker_gate.display().to_string(),
+                content: "release".into(),
+            },
+            finish(),
+        ]),
+        script(vec![
+            Step::ExpectPromptContains {
+                text: "ACPC SUBAGENT UPDATE".into(),
+            },
+            text("lead-final: fallback thought streamed"),
+            finish(),
+        ]),
+    ]
+}
+
 #[tokio::test]
 async fn fallback_lead_thinking_streams_before_delegation_finishes() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -30,41 +73,7 @@ async fn fallback_lead_thinking_streams_before_delegation_finishes() -> anyhow::
     let worker_gate = world.path("fallback-worker-gate");
     let mut lead = lead_scenario(
         &world,
-        vec![
-            script(vec![
-                lead_thought("LEAD_STREAM_ALPHA lead-thought-end-a ```acpc-delegate\n"),
-                Step::WaitFile {
-                    path: release_thought.display().to_string(),
-                    timeout_ms: Some(8_000),
-                },
-                lead_thought("LEAD_STREAM_BETA lead-thought-end-b"),
-                Step::WaitFile {
-                    path: release_finish.display().to_string(),
-                    timeout_ms: Some(8_000),
-                },
-                text(
-                    "```acpc-delegate\n{\"action\":\"delegate\",\"label\":\"helper\",\"task\":\"fallback worker task\"}\n```",
-                ),
-                finish(),
-            ]),
-            script(vec![
-                Step::ExpectPromptContains {
-                    text: "ACPC SUBAGENT OPERATION RESULTS".into(),
-                },
-                Step::WriteFile {
-                    path: worker_gate.display().to_string(),
-                    content: "release".into(),
-                },
-                finish(),
-            ]),
-            script(vec![
-                Step::ExpectPromptContains {
-                    text: "ACPC SUBAGENT UPDATE".into(),
-                },
-                text("lead-final: fallback thought streamed"),
-                finish(),
-            ]),
-        ],
+        fallback_lead_prompts(&release_thought, &release_finish, &worker_gate),
     );
     lead.capabilities.mcp_http = false;
     lead.expect_delegation_env = None;

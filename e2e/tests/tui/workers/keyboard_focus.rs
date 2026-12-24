@@ -1,5 +1,88 @@
 use super::support::*;
 
+async fn focus_and_leave_workers_with_arrow_keys(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    pty.write(DOWN)?;
+    settle(160).await;
+    pty.write(ENTER)?;
+    wait_screen(pty, "Workers · focused", 4).await?;
+    pty.write(ESC)?;
+    settle(250).await;
+    assert_screen_absent(pty, "Workers · focused");
+
+    pty.write(DOWN)?;
+    settle(160).await;
+    pty.write(DOWN)?;
+    wait_screen(pty, "Workers · focused", 4).await?;
+    pty.write(ESC)?;
+    settle(250).await;
+    assert_screen_absent(pty, "Workers · focused");
+
+    pty.write(DOWN)?;
+    settle(160).await;
+    pty.write(UP)?;
+    settle(160).await;
+    pty.write(ENTER)?;
+    settle(250).await;
+    assert_screen_absent(pty, "Workers · focused");
+    assert_screen_absent(pty, "Live activity");
+
+    pty.write(DOWN)?;
+    settle(160).await;
+    pty.write(ESC)?;
+    settle(160).await;
+    pty.write(ENTER)?;
+    settle(250).await;
+    assert_screen_absent(pty, "Workers · focused");
+    assert_screen_absent(pty, "Live activity");
+
+    Ok(())
+}
+
+async fn assert_typing_returns_to_composer(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    pty.write_str("zyx")?;
+    settle(250).await;
+    assert_screen_absent(pty, "Workers · focused");
+    assert_screen(pty, "zyx");
+    for _ in 0..3 {
+        pty.write(b"\x7f")?;
+    }
+    settle(180).await;
+    assert_screen_absent(pty, "zyx");
+
+    pty.write(DOWN)?;
+    settle(160).await;
+    pty.write_str("uv")?;
+    settle(250).await;
+    assert_screen_absent(pty, "Workers · focused");
+    assert_screen(pty, "uv");
+    for _ in 0..2 {
+        pty.write(b"\x7f")?;
+    }
+    settle(160).await;
+
+    Ok(())
+}
+
+async fn toggle_workers_with_badge_clicks(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    let bottom = pty
+        .screen_text()
+        .lines()
+        .last()
+        .unwrap_or_default()
+        .to_owned();
+    let column = bottom
+        .find("[Workers")
+        .map(|index| bottom[..index].chars().count() as u16 + 1)
+        .context("workers badge missing from bottom bar")?;
+    pty.write(&mouse_click(column, ROWS))?;
+    wait_screen(pty, "Workers · focused", 4).await?;
+    pty.write(&mouse_click(column, ROWS))?;
+    settle(250).await;
+    assert_screen_absent(pty, "Workers · focused");
+
+    Ok(())
+}
+
 #[tokio::test]
 async fn workers_badge_list_and_inspector_are_keyboard_reachable() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -35,40 +118,7 @@ async fn workers_badge_list_and_inspector_are_keyboard_reachable() -> anyhow::Re
     wait_screen(&pty, "lead-final: keyboard worker complete", 10).await?;
     settle(300).await;
 
-    pty.write(DOWN)?;
-    settle(160).await;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "Workers · focused", 4).await?;
-    pty.write(ESC)?;
-    settle(250).await;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Workers · focused");
-
-    pty.write(DOWN)?;
-    settle(160).await;
-    pty.write(DOWN)?;
-    wait_screen(&pty, "Workers · focused", 4).await?;
-    pty.write(ESC)?;
-    settle(250).await;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Workers · focused");
-
-    pty.write(DOWN)?;
-    settle(160).await;
-    pty.write(UP)?;
-    settle(160).await;
-    pty.write(ENTER)?;
-    settle(250).await;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Workers · focused");
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Live activity");
-
-    pty.write(DOWN)?;
-    settle(160).await;
-    pty.write(ESC)?;
-    settle(160).await;
-    pty.write(ENTER)?;
-    settle(250).await;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Workers · focused");
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Live activity");
-
+    focus_and_leave_workers_with_arrow_keys(&pty).await?;
     pty.write(DOWN)?;
     settle(160).await;
     pty.write(ENTER)?;
@@ -77,63 +127,28 @@ async fn workers_badge_list_and_inspector_are_keyboard_reachable() -> anyhow::Re
     settle(100).await;
     pty.write(UP)?;
     settle(100).await;
-    acpc_e2e::tui_support::assert_screen(&pty, "Workers · focused");
+    assert_screen(&pty, "Workers · focused");
     pty.write(ENTER)?;
     wait_screen(&pty, "Live activity", 5).await?;
-    acpc_e2e::tui_support::assert_screen(&pty, "worker-done(model-beta): ok");
+    assert_screen(&pty, "worker-done(model-beta): ok");
 
     pty.write(ESC)?;
     wait_screen(&pty, "Workers · focused", 4).await?;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Live activity");
+    assert_screen_absent(&pty, "Live activity");
     pty.write(ESC)?;
     settle(250).await;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Workers · focused");
+    assert_screen_absent(&pty, "Workers · focused");
 
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "Workers · focused", 4).await?;
-    pty.write_str("zyx")?;
-    settle(250).await;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Workers · focused");
-    acpc_e2e::tui_support::assert_screen(&pty, "zyx");
-    for _ in 0..3 {
-        pty.write(b"\x7f")?;
-    }
-    settle(180).await;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "zyx");
-
-    pty.write(DOWN)?;
-    settle(160).await;
-    pty.write_str("uv")?;
-    settle(250).await;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Workers · focused");
-    acpc_e2e::tui_support::assert_screen(&pty, "uv");
-    for _ in 0..2 {
-        pty.write(b"\x7f")?;
-    }
-    settle(160).await;
-
+    assert_typing_returns_to_composer(&pty).await?;
     pty.write(b"\x1bW")?;
     wait_screen(&pty, "Workers · focused", 4).await?;
     pty.write(ALT_WORKERS)?;
     settle(250).await;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Workers · focused");
+    assert_screen_absent(&pty, "Workers · focused");
 
-    let bottom = pty
-        .screen_text()
-        .lines()
-        .last()
-        .unwrap_or_default()
-        .to_owned();
-    let column = bottom
-        .find("[Workers")
-        .map(|index| bottom[..index].chars().count() as u16 + 1)
-        .context("workers badge missing from bottom bar")?;
-    pty.write(&mouse_click(column, ROWS))?;
-    wait_screen(&pty, "Workers · focused", 4).await?;
-    pty.write(&mouse_click(column, ROWS))?;
-    settle(250).await;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "Workers · focused");
-
+    toggle_workers_with_badge_clicks(&pty).await?;
     exit_success(pty, "workers keyboard focus TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

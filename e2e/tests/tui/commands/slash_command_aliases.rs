@@ -47,27 +47,13 @@ async fn wait_slash_row(
     )
 }
 
-#[tokio::test]
-async fn slash_command_aliases() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    let scenario = generic_echo_scenario(&world);
-    seed_python_trio(&world, &scenario)?;
-    let pty = spawn_tui(&world)?;
-    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
-    type_line(&pty, "seed turn").await?;
-    wait_screen(&pty, "echo(model-alpha): seed turn", 8).await?;
-
+async fn assert_canonical_commands_listed(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write_str("/")?;
-    wait_screen(&pty, "Connect, configure, and authenticate", 5).await?;
+    wait_screen(pty, "Connect, configure, and authenticate", 5).await?;
     pty.write(DOWN)?;
     settle(150).await;
-    wait_screen(
-        &pty,
-        "Configure 1/2/3-tier harnesses, models, and effort",
-        5,
-    )
-    .await?;
-    let tiers_row = wait_slash_row(&pty, "/tiers", "(/").await?;
+    wait_screen(pty, "Configure 1/2/3-tier harnesses, models, and effort", 5).await?;
+    let tiers_row = wait_slash_row(pty, "/tiers", "(/").await?;
     assert!(
         tiers_row.contains("/model") && tiers_row.contains("/effort"),
         "/tiers aliases are not compact inline aliases: {tiers_row}"
@@ -96,13 +82,68 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
             pty.screen_text()
         );
     }
-    assert_screen_absent(&pty, "/setup");
-    assert_screen_absent(&pty, "/switch");
-    assert_screen_absent(&pty, "Alias for");
-    assert_screen_absent(&pty, "(alias");
-    clear_composer(&pty, 1).await?;
+    assert_screen_absent(pty, "/setup");
+    assert_screen_absent(pty, "/switch");
+    assert_screen_absent(pty, "Alias for");
+    assert_screen_absent(pty, "(alias");
+    clear_composer(pty, 1).await?;
     settle(200).await;
 
+    Ok(())
+}
+
+async fn assert_connect_aliases_stay_compact(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    type_text(pty, "/harnesses").await?;
+    wait_slash_row(pty, "/connect", "/harnesses").await?;
+    pty.write(ENTER)?;
+    wait_screen(pty, "Configured", 5).await?;
+    close_overlay_with_esc(pty, "Configured").await?;
+    type_text(pty, "/login").await?;
+    let row = wait_slash_row(pty, "/connect", "/login").await?;
+    assert!(
+        !row.contains("(alias"),
+        "/login alias did not use compact inline form: {row}"
+    );
+    clear_composer(pty, 6).await?;
+    settle(200).await;
+
+    Ok(())
+}
+
+async fn assert_export_ranks_above_effort_alias(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    type_text(pty, "/e").await?;
+    wait_screen(pty, "Export transcript as Markdown", 5).await?;
+    let screen = pty.screen_text();
+    let lines: Vec<&str> = screen.lines().collect();
+    let export_row = lines
+        .iter()
+        .position(|line| line.contains("Export transcript as Markdown"))
+        .expect("export row");
+    let effort_row = lines
+        .iter()
+        .position(|line| line.contains("/effort") && line.contains("/tiers"))
+        .unwrap_or(lines.len());
+    assert!(
+        export_row < effort_row,
+        "/e ranked the /effort alias above canonical /export:\n{screen}"
+    );
+    clear_composer(pty, 2).await?;
+    settle(200).await;
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn slash_command_aliases() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let scenario = generic_echo_scenario(&world);
+    seed_python_trio(&world, &scenario)?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "seed turn").await?;
+    wait_screen(&pty, "echo(model-alpha): seed turn", 8).await?;
+
+    assert_canonical_commands_listed(&pty).await?;
     type_text(&pty, "/fusion").await?;
     let row = wait_slash_row(&pty, "/tiers", "/fusion").await?;
     assert!(
@@ -123,20 +164,7 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
     wait_screen(&pty, TOPOLOGY, 5).await?;
     close_overlay_with_esc(&pty, TOPOLOGY).await?;
 
-    type_text(&pty, "/harnesses").await?;
-    wait_slash_row(&pty, "/connect", "/harnesses").await?;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "Configured", 5).await?;
-    close_overlay_with_esc(&pty, "Configured").await?;
-    type_text(&pty, "/login").await?;
-    let row = wait_slash_row(&pty, "/connect", "/login").await?;
-    assert!(
-        !row.contains("(alias"),
-        "/login alias did not use compact inline form: {row}"
-    );
-    clear_composer(&pty, 6).await?;
-    settle(200).await;
-
+    assert_connect_aliases_stay_compact(&pty).await?;
     type_text(&pty, "/rewind").await?;
     let row = wait_slash_row(&pty, "/tree", "/rewind").await?;
     assert!(
@@ -153,25 +181,7 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
     clear_composer(&pty, 7).await?;
     settle(200).await;
 
-    type_text(&pty, "/e").await?;
-    wait_screen(&pty, "Export transcript as Markdown", 5).await?;
-    let screen = pty.screen_text();
-    let lines: Vec<&str> = screen.lines().collect();
-    let export_row = lines
-        .iter()
-        .position(|line| line.contains("Export transcript as Markdown"))
-        .expect("export row");
-    let effort_row = lines
-        .iter()
-        .position(|line| line.contains("/effort") && line.contains("/tiers"))
-        .unwrap_or(lines.len());
-    assert!(
-        export_row < effort_row,
-        "/e ranked the /effort alias above canonical /export:\n{screen}"
-    );
-    clear_composer(&pty, 2).await?;
-    settle(200).await;
-
+    assert_export_ranks_above_effort_alias(&pty).await?;
     type_line(&pty, "/help").await?;
     wait_screen(&pty, "Ctrl+C", 5).await?;
     assert_screen(&pty, "/connect");

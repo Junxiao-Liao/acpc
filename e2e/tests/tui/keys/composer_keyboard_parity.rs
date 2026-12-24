@@ -1,5 +1,83 @@
 use super::support::*;
 
+const EDITING_STAGES: [(&str, &[&[u8]], &str); 15] = [
+    (
+        "ctrl+backspace word",
+        &[b"aa bb", b"\x1b[127;5u", b"cc"],
+        "echo(model-alpha): aa cc",
+    ),
+    (
+        "ctrl+backspace punctuation run",
+        &[b"ab--cd", b"\x1b[127;5u", b"\x1b[127;5u", b"X"],
+        "echo(model-alpha): abX",
+    ),
+    (
+        "ctrl+left",
+        &[b"red blue", b"\x1b[1;5D", b"X"],
+        "echo(model-alpha): red Xblue",
+    ),
+    (
+        "ctrl+right",
+        &[b"red blue", b"\x1b[H", b"\x1b[1;5C", b"X"],
+        "echo(model-alpha): red Xblue",
+    ),
+    (
+        "alt+left",
+        &[b"go far", b"\x1b[1;3D", b"X"],
+        "echo(model-alpha): go Xfar",
+    ),
+    (
+        "alt+right",
+        &[b"go far", b"\x1b[H", b"\x1b[1;3C", b"X"],
+        "echo(model-alpha): go Xfar",
+    ),
+    (
+        "ctrl+delete",
+        &[b"big dog", b"\x1b[H", b"\x1b[3;5~"],
+        "echo(model-alpha): dog",
+    ),
+    (
+        "ctrl+w word",
+        &[b"aa bb", b"\x17", b"cc"],
+        "echo(model-alpha): aa cc",
+    ),
+    (
+        "legacy ctrl+h word",
+        &[b"aa bb", b"\x08", b"cc"],
+        "echo(model-alpha): aa cc",
+    ),
+    (
+        "alt+d forward word",
+        &[b"big dog", b"\x1b[H", b"\x1bd"],
+        "echo(model-alpha): dog",
+    ),
+    (
+        "alt+backspace",
+        &[b"aa bb", b"\x1b\x7f", b"cc"],
+        "echo(model-alpha): aa cc",
+    ),
+    (
+        "alt+delete",
+        &[b"big dog", b"\x1b[H", b"\x1b[3;3~"],
+        "echo(model-alpha): dog",
+    ),
+    (
+        "home end",
+        &[b"mid", b"\x1b[H", b"X", b"\x1b[F", b"Y"],
+        "echo(model-alpha): XmidY",
+    ),
+    (
+        "undo redo",
+        &[b"abc", b"\x1a", b"\x1a", b"\x19"],
+        "echo(model-alpha): ab",
+    ),
+    (
+        "ctrl+u is unbound",
+        &[b"keep", b"\x15"],
+        "echo(model-alpha): keep",
+    ),
+];
+
 pub fn echo_prompt_script() -> PromptScript {
     PromptScript {
         expect_text: None,
@@ -133,85 +211,8 @@ async fn composer_keyboard_parity() -> anyhow::Result<()> {
     let pty = spawn_tui(&world, 80)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
 
-    let stages: [(&str, Vec<&[u8]>, &str); 15] = [
-        (
-            "ctrl+backspace word",
-            vec![b"aa bb", b"\x1b[127;5u", b"cc"],
-            "echo(model-alpha): aa cc",
-        ),
-        (
-            "ctrl+backspace punctuation run",
-            vec![b"ab--cd", b"\x1b[127;5u", b"\x1b[127;5u", b"X"],
-            "echo(model-alpha): abX",
-        ),
-        (
-            "ctrl+left",
-            vec![b"red blue", b"\x1b[1;5D", b"X"],
-            "echo(model-alpha): red Xblue",
-        ),
-        (
-            "ctrl+right",
-            vec![b"red blue", b"\x1b[H", b"\x1b[1;5C", b"X"],
-            "echo(model-alpha): red Xblue",
-        ),
-        (
-            "alt+left",
-            vec![b"go far", b"\x1b[1;3D", b"X"],
-            "echo(model-alpha): go Xfar",
-        ),
-        (
-            "alt+right",
-            vec![b"go far", b"\x1b[H", b"\x1b[1;3C", b"X"],
-            "echo(model-alpha): go Xfar",
-        ),
-        (
-            "ctrl+delete",
-            vec![b"big dog", b"\x1b[H", b"\x1b[3;5~"],
-            "echo(model-alpha): dog",
-        ),
-        (
-            "ctrl+w word",
-            vec![b"aa bb", b"\x17", b"cc"],
-            "echo(model-alpha): aa cc",
-        ),
-        (
-            "legacy ctrl+h word",
-            vec![b"aa bb", b"\x08", b"cc"],
-            "echo(model-alpha): aa cc",
-        ),
-        (
-            "alt+d forward word",
-            vec![b"big dog", b"\x1b[H", b"\x1bd"],
-            "echo(model-alpha): dog",
-        ),
-        (
-            "alt+backspace",
-            vec![b"aa bb", b"\x1b\x7f", b"cc"],
-            "echo(model-alpha): aa cc",
-        ),
-        (
-            "alt+delete",
-            vec![b"big dog", b"\x1b[H", b"\x1b[3;3~"],
-            "echo(model-alpha): dog",
-        ),
-        (
-            "home end",
-            vec![b"mid", b"\x1b[H", b"X", b"\x1b[F", b"Y"],
-            "echo(model-alpha): XmidY",
-        ),
-        (
-            "undo redo",
-            vec![b"abc", b"\x1a", b"\x1a", b"\x19"],
-            "echo(model-alpha): ab",
-        ),
-        (
-            "ctrl+u is unbound",
-            vec![b"keep", b"\x15"],
-            "echo(model-alpha): keep",
-        ),
-    ];
     let mut completed = 0usize;
-    for (label, keys, expected) in &stages {
+    for (label, keys, expected) in &EDITING_STAGES {
         keyboard_stage(&pty, label, keys, expected).await?;
         completed += 1;
     }

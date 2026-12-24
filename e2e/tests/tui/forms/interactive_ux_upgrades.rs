@@ -54,6 +54,72 @@ fn seed_ux_scenario(world: &AcpcWorld) -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn complete_file_path_and_slash_command(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    pty.write_str("@READ")?;
+    wait_screen(pty, "README.md", 4).await?;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains(" Files "),
+        "file completion popup missing:\n{screen}"
+    );
+    pty.write(DOWN)?;
+    settle(100).await;
+    pty.write(TAB)?;
+    settle(300).await;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("@README.md"),
+        "accept did not insert the completed path:\n{screen}"
+    );
+    for _ in 0..11 {
+        pty.write(b"\x7f")?;
+        settle(20).await;
+    }
+    settle(200).await;
+
+    pty.write_str("/th")?;
+    wait_screen(pty, "Switch terminal color theme", 5).await?;
+    pty.write(TAB)?;
+    settle(300).await;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("/theme"),
+        "Tab did not complete the slash command:\n{screen}"
+    );
+    for _ in 0..8 {
+        pty.write(b"\x7f")?;
+        settle(30).await;
+    }
+
+    Ok(())
+}
+
+async fn answer_questions_with_note(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    pty.write_str("question test\r")?;
+    wait_screen(pty, "Which storage engine?", 6).await?;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("SQLite") && screen.contains("Embedded file database"),
+        "question options or descriptions missing:\n{screen}"
+    );
+    settle(300).await;
+    pty.write_str("n")?;
+    settle(80).await;
+    pty.write_str("fast path\r")?;
+    settle(100).await;
+    pty.write_str("2")?;
+    wait_screen(pty, "Target platforms?", 5).await?;
+    pty.write_str("1")?;
+    settle(80).await;
+    pty.write_str("2")?;
+    settle(80).await;
+    pty.write(TAB)?;
+    wait_screen(pty, "Review answers", 5).await?;
+    pty.write_str("\r")?;
+    wait_screen(pty, "q:postgres:fast path:linux,macos", 6).await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn interactive_ux_upgrades() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -86,42 +152,7 @@ async fn interactive_ux_upgrades() -> anyhow::Result<()> {
     pty.write_str("approval keep\r")?;
     wait_screen(&pty, "approval done", 6).await?;
 
-    pty.write_str("@READ")?;
-    wait_screen(&pty, "README.md", 4).await?;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains(" Files "),
-        "file completion popup missing:\n{screen}"
-    );
-    pty.write(DOWN)?;
-    settle(100).await;
-    pty.write(TAB)?;
-    settle(300).await;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains("@README.md"),
-        "accept did not insert the completed path:\n{screen}"
-    );
-    for _ in 0..11 {
-        pty.write(b"\x7f")?;
-        settle(20).await;
-    }
-    settle(200).await;
-
-    pty.write_str("/th")?;
-    wait_screen(&pty, "Switch terminal color theme", 5).await?;
-    pty.write(TAB)?;
-    settle(300).await;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains("/theme"),
-        "Tab did not complete the slash command:\n{screen}"
-    );
-    for _ in 0..8 {
-        pty.write(b"\x7f")?;
-        settle(30).await;
-    }
-
+    complete_file_path_and_slash_command(&pty).await?;
     let pasted = (0..30)
         .map(|index| format!("line {index}"))
         .collect::<Vec<_>>()
@@ -136,28 +167,7 @@ async fn interactive_ux_upgrades() -> anyhow::Result<()> {
     pty.write_str(" chip probe\r")?;
     wait_screen(&pty, "line 5", 5).await?;
 
-    pty.write_str("question test\r")?;
-    wait_screen(&pty, "Which storage engine?", 6).await?;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains("SQLite") && screen.contains("Embedded file database"),
-        "question options or descriptions missing:\n{screen}"
-    );
-    settle(300).await;
-    pty.write_str("n")?;
-    settle(80).await;
-    pty.write_str("fast path\r")?;
-    settle(100).await;
-    pty.write_str("2")?;
-    wait_screen(&pty, "Target platforms?", 5).await?;
-    pty.write_str("1")?;
-    settle(80).await;
-    pty.write_str("2")?;
-    settle(80).await;
-    pty.write(TAB)?;
-    wait_screen(&pty, "Review answers", 5).await?;
-    pty.write_str("\r")?;
-    wait_screen(&pty, "q:postgres:fast path:linux,macos", 6).await?;
+    answer_questions_with_note(&pty).await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
     assert!(

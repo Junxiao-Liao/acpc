@@ -92,7 +92,7 @@ pub async fn wait_output(
         settle(50).await;
     }
 }
-pub fn agent_update(update: Value) -> Value {
+pub fn agent_update(update: &Value) -> Value {
     json!({"kind": "agent_update", "update": update})
 }
 pub async fn insert_seed(
@@ -185,11 +185,11 @@ pub async fn seed_turn_history(
         };
         for _ in 0..chunks {
             events.push(agent_update(
-                json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "x"}}),
+                &json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "x"}}),
             ));
         }
         events.push(agent_update(
-            json!({"sessionUpdate": "agent_message", "content": {"type": "text", "text": format!("answer-{turn}")}}),
+            &json!({"sessionUpdate": "agent_message", "content": {"type": "text", "text": format!("answer-{turn}")}}),
         ));
         events.push(json!({"kind": "prompt_finished", "turn_id": turn_id}));
     }

@@ -75,6 +75,48 @@ fn tool_copy_scenario(world: &AcpcWorld) -> Scenario {
     scenario
 }
 
+fn assert_copied_transcript_is_complete(copied: &str, hidden_output: &str) {
+    assert!(
+        copied.matches("Thought").count() >= 2 && copied.contains("(1 line)"),
+        "copy dropped an expanded or collapsed thought header:\n{copied}"
+    );
+    assert!(
+        !copied.contains("COPY_THOUGHT_COLLAPSED_BODY"),
+        "copy leaked hidden collapsed thought body:\n{copied}"
+    );
+    let mut last_position = 0usize;
+    for needle in [
+        "Thought",
+        "COPY_THOUGHT_ALPHA",
+        "copy-end-alpha",
+        "COPY_TOOL_COMMAND",
+        "COPY_TOOL_OUTPUT_01",
+        "out-end-01",
+        "COPY_DIFF_OLD",
+        "COPY_DIFF_NEW",
+        "WRAP_COPY_ALPHA",
+        "WRAP_COPY_OMEGA",
+        "wrap-end",
+    ] {
+        let position = copied
+            .find(needle)
+            .unwrap_or_else(|| panic!("copied transcript dropped {needle:?}:\n{copied}"));
+        assert!(
+            position >= last_position,
+            "copied transcript order regressed at {needle:?}:\n{copied}"
+        );
+        last_position = position;
+    }
+    assert!(
+        copied.contains(hidden_output),
+        "copied transcript dropped the expanded hidden output line {hidden_output:?}:\n{copied}"
+    );
+    assert!(
+        copied.matches('\n').count() >= 8,
+        "multi-line drag collapsed or dropped transcript rows:\n{copied}"
+    );
+}
+
 #[tokio::test]
 async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -142,46 +184,7 @@ async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyho
     let previous = pty.clipboard_decoded().len();
     pty.write(&mouse_drag_rows(1, start_row, COLS, end_row))?;
     let copied = pty.wait_for_clipboard(previous).await?;
-    assert!(
-        copied.matches("Thought").count() >= 2 && copied.contains("(1 line)"),
-        "copy dropped an expanded or collapsed thought header:\n{copied}"
-    );
-    assert!(
-        !copied.contains("COPY_THOUGHT_COLLAPSED_BODY"),
-        "copy leaked hidden collapsed thought body:\n{copied}"
-    );
-    let mut last_position = 0usize;
-    for needle in [
-        "Thought",
-        "COPY_THOUGHT_ALPHA",
-        "copy-end-alpha",
-        "COPY_TOOL_COMMAND",
-        "COPY_TOOL_OUTPUT_01",
-        "out-end-01",
-        "COPY_DIFF_OLD",
-        "COPY_DIFF_NEW",
-        "WRAP_COPY_ALPHA",
-        "WRAP_COPY_OMEGA",
-        "wrap-end",
-    ] {
-        let position = copied
-            .find(needle)
-            .unwrap_or_else(|| panic!("copied transcript dropped {needle:?}:\n{copied}"));
-        assert!(
-            position >= last_position,
-            "copied transcript order regressed at {needle:?}:\n{copied}"
-        );
-        last_position = position;
-    }
-    assert!(
-        copied.contains(hidden_output.as_str()),
-        "copied transcript dropped the expanded hidden output line {hidden_output:?}:\n{copied}"
-    );
-    assert!(
-        copied.matches('\n').count() >= 8,
-        "multi-line drag collapsed or dropped transcript rows:\n{copied}"
-    );
-
+    assert_copied_transcript_is_complete(&copied, &hidden_output);
     exit_success(pty, "tool card transcript TUI").await?;
     world.assert_clean_fixture();
     Ok(())

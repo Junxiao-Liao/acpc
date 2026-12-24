@@ -12,7 +12,7 @@ pub async fn replace_main_scenario(data_dir: &Path, scenario: &Scenario) -> anyh
     Ok(())
 }
 
-async fn exercise_initial_transcript_and_tiers(pty: &PtySessionHandle) -> anyhow::Result<()> {
+async fn render_markdown_and_copy_transcript_row(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "hello a4").await?;
     wait_screen(pty, "echo(model-alpha): hello a4", 8).await?;
     type_line(pty, "markdown test").await?;
@@ -32,29 +32,10 @@ async fn exercise_initial_transcript_and_tiers(pty: &PtySessionHandle) -> anyhow
     pty.write(&mouse_drag(4, 24, echo_row))?;
     wait_screen(pty, "Copied (1 line(s), 20 chars)", 5).await?;
 
-    type_line(pty, "/tiers").await?;
-    wait_screen(pty, TOPOLOGY, 5).await?;
-    settle(500).await;
-    pty.write(DOWN)?;
-    settle(120).await;
-    pty.write(DOWN)?;
-    settle(120).await;
-    pty.write(ENTER)?;
-    wait_screen(pty, "Lead Tier Model", 5).await?;
-    pty.write(DOWN)?;
-    wait_screen(pty, "Effort: ● Low", 5).await?;
-    pty.write(RIGHT)?;
-    wait_screen(pty, "Effort: ● Medium", 3).await?;
-    pty.write(LEFT)?;
-    wait_screen(pty, "Effort: ● Low", 3).await?;
-    pty.write(ENTER)?;
-    settle(400).await;
-    assert_screen(pty, "model-alpha");
-    assert_screen_absent(pty, "[Save]");
-    pty.write(ESC)?;
-    wait_screen(pty, COMPOSER, 8).await?;
-    assert_screen_absent(pty, "Discard unsaved changes?");
+    Ok(())
+}
 
+async fn assert_alt_effort_shortcuts_are_unbound(pty: &PtySessionHandle) -> anyhow::Result<()> {
     for _ in 0..2 {
         pty.write(b"\x1b.")?;
         settle(150).await;
@@ -79,9 +60,36 @@ async fn exercise_initial_transcript_and_tiers(pty: &PtySessionHandle) -> anyhow
     Ok(())
 }
 
-async fn exercise_theme_connect_topology_and_copy_mode(
-    pty: &PtySessionHandle,
-) -> anyhow::Result<()> {
+async fn exercise_initial_transcript_and_tiers(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    render_markdown_and_copy_transcript_row(pty).await?;
+    type_line(pty, "/tiers").await?;
+    wait_screen(pty, TOPOLOGY, 5).await?;
+    settle(500).await;
+    pty.write(DOWN)?;
+    settle(120).await;
+    pty.write(DOWN)?;
+    settle(120).await;
+    pty.write(ENTER)?;
+    wait_screen(pty, "Lead Tier Model", 5).await?;
+    pty.write(DOWN)?;
+    wait_screen(pty, "Effort: ● Low", 5).await?;
+    pty.write(RIGHT)?;
+    wait_screen(pty, "Effort: ● Medium", 3).await?;
+    pty.write(LEFT)?;
+    wait_screen(pty, "Effort: ● Low", 3).await?;
+    pty.write(ENTER)?;
+    settle(400).await;
+    assert_screen(pty, "model-alpha");
+    assert_screen_absent(pty, "[Save]");
+    pty.write(ESC)?;
+    wait_screen(pty, COMPOSER, 8).await?;
+    assert_screen_absent(pty, "Discard unsaved changes?");
+
+    assert_alt_effort_shortcuts_are_unbound(pty).await?;
+    Ok(())
+}
+
+async fn exercise_themes_and_connect_tabs(pty: &PtySessionHandle) -> anyhow::Result<()> {
     for (argument, label) in [
         ("16-color", "16-color"),
         ("high-contrast", "high-contrast"),
@@ -101,6 +109,10 @@ async fn exercise_theme_connect_topology_and_copy_mode(
     wait_screen(pty, "● Configured", 4).await?;
     close_overlay_with_esc(pty, "Configured").await?;
 
+    Ok(())
+}
+
+async fn round_trip_topology_change(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "/tiers").await?;
     wait_screen(pty, TOPOLOGY, 5).await?;
     settle(250).await;
@@ -132,6 +144,12 @@ async fn exercise_theme_connect_topology_and_copy_mode(
     );
     close_overlay_with_esc(pty, TOPOLOGY).await?;
 
+    Ok(())
+}
+
+async fn assert_help_and_status_bar_omit_removed_shortcuts(
+    pty: &PtySessionHandle,
+) -> anyhow::Result<()> {
     pty.write(&mouse_click(COLS - 4, ROWS))?;
     let mut downs = Vec::new();
     for _ in 0..20 {
@@ -164,6 +182,15 @@ async fn exercise_theme_connect_topology_and_copy_mode(
         before_ctrl_s,
         "unbound Ctrl+S changed the rendered screen"
     );
+    Ok(())
+}
+
+async fn exercise_theme_connect_topology_and_copy_mode(
+    pty: &PtySessionHandle,
+) -> anyhow::Result<()> {
+    exercise_themes_and_connect_tabs(pty).await?;
+    round_trip_topology_change(pty).await?;
+    assert_help_and_status_bar_omit_removed_shortcuts(pty).await?;
     Ok(())
 }
 

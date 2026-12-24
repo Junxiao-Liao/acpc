@@ -27,7 +27,7 @@ pub async fn mutate_history_replacement(data_dir: &Path) -> anyhow::Result<()> {
     let mut statements = Vec::new();
     for update in updates {
         seq += 1;
-        let payload = serde_json::to_string(&agent_update(update))?;
+        let payload = serde_json::to_string(&agent_update(&update))?;
         statements.push(turso::BatchStatement::new(
             "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES (?, ?, ?, ?)",
             (session_id.clone(), seq, "agent_update", payload),

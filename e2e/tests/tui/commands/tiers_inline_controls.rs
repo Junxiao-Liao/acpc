@@ -59,6 +59,60 @@ fn model_write_count(path: &Path) -> usize {
         .count()
 }
 
+async fn lower_default_effort_along_single_axis(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    let harness_row = focus_row_down(pty, "Harness", 4).await?;
+    assert!(
+        harness_row.contains("main"),
+        "lead harness row did not follow Mode through Down navigation: {harness_row:?}"
+    );
+    let model_row = focus_row_down(pty, "Model", 3).await?;
+    assert!(
+        model_row.contains("default"),
+        "lead model row did not use the unified default label: {model_row:?}"
+    );
+    let effort_row = focus_row_down(pty, "Effort", 3).await?;
+    assert!(
+        effort_row.contains("default") && effort_row.contains("step"),
+        "default lead effort row is not steppable without an explicit model: {effort_row:?}"
+    );
+    pty.write(RIGHT)?;
+    settle(180).await;
+    let screen = pty.screen_text();
+    let effort_row =
+        acpc_e2e::tui_support::focused_row_text(&screen, "Effort").expect("focused effort row");
+    assert!(
+        effort_row.contains(" low") && !effort_row.contains("needs explicit model"),
+        "effort did not step without an explicit model: {effort_row:?}\n{screen}"
+    );
+
+    pty.write(DOWN)?;
+    settle(180).await;
+    let screen = pty.screen_text();
+    let lines: Vec<&str> = screen.lines().collect();
+    let defaults_index = lines
+        .iter()
+        .position(|line| line.contains("Harness Defaults"))
+        .expect("Harness Defaults heading");
+    let focused_index = lines
+        .iter()
+        .position(|line| line.contains('▸') && line.contains("Model"))
+        .expect("focused default model row");
+    assert!(
+        focused_index > defaults_index,
+        "Down did not flow continuously from tier effort into Harness Defaults:\n{screen}"
+    );
+    let focused_row = lines[focused_index].to_owned();
+    pty.write(TAB)?;
+    settle(160).await;
+    let screen_after_tab = pty.screen_text();
+    assert!(
+        screen_after_tab.contains(&focused_row),
+        "Tab jumped sections inside /tiers instead of leaving single-axis navigation intact:\n{screen_after_tab}"
+    );
+
+    Ok(())
+}
+
 #[tokio::test]
 async fn tiers_single_axis_default_effort_and_auto_apply() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -103,56 +157,7 @@ async fn tiers_single_axis_default_effort_and_auto_apply() -> anyhow::Result<()>
         "initial Mode row mismatch: {mode_row:?}\n{screen}"
     );
 
-    let harness_row = focus_row_down(&pty, "Harness", 4).await?;
-    assert!(
-        harness_row.contains("main"),
-        "lead harness row did not follow Mode through Down navigation: {harness_row:?}"
-    );
-    let model_row = focus_row_down(&pty, "Model", 3).await?;
-    assert!(
-        model_row.contains("default"),
-        "lead model row did not use the unified default label: {model_row:?}"
-    );
-    let effort_row = focus_row_down(&pty, "Effort", 3).await?;
-    assert!(
-        effort_row.contains("default") && effort_row.contains("step"),
-        "default lead effort row is not steppable without an explicit model: {effort_row:?}"
-    );
-    pty.write(RIGHT)?;
-    settle(180).await;
-    let screen = pty.screen_text();
-    let effort_row =
-        acpc_e2e::tui_support::focused_row_text(&screen, "Effort").expect("focused effort row");
-    assert!(
-        effort_row.contains(" low") && !effort_row.contains("needs explicit model"),
-        "effort did not step without an explicit model: {effort_row:?}\n{screen}"
-    );
-
-    pty.write(DOWN)?;
-    settle(180).await;
-    let screen = pty.screen_text();
-    let lines: Vec<&str> = screen.lines().collect();
-    let defaults_index = lines
-        .iter()
-        .position(|line| line.contains("Harness Defaults"))
-        .expect("Harness Defaults heading");
-    let focused_index = lines
-        .iter()
-        .position(|line| line.contains('▸') && line.contains("Model"))
-        .expect("focused default model row");
-    assert!(
-        focused_index > defaults_index,
-        "Down did not flow continuously from tier effort into Harness Defaults:\n{screen}"
-    );
-    let focused_row = lines[focused_index].to_owned();
-    pty.write(TAB)?;
-    settle(160).await;
-    let screen_after_tab = pty.screen_text();
-    assert!(
-        screen_after_tab.contains(&focused_row),
-        "Tab jumped sections inside /tiers instead of leaving single-axis navigation intact:\n{screen_after_tab}"
-    );
-
+    lower_default_effort_along_single_axis(&pty).await?;
     pty.write(ESC)?;
     wait_screen(&pty, COMPOSER, 8).await?;
     assert_screen_absent(&pty, "Discard unsaved changes?");

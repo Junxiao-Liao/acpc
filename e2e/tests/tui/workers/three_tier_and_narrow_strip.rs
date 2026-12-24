@@ -8,6 +8,45 @@ pub fn middle_scenario(world: &AcpcWorld, prompts: Vec<PromptScript>) -> Scenari
     scenario
 }
 
+fn assert_worker_nested_below_middle(screen: &str) {
+    let lines: Vec<&str> = screen.lines().collect();
+    let hud_start = lines
+        .iter()
+        .position(|line| line.trim() == "Workers")
+        .unwrap_or(0);
+    let hud_lines: Vec<(usize, &str)> = lines
+        .iter()
+        .enumerate()
+        .skip(hud_start + 1)
+        .map(|(index, line)| (index, *line))
+        .collect();
+    let middle_rows: Vec<(usize, &str)> = hud_lines
+        .iter()
+        .copied()
+        .filter(|(_, line)| line.contains("Middle · helper"))
+        .collect();
+    let worker_rows: Vec<(usize, &str)> = hud_lines
+        .iter()
+        .copied()
+        .filter(|(_, line)| line.contains("Worker · helper"))
+        .collect();
+    assert!(
+        !middle_rows.is_empty() && !worker_rows.is_empty(),
+        "3-tier worker rows missing:\n{screen}"
+    );
+    let (middle_row, middle_line) = middle_rows[0];
+    let (worker_row, worker_line) = worker_rows[0];
+    assert!(
+        worker_row > middle_row,
+        "worker row is not tree-ordered below middle:\n{screen}"
+    );
+    assert!(
+        worker_line.find("Worker · helper").unwrap_or(0)
+            > middle_line.find("Middle · helper").unwrap_or(0),
+        "nested worker row is not indented below middle:\n{screen}"
+    );
+}
+
 #[tokio::test]
 async fn three_tier_and_narrow_strip() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -61,42 +100,7 @@ async fn three_tier_and_narrow_strip() -> anyhow::Result<()> {
     wait_screen(&pty, "lead-final:", 9).await?;
     wait_screen(&pty, COMPOSER, 20).await?;
     let screen = pty.screen_text();
-    let lines: Vec<&str> = screen.lines().collect();
-    let hud_start = lines
-        .iter()
-        .position(|line| line.trim() == "Workers")
-        .unwrap_or(0);
-    let hud_lines: Vec<(usize, &str)> = lines
-        .iter()
-        .enumerate()
-        .skip(hud_start + 1)
-        .map(|(index, line)| (index, *line))
-        .collect();
-    let middle_rows: Vec<(usize, &str)> = hud_lines
-        .iter()
-        .copied()
-        .filter(|(_, line)| line.contains("Middle · helper"))
-        .collect();
-    let worker_rows: Vec<(usize, &str)> = hud_lines
-        .iter()
-        .copied()
-        .filter(|(_, line)| line.contains("Worker · helper"))
-        .collect();
-    assert!(
-        !middle_rows.is_empty() && !worker_rows.is_empty(),
-        "3-tier worker rows missing:\n{screen}"
-    );
-    let (middle_row, middle_line) = middle_rows[0];
-    let (worker_row, worker_line) = worker_rows[0];
-    assert!(
-        worker_row > middle_row,
-        "worker row is not tree-ordered below middle:\n{screen}"
-    );
-    assert!(
-        worker_line.find("Worker · helper").unwrap_or(0)
-            > middle_line.find("Middle · helper").unwrap_or(0),
-        "nested worker row is not indented below middle:\n{screen}"
-    );
+    assert_worker_nested_below_middle(&screen);
     wait_screen(&pty, "128/1000", 9).await?;
 
     pty.write(ALT_WORKERS)?;
