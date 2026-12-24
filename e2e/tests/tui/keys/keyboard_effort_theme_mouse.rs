@@ -43,11 +43,11 @@ async fn exercise_initial_transcript_and_tiers(pty: &PtySessionHandle) -> anyhow
     pty.write(ENTER)?;
     wait_screen(pty, "Lead Tier Model", 5).await?;
     pty.write(DOWN)?;
-    wait_screen(pty, "Effort (ACP thought_level): ● Low", 5).await?;
+    wait_screen(pty, "Effort: ● Low", 5).await?;
     pty.write(RIGHT)?;
-    wait_screen(pty, "Effort (ACP thought_level): ● Medium", 3).await?;
+    wait_screen(pty, "Effort: ● Medium", 3).await?;
     pty.write(LEFT)?;
-    wait_screen(pty, "Effort (ACP thought_level): ● Low", 3).await?;
+    wait_screen(pty, "Effort: ● Low", 3).await?;
     pty.write(ENTER)?;
     settle(400).await;
     assert_screen(pty, "model-alpha");

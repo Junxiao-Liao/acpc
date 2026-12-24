@@ -29,17 +29,17 @@ async fn setup_model_picker_per_model_effort() -> anyhow::Result<()> {
     settle(300).await;
     pty.write(DOWN)?;
     wait_main_probe_cycle(&pty).await?;
-    wait_screen(&pty, "Effort (ACP thought_level): ● Medium", 5).await?;
+    wait_screen(&pty, "Effort: ● Medium", 5).await?;
     for _ in 0..2 {
         pty.write(RIGHT)?;
         settle(80).await;
     }
-    wait_screen(&pty, "Effort (ACP thought_level): ● Xhigh", 3).await?;
+    wait_screen(&pty, "Effort: ● Xhigh", 3).await?;
     pty.write(DOWN)?;
     wait_main_probe_cycle(&pty).await?;
     wait_screen(&pty, "Effort not supported", 4).await?;
     pty.write(UP)?;
-    wait_screen(&pty, "Effort (ACP thought_level): ● Xhigh", 3).await?;
+    wait_screen(&pty, "Effort: ● Xhigh", 3).await?;
     pty.write(ENTER)?;
     settle(400).await;
     let editing = pty.screen_text();

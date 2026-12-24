@@ -231,7 +231,7 @@ async fn crashed_worker_resumes_through_soft_semantic_handoff() -> anyhow::Resul
     let assignment = &assignments[0];
     assert_eq!(assignment["handle"], handle);
     assert_eq!(assignment["session_id"], session);
-    assert_eq!(assignment["parent_scope"], "root");
+    assert_eq!(assignment["parent_scope"], session);
     assert_eq!(assignment["tier"], "worker");
     assert_eq!(assignment["harness_id"], "worker");
     assert_eq!(assignment["task_text"], TASK);

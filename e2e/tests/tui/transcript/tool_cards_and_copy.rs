@@ -2,7 +2,6 @@ use super::support::*;
 
 
 fn tool_copy_scenario(world: &AcpcWorld) -> Scenario {
-    let world = AcpcWorld::new();
     let command = "cargo test COPY_TOOL_COMMAND -- --exact";
     let output = (1..=8)
         .map(|index| format!("COPY_TOOL_OUTPUT_{index:02} out-end-{index:02}"))
