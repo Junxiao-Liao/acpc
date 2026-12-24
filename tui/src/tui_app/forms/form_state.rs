@@ -139,12 +139,11 @@ impl QuestionItem {
 
     pub(crate) fn summary_text(&self) -> String {
         let mut base = match &self.kind {
-            QuestionKind::SingleChoice { options, chosen } => match *chosen {
-                Some(idx) if idx < options.len() => options[idx].label.clone(),
-                _ => self
-                    .trimmed_other()
-                    .unwrap_or_else(|| t!(app::UNANSWERED).into_owned()),
-            },
+            QuestionKind::SingleChoice { options, chosen } => chosen
+                .and_then(|idx| options.get(idx))
+                .map(|option| option.label.clone())
+                .or_else(|| self.trimmed_other())
+                .unwrap_or_else(|| t!(app::UNANSWERED).into_owned()),
             QuestionKind::MultiChoice { options, checked } => {
                 let mut picked: Vec<String> = options
                     .iter()
@@ -195,7 +194,13 @@ pub(crate) struct QuestionForm {
 
 impl QuestionForm {
     pub(crate) fn hide_submit_tab(&self) -> bool {
-        self.items.len() == 1 && matches!(self.items[0].kind, QuestionKind::SingleChoice { .. })
+        matches!(
+            self.items.as_slice(),
+            [QuestionItem {
+                kind: QuestionKind::SingleChoice { .. },
+                ..
+            }]
+        )
     }
 
     pub(crate) fn tab_count(&self) -> usize {

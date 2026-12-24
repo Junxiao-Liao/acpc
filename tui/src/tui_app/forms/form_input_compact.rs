@@ -10,114 +10,95 @@ pub(super) fn handle_compact_fields_key(
     state: &mut TuiState,
     key: KeyEvent,
 ) -> UiAction {
+    if key.code == KeyCode::Enter {
+        return submit_form(form, state);
+    }
     let len = form.fields.len();
     if len == 0 {
-        return if key.code == KeyCode::Enter {
-            submit_form(form, state)
-        } else {
-            UiAction::None
-        };
+        return UiAction::None;
     }
     match key.code {
-        KeyCode::Up => {
-            form.selected = (form.selected + len - 1) % len;
-            UiAction::None
-        }
-        KeyCode::Down => {
-            form.selected = (form.selected + 1) % len;
-            UiAction::None
-        }
-        KeyCode::Left => {
+        KeyCode::Up => form.selected = (form.selected + len - 1) % len,
+        KeyCode::Down => form.selected = (form.selected + 1) % len,
+        _ => {
             if let Some(field) = form.fields.get_mut(form.selected) {
-                match &mut field.kind {
-                    FormFieldKind::Boolean(b) => *b = !*b,
-                    FormFieldKind::Enum { options, selected } if !options.is_empty() => {
-                        *selected = (*selected + options.len() - 1) % options.len();
-                    }
-                    FormFieldKind::MultiSelect {
-                        options, cursor, ..
-                    } if !options.is_empty() => {
-                        *cursor = (*cursor + options.len() - 1) % options.len();
-                    }
-                    FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
-                        text.handle_key(key);
-                    }
-                    _ => {}
-                }
+                edit_field(&mut field.kind, key);
             }
-            UiAction::None
         }
-        KeyCode::Right => {
-            if let Some(field) = form.fields.get_mut(form.selected) {
-                match &mut field.kind {
-                    FormFieldKind::Boolean(b) => *b = !*b,
-                    FormFieldKind::Enum { options, selected } if !options.is_empty() => {
-                        *selected = (*selected + 1) % options.len();
-                    }
-                    FormFieldKind::MultiSelect {
-                        options, cursor, ..
-                    } if !options.is_empty() => {
-                        *cursor = (*cursor + 1) % options.len();
-                    }
-                    FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
-                        text.handle_key(key);
-                    }
-                    _ => {}
-                }
-            }
-            UiAction::None
-        }
-        KeyCode::Char(' ') => {
-            if let Some(field) = form.fields.get_mut(form.selected) {
-                match &mut field.kind {
-                    FormFieldKind::Boolean(b) => *b = !*b,
-                    FormFieldKind::MultiSelect {
-                        checked, cursor, ..
-                    } => {
-                        if let Some(slot) = checked.get_mut(*cursor) {
-                            *slot = !*slot;
-                        }
-                    }
-                    FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
-                        text.handle_key(key);
-                    }
-                    _ => {}
-                }
-            }
-            UiAction::None
-        }
-        KeyCode::Enter => submit_form(form, state),
+    }
+    UiAction::None
+}
+
+fn edit_field(kind: &mut FormFieldKind, key: KeyEvent) {
+    match key.code {
+        KeyCode::Left => step_field_value(kind, key, |index, count| (index + count - 1) % count),
+        KeyCode::Right => step_field_value(kind, key, |index, count| (index + 1) % count),
+        KeyCode::Char(' ') => toggle_field_value(kind, key),
         KeyCode::Backspace | KeyCode::Delete | KeyCode::Home | KeyCode::End => {
-            if let Some(field) = form.fields.get_mut(form.selected) {
-                match &mut field.kind {
-                    FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
-                        text.handle_key(key);
-                    }
-                    _ => {}
-                }
+            if let FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } = kind {
+                text.handle_key(key);
             }
-            UiAction::None
         }
-        KeyCode::Char(ch) => {
-            if let Some(field) = form.fields.get_mut(form.selected) {
-                match &mut field.kind {
-                    FormFieldKind::Text(text) => {
-                        text.handle_key(key);
-                    }
-                    FormFieldKind::Number { text, .. }
-                        if ch.is_ascii_digit()
-                            || matches!(ch, '.' | '-' | '+' | 'e' | 'E')
-                            || key
-                                .modifiers
-                                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-                    {
-                        text.handle_key(key);
-                    }
-                    _ => {}
-                }
+        KeyCode::Char(ch) => type_character(kind, key, ch),
+        _ => {}
+    }
+}
+
+fn step_field_value(
+    kind: &mut FormFieldKind,
+    key: KeyEvent,
+    step: impl FnOnce(usize, usize) -> usize,
+) {
+    match kind {
+        FormFieldKind::Boolean(value) => *value = !*value,
+        FormFieldKind::Enum { options, selected } => {
+            if !options.is_empty() {
+                *selected = step(*selected, options.len());
             }
-            UiAction::None
         }
-        _ => UiAction::None,
+        FormFieldKind::MultiSelect {
+            options, cursor, ..
+        } => {
+            if !options.is_empty() {
+                *cursor = step(*cursor, options.len());
+            }
+        }
+        FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
+            text.handle_key(key);
+        }
+    }
+}
+
+fn toggle_field_value(kind: &mut FormFieldKind, key: KeyEvent) {
+    match kind {
+        FormFieldKind::Boolean(value) => *value = !*value,
+        FormFieldKind::MultiSelect {
+            checked, cursor, ..
+        } => {
+            if let Some(slot) = checked.get_mut(*cursor) {
+                *slot = !*slot;
+            }
+        }
+        FormFieldKind::Text(text) | FormFieldKind::Number { text, .. } => {
+            text.handle_key(key);
+        }
+        FormFieldKind::Enum { .. } => {}
+    }
+}
+
+fn type_character(kind: &mut FormFieldKind, key: KeyEvent, ch: char) {
+    let is_chord = key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    match kind {
+        FormFieldKind::Text(text) => {
+            text.handle_key(key);
+        }
+        FormFieldKind::Number { text, .. }
+            if is_chord || ch.is_ascii_digit() || matches!(ch, '.' | '-' | '+' | 'e' | 'E') =>
+        {
+            text.handle_key(key);
+        }
+        _ => {}
     }
 }

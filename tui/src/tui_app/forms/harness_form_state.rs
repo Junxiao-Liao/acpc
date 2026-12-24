@@ -161,15 +161,18 @@ impl HarnessForm {
 
     pub(crate) fn focused_slot(&self) -> HarnessFormSlot {
         let slots = self.focus_slots();
-        slots[self.focused.min(slots.len().saturating_sub(1))]
+        slots
+            .get(self.focused)
+            .or(slots.last())
+            .copied()
+            .unwrap_or(HarnessFormSlot::CommandLine)
     }
 
     pub(crate) fn to_harness(&self) -> Result<(String, Harness), String> {
         let tokens = split_tokens(self.command_line.value());
-        let Some(command) = tokens.first().cloned() else {
+        let Some((command, args)) = tokens.split_first() else {
             return Err(t!(connect::FORM_COMMAND_REQUIRED).into_owned());
         };
-        let args = tokens[1..].to_vec();
         let id = self.derived_id();
         if id.is_empty() {
             return Err(t!(connect::FORM_ID_UNDERIVABLE).into_owned());
@@ -188,19 +191,18 @@ impl HarnessForm {
             env.insert(k.trim().to_owned(), v.trim().to_owned());
         }
         let login_tokens = split_tokens(self.login.value());
-        let login =
-            login_tokens
-                .first()
-                .map(|cmd| acpc_protocol::capabilities::HarnessLoginConfig {
-                    command: cmd.clone(),
-                    args: login_tokens[1..].to_vec(),
-                });
+        let login = login_tokens.split_first().map(|(command, args)| {
+            acpc_protocol::capabilities::HarnessLoginConfig {
+                command: command.clone(),
+                args: args.to_vec(),
+            }
+        });
         let default_model = non_empty(self.default_model.value());
         Ok((
             id,
             Harness {
-                command,
-                args,
+                command: command.clone(),
+                args: args.to_vec(),
                 env,
                 login,
                 consumer_subscription: self.consumer_subscription,

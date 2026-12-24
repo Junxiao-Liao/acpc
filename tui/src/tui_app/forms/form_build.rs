@@ -101,149 +101,179 @@ pub(crate) fn should_use_question_layout(fields: &[FormFieldView]) -> bool {
     {
         return true;
     }
-    fields.len() == 1 && !fields[0].choices.is_empty()
+    matches!(fields, [only_field] if !only_field.choices.is_empty())
 }
 
-fn companion_names(base: &str) -> (Vec<String>, Vec<String>) {
-    if base == "answer" {
-        (
-            vec!["other".to_owned(), "custom".to_owned()],
-            vec!["note".to_owned()],
-        )
-    } else {
-        (
-            vec![format!("{base}_other"), format!("{base}_custom")],
-            vec![format!("{base}_note")],
-        )
-    }
+struct CompanionNames {
+    other: [String; 2],
+    note: String,
 }
 
-pub(crate) fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
-    let mut companion_indexes = HashSet::new();
-    for (base_idx, base) in fields.iter().enumerate() {
-        let (other_candidates, note_candidates) = companion_names(&base.name);
-        for (candidate_idx, candidate) in fields.iter().enumerate() {
-            if candidate_idx == base_idx
-                || candidate.kind != "string"
-                || !candidate.choices.is_empty()
-            {
-                continue;
+impl CompanionNames {
+    fn for_question(name: &str) -> Self {
+        if name == "answer" {
+            Self {
+                other: ["other".to_owned(), "custom".to_owned()],
+                note: "note".to_owned(),
             }
-            if other_candidates
-                .iter()
-                .chain(note_candidates.iter())
-                .any(|name| name == &candidate.name)
-            {
-                companion_indexes.insert(candidate_idx);
+        } else {
+            Self {
+                other: [format!("{name}_other"), format!("{name}_custom")],
+                note: format!("{name}_note"),
             }
         }
     }
+}
+
+struct CompanionField {
+    key: String,
+    default: String,
+}
+
+#[derive(Default)]
+struct QuestionCompanions {
+    other: Option<CompanionField>,
+    note: Option<CompanionField>,
+}
+
+fn is_free_text(field: &FormFieldView) -> bool {
+    field.kind == "string" && field.choices.is_empty()
+}
+
+fn default_text(field: &FormFieldView) -> &str {
+    field
+        .default
+        .as_ref()
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+fn companion_field_indexes(fields: &[FormFieldView]) -> HashSet<usize> {
+    fields
+        .iter()
+        .enumerate()
+        .flat_map(|(base_idx, base)| {
+            let names = CompanionNames::for_question(&base.name);
+            fields
+                .iter()
+                .enumerate()
+                .filter(move |(idx, candidate)| {
+                    *idx != base_idx
+                        && is_free_text(candidate)
+                        && (names.other.contains(&candidate.name) || names.note == candidate.name)
+                })
+                .map(|(idx, _)| idx)
+        })
+        .collect()
+}
+
+fn take_question_companions(
+    fields: &[FormFieldView],
+    question_idx: usize,
+    question: &FormFieldView,
+    consumed: &mut HashSet<usize>,
+) -> QuestionCompanions {
+    let names = CompanionNames::for_question(&question.name);
+    let mut companions = QuestionCompanions::default();
+    for (idx, candidate) in fields.iter().enumerate() {
+        if idx == question_idx || consumed.contains(&idx) || !is_free_text(candidate) {
+            continue;
+        }
+        let slot = if companions.other.is_none() && names.other.contains(&candidate.name) {
+            &mut companions.other
+        } else if companions.note.is_none() && names.note == candidate.name {
+            &mut companions.note
+        } else {
+            continue;
+        };
+        *slot = Some(CompanionField {
+            key: candidate.name.clone(),
+            default: default_text(candidate).to_owned(),
+        });
+        consumed.insert(idx);
+    }
+    companions
+}
+
+fn build_question_kind(field: &FormFieldView) -> QuestionKind {
+    match field.kind {
+        "array" if !field.choices.is_empty() => {
+            let defaults: HashSet<&str> = field
+                .default
+                .as_ref()
+                .and_then(Value::as_array)
+                .map_or_default(|vals| vals.iter().filter_map(Value::as_str).collect());
+            QuestionKind::MultiChoice {
+                options: field.choices.clone(),
+                checked: field
+                    .choices
+                    .iter()
+                    .map(|choice| defaults.contains(choice.value.as_str()))
+                    .collect(),
+            }
+        }
+        "string" if !field.choices.is_empty() => QuestionKind::SingleChoice {
+            options: field.choices.clone(),
+            chosen: field
+                .default
+                .as_ref()
+                .and_then(Value::as_str)
+                .and_then(|val| field.choices.iter().position(|c| c.value == val)),
+        },
+        "boolean" => QuestionKind::Boolean(
+            field
+                .default
+                .as_ref()
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        ),
+        "integer" | "number" => QuestionKind::Number {
+            text: TextInput::new(field.default.as_ref().map_or_default(Value::to_string)),
+            integer: field.kind == "integer",
+        },
+        _ => QuestionKind::Text(TextInput::new(default_text(field))),
+    }
+}
+
+fn build_question_item(field: &FormFieldView, companions: QuestionCompanions) -> QuestionItem {
+    let kind = build_question_kind(field);
+    let cursor = match &kind {
+        QuestionKind::SingleChoice {
+            chosen: Some(chosen),
+            ..
+        } => *chosen,
+        _ => 0,
+    };
+    let (other_key, other_default) = split_companion(companions.other);
+    let (note_key, note_default) = split_companion(companions.note);
+    QuestionItem {
+        key: field.name.clone(),
+        label: field.title.clone().unwrap_or_else(|| field.name.clone()),
+        description: field.description.clone(),
+        required: field.required,
+        kind,
+        cursor,
+        other_key,
+        other_input: TextInput::new(other_default),
+        note_key,
+        note_input: TextInput::new(note_default),
+    }
+}
+
+fn split_companion(companion: Option<CompanionField>) -> (Option<String>, String) {
+    companion.map_or_default(|field| (Some(field.key), field.default))
+}
+
+pub(crate) fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
+    let companion_indexes = companion_field_indexes(fields);
     let mut consumed = HashSet::new();
     let mut items = Vec::new();
     for (idx, field) in fields.iter().enumerate() {
         if consumed.contains(&idx) || companion_indexes.contains(&idx) {
             continue;
         }
-        let (other_candidates, note_candidates) = companion_names(&field.name);
-        let mut other_key = None;
-        let mut other_default = String::new();
-        let mut note_key = None;
-        let mut note_default = String::new();
-        for (j, candidate) in fields.iter().enumerate() {
-            if j == idx
-                || consumed.contains(&j)
-                || candidate.kind != "string"
-                || !candidate.choices.is_empty()
-            {
-                continue;
-            }
-            if other_key.is_none() && other_candidates.iter().any(|name| name == &candidate.name) {
-                consumed.insert(j);
-                other_key = Some(candidate.name.clone());
-                other_default = candidate
-                    .default
-                    .as_ref()
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-            } else if note_key.is_none()
-                && note_candidates.iter().any(|name| name == &candidate.name)
-            {
-                consumed.insert(j);
-                note_key = Some(candidate.name.clone());
-                note_default = candidate
-                    .default
-                    .as_ref()
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-            }
-        }
-        let kind = if field.kind == "array" && !field.choices.is_empty() {
-            let defaults: HashSet<&str> = field
-                .default
-                .as_ref()
-                .and_then(Value::as_array)
-                .map_or_default(|vals| vals.iter().filter_map(Value::as_str).collect());
-            let checked = field
-                .choices
-                .iter()
-                .map(|c| defaults.contains(c.value.as_str()))
-                .collect();
-            QuestionKind::MultiChoice {
-                options: field.choices.clone(),
-                checked,
-            }
-        } else if field.kind == "string" && !field.choices.is_empty() {
-            let chosen = field
-                .default
-                .as_ref()
-                .and_then(Value::as_str)
-                .and_then(|val| field.choices.iter().position(|c| c.value == val));
-            QuestionKind::SingleChoice {
-                options: field.choices.clone(),
-                chosen,
-            }
-        } else if field.kind == "boolean" {
-            QuestionKind::Boolean(
-                field
-                    .default
-                    .as_ref()
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-            )
-        } else if field.kind == "integer" || field.kind == "number" {
-            QuestionKind::Number {
-                text: TextInput::new(field.default.as_ref().map_or_default(Value::to_string)),
-                integer: field.kind == "integer",
-            }
-        } else {
-            QuestionKind::Text(TextInput::new(
-                field
-                    .default
-                    .as_ref()
-                    .and_then(Value::as_str)
-                    .unwrap_or_default(),
-            ))
-        };
-        let cursor = match &kind {
-            QuestionKind::SingleChoice {
-                chosen: Some(c), ..
-            } => *c,
-            _ => 0,
-        };
-        items.push(QuestionItem {
-            key: field.name.clone(),
-            label: field.title.clone().unwrap_or_else(|| field.name.clone()),
-            description: field.description.clone(),
-            required: field.required,
-            kind,
-            cursor,
-            other_key,
-            other_input: TextInput::new(other_default),
-            note_key,
-            note_input: TextInput::new(note_default),
-        });
+        let companions = take_question_companions(fields, idx, field, &mut consumed);
+        items.push(build_question_item(field, companions));
     }
     QuestionForm {
         items,
