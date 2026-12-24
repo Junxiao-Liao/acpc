@@ -155,15 +155,32 @@ detect_target() {
 fetch_to_file() {
   url="$1"
   dest="$2"
+  progress="${3:-0}"
   validate_url "$url"
+  show_progress=0
+  if [ "$progress" = "1" ] && [ "$NON_INTERACTIVE" != "1" ] && [ -t 2 ] && [ -z "${NO_COLOR+x}" ]; then
+    show_progress=1
+  fi
   if command -v curl >/dev/null 2>&1; then
     if [ "$URL_SCHEME" = "https" ]; then
-      curl -fsSL --proto '=https' --tlsv1.2 -A 'acpc-installer' "$url" -o "$dest"
+      if [ "$show_progress" = "1" ]; then
+        curl -fsSL --progress-bar --proto '=https' --tlsv1.2 -A 'acpc-installer' "$url" -o "$dest"
+      else
+        curl -fsSL --proto '=https' --tlsv1.2 -A 'acpc-installer' "$url" -o "$dest"
+      fi
     else
-      curl -fsSL -A 'acpc-installer' "$url" -o "$dest"
+      if [ "$show_progress" = "1" ]; then
+        curl -fsSL --progress-bar -A 'acpc-installer' "$url" -o "$dest"
+      else
+        curl -fsSL -A 'acpc-installer' "$url" -o "$dest"
+      fi
     fi
   elif command -v wget >/dev/null 2>&1; then
-    wget -qO "$dest" "$url"
+    if [ "$show_progress" = "1" ]; then
+      wget -q --show-progress -O "$dest" "$url"
+    else
+      wget -qO "$dest" "$url"
+    fi
   else
     fail "curl or wget is required"
   fi
@@ -251,7 +268,7 @@ main() {
   sums_path="$TMP_DIR/SHA256SUMS.txt"
 
   printf '[2/4] Downloading acpc %s (%s)...\n' "$RESOLVED_TAG" "$TARGET"
-  fetch_to_file "$DOWNLOAD_BASE/$RESOLVED_TAG/$asset" "$archive_path"
+  fetch_to_file "$DOWNLOAD_BASE/$RESOLVED_TAG/$asset" "$archive_path" 1
   fetch_to_file "$DOWNLOAD_BASE/$RESOLVED_TAG/SHA256SUMS.txt" "$sums_path"
 
   printf '[3/4] Verifying SHA-256 checksum...\n'

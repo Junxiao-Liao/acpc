@@ -2,6 +2,7 @@ rust_i18n::i18n!("locales");
 
 mod arguments;
 mod cli_commands;
+mod cli_progress;
 mod launch_session;
 mod native_session;
 mod orchestration_output;
