@@ -234,10 +234,7 @@ impl LocalEventStore {
                 )
             })
         {
-            let store = self.clone();
-            tokio::spawn(async move {
-                let _ = store.advance_checkpoint(logical_session_id).await;
-            });
+            self.schedule_checkpoint(logical_session_id);
         }
         Ok(())
     }

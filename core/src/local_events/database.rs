@@ -217,7 +217,7 @@ impl LocalEventStore {
         Ok(committed)
     }
 
-    fn schedule_checkpoint(&self, logical_session_id: Uuid) {
+    pub(super) fn schedule_checkpoint(&self, logical_session_id: Uuid) {
         if self.data_dir.is_none() {
             return;
         }
