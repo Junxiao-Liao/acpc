@@ -190,7 +190,7 @@ fn dependency_hygiene_violations(root: &Path) -> Vec<String> {
 
 fn nonworkspace_dependencies(manifest: &str) -> BTreeSet<String> {
     let mut dependencies = BTreeSet::new();
-    let Ok(value) = manifest.parse::<toml::Value>() else {
+    let Ok(value) = toml::from_str::<toml::Value>(manifest) else {
         return dependencies;
     };
     collect_nonworkspace_dependencies(value.get("dependencies"), &mut dependencies);
