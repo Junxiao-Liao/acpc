@@ -1,0 +1,289 @@
+use acpc_protocol::events::Event;
+use anyhow::anyhow;
+
+use super::database::{LocalEventStore, immediate_transaction, now_ms};
+use super::orm;
+
+pub(crate) const STATUS_RUNNING: &str = "running";
+pub(crate) const STATUS_COMPLETED: &str = "completed";
+pub(crate) const STATUS_FAILED: &str = "failed";
+pub(crate) const STATUS_CANCELLED: &str = "cancelled";
+pub(crate) const STATUS_ORPHANED: &str = "orphaned";
+
+#[derive(Clone, Debug)]
+pub(crate) struct SubagentAssignmentRecord {
+    pub handle: String,
+    pub session_id: String,
+    pub parent_scope: String,
+    pub tier: String,
+    pub worker_name: String,
+    pub spawn_seq: u64,
+    pub harness_id: String,
+    pub native_session_id: Option<String>,
+    pub task_text: String,
+    pub attempt: u64,
+    pub status: String,
+    pub failure_class: Option<String>,
+    pub last_summary: Option<String>,
+    pub outcome_consumed: bool,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub ended_at_ms: Option<i64>,
+}
+
+impl SubagentAssignmentRecord {
+    pub(crate) fn terminal(&self) -> bool {
+        matches!(
+            self.status.as_str(),
+            STATUS_COMPLETED | STATUS_FAILED | STATUS_CANCELLED | STATUS_ORPHANED
+        )
+    }
+
+    pub(crate) fn resumable(&self) -> bool {
+        matches!(
+            self.status.as_str(),
+            STATUS_FAILED | STATUS_CANCELLED | STATUS_ORPHANED
+        )
+    }
+}
+
+impl LocalEventStore {
+    pub(crate) async fn upsert_subagent_assignments(
+        &self,
+        records: Vec<SubagentAssignmentRecord>,
+    ) -> anyhow::Result<()> {
+        if records.is_empty() {
+            return Ok(());
+        }
+        let _guard = self.writer.lock().await;
+        let mut db = self.db();
+        let mut transaction = immediate_transaction(&mut db).await?;
+        for record in records {
+            upsert_assignment_record(&mut transaction, &record).await?;
+        }
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn load_subagent_assignment(
+        &self,
+        session_id: &str,
+        handle: &str,
+    ) -> anyhow::Result<Option<SubagentAssignmentRecord>> {
+        let mut db = self.db();
+        let Some(record) = assignment_by_handle(&mut db, handle).await? else {
+            return Ok(None);
+        };
+        Ok((record.session_id == session_id).then_some(record))
+    }
+
+    pub(crate) async fn unconsumed_subagent_assignments(
+        &self,
+        session_id: &str,
+        parent_scope: &str,
+    ) -> anyhow::Result<Vec<SubagentAssignmentRecord>> {
+        let mut db = self.db();
+        let rows = orm::SubagentAssignmentRow::filter(
+            orm::SubagentAssignmentRow::fields()
+                .session_id()
+                .eq(session_id.to_owned())
+                .and(
+                    orm::SubagentAssignmentRow::fields()
+                        .parent_scope()
+                        .eq(parent_scope.to_owned()),
+                )
+                .and(
+                    orm::SubagentAssignmentRow::fields()
+                        .outcome_consumed()
+                        .eq(false),
+                ),
+        )
+        .order_by(orm::SubagentAssignmentRow::fields().created_at_ms().asc())
+        .exec(&mut db)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(record_from_row)
+            .filter(SubagentAssignmentRecord::terminal)
+            .collect())
+    }
+
+    pub(crate) async fn running_subagent_assignments(
+        &self,
+        session_id: &str,
+    ) -> anyhow::Result<Vec<SubagentAssignmentRecord>> {
+        let mut db = self.db();
+        let rows = orm::SubagentAssignmentRow::filter(
+            orm::SubagentAssignmentRow::fields()
+                .session_id()
+                .eq(session_id.to_owned())
+                .and(
+                    orm::SubagentAssignmentRow::fields()
+                        .status()
+                        .eq(STATUS_RUNNING.to_owned()),
+                ),
+        )
+        .order_by(orm::SubagentAssignmentRow::fields().created_at_ms().asc())
+        .exec(&mut db)
+        .await?;
+        Ok(rows.into_iter().map(record_from_row).collect())
+    }
+
+    pub(crate) async fn bind_subagent_native_session(
+        &self,
+        handle: &str,
+        native_session_id: &str,
+    ) -> anyhow::Result<bool> {
+        let _guard = self.writer.lock().await;
+        let mut db = self.db();
+        let mut transaction = immediate_transaction(&mut db).await?;
+        let Some(mut record) = assignment_by_handle(&mut transaction, handle).await? else {
+            transaction.rollback().await?;
+            return Ok(false);
+        };
+        record.native_session_id = Some(native_session_id.to_owned());
+        record.updated_at_ms = now_ms()?;
+        upsert_assignment_record(&mut transaction, &record).await?;
+        transaction.commit().await?;
+        Ok(true)
+    }
+
+    pub(crate) async fn finish_subagent_assignment(
+        &self,
+        handle: &str,
+        status: &str,
+        failure_class: Option<&str>,
+        last_summary: Option<&str>,
+    ) -> anyhow::Result<bool> {
+        let _guard = self.writer.lock().await;
+        let mut db = self.db();
+        let mut transaction = immediate_transaction(&mut db).await?;
+        let Some(mut record) = assignment_by_handle(&mut transaction, handle).await? else {
+            transaction.rollback().await?;
+            return Ok(false);
+        };
+        let timestamp = now_ms()?;
+        record.status = status.to_owned();
+        record.failure_class = failure_class.map(str::to_owned);
+        record.last_summary = last_summary.map(str::to_owned);
+        record.outcome_consumed = false;
+        record.updated_at_ms = timestamp;
+        record.ended_at_ms = Some(timestamp);
+        upsert_assignment_record(&mut transaction, &record).await?;
+        transaction.commit().await?;
+        Ok(true)
+    }
+
+    pub(crate) async fn mark_subagent_outcomes_consumed(
+        &self,
+        handles: &[String],
+    ) -> anyhow::Result<()> {
+        if handles.is_empty() {
+            return Ok(());
+        }
+        let _guard = self.writer.lock().await;
+        let mut db = self.db();
+        let mut transaction = immediate_transaction(&mut db).await?;
+        let timestamp = now_ms()?;
+        for handle in handles {
+            toasty::sql::statement(
+                "UPDATE subagent_assignments SET outcome_consumed = 1, updated_at_ms = ?1 WHERE handle = ?2",
+            )
+            .bind(timestamp)
+            .bind(handle)
+            .exec(&mut transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn child_orchestration_events(
+        &self,
+        session_id: &str,
+        handle: &str,
+    ) -> anyhow::Result<Vec<Event>> {
+        let mut db = self.db();
+        let scoped = format!("%\"session_id\":\"{handle}\"%");
+        let terminal = format!("%\"sessionId\":\"{handle}\"%");
+        let rows = toasty::sql::query(
+            "SELECT payload FROM session_events WHERE logical_session_id = ?1 AND kind = 'orchestration_update' AND (payload LIKE ?2 OR payload LIKE ?3) ORDER BY seq ASC",
+        )
+        .bind(session_id)
+        .bind(scoped)
+        .bind(terminal)
+        .exec(&mut db)
+        .await?;
+        let mut events = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let payload = row
+                .as_record()
+                .and_then(|record| record.fields.first())
+                .and_then(crate::db::value_as_string)
+                .ok_or_else(|| anyhow!("stored orchestration event payload is not text"))?;
+            if let Ok(event) = serde_json::from_str::<Event>(&payload) {
+                events.push(event);
+            }
+        }
+        Ok(events)
+    }
+}
+
+pub(crate) async fn assignment_by_handle(
+    executor: &mut dyn toasty::Executor,
+    handle: &str,
+) -> anyhow::Result<Option<SubagentAssignmentRecord>> {
+    let row = orm::SubagentAssignmentRow::filter_by_handle(handle.to_owned())
+        .first()
+        .exec(executor)
+        .await?;
+    Ok(row.map(record_from_row))
+}
+
+pub(crate) async fn upsert_assignment_record(
+    executor: &mut dyn toasty::Executor,
+    record: &SubagentAssignmentRecord,
+) -> anyhow::Result<()> {
+    orm::SubagentAssignmentRow::upsert_by_handle(record.handle.clone())
+        .session_id(record.session_id.clone())
+        .parent_scope(record.parent_scope.clone())
+        .tier(record.tier.clone())
+        .worker_name(record.worker_name.clone())
+        .spawn_seq(i64::try_from(record.spawn_seq).unwrap_or(i64::MAX))
+        .harness_id(record.harness_id.clone())
+        .native_session_id(record.native_session_id.clone())
+        .task_text(record.task_text.clone())
+        .attempt(i64::try_from(record.attempt).unwrap_or(i64::MAX))
+        .status(record.status.clone())
+        .failure_class(record.failure_class.clone())
+        .last_summary(record.last_summary.clone())
+        .outcome_consumed(record.outcome_consumed)
+        .created_at_ms(record.created_at_ms)
+        .updated_at_ms(record.updated_at_ms)
+        .ended_at_ms(record.ended_at_ms)
+        .exec(executor)
+        .await?;
+    Ok(())
+}
+
+pub(crate) fn record_from_row(row: orm::SubagentAssignmentRow) -> SubagentAssignmentRecord {
+    SubagentAssignmentRecord {
+        handle: row.handle,
+        session_id: row.session_id,
+        parent_scope: row.parent_scope,
+        tier: row.tier,
+        worker_name: row.worker_name,
+        spawn_seq: u64::try_from(row.spawn_seq).unwrap_or(0),
+        harness_id: row.harness_id,
+        native_session_id: row.native_session_id,
+        task_text: row.task_text,
+        attempt: u64::try_from(row.attempt).unwrap_or(1).max(1),
+        status: row.status,
+        failure_class: row.failure_class,
+        last_summary: row.last_summary,
+        outcome_consumed: row.outcome_consumed,
+        created_at_ms: row.created_at_ms,
+        updated_at_ms: row.updated_at_ms,
+        ended_at_ms: row.ended_at_ms,
+    }
+}

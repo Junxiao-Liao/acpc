@@ -268,6 +268,8 @@ fn settings_from_row(row: orm::LocalSettingsRow) -> anyhow::Result<LocalSettings
         additional_directories: Vec::new(),
         bridge_origin: row.bridge_origin,
         bridge_enabled: row.bridge_enabled,
+        delegation_timeout_secs: u64::try_from(row.delegation_timeout_secs)
+            .unwrap_or_else(|_| crate::registry::default_delegation_timeout_secs()),
     })
 }
 
@@ -417,6 +419,7 @@ async fn save_settings_tx(db: &mut toasty::Db, settings: LocalSettings) -> anyho
         .handoff_minimum_events(handoff_min)
         .bridge_origin(nullable_text(settings.bridge_origin.as_deref()))
         .bridge_enabled(settings.bridge_enabled)
+        .delegation_timeout_secs(i64::try_from(settings.delegation_timeout_secs).unwrap_or(600))
         .exec(&mut transaction)
         .await?;
     for (tier, harness, model) in [

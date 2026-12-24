@@ -122,6 +122,7 @@ export type LocalSettings = {
   delegation_policy?: DelegationPolicy
   approval_mode?: string
   theme?: string
+  delegation_timeout_secs?: number
   handoff: HandoffPolicy | null
   additional_directories: string[]
 }

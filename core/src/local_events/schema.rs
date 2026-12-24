@@ -1,6 +1,6 @@
 use crate::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
-pub(crate) const SCHEMA_VERSION: i64 = 1;
+pub(crate) const SCHEMA_VERSION: i64 = 2;
 
 const CREATE_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS sessions (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
@@ -221,6 +221,35 @@ const CREATE_PROMPT_HISTORY: &str = "CREATE TABLE IF NOT EXISTS prompt_history (
 const CREATE_PROMPT_HISTORY_INDEX: &str = "CREATE INDEX IF NOT EXISTS prompt_history_cwd_idx
 ON prompt_history (cwd, created_at_ms DESC)";
 
+const CREATE_SUBAGENT_ASSIGNMENTS: &str = "CREATE TABLE IF NOT EXISTS subagent_assignments (
+    handle TEXT PRIMARY KEY NOT NULL,
+    session_id TEXT NOT NULL,
+    parent_scope TEXT NOT NULL,
+    tier TEXT NOT NULL CHECK (tier IN ('middle', 'worker')),
+    worker_name TEXT NOT NULL,
+    spawn_seq INTEGER NOT NULL,
+    harness_id TEXT NOT NULL,
+    native_session_id TEXT,
+    task_text TEXT NOT NULL,
+    attempt INTEGER NOT NULL CHECK (attempt > 0),
+    status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'failed', 'cancelled', 'orphaned')),
+    failure_class TEXT CHECK (failure_class IN ('transient_crash', 'oom', 'transport_eof', 'timeout', 'cancelled', 'fatal_error')),
+    last_summary TEXT,
+    outcome_consumed INTEGER NOT NULL DEFAULT 0,
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL,
+    ended_at_ms INTEGER,
+    FOREIGN KEY (session_id) REFERENCES sessions (logical_session_id) ON DELETE CASCADE
+)";
+
+const CREATE_SUBAGENT_ASSIGNMENTS_STATUS_INDEX: &str =
+    "CREATE INDEX IF NOT EXISTS subagent_assignments_session_status_idx
+ON subagent_assignments (session_id, status)";
+
+const CREATE_SUBAGENT_ASSIGNMENTS_SCOPE_INDEX: &str =
+    "CREATE INDEX IF NOT EXISTS subagent_assignments_scope_idx
+ON subagent_assignments (session_id, parent_scope, outcome_consumed)";
+
 const FRESH_DDL: &[&str] = &[
     CREATE_SESSIONS,
     CREATE_SESSION_EVENTS,
@@ -300,14 +329,33 @@ const LEGACY_COLUMNS: &[LegacyColumn] = &[
     },
 ];
 
+const V2_DDL: &[&str] = &[
+    CREATE_SUBAGENT_ASSIGNMENTS,
+    CREATE_SUBAGENT_ASSIGNMENTS_STATUS_INDEX,
+    CREATE_SUBAGENT_ASSIGNMENTS_SCOPE_INDEX,
+];
+
+const V2_LEGACY_COLUMNS: &[LegacyColumn] = &[LegacyColumn {
+    table: "local_settings",
+    column: "delegation_timeout_secs",
+    alteration:
+        "ALTER TABLE local_settings ADD COLUMN delegation_timeout_secs INTEGER NOT NULL DEFAULT 600",
+}];
+
 const MIGRATE_V0_TO_V1: MigrationStep = MigrationStep {
     from_version: 0,
     ddl: FRESH_DDL,
     legacy_columns: LEGACY_COLUMNS,
 };
 
+const MIGRATE_V1_TO_V2: MigrationStep = MigrationStep {
+    from_version: 1,
+    ddl: V2_DDL,
+    legacy_columns: V2_LEGACY_COLUMNS,
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "acpc.db",
-    steps: &[MIGRATE_V0_TO_V1],
+    steps: &[MIGRATE_V0_TO_V1, MIGRATE_V1_TO_V2],
 };

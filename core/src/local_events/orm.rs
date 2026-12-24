@@ -173,6 +173,30 @@ pub(crate) struct LocalSettingsRow {
     pub(crate) handoff_minimum_events: i64,
     pub(crate) bridge_origin: Option<String>,
     pub(crate) bridge_enabled: bool,
+    pub(crate) delegation_timeout_secs: i64,
+}
+
+#[derive(Debug, Model)]
+#[table = "subagent_assignments"]
+pub(crate) struct SubagentAssignmentRow {
+    #[key]
+    pub(crate) handle: String,
+    pub(crate) session_id: String,
+    pub(crate) parent_scope: String,
+    pub(crate) tier: String,
+    pub(crate) worker_name: String,
+    pub(crate) spawn_seq: i64,
+    pub(crate) harness_id: String,
+    pub(crate) native_session_id: Option<String>,
+    pub(crate) task_text: String,
+    pub(crate) attempt: i64,
+    pub(crate) status: String,
+    pub(crate) failure_class: Option<String>,
+    pub(crate) last_summary: Option<String>,
+    pub(crate) outcome_consumed: bool,
+    pub(crate) created_at_ms: i64,
+    pub(crate) updated_at_ms: i64,
+    pub(crate) ended_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Model)]
@@ -252,6 +276,7 @@ pub(crate) fn register(set: &mut toasty::ModelSet) {
     HarnessEnvRow::register(set);
     HarnessLoginArgRow::register(set);
     LocalSettingsRow::register(set);
+    SubagentAssignmentRow::register(set);
     AdditionalDirectoryRow::register(set);
     FusionProfileRow::register(set);
     AcpRegistryAgentRow::register(set);

@@ -12,6 +12,7 @@ mod reconcile;
 mod registry_cache_store;
 mod schema;
 mod session_lease;
+mod subagent_assignments;
 
 pub use binding::StoredBinding;
 pub use config_store::TierPreferenceValues;

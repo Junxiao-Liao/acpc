@@ -178,6 +178,8 @@ pub struct LocalSettings {
     pub bridge_origin: Option<String>,
     #[serde(default)]
     pub bridge_enabled: bool,
+    #[serde(default = "default_delegation_timeout_secs")]
+    pub delegation_timeout_secs: u64,
 }
 
 impl Default for LocalSettings {
@@ -198,6 +200,7 @@ impl Default for LocalSettings {
             additional_directories: Vec::new(),
             bridge_origin: None,
             bridge_enabled: false,
+            delegation_timeout_secs: default_delegation_timeout_secs(),
         }
     }
 }
@@ -208,6 +211,10 @@ fn default_theme() -> String {
 
 fn default_approval_mode() -> String {
     "manual".to_owned()
+}
+
+pub fn default_delegation_timeout_secs() -> u64 {
+    600
 }
 
 impl LocalSettings {
