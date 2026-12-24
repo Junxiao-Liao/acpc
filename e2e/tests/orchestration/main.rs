@@ -1,0 +1,14 @@
+pub mod channels;
+pub mod failures;
+pub mod fallback;
+pub mod ipc;
+pub mod mcp_approval;
+pub mod mcp_surface;
+pub mod nested;
+pub mod posture;
+pub mod recovery;
+pub mod resume;
+pub mod reviews;
+pub mod session_context_brief;
+pub mod startup_cancel;
+pub mod stress;

@@ -1,7 +1,7 @@
 pub mod acpc_world;
 pub mod db_fixtures;
+pub mod deploy_support;
 pub mod fake_acp_controls;
-pub mod fake_acp_engine;
 pub mod fake_acp_runtime;
 pub mod fake_acp_session;
 pub mod fake_acp_spec;
@@ -9,12 +9,16 @@ pub mod fake_acp_steps;
 pub mod fake_acp_steps_worker;
 pub mod fake_acp_turns;
 pub mod host_client;
+pub mod hosted_support;
 pub mod interactive;
 pub mod mcp_client;
 pub mod mock_http;
 pub mod mock_smtp;
+pub mod orchestration_support;
 pub mod process;
+pub mod process_control;
 pub mod pty;
+pub mod tui_support;
 
 use std::path::{Path, PathBuf};
 
@@ -47,8 +51,7 @@ pub fn resolve_fake_acp_bin() -> PathBuf {
 }
 
 pub fn target_binary(name: &str) -> PathBuf {
-    let suffix = if cfg!(windows) { ".exe" } else { "" };
-    let file = format!("{name}{suffix}");
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let mut candidates = Vec::new();
     if let Ok(executable) = std::env::current_exe()
         && let Some(deps) = executable.parent()
@@ -222,17 +225,5 @@ pub fn fixture_log_clean(path: &Path) -> Result<(), String> {
 }
 
 pub fn process_alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid as i32),
-            None::<nix::sys::signal::Signal>,
-        )
-        .is_ok()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        true
-    }
+    process_control::process_alive(pid)
 }

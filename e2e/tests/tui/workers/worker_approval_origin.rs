@@ -1,0 +1,50 @@
+use super::support::*;
+
+#[tokio::test]
+async fn worker_approval_origin() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let lead = lead_scenario(
+        &world,
+        lead_scripts_single("approval worker", "lead-final: results synthesis"),
+    );
+    let mut steps = vec![Step::Permission(acpc_e2e::fake_acp_spec::PermissionStep {
+        id: "worker-permission".into(),
+        title: "worker mutating tool".into(),
+        expect_outcome: Some("selected".into()),
+        ..acpc_e2e::fake_acp_spec::PermissionStep::default()
+    })];
+    steps.extend(worker_success_steps(0));
+    let worker = worker_scenario(&world, steps);
+    let main = main_scenario(&world);
+    seed_harnesses(
+        &world,
+        &[
+            ("main", &main, true),
+            ("lead", &lead, false),
+            ("worker", &worker, false),
+        ],
+    );
+    mark_worker_consumer(&world).await?;
+    let pty = spawn_tui(
+        &world,
+        &[
+            "--harness",
+            "lead",
+            "--worker",
+            "worker",
+            "--allow-automated-workers",
+        ],
+        COLS,
+    )?;
+    type_prompt(&pty, "a5 approval").await?;
+    wait_screen(&pty, "Approval needed · Worker · helper", 8).await?;
+    acpc_e2e::tui_support::assert_screen(&pty, "worker mutating tool");
+    acpc_e2e::tui_support::assert_screen(&pty, "approval required");
+    settle(350).await;
+    pty.write_str("y")?;
+    wait_screen(&pty, "lead-final:", 8).await?;
+    wait_screen(&pty, COMPOSER, 8).await?;
+    exit_success(pty, "A5 approval TUI").await?;
+    assert_logs_clean(&world, &["lead", "worker"]);
+    Ok(())
+}

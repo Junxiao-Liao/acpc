@@ -46,7 +46,53 @@ pub(super) fn structural_rule_violations(root: &Path) -> Vec<String> {
     }
     violations.extend(frontend_file_violations(root));
     violations.extend(directory_file_count_violations(root));
+    violations.extend(e2e_layout_violations(root));
     violations.extend(python_and_checks_violations(root));
+    violations
+}
+
+fn e2e_layout_violations(root: &Path) -> Vec<String> {
+    let tests = root.join("e2e").join("tests");
+    if !tests.is_dir() {
+        return Vec::new();
+    }
+    let domains = ["disk", "host", "hosted", "orchestration", "session", "tui"];
+    let mut violations = Vec::new();
+    for entry in std::fs::read_dir(&tests).expect("read e2e tests") {
+        let entry = entry.expect("read e2e test entry");
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if path.is_file() {
+            if name != "code_rules.rs" {
+                violations.push(format!(
+                    "{}: flat integration test target forbidden",
+                    relative_slash(root, &path)
+                ));
+            }
+        } else if path.is_dir() {
+            if name == "static_rules" {
+                if !path.join("mod.rs").is_file() {
+                    violations.push(format!(
+                        "{}: static rules support directory lacks mod.rs",
+                        relative_slash(root, &path)
+                    ));
+                }
+                continue;
+            }
+            if !domains.iter().any(|domain| *domain == name.as_str()) {
+                violations.push(format!(
+                    "{}: unexpected e2e feature directory",
+                    relative_slash(root, &path)
+                ));
+            }
+            if !path.join("main.rs").is_file() {
+                violations.push(format!(
+                    "{}: feature directory lacks main.rs",
+                    relative_slash(root, &path)
+                ));
+            }
+        }
+    }
     violations
 }
 

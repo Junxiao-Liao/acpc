@@ -1,0 +1,277 @@
+use super::support::*;
+
+pub fn flat_screen(pty: &PtySessionHandle) -> String {
+    pty.screen_text()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn single_question_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["question_1"],
+        "properties": {
+            "question_1": {
+                "type": "string",
+                "title": "Pick the only option?",
+                "oneOf": [
+                    {"const": "alpha", "title": "Alpha"},
+                    {"const": "beta", "title": "Beta"},
+                ],
+            },
+            "question_1_note": {
+                "type": "string",
+                "title": "Note for only option",
+            },
+        },
+    })
+}
+
+async fn complete_single_question(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    pty.write_str("question one\r")?;
+    wait_screen(pty, "Pick the only option?", 6).await?;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("Single choice"),
+        "single-choice badge missing:\n{screen}"
+    );
+    assert!(
+        screen.contains("○"),
+        "single-choice radio glyphs missing:\n{screen}"
+    );
+    assert!(
+        !screen.contains("[ ] Q1") && !screen.contains("✓ Submit"),
+        "single-question form still shows redundant tabs:\n{screen}"
+    );
+    settle(300).await;
+    pty.write_str("\r")?;
+    wait_screen(pty, "one:alpha", 6).await?;
+    Ok(())
+}
+
+async fn complete_multi_question(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    pty.write_str("question test\r")?;
+    wait_screen(pty, "Which storage engine?", 6).await?;
+    wait_screen(pty, "1-9/Enter select", 6).await?;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("Single choice"),
+        "single-choice badge missing:\n{screen}"
+    );
+    assert!(screen.contains("○"), "radio glyphs missing:\n{screen}");
+    pty.write_str("n")?;
+    pty.write_str("storage note")?;
+    pty.write_str("\r")?;
+    settle(100).await;
+    pty.write_str("3")?;
+    wait_screen(pty, "type custom answer", 5).await?;
+    wait_screen(pty, "Esc back to options", 5).await?;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("Which storage engine?"),
+        "question title scrolled away while editing Other:\n{screen}"
+    );
+    assert!(
+        screen.contains("Esc back to options"),
+        "Other footer missing:\n{screen}"
+    );
+    pty.write_str("custom storage")?;
+    pty.write(b"\x1b")?;
+    settle(120).await;
+    let screen = pty.screen_text();
+    assert!(
+        !screen.contains("Cancel questions?"),
+        "Esc inside Other opened cancel confirmation instead of leaving edit mode:\n{screen}"
+    );
+    pty.write_str("\r")?;
+    settle(80).await;
+    pty.write_str("\r")?;
+    wait_screen(pty, "Target platforms?", 5).await?;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("Multiple choice"),
+        "multi-choice badge missing:\n{screen}"
+    );
+    assert!(
+        screen.contains("☐"),
+        "multi-choice checkbox glyphs missing:\n{screen}"
+    );
+    assert!(
+        screen.contains("Space/1-9 toggle"),
+        "multi-choice footer missing:\n{screen}"
+    );
+    pty.write_str("1")?;
+    settle(60).await;
+    pty.write_str("2")?;
+    settle(60).await;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("☑"),
+        "checked multi-choice glyph missing:\n{screen}"
+    );
+    pty.write_str("n")?;
+    pty.write_str("platform note")?;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("Target platforms?"),
+        "question title scrolled away while editing a note:\n{screen}"
+    );
+    pty.write_str("\r")?;
+    settle(80).await;
+    pty.write(TAB)?;
+    wait_screen(pty, "Review answers", 5).await?;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("custom storage"),
+        "custom Other missing from review:\n{screen}"
+    );
+    settle(300).await;
+    pty.write_str("\r")?;
+    wait_screen(
+        pty,
+        "q:custom storage:storage note:linux,macos:platform note",
+        6,
+    )
+    .await?;
+    let flat = flat_screen(pty);
+    assert!(
+        flat.contains("Which storage engine?: custom storage"),
+        "custom Other summary did not use the parent question title:\n{}",
+        pty.screen_text()
+    );
+    assert!(
+        flat.contains("note: storage note"),
+        "question note missing from summary:\n{}",
+        pty.screen_text()
+    );
+    assert!(
+        !flat.contains("Other: custom storage"),
+        "custom Other summary used the companion field title:\n{}",
+        pty.screen_text()
+    );
+    Ok(())
+}
+
+async fn exercise_cancel_confirmation(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    pty.write_str("question test\r")?;
+    wait_screen(pty, "Single choice", 6).await?;
+    pty.write(b"\x1b")?;
+    wait_screen(pty, "Cancel questions?", 5).await?;
+    pty.write(b"\x1b")?;
+    settle(120).await;
+    let screen = pty.screen_text();
+    assert!(
+        !screen.contains("Cancel questions?"),
+        "Esc did not dismiss cancel confirmation:\n{screen}"
+    );
+    assert!(
+        screen.contains("Single choice"),
+        "form closed instead of resuming edit:\n{screen}"
+    );
+    pty.write(b"\x1b")?;
+    wait_screen(pty, "Cancel questions?", 5).await?;
+    pty.write_str("n")?;
+    settle(120).await;
+    let screen = pty.screen_text();
+    assert!(
+        !screen.contains("Cancel questions?"),
+        "N did not dismiss cancel confirmation:\n{screen}"
+    );
+    assert!(
+        screen.contains("Single choice"),
+        "N closed the form:\n{screen}"
+    );
+    pty.write(b"\x1b")?;
+    wait_screen(pty, "Cancel questions?", 5).await?;
+    pty.write_str("\r")?;
+    wait_screen(pty, "Form cancelled", 4).await?;
+    settle(1000).await;
+    let screen = pty.screen_text();
+    assert!(
+        !screen.contains("Single choice"),
+        "cancelled form re-opened while resolution was in flight:\n{screen}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn question_form_acceptance() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = base_scenario(&world);
+    scenario.expect_elicitation_capability = Some(true);
+    scenario.prompts = vec![
+        PromptScript {
+            expect_text: Some("question one".into()),
+            ack: None,
+            steps: vec![
+                elicit_step(
+                    "pty-question-one",
+                    "Single decision",
+                    single_question_schema(),
+                    "accept",
+                    Some(json!({"question_1": "alpha"})),
+                ),
+                text("one:alpha"),
+                finish(),
+            ],
+        },
+        PromptScript {
+            expect_text: Some("question test".into()),
+            ack: None,
+            steps: vec![
+                elicit_step(
+                    "pty-question",
+                    "Architecture decisions",
+                    multi_question_schema(),
+                    "accept",
+                    Some(json!({
+                        "question_1_other": "custom storage",
+                        "question_1_note": "storage note",
+                        "question_2": ["linux", "macos"],
+                        "question_2_note": "platform note",
+                    })),
+                ),
+                text("q:custom storage:storage note:linux,macos:platform note"),
+                finish(),
+            ],
+        },
+        PromptScript {
+            expect_text: Some("question test".into()),
+            ack: None,
+            steps: vec![
+                elicit_step(
+                    "pty-question-again",
+                    "Architecture decisions",
+                    multi_question_schema(),
+                    "cancel",
+                    None,
+                ),
+                finish(),
+            ],
+        },
+    ];
+    world.seed_fake_harness("main", &scenario);
+
+    let pty = spawn_tui(&world, &[], ROWS)?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    settle(800).await;
+
+    complete_single_question(&pty).await?;
+    complete_multi_question(&pty).await?;
+    exercise_cancel_confirmation(&pty).await?;
+    exit_tui(&pty).await?;
+    let outcome = pty.wait_exit(10).await?;
+    assert!(
+        outcome.status.success(),
+        "question form acceptance TUI exited with {:?}",
+        outcome.status
+    );
+    let out = plain_text(&outcome.output);
+    assert!(
+        out.contains("q:custom storage:storage note:linux,macos:platform note"),
+        "custom question submission missing from output"
+    );
+    world.assert_clean_fixture();
+    Ok(())
+}

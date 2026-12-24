@@ -44,6 +44,9 @@ aes-gcm = "0.10"
 hkdf = "0.12"
 rust-i18n = "4"
 process-wrap = { version = "10", default-features = false, features = ["tokio1", "process-group", "job-object", "creation-flags", "kill-on-drop"] }
+sysinfo = { version = "=0.37.2", default-features = false, features = ["system"] }
+tar = "=0.4.46"
+flate2 = "=1.1.11"
 windows = { version = "0.62", features = ["Win32_System_Threading"] }
 
 [workspace.lints.rust]

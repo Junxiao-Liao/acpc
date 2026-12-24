@@ -1,0 +1,36 @@
+use super::support::*;
+
+#[tokio::test]
+async fn cloud_failed_attempt_is_not_committed() -> anyhow::Result<()> {
+    if !cloud_enabled() {
+        return Ok(());
+    }
+    let boot = boot_cloud(true, false).await?;
+    let host = &boot.host;
+    let token = &boot.token;
+    let chat = create_chat(host, token, json!({"title":"failure chat"})).await?;
+    let chat = id_text(&chat)?;
+    let fail_head = current_head(host, &chat, token).await?;
+    let failed_id = Uuid::new_v4();
+    let (status, failure) = post_turn(
+        host,
+        &chat,
+        token,
+        "fail now",
+        fail_head,
+        Some(failed_id),
+        TURN_TIMEOUT,
+    )
+    .await?;
+    ensure!(status == StatusCode::BAD_GATEWAY, "{status} {failure}");
+    ensure!(
+        current_head(host, &chat, token).await? == fail_head,
+        "failed turn partially committed"
+    );
+    let (status, attempt) = attempt(host, &chat, token, failed_id).await?;
+    ensure!(
+        status == StatusCode::OK && attempt.get("status") == Some(&json!("failed")),
+        "{status} {attempt}"
+    );
+    Ok(())
+}

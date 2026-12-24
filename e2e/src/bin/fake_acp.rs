@@ -1,4 +1,4 @@
-use acpc_e2e::fake_acp_engine;
+use acpc_e2e::fake_acp_runtime;
 use acpc_e2e::fake_acp_spec::Scenario;
 
 #[tokio::main]
@@ -23,5 +23,5 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    fake_acp_engine::run(scenario).await;
+    fake_acp_runtime::run(scenario).await;
 }

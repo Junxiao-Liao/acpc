@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
 
-use crate::fake_acp_engine::{Shared, StepContext, expand_with_vars};
+use crate::fake_acp_runtime::{Shared, StepContext, expand_with_vars};
 use crate::fake_acp_spec::WorkerCommandStep;
 
 pub(crate) async fn run_worker_command(

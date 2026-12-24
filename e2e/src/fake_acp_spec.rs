@@ -386,6 +386,10 @@ pub enum Step {
         path: String,
         content: String,
     },
+    ExitIfFileMissing {
+        path: String,
+        code: i32,
+    },
     WaitFile {
         path: String,
         #[serde(default)]

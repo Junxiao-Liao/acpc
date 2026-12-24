@@ -1,0 +1,112 @@
+use super::support::*;
+
+pub fn structured_form_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["a_text", "b_number", "c_bool", "d_enum"],
+        "properties": {
+            "a_text": {"type": "string", "title": "Service", "minLength": 3},
+            "b_number": {"type": "integer", "title": "Replicas", "minimum": 1, "maximum": 5, "default": 2},
+            "c_bool": {"type": "boolean", "title": "Enabled", "default": true},
+            "d_enum": {
+                "type": "string",
+                "title": "Tier",
+                "default": "small",
+                "oneOf": [
+                    {"const": "small", "title": "Small"},
+                    {"const": "large", "title": "Large"},
+                ],
+            },
+        },
+    })
+}
+
+#[tokio::test]
+async fn structured_form() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = base_scenario(&world);
+    scenario.expect_elicitation_capability = Some(true);
+    scenario.prompts = vec![PromptScript {
+        expect_text: Some("form test".into()),
+        ack: None,
+        steps: vec![
+            elicit_step(
+                "pty-form",
+                "Deployment details",
+                structured_form_schema(),
+                "accept",
+                Some(json!({"a_text": "abc", "b_number": 2, "c_bool": false, "d_enum": "large"})),
+            ),
+            text("form:abc:2:false:large"),
+            finish(),
+        ],
+    }];
+    world.seed_fake_harness("main", &scenario);
+
+    let pty = spawn_tui(&world, &[], ROWS)?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    settle(800).await;
+    pty.write_str("form test\r")?;
+    wait_screen(&pty, "ACP v2 Structured Form", 8).await?;
+    pty.write(b"\x06")?;
+    wait_screen(&pty, "[form 1]", 5).await?;
+    pty.write(b"\x06")?;
+    wait_screen(&pty, "ACP v2 Structured Form", 5).await?;
+    let screen = pty.screen_text();
+    for needle in ["Service*", "Replicas*", "Enabled*", "Tier*"] {
+        assert!(
+            screen.contains(needle),
+            "typed form field {needle} missing:\n{screen}"
+        );
+    }
+    for needle in ["2", "[x] true", "‹ Small ›"] {
+        assert!(
+            screen.contains(needle),
+            "schema default {needle} missing:\n{screen}"
+        );
+    }
+    pty.write_str("\r")?;
+    wait_screen(&pty, "Field 'Service' is required.", 5).await?;
+    pty.write_str("ab")?;
+    settle(100).await;
+    pty.write_str("\r")?;
+    wait_screen(
+        &pty,
+        "That answer does not match the requested form; the form is still open.",
+        5,
+    )
+    .await?;
+    pty.write_str("c")?;
+    settle(80).await;
+    pty.write(DOWN)?;
+    settle(80).await;
+    pty.write(DOWN)?;
+    settle(80).await;
+    pty.write_str(" ")?;
+    settle(80).await;
+    pty.write(DOWN)?;
+    settle(80).await;
+    pty.write(RIGHT)?;
+    settle(80).await;
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains("[ ] false") && screen.contains("‹ Large ›"),
+        "boolean/enum controls did not update:\n{screen}"
+    );
+    pty.write_str("\r")?;
+    wait_screen(&pty, "form:abc:2:false:large", 6).await?;
+    exit_tui(&pty).await?;
+    let outcome = pty.wait_exit(10).await?;
+    assert!(
+        outcome.status.success(),
+        "structured form TUI exited with {:?}",
+        outcome.status
+    );
+    let out = plain_text(&outcome.output);
+    assert!(
+        out.contains("form:abc:2:false:large"),
+        "accepted form answer missing from output"
+    );
+    world.assert_clean_fixture();
+    Ok(())
+}

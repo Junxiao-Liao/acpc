@@ -1,0 +1,76 @@
+use super::support::*;
+
+pub fn run_plain(
+    world: &AcpcWorld,
+    input: &str,
+    timeout_secs: u64,
+) -> anyhow::Result<(i32, String, String)> {
+    let mut child = std::process::Command::new(resolve_acpc_bin())
+        .arg("--plain")
+        .arg("--cwd")
+        .arg(&world.workspace)
+        .arg("--data-dir")
+        .arg(&world.data_dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    use std::io::Write;
+    child
+        .stdin
+        .as_mut()
+        .context("plain stdin missing")?
+        .write_all(input.as_bytes())?;
+    drop(child.stdin.take());
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    loop {
+        match child.try_wait()? {
+            Some(_) => {
+                let output = child.wait_with_output()?;
+                return Ok((
+                    output.status.code().unwrap_or(-1),
+                    String::from_utf8_lossy(&output.stdout).into_owned(),
+                    String::from_utf8_lossy(&output.stderr).into_owned(),
+                ));
+            }
+            None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            None => {
+                let _ = child.kill();
+                anyhow::bail!("plain mode did not exit within {timeout_secs}s");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn plain_features() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_demo_harness(&world, &echo_scenario())?;
+    let (code, stdout, stderr) = run_plain(
+        &world,
+        "/model\n/model beta\n/model model-beta\n/login\nping model\n",
+        30,
+    )?;
+    ensure!(code == 0, "plain feature check failed: {stderr}");
+    ensure!(
+        stderr.contains("model-alpha") && stderr.contains("model-beta"),
+        "missing immediate available models on /model: {stderr}"
+    );
+    ensure!(
+        stderr.contains("Model: model-beta"),
+        "missing model switch: {stderr}"
+    );
+    ensure!(
+        stderr.contains("https://auth.example.invalid/device"),
+        "missing login URL: {stderr}"
+    );
+    ensure!(
+        stderr.contains("ABCD-1234"),
+        "missing login device code: {stderr}"
+    );
+    ensure!(
+        stdout.contains("echo(model-beta): ping model"),
+        "missing updated model response: {stdout}"
+    );
+    Ok(())
+}

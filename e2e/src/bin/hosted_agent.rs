@@ -4,10 +4,17 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 fn main() {
-    let mut argv = std::env::args().skip(1);
+    let argv: Vec<_> = std::env::args().skip(1).collect();
+    if argv.iter().any(|arg| arg == "--require-isolation") {
+        require_isolation();
+    }
     let fixture = std::env::var_os("ACPC_HOSTED_AGENT_FIXTURE")
         .map(PathBuf::from)
-        .or_else(|| argv.next().map(PathBuf::from))
+        .or_else(|| {
+            argv.iter()
+                .find(|arg| arg.as_str() != "--require-isolation")
+                .map(PathBuf::from)
+        })
         .unwrap_or_else(|| PathBuf::from("."));
     let target = std::env::var("MOCK_IMAGE")
         .unwrap_or_else(|_| "unknown".to_owned())
@@ -134,6 +141,32 @@ fn main() {
     }
 }
 
+fn require(condition: bool) {
+    if !condition {
+        std::process::exit(2);
+    }
+}
+
+fn require_isolation() {
+    require(std::env::var_os("ACPC_HOST_TEST_SENTINEL").is_none());
+    require(std::env::current_dir().ok().as_deref() == Some(Path::new("/workspace")));
+    require(std::fs::write("workspace-write-probe", "ok").is_ok());
+    require(std::fs::write("/tmp/temp-write-probe", "ok").is_ok());
+    require(
+        std::net::UdpSocket::bind("0.0.0.0:0")
+            .and_then(|socket| socket.connect("192.0.2.1:80"))
+            .is_err(),
+    );
+    #[cfg(unix)]
+    {
+        require(!nix::unistd::getuid().is_root());
+        let flags = nix::sys::statvfs::statvfs("/")
+            .map(|stat| stat.flags())
+            .unwrap_or_else(|_| std::process::exit(2));
+        require(flags.contains(nix::sys::statvfs::FsFlags::ST_RDONLY));
+    }
+}
+
 fn write(message: &Value) {
     let Ok(encoded) = serde_json::to_string(message) else {
         return;
@@ -201,10 +234,53 @@ fn handle_prompt(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
-    if message == "fail now" {
+    if message == "fail now" || message == "cloud failing test" {
         std::process::exit(9);
     }
-    let answer = if message == "oversized input" {
+    let answer = if message == "cloud held test" {
+        require(std::fs::File::create("/tmp/acpc-turn-ready").is_ok());
+        let started = std::time::Instant::now();
+        while !Path::new("/tmp/acpc-turn-release").exists() {
+            require(started.elapsed() < Duration::from_secs(50));
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        "cloud held answer".to_owned()
+    } else if message == "cloud first test" {
+        require(!Path::new("durable-marker").exists());
+        require(std::fs::write("durable-marker", "chat-only").is_ok());
+        require(
+            payload.get("project_instructions").and_then(Value::as_str)
+                == Some("Prefer plain text"),
+        );
+        require(
+            payload
+                .get("history")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty),
+        );
+        "cloud first answer".to_owned()
+    } else if message == "cloud follow-up test" {
+        require(
+            std::fs::read_to_string("durable-marker").ok().as_deref() == Some("chat-only"),
+        );
+        require(
+            payload.get("history")
+                == Some(&json!([
+                    {"role":"user","text":"cloud first test"},
+                    {"role":"assistant","text":"cloud first answer"}
+                ])),
+        );
+        "cloud follow-up answer".to_owned()
+    } else if message == "cloud retry test" {
+        require(
+            payload.get("history")
+                == Some(&json!([
+                    {"role":"user","text":"cloud held test"},
+                    {"role":"assistant","text":"cloud held answer"}
+                ])),
+        );
+        "cloud retry answer".to_owned()
+    } else if message == "oversized input" {
         "oversized".to_owned()
     } else if message == "form please" {
         write(&json!({
