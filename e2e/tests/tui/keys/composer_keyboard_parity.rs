@@ -71,7 +71,7 @@ async fn composer_keyboard_parity() -> anyhow::Result<()> {
     let pty = spawn_tui(&world, 80)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
 
-    let stages: [(&str, Vec<&[u8]>, &str); 12] = [
+    let stages: [(&str, Vec<&[u8]>, &str); 15] = [
         (
             "ctrl+backspace word",
             vec![b"aa bb", b"\x1b[127;5u", b"cc"],
@@ -105,6 +105,21 @@ async fn composer_keyboard_parity() -> anyhow::Result<()> {
         (
             "ctrl+delete",
             vec![b"big dog", b"\x1b[H", b"\x1b[3;5~"],
+            "echo(model-alpha): dog",
+        ),
+        (
+            "ctrl+w word",
+            vec![b"aa bb", b"\x17", b"cc"],
+            "echo(model-alpha): aa cc",
+        ),
+        (
+            "legacy ctrl+h word",
+            vec![b"aa bb", b"\x08", b"cc"],
+            "echo(model-alpha): aa cc",
+        ),
+        (
+            "alt+d forward word",
+            vec![b"big dog", b"\x1b[H", b"\x1bd"],
             "echo(model-alpha): dog",
         ),
         (
@@ -175,11 +190,37 @@ async fn composer_keyboard_parity() -> anyhow::Result<()> {
     pty.write_str("gamma")?;
     settle(300).await;
     assert_screen(&pty, "alpha gamma");
+    pty.write(b"\x17")?;
+    settle(300).await;
+    pty.write_str("delta")?;
+    settle(300).await;
+    pty.write(b"\x08")?;
+    settle(300).await;
+    pty.write_str("epsilon")?;
+    settle(300).await;
+    assert_screen(&pty, "alpha epsilon");
+    pty.write(b"\x1b[H")?;
+    settle(150).await;
+    pty.write(b"\x1b[1;5C")?;
+    settle(150).await;
+    pty.write(b"\x1bd")?;
+    settle(300).await;
+    assert_screen_absent(&pty, "alpha epsilon");
+    assert_screen(&pty, "alpha");
     pty.write(ESC)?;
     settle(300).await;
 
-    exit_success(pty, "keyboard parity TUI").await?;
-    assert_eq!(completed, 12, "not all echo stages completed");
+    let outcome = exit_success(pty, "keyboard parity TUI").await?;
+    let output = String::from_utf8_lossy(&outcome.output);
+    assert!(
+        output.contains("\x1b[>1u"),
+        "kitty disambiguate escape codes were not enabled"
+    );
+    assert!(
+        output.contains("\x1b[<u"),
+        "kitty keyboard enhancement flags were not popped on exit"
+    );
+    assert_eq!(completed, 15, "not all echo stages completed");
     world.assert_clean_fixture();
     Ok(())
 }

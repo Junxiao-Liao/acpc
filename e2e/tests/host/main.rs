@@ -1,4 +1,5 @@
 pub mod fd_churn;
+pub mod file_search;
 pub mod local_process;
 pub mod released_harnesses;
 pub mod settings;
