@@ -141,6 +141,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'saveHarness',
       'saveProfile',
       'saveSettings',
+      'searchFiles',
       'searchModels',
       'sessions',
       'setEffort',

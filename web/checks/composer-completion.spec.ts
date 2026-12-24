@@ -1,0 +1,133 @@
+import { expect, test } from '@playwright/test'
+
+test('composer slash commands and file completion are fuzzy accessible and dispatch cleanly', async ({ page }) => {
+  const work = {
+    id: '55555555-5555-4555-8555-555555555555',
+    title: 'Composer fixture work',
+    harness: 'fixture',
+    cwd: '/work/repo',
+    origin: 'local',
+    active: true,
+    created_at_ms: 30,
+    controls: {
+      models: [],
+      config_options: [],
+      commands: [
+        { name: 'models', description: 'Search the harness model catalog', input_hint: '<query>' },
+        { name: 'help', description: 'Harness-native help' },
+        { name: 'compact', description: 'Compact harness context', input_hint: '<instructions>' },
+      ],
+    },
+  }
+  const promptTexts: string[] = []
+  const fileQueries: string[] = []
+  const files = (query: string) => {
+    if (query === 'cst') return ['core/src/alpha_story.rs']
+    if (query === 'alpha') {
+      return [
+        'core/src/alpha_rank.rs',
+        'target/generated/alpha_target.rs',
+        'ignored/alpha_ignored.rs',
+      ]
+    }
+    if (query === 'long') {
+      return ['deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs']
+    }
+    return []
+  }
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'reader@example.test' } })
+    if (url.pathname === '/api/cloud/projects') return route.fulfill({ json: [] })
+    if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: [] })
+    if (url.pathname === '/api/attention') return route.fulfill({ json: [] })
+    if (url.pathname === '/api/works' && route.request().method() === 'GET') return route.fulfill({ json: [work] })
+    if (url.pathname === `/api/works/${work.id}/events`) return route.fulfill({ json: [] })
+    if (url.pathname === `/api/works/${work.id}/stream`) {
+      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
+    }
+    if (/^\/api\/(?:sessions|works|cloud\/chats|secret-chats)\/[^/]+\/files$/.test(url.pathname)) {
+      const query = url.searchParams.get('q') ?? ''
+      fileQueries.push(query)
+      return route.fulfill({ json: files(query) })
+    }
+    if (url.pathname === `/api/works/${work.id}/prompts` && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as { text?: unknown }
+      if (typeof body.text === 'string') promptTexts.push(body.text)
+      return route.fulfill({ json: { accepted: true } })
+    }
+    if (url.pathname === '/api/cloud/catalog/changes' || url.pathname === '/api/live/changes') {
+      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
+    }
+    return route.fulfill({ status: 404 })
+  })
+
+  await page.goto('/')
+  await page.getByRole('button', { name: /Composer fixture work/ }).click()
+  const composer = page.getByLabel('Message')
+  await expect(composer).toBeEnabled()
+  const typeComposer = async (text: string) => {
+    await composer.fill('')
+    await composer.pressSequentially(text)
+  }
+
+  await typeComposer('/')
+  const commands = page.getByRole('listbox')
+  await expect(commands).toBeVisible()
+  await expect(commands.getByRole('option', { name: /\/tiers \(\/model, \/effort\)/ })).toBeVisible()
+  await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('fixture')
+  await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('<query>')
+  await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('Search the harness model catalog')
+  await expect(commands).not.toContainText('(alias')
+  await expect(commands).not.toContainText('…')
+
+  await typeComposer('/mod')
+  await expect(commands.getByRole('option', { name: /\/tiers/ })).toBeVisible()
+  await expect(commands.getByRole('option', { name: /\/models/ })).toBeVisible()
+  await typeComposer('/help')
+  await commands.getByRole('option', { name: /\/fixture:help/ }).click()
+  await expect.poll(() => promptTexts.at(-1)).toBe('/help')
+  await expect(composer).toHaveValue('')
+
+  await typeComposer('@cst')
+  const fileMenu = page.getByRole('listbox')
+  await expect(fileMenu.getByRole('option', { name: /core\/src\/alpha_story\.rs/ })).toBeVisible()
+  await fileMenu.getByRole('option', { name: /core\/src\/alpha_story\.rs/ }).click()
+  await expect(composer).toHaveValue('@core/src/alpha_story.rs ')
+  await page.keyboard.type('please')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect.poll(() => promptTexts.at(-1)).toBe('@core/src/alpha_story.rs please')
+
+  await typeComposer('@alpha')
+  await expect(fileMenu.getByRole('option', { name: /alpha_rank/ })).toBeVisible()
+  const optionText = await fileMenu.getByRole('option').allTextContents()
+  const normal = optionText.findIndex((text) => text.includes('core/src/alpha_rank.rs'))
+  const target = optionText.findIndex((text) => text.includes('target/generated/alpha_target.rs'))
+  const ignored = optionText.findIndex((text) => text.includes('ignored/alpha_ignored.rs'))
+  expect(normal).toBeGreaterThanOrEqual(0)
+  expect(target).toBeGreaterThan(normal)
+  expect(ignored).toBeGreaterThan(normal)
+
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(composer).toHaveValue('@target/generated/alpha_target.rs ')
+  await typeComposer('@alpha')
+  await fileMenu.getByRole('option', { name: /core\/src\/alpha_rank\.rs/ }).click()
+  await expect(composer).toHaveValue('@core/src/alpha_rank.rs ')
+
+  await typeComposer('@long')
+  const longPath = 'deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs'
+  await expect(fileMenu.getByRole('option', { name: new RegExp(longPath) })).toBeVisible()
+  await expect(fileMenu).not.toContainText('…')
+  await page.keyboard.press('Escape')
+  await expect(fileMenu).toBeHidden()
+  await expect(composer).toHaveValue('@long')
+
+  await typeComposer('@cst')
+  await expect(fileMenu.getByRole('option', { name: /core\/src\/alpha_story\.rs/ })).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(composer).toHaveValue('@core/src/alpha_story.rs ')
+  expect(fileQueries).toContain('cst')
+  expect(fileQueries).toContain('alpha')
+  expect(fileQueries).toContain('long')
+})

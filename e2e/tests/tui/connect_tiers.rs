@@ -19,6 +19,32 @@ fn start(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
     )
 }
 
+async fn wait_compact_alias(
+    pty: &PtySessionHandle,
+    canonical: &str,
+    alias: &str,
+) -> anyhow::Result<()> {
+    for _ in 0..50 {
+        let screen = pty.screen_text();
+        if screen.lines().any(|line| {
+            let row = line
+                .trim_start()
+                .trim_start_matches('│')
+                .trim()
+                .trim_start_matches('▸')
+                .trim();
+            row.starts_with(canonical) && row.contains(alias) && !row.contains("(alias")
+        }) {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    anyhow::bail!(
+        "compact alias row {canonical}/{alias} missing:\n{}",
+        pty.screen_text()
+    )
+}
+
 #[tokio::test]
 async fn fresh_workspace_opens_connect_without_legacy_setup() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -59,12 +85,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     pty.write(ESC)?;
     pty.wait_for_text(COMPOSER, 5).await?;
     pty.write_str("/login")?;
-    pty.wait_for_text("(alias /login)", 5).await?;
-    assert!(
-        pty.screen_text()
-            .lines()
-            .any(|line| line.contains("/connect") && line.contains("(alias /login)"))
-    );
+    wait_compact_alias(&pty, "/connect", "/login").await?;
     pty.write_str("\t")?;
     pty.write_str("\r")?;
     pty.wait_for_text("2 client(s)", 5).await?;
@@ -80,7 +101,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     pty.write(ESC)?;
     pty.wait_for_text(COMPOSER, 5).await?;
     pty.write_str("/effort")?;
-    pty.wait_for_text("(alias /effort)", 5).await?;
+    wait_compact_alias(&pty, "/tiers", "/effort").await?;
     pty.write_str("\r")?;
     pty.wait_for_text("1-tier (Solo)", 5).await?;
     pty.write_str("\x1b[C")?;
@@ -114,7 +135,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     }
     assert!(applied, "Esc did not persist and apply the tier edit");
     pty.write_str("/model")?;
-    pty.wait_for_text("(alias /model)", 5).await?;
+    wait_compact_alias(&pty, "/tiers", "/model").await?;
     pty.write_str("\r")?;
     pty.wait_for_text(TOPOLOGY, 5).await?;
     let reopened = pty.screen_text();
