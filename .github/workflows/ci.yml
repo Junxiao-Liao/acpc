@@ -280,38 +280,11 @@ jobs:
             echo "Release tag is empty" >&2
             exit 1
           fi
-          if [[ ! "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || [[ "$tag" == *".."* ]] || [ "$tag" = "main" ] || [ "$tag" = "master" ] || [ "$tag" = "HEAD" ]; then
+          semver='^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)([.](0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?([+][0-9A-Za-z-]+([.][0-9A-Za-z-]+)*)?$'
+          if [[ ! "$tag" =~ $semver ]]; then
             echo "Invalid release tag: $tag" >&2
             exit 1
           fi
-
-          bump_lock() {
-            awk -v version="$1" '
-              $0 == "name = \"acpc-protocol\"" || $0 == "name = \"acpc-core\"" || $0 == "name = \"acpc\"" || $0 == "name = \"acpc-host-server\"" { pending = 1 }
-              pending && /^version = / {
-                print "version = \"" version "\""
-                pending = 0
-                next
-              }
-              { print }
-            ' Cargo.lock > Cargo.lock.bump
-            mv Cargo.lock.bump Cargo.lock
-          }
-
-          bump_desktop_json() {
-            node -e '
-              const fs = require("node:fs");
-              const version = process.argv[1];
-              for (const file of ["desktop/package.json", "desktop/package-lock.json"]) {
-                const data = JSON.parse(fs.readFileSync(file, "utf8"));
-                data.version = version;
-                if (data.packages && data.packages[""]) {
-                  data.packages[""].version = version;
-                }
-                fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
-              }
-            ' "$1"
-          }
 
           current_cargo="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
           current_desktop="$(node -p 'JSON.parse(require("node:fs").readFileSync("desktop/package.json", "utf8")).version')"
@@ -319,9 +292,11 @@ jobs:
 
           if [ "$current_cargo" != "$tag" ] || [ "$current_desktop" != "$tag" ]; then
             git checkout -B acpc-release-version
-            sed -i "0,/^version = /s/^version = .*/version = \"$tag\"/" Cargo.toml
-            bump_lock "$tag"
-            bump_desktop_json "$tag"
+            node scripts/release_version.cjs "$tag"
+            git diff --exit-code -- Cargo.toml Cargo.lock desktop/package.json desktop/package-lock.json >/dev/null && {
+              echo "Version sync helper produced no release changes" >&2
+              exit 1
+            }
             git add Cargo.toml Cargo.lock desktop/package.json desktop/package-lock.json
             git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore: bump version to $tag [skip ci]" -m "Align the Rust workspace and desktop package manifests and lockfiles so every published binary and installer reports $tag."
             git push origin "acpc-release-version:${GITHUB_REF_NAME}"
