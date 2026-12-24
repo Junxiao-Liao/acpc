@@ -40,8 +40,10 @@ pub(crate) fn invalid_file_query(query: &str) -> bool {
     if query.starts_with('/') || query.starts_with('\\') {
         return true;
     }
-    let bytes = query.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+    if let [first, second, ..] = query.as_bytes()
+        && first.is_ascii_alphabetic()
+        && *second == b':'
+    {
         return true;
     }
     query
@@ -63,10 +65,11 @@ async fn cached_file_index(
     }
     let scan_lock = {
         let mut locks = state.file_index_locks.lock().await;
-        locks
-            .entry(root.clone())
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone()
+        Arc::clone(
+            locks
+                .entry(root.clone())
+                .or_insert_with(|| Arc::new(Mutex::new(()))),
+        )
     };
     let _scan_guard = scan_lock.lock().await;
     {

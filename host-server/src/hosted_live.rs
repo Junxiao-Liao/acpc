@@ -56,23 +56,21 @@ async fn live_changes(
             if initial {
                 return Some((event(), (access, works, secrets, false)));
             }
-            loop {
-                if !access.valid().await {
-                    return None;
+            if !access.valid().await {
+                return None;
+            }
+            tokio::select! {
+                changed = works.changed() => {
+                    if changed.is_err() {
+                        return None;
+                    }
+                    Some((event(), (access, works, secrets, false)))
                 }
-                tokio::select! {
-                    changed = works.changed() => {
-                        if changed.is_err() {
-                            return None;
-                        }
-                        return Some((event(), (access, works, secrets, false)));
+                changed = wait_secret(&mut secrets) => {
+                    if !changed {
+                        return None;
                     }
-                    changed = wait_secret(&mut secrets) => {
-                        if !changed {
-                            return None;
-                        }
-                        return Some((event(), (access, works, secrets, false)));
-                    }
+                    Some((event(), (access, works, secrets, false)))
                 }
             }
         },

@@ -26,13 +26,13 @@ const CLEAR_COOKIE: &str = "__Host-acpc=; Path=/; Secure; HttpOnly; SameSite=Lax
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct OtpRequestBody {
+pub(super) struct OtpRequestBody {
     email: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct OtpVerifyBody {
+pub(super) struct OtpVerifyBody {
     email: String,
     code: String,
 }
@@ -78,7 +78,7 @@ pub(crate) async fn authenticated_email(
     Ok(authenticate_session(auth, headers).await?.subject)
 }
 
-pub async fn authorize_hosted(
+pub(super) async fn authorize_hosted(
     State(auth): State<HostedAuth>,
     request: Request,
     next: Next,
@@ -213,10 +213,10 @@ pub(crate) async fn authenticate_session(
 fn credential_token(headers: &HeaderMap) -> Result<String, ApiError> {
     let authorization: Vec<_> = headers.get_all(AUTHORIZATION).iter().collect();
     if !authorization.is_empty() {
-        if authorization.len() != 1 {
+        let [header] = authorization.as_slice() else {
             return Err(unauthorized());
-        }
-        let value = authorization[0].to_str().map_err(|_| unauthorized())?;
+        };
+        let value = header.to_str().map_err(|_| unauthorized())?;
         let Some(token) = value.strip_prefix("Bearer ") else {
             return Err(unauthorized());
         };
@@ -258,10 +258,10 @@ fn bounded_credential(token: String) -> Result<String, ApiError> {
 
 fn validate_transport_boundary(auth: &HostedAuth, headers: &HeaderMap) -> Result<(), ApiError> {
     let host_values: Vec<_> = headers.get_all(HOST).iter().collect();
-    if host_values.len() != 1 {
+    let [host_value] = host_values.as_slice() else {
         return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_HOST));
-    }
-    let host = host_values[0]
+    };
+    let host = host_value
         .to_str()
         .map_err(|_| ApiError(StatusCode::BAD_REQUEST, INVALID_HOST))?;
     if host != auth.authority.as_ref() {

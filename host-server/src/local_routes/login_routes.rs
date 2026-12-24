@@ -67,9 +67,14 @@ pub(crate) async fn session_controls(
     let (choices, native) = controls.effective_mode_choices();
     let mut encoded = serde_json::to_value(&controls)
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?;
-    encoded["mode_choices"] = serde_json::to_value(&choices)
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?;
-    encoded["mode_choices_native"] = json!(native);
+    if let Some(map) = encoded.as_object_mut() {
+        map.insert(
+            "mode_choices".to_owned(),
+            serde_json::to_value(&choices)
+                .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?,
+        );
+        map.insert("mode_choices_native".to_owned(), json!(native));
+    }
     Ok(Json(encoded))
 }
 
@@ -164,7 +169,7 @@ async fn tier_harness(
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, SETTINGS_UNAVAILABLE))?;
     let orchestration = settings.active_orchestration();
     let harness = match tier {
-        acpc_protocol::orchestration::Tier::Lead => settings.lead_harness.clone(),
+        acpc_protocol::orchestration::Tier::Lead => settings.lead_harness,
         acpc_protocol::orchestration::Tier::Middle => {
             orchestration.as_ref().and_then(|orch| orch.middle.clone())
         }

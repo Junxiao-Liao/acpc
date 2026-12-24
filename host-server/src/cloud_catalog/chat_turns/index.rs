@@ -89,7 +89,11 @@ pub(crate) fn validate_index(index: &[IndexRow], head: i64) -> Result<(), ApiErr
         {
             return Err(unavailable());
         }
-        if position != 0 && index[position - 1].end_seq + 1 != row.start_seq {
+        if position != 0
+            && index
+                .get(position - 1)
+                .is_none_or(|prev| prev.end_seq + 1 != row.start_seq)
+        {
             return Err(unavailable());
         }
     }
@@ -111,9 +115,8 @@ pub(crate) async fn load_indexed_exchanges(
         let start = indexed_event(executor, owner, key, row.start_seq).await?;
         let end = indexed_event(executor, owner, key, row.end_seq).await?;
         let answer = indexed_event(executor, owner, key, row.answer_seq).await?;
-        let user = match start {
-            Event::PromptSubmitted { text, .. } => text,
-            _ => return Err(unavailable()),
+        let Event::PromptSubmitted { text: user, .. } = start else {
+            return Err(unavailable());
         };
         if !matches!(end, Event::PromptFinished { .. }) {
             return Err(unavailable());

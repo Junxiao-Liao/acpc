@@ -146,7 +146,7 @@ pub(crate) async fn submit_attempt(
             .await?;
         let permit = input.admission.try_acquire(&input.owner, input.chat)?;
         let identity = TurnIdentity::fresh(None);
-        return commit(async move { run_direct_attempt(input, identity, permit).await }).await;
+        return Box::pin(commit(Box::pin(run_direct_attempt(input, identity, permit)))).await;
     };
     match load_attempt(&input.catalog, &input.owner, input.chat, request_id).await? {
         Some(row) if row.payload_hash != fingerprint => {
@@ -213,19 +213,21 @@ async fn run_direct_attempt(
         identity.request_id,
         Arc::clone(&run.attempt),
     );
-    let result = crate::cloud_catalog::turn::execute_durable_turn(DurableTurnRequest {
-        auth,
-        catalog,
-        admission,
-        owner: owner.clone(),
-        id: chat,
-        user_text: text,
-        after_seq,
-        identity,
-        permit,
-        progress: Some(progress),
-        shutdown: run.cancellation.clone(),
-    })
+    let result = Box::pin(crate::cloud_catalog::turn::execute_durable_turn(
+        DurableTurnRequest {
+            auth,
+            catalog,
+            admission,
+            owner: owner.clone(),
+            id: chat,
+            user_text: text,
+            after_seq,
+            identity,
+            permit,
+            progress: Some(progress),
+            shutdown: run.cancellation.clone(),
+        },
+    ))
     .await;
     match &result {
         Ok(turn) => publish(
@@ -319,19 +321,21 @@ async fn run_attempt_task(
         request_id,
         Arc::clone(&run.attempt),
     );
-    let result = crate::cloud_catalog::turn::execute_durable_turn(DurableTurnRequest {
-        auth,
-        catalog: catalog.clone(),
-        admission,
-        owner: owner.clone(),
-        id: chat,
-        user_text: text,
-        after_seq,
-        identity,
-        permit,
-        progress: Some(progress),
-        shutdown: run.cancellation.clone(),
-    })
+    let result = Box::pin(crate::cloud_catalog::turn::execute_durable_turn(
+        DurableTurnRequest {
+            auth,
+            catalog: catalog.clone(),
+            admission,
+            owner: owner.clone(),
+            id: chat,
+            user_text: text,
+            after_seq,
+            identity,
+            permit,
+            progress: Some(progress),
+            shutdown: run.cancellation.clone(),
+        },
+    ))
     .await;
     *run_attempt_result(&run) = Some(match &result {
         Ok(turn) => Ok(DurableTurnData {

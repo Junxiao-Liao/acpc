@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::prepare::prepare_prompt;
+use super::prepare::{PreparePromptRequest, prepare_prompt};
 use super::runtime_error;
 use super::server_shutdown_error;
 use crate::ApiError;
@@ -54,7 +54,7 @@ pub(crate) async fn execute_durable_turn(request: DurableTurnRequest) -> Result<
         progress,
         shutdown,
     } = request;
-    commit(async move {
+    Box::pin(commit(async move {
         let _permit = permit;
         if shutdown.is_cancelled() {
             return Err(server_shutdown_error());
@@ -76,32 +76,32 @@ pub(crate) async fn execute_durable_turn(request: DurableTurnRequest) -> Result<
         let lease = runtime.acquire_workspace(id).await?;
         let snapshot = context::turn_snapshot(&catalog, &runtime, &owner, id, after_seq).await?;
         let (target, model_budget) = resolve_target(&runtime, &snapshot)?;
-        let plan = prepare_prompt(
-            &runtime,
-            &target,
-            &model_budget,
-            &snapshot,
-            &user_text,
-            progress.as_ref(),
-            &shutdown,
-        )
+        let plan = Box::pin(prepare_prompt(PreparePromptRequest {
+            runtime: &runtime,
+            target: &target,
+            model_budget: &model_budget,
+            snapshot: &snapshot,
+            user_text: &user_text,
+            progress: progress.as_ref(),
+            shutdown: &shutdown,
+        }))
         .await?;
         if let Some(progress) = &progress {
             progress("starting", None);
         }
-        let (text, activities, native_id) = run_prompt(
+        let (text, activities, native_id) = run_prompt(PromptRun {
             runtime,
-            &target,
-            &snapshot.choice.model,
-            plan.prompt,
-            lease.as_ref(),
-            progress.clone(),
-            shutdown.clone(),
-            TurnControls {
+            target: &target,
+            model: &snapshot.choice.model,
+            prompt: plan.prompt,
+            lease: lease.as_ref(),
+            progress: progress.clone(),
+            shutdown: shutdown.clone(),
+            controls: TurnControls {
                 effort: snapshot.choice.effort.as_deref(),
                 discovery: Some((&catalog, &snapshot.choice.harness)),
             },
-        )
+        })
         .await?;
         if text.trim().is_empty() {
             return Err(runtime_error());
@@ -110,7 +110,7 @@ pub(crate) async fn execute_durable_turn(request: DurableTurnRequest) -> Result<
             progress("saving", Some(&text));
         }
         let turn_id = identity.turn_id;
-        let events = build_turn_events(user_text, turn_id, text, activities);
+        let events = build_turn_events(user_text, turn_id, &text, activities);
         let events = catalog
             .commit_turn(
                 owner,
@@ -128,7 +128,7 @@ pub(crate) async fn execute_durable_turn(request: DurableTurnRequest) -> Result<
             )
             .await?;
         Ok(DurableTurn { events })
-    })
+    }))
     .await
 }
 
@@ -154,7 +154,7 @@ fn resolve_target(
 fn build_turn_events(
     user_text: String,
     turn_id: Uuid,
-    text: String,
+    text: &str,
     activities: Vec<Value>,
 ) -> Vec<Event> {
     let mut events = Vec::with_capacity(3 + activities.len());
@@ -196,14 +196,13 @@ pub(crate) async fn capture_effort_options(
         return;
     }
     let current = option.current_value_str().map(str::to_owned);
-    let encoded = match serde_json::to_string(
+    let Ok(encoded) = serde_json::to_string(
         &options
             .iter()
             .map(|choice| json!({"value": choice.value, "name": choice.name}))
             .collect::<Vec<_>>(),
-    ) {
-        Ok(encoded) => encoded,
-        Err(_) => return,
+    ) else {
+        return;
     };
     let _ = catalog
         .save_effort_options(harness, &model, &encoded, current.as_deref())
@@ -214,16 +213,28 @@ struct TurnControls<'a> {
     effort: Option<&'a str>,
     discovery: Option<(&'a CloudCatalog, &'a str)>,
 }
-async fn run_prompt(
+struct PromptRun<'a> {
     runtime: HostedRuntime,
-    target: &crate::hosted_runtime::Target,
-    model: &str,
+    target: &'a crate::hosted_runtime::Target,
+    model: &'a str,
     prompt: String,
-    lease: Option<&WorkspaceLease>,
+    lease: Option<&'a WorkspaceLease>,
     progress: Option<TurnProgress>,
     shutdown: CancellationToken,
-    controls: TurnControls<'_>,
-) -> Result<(String, Vec<Value>, String), ApiError> {
+    controls: TurnControls<'a>,
+}
+
+async fn run_prompt(run: PromptRun<'_>) -> Result<(String, Vec<Value>, String), ApiError> {
+    let PromptRun {
+        runtime,
+        target,
+        model,
+        prompt,
+        lease,
+        progress,
+        shutdown,
+        controls,
+    } = run;
     let mut session = runtime
         .start_target(target, model, lease, false)
         .await

@@ -26,7 +26,7 @@ pub(crate) async fn resume_session(
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let id = path_value(id)?;
-    commit(async move { resume_session_inner(state, id).await }).await
+    Box::pin(commit(Box::pin(resume_session_inner(state, id)))).await
 }
 
 async fn resume_session_inner(

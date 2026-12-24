@@ -28,7 +28,7 @@ pub(crate) const SESSION_LIMIT: usize = 16;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CreateSessionBody {
+pub(crate) struct CreateSessionBody {
     #[serde(default)]
     harness: Option<String>,
     workspace: String,
@@ -39,7 +39,7 @@ pub(crate) async fn create_session(
     body: Result<Json<CreateSessionBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let body = json_body(body)?;
-    commit(async move { create_session_inner(state, body).await }).await
+    Box::pin(commit(Box::pin(create_session_inner(state, body)))).await
 }
 
 async fn create_session_inner(

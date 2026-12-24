@@ -8,7 +8,7 @@ use subtle::ConstantTimeEq;
 use crate::strings::{INVALID_HOST, INVALID_ORIGIN, UNAUTHORIZED};
 use crate::{ApiError, HostState};
 
-pub async fn authorize(
+pub(crate) async fn authorize(
     State(state): State<HostState>,
     request: Request,
     next: Next,

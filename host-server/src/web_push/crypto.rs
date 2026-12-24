@@ -32,7 +32,7 @@ pub(crate) struct VapidKeys {
 
 impl VapidKeys {
     pub(crate) fn load(
-        public_key_b64: String,
+        public_key_b64: &str,
         private_key_raw: &str,
         subject: String,
     ) -> anyhow::Result<Self> {
@@ -40,7 +40,7 @@ impl VapidKeys {
             .decode(public_key_b64.trim())
             .map_err(|_| anyhow!(t!(INVALID_VAPID_PUBLIC_KEY).to_string()))?;
         ensure!(
-            public_bytes.len() == 65 && public_bytes[0] == 0x04,
+            public_bytes.len() == 65 && public_bytes.first() == Some(&0x04),
             t!(VAPID_PUBLIC_KEY_NOT_UNCOMPRESSED).to_string()
         );
         let trimmed = private_key_raw.trim();

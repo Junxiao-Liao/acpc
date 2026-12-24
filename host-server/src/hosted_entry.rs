@@ -18,7 +18,13 @@ pub(crate) async fn run_hosted(
     let hosted = open_hosted_auth(auth_config, secret_chat_runtime).await?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
     let address = listener.local_addr()?;
-    println!("Listening: http://{address}");
+    #[expect(
+        clippy::print_stdout,
+        reason = "hosted server readiness handshake parsed by caller"
+    )]
+    {
+        println!("Listening: http://{address}");
+    }
     std::io::stdout().flush()?;
     let (shutdown_started, shutdown_watch) = tokio::sync::watch::channel(false);
     let result = {
@@ -82,7 +88,13 @@ async fn open_secret_chat_hosting(
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) async fn check_hosted_runtime(path: &Path) -> anyhow::Result<()> {
     acpc_host_server::hosted_runtime::check(path).await?;
-    println!("{}", t!(crate::cli_strings::HOSTED_RUNTIME_READY));
+    #[expect(
+        clippy::print_stdout,
+        reason = "hosted runtime readiness CLI output"
+    )]
+    {
+        println!("{}", t!(crate::cli_strings::HOSTED_RUNTIME_READY));
+    }
     Ok(())
 }
 

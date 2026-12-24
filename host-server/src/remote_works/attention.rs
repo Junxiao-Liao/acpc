@@ -19,7 +19,7 @@ enum Source {
 #[cfg(target_os = "linux")]
 fn attention_source_of(entry: &super::store::WorkEntry) -> Source {
     match &entry.backend {
-        WorkBackend::Bridged(state) => Source::Bridged(state.clone()),
+        WorkBackend::Bridged(state) => Source::Bridged(std::sync::Arc::clone(state)),
         WorkBackend::Hosted { session, .. } => Source::Hosted(session.clone()),
     }
 }
@@ -58,8 +58,10 @@ impl RemoteWorks {
         for (id, source) in entries {
             let attention = source_attention(&source).await;
             output.extend(attention.into_iter().map(|mut item| {
-                item["kind"] = serde_json::json!("work");
-                item["id"] = serde_json::json!(id);
+                if let Some(map) = item.as_object_mut() {
+                    map.insert("kind".to_owned(), serde_json::json!("work"));
+                    map.insert("id".to_owned(), serde_json::json!(id));
+                }
                 item
             }));
         }

@@ -75,7 +75,7 @@ impl WebPushService {
         let private_raw = std::env::var(&config.private_key_env)
             .map_err(|_| anyhow::anyhow!(t!(MISSING_VAPID_PRIVATE_KEY_ENV).to_string()))?;
         let keys = VapidKeys::load(
-            config.public_key.clone(),
+            &config.public_key,
             &private_raw,
             config.subject.clone(),
         )?;
@@ -137,18 +137,16 @@ impl WebPushService {
             if targets.is_empty() {
                 return;
             }
-            let payload = match serde_json::to_vec(&json!({
+            let Ok(payload) = serde_json::to_vec(&json!({
                 "title": title,
                 "body": body,
                 "tag": tag,
-            })) {
-                Ok(bytes) => bytes,
-                Err(_) => return,
+            })) else {
+                return;
             };
             let exp = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_secs() + 12 * 3600)
-                .unwrap_or(0);
+                .map_or(0, |d| d.as_secs() + 12 * 3600);
             for target in targets {
                 let Ok(url) = reqwest::Url::parse(&target.endpoint) else {
                     continue;

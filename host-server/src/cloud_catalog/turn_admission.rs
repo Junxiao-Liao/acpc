@@ -41,15 +41,13 @@ impl TurnAdmission {
         if active.contains(&key) {
             return Err(ApiError(StatusCode::CONFLICT, CHAT_TURN_ALREADY_RUNNING));
         }
-        let slot = self
-            .slots
-            .clone()
+        let slot = Arc::clone(&self.slots)
             .try_acquire_owned()
             .map_err(|_| ApiError(StatusCode::TOO_MANY_REQUESTS, HOSTED_CHAT_RUNTIME_BUSY))?;
         active.insert(key.clone());
         Ok(TurnPermit {
             _slot: slot,
-            active: self.active.clone(),
+            active: Arc::clone(&self.active),
             key,
         })
     }

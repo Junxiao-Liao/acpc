@@ -76,14 +76,10 @@ async fn run_bridge_socket(auth: HostedAuth, owner: String, socket: WebSocket) {
             incoming = stream.next() => {
                 match incoming {
                     Some(Ok(Message::Text(text))) => {
-                        match serde_json::from_str::<BridgeClientMessage>(&text) {
-                            Ok(message) => {
-                                if !handle_bridge_message(&auth, &owner, id, &state, message).await {
-                                    break;
-                                }
+                        if let Ok(message) = serde_json::from_str::<BridgeClientMessage>(&text)
+                            && !handle_bridge_message(&auth, &owner, id, &state, message).await {
+                                break;
                             }
-                            _ => {}
-                        }
                     }
                     Some(Ok(Message::Ping(data))) => {
                         if sink.send(Message::Pong(data)).await.is_err() {

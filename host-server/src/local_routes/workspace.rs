@@ -1,6 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
-pub async fn workspace_path(root: &Path, workspace: &str) -> Option<PathBuf> {
+pub(crate) async fn workspace_path(root: &Path, workspace: &str) -> Option<PathBuf> {
     if workspace.is_empty() {
         return None;
     }

@@ -68,8 +68,7 @@ impl SecretChats {
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .filter(|milliseconds| *milliseconds > 0)
-            .map(Duration::from_millis)
-            .unwrap_or(SECRET_CHAT_LIFETIME);
+            .map_or(SECRET_CHAT_LIFETIME, Duration::from_millis);
         Self {
             inner: Arc::new(Inner {
                 runtime,
@@ -231,9 +230,11 @@ impl SecretChats {
                         "type": "form",
                     }),
                 };
-                item["kind"] = serde_json::json!("secret");
-                item["id"] = serde_json::json!(id);
-                item["expires_at_ms"] = serde_json::json!(expires_at_ms);
+                if let Some(map) = item.as_object_mut() {
+                    map.insert("kind".to_owned(), serde_json::json!("secret"));
+                    map.insert("id".to_owned(), serde_json::json!(id));
+                    map.insert("expires_at_ms".to_owned(), serde_json::json!(expires_at_ms));
+                }
                 output.push(item);
             }
         }
@@ -264,8 +265,7 @@ impl SecretChats {
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
+        .map_or(0, |duration| duration.as_millis() as i64)
 }
 
 fn spawn_push_watcher(

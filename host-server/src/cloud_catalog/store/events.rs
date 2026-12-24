@@ -1,4 +1,7 @@
 #[cfg(target_os = "linux")]
+use std::sync::Arc;
+
+#[cfg(target_os = "linux")]
 use acpc_protocol::events::Event;
 use acpc_protocol::events::SessionEvent;
 #[cfg(target_os = "linux")]
@@ -84,7 +87,7 @@ impl CloudCatalog {
         events: Vec<Event>,
         meta: TurnCommitMeta,
     ) -> Result<Vec<SessionEvent>, ApiError> {
-        let _guard = self.writer.clone().lock_owned().await;
+        let _guard = Arc::clone(&self.writer).lock_owned().await;
         let changes = self.changes.clone();
         let owner_changes = owner.clone();
         let mut db = self.db();
@@ -132,10 +135,7 @@ async fn commit_events(
         events,
     )
     .await?;
-    let end_seq = committed
-        .last()
-        .map(|event| event.seq)
-        .unwrap_or(current_seq);
+    let end_seq = committed.last().map_or(current_seq, |event| event.seq);
     write_turn_index(&mut transaction, &owner, &chat_key, &meta, current_seq, &committed).await?;
     write_context_summary(&mut transaction, &owner, &chat_key, &meta).await?;
     finalize_prompt_attempt(&mut transaction, &owner, &chat_key, &meta, &committed, end_seq)
@@ -183,14 +183,8 @@ async fn write_turn_index(
     current_seq: i64,
     committed: &[SessionEvent],
 ) -> Result<(), ApiError> {
-    let start_seq = committed
-        .first()
-        .map(|event| event.seq)
-        .unwrap_or(current_seq);
-    let end_seq = committed
-        .last()
-        .map(|event| event.seq)
-        .unwrap_or(current_seq);
+    let start_seq = committed.first().map_or(current_seq, |event| event.seq);
+    let end_seq = committed.last().map_or(current_seq, |event| event.seq);
     let answer_seq = committed
         .iter()
         .rev()
@@ -200,8 +194,7 @@ async fn write_turn_index(
                 Some("agent_message" | "agent_message_chunk")
             ) && update.pointer("/content/text").is_some())
         })
-        .map(|event| event.seq)
-        .unwrap_or(end_seq);
+        .map_or(end_seq, |event| event.seq);
     let rows = toasty::sql::query(
         "SELECT index_hash FROM chat_turn_index_state WHERE owner = ?1 AND chat_id = ?2",
     )

@@ -68,7 +68,7 @@ pub(super) enum WorkBackend {
     },
 }
 
-pub(super) struct BridgedState {
+pub(crate) struct BridgedState {
     pub(super) history: Mutex<BridgeHistory>,
     pub(super) outbound: mpsc::Sender<BridgeServerMessage>,
     pub(super) pending: Mutex<HashMap<Uuid, PendingReply>>,
@@ -158,7 +158,7 @@ impl WorkBackend {
     }
 }
 
-pub(super) struct BridgedRegistration {
+pub(crate) struct BridgedRegistration {
     pub owner: String,
     pub id: Uuid,
     pub title: String,
@@ -330,6 +330,5 @@ pub(super) fn sanitize_title(input: &str, fallback: &str) -> String {
 pub(super) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
+        .map_or(0, |duration| duration.as_millis() as i64)
 }

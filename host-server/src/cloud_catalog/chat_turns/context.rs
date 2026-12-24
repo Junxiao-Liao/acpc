@@ -67,16 +67,15 @@ pub(crate) async fn turn_snapshot(
         &mut transaction,
         owner,
         &key,
-        &instructions,
-        &notes,
-        budget,
-        &budget_profile_hash,
+        SummaryScope {
+            instructions: &instructions,
+            notes: &notes,
+            budget,
+            budget_profile_hash: &budget_profile_hash,
+        },
     )
     .await?;
-    let covered = stored
-        .as_ref()
-        .map(|summary| summary.covered_seq)
-        .unwrap_or(0);
+    let covered = stored.as_ref().map_or(0, |summary| summary.covered_seq);
     let index = read_index(&mut transaction, owner, &key).await?;
     validate_index(&index, head)?;
     let boundary_valid = covered == 0 || index.iter().any(|row| row.end_seq == covered);
@@ -198,15 +197,25 @@ async fn load_control_state(
     ))
 }
 
+struct SummaryScope<'a> {
+    instructions: &'a str,
+    notes: &'a [(String, String)],
+    budget: &'a crate::hosted_runtime::ModelBudget,
+    budget_profile_hash: &'a str,
+}
+
 async fn stored_summary(
     transaction: &mut toasty::Transaction<'_>,
     owner: &str,
     key: &str,
-    instructions: &str,
-    notes: &[(String, String)],
-    budget: &crate::hosted_runtime::ModelBudget,
-    budget_profile_hash: &str,
+    scope: SummaryScope<'_>,
 ) -> Result<Option<derived::SummaryRecord>, ApiError> {
+    let SummaryScope {
+        instructions,
+        notes,
+        budget,
+        budget_profile_hash,
+    } = scope;
     let summary_row = orm::ChatContextSummaryRow::filter(
         orm::ChatContextSummaryRow::fields()
             .owner()

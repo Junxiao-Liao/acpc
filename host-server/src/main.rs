@@ -101,7 +101,13 @@ async fn main() -> anyhow::Result<()> {
         .shutdown_on_stdin_eof
         .then(parent_pipe::watch)
         .transpose()?;
-    println!("Listening: http://{address}");
+    #[expect(
+        clippy::print_stdout,
+        reason = "local server readiness handshake parsed by launcher"
+    )]
+    {
+        println!("Listening: http://{address}");
+    }
     std::io::stdout().flush()?;
     let retention = store.spawn_retention_maintenance();
     let (cause_tx, cause_rx) = tokio::sync::oneshot::channel();

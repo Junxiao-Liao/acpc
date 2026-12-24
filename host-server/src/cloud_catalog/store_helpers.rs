@@ -37,8 +37,7 @@ pub(crate) fn unavailable() -> ApiError {
 pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
+        .map_or(0, |duration| duration.as_millis() as i64)
 }
 
 pub(super) fn truncate_utf8_preview(text: &str) -> String {

@@ -1,4 +1,4 @@
-use super::*;
+use super::{Deserialize, json, t, Harness, State, HostState, Json, Value, DetailedError, StatusCode, REGISTRY_UNAVAILABLE, SETTINGS_UNAVAILABLE, JsonRejection, json_body, UNKNOWN_TIER, TIER_NOT_ACTIVE, TIER_HARNESS_NOT_CONFIGURED, TIER_HARNESS_MISMATCH, EMPTY_TIER_CHANGE, UNKNOWN_TIER_MODEL, PREFERENCES_UNAVAILABLE, PREFERENCE_SAVE_FAILED, DEFAULT_MODEL_EFFORT_KEY, TIER_PREFERENCES_CHANGED, EFFORT_PREFERENCE_SAVE_FAILED};
 
 #[derive(Deserialize)]
 pub(crate) struct SetTierPreferencesRequest {
@@ -99,19 +99,28 @@ pub(crate) async fn tier_targets(
                 .list_harness_models(harness_id)
                 .await
                 .unwrap_or_default();
-            target["model_id"] = json!(saved.model_id);
-            target["effort"] = json!(saved.effort);
-            target["revision"] = json!(saved.revision);
-            target["effective_model"] =
-                json!(resolution.as_ref().and_then(|value| value.model_id.clone()));
-            target["effective_effort"] =
-                json!(resolution.as_ref().and_then(|value| value.effort.clone()));
-            target["source"] = json!(
-                resolution
-                    .as_ref()
-                    .map(|value| format!("{:?}", value.source))
-            );
-            target["model_choices"] = json!(choices);
+            if let Some(map) = target.as_object_mut() {
+                map.insert("model_id".to_owned(), json!(saved.model_id));
+                map.insert("effort".to_owned(), json!(saved.effort));
+                map.insert("revision".to_owned(), json!(saved.revision));
+                map.insert(
+                    "effective_model".to_owned(),
+                    json!(resolution.as_ref().and_then(|value| value.model_id.clone())),
+                );
+                map.insert(
+                    "effective_effort".to_owned(),
+                    json!(resolution.as_ref().and_then(|value| value.effort.clone())),
+                );
+                map.insert(
+                    "source".to_owned(),
+                    json!(
+                        resolution
+                            .as_ref()
+                            .map(|value| format!("{:?}", value.source))
+                    ),
+                );
+                map.insert("model_choices".to_owned(), json!(choices));
+            }
         }
         targets.push(target);
     }

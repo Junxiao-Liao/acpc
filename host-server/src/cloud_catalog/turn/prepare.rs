@@ -40,7 +40,10 @@ impl CompactionContext<'_> {
             &self.snapshot.instructions,
             &self.snapshot.notes,
             summary,
-            &self.snapshot.exchanges[start.min(self.snapshot.exchanges.len())..],
+            self.snapshot
+                .exchanges
+                .get(start.min(self.snapshot.exchanges.len())..)
+                .unwrap_or(&[]),
             user_text,
         )
     }
@@ -53,29 +56,40 @@ impl CompactionContext<'_> {
         end: usize,
         effort: Option<&str>,
     ) -> Result<String, ApiError> {
-        compaction::summarize(
-            self.runtime,
-            self.target,
+        Box::pin(compaction::summarize(compaction::SummarizeRequest {
+            runtime: self.runtime,
+            target: self.target,
             model,
-            self.model_budget,
+            budget: self.model_budget,
             prior,
-            &self.snapshot.exchanges[start..end],
+            exchanges: self.snapshot.exchanges.get(start..end).unwrap_or(&[]),
             effort,
-            self.shutdown,
-        )
+            shutdown: self.shutdown,
+        }))
         .await
     }
 }
 
-pub(super) async fn prepare_prompt(
-    runtime: &HostedRuntime,
-    target: &crate::hosted_runtime::Target,
-    model_budget: &crate::hosted_runtime::ModelBudget,
-    snapshot: &context::TurnSnapshot,
-    user_text: &str,
-    progress: Option<&TurnProgress>,
-    shutdown: &CancellationToken,
-) -> Result<PromptPlan, ApiError> {
+pub(super) struct PreparePromptRequest<'a> {
+    pub runtime: &'a HostedRuntime,
+    pub target: &'a crate::hosted_runtime::Target,
+    pub model_budget: &'a crate::hosted_runtime::ModelBudget,
+    pub snapshot: &'a context::TurnSnapshot,
+    pub user_text: &'a str,
+    pub progress: Option<&'a TurnProgress>,
+    pub shutdown: &'a CancellationToken,
+}
+
+pub(super) async fn prepare_prompt(request: PreparePromptRequest<'_>) -> Result<PromptPlan, ApiError> {
+    let PreparePromptRequest {
+        runtime,
+        target,
+        model_budget,
+        snapshot,
+        user_text,
+        progress,
+        shutdown,
+    } = request;
     if shutdown.is_cancelled() {
         return Err(server_shutdown_error());
     }
@@ -122,7 +136,7 @@ pub(super) async fn prepare_prompt(
     if let Some(progress) = progress {
         progress("compacting", None);
     }
-    let (prompt, covered) = compaction_loop(&ctx, user_text, &mut summary).await?;
+    let (prompt, covered) = Box::pin(compaction_loop(&ctx, user_text, &mut summary)).await?;
     if covered == 0 {
         return Err(ApiError(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -137,7 +151,14 @@ pub(super) async fn prepare_prompt(
     Ok(PromptPlan {
         prompt,
         summary: Some({
-            let covered_seq = snapshot.exchanges[covered - 1].end_seq;
+            let covered_seq = snapshot
+                .exchanges
+                .get(covered.saturating_sub(1))
+                .ok_or(ApiError(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    HOSTED_COMPACTION_NO_PROGRESS,
+                ))?
+                .end_seq;
             SummaryCommit {
                 covered_seq,
                 content_revision_hash: derived::content_revision_hash(
@@ -180,10 +201,7 @@ async fn compaction_loop(
             ctx.model_budget,
         )?;
         let prior = summary.clone();
-        match ctx
-            .summarize(model, prior.as_deref(), covered, end, effort)
-            .await
-        {
+        match Box::pin(ctx.summarize(model, prior.as_deref(), covered, end, effort)).await {
             Ok(next) => {
                 let mut selected_summary = next.clone();
                 let mut selected_end = end;
@@ -191,9 +209,9 @@ async fn compaction_loop(
                 if budget::fits(ctx.model_budget, &candidate)? {
                     for width in 1..(end - covered) {
                         let refined_end = covered + width;
-                        let refined = ctx
-                            .summarize(model, prior.as_deref(), covered, refined_end, effort)
-                            .await?;
+                        let refined =
+                            Box::pin(ctx.summarize(model, prior.as_deref(), covered, refined_end, effort))
+                                .await?;
                         let refined_candidate =
                             ctx.build_prompt(Some(&refined), refined_end, user_text)?;
                         if budget::fits(ctx.model_budget, &refined_candidate)? {
@@ -238,7 +256,9 @@ fn compaction_end(
     let mut end = covered;
     let mut tokens = 0usize;
     while end < exchanges.len() && end - covered < batch {
-        let exchange = &exchanges[end];
+        let Some(exchange) = exchanges.get(end) else {
+            break;
+        };
         let encoded = json!({"user":exchange.user,"assistant":exchange.answer,"start_seq":exchange.start_seq,"end_seq":exchange.end_seq}).to_string();
         let cost = budget::count_tokens(&budget.tokenizer, &encoded)?;
         if end != covered && tokens.saturating_add(cost) > available {

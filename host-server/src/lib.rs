@@ -40,6 +40,8 @@ use uuid::Uuid;
 use crate::auth::authorize;
 use crate::local_routes::login_routes::LoginAttempts;
 
+type FileIndexCache = BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>;
+
 #[derive(Clone)]
 pub struct HostState {
     store: LocalEventStore,
@@ -47,9 +49,7 @@ pub struct HostState {
     skills_root: Option<PathBuf>,
     pub(crate) sessions: Arc<Mutex<BTreeMap<Uuid, LiveSession>>>,
     login_attempts: LoginAttempts,
-    pub(crate) file_indexes: Arc<
-        Mutex<BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>>,
-    >,
+    pub(crate) file_indexes: Arc<Mutex<FileIndexCache>>,
     pub(crate) file_index_locks: Arc<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>>,
     local_lifecycle: Arc<RwLock<bool>>,
     token: Arc<str>,
@@ -103,9 +103,7 @@ impl From<ApiError> for DetailedError {
 }
 
 pub(crate) fn localized_text(text: &str) -> String {
-    crate::_rust_i18n_try_translate(&rust_i18n::locale(), text)
-        .map(|text| text.into_owned())
-        .unwrap_or_else(|| text.to_owned())
+    crate::_rust_i18n_try_translate(&rust_i18n::locale(), text).map_or_else(|| text.to_owned(), |text| text.into_owned())
 }
 
 impl IntoResponse for DetailedError {

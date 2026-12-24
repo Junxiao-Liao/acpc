@@ -65,7 +65,7 @@ pub(super) async fn submit(
     if body.text.trim().is_empty() || body.after_seq < 0 {
         return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_CHAT_TURN));
     }
-    let committed = super::chat_turns::attempts::submit_attempt(
+    let committed = Box::pin(super::chat_turns::attempts::submit_attempt(
         super::chat_turns::attempts::AttemptInput {
             auth,
             catalog,
@@ -76,7 +76,7 @@ pub(super) async fn submit(
             after_seq: body.after_seq,
         },
         body.request_id,
-    )
+    ))
     .await?;
     Ok(Json(committed.events))
 }

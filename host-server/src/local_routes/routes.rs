@@ -36,8 +36,10 @@ pub(crate) async fn attention(State(state): State<HostState>) -> Json<Value> {
                     "type": "form",
                 }),
             };
-            item["kind"] = json!("local");
-            item["id"] = json!(id);
+            if let Some(map) = item.as_object_mut() {
+                map.insert("kind".to_owned(), json!("local"));
+                map.insert("id".to_owned(), json!(id));
+            }
             items.push(item);
         }
     }
@@ -46,13 +48,13 @@ pub(crate) async fn attention(State(state): State<HostState>) -> Json<Value> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PromptBody {
+pub(crate) struct PromptBody {
     pub(crate) text: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PermissionBody {
+pub(crate) struct PermissionBody {
     pub(crate) decision: PermissionDecision,
 }
 

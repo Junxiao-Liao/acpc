@@ -14,7 +14,7 @@ pub(super) struct BridgeHistory {
 }
 
 #[derive(serde::Serialize)]
-pub(super) struct BridgeSnapshot {
+pub(crate) struct BridgeSnapshot {
     pub version: u8,
     pub logical_session_id: Uuid,
     pub head: i64,
@@ -24,7 +24,7 @@ pub(super) struct BridgeSnapshot {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum BridgeEventRejection {
+pub(crate) enum BridgeEventRejection {
     WrongSession,
     Duplicate,
     Gap,
@@ -194,7 +194,7 @@ impl BridgeHistory {
                     .unwrap_or(scope.map_or("worker", String::as_str))
                     .to_owned();
                 let scope = scope.cloned();
-                let key = (scope.clone(), worker.clone());
+                let key = (scope, worker);
                 let previous = self
                     .prefix
                     .iter()

@@ -16,16 +16,28 @@ use crate::hosted_runtime::{ModelBudget, Target};
 
 const COMPACTION_SUMMARIZE: &str = include_str!("../../../prompts/cloud/compaction_summarize.md");
 
-pub(crate) async fn summarize(
-    runtime: &HostedRuntime,
-    target: &Target,
-    model: &str,
-    budget: &ModelBudget,
-    prior: Option<&str>,
-    exchanges: &[Exchange],
-    effort: Option<&str>,
-    shutdown: &CancellationToken,
-) -> Result<String, ApiError> {
+pub(crate) struct SummarizeRequest<'a> {
+    pub runtime: &'a HostedRuntime,
+    pub target: &'a Target,
+    pub model: &'a str,
+    pub budget: &'a ModelBudget,
+    pub prior: Option<&'a str>,
+    pub exchanges: &'a [Exchange],
+    pub effort: Option<&'a str>,
+    pub shutdown: &'a CancellationToken,
+}
+
+pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, ApiError> {
+    let SummarizeRequest {
+        runtime,
+        target,
+        model,
+        budget,
+        prior,
+        exchanges,
+        effort,
+        shutdown,
+    } = request;
     if shutdown.is_cancelled() {
         return Err(ApiError(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -73,14 +85,18 @@ pub(crate) async fn summarize(
     }
     let answer = Arc::new(Mutex::new(AnswerCollector::default()));
     let collector = Arc::clone(&answer);
-    let result = session
-        .prompt_controlled(&prompt, None, (*shutdown).clone(), async move |update| {
+    let result = Box::pin(session.prompt_controlled(
+        &prompt,
+        None,
+        (*shutdown).clone(),
+        async move |update| {
             collector
                 .lock()
                 .map_err(|_| anyhow::anyhow!("answer collector unavailable"))?
                 .push(&update)
-        })
-        .await;
+        },
+    ))
+    .await;
     let cancelled = shutdown.is_cancelled();
     session.shutdown().await;
     if cancelled {
@@ -96,8 +112,7 @@ pub(crate) async fn summarize(
     }
     let answer = Arc::into_inner(answer)
         .and_then(|answer| answer.into_inner().ok())
-        .map(|collector| collector.into_text())
-        .unwrap_or_default();
+        .map_or_else(String::new, AnswerCollector::into_text);
     if answer.trim().is_empty() {
         return Err(ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED));
     }

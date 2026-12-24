@@ -160,9 +160,14 @@ async fn chat_controls(
     let (choices, native) = controls.effective_mode_choices();
     let mut encoded = serde_json::to_value(&controls)
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?;
-    encoded["mode_choices"] = serde_json::to_value(&choices)
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?;
-    encoded["mode_choices_native"] = json!(native);
+    if let Some(map) = encoded.as_object_mut() {
+        map.insert(
+            "mode_choices".to_owned(),
+            serde_json::to_value(&choices)
+                .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?,
+        );
+        map.insert("mode_choices_native".to_owned(), json!(native));
+    }
     Ok(Json(encoded))
 }
 
