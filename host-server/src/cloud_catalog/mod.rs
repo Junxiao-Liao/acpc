@@ -77,6 +77,22 @@ impl CatalogRoutes {
         }
     }
 
+    pub(crate) async fn shutdown(&self) {
+        #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+        if let Some(catalog) = self.catalog.as_ref() {
+            chat_turns::attempt_state::shutdown_active_attempts().await;
+            let _ = chat_turns::attempt_store::fail_starting_attempts(
+                catalog,
+                strings::HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN,
+            )
+            .await;
+        }
+        #[cfg(feature = "cloud-catalog")]
+        if let Some(catalog) = self.catalog.as_ref() {
+            catalog.checkpoint_wal().await;
+        }
+    }
+
     #[cfg(not(feature = "cloud-catalog"))]
     pub(crate) fn merge(&self, base: Router<HostedAuth>) -> Router<HostedAuth> {
         base

@@ -9,6 +9,7 @@ use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream;
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::ApiError;
@@ -135,9 +136,11 @@ async fn run_direct_attempt(
         head: Some(after_seq),
         error: None,
     });
+    let cancellation = CancellationToken::new();
     let attempt = Arc::new(ActiveAttempt {
         updates: sender,
         result: Mutex::new(None),
+        cancellation: cancellation.clone(),
     });
     active()
         .lock()
@@ -178,6 +181,7 @@ async fn run_direct_attempt(
         identity,
         permit,
         Some(progress),
+        cancellation.clone(),
     )
     .await;
     match &result {
@@ -248,9 +252,11 @@ async fn start_attempt(
         head: Some(after_seq),
         error: None,
     });
+    let cancellation = CancellationToken::new();
     let attempt = Arc::new(ActiveAttempt {
         updates: sender,
         result: Mutex::new(None),
+        cancellation: cancellation.clone(),
     });
     active()
         .lock()
@@ -297,6 +303,7 @@ async fn start_attempt(
             identity,
             permit,
             Some(progress),
+            cancellation.clone(),
         )
         .await;
         *run_attempt

@@ -72,6 +72,14 @@ impl HostedAuth {
         })
     }
 
+    pub async fn shutdown(&self) {
+        self.catalog.shutdown().await;
+        #[cfg(target_os = "linux")]
+        if let Some(secret_chats) = &self.secret_chats {
+            secret_chats.stop_all().await;
+        }
+    }
+
     #[cfg(target_os = "linux")]
     pub async fn open_with_secret_chats(path: &Path, runtime_path: &Path) -> anyhow::Result<Self> {
         let mut auth = Self::open(path).await?;

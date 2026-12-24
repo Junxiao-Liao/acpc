@@ -3,7 +3,6 @@ rust_i18n::i18n!("locales");
 mod cli_strings;
 mod parent_pipe;
 
-use std::future::IntoFuture;
 use std::io::Read;
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -77,11 +76,25 @@ async fn main() -> anyhow::Result<()> {
         let address = listener.local_addr()?;
         println!("Listening: http://{address}");
         std::io::stdout().flush()?;
-        axum::serve(
-            listener,
-            hosted_auth::router(hosted).into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .await?;
+        let (shutdown_started, shutdown_watch) = tokio::sync::watch::channel(false);
+        let result = {
+            let server = axum::serve(
+                listener,
+                hosted_auth::router(hosted.clone())
+                    .into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(async move {
+                shutdown_signal().await;
+                shutdown_started.send_replace(true);
+            });
+            tokio::pin!(server);
+            tokio::select! {
+                result = &mut server => result,
+                _ = force_shutdown_after(shutdown_watch) => Ok(()),
+            }
+        };
+        hosted.shutdown().await;
+        result?;
         return Ok(());
     }
     let Some(workspace_root) = args.workspace_root else {
@@ -102,30 +115,88 @@ async fn main() -> anyhow::Result<()> {
     let store = LocalEventStore::open(&data_dir).await?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;
     let address = listener.local_addr()?;
-    let state = HostState::new(store, workspace_root, args.skills_dir, token, address);
+    let state = HostState::new(
+        store.clone(),
+        workspace_root,
+        args.skills_dir,
+        token,
+        address,
+    );
     let parent = args
         .shutdown_on_stdin_eof
         .then(parent_pipe::watch)
         .transpose()?;
     println!("Listening: http://{address}");
     std::io::stdout().flush()?;
-    let server = axum::serve(listener, router(state.clone()));
-    if let Some(parent) = parent {
+    let (cause_tx, cause_rx) = tokio::sync::oneshot::channel();
+    let (shutdown_started, shutdown_watch) = tokio::sync::watch::channel(false);
+    let result = {
+        let server = axum::serve(listener, router(state.clone()))
+            .with_graceful_shutdown(local_shutdown_trigger(parent, cause_tx, shutdown_started));
+        tokio::pin!(server);
         tokio::select! {
-            biased;
-            result = parent => {
-                state.stop_local_sessions().await;
-                result??;
-            }
-            result = server.into_future() => {
-                state.stop_local_sessions().await;
-                result?;
-            }
+            result = &mut server => result,
+            _ = force_shutdown_after(shutdown_watch) => Ok(()),
         }
-    } else {
-        server.await?;
+    };
+    state.stop_local_sessions().await;
+    store.checkpoint_wal().await;
+    result?;
+    if let Ok(Some(Err(error))) = cause_rx.await {
+        return Err(error.into());
     }
     Ok(())
+}
+
+async fn local_shutdown_trigger(
+    parent: Option<tokio::sync::oneshot::Receiver<std::io::Result<()>>>,
+    cause: tokio::sync::oneshot::Sender<Option<std::io::Result<()>>>,
+    shutdown_started: tokio::sync::watch::Sender<bool>,
+) {
+    let value = match parent {
+        Some(parent) => {
+            tokio::select! {
+                biased;
+                _ = shutdown_signal() => None,
+                result = parent => Some(result.unwrap_or(Ok(()))),
+            }
+        }
+        None => {
+            shutdown_signal().await;
+            None
+        }
+    };
+    shutdown_started.send_replace(true);
+    let _ = cause.send(value);
+}
+
+async fn force_shutdown_after(mut shutdown: tokio::sync::watch::Receiver<bool>) {
+    while !*shutdown.borrow() {
+        if shutdown.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        if let Ok(mut terminate) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            }
+        } else {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }
 
 async fn open_hosted_auth(

@@ -204,6 +204,16 @@ impl SecretChats {
         Ok(id)
     }
 
+    pub(crate) async fn stop_all(&self) {
+        let sessions = std::mem::take(&mut *self.inner.sessions.lock().await);
+        futures_util::future::join_all(
+            sessions
+                .into_values()
+                .map(|session| async move { session.stop().await }),
+        )
+        .await;
+    }
+
     pub(super) async fn find(
         &self,
         id: Uuid,

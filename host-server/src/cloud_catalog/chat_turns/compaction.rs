@@ -3,12 +3,13 @@ use std::sync::{Arc, Mutex};
 use acpc_core::orchestration::AnswerCollector;
 use axum::http::StatusCode;
 use serde_json::json;
+use tokio_util::sync::CancellationToken;
 
 use crate::ApiError;
 use crate::cloud_catalog::chat_turns::context::Exchange;
 use crate::cloud_catalog::strings::{
-    HOSTED_COMPACTION_FAILED, HOSTED_COMPACTION_NO_PROGRESS, HOSTED_COMPACTION_RUNTIME_FAILED,
-    HOSTED_PROMPT_TEMPLATE_INVALID,
+    HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN, HOSTED_COMPACTION_FAILED, HOSTED_COMPACTION_NO_PROGRESS,
+    HOSTED_COMPACTION_RUNTIME_FAILED, HOSTED_PROMPT_TEMPLATE_INVALID,
 };
 use crate::hosted_runtime::HostedRuntime;
 use crate::hosted_runtime::{ModelBudget, Target};
@@ -23,7 +24,14 @@ pub(crate) async fn summarize(
     prior: Option<&str>,
     exchanges: &[Exchange],
     effort: Option<&str>,
+    shutdown: &CancellationToken,
 ) -> Result<String, ApiError> {
+    if shutdown.is_cancelled() {
+        return Err(ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN,
+        ));
+    }
     if exchanges.is_empty() {
         return Err(ApiError(
             StatusCode::CONFLICT,
@@ -66,15 +74,26 @@ pub(crate) async fn summarize(
     let answer = Arc::new(Mutex::new(AnswerCollector::default()));
     let collector = Arc::clone(&answer);
     let result = session
-        .prompt(&prompt, async move |update| {
+        .prompt_controlled(&prompt, None, (*shutdown).clone(), async move |update| {
             collector
                 .lock()
                 .map_err(|_| anyhow::anyhow!("answer collector unavailable"))?
                 .push(&update)
         })
         .await;
+    let cancelled = shutdown.is_cancelled();
     session.shutdown().await;
-    result.map_err(|_| ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED))?;
+    if cancelled {
+        return Err(ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN,
+        ));
+    }
+    let outcome =
+        result.map_err(|_| ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED))?;
+    if outcome != acpc_core::turn_queue::TurnOutcome::Finished {
+        return Err(ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED));
+    }
     let answer = Arc::into_inner(answer)
         .and_then(|answer| answer.into_inner().ok())
         .map(|collector| collector.into_text())

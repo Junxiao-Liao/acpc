@@ -33,6 +33,7 @@ rustls.workspace = true
 toasty = { workspace = true, optional = true }
 toasty-core = { workspace = true, optional = true }
 tokio.workspace = true
+tokio-util.workspace = true
 uuid.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

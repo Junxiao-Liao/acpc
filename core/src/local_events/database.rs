@@ -99,6 +99,17 @@ impl LocalEventStore {
         self.changes.subscribe()
     }
 
+    pub async fn checkpoint_wal(&self) {
+        if self.data_dir.is_none() {
+            return;
+        }
+        let _guard = self.writer.lock().await;
+        let mut db = self.db.clone();
+        let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .exec(&mut db)
+            .await;
+    }
+
     pub async fn try_claim(&self, id: Uuid) -> anyhow::Result<Option<SessionLease>> {
         let root = self
             .data_dir

@@ -8,15 +8,16 @@ use axum::extract::{Extension, Json, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::chat_turns::{budget, compaction, context};
 use super::store::{CloudCatalog, SummaryCommit, TurnCommitMeta};
 use super::strings::{
-    HOSTED_CHAT_CAPACITY_NOT_CONFIGURED, HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY,
-    HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY, HOSTED_CHAT_RUNTIME_UNAVAILABLE, HOSTED_CHAT_TURN_FAILED,
-    HOSTED_COMPACTION_NO_PROGRESS, INVALID_CHAT_TURN, REQUESTED_HOSTED_TARGET_UNAVAILABLE,
-    REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
+    HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN, HOSTED_CHAT_CAPACITY_NOT_CONFIGURED,
+    HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY, HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY,
+    HOSTED_CHAT_RUNTIME_UNAVAILABLE, HOSTED_CHAT_TURN_FAILED, HOSTED_COMPACTION_NO_PROGRESS,
+    INVALID_CHAT_TURN, REQUESTED_HOSTED_TARGET_UNAVAILABLE, REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
 };
 use super::turn_admission::{TurnAdmission, TurnPermit};
 use super::turn_payload;
@@ -100,9 +101,13 @@ pub(super) async fn execute_durable_turn(
     identity: TurnIdentity,
     permit: TurnPermit,
     progress: Option<TurnProgress>,
+    shutdown: CancellationToken,
 ) -> Result<DurableTurn, ApiError> {
     commit(async move {
         let _permit = permit;
+        if shutdown.is_cancelled() {
+            return Err(server_shutdown_error());
+        }
         let runtime = auth
             .runtime
             .as_ref()
@@ -138,6 +143,7 @@ pub(super) async fn execute_durable_turn(
             &snapshot,
             &user_text,
             progress.as_ref(),
+            &shutdown,
         )
         .await?;
         if let Some(progress) = &progress {
@@ -150,6 +156,7 @@ pub(super) async fn execute_durable_turn(
             plan.prompt,
             lease.as_ref(),
             progress.clone(),
+            shutdown.clone(),
             TurnControls {
                 effort: snapshot.choice.effort.as_deref(),
                 discovery: Some((&catalog, &snapshot.choice.harness)),
@@ -212,7 +219,11 @@ async fn prepare_prompt(
     snapshot: &context::TurnSnapshot,
     user_text: &str,
     progress: Option<&TurnProgress>,
+    shutdown: &CancellationToken,
 ) -> Result<PromptPlan, ApiError> {
+    if shutdown.is_cancelled() {
+        return Err(server_shutdown_error());
+    }
     let request_only = turn_payload::build(
         &snapshot.instructions,
         &snapshot.notes,
@@ -261,6 +272,9 @@ async fn prepare_prompt(
     let mut covered = 0;
     let mut batch = COMPACTION_BATCH;
     let prompt = loop {
+        if shutdown.is_cancelled() {
+            return Err(server_shutdown_error());
+        }
         if covered >= snapshot.exchanges.len() {
             return Err(ApiError(
                 StatusCode::PAYLOAD_TOO_LARGE,
@@ -277,6 +291,7 @@ async fn prepare_prompt(
             prior.as_deref(),
             &snapshot.exchanges[covered..end],
             snapshot.choice.effort.as_deref(),
+            shutdown,
         )
         .await
         {
@@ -295,6 +310,7 @@ async fn prepare_prompt(
                             prior.as_deref(),
                             &snapshot.exchanges[covered..refined_end],
                             snapshot.choice.effort.as_deref(),
+                            shutdown,
                         )
                         .await?;
                         let refined_candidate = build(Some(&refined), refined_end)?;
@@ -416,6 +432,7 @@ async fn run_prompt(
     prompt: String,
     lease: Option<&WorkspaceLease>,
     progress: Option<TurnProgress>,
+    shutdown: CancellationToken,
     controls: TurnControls<'_>,
 ) -> Result<(String, Vec<Value>, String), ApiError> {
     let mut session = runtime
@@ -461,11 +478,19 @@ async fn run_prompt(
         }
         Ok(())
     };
-    let response: std::pin::Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> =
-        Box::pin(session.prompt(&prompt, collect));
+    let response: std::pin::Pin<
+        Box<dyn Future<Output = anyhow::Result<acpc_core::turn_queue::TurnOutcome>> + Send + '_>,
+    > = Box::pin(session.prompt_controlled(&prompt, None, shutdown.clone(), collect));
     let result = response.await;
+    let cancelled = shutdown.is_cancelled();
     session.shutdown().await;
-    result.map_err(|_| runtime_error())?;
+    if cancelled {
+        return Err(server_shutdown_error());
+    }
+    let outcome = result.map_err(|_| runtime_error())?;
+    if outcome != acpc_core::turn_queue::TurnOutcome::Finished {
+        return Err(runtime_error());
+    }
     let answer = Arc::into_inner(answer)
         .ok_or_else(runtime_error)?
         .into_inner()
@@ -490,4 +515,11 @@ fn bound_text(text: &str) -> &str {
 
 fn runtime_error() -> ApiError {
     ApiError(StatusCode::BAD_GATEWAY, HOSTED_CHAT_TURN_FAILED)
+}
+
+fn server_shutdown_error() -> ApiError {
+    ApiError(
+        StatusCode::SERVICE_UNAVAILABLE,
+        HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN,
+    )
 }

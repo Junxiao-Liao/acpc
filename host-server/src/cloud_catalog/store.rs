@@ -110,6 +110,14 @@ impl CloudCatalog {
         self.changes.subscribe()
     }
 
+    pub(super) async fn checkpoint_wal(&self) {
+        let _guard = self.writer.lock().await;
+        let mut db = self.db();
+        let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .exec(&mut db)
+            .await;
+    }
+
     pub(super) fn watch_catalog(&self, owner: &str) -> watch::Receiver<()> {
         self.catalog_changes.watch(owner)
     }

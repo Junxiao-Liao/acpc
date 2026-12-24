@@ -1,10 +1,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use acpc_protocol::events::{Event, SessionEvent};
 use axum::http::StatusCode;
 use serde::Serialize;
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::ApiError;
@@ -38,11 +40,38 @@ pub(crate) struct Preview {
 pub(crate) struct ActiveAttempt {
     pub updates: watch::Sender<Preview>,
     pub result: Mutex<Option<AttemptResult>>,
+    pub cancellation: CancellationToken,
 }
 
 pub(crate) fn active() -> &'static Mutex<HashMap<Key, Arc<ActiveAttempt>>> {
     static ACTIVE: OnceLock<Mutex<HashMap<Key, Arc<ActiveAttempt>>>> = OnceLock::new();
     ACTIVE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub(crate) async fn shutdown_active_attempts() {
+    let attempts = active()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .values()
+        .cloned()
+        .collect::<Vec<_>>();
+    for attempt in attempts {
+        attempt.cancellation.cancel();
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        if active()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+        {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 pub(crate) fn channels() -> &'static Mutex<HashMap<ChatKey, watch::Sender<Preview>>> {
