@@ -75,7 +75,8 @@ async fn cached_file_index(
                 FILE_SEARCH_UNAVAILABLE,
             ))
         }
-    }?;
+    };
+    let outcome = outcome?;
     let index = Arc::new(outcome);
     let mut cache = state.file_indexes.lock().await;
     if cache.len() >= MAX_FILE_INDEX_ROOTS && !cache.contains_key(&root)
