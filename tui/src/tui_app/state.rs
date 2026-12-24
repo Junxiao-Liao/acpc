@@ -422,27 +422,6 @@ impl TuiState {
         self.workers_scroll = 0;
     }
 
-    pub fn tier_summary(&self) -> String {
-        match &self.orchestration {
-            None => t!(app::TIER_SUMMARY_SOLO).into_owned(),
-            Some(active) => match &active.middle {
-                Some(middle) => t!(
-                    app::TIER_SUMMARY_THREE,
-                    lead = self.harness,
-                    middle = middle,
-                    worker = active.worker
-                )
-                .into_owned(),
-                None => t!(
-                    app::TIER_SUMMARY_TWO,
-                    lead = self.harness,
-                    worker = active.worker
-                )
-                .into_owned(),
-            },
-        }
-    }
-
     pub fn push_system(&mut self, text: impl Into<String>) {
         self.flush_streaming();
         self.transcript.push(TranscriptItem::System(text.into()));

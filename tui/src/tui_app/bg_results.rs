@@ -8,6 +8,28 @@ use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::overlay_state::{Overlay, format_cmd_line};
 use crate::tui_app::state::{ToastKind, TuiState};
 
+fn cache_tier_preference(
+    snapshot: &mut crate::tui_app::background::SetupSnapshot,
+    tier: acpc_protocol::orchestration::Tier,
+    harness: &str,
+    model: Option<String>,
+    effort: Option<String>,
+) {
+    if harness.is_empty() {
+        return;
+    }
+    let entry = snapshot
+        .tier_preferences
+        .entry((tier, harness.to_owned()))
+        .or_default();
+    let changed = entry.model_id != model || entry.effort != effort;
+    entry.model_id = model;
+    entry.effort = effort;
+    if changed {
+        entry.revision += 1;
+    }
+}
+
 fn apply_probe_to_connect(
     connect: &mut ConnectScreen,
     harness_id: Option<&str>,
@@ -445,6 +467,33 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 && let Some(cached) = state.cached_setup.as_mut()
             {
                 cached.settings = settings;
+            }
+            if let Some(cached) = state.cached_setup.as_mut() {
+                cache_tier_preference(
+                    cached,
+                    acpc_protocol::orchestration::Tier::Lead,
+                    &apply.lead_harness,
+                    apply.lead_model.clone(),
+                    apply.lead_effort.clone(),
+                );
+                if let Some(harness) = apply.middle_harness.as_deref() {
+                    cache_tier_preference(
+                        cached,
+                        acpc_protocol::orchestration::Tier::Middle,
+                        harness,
+                        apply.middle_model.clone(),
+                        apply.middle_effort.clone(),
+                    );
+                }
+                if let Some(harness) = apply.worker_harness.as_deref() {
+                    cache_tier_preference(
+                        cached,
+                        acpc_protocol::orchestration::Tier::Worker,
+                        harness,
+                        apply.worker_model.clone(),
+                        apply.worker_effort.clone(),
+                    );
+                }
             }
             let orchestration_changed = state.orchestration != orchestration;
             state.orchestration = orchestration;
