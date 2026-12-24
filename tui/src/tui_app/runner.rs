@@ -1,483 +1,396 @@
-use super::runner_support;
-use acpc_core::EventSubscription;
+mod file_index_refresh;
+mod startup;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
 use acpc_core::harness_login::HarnessLoginAttempt;
+use acpc_core::{EventSubscription, LocalEventStore};
 use acpc_protocol::events::{Event, SessionEvent};
-use crossterm::event::Event as TermEvent;
+use crossterm::event::{Event as TermEvent, KeyEventKind};
+use rust_i18n::t;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use rust_i18n::t;
-
-use std::time::Duration;
-
+use self::file_index_refresh::maybe_scan_file_index;
+use self::startup::{StartupOutcome, start_app};
 use super::AppLaunch;
 use super::render;
-use crate::remote_bridge::LiveBridge;
-use crate::strings::{app, connect};
-use crate::tui_app::actions::apply_idle_action;
-use crate::tui_app::background::{
-    BgResult, PendingOpKind, load_startup_snapshot, spawn_load_sessions,
+use super::runner_support::{
+    auto_open_pending_form, drain_and_coalesce_events, next_decision_event, next_history_batch,
+    poll_login,
 };
+use crate::remote_bridge::{BridgeCommand, BridgeStatus, LiveBridge};
+use crate::strings::app;
+use crate::tui_app::actions::{IdleActionContext, apply_idle_action};
+use crate::tui_app::background::BgResult;
 use crate::tui_app::bg_results::apply_bg_result;
 use crate::tui_app::bridge::{handle_idle_command, recv_bridge};
 use crate::tui_app::frame_scheduler::FrameScheduler;
 use crate::tui_app::input::{UiAction, handle_key};
 use crate::tui_app::input_clipboard::handle_paste;
-use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer::{PointerState, handle_mouse};
-use crate::tui_app::session_bg_results::apply_session_bg_result;
-use crate::tui_app::session_ops::{
-    ActiveSession, SessionBgResult, StartSessionRequest, spawn_start_session,
-};
+use crate::tui_app::session_bg_results::{SessionBgContext, apply_session_bg_result};
+use crate::tui_app::session_ops::{ActiveSession, SessionBgResult};
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::terminal_events::{next_terminal_event, spawn_terminal_event_reader};
-use crate::tui_app::terminal_guard::{TerminalGuard, create_terminal, draw_synchronized};
-use crate::tui_app::theme::{ThemeId, set_active_theme};
+use crate::tui_app::terminal_guard::{
+    AppTerminal, TerminalGuard, create_terminal, draw_synchronized,
+};
 
-fn cancel_file_index_scan(state: &mut TuiState) {
-    if state.composer.file_scan_cancel.is_none() && !state.composer.file_index_loading {
-        return;
-    }
-    state.composer.file_scan_generation =
-        state.composer.file_scan_generation.wrapping_add(1).max(1);
-    if let Some(cancellation) = state.composer.file_scan_cancel.take() {
-        cancellation.cancel();
-    }
-    state.composer.file_index_loading = false;
-}
-
-fn maybe_scan_file_index(
-    state: &mut TuiState,
-    local_cwd: &std::path::Path,
-    bg_tx: &mpsc::UnboundedSender<BgResult>,
-) {
-    let token = crate::tui_app::file_completion::at_token_at_cursor(
-        state.composer.editor.text(),
-        state.composer.editor.cursor(),
-    );
-    if state.overlay.overlay.is_some() || token.is_none() {
-        cancel_file_index_scan(state);
-        return;
-    }
-    if state.composer.file_index_loading {
-        return;
-    }
-    let stale = state
-        .composer
-        .file_index_loaded_at
-        .is_none_or(|loaded| loaded.elapsed().as_secs() > 30);
-    if !stale {
-        return;
-    }
-    state.composer.file_scan_generation =
-        state.composer.file_scan_generation.wrapping_add(1).max(1);
-    let scan_id = state.composer.file_scan_generation;
-    let cancellation = tokio_util::sync::CancellationToken::new();
-    state.composer.file_scan_cancel = Some(cancellation.clone());
-    state.composer.file_index_loading = true;
-    crate::tui_app::background::spawn_file_index_scan(
-        local_cwd.to_path_buf(),
-        scan_id,
-        cancellation,
-        bg_tx.clone(),
-    );
-}
+const SESSION_SHUTDOWN_LIMIT: Duration = Duration::from_millis(250);
 
 pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
-    let AppLaunch {
-        store,
-        local_cwd,
-        harness_override,
-        model_override,
-        resume_id,
-        open_resume_picker,
-        orchestration_override,
-        bridge_host,
-        bridge_token,
-    } = launch;
-
-    let mut state = TuiState::new(local_cwd.clone());
-    state.composer.history_store = Some(store.clone());
-    if let Ok(prompts) = store
-        .load_prompt_history(&local_cwd.to_string_lossy(), 100)
-        .await
-    {
-        state.composer.history = prompts;
-    }
-    let (snapshot, startup_error) = match load_startup_snapshot(&store).await {
-        Ok(snapshot) => (snapshot, None),
-        Err(error) => (Default::default(), Some(error.to_string())),
+    let (bg_tx, bg_rx) = mpsc::unbounded_channel();
+    let (sess_tx, sess_rx) = mpsc::unbounded_channel();
+    let StartupOutcome {
+        state,
+        bridge_config,
+    } = Box::pin(start_app(&launch, &bg_tx, &sess_tx)).await;
+    let mut event_loop = AppEventLoop {
+        store: launch.store,
+        local_cwd: launch.local_cwd,
+        state,
+        active: None,
+        bridge: None,
+        bridge_config,
+        login_attempt: None,
+        bg_tx,
+        bg_rx,
+        sess_tx,
+        sess_rx,
+        event_subscription: None,
+        decision_subscription: None,
+        subscription_failed_for: None,
+        scheduler: FrameScheduler::new(),
+        pointer: PointerState::default(),
+        metrics: RenderMetrics::default(),
+        quitting: false,
+        dirty: true,
+        force_full_redraw: false,
     };
-    set_active_theme(ThemeId::parse(&snapshot.settings.theme).unwrap_or(ThemeId::Auto));
-    state.session.approval_mode = snapshot.settings.approval_mode.clone();
-    let initial_orch = orchestration_override
-        .clone()
-        .or_else(|| snapshot.settings.active_orchestration());
-    if let Some(orch) = initial_orch.clone() {
-        state.session.orchestration = Some(orch);
-    }
-    state.session.harness = harness_override
-        .clone()
-        .or_else(|| {
-            snapshot
-                .settings
-                .lead_harness
-                .as_deref()
-                .filter(|id| snapshot.harnesses.iter().any(|(known, _)| known == *id))
-                .map(str::to_owned)
-                .or_else(|| snapshot.harnesses.first().map(|(id, _)| id.clone()))
-        })
-        .unwrap_or_default();
-    state.session.controls.current_model = model_override
-        .clone()
-        .or_else(|| {
-            if snapshot.settings.lead_harness.as_deref() == Some(state.session.harness.as_str()) {
-                snapshot.settings.lead_model.clone()
-            } else {
-                None
-            }
-        })
-        .or_else(|| {
-            snapshot
-                .harnesses
-                .iter()
-                .find(|(id, _)| id == &state.session.harness)
-                .and_then(|(_, harness)| harness.default_model().map(str::to_owned))
-        });
-    if let Some(error) = startup_error {
-        state.notifications.notice =
-            t!(app::STARTUP_SETTINGS_LOAD_FAILED, error = error).into_owned();
-    }
 
-    let (bg_tx, mut bg_rx) = mpsc::unbounded_channel::<BgResult>();
-    let (sess_tx, mut sess_rx) = mpsc::unbounded_channel::<SessionBgResult>();
-    let mut active: Option<ActiveSession> = None;
-    let cli_bridge = bridge_host.zip(bridge_token);
-    let saved_bridge = if cli_bridge.is_none()
-        && snapshot.settings.bridge_enabled
-        && let Some(origin) = snapshot.settings.bridge_origin.clone()
-    {
-        store
-            .load_bridge_token()
-            .await
-            .ok()
-            .flatten()
-            .map(|token| (origin, token))
-    } else {
-        None
-    };
-    let mut bridge_config = cli_bridge.or(saved_bridge);
-
-    state.session.cached_setup = Some(snapshot.clone());
-    spawn_load_sessions(store.clone(), bg_tx.clone());
-    if snapshot.harnesses.is_empty() && state.notifications.notice.is_empty() {
-        state.overlay.overlay = Some(Overlay::Connect(Box::new(
-            crate::tui_app::connect_state::ConnectScreen::from_snapshot(snapshot.clone(), true),
-        )));
-        crate::tui_app::background::spawn_reload_setup(None, store.clone(), bg_tx.clone());
-    } else if open_resume_picker {
-        match store.recent_sessions().await {
-            Ok(sessions) => {
-                state.session.cached_sessions = sessions.clone();
-                state.overlay.overlay = Some(Overlay::Sessions {
-                    sessions,
-                    selected: 0,
-                    scroll: 0,
-                    query: Default::default(),
-                });
-            }
-            Err(error) => {
-                state.notifications.notice =
-                    t!(app::RECENT_SESSIONS_LOAD_FAILED, error = error).into_owned();
-            }
-        }
-    } else if let Some(id) = resume_id {
-        state.session.logical_session_id = Some(id);
-        if let Some(model) = model_override.clone() {
-            state.session.controls.current_model = Some(model);
-        }
-        let (op_id, cancel) = state.start_pending_op(
-            PendingOpKind::ResumingSession,
-            t!(app::OP_RESUMING).into_owned(),
-        );
-        crate::tui_app::session_ops::spawn_resume_session(
-            crate::tui_app::session_ops::ResumeSessionRequest {
-                op_id,
-                store: store.clone(),
-                logical_session_id: id,
-                model_override: model_override.clone(),
-                orchestration: initial_orch.clone(),
-                initial_prompt: None,
-            },
-            cancel,
-            sess_tx.clone(),
-        );
-    } else if bridge_config.is_some() {
-        let target_label = state.session.harness.clone();
-        let (op_id, cancel) = state.start_pending_op(
-            PendingOpKind::ConnectingSession,
-            t!(connect::CONNECTING_TO, id = target_label).into_owned(),
-        );
-        spawn_start_session(
-            store.clone(),
-            StartSessionRequest {
-                op_id,
-                local_cwd: local_cwd.clone(),
-                harness_id: harness_override.or_else(|| {
-                    (!state.session.harness.is_empty()).then_some(state.session.harness.clone())
-                }),
-                model_id: model_override.or_else(|| state.session.controls.current_model.clone()),
-                orchestration: initial_orch.clone(),
-                notice: t!(connect::CONNECTED_NOTICE, id = target_label).into_owned(),
-                initial_prompt: None,
-            },
-            cancel,
-            sess_tx.clone(),
-        );
-    }
-
-    let mut guard = Some(TerminalGuard::enter()?);
+    let guard = TerminalGuard::enter()?;
     let mut terminal = create_terminal()?;
-
     let (event_tx, mut event_rx) = mpsc::channel(256);
     let input_cancel = CancellationToken::new();
     spawn_terminal_event_reader(event_tx, input_cancel.clone());
 
-    let mut login_attempt: Option<HarnessLoginAttempt> = None;
-    let mut bridge: Option<LiveBridge> = None;
-    let mut quitting = false;
-    let mut dirty = true;
-    let mut force_full_redraw = false;
-    let mut event_subscription: Option<(Uuid, EventSubscription)> = None;
-    let mut decision_subscription: Option<(Uuid, broadcast::Receiver<SessionEvent>)> = None;
-    let mut subscription_failed_for: Option<Uuid> = None;
-    let mut scheduler = FrameScheduler::new();
-    let mut pointer = PointerState::default();
-    let mut last_metrics = RenderMetrics::default();
+    let result = Box::pin(event_loop.run(&mut terminal, &mut event_rx)).await;
 
-    let result = loop {
-        if quitting {
-            break Ok(());
+    drop(guard);
+    input_cancel.cancel();
+    Box::pin(event_loop.shut_down()).await;
+    result
+}
+
+struct AppEventLoop {
+    store: LocalEventStore,
+    local_cwd: PathBuf,
+    state: TuiState,
+    active: Option<ActiveSession>,
+    bridge: Option<LiveBridge>,
+    bridge_config: Option<(String, String)>,
+    login_attempt: Option<HarnessLoginAttempt>,
+    bg_tx: mpsc::UnboundedSender<BgResult>,
+    bg_rx: mpsc::UnboundedReceiver<BgResult>,
+    sess_tx: mpsc::UnboundedSender<SessionBgResult>,
+    sess_rx: mpsc::UnboundedReceiver<SessionBgResult>,
+    event_subscription: Option<(Uuid, EventSubscription)>,
+    decision_subscription: Option<(Uuid, broadcast::Receiver<SessionEvent>)>,
+    subscription_failed_for: Option<Uuid>,
+    scheduler: FrameScheduler,
+    pointer: PointerState,
+    metrics: RenderMetrics,
+    quitting: bool,
+    dirty: bool,
+    force_full_redraw: bool,
+}
+
+impl AppEventLoop {
+    async fn run(
+        &mut self,
+        terminal: &mut AppTerminal,
+        terminal_events: &mut mpsc::Receiver<TermEvent>,
+    ) -> anyhow::Result<()> {
+        while !self.quitting {
+            self.follow_active_session().await;
+            if self.login_attempt.is_some()
+                && poll_login(&mut self.login_attempt, &mut self.state).await
+            {
+                self.dirty = true;
+            }
+            self.detach_stopped_driver().await;
+            if self.state.prune_expired_toast() {
+                self.dirty = true;
+            }
+            self.redraw_if_needed(terminal)?;
+            self.refresh_bridge_status();
+            self.handle_next_event(terminal_events).await;
         }
-        let active_id = active.as_ref().map(|live| live.logical_session_id);
-        if event_subscription.as_ref().map(|(id, _)| *id) != active_id {
-            event_subscription = None;
+        Ok(())
+    }
+
+    async fn follow_active_session(&mut self) {
+        let active_id = self.active.as_ref().map(|live| live.logical_session_id);
+        if self.event_subscription.as_ref().map(|(id, _)| *id) != active_id {
+            self.event_subscription = None;
         }
-        if decision_subscription.as_ref().map(|(id, _)| *id) != active_id {
-            decision_subscription = None;
+        if self.decision_subscription.as_ref().map(|(id, _)| *id) != active_id {
+            self.decision_subscription = None;
         }
-        if decision_subscription.is_none()
-            && let Some(live) = active.as_mut()
+        if self.decision_subscription.is_none()
+            && let Some(live) = self.active.as_mut()
             && let Some(receiver) = live.decision_events.take()
         {
-            decision_subscription = Some((live.logical_session_id, receiver));
+            self.decision_subscription = Some((live.logical_session_id, receiver));
         }
         if let Some(id) = active_id
-            && event_subscription.is_none()
-            && subscription_failed_for != Some(id)
+            && self.event_subscription.is_none()
+            && self.subscription_failed_for != Some(id)
         {
-            match store.subscribe(id, state.session.last_seq).await {
-                Ok(subscription) => {
-                    event_subscription = Some((id, subscription));
-                    dirty = true;
-                }
+            match self.store.subscribe(id, self.state.session.last_seq).await {
+                Ok(subscription) => self.event_subscription = Some((id, subscription)),
                 Err(error) => {
-                    subscription_failed_for = Some(id);
-                    state.notifications.notice =
-                        t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error).into_owned();
-                    dirty = true;
+                    self.subscription_failed_for = Some(id);
+                    self.show_subscription_failure(&error);
                 }
             }
+            self.dirty = true;
         }
-        if login_attempt.is_some()
-            && runner_support::poll_login(&mut login_attempt, &mut state).await
-        {
-            dirty = true;
-        }
-        let driver_stopped = match active.as_ref() {
-            Some(live) => live.live.driver_error().await,
-            None => None,
-        };
-        if let Some(error) = driver_stopped {
-            if let Some(old) = active.take() {
-                old.shutdown().await;
-            }
-            if let Some(old_bridge) = bridge.take() {
-                old_bridge.cancel.cancel();
-                state.notifications.bridge_active = false;
-            }
-            event_subscription = None;
-            decision_subscription = None;
-            state.notifications.notice =
-                t!(app::SESSION_DRIVER_STOPPED, error = error).into_owned();
-            state.session.active_turn = None;
-            state.session.turn_started_at = None;
-            state.session.queued_count = 0;
-            state.overlay.pending_permissions.clear();
-            state.overlay.approval_selected = 0;
-            state.overlay.approval_scroll = 0;
-            state.overlay.pending_forms.clear();
-            state.session.session_connected = false;
-            dirty = true;
-        }
-        if state.prune_expired_toast() {
-            dirty = true;
-        }
-        if dirty || force_full_redraw {
-            if let Err(error) = draw_synchronized(&mut terminal, force_full_redraw, |frame| {
-                render::draw(frame, &state, &mut last_metrics);
-            }) {
-                break Err(error.into());
-            }
-            dirty = false;
-            force_full_redraw = false;
-        }
-        if let Some(live) = bridge.as_ref() {
-            use crate::remote_bridge::BridgeStatus;
-            let status = *live.status.borrow();
-            state.notifications.bridge_reconnecting = matches!(status, BridgeStatus::Reconnecting);
-            state.notifications.bridge_auth_failed = matches!(status, BridgeStatus::AuthFailed);
-            if state.notifications.bridge_auth_failed {
-                state.notifications.bridge_active = false;
-            }
-        } else {
-            state.notifications.bridge_reconnecting = false;
-            state.notifications.bridge_auth_failed = false;
-        }
-        tokio::select! {
-            _ = scheduler.next_wakeup(&state, login_attempt.is_some()) => {
-                state.viewport.tick = state.viewport.tick.wrapping_add(1);
-                dirty = true;
-            }
-            batch = runner_support::next_history_batch(&mut event_subscription) => {
-                match batch {
-                    Ok(batch) => {
-                        for event in batch.iter() {
-                            state.session.session_history.remember_live(event);
-                            state.apply_event(event);
-                        }
-                        runner_support::auto_open_pending_form(active.as_ref(), &mut state).await;
-                    }
-                    Err(error) => {
-                        if let Some((id, _)) = event_subscription.take() {
-                            subscription_failed_for = Some(id);
-                        }
-                        state.notifications.notice = t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error).into_owned();
-                    }
-                }
-                dirty = true;
-            }
-            decision_event = runner_support::next_decision_event(&mut decision_subscription) => {
-                let refresh_form = match decision_event {
-                    Ok(event) => matches!(event.event, Event::ElicitationRequested { .. }),
-                    Err(RecvError::Lagged(_)) => true,
-                    Err(RecvError::Closed) => {
-                        decision_subscription = None;
-                        false
-                    }
-                };
-                if refresh_form {
-                    runner_support::auto_open_pending_form(active.as_ref(), &mut state).await;
-                }
-                dirty = true;
-            }
-            Some(bg) = bg_rx.recv() => {
-                apply_bg_result(bg, &mut state);
-                while let Ok(more) = bg_rx.try_recv() {
-                    apply_bg_result(more, &mut state);
-                }
-                dirty = true;
-            }
-            Some(sess_res) = sess_rx.recv() => {
-                apply_session_bg_result(
-                    sess_res,
-                    crate::tui_app::session_bg_results::SessionBgContext {
-                        active: &mut active,
-                        bridge: &mut bridge,
-                        bridge_config: &bridge_config,
-                        store: &store,
-                        local_cwd: &local_cwd,
-                        bg_tx: &bg_tx,
-                        state: &mut state,
-                    },
-                )
-                .await;
-                dirty = true;
-            }
-            first_ev = next_terminal_event(&mut event_rx) => {
-                let batch = runner_support::drain_and_coalesce_events(first_ev, &mut event_rx);
-                for ev in batch {
-                    let (action, changed) = match ev {
-                        TermEvent::Resize(_, _) | TermEvent::FocusGained => {
-                            force_full_redraw = true;
-                            (UiAction::None, true)
-                        }
-                        TermEvent::Paste(text) => {
-                            handle_paste(&mut state, &text);
-                            (UiAction::None, true)
-                        }
-                        TermEvent::Mouse(mouse) => {
-                            handle_mouse(&mut state, mouse, &last_metrics, &mut pointer)
-                        }
-                        TermEvent::Key(key)
-                            if key.kind != crossterm::event::KeyEventKind::Release =>
-                        {
-                            (handle_key(&mut state, key, &last_metrics), true)
-                        }
-                        _ => (UiAction::None, false),
-                    };
-                    maybe_scan_file_index(&mut state, &local_cwd, &bg_tx);
-                    if !matches!(action, UiAction::None) {
-                        apply_idle_action(
-                            action,
-                            crate::tui_app::actions::IdleActionContext {
-                                active: &mut active,
-                                store: &store,
-                                local_cwd: &local_cwd,
-                                bridge: &mut bridge,
-                                bridge_config: &mut bridge_config,
-                                login_attempt: &mut login_attempt,
-                                bg_tx: &bg_tx,
-                                sess_tx: &sess_tx,
-                                state: &mut state,
-                                metrics: &last_metrics,
-                                quitting: &mut quitting,
-                            },
-                        )
-                        .await;
-                        dirty = true;
-                        if quitting {
-                            break;
-                        }
-                    } else if changed {
-                        dirty = true;
-                    }
-                }
-            }
-            Some(cmd) = recv_bridge(&mut bridge) => {
-                if let Some(live) = active.as_mut() {
-                    handle_idle_command(cmd, live, &store, &local_cwd, &mut state, &sess_tx).await;
-                    dirty = true;
-                }
-            }
-        }
-    };
+    }
 
-    drop(guard.take());
-    input_cancel.cancel();
-    if let Some(op) = state.notifications.pending_op.take() {
-        op.cancel.cancel();
+    fn show_subscription_failure(&mut self, error: &anyhow::Error) {
+        self.state.notifications.notice =
+            t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error).into_owned();
     }
-    if let Some(attempt) = login_attempt {
-        attempt.cancel();
+
+    async fn detach_stopped_driver(&mut self) {
+        let Some(live) = self.active.as_ref() else {
+            return;
+        };
+        let Some(error) = live.live.driver_error().await else {
+            return;
+        };
+        if let Some(old) = self.active.take() {
+            old.shutdown().await;
+        }
+        let state = &mut self.state;
+        if let Some(old_bridge) = self.bridge.take() {
+            old_bridge.cancel.cancel();
+            state.notifications.bridge_active = false;
+        }
+        self.event_subscription = None;
+        self.decision_subscription = None;
+        state.notifications.notice = t!(app::SESSION_DRIVER_STOPPED, error = error).into_owned();
+        state.session.active_turn = None;
+        state.session.turn_started_at = None;
+        state.session.queued_count = 0;
+        state.overlay.pending_permissions.clear();
+        state.overlay.approval_selected = 0;
+        state.overlay.approval_scroll = 0;
+        state.overlay.pending_forms.clear();
+        state.session.session_connected = false;
+        self.dirty = true;
     }
-    if let Some(bridge) = bridge {
-        bridge.cancel.cancel();
+
+    fn redraw_if_needed(&mut self, terminal: &mut AppTerminal) -> anyhow::Result<()> {
+        if self.dirty || self.force_full_redraw {
+            draw_synchronized(terminal, self.force_full_redraw, |frame| {
+                render::draw(frame, &self.state, &mut self.metrics);
+            })?;
+            self.dirty = false;
+            self.force_full_redraw = false;
+        }
+        Ok(())
     }
-    if let Some(live) = active {
-        let _ = tokio::time::timeout(Duration::from_millis(250), live.shutdown()).await;
+
+    fn refresh_bridge_status(&mut self) {
+        let status = self.bridge.as_ref().map(|live| *live.status.borrow());
+        let notifications = &mut self.state.notifications;
+        notifications.bridge_reconnecting = matches!(status, Some(BridgeStatus::Reconnecting));
+        notifications.bridge_auth_failed = matches!(status, Some(BridgeStatus::AuthFailed));
+        if notifications.bridge_auth_failed {
+            notifications.bridge_active = false;
+        }
     }
-    result
+
+    async fn handle_next_event(&mut self, terminal_events: &mut mpsc::Receiver<TermEvent>) {
+        tokio::select! {
+            _ = self.scheduler.next_wakeup(&self.state, self.login_attempt.is_some()) => {
+                self.state.viewport.tick = self.state.viewport.tick.wrapping_add(1);
+                self.dirty = true;
+            }
+            batch = next_history_batch(&mut self.event_subscription) => {
+                self.apply_history_batch(batch).await;
+            }
+            decision_event = next_decision_event(&mut self.decision_subscription) => {
+                self.apply_decision_event(decision_event).await;
+            }
+            Some(result) = self.bg_rx.recv() => {
+                self.apply_background_results(result);
+            }
+            Some(result) = self.sess_rx.recv() => {
+                self.apply_session_result(result).await;
+            }
+            first = next_terminal_event(terminal_events) => {
+                self.apply_terminal_events(first, terminal_events).await;
+            }
+            Some(command) = recv_bridge(&mut self.bridge) => {
+                self.apply_bridge_command(command).await;
+            }
+        }
+    }
+
+    async fn apply_history_batch(&mut self, batch: anyhow::Result<Arc<[SessionEvent]>>) {
+        match batch {
+            Ok(batch) => {
+                for event in batch.iter() {
+                    self.state.session.session_history.remember_live(event);
+                    self.state.apply_event(event);
+                }
+                auto_open_pending_form(self.active.as_ref(), &mut self.state).await;
+            }
+            Err(error) => {
+                if let Some((id, _)) = self.event_subscription.take() {
+                    self.subscription_failed_for = Some(id);
+                }
+                self.show_subscription_failure(&error);
+            }
+        }
+        self.dirty = true;
+    }
+
+    async fn apply_decision_event(&mut self, decision_event: Result<SessionEvent, RecvError>) {
+        let refresh_form = match decision_event {
+            Ok(event) => matches!(event.event, Event::ElicitationRequested { .. }),
+            Err(RecvError::Lagged(_)) => true,
+            Err(RecvError::Closed) => {
+                self.decision_subscription = None;
+                false
+            }
+        };
+        if refresh_form {
+            auto_open_pending_form(self.active.as_ref(), &mut self.state).await;
+        }
+        self.dirty = true;
+    }
+
+    fn apply_background_results(&mut self, first: BgResult) {
+        apply_bg_result(first, &mut self.state);
+        while let Ok(more) = self.bg_rx.try_recv() {
+            apply_bg_result(more, &mut self.state);
+        }
+        self.dirty = true;
+    }
+
+    async fn apply_session_result(&mut self, result: SessionBgResult) {
+        apply_session_bg_result(
+            result,
+            SessionBgContext {
+                active: &mut self.active,
+                bridge: &mut self.bridge,
+                bridge_config: &self.bridge_config,
+                store: &self.store,
+                local_cwd: &self.local_cwd,
+                bg_tx: &self.bg_tx,
+                state: &mut self.state,
+            },
+        )
+        .await;
+        self.dirty = true;
+    }
+
+    async fn apply_terminal_events(
+        &mut self,
+        first: TermEvent,
+        terminal_events: &mut mpsc::Receiver<TermEvent>,
+    ) {
+        for event in drain_and_coalesce_events(first, terminal_events) {
+            let (action, changed) = self.interpret_terminal_event(event);
+            maybe_scan_file_index(&mut self.state, &self.local_cwd, &self.bg_tx);
+            if matches!(action, UiAction::None) {
+                self.dirty |= changed;
+                continue;
+            }
+            self.apply_action(action).await;
+            if self.quitting {
+                break;
+            }
+        }
+    }
+
+    fn interpret_terminal_event(&mut self, event: TermEvent) -> (UiAction, bool) {
+        match event {
+            TermEvent::Resize(_, _) | TermEvent::FocusGained => {
+                self.force_full_redraw = true;
+                (UiAction::None, true)
+            }
+            TermEvent::Paste(text) => {
+                handle_paste(&mut self.state, &text);
+                (UiAction::None, true)
+            }
+            TermEvent::Mouse(mouse) => {
+                handle_mouse(&mut self.state, mouse, &self.metrics, &mut self.pointer)
+            }
+            TermEvent::Key(key) if key.kind != KeyEventKind::Release => {
+                (handle_key(&mut self.state, key, &self.metrics), true)
+            }
+            _ => (UiAction::None, false),
+        }
+    }
+
+    async fn apply_action(&mut self, action: UiAction) {
+        apply_idle_action(
+            action,
+            IdleActionContext {
+                active: &mut self.active,
+                store: &self.store,
+                local_cwd: &self.local_cwd,
+                bridge: &mut self.bridge,
+                bridge_config: &mut self.bridge_config,
+                login_attempt: &mut self.login_attempt,
+                bg_tx: &self.bg_tx,
+                sess_tx: &self.sess_tx,
+                state: &mut self.state,
+                metrics: &self.metrics,
+                quitting: &mut self.quitting,
+            },
+        )
+        .await;
+        self.dirty = true;
+    }
+
+    async fn apply_bridge_command(&mut self, command: BridgeCommand) {
+        if let Some(live) = self.active.as_mut() {
+            Box::pin(handle_idle_command(
+                command,
+                live,
+                &self.store,
+                &self.local_cwd,
+                &mut self.state,
+                &self.sess_tx,
+            ))
+            .await;
+            self.dirty = true;
+        }
+    }
+
+    async fn shut_down(self) {
+        if let Some(op) = self.state.notifications.pending_op {
+            op.cancel.cancel();
+        }
+        if let Some(attempt) = self.login_attempt {
+            attempt.cancel();
+        }
+        if let Some(bridge) = self.bridge {
+            bridge.cancel.cancel();
+        }
+        if let Some(live) = self.active {
+            let _ = tokio::time::timeout(SESSION_SHUTDOWN_LIMIT, live.shutdown()).await;
+        }
+    }
 }

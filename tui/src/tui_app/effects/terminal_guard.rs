@@ -16,7 +16,7 @@ use ratatui::Terminal;
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::layout::Rect;
 
-pub(super) type AppTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
+pub(crate) type AppTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 
 pub(crate) struct TerminalGuard;
 
