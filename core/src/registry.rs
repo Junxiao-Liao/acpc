@@ -6,12 +6,11 @@ use anyhow::{anyhow, ensure};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
-use strings::{
+use crate::strings::registry::{
     HARNESS_ID_CHARACTERS, HARNESS_ID_LENGTH, HARNESS_NOT_REGISTERED, NO_LOCAL_STATE_DIRECTORY,
     PROFILE_NAME_CHARACTERS, PROFILE_NAME_LENGTH, SESSION_CWD_NOT_UTF8,
 };
 
-mod strings;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Registry {

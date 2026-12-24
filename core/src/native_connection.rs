@@ -11,13 +11,12 @@ use crate::orchestration::control::{SessionDelegation, delegation_bootstrap};
 use crate::peer::Peer;
 use crate::session::Session;
 use crate::session_delegation::redacted_delegation_error;
-use strings::{
+use crate::strings::native_connection::{
     ATTACH_UNSUPPORTED, CURSOR_REPEATED, CWD_NOT_ABSOLUTE, HANDOFF_UNSUPPORTED, INVALID_ATTACHMENT,
     INVALID_LIST, INVALID_LIST_ENTRY, LIST_LIMIT, LIST_UNSUPPORTED, MCP_UNSUPPORTED,
     MISSING_SESSION_ID, PAGE_LIMIT, SESSION_NOT_IDLE, SESSIONS_UNSUPPORTED, STATE_UNAVAILABLE,
 };
 
-mod strings;
 
 const MAX_LIST_PAGES: usize = 64;
 const MAX_LIST_SESSIONS: usize = 4096;

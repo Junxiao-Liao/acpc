@@ -13,13 +13,12 @@ use tokio::time::timeout;
 use crate::peer::{Peer, reject_agent_request};
 use crate::registry::Harness;
 use crate::transport::connect;
-use strings::{
+use crate::strings::harness_probe::{
     AUTO_PROBE_FAILED, INITIALIZE_TIMED_OUT, MODEL_DISCOVERY_TIMED_OUT, MODEL_EFFORT_PROBE_FAILED,
     MODELS_UNAVAILABLE, SESSIONS_UNSUPPORTED, SUMMARY_ACP_AGENT, SUMMARY_CAPABILITIES,
     SUMMARY_MODEL_COUNT, SUMMARY_PROTOCOL,
 };
 
-mod strings;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(12);
 const SESSION_PROBE_TIMEOUT: Duration = Duration::from_secs(10);

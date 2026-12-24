@@ -1,0 +1,15 @@
+pub(crate) const SESSIONS_UNSUPPORTED: &str = "native_connection.sessions_unsupported";
+pub(crate) const LIST_UNSUPPORTED: &str = "native_connection.list_unsupported";
+pub(crate) const CWD_NOT_ABSOLUTE: &str = "native_connection.cwd_not_absolute";
+pub(crate) const INVALID_LIST: &str = "native_connection.invalid_list";
+pub(crate) const LIST_LIMIT: &str = "native_connection.list_limit";
+pub(crate) const INVALID_LIST_ENTRY: &str = "native_connection.invalid_list_entry";
+pub(crate) const CURSOR_REPEATED: &str = "native_connection.cursor_repeated";
+pub(crate) const PAGE_LIMIT: &str = "native_connection.page_limit";
+pub(crate) const HANDOFF_UNSUPPORTED: &str = "native_connection.handoff_unsupported";
+pub(crate) const MCP_UNSUPPORTED: &str = "native_connection.mcp_unsupported";
+pub(crate) const MISSING_SESSION_ID: &str = "native_connection.missing_session_id";
+pub(crate) const INVALID_ATTACHMENT: &str = "native_connection.invalid_attachment";
+pub(crate) const ATTACH_UNSUPPORTED: &str = "native_connection.attach_unsupported";
+pub(crate) const SESSION_NOT_IDLE: &str = "native_connection.session_not_idle";
+pub(crate) const STATE_UNAVAILABLE: &str = "native_connection.state_unavailable";

@@ -12,12 +12,11 @@ use tokio::sync::RwLock;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
-use strings::{
+use crate::strings::harness_login::{
     LOGIN_CANCELLED, LOGIN_COMMAND_EMPTY, LOGIN_COMPLETED, LOGIN_EXITED_WITH_ERROR,
     LOGIN_PROCESS_FAILED, LOGIN_PROCESS_START_FAILED, LOGIN_TIMED_OUT, LOGIN_WAITING,
 };
 
-mod strings;
 
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_LINE_BYTES: usize = 512;

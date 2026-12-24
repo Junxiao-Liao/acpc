@@ -8,7 +8,7 @@ use anyhow::{anyhow, bail, ensure};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
-use strings::{
+use crate::strings::acp_registry::{
     PATH_RESOLUTION_TASK_FAILED, REGISTRY_HTTP_FAILURE, REGISTRY_INVALID_JSON,
     REGISTRY_PAYLOAD_TOO_LARGE,
 };
@@ -16,7 +16,6 @@ use strings::{
 use crate::local_events::LocalEventStore;
 use crate::registry::validate_harness_id;
 
-mod strings;
 
 pub const OFFICIAL_ACP_REGISTRY_URL: &str =
     "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";

@@ -9,9 +9,8 @@ use crate::orchestration::permission::{
 use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::redact_update;
 use crate::registry::DelegationPolicy;
-use strings::DELEGATED_OPERATION_FAILED;
+use crate::strings::session_delegation::DELEGATED_OPERATION_FAILED;
 
-mod strings;
 
 pub(crate) fn delegation_permission_reply(
     delegation: Option<&SessionDelegation>,

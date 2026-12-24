@@ -1,0 +1,10 @@
+pub(crate) const SUMMARY_ACP_AGENT: &str = "harness_probe.summary_acp_agent";
+pub(crate) const SUMMARY_PROTOCOL: &str = "harness_probe.summary_protocol";
+pub(crate) const SUMMARY_CAPABILITIES: &str = "harness_probe.summary_capabilities";
+pub(crate) const SUMMARY_MODEL_COUNT: &str = "harness_probe.summary_model_count";
+pub(crate) const AUTO_PROBE_FAILED: &str = "harness_probe.auto_probe_failed";
+pub(crate) const INITIALIZE_TIMED_OUT: &str = "harness_probe.initialize_timed_out";
+pub(crate) const SESSIONS_UNSUPPORTED: &str = "harness_probe.sessions_unsupported";
+pub(crate) const MODEL_EFFORT_PROBE_FAILED: &str = "harness_probe.model_effort_probe_failed";
+pub(crate) const MODELS_UNAVAILABLE: &str = "harness_probe.models_unavailable";
+pub(crate) const MODEL_DISCOVERY_TIMED_OUT: &str = "harness_probe.model_discovery_timed_out";

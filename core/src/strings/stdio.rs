@@ -1,0 +1,13 @@
+pub(crate) const SPAWN_FAILED: &str = "stdio.spawn_failed";
+pub(crate) const STDIN_UNAVAILABLE: &str = "stdio.stdin_unavailable";
+pub(crate) const STDOUT_UNAVAILABLE: &str = "stdio.stdout_unavailable";
+pub(crate) const STDERR_UNAVAILABLE: &str = "stdio.stderr_unavailable";
+pub(crate) const STDERR_CAPTURE_TIMED_OUT: &str = "stdio.stderr_capture_timed_out";
+pub(crate) const PROCESS_OUTPUT_CLOSED: &str = "stdio.process_output_closed";
+pub(crate) const PROCESS_EXITED: &str = "stdio.process_exited";
+pub(crate) const SERIALIZE_OUTGOING_FAILED: &str = "stdio.serialize_outgoing_failed";
+pub(crate) const OUTGOING_FRAME_LIMIT: &str = "stdio.outgoing_frame_limit";
+pub(crate) const WRITE_INPUT_FAILED: &str = "stdio.write_input_failed";
+pub(crate) const INVALID_OUTPUT_FRAME: &str = "stdio.invalid_output_frame";
+pub(crate) const OUTPUT_FRAME_LIMIT: &str = "stdio.output_frame_limit";
+pub(crate) const MALFORMED_JSON: &str = "stdio.malformed_json";

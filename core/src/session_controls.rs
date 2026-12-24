@@ -4,12 +4,11 @@ use rust_i18n::t;
 use serde_json::{Value, json};
 
 use crate::session::Session;
-use strings::{
+use crate::strings::session_controls::{
     CONFIG_OPTION_EMPTY, MODE_ID_EMPTY, MODE_NOT_ADVERTISED, MODEL_ECHO_MISMATCH, MODEL_ID_EMPTY,
     THOUGHT_LEVEL_EMPTY, THOUGHT_LEVEL_OPTION_MISSING, THOUGHT_LEVEL_UNAVAILABLE,
 };
 
-mod strings;
 
 impl Session {
     pub async fn set_model(&mut self, model_id: &str) -> anyhow::Result<()> {

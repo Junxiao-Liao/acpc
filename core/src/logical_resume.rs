@@ -10,9 +10,8 @@ use crate::peer::Peer;
 use crate::registry::{ActiveOrchestration, Harness};
 use crate::session::Session;
 use crate::transport::connect;
-use strings::WORKSPACE_BINDING_MISMATCH;
+use crate::strings::logical_resume::WORKSPACE_BINDING_MISMATCH;
 
-mod strings;
 
 pub async fn resume_logical_session(
     harness: &Harness,

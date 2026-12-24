@@ -1,0 +1,11 @@
+pub(crate) mod acp_registry;
+pub(crate) mod harness_login;
+pub(crate) mod harness_probe;
+pub(crate) mod logical_resume;
+pub(crate) mod native_connection;
+pub(crate) mod peer;
+pub(crate) mod registry;
+pub(crate) mod session_controls;
+pub(crate) mod session_delegation;
+pub(crate) mod skills;
+pub(crate) mod stdio;

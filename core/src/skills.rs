@@ -3,9 +3,8 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
-use strings::FALLBACK_DESCRIPTION;
+use crate::strings::skills::FALLBACK_DESCRIPTION;
 
-mod strings;
 
 const MAX_SKILL_BYTES: u64 = 128 * 1024;
 const MAX_SKILLS: usize = 64;

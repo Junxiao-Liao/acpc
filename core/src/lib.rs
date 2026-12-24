@@ -22,6 +22,7 @@ mod session_controls;
 mod session_delegation;
 pub mod skills;
 pub mod slash_commands;
+pub(crate) mod strings;
 pub mod tier_preferences;
 pub mod transport;
 pub mod turn_queue;
