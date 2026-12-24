@@ -1,11 +1,12 @@
-const { execFileSync } = require('node:child_process')
-const { mkdtempSync, readFileSync, rmSync, existsSync, statSync, createReadStream } = require('node:fs')
-const https = require('node:https')
-const { tmpdir } = require('node:os')
-const path = require('node:path')
-const { X509Certificate } = require('node:crypto')
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, existsSync, statSync, createReadStream } from 'node:fs'
+import https from 'node:https'
+import type { IncomingMessage } from 'node:http'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { X509Certificate } from 'node:crypto'
 
-const MIME = {
+const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -15,9 +16,9 @@ const MIME = {
   '.json': 'application/json',
 }
 
-const EMAIL = 'reader@example.test'
-const ALT_EMAIL = 'second@example.test'
-const CODE = '123456'
+export const EMAIL = 'reader@example.test'
+export const ALT_EMAIL = 'second@example.test'
+export const CODE = '123456'
 const ACCOUNTS = {
   [EMAIL]: {
     cookie: 'desktop-fixture-reader',
@@ -29,16 +30,22 @@ const ACCOUNTS = {
   },
 }
 
-function readBody(request) {
+type AccountEmail = keyof typeof ACCOUNTS
+
+function isAccountEmail(value: unknown): value is AccountEmail {
+  return typeof value === 'string' && value in ACCOUNTS
+}
+
+function readBody(request: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
-    const chunks = []
-    request.on('data', (chunk) => chunks.push(chunk))
+    const chunks: Buffer[] = []
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
     request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
     request.on('error', reject)
   })
 }
 
-async function openFixture() {
+export async function openFixture() {
   const directory = mkdtempSync(path.join(tmpdir(), 'acpc-desktop-'))
   const keyPath = path.join(directory, 'key.pem')
   const certPath = path.join(directory, 'cert.pem')
@@ -48,7 +55,7 @@ async function openFixture() {
   const fingerprint = new X509Certificate(cert).fingerprint256
   const dist = path.join(__dirname, '..', '..', 'web', 'dist')
   const counters = { redirectRequests: 0, blockedConnections: 0, logoutStarted: false, cacheTransients: 0 }
-  const pendingOtps = new Set()
+  const pendingOtps = new Set<AccountEmail>()
 
   const blocked = https.createServer({ key, cert }, (_request, response) => {
     response.writeHead(200, { 'cache-control': 'no-store', 'content-type': 'text/plain' })
@@ -60,38 +67,40 @@ async function openFixture() {
 
   const server = https.createServer({ key, cert }, (request, response) => {
     void (async () => {
-      const url = new URL(request.url, 'https://127.0.0.1')
-      const fail = (status, text) => {
+      const url = new URL(request.url ?? '/', 'https://127.0.0.1')
+      const fail = (status: number, text: string) => {
         response.writeHead(status, { 'cache-control': 'no-store', 'content-type': 'text/plain' })
         response.end(text)
       }
-      const json = (status, value, headers = {}) => {
+      const json = (status: number, value: unknown, headers: Record<string, string> = {}) => {
         response.writeHead(status, { 'cache-control': 'no-store', 'content-type': 'application/json', ...headers })
         response.end(JSON.stringify(value))
       }
       if (url.pathname === '/cross-origin-redirect') {
         counters.redirectRequests += 1
-        response.writeHead(302, { location: blockedUrl + '/not-allowed', 'cache-control': 'no-store' })
+        response.writeHead(302, { location: `${blockedUrl}/not-allowed`, 'cache-control': 'no-store' })
         response.end()
         return
       }
       if (url.pathname.startsWith('/api/')) {
         const cookies = request.headers.cookie ?? ''
-        const email = Object.keys(ACCOUNTS).find((candidate) => cookies.includes(`__Host-acpc=${ACCOUNTS[candidate].cookie}`))
+        const email = (Object.keys(ACCOUNTS) as AccountEmail[]).find((candidate) => cookies.includes(`__Host-acpc=${ACCOUNTS[candidate].cookie}`))
         const authed = email !== undefined
         if (url.pathname === '/api/auth/otp/request' && request.method === 'POST') {
-          const body = JSON.parse(await readBody(request))
-          if (ACCOUNTS[body.email] === undefined) return fail(400, 'unexpected fixture email')
-          pendingOtps.add(body.email)
+          const body = JSON.parse(await readBody(request)) as { email?: unknown }
+          const emailValue = body.email
+          if (!isAccountEmail(emailValue)) return fail(400, 'unexpected fixture email')
+          pendingOtps.add(emailValue)
           return json(202, { status: 'accepted' })
         }
         if (url.pathname === '/api/auth/otp/verify' && request.method === 'POST') {
-          const body = JSON.parse(await readBody(request))
-          if (!pendingOtps.has(body.email) || ACCOUNTS[body.email] === undefined || body.code !== CODE) return fail(400, 'unexpected fixture verify')
-          pendingOtps.delete(body.email)
-          return json(200, { email: body.email }, { 'set-cookie': `__Host-acpc=${ACCOUNTS[body.email].cookie}; Path=/; Secure; HttpOnly; SameSite=Lax` })
+          const body = JSON.parse(await readBody(request)) as { email?: unknown; code?: unknown }
+          const emailValue = body.email
+          if (!isAccountEmail(emailValue) || !pendingOtps.has(emailValue) || body.code !== CODE) return fail(400, 'unexpected fixture verify')
+          pendingOtps.delete(emailValue)
+          return json(200, { email: emailValue }, { 'set-cookie': `__Host-acpc=${ACCOUNTS[emailValue].cookie}; Path=/; Secure; HttpOnly; SameSite=Lax` })
         }
-        if (!authed) return fail(401, 'unauthorized')
+        if (!authed || email === undefined) return fail(401, 'unauthorized')
         if (url.pathname === '/api/auth/session' && request.method === 'GET') return json(200, { email })
         if (url.pathname === '/api/auth/logout' && request.method === 'POST') {
           counters.logoutStarted = true
@@ -112,32 +121,37 @@ async function openFixture() {
           response.end()
           return
         }
-        return fail(404, 'unexpected fixture route ' + url.pathname)
+        return fail(404, `unexpected fixture route ${url.pathname}`)
       }
       if (request.method !== 'GET') return fail(405, 'unexpected fixture method')
       const relative = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname).replace(/^\/+/, '')
       const file = path.resolve(dist, relative)
       if (!file.startsWith(path.resolve(dist) + path.sep) || !existsSync(file) || !statSync(file).isFile()) {
-        return fail(404, 'unknown fixture asset ' + url.pathname)
+        return fail(404, `unknown fixture asset ${url.pathname}`)
       }
       response.writeHead(200, { 'cache-control': 'no-store', 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream' })
       createReadStream(file).pipe(response)
-    })().catch((error) => {
+    })().catch((error: unknown) => {
       response.writeHead(500, { 'content-type': 'text/plain' })
       response.end(String(error))
     })
   })
 
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     blocked.once('error', reject)
-    blocked.listen(0, '127.0.0.1', resolve)
+    blocked.listen(0, '127.0.0.1', () => resolve())
   })
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(0, '127.0.0.1', resolve)
+    server.listen(0, '127.0.0.1', () => resolve())
   })
-  const origin = `https://127.0.0.1:${server.address().port}`
-  const blockedUrl = `https://127.0.0.1:${blocked.address().port}`
+  const serverAddress = server.address()
+  const blockedAddress = blocked.address()
+  if (serverAddress === null || typeof serverAddress === 'string' || blockedAddress === null || typeof blockedAddress === 'string') {
+    throw new Error('fixture server did not bind a port')
+  }
+  const origin = `https://127.0.0.1:${serverAddress.port}`
+  const blockedUrl = `https://127.0.0.1:${blockedAddress.port}`
   return {
     origin,
     blockedUrl,
@@ -146,11 +160,9 @@ async function openFixture() {
     close: async () => {
       server.closeAllConnections()
       blocked.closeAllConnections()
-      await new Promise((resolve) => server.close(resolve))
-      await new Promise((resolve) => blocked.close(resolve))
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      await new Promise<void>((resolve) => blocked.close(() => resolve()))
       rmSync(directory, { recursive: true, force: true })
     },
   }
 }
-
-module.exports = { openFixture, EMAIL, ALT_EMAIL, CODE }

@@ -1,59 +1,79 @@
-const http = require('node:http')
-const path = require('node:path')
-const { randomBytes } = require('node:crypto')
-const { spawn } = require('node:child_process')
-const { app } = require('electron')
-const { STRINGS } = require('./strings.cjs')
+import http from 'node:http'
+import { randomBytes } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 
-const NAME = process.platform === 'win32' ? 'acpc-host.exe' : 'acpc-host'
+import { app } from 'electron'
+
+import { resolveHostBinaryPath } from './host_binary_resolver'
+import { STRINGS } from './strings'
+
 const MAX_ERROR_BYTES = 4096
+const MAX_STDERR_TAIL_BYTES = 4096
 
-function binaryPath() {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, NAME)
-    : path.join(__dirname, '..', 'target', 'debug', NAME)
+export type SidecarReply = {
+  status: number
+  data: unknown
+  error?: string | null
 }
 
-function readiness(child, signal, exited) {
+export type Sidecar = {
+  request: (method: string, pathname: string, body?: unknown, timeoutMs?: number) => Promise<SidecarReply>
+  streamEvents: (
+    sessionId: string,
+    afterSeq: number,
+    onEvent: (event: unknown) => void,
+    onEnd: (status: number) => void,
+  ) => () => void
+  close: () => Promise<void>
+}
+
+export type SidecarPaths = {
+  workspace: string
+  data: string | null
+}
+
+function readiness(child: ChildProcessWithoutNullStreams, signal: AbortSignal | undefined, exited: Promise<unknown>): Promise<string> {
   return new Promise((resolve, reject) => {
     let buffer = ''
     let settled = false
-    const timeout = setTimeout(() => finish(reject, new Error(STRINGS.sidecar.startupTimedOut)), 15_000)
-    const onAbort = () => finish(reject, new Error(STRINGS.sidecar.startupAborted))
-    const onExit = () => finish(reject, new Error(STRINGS.sidecar.exitedBeforeReadiness))
-    const onData = (chunk) => {
-      if (settled) return
-      buffer += chunk.toString('ascii')
-      if (buffer.length > 128) {
-        finish(reject, new Error(STRINGS.sidecar.unexpectedStartupOutput))
-        return
-      }
-      const newline = buffer.indexOf('\n')
-      if (newline === -1) return
-      const line = buffer.slice(0, newline + 1)
-      const match = /^Listening: http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\r?\n$/.exec(line)
-      if (!match) {
-        finish(reject, new Error(STRINGS.sidecar.unexpectedStartupOutput))
-        return
-      }
-      const port = Number(match[1])
-      if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        finish(reject, new Error(STRINGS.sidecar.unexpectedStartupOutput))
-        return
-      }
-      finish(resolve, 'http://127.0.0.1:' + String(port))
-    }
+    const timeout = setTimeout(() => finish(new Error(STRINGS.sidecar.startupTimedOut)), 15_000)
+    const onAbort = () => finish(new Error(STRINGS.sidecar.startupAborted))
+    const onExit = () => finish(new Error(STRINGS.sidecar.exitedBeforeReadiness))
     const cleanup = () => {
       clearTimeout(timeout)
       child.stdout.off('data', onData)
       child.stdout.resume()
       signal?.removeEventListener('abort', onAbort)
     }
-    const finish = (settle, value) => {
+    const finish = (error: Error | null, value?: string) => {
       if (settled) return
       settled = true
       cleanup()
-      settle(value)
+      if (error !== null) reject(error)
+      else resolve(value ?? '')
+    }
+    const onData = (chunk: Buffer) => {
+      if (settled) return
+      buffer += chunk.toString('ascii')
+      if (buffer.length > 128) {
+        finish(new Error(STRINGS.sidecar.unexpectedStartupOutput))
+        return
+      }
+      const newline = buffer.indexOf('\n')
+      if (newline === -1) return
+      const line = buffer.slice(0, newline + 1)
+      const match = /^Listening: http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\r?\n$/.exec(line)
+      if (match === null) {
+        finish(new Error(STRINGS.sidecar.unexpectedStartupOutput))
+        return
+      }
+      const port = Number(match[1])
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        finish(new Error(STRINGS.sidecar.unexpectedStartupOutput))
+        return
+      }
+      finish(null, `http://127.0.0.1:${port}`)
     }
     child.stdout.on('data', onData)
     signal?.addEventListener('abort', onAbort, { once: true })
@@ -61,21 +81,19 @@ function readiness(child, signal, exited) {
   })
 }
 
-const MAX_STDERR_TAIL_BYTES = 4096
-
-async function launchSidecar(paths, signal) {
+export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): Promise<Sidecar> {
   const token = randomBytes(32).toString('hex')
   const args = [
     '--workspace-root', paths.workspace,
     '--port', '0',
     '--shutdown-on-stdin-eof',
   ]
-  if (paths.data) {
+  if (paths.data !== null) {
     args.push('--data-dir', paths.data)
   }
-  const child = spawn(binaryPath(), args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawn(resolveHostBinaryPath('debug', app.isPackaged), args, { windowsHide: true })
   let stderrTail = ''
-  child.stderr.on('data', (chunk) => {
+  child.stderr.on('data', (chunk: Buffer) => {
     stderrTail = (stderrTail + chunk.toString('utf8')).slice(-MAX_STDERR_TAIL_BYTES)
   })
   child.stderr.on('error', () => {})
@@ -85,10 +103,10 @@ async function launchSidecar(paths, signal) {
   })
   child.stdin.on('error', () => {})
 
-  let closing = null
-  const close = () => {
+  let closing: Promise<void> | null = null
+  const close = (): Promise<void> => {
     if (closing !== null) return closing
-    closing = (async () => {
+    const closePromise = (async () => {
       child.stdin.end()
       const fallback = setTimeout(() => child.kill(), 90_000)
       try {
@@ -97,29 +115,33 @@ async function launchSidecar(paths, signal) {
         clearTimeout(fallback)
       }
     })()
-    return closing
+    closing = closePromise
+    return closePromise
   }
 
-  let origin
+  let origin: string
   try {
     const ready = readiness(child, signal, exited)
-    child.stdin.write(token + '\n')
+    child.stdin.write(`${token}\n`)
     origin = await ready
   } catch (error) {
     await close()
     const tail = stderrTail.trim()
-    if (tail !== '' && !String(error && error.message).includes(tail)) {
-      error.message = String(error && error.message ? error.message : error) + STRINGS.sidecar.stderrTailSeparator + tail
+    if (error instanceof Error) {
+      if (tail !== '' && !error.message.includes(tail)) error.message = `${error.message}${STRINGS.sidecar.stderrTailSeparator}${tail}`
+      throw error
     }
-    throw error
+    const failure = new Error(STRINGS.sidecar.startupAborted)
+    if (tail !== '') failure.message = `${failure.message}${STRINGS.sidecar.stderrTailSeparator}${tail}`
+    throw failure
   }
   if (signal?.aborted) {
     await close()
     throw new Error(STRINGS.sidecar.startupAborted)
   }
 
-  const request = (method, pathname, body, timeoutMs = 20_000) => new Promise((resolve, reject) => {
-    const headers = { Authorization: 'Bearer ' + token }
+  const request = (method: string, pathname: string, body?: unknown, timeoutMs = 20_000) => new Promise<SidecarReply>((resolve, reject) => {
+    const headers: Record<string, string | number> = { Authorization: `Bearer ${token}` }
     const payload = body === undefined ? undefined : JSON.stringify(body)
     if (payload !== undefined) {
       headers['Content-Type'] = 'application/json'
@@ -137,9 +159,9 @@ async function launchSidecar(paths, signal) {
         resolve({ status, data: null })
         return
       }
-      const chunks = []
+      const chunks: Buffer[] = []
       let bytes = 0
-      response.on('data', (chunk) => {
+      response.on('data', (chunk: Buffer) => {
         if (status < 200 || status >= 300) {
           if (bytes < MAX_ERROR_BYTES) {
             chunks.push(chunk.subarray(0, MAX_ERROR_BYTES - bytes))
@@ -153,7 +175,7 @@ async function launchSidecar(paths, signal) {
       response.on('end', () => {
         const text = Buffer.concat(chunks).toString('utf8').trim()
         if (status < 200 || status >= 300) {
-          resolve({ status, data: null, error: text || null })
+          resolve({ status, data: null, error: text === '' ? null : text })
           return
         }
         try {
@@ -167,7 +189,12 @@ async function launchSidecar(paths, signal) {
     call.end(payload)
   })
 
-  const streamEvents = (sessionId, afterSeq, onEvent, onEnd) => {
+  const streamEvents = (
+    sessionId: string,
+    afterSeq: number,
+    onEvent: (event: unknown) => void,
+    onEnd: (status: number) => void,
+  ) => {
     let closed = false
     let buffer = ''
     const call = http.request(
@@ -175,7 +202,7 @@ async function launchSidecar(paths, signal) {
       {
         method: 'GET',
         headers: {
-          Authorization: 'Bearer ' + token,
+          Authorization: `Bearer ${token}`,
           Accept: 'text/event-stream',
         },
         agent: false,
@@ -188,13 +215,13 @@ async function launchSidecar(paths, signal) {
           return
         }
         response.setEncoding('utf8')
-        response.on('data', (chunk) => {
+        response.on('data', (chunk: string) => {
           if (closed) return
           buffer += chunk
-          let idx = buffer.indexOf('\n\n')
-          while (idx !== -1) {
-            const frame = buffer.slice(0, idx)
-            buffer = buffer.slice(idx + 2)
+          let index = buffer.indexOf('\n\n')
+          while (index !== -1) {
+            const frame = buffer.slice(0, index)
+            buffer = buffer.slice(index + 2)
             for (const line of frame.split('\n')) {
               if (line.startsWith('data:')) {
                 const payload = line.slice(5).trim()
@@ -205,7 +232,7 @@ async function launchSidecar(paths, signal) {
                 }
               }
             }
-            idx = buffer.indexOf('\n\n')
+            index = buffer.indexOf('\n\n')
           }
         })
         response.on('end', () => {
@@ -228,5 +255,3 @@ async function launchSidecar(paths, signal) {
 
   return { request, streamEvents, close }
 }
-
-module.exports = { launchSidecar }

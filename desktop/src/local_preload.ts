@@ -1,0 +1,121 @@
+import { contextBridge, ipcRenderer } from 'electron'
+
+type StreamMessage = {
+  streamId?: unknown
+  event?: unknown
+  status?: unknown
+}
+
+function request(action: string, args: unknown[]) {
+  return ipcRenderer.invoke('local-acpc-request', action, args)
+}
+
+contextBridge.exposeInMainWorld('acpcLocal', {
+  harnesses: () => request('harnesses', []),
+  registryCatalog: () => request('registryCatalog', []),
+  syncRegistry: () => request('syncRegistry', []),
+  probeHarness: (harness: unknown, harnessId?: string) =>
+    request('probeHarness', harnessId !== undefined && harnessId !== '' ? [harness, harnessId] : [harness]),
+  saveHarness: (id: string, harness: unknown) => request('saveHarness', [id, harness]),
+  deleteHarness: (id: string) => request('deleteHarness', [id]),
+  settings: () => request('settings', []),
+  saveSettings: (settings: unknown) => request('saveSettings', [settings]),
+  tierTargets: () => request('tierTargets', []),
+  setTierPreferences: (body: unknown) => request('setTierPreferences', [body]),
+  profiles: () => request('profiles', []),
+  saveProfile: (name: string, profile: unknown) => request('saveProfile', [name, profile]),
+  deleteProfile: (name: string) => request('deleteProfile', [name]),
+  sessions: () => request('sessions', []),
+  skills: () => request('skills', []),
+  create: (harness: string) => request('create', [harness]),
+  resume: (id: string) => request('resume', [id]),
+  release: (id: string) => request('release', [id]),
+  history: (id: string, before?: number) =>
+    request('history', before === undefined ? [id] : [id, before]),
+  events: (id: string, afterSeq: number) => request('events', [id, afterSeq]),
+  subscribeSession: (id: string, afterSeq: number, onEvent: (event: unknown) => void, onEnd?: (status: number) => void) => {
+    let streamId: string | null = null
+    let cancelled = false
+    const earlyEvents = new Map<string, unknown[]>()
+    const earlyEnds = new Map<string, number>()
+    const handleEvent = (_event: unknown, value: unknown) => {
+      const msg = value as StreamMessage | null
+      if (msg === null || typeof msg !== 'object' || typeof msg.streamId !== 'string') return
+      if (streamId === null) {
+        const queued = earlyEvents.get(msg.streamId) ?? []
+        queued.push(msg.event)
+        earlyEvents.set(msg.streamId, queued)
+      } else if (msg.streamId === streamId) {
+        onEvent(msg.event)
+      }
+    }
+    const handleEnd = (_event: unknown, value: unknown) => {
+      const msg = value as StreamMessage | null
+      if (msg === null || typeof msg !== 'object' || typeof msg.streamId !== 'string') return
+      if (streamId === null) {
+        if (typeof msg.status === 'number') earlyEnds.set(msg.streamId, msg.status)
+      } else if (msg.streamId === streamId && onEnd !== undefined && typeof msg.status === 'number') {
+        onEnd(msg.status)
+      }
+    }
+    ipcRenderer.on('local-acpc-stream-event', handleEvent)
+    ipcRenderer.on('local-acpc-stream-end', handleEnd)
+    void ipcRenderer.invoke('local-acpc-stream-open', id, afterSeq).then((opened: unknown) => {
+      if (cancelled) {
+        earlyEvents.clear()
+        earlyEnds.clear()
+        if (typeof opened === 'string') void ipcRenderer.invoke('local-acpc-stream-close', opened)
+        return
+      }
+      if (typeof opened !== 'string') {
+        earlyEvents.clear()
+        earlyEnds.clear()
+        if (onEnd !== undefined) onEnd(503)
+        return
+      }
+      streamId = opened
+      for (const event of earlyEvents.get(opened) ?? []) onEvent(event)
+      const earlyEnd = earlyEnds.has(opened) ? earlyEnds.get(opened) : undefined
+      earlyEvents.clear()
+      earlyEnds.clear()
+      if (earlyEnd !== undefined && onEnd !== undefined) onEnd(earlyEnd)
+    }).catch(() => {
+      earlyEvents.clear()
+      earlyEnds.clear()
+      if (!cancelled && onEnd !== undefined) onEnd(503)
+    })
+    return () => {
+      cancelled = true
+      ipcRenderer.off('local-acpc-stream-event', handleEvent)
+      ipcRenderer.off('local-acpc-stream-end', handleEnd)
+      if (streamId !== null) {
+        const closingId = streamId
+        streamId = null
+        void ipcRenderer.invoke('local-acpc-stream-close', closingId)
+      }
+    }
+  },
+  attention: () => request('attention', []),
+  form: (id: string, decisionId: string) => request('form', [id, decisionId]),
+  decisions: (id: string) => request('decisions', [id]),
+  prompt: (id: string, text: string) => request('prompt', [id, text]),
+  cancelTurn: (id: string, turnId: string) => request('cancelTurn', [id, turnId]),
+  resolvePermission: (id: string, decisionId: string, decision: unknown) =>
+    request('resolvePermission', [id, decisionId, decision]),
+  resolveForm: (id: string, decisionId: string, decision: unknown) =>
+    request('resolveForm', [id, decisionId, decision]),
+  switchHarness: (id: string, harness: string) => request('switchHarness', [id, harness]),
+  controls: (id: string) => request('controls', [id]),
+  searchModels: (id: string, query: string) => request('searchModels', [id, query]),
+  searchFiles: (id: string, query: string) => request('files', [id, query]),
+  setModel: (id: string, modelId: string) => request('setModel', [id, modelId]),
+  setEffort: (id: string, thoughtLevel: string) => request('setEffort', [id, thoughtLevel]),
+  setMode: (id: string, modeId: string) => request('setMode', [id, modeId]),
+  startLogin: (harness: string) => request('startLogin', [harness]),
+  pollLogin: (harness: string, attemptId: string) => request('pollLogin', [harness, attemptId]),
+  notify: (title: string, body: string) => ipcRenderer.invoke('local-acpc-notify', title, body),
+  bridgeConnect: (sessionId: string, harness: string, hostOrigin: string, token: string) =>
+    ipcRenderer.invoke('local-acpc-bridge-connect', { sessionId, harness, hostOrigin, token }),
+  bridgeDisconnect: (sessionId: string) => ipcRenderer.invoke('local-acpc-bridge-disconnect', sessionId),
+  bridgeStatus: (sessionId: string) => ipcRenderer.invoke('local-acpc-bridge-status', sessionId),
+})

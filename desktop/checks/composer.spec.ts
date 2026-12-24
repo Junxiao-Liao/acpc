@@ -1,26 +1,16 @@
-const { execFileSync } = require('node:child_process')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
-const { test, expect, _electron } = require('@playwright/test')
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { test, expect, _electron } from '@playwright/test'
+
+import { debugBinary, mockDirectoryChooser, openLocalWindow, packagedExecutable } from './desktop_helpers'
+import type { ElectronApp } from './desktop_helpers'
 
 test.setTimeout(90_000)
 
-async function openLocalWindow(electronApp, launcher) {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const waiting = electronApp.waitForEvent('window', { timeout: 2_500 }).catch(() => null)
-    await launcher.getByRole('button', { name: 'Open local workspace' }).click()
-    const window = await waiting
-    if (window !== null) return window
-    const status = (await launcher.locator('#local-status').textContent()) ?? ''
-    if (status !== '' && !status.includes('already open or opening')) {
-      throw new Error('local mode failed to open: ' + status)
-    }
-  }
-  throw new Error('local window did not open')
-}
-
-function writeWorkspaceFile(workspace, relative) {
+function writeWorkspaceFile(workspace: string, relative: string) {
   const target = path.join(workspace, ...relative.split('/'))
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.writeFileSync(target, 'completion fixture\n')
@@ -42,10 +32,8 @@ test('desktop composer slash commands and file completion use live harness contr
     writeWorkspaceFile(workspace, relative)
   }
   fs.writeFileSync(path.join(workspace, '.gitignore'), 'ignored/\n')
-  const binDir = path.resolve(__dirname, '..', '..', 'target', 'debug')
-  const suffix = process.platform === 'win32' ? '.exe' : ''
-  const acpcBin = path.join(binDir, `acpc${suffix}`)
-  const fakeAcp = path.join(binDir, `fake_acp${suffix}`)
+  const acpcBin = debugBinary('acpc')
+  const fakeAcp = debugBinary('fake_acp')
   const scenario = {
     version: 'v1',
     agent_name: 'composer-fixture',
@@ -71,21 +59,12 @@ test('desktop composer slash commands and file completion use live harness contr
     '--env', `ACPC_FAKE_SCENARIO=${JSON.stringify(scenario)}`,
     '--default',
   ])
-  const executable = path.join(__dirname, '..', 'dist', 'acpc-linux-' + process.arch, 'acpc')
-  let electronApp
+  const executable = packagedExecutable()
+  let electronApp: ElectronApp | undefined
   try {
     electronApp = await _electron.launch({ executablePath: executable, chromiumSandbox: true, args: [`--user-data-dir=${path.join(root, 'electron-data')}`] })
     const launcher = await electronApp.firstWindow()
-    await electronApp.evaluate(({ dialog }, choices) => {
-      const queue = [...choices]
-      dialog.showOpenDialog = async (_owner, options) => {
-        const next = queue.shift()
-        if (!next) throw new Error('unexpected chooser')
-        const properties = options.properties ?? []
-        if (!properties.includes('openDirectory')) throw new Error('folder chooser is not a directory picker')
-        return { canceled: false, filePaths: [next.value] }
-      }
-    }, [
+    await mockDirectoryChooser(electronApp, [
       { key: 'data', value: data },
       { key: 'workspace', value: workspace },
     ])
@@ -100,7 +79,7 @@ test('desktop composer slash commands and file completion use live harness contr
     await local.locator('#harness').selectOption('fixture')
     const composer = local.getByLabel('Message')
     await expect(composer).toBeEnabled()
-    const typeComposer = async (text) => {
+    const typeComposer = async (text: string) => {
       await composer.fill('')
       await composer.pressSequentially(text)
     }
@@ -164,7 +143,7 @@ test('desktop composer slash commands and file completion use live harness contr
     await local.keyboard.press('Tab')
     await expect(composer).toHaveValue('@core/src/alpha_story.rs ')
   } finally {
-    if (electronApp) await electronApp.close().catch(() => {})
+    if (electronApp !== undefined) await electronApp.close().catch(() => {})
     fs.rmSync(root, { recursive: true, force: true })
   }
 })

@@ -1,8 +1,16 @@
-const { randomUUID } = require('node:crypto')
-const { BrowserWindow, session } = require('electron')
-const { createCloudCache } = require('./cloud_cache.cjs')
+import { randomUUID } from 'node:crypto'
 
-function createRemoteWindow(origin) {
+import { BrowserWindow, session } from 'electron'
+
+import { createCloudCache } from './cloud_cache_sync'
+
+type NavigationEvent = {
+  url: string
+  isMainFrame?: boolean
+  preventDefault: () => void
+}
+
+export function createRemoteWindow(origin: string): BrowserWindow {
   const remoteSession = session.fromPartition(`acpc-remote-${randomUUID()}`, { cache: false })
   remoteSession.setPermissionCheckHandler(() => false)
   remoteSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false))
@@ -23,13 +31,19 @@ function createRemoteWindow(origin) {
     },
   })
   const contents = window.webContents
-  const guard = (event) => {
-    const target = URL.parse(event.url)
-    if (target?.protocol !== 'https:' || target.origin !== origin || target.username || target.password) event.preventDefault()
+  const guard = (event: NavigationEvent) => {
+    let target: URL | null = null
+    try {
+      target = new URL(event.url)
+    } catch {}
+    if (target?.protocol !== 'https:' || target.origin !== origin || target.username !== '' || target.password !== '') event.preventDefault()
   }
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  contents.on('will-navigate', guard)
-  contents.on('will-redirect', (event) => { if (event.isMainFrame) guard(event) })
+  contents.on('will-navigate', (event) => guard(event as unknown as NavigationEvent))
+  contents.on('will-redirect', (event) => {
+    const navigation = event as unknown as NavigationEvent
+    if (navigation.isMainFrame === true) guard(navigation)
+  })
   contents.on('will-attach-webview', (event) => event.preventDefault())
   window.once('closed', () => {
     cache.invalidate()
@@ -37,5 +51,3 @@ function createRemoteWindow(origin) {
   })
   return window
 }
-
-module.exports = { createRemoteWindow }

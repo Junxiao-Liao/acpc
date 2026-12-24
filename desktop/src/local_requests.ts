@@ -3,7 +3,13 @@ const HARNESS = /^[A-Za-z0-9._-]{1,120}$/
 const PROFILE = /^[A-Za-z0-9._ -]{1,64}$/
 const PERMISSION_DECISIONS = new Set(['approve', 'deny', 'always_this_session', 'cancel'])
 
-function localRequest(action, args) {
+export type LocalRequest = [method: string, path: string, body?: unknown, timeoutMs?: number]
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : null
+}
+
+export function localRequest(action: unknown, args: unknown): LocalRequest | null {
   if (!Array.isArray(args)) return null
   switch (action) {
     case 'harnesses':
@@ -15,7 +21,7 @@ function localRequest(action, args) {
     case 'probeHarness': {
       if (args.length < 1 || args.length > 2 || typeof args[0] !== 'object' || args[0] === null) return null
       const body = args.length === 2 && typeof args[1] === 'string' && HARNESS.test(args[1])
-        ? { ...args[0], harness_id: args[1] }
+        ? { ...(args[0] as Record<string, unknown>), harness_id: args[1] }
         : args[0]
       return ['POST', '/api/harnesses/probe', body, 30_000]
     }
@@ -37,8 +43,9 @@ function localRequest(action, args) {
     case 'tierTargets':
       return args.length === 0 ? ['GET', '/api/tier-targets'] : null
     case 'setTierPreferences': {
-      if (args.length !== 1 || typeof args[0] !== 'object' || args[0] === null) return null
-      const body = args[0]
+      if (args.length !== 1) return null
+      const body = record(args[0])
+      if (body === null) return null
       if (typeof body.tier !== 'string' || !/^(lead|middle|worker)$/.test(body.tier)) return null
       if (typeof body.harness_id !== 'string' || !HARNESS.test(body.harness_id)) return null
       if (body.expected_revision !== undefined && (typeof body.expected_revision !== 'number' || !Number.isSafeInteger(body.expected_revision) || body.expected_revision < 0)) return null
@@ -174,5 +181,3 @@ function localRequest(action, args) {
       return null
   }
 }
-
-module.exports = { localRequest }

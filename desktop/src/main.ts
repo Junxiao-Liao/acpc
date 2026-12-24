@@ -1,25 +1,29 @@
-const path = require('node:path')
-const { pathToFileURL } = require('node:url')
-const { app, BrowserWindow, ipcMain } = require('electron')
-const { remoteOrigin } = require('./remote_origin.cjs')
-const { createRemoteWindow } = require('./remote_window.cjs')
-const { sweepCloudCacheTempFiles } = require('./cloud_cache.cjs')
-const { installLocalMode } = require('./local_mode.cjs')
-const { registerLocalScheme } = require('./local_assets.cjs')
-const { STRINGS } = require('./strings.cjs')
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+import { app, BrowserWindow, ipcMain } from 'electron'
+import type { IpcMainInvokeEvent } from 'electron'
+
+import { remoteOrigin } from './remote_origin'
+import { createRemoteWindow } from './remote_window'
+import { sweepCloudCacheTempFiles } from './cloud_cache_store'
+import { installLocalMode } from './local_mode'
+import { registerLocalScheme } from './local_assets'
+import { STRINGS } from './strings'
 
 registerLocalScheme()
 
-const launcherPath = path.join(__dirname, 'launcher.html')
+const launcherPath = path.join(__dirname, '..', 'assets', 'launcher.html')
 const launcherUrl = pathToFileURL(launcherPath).href
-let launcher = null
-let remote = null
+let launcher: BrowserWindow | null = null
+let remote: BrowserWindow | null = null
 let quitting = false
 
-function launcherForEvent(event) {
+function launcherForEvent(event: IpcMainInvokeEvent): BrowserWindow | null {
   if (quitting || launcher === null || launcher.isDestroyed()) return null
   if (
     event.sender !== launcher.webContents ||
+    event.senderFrame === null ||
     event.senderFrame !== launcher.webContents.mainFrame ||
     event.senderFrame.url !== launcherUrl
   ) {
@@ -48,7 +52,7 @@ ipcMain.handle('launcher-strings', (event) => {
   return STRINGS.launcher
 })
 
-ipcMain.handle('open-hosted-acpc', async (event, value) => {
+ipcMain.handle('open-hosted-acpc', async (event, value: unknown) => {
   if (launcherForEvent(event) === null) return STRINGS.hostedWindow.windowCannotOpenServer
   if (remote !== null) return STRINGS.hostedWindow.alreadyOpen
   const origin = remoteOrigin(value)
@@ -78,7 +82,7 @@ app.whenReady().then(async () => {
     height: 590,
     autoHideMenuBar: true,
     webPreferences: {
-      preload: path.join(__dirname, 'launcher_preload.cjs'),
+      preload: path.join(__dirname, 'launcher_preload.js'),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -88,7 +92,10 @@ app.whenReady().then(async () => {
   launcher.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   launcher.webContents.on('will-navigate', (event) => event.preventDefault())
   launcher.webContents.on('will-redirect', (event) => event.preventDefault())
-  launcher.on('closed', () => { launcher = null; app.quit() })
+  launcher.on('closed', () => {
+    launcher = null
+    app.quit()
+  })
   await launcher.loadFile(launcherPath)
 }).catch(() => {
   process.exitCode = 1

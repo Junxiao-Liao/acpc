@@ -7,26 +7,27 @@
   "homepage": "https://github.com/Junxiao-Liao/acpc",
   "license": "BSD-3-Clause",
   "private": true,
-  "main": "main.cjs",
+  "main": "build/main.js",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "start": "electron .",
-    "lint": "biome check . && tsc --noEmit",
-    "package": "node package.cjs",
-    "release:installers": "node build_installer.cjs",
-    "check:remote": "playwright test --workers=1 checks/remote.spec.cjs",
+    "lint": "biome check src scripts checks && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "package": "npm run build:main && node build/scripts/build_installer.js --dir",
+    "release:installers": "npm run build:main && node build/scripts/build_installer.js",
+    "check:remote": "playwright test --workers=1 checks/remote.spec.ts",
     "check:desktop": "playwright test --workers=1",
-    "build": "cd ../web && npm run build:desktop"
+    "build": "cd ../web && npm run build:desktop && cd ../desktop && npm run build:main",
+    "build:main": "tsc -p tsconfig.build.json && tsc -p tsconfig.launcher.json && tsc -p tsconfig.scripts.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
-    "@electron/packager": "20.3.1",
     "@playwright/test": "1.65.2",
     "@types/node": "24.19.4",
     "electron": "45.6.2",
-    "electron-builder": "^26.18.0",
+    "electron-builder": "26.18.0",
     "typescript": "5.9.3"
   }
 }

@@ -1,4 +1,4 @@
-const STRINGS = {
+export const STRINGS = {
   launcher: {
     windowTitle: 'acpc Desktop',
     wordmark: 'acpc',
@@ -40,7 +40,7 @@ const STRINGS = {
     invalidSession: 'Invalid session.',
     openRemoteBridgeFailed: 'Could not open remote bridge.',
     startupAborted: 'local startup aborted',
-    bridgeTitle: (name) => `Desktop ${name}`,
+    bridgeTitle: (name: string) => `Desktop ${name}`,
   },
   sidecar: {
     startupTimedOut: 'host startup timed out',
@@ -55,15 +55,14 @@ const STRINGS = {
   bridge: {
     hostMustBeHttps: 'Bridge host must be an HTTPS origin.',
     bearerTokenRequired: 'A valid bearer token is required.',
-    fallbackTitle: (harness) => `Desktop ${harness || 'local'}`,
+    fallbackTitle: (harness: string) => `Desktop ${harness || 'local'}`,
     requestFailed: 'sidecar request failed',
   },
   build: {
     hostRequired: 'build the host first: cargo build --locked -p acpc-host-server',
     localUiRequired: 'build the local UI first: cd web && npm run build:desktop',
-    releaseHostRequired: (binary) => `build the release host first: missing ${binary}`,
+    releaseHostRequired: (binary: string) => `build the release host first: missing ${binary}`,
     oneNativePackageExpected: 'expected one native package',
+    packagedResourcesRequired: 'packaged resources path is unavailable',
   },
 }
-
-module.exports = { STRINGS }
