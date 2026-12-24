@@ -72,11 +72,11 @@ pub(super) fn apply_tool_call_content_chunk(state: &mut TuiState, update: &Value
     }
 }
 
-fn remove_tool_call(state: &mut TuiState, call_id: &str) {
-    state
-        .streaming
-        .transcript
-        .retain(|item| !matches!(item, TranscriptItem::Tool { call_id: id, .. } if id == call_id));
+pub(crate) fn remove_tool_call(state: &mut TuiState, call_id: &str) {
+    let is_removed_call = |item: &TranscriptItem| matches!(item, TranscriptItem::Tool { call_id: id, .. } if id == call_id);
+    while let Some(index) = state.streaming.transcript.iter().rposition(is_removed_call) {
+        state.remove_transcript_item(index);
+    }
     state.streaming.expanded_tool_cards.remove(call_id);
     if state.streaming.focused_tool_card.as_deref() == Some(call_id) {
         state.streaming.focused_tool_card = None;

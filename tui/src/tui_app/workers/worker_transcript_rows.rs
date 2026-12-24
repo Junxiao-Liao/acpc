@@ -1,6 +1,8 @@
 use crate::strings::app;
 use crate::tui_app::state::{TranscriptItem, TuiState};
-use crate::tui_app::state_updates::{apply_terminal_event, link_terminal_calls, message_text};
+use crate::tui_app::state_updates::{
+    apply_terminal_event, link_terminal_calls, message_text, remove_tool_call,
+};
 use crate::tui_app::tool_detail::{
     ToolDetailPatch, apply_patch, chunk_call_id, patch_from_chunk, patch_from_update,
     patch_text_field, replace_bounded,
@@ -224,31 +226,13 @@ fn named_row_actor(state: &TuiState, session_id: &str) -> Option<String> {
     Some(worker_row_actor(state, session_id)).filter(|actor| !actor.is_empty())
 }
 
-fn is_tool_row(item: &TranscriptItem, scoped_call_id: &str) -> bool {
-    matches!(item, TranscriptItem::Tool { call_id, .. } if call_id == scoped_call_id)
-}
-
 fn tool_row_mut<'a>(
     state: &'a mut TuiState,
     scoped_call_id: &str,
 ) -> Option<&'a mut TranscriptItem> {
-    state
-        .streaming
-        .transcript
-        .iter_mut()
-        .rev()
-        .find(|item| is_tool_row(item, scoped_call_id))
-}
-
-fn remove_tool_row(state: &mut TuiState, scoped_call_id: &str) {
-    state
-        .streaming
-        .transcript
-        .retain(|item| !is_tool_row(item, scoped_call_id));
-    state.streaming.expanded_tool_cards.remove(scoped_call_id);
-    if state.streaming.focused_tool_card.as_deref() == Some(scoped_call_id) {
-        state.streaming.focused_tool_card = None;
-    }
+    state.streaming.transcript.iter_mut().rev().find(
+        |item| matches!(item, TranscriptItem::Tool { call_id, .. } if call_id == scoped_call_id),
+    )
 }
 
 fn mirror_tool_call(state: &mut TuiState, session_id: &str, update: &Value) {
@@ -265,7 +249,7 @@ fn mirror_tool_call(state: &mut TuiState, session_id: &str, update: &Value) {
         || update.get("deleted").and_then(Value::as_bool) == Some(true);
     let scoped = scoped_stream_key(session_id, call_id);
     if removed && !call_id.is_empty() {
-        remove_tool_row(state, &scoped);
+        remove_tool_call(state, &scoped);
         return;
     }
     let mut patch = patch_from_update(update);

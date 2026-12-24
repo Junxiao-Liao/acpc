@@ -363,19 +363,28 @@ impl TuiState {
             return;
         }
         self.streaming.transcript.remove(index);
-        self.streaming.expanded_transcript_folds.clear();
+        let row_after_removal = |row: usize| if row > index { row - 1 } else { row };
         self.streaming
             .message_positions
-            .retain(|_, position| *position != index);
-        for position in self.streaming.message_positions.values_mut() {
-            if *position > index {
-                *position -= 1;
-            }
+            .retain(|_, row| *row != index);
+        self.session
+            .queued_prompt_rows
+            .retain(|_, row| *row != index);
+        for row in self
+            .streaming
+            .message_positions
+            .values_mut()
+            .chain(self.session.queued_prompt_rows.values_mut())
+        {
+            *row = row_after_removal(*row);
         }
-        if self.streaming.binding_start_index > index {
-            self.streaming.binding_start_index =
-                self.streaming.binding_start_index.saturating_sub(1);
-        }
+        self.streaming.expanded_transcript_folds =
+            std::mem::take(&mut self.streaming.expanded_transcript_folds)
+                .into_iter()
+                .filter(|row| *row != index)
+                .map(row_after_removal)
+                .collect();
+        self.streaming.binding_start_index = row_after_removal(self.streaming.binding_start_index);
         self.bump_transcript();
     }
 

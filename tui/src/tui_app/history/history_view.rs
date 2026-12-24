@@ -118,6 +118,7 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     state.streaming.streaming_message_id = projection.streaming.streaming_message_id;
     state.streaming.message_positions = projection.streaming.message_positions;
     state.streaming.binding_start_index = projection.streaming.binding_start_index;
+    state.session.queued_prompt_rows.clear();
     state.streaming.workers = projection.streaming.workers;
     state.notifications.usage_summary = projection.notifications.usage_summary;
     if live {

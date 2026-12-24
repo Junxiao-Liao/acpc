@@ -1,6 +1,7 @@
 use serde_json::Value;
 
 pub(crate) use super::terminal_output::{apply_terminal_event, link_terminal_calls};
+pub(crate) use super::tool_calls::remove_tool_call;
 use super::tool_calls::{apply_tool_call, apply_tool_call_content_chunk};
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::worker_display::active_actor_label;

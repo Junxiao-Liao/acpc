@@ -131,16 +131,8 @@ fn count_queued_prompt(state: &mut TuiState, turn_id: Uuid, text: &str) {
 
 fn discard_queued_prompt(state: &mut TuiState, turn_id: Uuid) {
     state.session.queued_count = state.session.queued_count.saturating_sub(1);
-    if let Some(index) = state.session.queued_prompt_rows.remove(&turn_id)
-        && index < state.streaming.transcript.len()
-    {
-        state.streaming.transcript.remove(index);
-        for row_index in state.session.queued_prompt_rows.values_mut() {
-            if *row_index > index {
-                *row_index -= 1;
-            }
-        }
-        state.bump_transcript();
+    if let Some(index) = state.session.queued_prompt_rows.remove(&turn_id) {
+        state.remove_transcript_item(index);
     }
 }
 
