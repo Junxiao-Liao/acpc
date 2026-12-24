@@ -5,7 +5,10 @@ pub async fn connect(data_dir: &Path) -> anyhow::Result<turso::Connection> {
     let text = path
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("db path is not valid UTF-8"))?;
-    let database = turso::Builder::new_local(text).build().await?;
+    let database = turso::Builder::new_local(text)
+        .experimental_multiprocess_wal(!cfg!(windows))
+        .build()
+        .await?;
     let connection = database.connect()?;
     connection.busy_timeout(std::time::Duration::from_secs(5))?;
     Ok(connection)

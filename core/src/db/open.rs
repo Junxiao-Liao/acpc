@@ -6,7 +6,6 @@ pub(crate) const JOURNAL_SIZE_LIMIT_SQL: &str = "PRAGMA journal_size_limit = 838
 pub(crate) const WAL_AUTOCHECKPOINT_SQL: &str = "PRAGMA wal_autocheckpoint = 1000";
 pub(crate) const SYNCHRONOUS_NORMAL_SQL: &str = "PRAGMA synchronous = NORMAL";
 pub(crate) const FOREIGN_KEYS_ON_SQL: &str = "PRAGMA foreign_keys = ON";
-pub(crate) const AUTO_VACUUM_INCREMENTAL_SQL: &str = "PRAGMA auto_vacuum = INCREMENTAL";
 
 pub(crate) fn unsupported_multiprocess_wal(error: impl std::fmt::Display) -> bool {
     error
@@ -39,10 +38,15 @@ pub(crate) async fn configure_file_connection(
         WAL_AUTOCHECKPOINT_SQL,
         SYNCHRONOUS_NORMAL_SQL,
         FOREIGN_KEYS_ON_SQL,
-        AUTO_VACUUM_INCREMENTAL_SQL,
     ] {
-        connection.execute(statement, ()).await?;
+        apply_pragma(connection, statement).await?;
     }
+    Ok(())
+}
+
+async fn apply_pragma(connection: &turso::Connection, statement: &str) -> anyhow::Result<()> {
+    let mut rows = connection.query(statement, ()).await?;
+    while rows.next().await?.is_some() {}
     Ok(())
 }
 

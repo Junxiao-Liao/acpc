@@ -132,16 +132,8 @@ async fn wal_stays_bounded_during_large_burst_and_truncates_on_clean_close() -> 
     Ok(())
 }
 
-async fn auto_vacuum_mode(data_dir: &Path) -> anyhow::Result<i64> {
-    let connection = db::connect(data_dir).await?;
-    let mut rows = connection.query("PRAGMA auto_vacuum", ()).await?;
-    let row = rows.next().await?.expect("auto_vacuum row");
-    Ok(row.get(0)?)
-}
-
 #[tokio::test]
-async fn non_text_update_burst_is_coalesced_without_loss_and_database_uses_incremental_vacuum()
--> anyhow::Result<()> {
+async fn non_text_update_burst_is_coalesced_without_loss() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let usage_count = 192usize;
     let mut steps: Vec<Step> = (0..usage_count)
@@ -186,11 +178,6 @@ async fn non_text_update_burst_is_coalesced_without_loss_and_database_uses_incre
         events.last().expect("events")["kind"],
         json!("prompt_finished"),
         "usage burst did not commit its finishing boundary"
-    );
-    assert_eq!(
-        auto_vacuum_mode(&world.data_dir).await?,
-        2,
-        "fresh acpc.db did not enable incremental auto-vacuum"
     );
     let closed_wal = wal_len(&world);
     assert!(

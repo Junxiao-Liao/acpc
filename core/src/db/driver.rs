@@ -120,7 +120,6 @@ impl PragmaConnection {
         }
         statements.push(super::open::SYNCHRONOUS_NORMAL_SQL);
         statements.push(super::open::FOREIGN_KEYS_ON_SQL);
-        statements.push(super::open::AUTO_VACUUM_INCREMENTAL_SQL);
         for statement in statements {
             self.inner.exec(&self.schema, raw_query(statement)).await?;
         }
