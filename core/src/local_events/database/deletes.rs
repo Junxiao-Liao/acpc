@@ -10,27 +10,32 @@ impl LocalEventStore {
         &self,
         logical_session_id: Uuid,
     ) -> anyhow::Result<bool> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db.clone();
-        let mut transaction = immediate_transaction(&mut db).await?;
         let key = logical_session_id.to_string();
-        if !session_exists(&mut transaction, &key).await? {
-            transaction.commit().await?;
-            return Ok(false);
+        let deleted = self
+            .write_exclusively(async move |mut db| {
+                let mut transaction = immediate_transaction(&mut db).await?;
+                if !session_exists(&mut transaction, &key).await? {
+                    transaction.commit().await?;
+                    return Ok(false);
+                }
+                for statement in [
+                    "DELETE FROM subagent_assignments WHERE session_id = ?1",
+                    "DELETE FROM session_history_checkpoints WHERE logical_session_id = ?1",
+                    "DELETE FROM session_events WHERE logical_session_id = ?1",
+                    "DELETE FROM sessions WHERE logical_session_id = ?1",
+                ] {
+                    toasty::sql::statement(statement)
+                        .bind(key.clone())
+                        .exec(&mut transaction)
+                        .await?;
+                }
+                transaction.commit().await?;
+                Ok(true)
+            })
+            .await?;
+        if deleted {
+            self.changes.send_replace(());
         }
-        for statement in [
-            "DELETE FROM subagent_assignments WHERE session_id = ?1",
-            "DELETE FROM session_history_checkpoints WHERE logical_session_id = ?1",
-            "DELETE FROM session_events WHERE logical_session_id = ?1",
-            "DELETE FROM sessions WHERE logical_session_id = ?1",
-        ] {
-            toasty::sql::statement(statement)
-                .bind(key.clone())
-                .exec(&mut transaction)
-                .await?;
-        }
-        transaction.commit().await?;
-        self.changes.send_replace(());
-        Ok(true)
+        Ok(deleted)
     }
 }

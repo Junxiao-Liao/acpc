@@ -389,21 +389,22 @@ impl LocalEventStore {
             &state_json,
             &facts_json,
         );
-        let _guard = self.writer.lock().await;
-        let mut db = self.db.clone();
-        orm::SessionHistoryCheckpointRow::upsert_by_logical_session_id(
-            logical_session_id.to_string(),
-        )
-        .version(CHECKPOINT_VERSION)
-        .floor(floor)
-        .head(head)
-        .state_json(state_json)
-        .facts_json(facts_json)
-        .checksum(checksum)
-        .updated_at_ms(crate::local_events::database::now_ms()?)
-        .exec(&mut db)
-        .await?;
-        Ok(())
+        self.write_exclusively(async move |mut db| {
+            orm::SessionHistoryCheckpointRow::upsert_by_logical_session_id(
+                logical_session_id.to_string(),
+            )
+            .version(CHECKPOINT_VERSION)
+            .floor(floor)
+            .head(head)
+            .state_json(state_json)
+            .facts_json(facts_json)
+            .checksum(checksum)
+            .updated_at_ms(crate::local_events::database::now_ms()?)
+            .exec(&mut db)
+            .await?;
+            Ok(())
+        })
+        .await
     }
 }
 

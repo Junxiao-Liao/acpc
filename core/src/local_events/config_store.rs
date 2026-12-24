@@ -102,17 +102,19 @@ impl LocalEventStore {
             !harness.command.trim().is_empty(),
             "harness command must not be empty"
         );
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        upsert_harness_tx(&mut db, id.to_owned(), harness.clone()).await?;
+        let id = id.to_owned();
+        let harness = harness.clone();
+        self.write_exclusively(async move |mut db| upsert_harness_tx(&mut db, id, harness).await)
+            .await?;
         self.changes.send_replace(());
         Ok(())
     }
 
     pub async fn delete_harness(&self, id: &str) -> anyhow::Result<bool> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let deleted = delete_harness_tx(&mut db, id.to_owned()).await?;
+        let id = id.to_owned();
+        let deleted = self
+            .write_exclusively(async move |mut db| delete_harness_tx(&mut db, id).await)
+            .await?;
         if deleted > 0 {
             self.changes.send_replace(());
         }
@@ -124,17 +126,21 @@ impl LocalEventStore {
         id: &str,
         model_id: Option<&str>,
     ) -> anyhow::Result<bool> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let timestamp = now_ms()?;
-        let updated = toasty::sql::statement(
-            "UPDATE harnesses SET default_model = ?1, updated_at_ms = ?2 WHERE harness_id = ?3",
-        )
-        .bind(nullable_text_value(model_id))
-        .bind(timestamp)
-        .bind(id)
-        .exec(&mut db)
-        .await?;
+        let id = id.to_owned();
+        let model = nullable_text_value(model_id);
+        let updated = self
+            .write_exclusively(async move |mut db| {
+                let updated = toasty::sql::statement(
+                    "UPDATE harnesses SET default_model = ?1, updated_at_ms = ?2 WHERE harness_id = ?3",
+                )
+                .bind(model)
+                .bind(now_ms()?)
+                .bind(id)
+                .exec(&mut db)
+                .await?;
+                Ok(updated)
+            })
+            .await?;
         if updated > 0 {
             self.changes.send_replace(());
         }
@@ -163,9 +169,9 @@ impl LocalEventStore {
     }
 
     pub async fn save_settings(&self, settings: &LocalSettings) -> anyhow::Result<()> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        save_settings_tx(&mut db, settings.clone()).await?;
+        let settings = settings.clone();
+        self.write_exclusively(async move |mut db| save_settings_tx(&mut db, settings).await)
+            .await?;
         self.changes.send_replace(());
         Ok(())
     }
@@ -198,30 +204,37 @@ impl LocalEventStore {
 
     pub async fn save_profile(&self, profile: &FusionProfile) -> anyhow::Result<()> {
         validate_profile_name(&profile.name)?;
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        orm::FusionProfileRow::upsert_by_profile_name(profile.name.trim().to_owned())
-            .tier_mode(profile.tier_mode.as_str().to_owned())
-            .lead_harness_id(profile.lead_harness.clone())
-            .lead_model_id(nullable_text(profile.lead_model.as_deref()))
-            .middle_harness_id(nullable_text(profile.middle_harness.as_deref()))
-            .middle_model_id(nullable_text(profile.middle_model.as_deref()))
-            .worker_harness_id(nullable_text(profile.worker_harness.as_deref()))
-            .worker_model_id(nullable_text(profile.worker_model.as_deref()))
-            .layering_policy(profile.delegation_policy.as_str().to_owned())
-            .exec(&mut db)
-            .await?;
+        let profile = profile.clone();
+        self.write_exclusively(async move |mut db| {
+            orm::FusionProfileRow::upsert_by_profile_name(profile.name.trim().to_owned())
+                .tier_mode(profile.tier_mode.as_str().to_owned())
+                .lead_harness_id(profile.lead_harness.clone())
+                .lead_model_id(nullable_text(profile.lead_model.as_deref()))
+                .middle_harness_id(nullable_text(profile.middle_harness.as_deref()))
+                .middle_model_id(nullable_text(profile.middle_model.as_deref()))
+                .worker_harness_id(nullable_text(profile.worker_harness.as_deref()))
+                .worker_model_id(nullable_text(profile.worker_model.as_deref()))
+                .layering_policy(profile.delegation_policy.as_str().to_owned())
+                .exec(&mut db)
+                .await?;
+            Ok(())
+        })
+        .await?;
         self.changes.send_replace(());
         Ok(())
     }
 
     pub async fn delete_profile(&self, name: &str) -> anyhow::Result<bool> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let deleted = orm::FusionProfileRow::filter_by_profile_name(name.to_owned())
-            .delete()
-            .affected_count()
-            .exec(&mut db)
+        let name = name.to_owned();
+        let deleted = self
+            .write_exclusively(async move |mut db| {
+                let deleted = orm::FusionProfileRow::filter_by_profile_name(name)
+                    .delete()
+                    .affected_count()
+                    .exec(&mut db)
+                    .await?;
+                Ok(deleted)
+            })
             .await?;
         if deleted > 0 {
             self.changes.send_replace(());

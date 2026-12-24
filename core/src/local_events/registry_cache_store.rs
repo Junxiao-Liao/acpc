@@ -10,9 +10,9 @@ impl LocalEventStore {
         &self,
         agents: Vec<CachedRegistryAgent>,
     ) -> anyhow::Result<i64> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let synced_at_ms = replace_registry_cache_tx(&mut db, agents).await?;
+        let synced_at_ms = self
+            .write_exclusively(async move |mut db| replace_registry_cache_tx(&mut db, agents).await)
+            .await?;
         self.changes.send_replace(());
         Ok(synced_at_ms)
     }

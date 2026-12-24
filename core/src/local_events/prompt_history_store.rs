@@ -27,34 +27,37 @@ impl LocalEventStore {
         if trimmed.is_empty() {
             return Ok(());
         }
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let latest =
-            orm::PromptHistoryRow::filter(orm::PromptHistoryRow::fields().cwd().eq(cwd.to_owned()))
-                .order_by((
-                    orm::PromptHistoryRow::fields().created_at_ms().desc(),
-                    orm::PromptHistoryRow::fields().rowid().desc(),
-                ))
-                .first()
-                .exec(&mut db)
-                .await?;
-        if let Some(row) = latest
-            && row.prompt == prompt
-        {
-            return Ok(());
-        }
-        orm::PromptHistoryRow::create()
-            .cwd(cwd.to_owned())
-            .prompt(prompt.to_owned())
-            .created_at_ms(now_ms()?)
+        let cwd = cwd.to_owned();
+        let prompt = prompt.to_owned();
+        self.write_exclusively(move |db| append_prompt(db, cwd, prompt))
+            .await
+    }
+}
+
+async fn append_prompt(mut db: toasty::Db, cwd: String, prompt: String) -> anyhow::Result<()> {
+    let latest =
+        orm::PromptHistoryRow::filter(orm::PromptHistoryRow::fields().cwd().eq(cwd.clone()))
+            .order_by((
+                orm::PromptHistoryRow::fields().created_at_ms().desc(),
+                orm::PromptHistoryRow::fields().rowid().desc(),
+            ))
+            .first()
             .exec(&mut db)
             .await?;
-        toasty::sql::statement(
-            "DELETE FROM prompt_history WHERE cwd = ?1 AND rowid NOT IN (SELECT rowid FROM prompt_history WHERE cwd = ?1 ORDER BY created_at_ms DESC, rowid DESC LIMIT 200)",
-        )
-        .bind(cwd)
+    if latest.is_some_and(|row| row.prompt == prompt) {
+        return Ok(());
+    }
+    orm::PromptHistoryRow::create()
+        .cwd(cwd.clone())
+        .prompt(prompt)
+        .created_at_ms(now_ms()?)
         .exec(&mut db)
         .await?;
-        Ok(())
-    }
+    toasty::sql::statement(
+        "DELETE FROM prompt_history WHERE cwd = ?1 AND rowid NOT IN (SELECT rowid FROM prompt_history WHERE cwd = ?1 ORDER BY created_at_ms DESC, rowid DESC LIMIT 200)",
+    )
+    .bind(cwd)
+    .exec(&mut db)
+    .await?;
+    Ok(())
 }

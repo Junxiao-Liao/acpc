@@ -62,17 +62,18 @@ impl LocalEventStore {
     }
 
     async fn claim_retention_run(&self, now: i64) -> anyhow::Result<bool> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
         let threshold = now.saturating_sub(RETENTION_INTERVAL_MS);
-        let updated = toasty::sql::statement(
-            "UPDATE local_settings SET storage_last_gc_ms = ?1 WHERE id = 1 AND storage_last_gc_ms <= ?2",
-        )
-        .bind(now)
-        .bind(threshold)
-        .exec(&mut db)
-        .await?;
-        Ok(updated > 0)
+        self.write_exclusively(async move |mut db| {
+            let updated = toasty::sql::statement(
+                "UPDATE local_settings SET storage_last_gc_ms = ?1 WHERE id = 1 AND storage_last_gc_ms <= ?2",
+            )
+            .bind(now)
+            .bind(threshold)
+            .exec(&mut db)
+            .await?;
+            Ok(updated > 0)
+        })
+        .await
     }
 
     async fn prune_count_and_age(

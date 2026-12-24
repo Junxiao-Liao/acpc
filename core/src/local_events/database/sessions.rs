@@ -41,28 +41,29 @@ impl LocalEventStore {
         logical_session_id: Uuid,
         cwd: &str,
     ) -> anyhow::Result<SessionEvent> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db.clone();
-        let mut transaction = immediate_transaction(&mut db).await?;
-        let created_at_ms = now_ms()?;
-        let key = logical_session_id.to_string();
-        orm::SessionRow::create()
-            .logical_session_id(key.clone())
-            .cwd(cwd.to_owned())
-            .created_at_ms(created_at_ms)
-            .parent_session_id(None::<String>)
-            .fork_seq(None::<i64>)
-            .title(None::<String>)
-            .exec(&mut transaction)
-            .await?;
-        let event = SessionEvent {
-            logical_session_id,
-            seq: 1,
-            event: Event::SessionCreated,
-        };
-        insert_event(&mut transaction, &key, &event).await?;
-        transaction.commit().await?;
-        Ok(event)
+        let cwd = cwd.to_owned();
+        self.write_exclusively(async move |mut db| {
+            let mut transaction = immediate_transaction(&mut db).await?;
+            let key = logical_session_id.to_string();
+            orm::SessionRow::create()
+                .logical_session_id(key.clone())
+                .cwd(cwd)
+                .created_at_ms(now_ms()?)
+                .parent_session_id(None::<String>)
+                .fork_seq(None::<i64>)
+                .title(None::<String>)
+                .exec(&mut transaction)
+                .await?;
+            let event = SessionEvent {
+                logical_session_id,
+                seq: 1,
+                event: Event::SessionCreated,
+            };
+            insert_event(&mut transaction, &key, &event).await?;
+            transaction.commit().await?;
+            Ok(event)
+        })
+        .await
     }
 
     pub async fn latest_binding(&self, logical_session_id: Uuid) -> anyhow::Result<StoredBinding> {

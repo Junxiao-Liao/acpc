@@ -63,18 +63,18 @@ impl LocalEventStore {
             !harness_id.trim().is_empty() && !thought_level.trim().is_empty(),
             "model effort harness and value must not be empty"
         );
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let mut transaction = immediate_transaction(&mut db).await?;
-        orm::HarnessModelEffortRow::upsert_by_harness_id_and_model_id(
-            harness_id.trim().to_owned(),
-            model_id.trim().to_owned(),
-        )
-        .thought_level(thought_level.trim().to_owned())
-        .updated_at_ms(now_ms()?)
-        .exec(&mut transaction)
+        let harness_id = harness_id.trim().to_owned();
+        let model_id = model_id.trim().to_owned();
+        let thought_level = thought_level.trim().to_owned();
+        self.write_exclusively(async move |mut db| {
+            orm::HarnessModelEffortRow::upsert_by_harness_id_and_model_id(harness_id, model_id)
+                .thought_level(thought_level)
+                .updated_at_ms(now_ms()?)
+                .exec(&mut db)
+                .await?;
+            Ok(())
+        })
         .await?;
-        transaction.commit().await?;
         self.changes.send_replace(());
         Ok(())
     }
@@ -84,18 +84,20 @@ impl LocalEventStore {
             !harness_id.trim().is_empty(),
             "model effort harness must not be empty"
         );
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let mut transaction = immediate_transaction(&mut db).await?;
-        toasty::sql::statement(
-            "DELETE FROM harness_model_effort WHERE harness_id = ?1 AND model_id IN (?2, ?3)",
-        )
-        .bind(harness_id.trim())
-        .bind(model_id.trim())
-        .bind(DEFAULT_MODEL_EFFORT_KEY)
-        .exec(&mut transaction)
+        let harness_id = harness_id.trim().to_owned();
+        let model_id = model_id.trim().to_owned();
+        self.write_exclusively(async move |mut db| {
+            toasty::sql::statement(
+                "DELETE FROM harness_model_effort WHERE harness_id = ?1 AND model_id IN (?2, ?3)",
+            )
+            .bind(harness_id)
+            .bind(model_id)
+            .bind(DEFAULT_MODEL_EFFORT_KEY)
+            .exec(&mut db)
+            .await?;
+            Ok(())
+        })
         .await?;
-        transaction.commit().await?;
         self.changes.send_replace(());
         Ok(())
     }
@@ -194,16 +196,21 @@ impl LocalEventStore {
             !harness_id.trim().is_empty() && !thought_level.trim().is_empty(),
             "tier effort harness and value must not be empty"
         );
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        orm::TierModelEffortRow::upsert_by_tier_and_harness_id_and_model_id(
-            tier.as_str().to_owned(),
-            harness_id.trim().to_owned(),
-            model_id.trim().to_owned(),
-        )
-        .thought_level(thought_level.trim().to_owned())
-        .updated_at_ms(now_ms()?)
-        .exec(&mut db)
+        let harness_id = harness_id.trim().to_owned();
+        let model_id = model_id.trim().to_owned();
+        let thought_level = thought_level.trim().to_owned();
+        self.write_exclusively(async move |mut db| {
+            orm::TierModelEffortRow::upsert_by_tier_and_harness_id_and_model_id(
+                tier.as_str().to_owned(),
+                harness_id,
+                model_id,
+            )
+            .thought_level(thought_level)
+            .updated_at_ms(now_ms()?)
+            .exec(&mut db)
+            .await?;
+            Ok(())
+        })
         .await?;
         self.changes.send_replace(());
         Ok(())
@@ -226,37 +233,40 @@ impl LocalEventStore {
             .filter(|value| !value.is_empty())
             .map(str::to_owned);
         let effort = effort.map(str::trim).map(str::to_owned);
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let mut transaction = immediate_transaction(&mut db).await?;
-        let current_revision = current_tier_revision(&mut transaction, tier, harness_id).await?;
-        if let Some(expected) = expected_revision {
-            ensure!(
-                expected == current_revision,
-                "tier preferences changed concurrently; reload and retry"
-            );
-        }
-        let timestamp = now_ms()?;
-        write_tier_model_preference(
-            &mut transaction,
-            tier,
-            harness_id,
-            model_id.as_deref(),
-            timestamp,
-        )
+        let harness = harness_id.to_owned();
+        self.write_exclusively(async move |mut db| {
+            let mut transaction = immediate_transaction(&mut db).await?;
+            let current_revision = current_tier_revision(&mut transaction, tier, &harness).await?;
+            if let Some(expected) = expected_revision {
+                ensure!(
+                    expected == current_revision,
+                    "tier preferences changed concurrently; reload and retry"
+                );
+            }
+            let timestamp = now_ms()?;
+            write_tier_model_preference(
+                &mut transaction,
+                tier,
+                &harness,
+                model_id.as_deref(),
+                timestamp,
+            )
+            .await?;
+            write_tier_effort(
+                &mut transaction,
+                tier,
+                &harness,
+                model_id.as_deref(),
+                effort.as_deref(),
+                timestamp,
+            )
+            .await?;
+            let model_value = nullable_text(model_id.as_deref());
+            sync_tier_model_setting(&mut transaction, tier, model_value).await?;
+            transaction.commit().await?;
+            Ok(())
+        })
         .await?;
-        write_tier_effort(
-            &mut transaction,
-            tier,
-            harness_id,
-            model_id.as_deref(),
-            effort.as_deref(),
-            timestamp,
-        )
-        .await?;
-        let model_value = nullable_text(model_id.as_deref());
-        sync_tier_model_setting(&mut transaction, tier, model_value).await?;
-        transaction.commit().await?;
         self.changes.send_replace(());
         self.get_tier_preferences(tier, harness_id).await
     }

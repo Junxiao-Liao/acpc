@@ -56,14 +56,15 @@ impl LocalEventStore {
         if records.is_empty() {
             return Ok(());
         }
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let mut transaction = immediate_transaction(&mut db).await?;
-        for record in records {
-            upsert_assignment_record(&mut transaction, &record).await?;
-        }
-        transaction.commit().await?;
-        Ok(())
+        self.write_exclusively(async move |mut db| {
+            let mut transaction = immediate_transaction(&mut db).await?;
+            for record in records {
+                upsert_assignment_record(&mut transaction, &record).await?;
+            }
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
     pub(crate) async fn load_subagent_assignment(
@@ -135,18 +136,21 @@ impl LocalEventStore {
         handle: &str,
         native_session_id: &str,
     ) -> anyhow::Result<bool> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let mut transaction = immediate_transaction(&mut db).await?;
-        let Some(mut record) = assignment_by_handle(&mut transaction, handle).await? else {
-            transaction.rollback().await?;
-            return Ok(false);
-        };
-        record.native_session_id = Some(native_session_id.to_owned());
-        record.updated_at_ms = now_ms()?;
-        upsert_assignment_record(&mut transaction, &record).await?;
-        transaction.commit().await?;
-        Ok(true)
+        let handle = handle.to_owned();
+        let native_session_id = native_session_id.to_owned();
+        self.write_exclusively(async move |mut db| {
+            let mut transaction = immediate_transaction(&mut db).await?;
+            let Some(mut record) = assignment_by_handle(&mut transaction, &handle).await? else {
+                transaction.rollback().await?;
+                return Ok(false);
+            };
+            record.native_session_id = Some(native_session_id);
+            record.updated_at_ms = now_ms()?;
+            upsert_assignment_record(&mut transaction, &record).await?;
+            transaction.commit().await?;
+            Ok(true)
+        })
+        .await
     }
 
     pub(crate) async fn finish_subagent_assignment(
@@ -156,23 +160,28 @@ impl LocalEventStore {
         failure_class: Option<&str>,
         last_summary: Option<&str>,
     ) -> anyhow::Result<bool> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let mut transaction = immediate_transaction(&mut db).await?;
-        let Some(mut record) = assignment_by_handle(&mut transaction, handle).await? else {
-            transaction.rollback().await?;
-            return Ok(false);
-        };
-        let timestamp = now_ms()?;
-        record.status = status.to_owned();
-        record.failure_class = failure_class.map(str::to_owned);
-        record.last_summary = last_summary.map(str::to_owned);
-        record.outcome_consumed = false;
-        record.updated_at_ms = timestamp;
-        record.ended_at_ms = Some(timestamp);
-        upsert_assignment_record(&mut transaction, &record).await?;
-        transaction.commit().await?;
-        Ok(true)
+        let handle = handle.to_owned();
+        let status = status.to_owned();
+        let failure_class = failure_class.map(str::to_owned);
+        let last_summary = last_summary.map(str::to_owned);
+        self.write_exclusively(async move |mut db| {
+            let mut transaction = immediate_transaction(&mut db).await?;
+            let Some(mut record) = assignment_by_handle(&mut transaction, &handle).await? else {
+                transaction.rollback().await?;
+                return Ok(false);
+            };
+            let timestamp = now_ms()?;
+            record.status = status;
+            record.failure_class = failure_class;
+            record.last_summary = last_summary;
+            record.outcome_consumed = false;
+            record.updated_at_ms = timestamp;
+            record.ended_at_ms = Some(timestamp);
+            upsert_assignment_record(&mut transaction, &record).await?;
+            transaction.commit().await?;
+            Ok(true)
+        })
+        .await
     }
 
     pub(crate) async fn mark_subagent_outcomes_consumed(
@@ -182,21 +191,23 @@ impl LocalEventStore {
         if handles.is_empty() {
             return Ok(());
         }
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let mut transaction = immediate_transaction(&mut db).await?;
-        let timestamp = now_ms()?;
-        for handle in handles {
-            toasty::sql::statement(
-                "UPDATE subagent_assignments SET outcome_consumed = 1, updated_at_ms = ?1 WHERE handle = ?2",
-            )
-            .bind(timestamp)
-            .bind(handle)
-            .exec(&mut transaction)
-            .await?;
-        }
-        transaction.commit().await?;
-        Ok(())
+        let handles = handles.to_vec();
+        self.write_exclusively(async move |mut db| {
+            let mut transaction = immediate_transaction(&mut db).await?;
+            let timestamp = now_ms()?;
+            for handle in handles {
+                toasty::sql::statement(
+                    "UPDATE subagent_assignments SET outcome_consumed = 1, updated_at_ms = ?1 WHERE handle = ?2",
+                )
+                .bind(timestamp)
+                .bind(handle)
+                .exec(&mut transaction)
+                .await?;
+            }
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
     pub(crate) async fn child_orchestration_events(

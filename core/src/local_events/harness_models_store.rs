@@ -55,9 +55,11 @@ impl LocalEventStore {
         harness_id: &str,
         models: Vec<SessionModel>,
     ) -> anyhow::Result<()> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        replace_harness_models_tx(&mut db, harness_id.to_owned(), models).await?;
+        let harness_id = harness_id.to_owned();
+        self.write_exclusively(async move |mut db| {
+            replace_harness_models_tx(&mut db, harness_id, models).await
+        })
+        .await?;
         self.changes.send_replace(());
         Ok(())
     }
@@ -93,9 +95,11 @@ impl LocalEventStore {
         harness_id: &str,
         options: Vec<SessionConfigChoice>,
     ) -> anyhow::Result<()> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        replace_harness_effort_options_tx(&mut db, harness_id.to_owned(), options).await?;
+        let harness_id = harness_id.to_owned();
+        self.write_exclusively(async move |mut db| {
+            replace_harness_effort_options_tx(&mut db, harness_id, options).await
+        })
+        .await?;
         self.changes.send_replace(());
         Ok(())
     }
@@ -160,14 +164,11 @@ impl LocalEventStore {
             !harness_id.trim().is_empty() && !model_id.trim().is_empty(),
             "model effort option keys must not be empty"
         );
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        replace_harness_model_effort_options_tx(
-            &mut db,
-            harness_id.trim().to_owned(),
-            model_id.trim().to_owned(),
-            options,
-        )
+        let harness_id = harness_id.trim().to_owned();
+        let model_id = model_id.trim().to_owned();
+        self.write_exclusively(async move |mut db| {
+            replace_harness_model_effort_options_tx(&mut db, harness_id, model_id, options).await
+        })
         .await?;
         self.changes.send_replace(());
         Ok(())

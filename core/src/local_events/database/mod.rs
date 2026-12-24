@@ -153,11 +153,33 @@ impl LocalEventStore {
             return;
         }
         let _ = self.flush_pending_writes().await;
-        let _guard = self.writer.lock().await;
-        let mut db = self.db.clone();
-        let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
-            .exec(&mut db)
+        let _ = self
+            .write_exclusively(async move |mut db| {
+                toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
+                    .exec(&mut db)
+                    .await?;
+                Ok(())
+            })
             .await;
+    }
+
+    pub(super) async fn write_exclusively<Output, Operation, Running>(
+        &self,
+        operation: Operation,
+    ) -> anyhow::Result<Output>
+    where
+        Operation: FnOnce(toasty::Db) -> Running + Send + 'static,
+        Running: Future<Output = anyhow::Result<Output>> + Send + 'static,
+        Output: Send + 'static,
+    {
+        let writer = Arc::clone(&self.writer);
+        let db = self.db();
+        tokio::spawn(async move {
+            let _guard = writer.lock_owned().await;
+            operation(db).await
+        })
+        .await
+        .map_err(|error| anyhow!("local store write stopped: {error}"))?
     }
 
     pub async fn flush_pending_writes(&self) -> anyhow::Result<()> {

@@ -233,66 +233,11 @@ impl LocalEventStore {
                 progress_snapshots.insert(record.handle.clone(), snapshot);
             }
         }
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let mut transaction = super::database::immediate_transaction(&mut db).await?;
-        if !session_exists(&mut transaction, &key).await? {
-            return Ok(());
-        }
-        let rows = toasty::sql::query(RECONCILIATION_SQL)
-            .bind(key.as_str())
-            .exec(&mut transaction)
+        let committed = self
+            .write_exclusively(move |db| {
+                reconcile_session(db, logical_session_id, progress_snapshots)
+            })
             .await?;
-        let mut pending = PendingReconciliation::default();
-        for row in &rows {
-            let fields = row
-                .as_record()
-                .ok_or_else(|| anyhow!("reconciliation row is not a record"))?;
-            let payload = fields
-                .fields
-                .get(2)
-                .and_then(crate::db::value_as_string)
-                .ok_or_else(|| anyhow!("reconciliation event payload is not text"))?;
-            let event = serde_json::from_str::<Event>(&payload)
-                .map_err(|_| anyhow!("stored session event is invalid"))?;
-            pending.apply(event);
-        }
-        let orphaned = orphan_running_assignments_tx(&mut transaction, &key, |record| {
-            crate::orchestration::policy::orphaned_summary(
-                record.worker_name.as_str(),
-                progress_snapshots
-                    .get(&record.handle)
-                    .map(std::string::String::as_str),
-            )
-            .unwrap_or_default()
-        })
-        .await?;
-        let events = pending.events(&orphaned);
-        if events.is_empty() {
-            transaction.commit().await?;
-            return Ok(());
-        }
-        ensure!(
-            events
-                .iter()
-                .all(|event| !matches!(event, Event::SessionCreated)),
-            "SessionCreated is only written by create"
-        );
-        let mut last_seq = latest_seq(&mut transaction, &key).await?;
-        let mut committed = Vec::new();
-        for event in events {
-            last_seq = last_seq
-                .checked_add(1)
-                .ok_or_else(|| anyhow!("session event sequence overflow"))?;
-            let event = acpc_protocol::events::SessionEvent {
-                logical_session_id,
-                seq: last_seq,
-                event,
-            };
-            insert_event(&mut transaction, &key, &event).await?;
-            committed.push(event);
-        }
-        transaction.commit().await?;
         if !committed.is_empty() {
             let batch: std::sync::Arc<[acpc_protocol::events::SessionEvent]> =
                 committed.clone().into();
@@ -315,4 +260,71 @@ impl LocalEventStore {
         }
         Ok(())
     }
+}
+
+async fn reconcile_session(
+    mut db: toasty::Db,
+    logical_session_id: Uuid,
+    progress_snapshots: HashMap<String, String>,
+) -> anyhow::Result<Vec<acpc_protocol::events::SessionEvent>> {
+    let key = logical_session_id.to_string();
+    let mut transaction = super::database::immediate_transaction(&mut db).await?;
+    if !session_exists(&mut transaction, &key).await? {
+        return Ok(Vec::new());
+    }
+    let rows = toasty::sql::query(RECONCILIATION_SQL)
+        .bind(key.as_str())
+        .exec(&mut transaction)
+        .await?;
+    let mut pending = PendingReconciliation::default();
+    for row in &rows {
+        let fields = row
+            .as_record()
+            .ok_or_else(|| anyhow!("reconciliation row is not a record"))?;
+        let payload = fields
+            .fields
+            .get(2)
+            .and_then(crate::db::value_as_string)
+            .ok_or_else(|| anyhow!("reconciliation event payload is not text"))?;
+        let event = serde_json::from_str::<Event>(&payload)
+            .map_err(|_| anyhow!("stored session event is invalid"))?;
+        pending.apply(event);
+    }
+    let orphaned = orphan_running_assignments_tx(&mut transaction, &key, |record| {
+        crate::orchestration::policy::orphaned_summary(
+            record.worker_name.as_str(),
+            progress_snapshots
+                .get(&record.handle)
+                .map(std::string::String::as_str),
+        )
+        .unwrap_or_default()
+    })
+    .await?;
+    let events = pending.events(&orphaned);
+    if events.is_empty() {
+        transaction.commit().await?;
+        return Ok(Vec::new());
+    }
+    ensure!(
+        events
+            .iter()
+            .all(|event| !matches!(event, Event::SessionCreated)),
+        "SessionCreated is only written by create"
+    );
+    let mut last_seq = latest_seq(&mut transaction, &key).await?;
+    let mut committed = Vec::new();
+    for event in events {
+        last_seq = last_seq
+            .checked_add(1)
+            .ok_or_else(|| anyhow!("session event sequence overflow"))?;
+        let event = acpc_protocol::events::SessionEvent {
+            logical_session_id,
+            seq: last_seq,
+            event,
+        };
+        insert_event(&mut transaction, &key, &event).await?;
+        committed.push(event);
+    }
+    transaction.commit().await?;
+    Ok(committed)
 }
