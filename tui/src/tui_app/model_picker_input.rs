@@ -8,7 +8,7 @@ fn selected_effort(picker: &ModelPickerState) -> Option<String> {
     picker
         .effort_options
         .get(picker.effort_selected)
-        .map(|choice| choice.value.clone())
+        .and_then(|choice| (!choice.value.is_empty()).then(|| choice.value.clone()))
 }
 
 pub fn apply_model_picker_choice(
@@ -24,14 +24,8 @@ pub fn apply_model_picker_choice(
                 && let crate::tui_app::overlay_state::Overlay::Tiers(screen) =
                     return_overlay.as_mut()
             {
-                let changed = screen.draft.model(tier) != chosen_id;
                 screen.draft.set_model(tier, chosen_id);
-                if changed {
-                    screen.draft.set_effort(tier, String::new());
-                }
-                if let Some(effort) = effort {
-                    screen.draft.set_effort(tier, effort);
-                }
+                screen.draft.set_effort(tier, effort.unwrap_or_default());
             }
             UiAction::None
         }
@@ -48,14 +42,8 @@ pub fn apply_model_picker_choice(
                         effort: String::new(),
                     }
                 });
-                let changed = entry.model != chosen_id;
                 entry.model = chosen_id;
-                if changed {
-                    entry.effort = String::new();
-                }
-                if let Some(effort) = effort {
-                    entry.effort = effort;
-                }
+                entry.effort = effort.unwrap_or_default();
             }
             UiAction::None
         }
@@ -67,7 +55,7 @@ pub fn apply_model_picker_choice(
                 && let Some(form) = connect.form.as_mut()
             {
                 form.default_model.set_value(chosen_id);
-                form.default_effort = effort;
+                form.default_effort = Some(effort.unwrap_or_default());
             }
             UiAction::None
         }
@@ -179,10 +167,12 @@ pub fn handle_model_picker_key(
             } else {
                 (picker.effort_selected + 1).min(picker.effort_options.len() - 1)
             };
-            if let (Some(model_id), Some(effort)) =
-                (picker.highlighted_model_id(), selected_effort(picker))
-            {
-                picker.model_efforts.insert(model_id, effort);
+            if let Some(model_id) = picker.highlighted_model_id() {
+                if let Some(effort) = selected_effort(picker) {
+                    picker.model_efforts.insert(model_id, effort);
+                } else {
+                    picker.model_efforts.remove(&model_id);
+                }
             }
             UiAction::None
         }

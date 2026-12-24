@@ -95,7 +95,11 @@ pub fn spawn_apply_fusion(
                     let model = default_model
                         .as_deref()
                         .unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
-                    store.set_model_effort(harness_id, model, effort).await?;
+                    if effort.trim().is_empty() {
+                        store.clear_model_effort(harness_id, model).await?;
+                    } else {
+                        store.set_model_effort(harness_id, model, effort).await?;
+                    }
                 }
             }
             let mut switched_to = None;
@@ -119,6 +123,7 @@ pub fn spawn_apply_fusion(
                 }
                 if model_error.is_none()
                     && let Some(effort) = apply.lead_effort.as_deref()
+                    && !effort.trim().is_empty()
                     && let Err(error) = live.set_thought_level(effort.to_owned()).await
                 {
                     model_error = Some(t!(app::EFFORT_APPLY_FAILED, error = error).into_owned());

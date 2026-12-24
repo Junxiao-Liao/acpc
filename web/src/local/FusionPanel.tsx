@@ -1,7 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import type { Harness, DelegationPolicy, LocalSettings, TierMode } from './api'
+import type {
+  DelegationPolicy,
+  Harness,
+  LocalSettings,
+  TierMode,
+  TierPreferencesInput,
+  TierTarget,
+} from './api'
 import { errorMessage, requireData, requireSuccess } from './api'
 import { STRINGS } from '../strings'
 
@@ -36,19 +43,50 @@ export function FusionPanel({
   const [includeSessionBrief, setIncludeSessionBrief] = useState(settings.delegation_include_session_brief ?? true)
   const [leadHarness, setLeadHarness] = useState(settings.lead_harness ?? fallback)
   const [leadModel, setLeadModel] = useState(settings.lead_model ?? '')
+  const [leadEffort, setLeadEffort] = useState('')
   const [middleHarness, setMiddleHarness] = useState(settings.middle_harness ?? fallback)
   const [middleModel, setMiddleModel] = useState(settings.middle_model ?? '')
+  const [middleEffort, setMiddleEffort] = useState('')
   const [workerHarness, setWorkerHarness] = useState(settings.worker_harness ?? fallback)
   const [workerModel, setWorkerModel] = useState(settings.worker_model ?? '')
+  const [workerEffort, setWorkerEffort] = useState('')
+  const [tierTargets, setTierTargets] = useState<TierTarget[]>([])
   const [harnessDraftModels, setHarnessDraftModels] = useState<Record<string, string>>({})
   const [status, setStatus] = useState('')
   const [busyAction, setBusyAction] = useState<string | null>(null)
 
   const busy = busyAction !== null
 
+  const loadTierTargets = useCallback(async (): Promise<TierTarget[]> => {
+    if (api === undefined) return []
+    try {
+      return requireData(requireSuccess(await api.tierTargets())).targets
+    } catch {
+      return []
+    }
+  }, [api])
+
   useEffect(() => {
     setTab(initialTab)
   }, [initialTab])
+
+  useEffect(() => {
+    let cancelled = false
+    void loadTierTargets().then((targets) => {
+      if (!cancelled) setTierTargets(targets)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [loadTierTargets])
+
+  useEffect(() => {
+    const savedEffort = (tier: TierTarget['tier']) =>
+      tierTargets.find((target) => target.tier === tier)?.effort ?? ''
+    setLeadEffort(savedEffort('lead'))
+    setMiddleEffort(savedEffort('middle'))
+    setWorkerEffort(savedEffort('worker'))
+  }, [tierTargets])
 
   useEffect(() => {
     const valid = (id: string | null) =>
@@ -77,6 +115,31 @@ export function FusionPanel({
   const inheritedPlaceholder = (id: string) => {
     const def = harnessById(id)?.default_model
     return def ? STRINGS.settings.fusion.inherits(def) : STRINGS.settings.fusion.agentDefault
+  }
+  const effortOptionsFor = (harnessId: string, modelId: string) => {
+    const harness = harnessById(harnessId)
+    const explicit = modelId.trim()
+    const effectiveModel = explicit !== '' ? explicit : (harness?.default_model ?? '')
+    const modelOptions =
+      effectiveModel !== '' ? harness?.model_effort_options?.[effectiveModel] : undefined
+    return modelOptions !== undefined && modelOptions.length > 0
+      ? modelOptions
+      : (harness?.effort_options ?? [])
+  }
+  const changeLeadHarness = (value: string) => {
+    setLeadHarness(value)
+    setLeadModel('')
+    setLeadEffort('')
+  }
+  const changeMiddleHarness = (value: string) => {
+    setMiddleHarness(value)
+    setMiddleModel('')
+    setMiddleEffort('')
+  }
+  const changeWorkerHarness = (value: string) => {
+    setWorkerHarness(value)
+    setWorkerModel('')
+    setWorkerEffort('')
   }
 
   const consumerFlagged = harnesses
@@ -145,6 +208,36 @@ export function FusionPanel({
     }
   }
 
+  const saveTierPreference = async (
+    tier: TierPreferencesInput['tier'],
+    harnessId: string,
+    model: string,
+    effort: string,
+  ) => {
+    if (api === undefined || harnessId.trim() === '') return
+    const modelId = emptyToNull(model)
+    const thoughtLevel = emptyToNull(effort)
+    const target = tierTargets.find(
+      (candidate) => candidate.tier === tier && candidate.harness_id === harnessId,
+    )
+    const hasSavedValues =
+      target !== undefined &&
+      ((target.model_id ?? null) !== null || (target.effort ?? null) !== null)
+    if (modelId === null && thoughtLevel === null && !hasSavedValues) return
+    const body: TierPreferencesInput = {
+      tier,
+      harness_id: harnessId,
+    }
+    if (target?.revision !== undefined) body.expected_revision = target.revision
+    if (modelId !== null) body.model_id = modelId
+    if (thoughtLevel !== null) {
+      body.thought_level = thoughtLevel
+    } else if ((target?.effort ?? null) !== null) {
+      body.thought_level = ''
+    }
+    requireSuccess(await api.setTierPreferences(body))
+  }
+
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (api === undefined || busy) return
@@ -166,6 +259,15 @@ export function FusionPanel({
         allow_automated_workers: tierMode !== 'solo',
       }
       requireSuccess(await api.saveSettings(next))
+      await saveTierPreference('lead', leadHarness, leadModel, leadEffort)
+      if (tierMode === 'three_tier') {
+        await saveTierPreference('middle', middleHarness, middleModel, middleEffort)
+      }
+      if (tierMode !== 'solo') {
+        await saveTierPreference('worker', workerHarness, workerModel, workerEffort)
+      }
+      const targets = await loadTierTargets()
+      setTierTargets(targets)
       await onSaved()
       setStatus(STRINGS.settings.fusion.savedTierSettings)
     } catch (error) {
@@ -215,6 +317,45 @@ export function FusionPanel({
               {busyAction === `probe:${h.id}` ? STRINGS.settings.fusion.probing : STRINGS.settings.fusion.probeButton(models.length)}
             </button>
           )}
+        </div>
+      </>
+    )
+  }
+
+  const renderEffortInput = (
+    inputId: string,
+    label: string,
+    harnessId: string,
+    modelId: string,
+    value: string,
+    onChange: (val: string) => void,
+  ) => {
+    const options = effortOptionsFor(harnessId, modelId).filter(
+      (option) => option.value.trim() !== '',
+    )
+    const hasCurrent = value !== '' && options.some((option) => option.value === value)
+    return (
+      <>
+        <label htmlFor={inputId}>
+          {STRINGS.settings.fusion.tierEffortLabel(label, harnessId)}
+        </label>
+        <div className="model-field-row">
+          <select
+            id={inputId}
+            value={value}
+            disabled={busy || (options.length === 0 && value === '')}
+            onChange={(e) => onChange(e.currentTarget.value)}
+          >
+            <option value="">{STRINGS.settings.fusion.defaultEffort}</option>
+            {value !== '' && !hasCurrent && <option value={value}>{value}</option>}
+            {options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.name !== option.value
+                  ? STRINGS.settings.fusion.effortDisplayName(option.name, option.value)
+                  : option.name}
+              </option>
+            ))}
+          </select>
         </div>
       </>
     )
@@ -378,7 +519,7 @@ export function FusionPanel({
           <select
             id="fusion-lead"
             value={leadHarness}
-            onChange={(e) => setLeadHarness(e.currentTarget.value)}
+            onChange={(e) => changeLeadHarness(e.currentTarget.value)}
           >
             {harnesses.map((h) => (
               <option key={h.id} value={h.id}>
@@ -387,6 +528,14 @@ export function FusionPanel({
             ))}
           </select>
           {renderModelInput('fusion-lead-model', STRINGS.settings.fusion.leadModelOverride, leadHarness, leadModel, setLeadModel)}
+          {renderEffortInput(
+            'fusion-lead-effort',
+            STRINGS.settings.fusion.leadEffort,
+            leadHarness,
+            leadModel,
+            leadEffort,
+            setLeadEffort,
+          )}
 
           {tierMode === 'three_tier' && (
             <>
@@ -394,7 +543,7 @@ export function FusionPanel({
               <select
                 id="fusion-middle"
                 value={middleHarness}
-                onChange={(e) => setMiddleHarness(e.currentTarget.value)}
+                onChange={(e) => changeMiddleHarness(e.currentTarget.value)}
               >
                 {harnesses.map((h) => (
                   <option key={h.id} value={h.id}>
@@ -409,6 +558,14 @@ export function FusionPanel({
                 middleModel,
                 setMiddleModel,
               )}
+              {renderEffortInput(
+                'fusion-middle-effort',
+                STRINGS.settings.fusion.middleEffort,
+                middleHarness,
+                middleModel,
+                middleEffort,
+                setMiddleEffort,
+              )}
             </>
           )}
 
@@ -418,7 +575,7 @@ export function FusionPanel({
               <select
                 id="fusion-worker"
                 value={workerHarness}
-                onChange={(e) => setWorkerHarness(e.currentTarget.value)}
+                onChange={(e) => changeWorkerHarness(e.currentTarget.value)}
               >
                 {harnesses.map((h) => (
                   <option key={h.id} value={h.id}>
@@ -432,6 +589,14 @@ export function FusionPanel({
                 workerHarness,
                 workerModel,
                 setWorkerModel,
+              )}
+              {renderEffortInput(
+                'fusion-worker-effort',
+                STRINGS.settings.fusion.workerEffort,
+                workerHarness,
+                workerModel,
+                workerEffort,
+                setWorkerEffort,
               )}
               {consumerFlagged.length > 0 && (
                 <p className="catalog-notice" role="status">

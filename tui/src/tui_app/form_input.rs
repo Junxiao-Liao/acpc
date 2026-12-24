@@ -21,6 +21,7 @@ pub fn handle_form_paste(form: &mut FormState, text: &str) {
             }
         }
         FormLayout::Questions(qform) => {
+            qform.follow_focus = true;
             let focus = qform.focus;
             let mut next_focus = focus;
             if let Some(item) = qform.current_item_mut() {
@@ -74,10 +75,16 @@ pub fn handle_form_key(
     keep_overlay: &mut bool,
 ) -> UiAction {
     if key.code != KeyCode::Enter {
-        if !form.error.is_empty() && state.notice == form.error {
+        let had_error = !form.error.is_empty();
+        if had_error && state.notice == form.error {
             state.notice.clear();
         }
         form.error.clear();
+        if had_error
+            && let FormLayout::Questions(qform) = &mut form.layout
+        {
+            qform.scroll = 0;
+        }
     }
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('f') {
         *keep_overlay = false;
@@ -112,7 +119,7 @@ pub fn handle_form_key(
     }
 }
 
-fn submit_form(form: &mut FormState, state: &mut TuiState) -> UiAction {
+pub(crate) fn submit_form(form: &mut FormState, state: &mut TuiState) -> UiAction {
     match form.build_answer() {
         Ok((content, notes)) => {
             form.resolving = true;
@@ -126,6 +133,10 @@ fn submit_form(form: &mut FormState, state: &mut TuiState) -> UiAction {
         }
         Err(message) => {
             form.error = message.clone();
+            if let FormLayout::Questions(qform) = &mut form.layout {
+                qform.scroll = 0;
+                qform.follow_focus = false;
+            }
             state.notice = message;
             UiAction::None
         }
@@ -147,6 +158,7 @@ fn handle_question_form_key(form: &mut FormState, state: &mut TuiState, key: Key
     let FormLayout::Questions(qform) = &mut form.layout else {
         return UiAction::None;
     };
+    qform.follow_focus = true;
     if qform.is_in_review() {
         return handle_review_key(form, state, key, in_grace);
     }

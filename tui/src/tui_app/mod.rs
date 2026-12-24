@@ -385,6 +385,8 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             state.turn_started_at = None;
             state.queued_count = 0;
             state.pending_permissions.clear();
+            state.approval_selected = 0;
+            state.approval_scroll = 0;
             state.pending_forms.clear();
             state.session_connected = false;
             dirty = true;

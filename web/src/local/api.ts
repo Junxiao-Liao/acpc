@@ -3,6 +3,7 @@ import type { PermissionDecision, PermissionStatus } from '../hosted/permissions
 import { STRINGS } from '../strings'
 import type {
   ModelSearchResult,
+  SessionConfigChoice,
   SessionControls,
   SessionEvent,
   SessionModel,
@@ -36,8 +37,13 @@ export type Harness = {
   consumer_subscription: boolean
   default_model: string | null
   models?: SessionModel[]
+  effort_options?: SessionConfigChoice[]
+  model_effort_options?: Record<string, SessionConfigChoice[]>
 }
-export type HarnessInput = Omit<Harness, 'id' | 'models'>
+export type HarnessInput = Omit<
+  Harness,
+  'id' | 'models' | 'effort_options' | 'model_effort_options'
+>
 export type RegistryResolution =
   | { kind: 'local_binary'; command: string; args: string[] }
   | {
@@ -102,6 +108,8 @@ export type HarnessProbeReply =
       summary: string
       models?: SessionModel[]
       current_model?: string | null
+      effort_options?: SessionConfigChoice[]
+      current_effort?: string | null
       session_note?: string | null
       resolved_command?: string
       resolved_args?: string[]

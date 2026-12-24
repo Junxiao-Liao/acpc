@@ -37,7 +37,7 @@ pub fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> Fusio
             Some((
                 id.clone(),
                 non_empty(&draft_default.model),
-                non_empty(&draft_default.effort),
+                Some(draft_default.effort.trim().to_owned()),
             ))
         })
         .collect();
@@ -51,18 +51,16 @@ pub fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> Fusio
     FusionApply {
         tier_mode: draft.tier_mode,
         lead_harness: draft.lead_harness.clone(),
-        lead_effort: non_empty(&draft.lead_effort),
+        lead_effort: Some(draft.lead_effort.trim().to_owned()),
         lead_model,
         middle_harness: (draft.tier_mode == TierMode::ThreeTier)
             .then(|| draft.middle_harness.clone()),
         middle_effort: (draft.tier_mode == TierMode::ThreeTier)
-            .then(|| non_empty(&draft.middle_effort))
-            .flatten(),
+            .then(|| draft.middle_effort.trim().to_owned()),
         middle_model,
         worker_harness: (draft.tier_mode != TierMode::Solo).then(|| draft.worker_harness.clone()),
         worker_effort: (draft.tier_mode != TierMode::Solo)
-            .then(|| non_empty(&draft.worker_effort))
-            .flatten(),
+            .then(|| draft.worker_effort.trim().to_owned()),
         worker_model,
         delegation_policy: draft.delegation_policy,
         delegation_timeout_secs: draft.delegation_timeout_secs,
@@ -78,25 +76,6 @@ pub fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     };
     let has_live = state.session_connected;
 
-    if screen.pending_discard {
-        match key.code {
-            KeyCode::Enter => {
-                return UiAction::None;
-            }
-            KeyCode::Esc => {
-                screen.pending_discard = false;
-                screen.status.clear();
-                screen.status_is_error = false;
-                state.overlay = Some(Overlay::Tiers(screen));
-                return UiAction::None;
-            }
-            _ => {
-                state.overlay = Some(Overlay::Tiers(screen));
-                return UiAction::None;
-            }
-        }
-    }
-
     if key.code == KeyCode::Esc {
         if !screen.loading && state.cancel_pending_op() {
             state.overlay = Some(Overlay::Tiers(screen));
@@ -107,11 +86,7 @@ pub fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             return UiAction::None;
         }
         if screen.dirty() {
-            screen.pending_discard = true;
-            screen.status = t!(tiers::DISCARD_UNSAVED).into_owned();
-            screen.status_is_error = true;
-            state.overlay = Some(Overlay::Tiers(screen));
-            return UiAction::None;
+            return UiAction::ApplyFusion(build_fusion_apply(&screen, has_live));
         }
         return UiAction::None;
     }
@@ -127,25 +102,7 @@ pub fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
         return UiAction::None;
     }
 
-    match key.code {
-        KeyCode::Tab => {
-            screen.section = screen.section.next();
-            screen.focused = 0;
-            screen.clamp_focus_for(has_live);
-            state.overlay = Some(Overlay::Tiers(screen));
-            return UiAction::None;
-        }
-        KeyCode::BackTab => {
-            screen.section = screen.section.previous();
-            screen.focused = 0;
-            screen.clamp_focus_for(has_live);
-            state.overlay = Some(Overlay::Tiers(screen));
-            return UiAction::None;
-        }
-        _ => {}
-    }
-
-    let rows = screen.rows(screen.section, has_live);
+    let rows = screen.rows();
     if rows.is_empty() {
         state.overlay = Some(Overlay::Tiers(screen));
         return UiAction::None;
@@ -174,13 +131,13 @@ pub fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
             screen.focused = count - 1;
         }
         KeyCode::Left => {
-            step_row_value(&mut screen, focused, -1, &rows);
+            step_row_value(&mut screen, focused, -1);
         }
         KeyCode::Right => {
-            step_row_value(&mut screen, focused, 1, &rows);
+            step_row_value(&mut screen, focused, 1);
         }
         KeyCode::Enter | KeyCode::Char(' ') => {
-            let action = activate_row(&mut screen, focused, has_live);
+            let action = activate_row(&mut screen, focused);
             if let TiersKeyOutcome::Picker(picker) = action {
                 let probe = picker.loading.then(|| picker.harness_id.clone());
                 let probe_model = picker.highlighted_model_id();
@@ -281,7 +238,7 @@ pub fn step_tier_harness(screen: &mut TiersScreen, tier: Tier, delta: isize) {
     set_tier_harness(screen, tier, next.to_owned());
 }
 
-fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize, rows: &[TiersRow]) {
+fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize) {
     match row {
         TiersRow::Mode => {
             let modes = [TierMode::Solo, TierMode::TwoTier, TierMode::ThreeTier];
@@ -340,21 +297,11 @@ fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize, rows: &
                 default.effort = next.to_owned();
             }
         }
-        TiersRow::Save | TiersRow::SaveApply
-            if rows.contains(&TiersRow::Save) && rows.contains(&TiersRow::SaveApply) =>
-        {
-            screen.focused = if row == TiersRow::Save {
-                rows.iter().position(|r| *r == TiersRow::SaveApply).unwrap()
-            } else {
-                rows.iter().position(|r| *r == TiersRow::Save).unwrap()
-            };
-        }
-        TiersRow::Save | TiersRow::SaveApply => {}
         _ => {}
     }
 }
 
-fn activate_row(screen: &mut TiersScreen, row: TiersRow, has_live: bool) -> TiersKeyOutcome {
+fn activate_row(screen: &mut TiersScreen, row: TiersRow) -> TiersKeyOutcome {
     match row {
         TiersRow::Mode => {
             let modes = [TierMode::Solo, TierMode::TwoTier, TierMode::ThreeTier];
@@ -396,7 +343,7 @@ fn activate_row(screen: &mut TiersScreen, row: TiersRow, has_live: bool) -> Tier
             TiersKeyOutcome::Picker(picker)
         }
         TiersRow::TierEffort(tier) => {
-            step_row_value(screen, row, 1, &[]);
+            step_row_value(screen, row, 1);
             TiersKeyOutcome::None
         }
         TiersRow::DefaultModel(index) => {
@@ -407,7 +354,7 @@ fn activate_row(screen: &mut TiersScreen, row: TiersRow, has_live: bool) -> Tier
             TiersKeyOutcome::Picker(picker)
         }
         TiersRow::DefaultEffort(index) => {
-            step_row_value(screen, TiersRow::DefaultEffort(index), 1, &[]);
+            step_row_value(screen, TiersRow::DefaultEffort(index), 1);
             TiersKeyOutcome::None
         }
         TiersRow::ProbeModels(index) => {
@@ -420,13 +367,6 @@ fn activate_row(screen: &mut TiersScreen, row: TiersRow, has_live: bool) -> Tier
                 harness: harness.clone(),
                 in_form: false,
             })
-        }
-        TiersRow::Save => {
-            TiersKeyOutcome::Action(UiAction::ApplyFusion(build_fusion_apply(screen, false)))
-        }
-        TiersRow::SaveApply => {
-            let _ = has_live;
-            TiersKeyOutcome::Action(UiAction::ApplyFusion(build_fusion_apply(screen, true)))
         }
     }
 }
@@ -478,12 +418,12 @@ pub(crate) fn build_tier_model_picker(
     let current = screen.draft.model(tier);
     let model = non_empty(current).unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
     if let Some(effort) = non_empty(screen.draft.effort(tier)) {
-        model_efforts.insert(model, effort);
+        model_efforts.insert(model.clone(), effort);
     } else if let Some(effort) = screen.harness_current_effort.get(harness_id).cloned() {
         let has_saved_effort = model_efforts.contains_key(&model)
             || model_efforts.contains_key(DEFAULT_MODEL_EFFORT_KEY);
         if !has_saved_effort {
-            model_efforts.insert(model, effort);
+            model_efforts.insert(model.clone(), effort);
         }
     }
     let mut picker = ModelPickerState {

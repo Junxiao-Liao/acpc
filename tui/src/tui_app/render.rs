@@ -10,7 +10,9 @@ use rust_i18n::t;
 use crate::strings::{app, bridge};
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::render_approval::{approval_height_for, render_approval_card};
+use crate::tui_app::render_approval::{
+    ApprovalRenderState, approval_height_for, render_approval_card,
+};
 use crate::tui_app::render_overlays::render_overlay;
 use crate::tui_app::render_popups::{render_file_popup, render_slash_popup};
 use crate::tui_app::render_transcript::render_body;
@@ -21,7 +23,7 @@ use crate::tui_app::theme::{
     text_faint_color, text_muted_color, text_muted_style, text_strong_style, tool_color,
     warn_color,
 };
-use crate::tui_app::ui_chrome::{HitMap, HitTarget};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone};
 use crate::tui_app::ui_hover::apply_hover_highlight;
 
 pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics) {
@@ -123,8 +125,12 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
                 approval_area,
                 card,
                 approval_actor.as_deref(),
-                state.approval_selected,
-                state.approval_in_grace(),
+                ApprovalRenderState {
+                    selected: state.approval_selected,
+                    in_grace: state.approval_in_grace(),
+                    scroll: state.approval_scroll,
+                    scrollbar_dragging: state.active_scrollbar_drag == Some(ScrollZone::Approval),
+                },
                 &mut metrics.hit_map,
             );
         }
@@ -270,6 +276,201 @@ pub(crate) fn truncate_width(text: &str, width: usize) -> String {
     out
 }
 
+fn tier_preference<'a>(
+    state: &'a TuiState,
+    tier: acpc_protocol::orchestration::Tier,
+    harness: &str,
+) -> Option<&'a acpc_core::TierPreferenceValues> {
+    state
+        .cached_setup
+        .as_ref()?
+        .tier_preferences
+        .iter()
+        .find(|((pref_tier, pref_harness), _)| {
+            *pref_tier == tier && pref_harness.as_str() == harness
+        })
+        .map(|(_, values)| values)
+}
+
+fn configured_tier_model<'a>(
+    state: &'a TuiState,
+    tier: acpc_protocol::orchestration::Tier,
+    harness: &str,
+    active: Option<&'a str>,
+) -> Option<&'a str> {
+    active
+        .filter(|model| !model.is_empty())
+        .or_else(|| {
+            tier_preference(state, tier, harness)
+                .and_then(|preference| preference.model_id.as_deref())
+                .filter(|model| !model.is_empty())
+        })
+        .or_else(|| {
+            let settings = &state.cached_setup.as_ref()?.settings;
+            let (configured_harness, model) = match tier {
+                acpc_protocol::orchestration::Tier::Lead => {
+                    (&settings.lead_harness, &settings.lead_model)
+                }
+                acpc_protocol::orchestration::Tier::Middle => {
+                    (&settings.middle_harness, &settings.middle_model)
+                }
+                acpc_protocol::orchestration::Tier::Worker => {
+                    (&settings.worker_harness, &settings.worker_model)
+                }
+            };
+            (configured_harness.as_deref() == Some(harness))
+                .then(|| model.as_deref())
+                .flatten()
+                .filter(|value| !value.is_empty())
+        })
+}
+
+fn harness_default_model<'a>(state: &'a TuiState, harness: &str) -> Option<&'a str> {
+    state
+        .cached_setup
+        .as_ref()?
+        .harnesses
+        .iter()
+        .find(|(id, _)| id.as_str() == harness)
+        .and_then(|(_, harness)| harness.default_model())
+}
+
+fn configured_tier_effort<'a>(
+    state: &'a TuiState,
+    tier: acpc_protocol::orchestration::Tier,
+    harness: &str,
+) -> Option<&'a str> {
+    tier_preference(state, tier, harness)
+        .and_then(|preference| preference.effort.as_deref())
+        .filter(|effort| !effort.is_empty())
+}
+
+fn short_model_id(model: &str) -> &str {
+    model
+        .rsplit('/')
+        .next()
+        .filter(|part| !part.is_empty())
+        .unwrap_or(model)
+}
+
+fn compact_endpoint(harness: &str, model: Option<&str>, effort: Option<&str>) -> String {
+    let mut out = harness.to_owned();
+    if let Some(model) = model.filter(|value| !value.is_empty()) {
+        out.push(':');
+        out.push_str(short_model_id(model));
+    }
+    if let Some(effort) = effort.filter(|value| !value.is_empty()) {
+        out.push('/');
+        out.push_str(effort);
+    }
+    out
+}
+
+fn compact_topology_label(state: &TuiState) -> Option<String> {
+    let settings = state
+        .cached_setup
+        .as_ref()
+        .map(|snapshot| &snapshot.settings);
+    let lead_harness = if state.harness.is_empty() {
+        settings.and_then(|settings| settings.lead_harness.as_deref())?
+    } else {
+        state.harness.as_str()
+    };
+    if lead_harness.is_empty() {
+        return None;
+    }
+    let active_lead_model = state.controls.current_model.as_deref();
+    let configured_lead_model = configured_tier_model(
+        state,
+        acpc_protocol::orchestration::Tier::Lead,
+        lead_harness,
+        None,
+    );
+    let mut lead_model = configured_tier_model(
+        state,
+        acpc_protocol::orchestration::Tier::Lead,
+        lead_harness,
+        active_lead_model,
+    );
+    if configured_lead_model.is_none()
+        && active_lead_model.is_some()
+        && active_lead_model == harness_default_model(state, lead_harness)
+    {
+        lead_model = None;
+    }
+    let current_effort = state
+        .controls
+        .thought_level_option()
+        .and_then(|option| option.current_value_str())
+        .filter(|effort| !effort.is_empty());
+    let baseline_effort = state
+        .cached_setup
+        .as_ref()
+        .and_then(|snapshot| snapshot.harness_current_effort.get(lead_harness))
+        .map(String::as_str);
+    let live_effort = current_effort.filter(|effort| baseline_effort != Some(*effort));
+    let lead_effort = live_effort.or_else(|| {
+        configured_tier_effort(
+            state,
+            acpc_protocol::orchestration::Tier::Lead,
+            lead_harness,
+        )
+    });
+    let mut parts = vec![compact_endpoint(lead_harness, lead_model, lead_effort)];
+
+    let active = state.orchestration.as_ref();
+    let mut middle_harness = active.and_then(|active| active.middle.as_deref());
+    let mut worker_harness = active.map(|active| active.worker.as_str());
+    if worker_harness.is_none()
+        && let Some(settings) = settings
+    {
+        if settings.tier_mode != acpc_core::TierMode::Solo {
+            worker_harness = settings
+                .worker_harness
+                .as_deref()
+                .filter(|harness| !harness.is_empty());
+        }
+        if settings.tier_mode == acpc_core::TierMode::ThreeTier {
+            middle_harness = settings
+                .middle_harness
+                .as_deref()
+                .filter(|harness| !harness.is_empty());
+        }
+    }
+
+    if let Some(harness) = middle_harness {
+        let active_model = active.and_then(|active| active.middle_model.as_deref());
+        let model = configured_tier_model(
+            state,
+            acpc_protocol::orchestration::Tier::Middle,
+            harness,
+            active_model,
+        );
+        let effort = configured_tier_effort(
+            state,
+            acpc_protocol::orchestration::Tier::Middle,
+            harness,
+        );
+        parts.push(compact_endpoint(harness, model, effort));
+    }
+    if let Some(harness) = worker_harness {
+        let active_model = active.and_then(|active| active.worker_model.as_deref());
+        let model = configured_tier_model(
+            state,
+            acpc_protocol::orchestration::Tier::Worker,
+            harness,
+            active_model,
+        );
+        let effort = configured_tier_effort(
+            state,
+            acpc_protocol::orchestration::Tier::Worker,
+            harness,
+        );
+        parts.push(compact_endpoint(harness, model, effort));
+    }
+    Some(parts.join("->"))
+}
+
 fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
     let model = state.controls.current_model.as_deref().unwrap_or("default");
     let harness = if state.harness.is_empty() {
@@ -286,17 +487,7 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &
         .and_then(|option| option.current_value_str().map(str::to_owned))
         .filter(|level| !level.is_empty())
         .map(|level| format!(" · {level}"));
-    let tier = state.orchestration.as_ref().map(|active| {
-        if active.middle.is_some() {
-            t!(app::TIER_BADGE_THREE).into_owned()
-        } else {
-            t!(app::TIER_BADGE_TWO).into_owned()
-        }
-    });
     if let Some(text) = &effort {
-        right.push_str(text);
-    }
-    if let Some(text) = &tier {
         right.push_str(text);
     }
 
@@ -306,12 +497,6 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &
     let max_right = width.saturating_sub(min_left + 2);
     if right_w > max_right
         && let Some(text) = &effort
-    {
-        right = right.replacen(text, "", 1);
-        right_w = right.width();
-    }
-    if right_w > max_right
-        && let Some(text) = &tier
     {
         right = right.replacen(text, "", 1);
         right_w = right.width();
@@ -346,21 +531,6 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &
             Rect::new(right_x + harness_w + 1, area.y, model_w, 1),
             HitTarget::StatusModel,
         );
-        if let Some(text) = &tier
-            && right.ends_with(text)
-        {
-            let badge = text.trim_start();
-            let badge_w = badge.width() as u16;
-            hit_map.push_target(
-                Rect::new(
-                    area.x + area.width.saturating_sub(badge_w),
-                    area.y,
-                    badge_w,
-                    1,
-                ),
-                HitTarget::StatusFusion,
-            );
-        }
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
@@ -408,8 +578,6 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
             accent_color(),
             false,
         )
-    } else if !state.session_connected {
-        (t!(app::OFFLINE).into_owned(), warn_color(), false)
     } else {
         (String::new(), text_faint_color(), false)
     };
@@ -422,7 +590,6 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
     let mut used = 1usize;
     spans.push(Span::raw(" "));
 
-    let offline_message = message == t!(app::OFFLINE);
     let message_budget = content_width.saturating_sub(1);
     let message = truncate_width(&message, message_budget);
     let message_w = message.width();
@@ -457,6 +624,9 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
         mode_color,
         Some(HitTarget::StatusMode),
     ));
+    if let Some(topology) = compact_topology_label(state) {
+        items.push((topology, accent_color(), Some(HitTarget::StatusFusion)));
+    }
     if !state.pending_forms.is_empty() && !form_message_shown {
         items.push((
             t!(app::FORM_BADGE, count = state.pending_forms.len()).into_owned(),
@@ -470,9 +640,6 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
             warn_color(),
             None,
         ));
-    }
-    if !state.session_connected && !offline_message {
-        items.push((t!(app::OFFLINE).into_owned(), warn_color(), None));
     }
     if state.workers_pane_visible() {
         items.push((
@@ -500,14 +667,18 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
         items.push((state.usage_summary.clone(), text_muted_color(), None));
     }
 
+    let mut has_content = !message.is_empty();
     for (text, color, target) in items {
         let item_w = text.width();
-        let needed = item_w + 3;
+        let gap = if has_content { 2usize } else { 0 };
+        let needed = item_w + gap;
         if used + needed > content_width {
             continue;
         }
-        spans.push(Span::styled(" · ", Style::default().fg(text_faint_color())));
-        x = x.saturating_add(3);
+        if gap > 0 {
+            spans.push(Span::raw("  "));
+            x = x.saturating_add(2);
+        }
         let item_x = x;
         spans.push(Span::styled(text, Style::default().fg(color)));
         if let Some(target) = target {
@@ -515,6 +686,7 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
         }
         x = x.saturating_add(item_w as u16);
         used += needed;
+        has_content = true;
     }
 
     let help_x = area.x + area.width.saturating_sub(help_w as u16);

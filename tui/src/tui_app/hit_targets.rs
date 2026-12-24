@@ -51,6 +51,8 @@ pub enum HitTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollZone {
     Transcript,
+    Approval,
+    Form,
     Workers,
     ConnectLeft,
     ConnectRight,

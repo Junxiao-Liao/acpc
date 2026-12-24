@@ -6,7 +6,7 @@ use crate::strings::{app, bridge};
 use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::commands::match_slash_commands;
 use crate::tui_app::composer_commands::dispatch_composer_line;
-use crate::tui_app::form_input::activate_question_row;
+use crate::tui_app::form_input::{activate_question_row, submit_form};
 use crate::tui_app::form_state::{FormLayout, QuestionFocus};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input_clipboard::hotkey_to_decision;
@@ -16,6 +16,7 @@ use crate::tui_app::model_picker_input::{
 use crate::tui_app::overlay_state::{Overlay, session_matches};
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+use crate::tui_app::tiers_input::build_fusion_apply;
 use crate::tui_app::ui_chrome::HitTarget;
 
 pub fn dispatch_click(
@@ -78,6 +79,17 @@ pub fn dispatch_click(
             if let Some(Overlay::ModelPicker(mut picker)) = state.overlay.take() {
                 if let Some(return_overlay) = picker.return_overlay.take() {
                     state.overlay = Some(*return_overlay);
+                }
+                return UiAction::None;
+            }
+            if matches!(state.overlay, Some(Overlay::Tiers(_)))
+                && let Some(Overlay::Tiers(screen)) = state.overlay.take()
+            {
+                if screen.dirty() {
+                    return UiAction::ApplyFusion(build_fusion_apply(
+                        &screen,
+                        state.session_connected,
+                    ));
                 }
                 return UiAction::None;
             }
@@ -376,23 +388,7 @@ pub fn dispatch_click(
         }
         HitTarget::FormSubmit => {
             if let Some(Overlay::Form(mut form)) = state.overlay.take() {
-                let action = match form.build_answer() {
-                    Ok((content, notes)) => {
-                        form.resolving = true;
-                        UiAction::ResolveForm(
-                            form.decision_id,
-                            FormDecision::Accept {
-                                content,
-                                notes: if notes.is_empty() { None } else { Some(notes) },
-                            },
-                        )
-                    }
-                    Err(message) => {
-                        form.error = message.clone();
-                        state.notice = message;
-                        UiAction::None
-                    }
-                };
+                let action = submit_form(&mut form, state);
                 state.overlay = Some(Overlay::Form(form));
                 return action;
             }

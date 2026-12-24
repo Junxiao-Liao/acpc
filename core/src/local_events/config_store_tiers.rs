@@ -79,6 +79,31 @@ impl LocalEventStore {
         Ok(())
     }
 
+    pub async fn clear_model_effort(
+        &self,
+        harness_id: &str,
+        model_id: &str,
+    ) -> anyhow::Result<()> {
+        ensure!(
+            !harness_id.trim().is_empty(),
+            "model effort harness must not be empty"
+        );
+        let _guard = self.writer.lock().await;
+        let mut db = self.db();
+        let mut transaction = immediate_transaction(&mut db).await?;
+        toasty::sql::statement(
+            "DELETE FROM harness_model_effort WHERE harness_id = ?1 AND model_id IN (?2, ?3)",
+        )
+        .bind(harness_id.trim())
+        .bind(model_id.trim())
+        .bind(DEFAULT_MODEL_EFFORT_KEY)
+        .exec(&mut transaction)
+        .await?;
+        transaction.commit().await?;
+        self.changes.send_replace(());
+        Ok(())
+    }
+
     pub async fn get_tier_preferences(
         &self,
         tier: Tier,
@@ -204,10 +229,7 @@ impl LocalEventStore {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_owned);
-        let effort = effort
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned);
+        let effort = effort.map(str::trim).map(str::to_owned);
         let _guard = self.writer.lock().await;
         let mut db = self.db();
         let mut transaction = immediate_transaction(&mut db).await?;
@@ -272,15 +294,27 @@ impl LocalEventStore {
         }
         if let Some(level) = effort.as_deref() {
             let effort_model = model_id.as_deref().unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
-            orm::TierModelEffortRow::upsert_by_tier_and_harness_id_and_model_id(
-                tier.as_str().to_owned(),
-                harness_id.to_owned(),
-                effort_model.to_owned(),
-            )
-            .thought_level(level.to_owned())
-            .updated_at_ms(timestamp)
-            .exec(&mut transaction)
-            .await?;
+            if level.is_empty() {
+                toasty::sql::statement(
+                    "DELETE FROM tier_model_effort WHERE tier = ?1 AND harness_id = ?2 AND model_id IN (?3, ?4)",
+                )
+                .bind(tier.as_str())
+                .bind(harness_id)
+                .bind(effort_model)
+                .bind(DEFAULT_MODEL_EFFORT_KEY)
+                .exec(&mut transaction)
+                .await?;
+            } else {
+                orm::TierModelEffortRow::upsert_by_tier_and_harness_id_and_model_id(
+                    tier.as_str().to_owned(),
+                    harness_id.to_owned(),
+                    effort_model.to_owned(),
+                )
+                .thought_level(level.to_owned())
+                .updated_at_ms(timestamp)
+                .exec(&mut transaction)
+                .await?;
+            }
         }
         let model_value = nullable_text(model_id.as_deref());
         match tier {

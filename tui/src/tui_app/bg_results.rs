@@ -20,6 +20,29 @@ fn cache_probe_effort(
     efforts.entry(model_id).or_insert(effort);
 }
 
+fn cache_tier_preference(
+    snapshot: &mut crate::tui_app::background::SetupSnapshot,
+    tier: acpc_protocol::orchestration::Tier,
+    harness: &str,
+    model: Option<String>,
+    effort: Option<String>,
+) {
+    if harness.is_empty() {
+        return;
+    }
+    let effort = effort.filter(|value| !value.trim().is_empty());
+    let entry = snapshot
+        .tier_preferences
+        .entry((tier, harness.to_owned()))
+        .or_default();
+    let changed = entry.model_id != model || entry.effort != effort;
+    entry.model_id = model;
+    entry.effort = effort;
+    if changed {
+        entry.revision += 1;
+    }
+}
+
 fn apply_probe_to_connect(
     connect: &mut ConnectScreen,
     harness_id: Option<&str>,
@@ -468,6 +491,33 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             {
                 cached.settings = settings;
             }
+            if let Some(cached) = state.cached_setup.as_mut() {
+                cache_tier_preference(
+                    cached,
+                    acpc_protocol::orchestration::Tier::Lead,
+                    &apply.lead_harness,
+                    apply.lead_model.clone(),
+                    apply.lead_effort.clone(),
+                );
+                if let Some(harness) = apply.middle_harness.as_deref() {
+                    cache_tier_preference(
+                        cached,
+                        acpc_protocol::orchestration::Tier::Middle,
+                        harness,
+                        apply.middle_model.clone(),
+                        apply.middle_effort.clone(),
+                    );
+                }
+                if let Some(harness) = apply.worker_harness.as_deref() {
+                    cache_tier_preference(
+                        cached,
+                        acpc_protocol::orchestration::Tier::Worker,
+                        harness,
+                        apply.worker_model.clone(),
+                        apply.worker_effort.clone(),
+                    );
+                }
+            }
             let orchestration_changed = state.orchestration != orchestration;
             state.orchestration = orchestration;
             if orchestration_changed {
@@ -503,10 +553,9 @@ pub fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                 }
                 return;
             }
-            let message = match (switched_to, has_live) {
-                (Some(target), _) => t!(app::SWITCHED_TO, target = target).into_owned(),
-                _ if !apply.apply_to_session => t!(app::SAVED).into_owned(),
-                _ => t!(app::TIERS_TOAST, summary = state.tier_summary()).into_owned(),
+            let message = match switched_to {
+                Some(target) => t!(app::SWITCHED_TO, target = target).into_owned(),
+                None => t!(app::TIERS_UPDATED).into_owned(),
             };
             if matches!(state.overlay.as_ref(), Some(Overlay::Tiers(_))) {
                 state.overlay = None;

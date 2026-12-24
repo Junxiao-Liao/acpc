@@ -408,7 +408,11 @@ pub fn spawn_save_harness(
                         .default_model
                         .as_deref()
                         .unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
-                    let _ = store.set_model_effort(&id, model_id, effort).await;
+                    if effort.trim().is_empty() {
+                        let _ = store.clear_model_effort(&id, model_id).await;
+                    } else {
+                        let _ = store.set_model_effort(&id, model_id, effort).await;
+                    }
                 }
                 None
             }

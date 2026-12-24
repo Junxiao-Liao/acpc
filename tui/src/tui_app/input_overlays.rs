@@ -5,11 +5,13 @@ use rust_i18n::t;
 
 use crate::strings::bridge;
 use crate::tui_app::form_input::{handle_form_esc, handle_form_key};
+use crate::tui_app::form_state::FormLayout;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::model_picker_input::handle_model_picker_key;
 use crate::tui_app::overlay_state::{BridgeOverlay, Overlay, session_matches};
 use crate::tui_app::render_worker_inspector::worker_inspector_line_count;
 use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::ui_chrome::ScrollZone;
 
 pub fn handle_overlay_key(
     state: &mut TuiState,
@@ -21,6 +23,30 @@ pub fn handle_overlay_key(
     }
     if matches!(state.overlay, Some(Overlay::Connect(_))) {
         return crate::tui_app::connect_input::handle_connect_key(state, key);
+    }
+    if matches!(key.code, KeyCode::PageUp | KeyCode::PageDown)
+        && let Some(Overlay::Form(form)) = state.overlay.as_mut()
+        && let FormLayout::Questions(qform) = &mut form.layout
+    {
+        let (max_scroll, viewport, current) = metrics
+            .hit_map
+            .scrollbar_for_zone(ScrollZone::Form)
+            .map(|scrollbar| {
+                (
+                    scrollbar.max_offset,
+                    scrollbar.viewport_items,
+                    scrollbar.offset,
+                )
+            })
+            .unwrap_or((0, 1, qform.scroll));
+        let page = viewport.saturating_sub(1).max(1);
+        qform.scroll = if key.code == KeyCode::PageUp {
+            current.saturating_sub(page)
+        } else {
+            current.saturating_add(page).min(max_scroll)
+        };
+        qform.follow_focus = false;
+        return UiAction::None;
     }
     if key.code == KeyCode::Esc {
         if state.cancel_pending_op() {

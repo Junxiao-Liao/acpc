@@ -8,6 +8,7 @@ use rust_i18n::t;
 
 use crate::strings::app;
 use crate::tui_app::form_state::{FormFieldKind, FormState};
+use crate::tui_app::markdown::wrap_source_plain;
 use crate::tui_app::theme::{
     err_style, row_focus_bg, surface_bg, text_faint_color, text_strong_style, user_color,
     warn_style,
@@ -22,8 +23,16 @@ pub(crate) fn render_raw_json_dock(
     form: &FormState,
     hit_map: &mut HitMap,
 ) {
+    let wrap_w = (area.width as usize).saturating_sub(2).max(8);
+    let msg_lines = wrap_source_plain(&form.message, wrap_w);
+    let err_lines = if form.error.is_empty() {
+        Vec::new()
+    } else {
+        wrap_source_plain(&form.error, wrap_w)
+    };
     let desired = (6
-        + usize::from(!form.error.is_empty())
+        + msg_lines.len().saturating_sub(1)
+        + err_lines.len()
         + usize::from(form.confirm_cancel || form.resolving)) as u16;
     let inner = render_dock_chrome(
         frame,
@@ -34,13 +43,16 @@ pub(crate) fn render_raw_json_dock(
         hit_map,
     );
     let w = inner.width as usize;
-    let mut header = vec![Line::from(Span::styled(
-        format!("  {}", form.message),
-        text_strong_style().add_modifier(Modifier::BOLD),
-    ))];
-    if !form.error.is_empty() {
+    let mut header = Vec::new();
+    for chunk in &msg_lines {
         header.push(Line::from(Span::styled(
-            format!("  {}", form.error),
+            format!("  {chunk}"),
+            text_strong_style().add_modifier(Modifier::BOLD),
+        )));
+    }
+    for chunk in &err_lines {
+        header.push(Line::from(Span::styled(
+            format!("  {chunk}"),
             err_style(),
         )));
     }
@@ -96,9 +108,17 @@ pub(crate) fn render_compact_fields_dock(
     form: &FormState,
     hit_map: &mut HitMap,
 ) {
+    let wrap_w = (area.width as usize).saturating_sub(2).max(8);
+    let msg_lines = wrap_source_plain(&form.message, wrap_w);
+    let err_lines = if form.error.is_empty() {
+        Vec::new()
+    } else {
+        wrap_source_plain(&form.error, wrap_w)
+    };
     let desired = (form.fields.len().clamp(3, 10)
         + 6
-        + usize::from(!form.error.is_empty())
+        + msg_lines.len().saturating_sub(1)
+        + err_lines.len()
         + usize::from(form.confirm_cancel || form.resolving)) as u16;
     let inner = render_dock_chrome(
         frame,
@@ -109,19 +129,20 @@ pub(crate) fn render_compact_fields_dock(
         hit_map,
     );
     let w = inner.width as usize;
-    let mut header = vec![
-        Line::from(Span::styled(
-            format!("  {}", form.message),
-            text_strong_style().add_modifier(Modifier::BOLD),
-        )),
-        Line::from(Span::styled(
-            t!(app::FORM_NO_SECRETS),
-            Style::default().fg(text_faint_color()),
-        )),
-    ];
-    if !form.error.is_empty() {
+    let mut header = Vec::new();
+    for chunk in &msg_lines {
         header.push(Line::from(Span::styled(
-            format!("  {}", form.error),
+            format!("  {chunk}"),
+            text_strong_style().add_modifier(Modifier::BOLD),
+        )));
+    }
+    header.push(Line::from(Span::styled(
+        t!(app::FORM_NO_SECRETS),
+        Style::default().fg(text_faint_color()),
+    )));
+    for chunk in &err_lines {
+        header.push(Line::from(Span::styled(
+            format!("  {chunk}"),
             err_style(),
         )));
     }

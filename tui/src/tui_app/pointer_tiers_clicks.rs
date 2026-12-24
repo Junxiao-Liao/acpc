@@ -1,8 +1,7 @@
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
-use crate::tui_app::tiers_input::build_fusion_apply;
-use crate::tui_app::tiers_state::{TiersRow, TiersSection};
+use crate::tui_app::tiers_state::TiersRow;
 use crate::tui_app::ui_chrome::HitTarget;
 
 pub fn is_tiers_target(target: &HitTarget) -> bool {
@@ -15,22 +14,11 @@ pub fn is_tiers_target(target: &HitTarget) -> bool {
 fn locate_row(
     screen: &crate::tui_app::tiers_state::TiersScreen,
     row: TiersRow,
-    has_live: bool,
-) -> Option<(TiersSection, usize)> {
-    for section in TiersSection::ALL {
-        if let Some(index) = screen
-            .rows(*section, has_live)
-            .iter()
-            .position(|r| *r == row)
-        {
-            return Some((*section, index));
-        }
-    }
-    None
+) -> Option<usize> {
+    screen.rows().iter().position(|r| *r == row)
 }
 
 pub fn dispatch_tiers_click(state: &mut TuiState, target: HitTarget) -> UiAction {
-    let has_live = state.session_connected;
     match target {
         HitTarget::TiersRow(row) => {
             let Some(Overlay::Tiers(screen)) = state.overlay.as_mut() else {
@@ -39,7 +27,7 @@ pub fn dispatch_tiers_click(state: &mut TuiState, target: HitTarget) -> UiAction
             if screen.loading || screen.configured.is_empty() {
                 return UiAction::None;
             }
-            let Some((section, index)) = locate_row(screen, row, has_live) else {
+            let Some(index) = locate_row(screen, row) else {
                 return UiAction::None;
             };
             if let Some(dropdown) = screen.dropdown {
@@ -50,7 +38,6 @@ pub fn dispatch_tiers_click(state: &mut TuiState, target: HitTarget) -> UiAction
                     return UiAction::None;
                 }
             }
-            screen.section = section;
             screen.focused = index;
             match row {
                 TiersRow::Mode => {
@@ -152,8 +139,6 @@ pub fn dispatch_tiers_click(state: &mut TuiState, target: HitTarget) -> UiAction
                         in_form: false,
                     }
                 }
-                TiersRow::Save => UiAction::ApplyFusion(build_fusion_apply(screen, false)),
-                TiersRow::SaveApply => UiAction::ApplyFusion(build_fusion_apply(screen, true)),
                 TiersRow::TierModel(tier) => {
                     let harness_id = screen.draft.harness(tier).to_owned();
                     if harness_id.is_empty() {
@@ -227,12 +212,11 @@ fn open_picker_for_row(state: &mut TuiState, row: TiersRow) -> UiAction {
 }
 
 pub fn scroll_tiers_focus(state: &mut TuiState, delta: isize) {
-    let has_live = state.session_connected;
     if let Some(Overlay::Tiers(screen)) = state.overlay.as_mut() {
         if screen.dropdown.is_some() {
             return;
         }
-        let count = screen.rows(screen.section, has_live).len();
+        let count = screen.rows().len();
         if count == 0 {
             return;
         }

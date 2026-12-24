@@ -10,7 +10,7 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    accent_style, surface_bg, text_faint_color, text_muted_style, text_strong_style, tool_color,
+    accent_style, surface_bg, text_faint_color, text_muted_style, text_strong_style,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
@@ -64,13 +64,6 @@ pub(super) fn render_welcome(
         ]),
         Line::from(vec![
             Span::styled(
-                t!(app::WELCOME_TIERS),
-                Style::default().fg(text_faint_color()),
-            ),
-            Span::styled(state.tier_summary(), Style::default().fg(tool_color())),
-        ]),
-        Line::from(vec![
-            Span::styled(
                 t!(app::WELCOME_WORKSPACE),
                 Style::default().fg(text_faint_color()),
             ),
@@ -84,7 +77,7 @@ pub(super) fn render_welcome(
             break;
         }
         let row_area = Rect::new(area.x, area.y + row as u16, area.width, 1);
-        if row == 8 {
+        if row == 7 {
             for (chip_col, chip_w, cmd) in &chip_cols {
                 hit_map.push_target(
                     Rect::new(area.x + *chip_col as u16, row_area.y, *chip_w as u16, 1),

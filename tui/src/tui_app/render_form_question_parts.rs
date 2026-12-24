@@ -8,13 +8,18 @@ use unicode_width::UnicodeWidthStr;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::form_state::{QuestionFocus, QuestionForm, QuestionItem, QuestionKind};
+use crate::tui_app::form_state::{
+    FormState, QuestionFocus, QuestionForm, QuestionItem, QuestionKind,
+};
 use crate::tui_app::markdown::wrap_source_plain;
 use crate::tui_app::theme::{
     ThemeId, accent_color, accent_style, active_theme, ok_style, row_focus_bg, surface_bg,
-    text_color, text_muted_color, text_muted_style, text_strong_style, warn_style,
+    text_color, text_faint_color, text_muted_color, text_muted_style, text_strong_style,
+    warn_style,
 };
-use crate::tui_app::ui_chrome::{HitMap, HitTarget, button_span};
+use crate::tui_app::ui_chrome::{
+    HitMap, HitTarget, ScrollZone, button_span, render_scrollbar,
+};
 
 pub(super) fn question_kind_badge(kind: &QuestionKind) -> std::borrow::Cow<'static, str> {
     match kind {
@@ -47,6 +52,46 @@ pub(super) fn padded_line(
         ));
     }
     Line::from(spans)
+}
+
+pub(super) fn push_form_message_lines(
+    lines: &mut Vec<(Line<'static>, Option<HitTarget>)>,
+    message: &str,
+    w: usize,
+) {
+    if message.trim().is_empty() {
+        return;
+    }
+    for chunk in wrap_source_plain(message, w.saturating_sub(4).max(12)) {
+        lines.push((
+            Line::from(Span::styled(
+                format!("  {chunk}"),
+                Style::default().fg(text_faint_color()),
+            )),
+            None,
+        ));
+    }
+    lines.push((Line::raw(""), None));
+}
+
+pub(super) fn push_form_error_lines(
+    lines: &mut Vec<(Line<'static>, Option<HitTarget>)>,
+    error: &str,
+    w: usize,
+) {
+    if error.trim().is_empty() {
+        return;
+    }
+    for chunk in wrap_source_plain(error, w.saturating_sub(4).max(12)) {
+        lines.push((
+            Line::from(Span::styled(
+                format!("  {chunk}"),
+                crate::tui_app::theme::err_style(),
+            )),
+            None,
+        ));
+    }
+    lines.push((Line::raw(""), None));
 }
 
 pub(super) fn push_other_row(
@@ -173,10 +218,15 @@ pub(super) fn render_review_body(
     frame: &mut Frame<'_>,
     area: Rect,
     qform: &QuestionForm,
-    w: usize,
+    form: &FormState,
+    scrollbar_dragging: bool,
     hit_map: &mut HitMap,
 ) {
+    let w = area.width as usize;
     let mut lines: Vec<(Line<'static>, Option<HitTarget>)> = Vec::new();
+    push_form_message_lines(&mut lines, &form.message, w);
+    push_form_error_lines(&mut lines, &form.error, w);
+    let mut focus_line = 0usize;
     let unanswered = qform
         .items
         .iter()
@@ -202,6 +252,9 @@ pub(super) fn render_review_body(
     for (idx, item) in qform.items.iter().enumerate() {
         let summary = format!("  Q{}: {} → {}", idx + 1, item.label, item.summary_text());
         let focused = qform.review_selected == idx;
+        if focused {
+            focus_line = lines.len();
+        }
         for chunk in wrap_source_plain(&summary, w.saturating_sub(2).max(12)) {
             let style = if focused {
                 accent_style().add_modifier(Modifier::BOLD)
@@ -224,23 +277,32 @@ pub(super) fn render_review_body(
         (t!(app::DECLINE), HitTarget::FormDecline, text_muted_color()),
         (t!(app::CANCEL), HitTarget::FormCancel, text_muted_color()),
     ];
-    let action_lines: Vec<(Line<'static>, Option<HitTarget>)> = actions
-        .into_iter()
-        .enumerate()
-        .map(|(idx, (label, target, color))| {
-            let focused = qform.review_selected == qform.items.len() + idx;
-            let btn = button_span(label.as_ref(), focused, color);
-            (Line::from(vec![Span::raw("  "), btn]), Some(target))
-        })
-        .collect();
+    for (idx, (label, target, color)) in actions.into_iter().enumerate() {
+        let focused = qform.review_selected == qform.items.len() + idx;
+        if focused {
+            focus_line = lines.len();
+        }
+        let btn = button_span(label.as_ref(), focused, color);
+        lines.push((Line::from(vec![Span::raw("  "), btn]), Some(target)));
+    }
+
     let view_h = area.height as usize;
-    let footer_h = action_lines.len().min(view_h);
-    let summary_budget = view_h.saturating_sub(footer_h);
-    let mut display: Vec<(Line<'static>, Option<HitTarget>)> =
-        lines.into_iter().take(summary_budget).collect();
-    display.extend(action_lines.into_iter().take(footer_h));
-    let mut rendered = Vec::with_capacity(display.len());
-    for (offset, (line, target)) in display.into_iter().enumerate() {
+    if view_h == 0 {
+        return;
+    }
+    let total = lines.len();
+    let max_scroll = total.saturating_sub(view_h);
+    let mut scroll = qform.scroll.min(max_scroll);
+    if qform.follow_focus {
+        if focus_line < scroll {
+            scroll = focus_line;
+        } else if focus_line >= scroll + view_h {
+            scroll = focus_line.saturating_add(1).saturating_sub(view_h);
+        }
+    }
+    hit_map.push_scroll_zone(area, ScrollZone::Form);
+    let mut rendered = Vec::with_capacity(view_h);
+    for (offset, (line, target)) in lines.into_iter().skip(scroll).take(view_h).enumerate() {
         if let Some(hit) = target {
             hit_map.push_target(
                 Rect::new(area.x, area.y + offset as u16, area.width, 1),
@@ -250,4 +312,14 @@ pub(super) fn render_review_body(
         rendered.push(line);
     }
     frame.render_widget(Paragraph::new(rendered), area);
+    if let Some(sb) = render_scrollbar(
+        frame,
+        area,
+        total,
+        view_h,
+        scroll,
+        scrollbar_dragging,
+    ) {
+        hit_map.push_scrollbar(ScrollZone::Form, sb);
+    }
 }

@@ -131,6 +131,7 @@ pub struct TuiState {
     pub queued_prompt_rows: HashMap<Uuid, usize>,
     pub pending_permissions: Vec<PermissionCard>,
     pub approval_selected: usize,
+    pub approval_scroll: usize,
     pub approval_shown_at: Option<Instant>,
     pub pending_forms: Vec<ElicitationCard>,
     pub form_minimized: bool,
@@ -203,6 +204,7 @@ impl TuiState {
             queued_prompt_rows: HashMap::new(),
             pending_permissions: Vec::new(),
             approval_selected: 0,
+            approval_scroll: 0,
             approval_shown_at: None,
             pending_forms: Vec::new(),
             form_minimized: false,
@@ -402,6 +404,7 @@ impl TuiState {
         self.queued_prompt_rows.clear();
         self.pending_permissions.clear();
         self.approval_selected = 0;
+        self.approval_scroll = 0;
         self.approval_shown_at = None;
         self.pending_forms.clear();
         self.form_minimized = false;
@@ -420,27 +423,6 @@ impl TuiState {
         self.worker_selected = None;
         self.workers_focused = false;
         self.workers_scroll = 0;
-    }
-
-    pub fn tier_summary(&self) -> String {
-        match &self.orchestration {
-            None => t!(app::TIER_SUMMARY_SOLO).into_owned(),
-            Some(active) => match &active.middle {
-                Some(middle) => t!(
-                    app::TIER_SUMMARY_THREE,
-                    lead = self.harness,
-                    middle = middle,
-                    worker = active.worker
-                )
-                .into_owned(),
-                None => t!(
-                    app::TIER_SUMMARY_TWO,
-                    lead = self.harness,
-                    worker = active.worker
-                )
-                .into_owned(),
-            },
-        }
     }
 
     pub fn push_system(&mut self, text: impl Into<String>) {

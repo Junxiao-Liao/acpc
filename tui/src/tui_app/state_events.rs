@@ -145,6 +145,7 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 let was_empty = state.pending_permissions.is_empty();
                 state.pending_permissions.push(card.clone());
                 state.approval_selected = 0;
+                state.approval_scroll = 0;
                 if was_empty {
                     state.approval_shown_at = Some(Instant::now());
                 }
@@ -158,6 +159,7 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
                 .pending_permissions
                 .retain(|card| card.decision_id != *decision_id);
             state.approval_selected = 0;
+            state.approval_scroll = 0;
             state.approval_shown_at = (!state.pending_permissions.is_empty()).then(Instant::now);
             if state.pending_permissions.is_empty()
                 && state.notice == t!(app::PERMISSION_APPROVAL_REQUIRED)

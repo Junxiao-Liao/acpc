@@ -190,6 +190,7 @@ pub struct QuestionForm {
     pub focus: QuestionFocus,
     pub review_selected: usize,
     pub scroll: usize,
+    pub follow_focus: bool,
 }
 
 impl QuestionForm {
@@ -242,6 +243,7 @@ impl QuestionForm {
         let max_tab = self.tab_count().saturating_sub(1);
         self.current = idx.min(max_tab);
         self.scroll = 0;
+        self.follow_focus = true;
         self.focus = QuestionFocus::Options;
         if self.is_in_review() {
             self.review_selected = self.items.len();

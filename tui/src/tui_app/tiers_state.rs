@@ -10,33 +10,6 @@ use crate::strings::tiers;
 use crate::tui_app::background::SetupSnapshot;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TiersSection {
-    Topology,
-    Assignments,
-    Defaults,
-    Actions,
-}
-
-impl TiersSection {
-    pub const ALL: &'static [TiersSection] = &[
-        Self::Topology,
-        Self::Assignments,
-        Self::Defaults,
-        Self::Actions,
-    ];
-
-    pub fn next(self) -> Self {
-        let index = Self::ALL.iter().position(|s| *s == self).unwrap_or(0);
-        Self::ALL[(index + 1) % Self::ALL.len()]
-    }
-
-    pub fn previous(self) -> Self {
-        let index = Self::ALL.iter().position(|s| *s == self).unwrap_or(0);
-        Self::ALL[(index + Self::ALL.len() - 1) % Self::ALL.len()]
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TiersRow {
     Mode,
     Delegation,
@@ -47,8 +20,6 @@ pub enum TiersRow {
     DefaultModel(usize),
     DefaultEffort(usize),
     ProbeModels(usize),
-    Save,
-    SaveApply,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -153,10 +124,8 @@ pub struct TiersScreen {
     pub harness_current_effort: BTreeMap<String, String>,
     pub draft: TiersDraft,
     pub saved_draft: Option<TiersDraft>,
-    pub section: TiersSection,
     pub focused: usize,
     pub dropdown: Option<HarnessDropdown>,
-    pub pending_discard: bool,
     pub status: String,
     pub status_is_error: bool,
 }
@@ -187,10 +156,8 @@ impl TiersScreen {
                 defaults: BTreeMap::new(),
             },
             saved_draft: None,
-            section: TiersSection::Topology,
             focused: 0,
             dropdown: None,
-            pending_discard: false,
             status: String::new(),
             status_is_error: false,
         }
@@ -340,44 +307,25 @@ impl TiersScreen {
         }
     }
 
-    pub fn rows(&self, section: TiersSection, has_live: bool) -> Vec<TiersRow> {
-        match section {
-            TiersSection::Topology => {
-                let mut rows = vec![TiersRow::Mode];
-                if self.draft.tier_mode != TierMode::Solo {
-                    rows.push(TiersRow::Delegation);
-                    rows.push(TiersRow::DelegationTimeout);
-                }
-                rows
-            }
-            TiersSection::Assignments => {
-                let mut rows = Vec::new();
-                for tier in self.draft.active_tiers() {
-                    rows.push(TiersRow::TierHarness(tier));
-                    rows.push(TiersRow::TierModel(tier));
-                    rows.push(TiersRow::TierEffort(tier));
-                }
-                rows
-            }
-            TiersSection::Defaults => {
-                let mut rows = Vec::new();
-                for (index, (id, _)) in self.configured.iter().enumerate() {
-                    rows.push(TiersRow::DefaultModel(index));
-                    rows.push(TiersRow::DefaultEffort(index));
-                    if self.catalog_stale(id) {
-                        rows.push(TiersRow::ProbeModels(index));
-                    }
-                }
-                rows
-            }
-            TiersSection::Actions => {
-                let mut rows = vec![TiersRow::Save];
-                if has_live {
-                    rows.push(TiersRow::SaveApply);
-                }
-                rows
+    pub fn rows(&self) -> Vec<TiersRow> {
+        let mut rows = vec![TiersRow::Mode];
+        if self.draft.tier_mode != TierMode::Solo {
+            rows.push(TiersRow::Delegation);
+            rows.push(TiersRow::DelegationTimeout);
+        }
+        for tier in self.draft.active_tiers() {
+            rows.push(TiersRow::TierHarness(tier));
+            rows.push(TiersRow::TierModel(tier));
+            rows.push(TiersRow::TierEffort(tier));
+        }
+        for (index, (id, _)) in self.configured.iter().enumerate() {
+            rows.push(TiersRow::DefaultModel(index));
+            rows.push(TiersRow::DefaultEffort(index));
+            if self.catalog_stale(id) {
+                rows.push(TiersRow::ProbeModels(index));
             }
         }
+        rows
     }
 
     pub fn catalog_stale(&self, harness_id: &str) -> bool {
@@ -392,12 +340,12 @@ impl TiersScreen {
         }
     }
 
-    pub fn focused_row(&self, has_live: bool) -> Option<TiersRow> {
-        self.rows(self.section, has_live).get(self.focused).copied()
+    pub fn focused_row(&self) -> Option<TiersRow> {
+        self.rows().get(self.focused).copied()
     }
 
     pub fn clamp_focus(&mut self) {
-        self.clamp_focus_for(true);
+        self.clamp_focus_for();
         if let Some(dropdown) = self.dropdown.as_mut()
             && !self.draft.active_tiers().contains(&dropdown.tier)
         {
@@ -405,8 +353,8 @@ impl TiersScreen {
         }
     }
 
-    pub fn clamp_focus_for(&mut self, has_live: bool) {
-        let count = self.rows(self.section, has_live).len().max(1);
+    pub fn clamp_focus_for(&mut self) {
+        let count = self.rows().len().max(1);
         self.focused = self.focused.min(count.saturating_sub(1));
     }
 
@@ -571,5 +519,4 @@ pub fn mark_tiers_saved(
         entry.effort = effort.clone().unwrap_or_default();
     }
     screen.saved_draft = Some(baseline);
-    screen.pending_discard = false;
 }

@@ -14,20 +14,29 @@ use crate::tui_app::form_state::{
 use crate::tui_app::markdown::wrap_source_plain;
 use crate::tui_app::render_form_fields::{render_compact_fields_dock, render_raw_json_dock};
 use crate::tui_app::render_form_question_parts::{
-    padded_line, push_option_lines, push_other_row, question_focus_bg, question_kind_badge,
-    render_review_body,
+    padded_line, push_form_error_lines, push_form_message_lines, push_option_lines,
+    push_other_row, question_focus_bg, question_kind_badge, render_review_body,
 };
 use crate::tui_app::theme::{
-    accent_color, accent_style, err_style, ok_color, on_accent_color, surface_bg, text_faint_color,
+    accent_color, accent_style, ok_color, on_accent_color, surface_bg, text_faint_color,
     text_muted_style, text_strong_style, warn_style,
 };
 use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, button_span, render_dock_chrome, render_dock_footer,
+    HitMap, HitTarget, ScrollZone, button_span, render_dock_chrome, render_dock_footer,
+    render_scrollbar,
 };
 
-pub fn render_form_dock(frame: &mut Frame<'_>, area: Rect, form: &FormState, hit_map: &mut HitMap) {
+pub fn render_form_dock(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    form: &FormState,
+    scrollbar_dragging: bool,
+    hit_map: &mut HitMap,
+) {
     match &form.layout {
-        FormLayout::Questions(qform) => render_question_dock(frame, area, form, qform, hit_map),
+        FormLayout::Questions(qform) => {
+            render_question_dock(frame, area, form, qform, scrollbar_dragging, hit_map)
+        }
         FormLayout::RawJson => render_raw_json_dock(frame, area, form, hit_map),
         FormLayout::CompactFields => render_compact_fields_dock(frame, area, form, hit_map),
     }
@@ -38,6 +47,7 @@ fn render_question_dock(
     area: Rect,
     form: &FormState,
     qform: &QuestionForm,
+    scrollbar_dragging: bool,
     hit_map: &mut HitMap,
 ) {
     let max_h = ((area.height as usize) * 2 / 3).clamp(10, 26) as u16;
@@ -60,29 +70,6 @@ fn render_question_dock(
 
     if !qform.hide_submit_tab() {
         render_question_tabs(frame, Rect::new(inner.x, y, inner.width, 1), qform, hit_map);
-        y = y.saturating_add(1);
-    }
-
-    if !form.message.trim().is_empty() && y < content_bottom {
-        let text: String = form.message.chars().take(w.saturating_sub(4)).collect();
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                format!("  {text}"),
-                Style::default().fg(text_faint_color()),
-            ))),
-            Rect::new(inner.x, y, inner.width, 1),
-        );
-        y = y.saturating_add(1);
-    }
-
-    if !form.error.is_empty() && y < content_bottom {
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                format!("  {}", form.error),
-                err_style(),
-            ))),
-            Rect::new(inner.x, y, inner.width, 1),
-        );
         y = y.saturating_add(1);
     }
 
@@ -118,9 +105,24 @@ fn render_question_dock(
     let body = Rect::new(inner.x, y, inner.width, content_bottom.saturating_sub(y));
     if body.height > 0 {
         if qform.is_in_review() {
-            render_review_body(frame, body, qform, w, hit_map);
+            render_review_body(
+                frame,
+                body,
+                qform,
+                form,
+                scrollbar_dragging,
+                hit_map,
+            );
         } else if let Some(item) = qform.current_item() {
-            render_question_body(frame, body, item, qform.focus, w, hit_map);
+            render_question_body(
+                frame,
+                body,
+                item,
+                qform,
+                form,
+                scrollbar_dragging,
+                hit_map,
+            );
         }
     }
     render_dock_footer(frame, inner, &footer);
@@ -181,56 +183,53 @@ fn render_question_body(
     frame: &mut Frame<'_>,
     area: Rect,
     item: &QuestionItem,
-    focus: QuestionFocus,
-    w: usize,
+    qform: &QuestionForm,
+    form: &FormState,
+    scrollbar_dragging: bool,
     hit_map: &mut HitMap,
 ) {
+    let focus = qform.focus;
+    let w = area.width as usize;
     let req = if item.required { " *" } else { "" };
     let title_text = format!("{}{req}", item.label);
-    let mut header_lines = Vec::new();
+    let mut lines: Vec<(Line<'static>, Option<HitTarget>)> = Vec::new();
+    push_form_message_lines(&mut lines, &form.message, w);
+    push_form_error_lines(&mut lines, &form.error, w);
     for chunk in wrap_source_plain(&title_text, w.saturating_sub(4).max(12)) {
-        header_lines.push(Line::from(Span::styled(
-            format!("  {chunk}"),
-            text_strong_style().add_modifier(Modifier::BOLD),
-        )));
+        lines.push((
+            Line::from(Span::styled(
+                format!("  {chunk}"),
+                text_strong_style().add_modifier(Modifier::BOLD),
+            )),
+            None,
+        ));
     }
-    header_lines.push(Line::from(vec![
-        Span::raw("  "),
-        Span::styled(
-            format!(" {} ", question_kind_badge(&item.kind)),
-            Style::default()
-                .fg(on_accent_color())
-                .bg(accent_color())
-                .add_modifier(Modifier::BOLD),
-        ),
-    ]));
+    lines.push((
+        Line::from(vec![
+            Span::raw("  "),
+            Span::styled(
+                format!(" {} ", question_kind_badge(&item.kind)),
+                Style::default()
+                    .fg(on_accent_color())
+                    .bg(accent_color())
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        None,
+    ));
     if let Some(desc) = &item.description {
         for chunk in wrap_source_plain(desc, w.saturating_sub(4).max(12)) {
-            header_lines.push(Line::from(Span::styled(
-                format!("  {chunk}"),
-                text_muted_style(),
-            )));
+            lines.push((
+                Line::from(Span::styled(
+                    format!("  {chunk}"),
+                    text_muted_style(),
+                )),
+                None,
+            ));
         }
     }
-    header_lines.push(Line::raw(""));
-    let max_header = area.height.saturating_sub(4).max(1) as usize;
-    let header_h = header_lines.len().min(max_header);
-    header_lines.truncate(header_h);
-    frame.render_widget(
-        Paragraph::new(header_lines),
-        Rect::new(area.x, area.y, area.width, header_h as u16),
-    );
-    if area.height as usize <= header_h {
-        return;
-    }
-    let options_area = Rect::new(
-        area.x,
-        area.y.saturating_add(header_h as u16),
-        area.width,
-        area.height.saturating_sub(header_h as u16),
-    );
+    lines.push((Line::raw(""), None));
 
-    let mut lines: Vec<(Line<'static>, Option<HitTarget>)> = Vec::new();
     let mut cursor_pos: Option<(u16, usize)> = None;
     match &item.kind {
         QuestionKind::SingleChoice { options, chosen } => {
@@ -393,7 +392,7 @@ fn render_question_body(
         ));
     }
 
-    let view_h = options_area.height as usize;
+    let view_h = area.height as usize;
     if view_h == 0 {
         return;
     }
@@ -405,34 +404,46 @@ fn render_question_body(
             })
         })
         .unwrap_or(0);
-    let max_scroll = lines.len().saturating_sub(view_h);
-    let scroll = focus_line
-        .saturating_sub(view_h.saturating_sub(2))
-        .min(max_scroll);
+    let total = lines.len();
+    let max_scroll = total.saturating_sub(view_h);
+    let mut scroll = qform.scroll.min(max_scroll);
+    if qform.follow_focus {
+        if focus_line < scroll {
+            scroll = focus_line;
+        } else if focus_line >= scroll + view_h {
+            scroll = focus_line.saturating_add(1).saturating_sub(view_h);
+        }
+    }
+    hit_map.push_scroll_zone(area, ScrollZone::Form);
 
     let mut rendered = Vec::with_capacity(view_h);
     for (offset, (line, target)) in lines.into_iter().skip(scroll).take(view_h).enumerate() {
         if let Some(hit) = target {
             hit_map.push_target(
-                Rect::new(
-                    options_area.x,
-                    options_area.y + offset as u16,
-                    options_area.width,
-                    1,
-                ),
+                Rect::new(area.x, area.y + offset as u16, area.width, 1),
                 hit,
             );
         }
         rendered.push(line);
     }
-    frame.render_widget(Paragraph::new(rendered), options_area);
+    frame.render_widget(Paragraph::new(rendered), area);
+    if let Some(sb) = render_scrollbar(
+        frame,
+        area,
+        total,
+        view_h,
+        scroll,
+        scrollbar_dragging,
+    ) {
+        hit_map.push_scrollbar(ScrollZone::Form, sb);
+    }
     if let Some((cx, row)) = cursor_pos
         && row >= scroll
         && row < scroll + view_h
     {
-        let abs_x = options_area.x.saturating_add(cx);
-        let abs_y = options_area.y + (row - scroll) as u16;
-        if abs_x < options_area.x.saturating_add(options_area.width) {
+        let abs_x = area.x.saturating_add(cx);
+        let abs_y = area.y + (row - scroll) as u16;
+        if abs_x < area.x.saturating_add(area.width) {
             frame.set_cursor_position((abs_x, abs_y));
         }
     }

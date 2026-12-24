@@ -159,7 +159,11 @@ pub fn take_connect_form_model_picker(
         model_effort_options.insert(model_id.clone(), form.probed_effort_options.clone());
     }
     let mut model_efforts = std::collections::BTreeMap::new();
-    if let Some(effort) = form.default_effort.clone() {
+    if let Some(effort) = form
+        .default_effort
+        .clone()
+        .filter(|effort| !effort.trim().is_empty())
+    {
         let model_id = current_model
             .clone()
             .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());

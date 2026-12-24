@@ -67,10 +67,22 @@ pub(crate) async fn harnesses(
         .list_all_harness_models()
         .await
         .unwrap_or_default();
+    let mut cached_effort_options = state
+        .store
+        .list_all_harness_effort_options()
+        .await
+        .unwrap_or_default();
+    let mut cached_model_effort_options = state
+        .store
+        .list_all_harness_model_effort_options()
+        .await
+        .unwrap_or_default();
     let items: Vec<Value> = harnesses
         .into_iter()
         .map(|(id, harness)| {
             let models = cached_models.remove(&id).unwrap_or_default();
+            let effort_options = cached_effort_options.remove(&id).unwrap_or_default();
+            let model_effort_options = cached_model_effort_options.remove(&id).unwrap_or_default();
             json!({
                 "id": id,
                 "command": harness.command,
@@ -80,6 +92,8 @@ pub(crate) async fn harnesses(
                 "consumer_subscription": harness.consumer_subscription,
                 "default_model": harness.default_model,
                 "models": models,
+                "effort_options": effort_options,
+                "model_effort_options": model_effort_options,
             })
         })
         .collect();
@@ -438,7 +452,6 @@ pub(crate) async fn set_tier_preferences_route(
         .thought_level
         .as_deref()
         .map(str::trim)
-        .filter(|value| !value.is_empty())
         .map(str::to_owned);
     if model.is_none() && effort.is_none() {
         return Err(DetailedError::message(
@@ -505,13 +518,32 @@ pub(crate) async fn set_tier_preferences_route(
                     TIER_PREFERENCES_CHANGED,
                 ));
             }
-            state
-                .store
-                .set_tier_model_effort(tier, &configured, &target_model, &effort)
-                .await
-                .map_err(|_| {
-                    DetailedError::message(StatusCode::CONFLICT, EFFORT_PREFERENCE_SAVE_FAILED)
-                })?;
+            if effort.is_empty() {
+                state
+                    .store
+                    .set_tier_preferences(
+                        tier,
+                        &configured,
+                        saved_before.model_id.as_deref(),
+                        Some(effort.as_str()),
+                        body.expected_revision,
+                    )
+                    .await
+                    .map_err(|error| {
+                        DetailedError::message(
+                            StatusCode::CONFLICT,
+                            t!(PREFERENCE_SAVE_FAILED, error = error).into_owned(),
+                        )
+                    })?;
+            } else {
+                state
+                    .store
+                    .set_tier_model_effort(tier, &configured, &target_model, &effort)
+                    .await
+                    .map_err(|_| {
+                        DetailedError::message(StatusCode::CONFLICT, EFFORT_PREFERENCE_SAVE_FAILED)
+                    })?;
+            }
         }
     }
     let saved = state

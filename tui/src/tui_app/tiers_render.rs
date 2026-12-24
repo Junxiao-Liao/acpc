@@ -6,9 +6,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use rust_i18n::t;
-use unicode_width::UnicodeWidthStr;
-
-use crate::strings::{app, tiers};
+use crate::strings::tiers;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
@@ -36,7 +34,6 @@ pub fn render_tiers_screen(
     screen: &TiersScreen,
     hit_map: &mut HitMap,
 ) {
-    let has_live = state.session_connected;
     let crumb = t!(tiers::BREADCRUMB);
     let breadcrumbs = ["acpc", crumb.as_ref()];
     let mut right_spans = Vec::new();
@@ -50,23 +47,17 @@ pub fn render_tiers_screen(
         ));
     } else if screen.dirty() {
         right_spans.push(Span::styled(
-            t!(tiers::UNSAVED_CHANGES),
+            t!(tiers::PENDING_CHANGES),
             Style::default()
                 .fg(warn_color())
                 .add_modifier(Modifier::BOLD),
         ));
     }
-    right_spans.push(Span::styled(
-        format!("{} ", screen.draft.tier_mode.label()),
-        text_muted_style(),
-    ));
-
     let hints: Vec<(&str, std::borrow::Cow<'static, str>, Option<HitTarget>)> = vec![
-        ("Tab", t!(app::HINT_SECTIONS), None),
-        ("↑↓", t!(app::HINT_MOVE), None),
-        ("←→", t!(app::HINT_VALUE), None),
-        ("Enter", t!(app::HINT_SELECT), None),
-        ("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay)),
+        ("↑↓", t!(tiers::HINT_MOVE), None),
+        ("←→", t!(tiers::HINT_CHANGE), None),
+        ("Enter", t!(tiers::HINT_PICK_ACTION), None),
+        ("Esc", t!(tiers::HINT_APPLY_CLOSE), Some(HitTarget::CloseOverlay)),
     ];
     let body = render_screen_chrome(frame, area, &breadcrumbs, right_spans, &hints, hit_map);
     if body.height < 4 || body.width < 20 {
@@ -94,35 +85,11 @@ pub fn render_tiers_screen(
             text_muted_style(),
         )));
     } else {
-        render_topology_section(
-            screen,
-            has_live,
-            width,
-            &mut lines,
-            &mut hits,
-            &mut focused_line,
-        );
+        render_topology_section(screen, width, &mut lines, &mut hits, &mut focused_line);
         lines.push(Line::raw(""));
-        render_assignments_section(
-            screen,
-            has_live,
-            width,
-            &mut lines,
-            &mut hits,
-            &mut focused_line,
-        );
+        render_assignments_section(screen, width, &mut lines, &mut hits, &mut focused_line);
         lines.push(Line::raw(""));
-        render_defaults_section(
-            state,
-            screen,
-            has_live,
-            width,
-            &mut lines,
-            &mut hits,
-            &mut focused_line,
-        );
-        lines.push(Line::raw(""));
-        render_actions_section(screen, has_live, &mut lines, &mut hits, &mut focused_line);
+        render_defaults_section(state, screen, width, &mut lines, &mut hits, &mut focused_line);
     }
 
     let viewport = content.height as usize;
@@ -166,21 +133,17 @@ pub fn render_tiers_screen(
     }
 }
 
-fn row_focused(screen: &TiersScreen, row: TiersRow, has_live: bool) -> bool {
-    if screen.dropdown.is_some() {
-        return false;
-    }
-    screen.focused_row(has_live) == Some(row)
+fn row_focused(screen: &TiersScreen, row: TiersRow) -> bool {
+    screen.focused_row() == Some(row)
 }
 
 fn note_focus(
     screen: &TiersScreen,
     row: TiersRow,
-    has_live: bool,
     lines: &[Line<'static>],
     focused_line: &mut usize,
 ) {
-    if row_focused(screen, row, has_live) {
+    if row_focused(screen, row) {
         *focused_line = lines.len().saturating_sub(1);
     }
 }
@@ -240,7 +203,6 @@ fn stepped_value_spans<T: Copy + PartialEq, L: AsRef<str>>(
 
 fn render_topology_section(
     screen: &TiersScreen,
-    has_live: bool,
     width: usize,
     lines: &mut Vec<Line<'static>>,
     hits: &mut Vec<RowHit>,
@@ -248,7 +210,7 @@ fn render_topology_section(
 ) {
     section_header(lines, t!(tiers::SECTION_TOPOLOGY).as_ref());
 
-    let focused = row_focused(screen, TiersRow::Mode, has_live);
+    let focused = row_focused(screen, TiersRow::Mode);
     let modes = [
         (TierMode::Solo, t!(tiers::MODE_SOLO)),
         (TierMode::TwoTier, t!(tiers::MODE_TWO_TIER)),
@@ -264,11 +226,11 @@ fn render_topology_section(
         value_spans,
         if focused { step_hint.as_ref() } else { "" },
     ));
-    note_focus(screen, TiersRow::Mode, has_live, lines, focused_line);
+    note_focus(screen, TiersRow::Mode, lines, focused_line);
     push_line_hit(hits, lines, HitTarget::TiersRow(TiersRow::Mode));
 
     if screen.draft.tier_mode != TierMode::Solo {
-        let focused = row_focused(screen, TiersRow::Delegation, has_live);
+        let focused = row_focused(screen, TiersRow::Delegation);
         let policies = [
             (DelegationPolicy::Flexible, t!(tiers::POLICY_FLEXIBLE)),
             (DelegationPolicy::Coordinator, t!(tiers::POLICY_COORDINATOR)),
@@ -284,19 +246,21 @@ fn render_topology_section(
             value_spans,
             if focused { step_hint.as_ref() } else { "" },
         ));
-        note_focus(screen, TiersRow::Delegation, has_live, lines, focused_line);
+        note_focus(screen, TiersRow::Delegation, lines, focused_line);
         push_line_hit(hits, lines, HitTarget::TiersRow(TiersRow::Delegation));
-        let helper = match screen.draft.delegation_policy {
-            DelegationPolicy::Flexible => t!(tiers::HELPER_FLEXIBLE),
-            DelegationPolicy::Coordinator => t!(tiers::HELPER_COORDINATOR),
-        };
-        lines.push(Line::from(Span::styled(
-            format!("      {helper}"),
-            Style::default().fg(text_faint_color()),
-        )));
+        if focused {
+            let helper = match screen.draft.delegation_policy {
+                DelegationPolicy::Flexible => t!(tiers::HELPER_FLEXIBLE),
+                DelegationPolicy::Coordinator => t!(tiers::HELPER_COORDINATOR),
+            };
+            lines.push(Line::from(Span::styled(
+                format!("{}{helper}", " ".repeat(LABEL_W + 2)),
+                Style::default().fg(text_faint_color()),
+            )));
+        }
 
         let timeout_row = TiersRow::DelegationTimeout;
-        let focused = row_focused(screen, timeout_row, has_live);
+        let focused = row_focused(screen, timeout_row);
         let display = t!(
             tiers::TIMEOUT_VALUE,
             seconds = screen.draft.delegation_timeout_secs
@@ -311,12 +275,14 @@ fn render_topology_section(
             vec![value_span(&display, focused, true)],
             if focused { step_hint.as_ref() } else { "" },
         ));
-        note_focus(screen, timeout_row, has_live, lines, focused_line);
+        note_focus(screen, timeout_row, lines, focused_line);
         push_line_hit(hits, lines, HitTarget::TiersRow(timeout_row));
-        lines.push(Line::from(Span::styled(
-            format!("      {}", t!(tiers::HELPER_TIMEOUT)),
-            Style::default().fg(text_faint_color()),
-        )));
+        if focused {
+            lines.push(Line::from(Span::styled(
+                format!("{}{}", " ".repeat(LABEL_W + 2), t!(tiers::HELPER_TIMEOUT)),
+                Style::default().fg(text_faint_color()),
+            )));
+        }
     }
 }
 
@@ -335,7 +301,6 @@ fn inherit_preview(screen: &TiersScreen, tier: Tier) -> String {
 
 fn render_assignments_section(
     screen: &TiersScreen,
-    has_live: bool,
     width: usize,
     lines: &mut Vec<Line<'static>>,
     hits: &mut Vec<RowHit>,
@@ -346,14 +311,12 @@ fn render_assignments_section(
 
     for tier in screen.draft.active_tiers() {
         lines.push(Line::from(Span::styled(
-            format!("    {}", tier.label()),
-            Style::default()
-                .fg(tool_color())
-                .add_modifier(Modifier::BOLD),
+            format!("  {}", tier.label()),
+            text_muted_style(),
         )));
 
         let harness_row = TiersRow::TierHarness(tier);
-        let focused = row_focused(screen, harness_row, has_live);
+        let focused = row_focused(screen, harness_row);
         let harness_id = screen.draft.harness(tier).to_owned();
         let display = if harness_id.is_empty() {
             t!(tiers::NONE_CONFIGURED).into_owned()
@@ -369,7 +332,7 @@ fn render_assignments_section(
             vec![value_span(&display, focused, !harness_id.is_empty())],
             if focused { pick_step_hint.as_ref() } else { "" },
         ));
-        note_focus(screen, harness_row, has_live, lines, focused_line);
+        note_focus(screen, harness_row, lines, focused_line);
         push_line_hit(hits, lines, HitTarget::TiersRow(harness_row));
 
         if let Some(dropdown) = screen.dropdown
@@ -387,7 +350,7 @@ fn render_assignments_section(
                     Style::default().fg(text_color()).bg(surface_bg())
                 };
                 lines.push(Line::from(vec![
-                    Span::styled("      ", Style::default().bg(surface_bg())),
+                    Span::styled(" ".repeat(LABEL_W + 2), Style::default().bg(surface_bg())),
                     Span::styled(format!("{marker}{name}"), style),
                 ]));
                 push_line_hit(hits, lines, HitTarget::TiersDropdownOption(index));
@@ -395,7 +358,7 @@ fn render_assignments_section(
         }
 
         let model_row = TiersRow::TierModel(tier);
-        let focused = row_focused(screen, model_row, has_live);
+        let focused = row_focused(screen, model_row);
         let model = screen.draft.model(tier);
         let inherited = model.is_empty();
         let display = if inherited {
@@ -412,14 +375,14 @@ fn render_assignments_section(
             vec![value_span(&display, focused, !inherited)],
             if focused { pick_hint.as_ref() } else { "" },
         ));
-        note_focus(screen, model_row, has_live, lines, focused_line);
+        note_focus(screen, model_row, lines, focused_line);
         push_line_hit(hits, lines, HitTarget::TiersRow(model_row));
 
         let effort_row = TiersRow::TierEffort(tier);
-        let focused = row_focused(screen, effort_row, has_live);
+        let focused = row_focused(screen, effort_row);
         let effort = screen.draft.effort(tier);
         let display = if effort.is_empty() {
-            t!(tiers::INHERIT).into_owned()
+            t!(tiers::EFFORT_DEFAULT).into_owned()
         } else {
             effort.to_owned()
         };
@@ -434,21 +397,17 @@ fn render_assignments_section(
             width,
             t!(tiers::FIELD_EFFORT).as_ref(),
             LABEL_W,
-            vec![value_span(
-                &display,
-                focused,
-                !effort.is_empty(),
-            )],
+            vec![value_span(&display, focused, !effort.is_empty())],
             hint,
         ));
-        note_focus(screen, effort_row, has_live, lines, focused_line);
+        note_focus(screen, effort_row, lines, focused_line);
         push_line_hit(hits, lines, HitTarget::TiersRow(effort_row));
     }
 
     let warnings = screen.consumer_warning_harnesses();
     if !warnings.is_empty() {
         lines.push(Line::from(Span::styled(
-            t!(tiers::CONSUMER_WARNING, harnesses = warnings.join(", ")),
+            format!("  {}", t!(tiers::CONSUMER_WARNING, harnesses = warnings.join(", "))),
             Style::default().fg(warn_color()),
         )));
     }
@@ -457,7 +416,6 @@ fn render_assignments_section(
 fn render_defaults_section(
     state: &TuiState,
     screen: &TiersScreen,
-    has_live: bool,
     width: usize,
     lines: &mut Vec<Line<'static>>,
     hits: &mut Vec<RowHit>,
@@ -470,19 +428,14 @@ fn render_defaults_section(
             state.pending_op_kind(),
             Some(PendingOpKind::ProbingHarness(probing_id)) if probing_id == id
         );
-        let mut header = format!("    {id}");
+        let mut header = format!("  {id}");
         if probing {
             let spin = SPINNER[(state.tick as usize) % SPINNER.len()];
             header.push_str(t!(tiers::PROBING_SUFFIX, spin = spin).as_ref());
         } else if stale {
             header.push_str(t!(tiers::NO_MODELS_CACHED).as_ref());
         }
-        lines.push(Line::from(Span::styled(
-            header,
-            Style::default()
-                .fg(tool_color())
-                .add_modifier(Modifier::BOLD),
-        )));
+        lines.push(Line::from(Span::styled(header, text_muted_style())));
 
         let draft_default = screen.draft.defaults.get(id).cloned().unwrap_or(
             crate::tui_app::tiers_state::HarnessDefaultDraft {
@@ -492,7 +445,7 @@ fn render_defaults_section(
         );
 
         let model_row = TiersRow::DefaultModel(index);
-        let focused = row_focused(screen, model_row, has_live);
+        let focused = row_focused(screen, model_row);
         let display = if draft_default.model.is_empty() {
             t!(tiers::AGENT_DEFAULT).into_owned()
         } else {
@@ -511,17 +464,22 @@ fn render_defaults_section(
             )],
             if focused { pick_hint.as_ref() } else { "" },
         ));
-        note_focus(screen, model_row, has_live, lines, focused_line);
+        note_focus(screen, model_row, lines, focused_line);
         push_line_hit(hits, lines, HitTarget::TiersRow(model_row));
 
         let effort_row = TiersRow::DefaultEffort(index);
-        let focused = row_focused(screen, effort_row, has_live);
+        let focused = row_focused(screen, effort_row);
         let display = if draft_default.effort.is_empty() {
-            t!(tiers::AGENT_DEFAULT).into_owned()
+            t!(tiers::EFFORT_DEFAULT).into_owned()
         } else {
             draft_default.effort.clone()
         };
         let step_hint = t!(tiers::HINT_STEP);
+        let hint = if focused && !screen.effort_options_for_default(index).is_empty() {
+            step_hint.as_ref()
+        } else {
+            ""
+        };
         lines.push(styled_field_row(
             focused,
             width,
@@ -532,74 +490,21 @@ fn render_defaults_section(
                 focused,
                 !draft_default.effort.is_empty(),
             )],
-            if focused { step_hint.as_ref() } else { "" },
+            hint,
         ));
-        note_focus(screen, effort_row, has_live, lines, focused_line);
+        note_focus(screen, effort_row, lines, focused_line);
         push_line_hit(hits, lines, HitTarget::TiersRow(effort_row));
 
         if stale {
             let probe_row = TiersRow::ProbeModels(index);
-            let focused = row_focused(screen, probe_row, has_live);
+            let focused = row_focused(screen, probe_row);
             lines.push(Line::from(vec![
-                Span::styled("      ", Style::default().bg(surface_bg())),
+                Span::styled(" ".repeat(LABEL_W + 2), Style::default().bg(surface_bg())),
                 button_span(t!(tiers::PROBE_MODELS).as_ref(), focused, accent_color()),
             ]));
-            note_focus(screen, probe_row, has_live, lines, focused_line);
+            note_focus(screen, probe_row, lines, focused_line);
             push_line_hit(hits, lines, HitTarget::TiersRow(probe_row));
         }
-    }
-}
-
-fn render_actions_section(
-    screen: &TiersScreen,
-    has_live: bool,
-    lines: &mut Vec<Line<'static>>,
-    hits: &mut Vec<RowHit>,
-    focused_line: &mut usize,
-) {
-    section_header(lines, t!(app::SAVE).as_ref());
-    let save_focused = row_focused(screen, TiersRow::Save, has_live);
-    let apply_focused = row_focused(screen, TiersRow::SaveApply, has_live);
-    let save_button = button_span(t!(app::SAVE).as_ref(), save_focused, accent_color());
-    let save_width = save_button.content.as_ref().width() as u16;
-    let mut spans = vec![
-        Span::styled("      ", Style::default().bg(surface_bg())),
-        save_button,
-    ];
-    let mut apply_x = 0u16;
-    let mut apply_width = 0u16;
-    if has_live {
-        let apply_button = button_span(
-            t!(tiers::SAVE_APPLY).as_ref(),
-            apply_focused,
-            accent_color(),
-        );
-        apply_width = apply_button.content.as_ref().width() as u16;
-        apply_x = 6 + save_width + 2;
-        spans.push(Span::styled("  ", Style::default().bg(surface_bg())));
-        spans.push(apply_button);
-    }
-    lines.push(Line::from(spans));
-    let line = lines.len() - 1;
-    if save_focused {
-        *focused_line = line;
-    }
-    if apply_focused {
-        *focused_line = line;
-    }
-    hits.push(RowHit {
-        line,
-        x: 6,
-        width: save_width,
-        target: HitTarget::TiersRow(TiersRow::Save),
-    });
-    if has_live {
-        hits.push(RowHit {
-            line,
-            x: apply_x,
-            width: apply_width,
-            target: HitTarget::TiersRow(TiersRow::SaveApply),
-        });
     }
 }
 
