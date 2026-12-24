@@ -216,7 +216,7 @@ fn handle_dropdown_key(screen: &mut TiersScreen, dropdown: HarnessDropdown, key:
         }
         KeyCode::Enter | KeyCode::Char(' ') => {
             if let Some(chosen) = names.get(dropdown.selected).cloned() {
-                set_tier_harness(screen, dropdown.tier, chosen);
+                screen.set_tier_harness(dropdown.tier, chosen);
             }
             screen.dropdown = None;
         }
@@ -232,16 +232,7 @@ fn handle_dropdown_key(screen: &mut TiersScreen, dropdown: HarnessDropdown, key:
     }
 }
 
-pub(crate) fn set_tier_harness(screen: &mut TiersScreen, tier: Tier, harness_id: String) {
-    if screen.draft.harness(tier) == harness_id {
-        return;
-    }
-    screen.draft.set_harness(tier, harness_id);
-    screen.draft.set_model(tier, String::new());
-    screen.draft.set_effort(tier, String::new());
-}
-
-pub(crate) fn step_tier_harness(screen: &mut TiersScreen, tier: Tier, delta: isize) {
+fn step_tier_harness(screen: &mut TiersScreen, tier: Tier, delta: isize) {
     let names: Vec<String> = screen.configured.iter().map(|(id, _)| id.clone()).collect();
     if names.is_empty() {
         return;
@@ -252,7 +243,7 @@ pub(crate) fn step_tier_harness(screen: &mut TiersScreen, tier: Tier, delta: isi
         current.as_str(),
         delta,
     );
-    set_tier_harness(screen, tier, next.to_owned());
+    screen.set_tier_harness(tier, next.to_owned());
 }
 
 fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize) {
