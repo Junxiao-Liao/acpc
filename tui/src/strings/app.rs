@@ -54,6 +54,7 @@ pub(crate) const STEERING_INPUT: &str = "app.steering_input";
 pub(crate) const CANCELLING_TURN: &str = "app.cancelling_turn";
 pub(crate) const TURN_CANCELLED: &str = "app.turn_cancelled";
 pub(crate) const TURN_FAILED: &str = "app.turn_failed";
+pub(crate) const TURN_INTERRUPTED: &str = "app.turn_interrupted";
 pub(crate) const TURN_FAILED_REASON: &str = "app.turn_failed_reason";
 pub(crate) const FORM_INPUT_REQUIRED: &str = "app.form_input_required";
 pub(crate) const QA_SUMMARY: &str = "app.qa_summary";

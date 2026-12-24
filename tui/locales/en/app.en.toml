@@ -55,6 +55,7 @@ _version = 1
 "app.cancelling_turn" = "Cancelling turn..."
 "app.turn_cancelled" = "Turn cancelled."
 "app.turn_failed" = "Turn failed."
+"app.turn_interrupted" = "Turn interrupted: acpc stopped before it finished."
 "app.turn_failed_reason" = "Turn failed: %{reason}"
 "app.form_input_required" = "Form input required (press Ctrl+F)."
 "app.qa_summary" = "Q&A · %{message}"

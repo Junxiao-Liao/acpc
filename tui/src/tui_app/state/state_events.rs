@@ -11,6 +11,8 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{ToastKind, TranscriptItem, TuiState};
 use crate::tui_app::state_updates::{apply_agent_update, apply_orchestration_update};
 
+const INTERRUPTED_BY_CRASH: &str = "interrupted_by_crash";
+
 pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool) {
     if record.seq <= state.session.last_seq {
         return;
@@ -172,15 +174,22 @@ fn finish_turn(state: &mut TuiState, turn_id: Option<Uuid>) {
 }
 
 fn fail_turn(state: &mut TuiState, turn_id: Option<Uuid>, reason: Option<&str>) {
-    if !turn_id.is_none_or(|id| state.session.active_turn == Some(id)) {
-        return;
+    let ends_active_turn = turn_id
+        .zip(state.session.active_turn)
+        .is_none_or(|(failed, active)| failed == active);
+    if ends_active_turn {
+        clear_active_turn(state);
     }
-    clear_active_turn(state);
-    let message = match reason.map(str::trim).filter(|reason| !reason.is_empty()) {
+    state.push_system(turn_failure_message(reason));
+}
+
+fn turn_failure_message(reason: Option<&str>) -> String {
+    match reason.map(str::trim).filter(|reason| !reason.is_empty()) {
+        Some(INTERRUPTED_BY_CRASH) => t!(app::TURN_INTERRUPTED),
         Some(reason) => t!(app::TURN_FAILED_REASON, reason = reason),
         None => t!(app::TURN_FAILED),
-    };
-    state.push_system(message.into_owned());
+    }
+    .into_owned()
 }
 
 fn request_permission(state: &mut TuiState, card: &PermissionCard) {
