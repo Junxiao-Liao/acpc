@@ -1,0 +1,283 @@
+use acpc_protocol::handoff::HandoffArtifact;
+
+pub(crate) const HANDOFF_ARTIFACT_LIMIT_BYTES: usize = 16 * 1024;
+
+pub(crate) fn bounded(mut artifact: HandoffArtifact) -> HandoffArtifact {
+    normalize(&mut artifact);
+    for _ in 0..256 {
+        if artifact_len(&artifact) <= HANDOFF_ARTIFACT_LIMIT_BYTES {
+            return artifact;
+        }
+        if !trim_once(&mut artifact) {
+            break;
+        }
+    }
+    minimal(&mut artifact);
+    artifact
+}
+
+fn artifact_len(artifact: &HandoffArtifact) -> usize {
+    serde_json::to_string(artifact)
+        .map(|text| text.len())
+        .unwrap_or(usize::MAX)
+}
+
+fn normalize(artifact: &mut HandoffArtifact) {
+    if let Some(objective) = artifact.objective.as_mut() {
+        truncate_text(objective, 800);
+    }
+    artifact.decisions.truncate(8);
+    for decision in &mut artifact.decisions {
+        truncate_text(&mut decision.prompt, 180);
+        truncate_text(&mut decision.outcome, 32);
+        decision.answers.truncate(6);
+        for answer in &mut decision.answers {
+            truncate_text(&mut answer.question, 120);
+            truncate_text(&mut answer.answer, 160);
+            if let Some(note) = answer.note.as_mut() {
+                truncate_text(note, 120);
+            }
+        }
+    }
+    artifact.touched_files.truncate(32);
+    for file in &mut artifact.touched_files {
+        truncate_text(&mut file.path, 200);
+        truncate_text(&mut file.action, 24);
+        if let Some(origin) = file.origin.as_mut() {
+            truncate_text(origin, 80);
+        }
+    }
+    artifact.active_plan.truncate(12);
+    for entry in &mut artifact.active_plan {
+        truncate_text(&mut entry.status, 32);
+        truncate_text(&mut entry.content, 300);
+    }
+    artifact.open_items.truncate(12);
+    for item in &mut artifact.open_items {
+        truncate_text(item, 240);
+    }
+    artifact.verification.truncate(8);
+    for item in &mut artifact.verification {
+        truncate_text(&mut item.tool, 80);
+        truncate_text(&mut item.status, 32);
+        if let Some(target) = item.target.as_mut() {
+            truncate_text(target, 160);
+        }
+        if let Some(detail) = item.detail.as_mut() {
+            truncate_text(detail, 240);
+        }
+    }
+    artifact.recent_user_requests.truncate(6);
+    for item in &mut artifact.recent_user_requests {
+        truncate_text(item, 700);
+    }
+    artifact.recent_agent_messages.truncate(6);
+    for item in &mut artifact.recent_agent_messages {
+        truncate_text(item, 700);
+    }
+    artifact.open_errors.truncate(10);
+    for error in &mut artifact.open_errors {
+        truncate_text(&mut error.source, 80);
+        if let Some(kind) = error.kind.as_mut() {
+            truncate_text(kind, 32);
+        }
+        error.paths.truncate(3);
+        for path in &mut error.paths {
+            truncate_text(path, 180);
+        }
+        truncate_text(&mut error.error, 240);
+        if let Some(origin) = error.origin.as_mut() {
+            truncate_text(origin, 80);
+        }
+    }
+    artifact.worker_outcomes.truncate(8);
+    for outcome in &mut artifact.worker_outcomes {
+        truncate_text(&mut outcome.worker, 80);
+        truncate_text(&mut outcome.status, 32);
+        truncate_text(&mut outcome.summary, 500);
+    }
+    if let Some(status) = artifact.workspace_status.as_mut() {
+        truncate_text(status, 2048);
+    }
+    if let Some(diff) = artifact.workspace_diff_summary.as_mut() {
+        truncate_text(diff, 2048);
+    }
+}
+
+fn trim_once(artifact: &mut HandoffArtifact) -> bool {
+    if let Some(diff) = artifact.workspace_diff_summary.as_mut()
+        && truncate_text(diff, 768)
+    {
+        return true;
+    }
+    if let Some(status) = artifact.workspace_status.as_mut()
+        && truncate_text(status, 512)
+    {
+        return true;
+    }
+    if artifact.recent_agent_messages.len() > 2 {
+        artifact.recent_agent_messages.truncate(2);
+        return true;
+    }
+    if truncate_strings(&mut artifact.recent_agent_messages, 220) {
+        return true;
+    }
+    if artifact.recent_user_requests.len() > 2 {
+        artifact.recent_user_requests.truncate(2);
+        return true;
+    }
+    if truncate_strings(&mut artifact.recent_user_requests, 220) {
+        return true;
+    }
+    if artifact.worker_outcomes.len() > 3 {
+        artifact.worker_outcomes.truncate(3);
+        return true;
+    }
+    if artifact.worker_outcomes.iter_mut().any(|outcome| truncate_text(&mut outcome.summary, 180)) {
+        return true;
+    }
+    if artifact.verification.len() > 4 {
+        artifact.verification.truncate(4);
+        return true;
+    }
+    if artifact.verification.iter_mut().any(|item| {
+        item.detail
+            .as_mut()
+            .is_some_and(|detail| truncate_text(detail, 120))
+    }) {
+        return true;
+    }
+    if artifact.decisions.len() > 4 {
+        artifact.decisions.truncate(4);
+        return true;
+    }
+    if artifact.decisions.iter_mut().any(|decision| {
+        decision.answers.len() > 3 || truncate_text(&mut decision.prompt, 120)
+    }) {
+        for decision in &mut artifact.decisions {
+            decision.answers.truncate(3);
+            truncate_text(&mut decision.prompt, 120);
+        }
+        return true;
+    }
+    if artifact.decisions.iter_mut().any(|decision| {
+        decision.answers.iter_mut().any(|answer| {
+            truncate_text(&mut answer.question, 96)
+                | truncate_text(&mut answer.answer, 120)
+                | answer
+                    .note
+                    .as_mut()
+                    .is_some_and(|note| truncate_text(note, 96))
+        })
+    }) {
+        return true;
+    }
+    if artifact.touched_files.len() > 12 {
+        artifact.touched_files.truncate(12);
+        return true;
+    }
+    if artifact.touched_files.iter_mut().any(|file| truncate_text(&mut file.path, 160)) {
+        return true;
+    }
+    if artifact.active_plan.len() > 6 {
+        artifact.active_plan.truncate(6);
+        return true;
+    }
+    if artifact.active_plan.iter_mut().any(|entry| truncate_text(&mut entry.content, 160)) {
+        return true;
+    }
+    if artifact.open_items.len() > 6 {
+        artifact.open_items.truncate(6);
+        return true;
+    }
+    if truncate_strings(&mut artifact.open_items, 160) {
+        return true;
+    }
+    if artifact.open_errors.len() > 4 {
+        artifact.open_errors.truncate(4);
+        return true;
+    }
+    if artifact.open_errors.iter_mut().any(|error| {
+        error.paths.len() > 1 || truncate_text(&mut error.error, 160)
+    }) {
+        for error in &mut artifact.open_errors {
+            error.paths.truncate(1);
+            truncate_text(&mut error.error, 160);
+        }
+        return true;
+    }
+    if artifact.objective.as_mut().is_some_and(|objective| truncate_text(objective, 320)) {
+        return true;
+    }
+    if artifact.workspace_diff_summary.take().is_some() {
+        return true;
+    }
+    if artifact.workspace_status.take().is_some() {
+        return true;
+    }
+    if !artifact.worker_outcomes.is_empty() {
+        artifact.worker_outcomes.clear();
+        return true;
+    }
+    if artifact.verification.len() > 2 {
+        artifact.verification.truncate(2);
+        return true;
+    }
+    if artifact.decisions.len() > 2 {
+        artifact.decisions.truncate(2);
+        return true;
+    }
+    if artifact.touched_files.len() > 8 {
+        artifact.touched_files.truncate(8);
+        return true;
+    }
+    if artifact.active_plan.len() > 4 {
+        artifact.active_plan.truncate(4);
+        return true;
+    }
+    if artifact.open_errors.len() > 2 {
+        artifact.open_errors.truncate(2);
+        return true;
+    }
+    false
+}
+
+fn minimal(artifact: &mut HandoffArtifact) {
+    artifact.recent_agent_messages.clear();
+    artifact.recent_user_requests.truncate(1);
+    artifact.worker_outcomes.clear();
+    artifact.workspace_status = None;
+    artifact.workspace_diff_summary = None;
+    artifact.verification.truncate(1);
+    artifact.decisions.truncate(1);
+    artifact.touched_files.truncate(6);
+    artifact.active_plan.truncate(3);
+    artifact.open_items.truncate(4);
+    artifact.open_errors.truncate(2);
+    for item in &mut artifact.recent_user_requests {
+        truncate_text(item, 160);
+    }
+    if let Some(objective) = artifact.objective.as_mut() {
+        truncate_text(objective, 240);
+    }
+}
+
+fn truncate_strings(values: &mut [String], max: usize) -> bool {
+    let mut changed = false;
+    for value in values {
+        changed |= truncate_text(value, max);
+    }
+    changed
+}
+
+fn truncate_text(text: &mut String, max: usize) -> bool {
+    if text.len() <= max {
+        return false;
+    }
+    let mut end = max;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    true
+}

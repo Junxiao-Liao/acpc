@@ -1,9 +1,10 @@
 use std::path::Path;
 
-use acpc_protocol::handoff::HandoffArtifact;
+use acpc_protocol::handoff::{HandoffArtifact, HandoffPlanEntry};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::handoff::budget::bounded;
 use crate::handoff::workspace_git;
 use crate::local_events::LocalEventStore;
 
@@ -20,18 +21,41 @@ pub async fn compile_handoff(
         Some(cwd) => workspace_git::snapshot(cwd).await,
         None => (None, None),
     };
+    let mut artifact = HandoffArtifact {
+        objective: facts.objective,
+        decisions: facts.decisions,
+        touched_files: facts.touched_files,
+        active_plan: facts.active_plan,
+        open_items: Vec::new(),
+        verification: facts.verification,
+        recent_user_requests: facts.recent_user_requests,
+        recent_agent_messages: facts.recent_agent_messages,
+        open_errors: facts.open_errors,
+        worker_outcomes: facts.worker_outcomes,
+        workspace_status: status,
+        workspace_diff_summary: diff,
+        next_step: crate::prompts::HANDOFF_NEXT_STEP.trim().to_owned(),
+    };
+    artifact.open_items = open_items(&artifact.active_plan);
     Ok((
-        HandoffArtifact {
-            objective: facts.objective,
-            recent_user_requests: facts.recent_user_requests,
-            recent_agent_messages: facts.recent_agent_messages,
-            open_errors: facts.open_errors,
-            workspace_status: status,
-            workspace_diff_summary: diff,
-            next_step: crate::prompts::HANDOFF_NEXT_STEP.trim().to_owned(),
-        },
+        bounded(artifact),
         u64::try_from(facts.covered_head.max(0)).unwrap_or(0),
     ))
+}
+
+fn open_items(plan: &[HandoffPlanEntry]) -> Vec<String> {
+    let mut items = Vec::new();
+    for entry in plan {
+        let status = entry.status.to_ascii_lowercase();
+        if matches!(status.as_str(), "completed" | "done" | "cancelled" | "canceled" | "snapshot") {
+            continue;
+        }
+        if !items.contains(&entry.content) {
+            items.push(entry.content.clone());
+        }
+    }
+    items.truncate(8);
+    items
 }
 
 pub fn format_handoff(artifact: &HandoffArtifact, summary: Option<&str>) -> anyhow::Result<String> {
