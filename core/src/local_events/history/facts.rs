@@ -553,20 +553,54 @@ fn extract_paths(update: &Value) -> Vec<String> {
             }
         }
     }
-    let Some(input) = update.get("rawInput").or_else(|| update.get("input")) else {
-        return paths;
-    };
-    for key in ["path", "file_path", "filePath", "file", "filename", "target_file"] {
-        if let Some(path) = input.get(key).and_then(Value::as_str) {
-            push_path(&mut paths, path);
+    if let Some(content) = update.get("content").and_then(Value::as_array) {
+        for item in content {
+            scan_path_value(item, &mut paths, 0);
         }
     }
-    if let Some(files) = input.get("paths").and_then(Value::as_array) {
-        for path in files.iter().filter_map(Value::as_str) {
-            push_path(&mut paths, path);
+    for key in ["rawInput", "input"] {
+        if let Some(input) = update.get(key) {
+            scan_path_value(input, &mut paths, 0);
         }
     }
     paths
+}
+
+fn scan_path_value(value: &Value, paths: &mut Vec<String>, depth: u8) {
+    if depth > 4 {
+        return;
+    }
+    if let Some(items) = value.as_array() {
+        for item in items {
+            scan_path_value(item, paths, depth + 1);
+        }
+        return;
+    }
+    let Some(object) = value.as_object() else {
+        return;
+    };
+    for (key, nested) in object {
+        if is_path_key(key) {
+            collect_path_value(nested, paths, depth + 1);
+        } else {
+            scan_path_value(nested, paths, depth + 1);
+        }
+    }
+}
+
+fn collect_path_value(value: &Value, paths: &mut Vec<String>, depth: u8) {
+    if let Some(path) = value.as_str() {
+        push_path(paths, path);
+        return;
+    }
+    scan_path_value(value, paths, depth);
+}
+
+fn is_path_key(key: &str) -> bool {
+    matches!(
+        key,
+        "path" | "paths" | "file_path" | "filePath" | "file" | "files" | "filename" | "target_file"
+    )
 }
 
 fn push_path(paths: &mut Vec<String>, path: &str) {
@@ -626,6 +660,7 @@ fn is_verification_tool(state: &ToolCallState) -> bool {
     .to_ascii_lowercase();
     let marker = [
         "test",
+        "build",
         "check",
         "lint",
         "clippy",
@@ -662,7 +697,9 @@ fn keyed_text(value: &Value, keys: &[&str], depth: u8) -> Option<String> {
     if depth > 4 {
         return None;
     }
-    if let Some(text) = value.as_str() {
+    if depth == 0
+        && let Some(text) = value.as_str()
+    {
         return Some(text.to_owned());
     }
     if let Some(items) = value.as_array() {
@@ -675,13 +712,14 @@ fn keyed_text(value: &Value, keys: &[&str], depth: u8) -> Option<String> {
     }
     let object = value.as_object()?;
     for key in keys {
-        if let Some(text) = object.get(*key).and_then(Value::as_str)
+        let Some(nested) = object.get(*key) else {
+            continue;
+        };
+        if let Some(text) = nested.as_str()
             && !text.trim().is_empty()
         {
             return Some(text.to_owned());
         }
-    }
-    for nested in object.values() {
         if let Some(text) = keyed_text(nested, keys, depth + 1) {
             return Some(text);
         }
