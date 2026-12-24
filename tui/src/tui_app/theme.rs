@@ -362,3 +362,10 @@ pub(super) const SCROLL_THUMB: &str = "┃";
 pub(super) const DIVIDER_IDLE: &str = "│";
 pub(super) const DIVIDER_ACTIVE: &str = "┃";
 pub(super) const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+pub(super) fn spinner_frame(tick: u64) -> &'static str {
+    SPINNER
+        .get(tick as usize % SPINNER.len())
+        .copied()
+        .unwrap_or_default()
+}

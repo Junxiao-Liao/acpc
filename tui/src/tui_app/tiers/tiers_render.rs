@@ -1,14 +1,13 @@
-use super::tiers_defaults_render::{render_defaults_section, value_span};
+use super::tiers_defaults_render::render_defaults_section;
+use super::tiers_rows::{RowHit, TiersRows, value_span};
 use crate::strings::tiers;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    SPINNER, accent_color, err_color, ok_color, on_accent_color, surface_bg, text_color,
-    text_faint_color, text_muted_style, text_strong_style, tool_color, warn_color,
+    accent_color, err_color, ok_color, on_accent_color, spinner_frame, surface_bg, text_color,
+    text_faint_color, text_muted_style, tool_color, warn_color,
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
-use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, ScrollZone, render_screen_chrome, styled_field_row,
-};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, render_screen_chrome};
 use acpc_core::{DelegationPolicy, TierMode};
 use acpc_protocol::orchestration::Tier;
 use ratatui::Frame;
@@ -18,15 +17,6 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 
-pub(super) const LABEL_W: usize = 14;
-
-pub(super) struct RowHit {
-    line: usize,
-    x: u16,
-    width: u16,
-    target: HitTarget,
-}
-
 pub(crate) fn render_tiers_screen(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -34,11 +24,42 @@ pub(crate) fn render_tiers_screen(
     screen: &TiersScreen,
     hit_map: &mut HitMap,
 ) {
+    let body = render_tiers_chrome(frame, area, state, screen, hit_map);
+    if body.height < 4 || body.width < 20 {
+        return;
+    }
+    hit_map.push_scroll_zone(body, ScrollZone::Tiers);
+
+    let status_height = u16::from(!screen.status.is_empty());
+    let content = Rect::new(body.x, body.y, body.width, body.height - status_height);
+    let mut rows = TiersRows::new(screen, body.width.saturating_sub(1) as usize);
+    if screen.configured.is_empty() && !screen.loading {
+        render_missing_harnesses(&mut rows);
+    } else {
+        render_topology_section(&mut rows);
+        rows.push_blank();
+        render_assignments_section(&mut rows);
+        rows.push_blank();
+        render_defaults_section(&mut rows, state);
+    }
+    render_scrolled_rows(frame, content, rows, hit_map);
+    if !screen.status.is_empty() {
+        render_status_line(frame, body, screen);
+    }
+}
+
+fn render_tiers_chrome(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &TuiState,
+    screen: &TiersScreen,
+    hit_map: &mut HitMap,
+) -> Rect {
     let crumb = t!(tiers::BREADCRUMB);
     let breadcrumbs = ["acpc", crumb.as_ref()];
     let mut right_spans = Vec::new();
     if screen.loading {
-        let spin = SPINNER[(state.viewport.tick as usize) % SPINNER.len()];
+        let spin = spinner_frame(state.viewport.tick);
         right_spans.push(Span::styled(
             t!(tiers::LOADING, spin = spin),
             Style::default()
@@ -53,7 +74,7 @@ pub(crate) fn render_tiers_screen(
                 .add_modifier(Modifier::BOLD),
         ));
     }
-    let hints: Vec<(&str, std::borrow::Cow<'static, str>, Option<HitTarget>)> = vec![
+    let hints = [
         ("↑↓", t!(tiers::HINT_MOVE), None),
         ("←→", t!(tiers::HINT_CHANGE), None),
         ("Enter", t!(tiers::HINT_PICK_ACTION), None),
@@ -63,116 +84,55 @@ pub(crate) fn render_tiers_screen(
             Some(HitTarget::CloseOverlay),
         ),
     ];
-    let body = render_screen_chrome(frame, area, &breadcrumbs, right_spans, &hints, hit_map);
-    if body.height < 4 || body.width < 20 {
-        return;
-    }
-    hit_map.push_scroll_zone(body, ScrollZone::Tiers);
-
-    let status_lines = usize::from(!screen.status.is_empty());
-    let content_height = body.height as usize - status_lines;
-    let content = Rect::new(body.x, body.y, body.width, content_height as u16);
-
-    let width = body.width.saturating_sub(1) as usize;
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    let mut hits: Vec<RowHit> = Vec::new();
-    let mut focused_line = 0usize;
-
-    if screen.configured.is_empty() && !screen.loading {
-        lines.push(Line::raw(""));
-        lines.push(Line::from(Span::styled(
-            t!(tiers::NO_HARNESSES),
-            Style::default().fg(warn_color()),
-        )));
-        lines.push(Line::from(Span::styled(
-            t!(tiers::OPEN_CONNECT_FIRST),
-            text_muted_style(),
-        )));
-    } else {
-        render_topology_section(screen, width, &mut lines, &mut hits, &mut focused_line);
-        lines.push(Line::raw(""));
-        render_assignments_section(screen, width, &mut lines, &mut hits, &mut focused_line);
-        lines.push(Line::raw(""));
-        render_defaults_section(
-            state,
-            screen,
-            width,
-            &mut lines,
-            &mut hits,
-            &mut focused_line,
-        );
-    }
-
-    let viewport = content.height as usize;
-    let total = lines.len();
-    let max_scroll = total.saturating_sub(viewport);
-    let scroll = focused_line
-        .saturating_sub(viewport.saturating_sub(1))
-        .min(max_scroll);
-
-    for hit in &hits {
-        if hit.line < scroll || hit.line >= scroll + viewport {
-            continue;
-        }
-        let y = content.y + (hit.line - scroll) as u16;
-        let x = content.x + hit.x;
-        let w = if hit.width == 0 {
-            content.width.saturating_sub(hit.x)
-        } else {
-            hit.width
-        };
-        hit_map.push_target(Rect::new(x, y, w, 1), hit.target.clone());
-    }
-
-    let visible: Vec<Line<'static>> = lines.into_iter().skip(scroll).take(viewport).collect();
-    frame.render_widget(Paragraph::new(visible), content);
-
-    if !screen.status.is_empty() {
-        let color = if screen.status_is_error {
-            err_color()
-        } else {
-            ok_color()
-        };
-        let y = body.y + body.height - 1;
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                format!("  {}", screen.status),
-                Style::default().fg(color),
-            ))),
-            Rect::new(body.x, y, body.width, 1),
-        );
-    }
+    render_screen_chrome(frame, area, &breadcrumbs, right_spans, &hints, hit_map)
 }
 
-pub(super) fn row_focused(screen: &TiersScreen, row: TiersRow) -> bool {
-    screen.focused_row() == Some(row)
+fn render_missing_harnesses(rows: &mut TiersRows<'_>) {
+    rows.push_blank();
+    rows.push_text(
+        t!(tiers::NO_HARNESSES).into_owned(),
+        Style::default().fg(warn_color()),
+    );
+    rows.push_text(
+        t!(tiers::OPEN_CONNECT_FIRST).into_owned(),
+        text_muted_style(),
+    );
 }
 
-pub(super) fn note_focus(
-    screen: &TiersScreen,
-    row: TiersRow,
-    lines: &[Line<'static>],
-    focused_line: &mut usize,
+fn render_scrolled_rows(
+    frame: &mut Frame<'_>,
+    content: Rect,
+    rows: TiersRows<'_>,
+    hit_map: &mut HitMap,
 ) {
-    if row_focused(screen, row) {
-        *focused_line = lines.len().saturating_sub(1);
+    let viewport = content.height as usize;
+    let scroll = rows
+        .focused_line
+        .saturating_sub(viewport.saturating_sub(1))
+        .min(rows.lines.len().saturating_sub(viewport));
+    for RowHit { line, target } in rows.hits {
+        if line >= scroll && line < scroll + viewport {
+            let y = content.y + (line - scroll) as u16;
+            hit_map.push_target(Rect::new(content.x, y, content.width, 1), target);
+        }
     }
+    let visible: Vec<Line<'static>> = rows.lines.into_iter().skip(scroll).take(viewport).collect();
+    frame.render_widget(Paragraph::new(visible), content);
 }
 
-pub(super) fn push_line_hit(hits: &mut Vec<RowHit>, lines: &[Line<'static>], target: HitTarget) {
-    hits.push(RowHit {
-        line: lines.len() - 1,
-        x: 0,
-        width: 0,
-        target,
-    });
-}
-
-pub(super) fn section_header(lines: &mut Vec<Line<'static>>, title: &str) {
-    lines.push(Line::from(Span::styled(
-        format!("  {title}"),
-        text_strong_style().add_modifier(Modifier::BOLD),
-    )));
+fn render_status_line(frame: &mut Frame<'_>, body: Rect, screen: &TiersScreen) {
+    let color = if screen.status_is_error {
+        err_color()
+    } else {
+        ok_color()
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            format!("  {}", screen.status),
+            Style::default().fg(color),
+        ))),
+        Rect::new(body.x, body.y + body.height - 1, body.width, 1),
+    );
 }
 
 fn stepped_value_spans<T: Copy + PartialEq, L: AsRef<str>>(
@@ -212,88 +172,78 @@ fn stepped_value_spans<T: Copy + PartialEq, L: AsRef<str>>(
     spans
 }
 
-fn render_topology_section(
-    screen: &TiersScreen,
-    width: usize,
-    lines: &mut Vec<Line<'static>>,
-    hits: &mut Vec<RowHit>,
-    focused_line: &mut usize,
-) {
-    section_header(lines, t!(tiers::SECTION_TOPOLOGY).as_ref());
+fn render_topology_section(rows: &mut TiersRows<'_>) {
+    rows.push_section_header(t!(tiers::SECTION_TOPOLOGY).as_ref());
+    render_mode_row(rows);
+    if rows.screen.draft.tier_mode != TierMode::Solo {
+        render_delegation_row(rows);
+        render_delegation_timeout_row(rows);
+    }
+}
 
-    let focused = row_focused(screen, TiersRow::Mode);
+fn render_mode_row(rows: &mut TiersRows<'_>) {
     let modes = [
         (TierMode::Solo, t!(tiers::MODE_SOLO)),
         (TierMode::TwoTier, t!(tiers::MODE_TWO_TIER)),
         (TierMode::ThreeTier, t!(tiers::MODE_THREE_TIER)),
     ];
-    let value_spans = stepped_value_spans(&modes, screen.draft.tier_mode, focused, width);
-    let step_hint = t!(tiers::HINT_STEP);
-    lines.push(styled_field_row(
-        focused,
-        width,
+    let value_spans = stepped_value_spans(
+        &modes,
+        rows.screen.draft.tier_mode,
+        rows.is_focused(TiersRow::Mode),
+        rows.width,
+    );
+    rows.push_field(
+        TiersRow::Mode,
         t!(tiers::FIELD_MODE).as_ref(),
-        LABEL_W,
         value_spans,
-        if focused { step_hint.as_ref() } else { "" },
-    ));
-    note_focus(screen, TiersRow::Mode, lines, focused_line);
-    push_line_hit(hits, lines, HitTarget::TiersRow(TiersRow::Mode));
+        t!(tiers::HINT_STEP).as_ref(),
+    );
+}
 
-    if screen.draft.tier_mode != TierMode::Solo {
-        let focused = row_focused(screen, TiersRow::Delegation);
-        let policies = [
-            (DelegationPolicy::Flexible, t!(tiers::POLICY_FLEXIBLE)),
-            (DelegationPolicy::Coordinator, t!(tiers::POLICY_COORDINATOR)),
-        ];
-        let value_spans =
-            stepped_value_spans(&policies, screen.draft.delegation_policy, focused, width);
-        let step_hint = t!(tiers::HINT_STEP);
-        lines.push(styled_field_row(
-            focused,
-            width,
-            t!(tiers::FIELD_DELEGATION).as_ref(),
-            LABEL_W,
-            value_spans,
-            if focused { step_hint.as_ref() } else { "" },
-        ));
-        note_focus(screen, TiersRow::Delegation, lines, focused_line);
-        push_line_hit(hits, lines, HitTarget::TiersRow(TiersRow::Delegation));
-        if focused {
-            let helper = match screen.draft.delegation_policy {
-                DelegationPolicy::Flexible => t!(tiers::HELPER_FLEXIBLE),
-                DelegationPolicy::Coordinator => t!(tiers::HELPER_COORDINATOR),
-            };
-            lines.push(Line::from(Span::styled(
-                format!("{}{helper}", " ".repeat(LABEL_W + 2)),
-                Style::default().fg(text_faint_color()),
-            )));
-        }
+fn render_delegation_row(rows: &mut TiersRows<'_>) {
+    let policy = rows.screen.draft.delegation_policy;
+    let focused = rows.is_focused(TiersRow::Delegation);
+    let policies = [
+        (DelegationPolicy::Flexible, t!(tiers::POLICY_FLEXIBLE)),
+        (DelegationPolicy::Coordinator, t!(tiers::POLICY_COORDINATOR)),
+    ];
+    let value_spans = stepped_value_spans(&policies, policy, focused, rows.width);
+    rows.push_field(
+        TiersRow::Delegation,
+        t!(tiers::FIELD_DELEGATION).as_ref(),
+        value_spans,
+        t!(tiers::HINT_STEP).as_ref(),
+    );
+    if focused {
+        let explanation = match policy {
+            DelegationPolicy::Flexible => t!(tiers::HELPER_FLEXIBLE),
+            DelegationPolicy::Coordinator => t!(tiers::HELPER_COORDINATOR),
+        };
+        rows.push_note(
+            explanation.as_ref(),
+            Style::default().fg(text_faint_color()),
+        );
+    }
+}
 
-        let timeout_row = TiersRow::DelegationTimeout;
-        let focused = row_focused(screen, timeout_row);
-        let display = t!(
-            tiers::TIMEOUT_VALUE,
-            seconds = screen.draft.delegation_timeout_secs
-        )
-        .into_owned();
-        let step_hint = t!(tiers::HINT_STEP);
-        lines.push(styled_field_row(
-            focused,
-            width,
-            t!(tiers::FIELD_TIMEOUT).as_ref(),
-            LABEL_W,
-            vec![value_span(&display, focused, true)],
-            if focused { step_hint.as_ref() } else { "" },
-        ));
-        note_focus(screen, timeout_row, lines, focused_line);
-        push_line_hit(hits, lines, HitTarget::TiersRow(timeout_row));
-        if focused {
-            lines.push(Line::from(Span::styled(
-                format!("{}{}", " ".repeat(LABEL_W + 2), t!(tiers::HELPER_TIMEOUT)),
-                Style::default().fg(text_faint_color()),
-            )));
-        }
+fn render_delegation_timeout_row(rows: &mut TiersRows<'_>) {
+    let focused = rows.is_focused(TiersRow::DelegationTimeout);
+    let display = t!(
+        tiers::TIMEOUT_VALUE,
+        seconds = rows.screen.draft.delegation_timeout_secs
+    );
+    rows.push_field(
+        TiersRow::DelegationTimeout,
+        t!(tiers::FIELD_TIMEOUT).as_ref(),
+        vec![value_span(display.as_ref(), focused, true)],
+        t!(tiers::HINT_STEP).as_ref(),
+    );
+    if focused {
+        rows.push_note(
+            t!(tiers::HELPER_TIMEOUT).as_ref(),
+            Style::default().fg(text_faint_color()),
+        );
     }
 }
 
@@ -310,119 +260,64 @@ fn inherit_preview(screen: &TiersScreen, tier: Tier) -> String {
     }
 }
 
-fn render_assignments_section(
-    screen: &TiersScreen,
-    width: usize,
-    lines: &mut Vec<Line<'static>>,
-    hits: &mut Vec<RowHit>,
-    focused_line: &mut usize,
-) {
-    section_header(lines, t!(tiers::SECTION_ASSIGNMENTS).as_ref());
-    let names: Vec<String> = screen.configured.iter().map(|(id, _)| id.clone()).collect();
-
+fn render_assignments_section(rows: &mut TiersRows<'_>) {
+    rows.push_section_header(t!(tiers::SECTION_ASSIGNMENTS).as_ref());
+    let screen = rows.screen;
     for tier in screen.draft.active_tiers() {
-        lines.push(Line::from(Span::styled(
-            format!("  {}", tier.label()),
-            text_muted_style(),
-        )));
-
-        let harness_row = TiersRow::TierHarness(tier);
-        let focused = row_focused(screen, harness_row);
-        let harness_id = screen.draft.harness(tier).to_owned();
-        let display = if harness_id.is_empty() {
-            t!(tiers::NONE_CONFIGURED).into_owned()
-        } else {
-            harness_id.clone()
-        };
-        let pick_step_hint = t!(tiers::HINT_PICK_STEP);
-        lines.push(styled_field_row(
-            focused,
-            width,
-            t!(tiers::FIELD_HARNESS).as_ref(),
-            LABEL_W,
-            vec![value_span(&display, focused, !harness_id.is_empty())],
-            if focused { pick_step_hint.as_ref() } else { "" },
-        ));
-        note_focus(screen, harness_row, lines, focused_line);
-        push_line_hit(hits, lines, HitTarget::TiersRow(harness_row));
-
-        if let Some(dropdown) = screen.dropdown
-            && dropdown.tier == tier
-        {
-            for (index, name) in names.iter().enumerate() {
-                let selected = index == dropdown.selected;
-                let marker = if name == &harness_id { "● " } else { "  " };
-                let style = if selected {
-                    Style::default()
-                        .fg(on_accent_color())
-                        .bg(accent_color())
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(text_color()).bg(surface_bg())
-                };
-                lines.push(Line::from(vec![
-                    Span::styled(" ".repeat(LABEL_W + 2), Style::default().bg(surface_bg())),
-                    Span::styled(format!("{marker}{name}"), style),
-                ]));
-                push_line_hit(hits, lines, HitTarget::TiersDropdownOption(index));
-            }
-        }
-
-        let model_row = TiersRow::TierModel(tier);
-        let focused = row_focused(screen, model_row);
-        let model = screen.draft.model(tier);
-        let inherited = model.is_empty();
-        let display = if inherited {
-            inherit_preview(screen, tier)
-        } else {
-            model.to_owned()
-        };
-        let pick_hint = t!(tiers::HINT_PICK);
-        lines.push(styled_field_row(
-            focused,
-            width,
-            t!(tiers::FIELD_MODEL).as_ref(),
-            LABEL_W,
-            vec![value_span(&display, focused, !inherited)],
-            if focused { pick_hint.as_ref() } else { "" },
-        ));
-        note_focus(screen, model_row, lines, focused_line);
-        push_line_hit(hits, lines, HitTarget::TiersRow(model_row));
-
-        let effort_row = TiersRow::TierEffort(tier);
-        let focused = row_focused(screen, effort_row);
-        let effort = screen.draft.effort(tier);
-        let display = if effort.is_empty() {
-            t!(tiers::EFFORT_DEFAULT).into_owned()
-        } else {
-            effort.to_owned()
-        };
-        let step_hint = t!(tiers::HINT_STEP);
-        let hint = if focused && !screen.effort_options_for_tier(tier).is_empty() {
-            step_hint.as_ref()
-        } else {
-            ""
-        };
-        lines.push(styled_field_row(
-            focused,
-            width,
-            t!(tiers::FIELD_EFFORT).as_ref(),
-            LABEL_W,
-            vec![value_span(&display, focused, !effort.is_empty())],
-            hint,
-        ));
-        note_focus(screen, effort_row, lines, focused_line);
-        push_line_hit(hits, lines, HitTarget::TiersRow(effort_row));
+        render_tier_assignment(rows, tier);
     }
-
     let warnings = screen.consumer_warning_harnesses();
     if !warnings.is_empty() {
-        lines.push(Line::from(Span::styled(
+        rows.push_text(
             format!(
                 "  {}",
                 t!(tiers::CONSUMER_WARNING, harnesses = warnings.join(", "))
             ),
             Style::default().fg(warn_color()),
-        )));
+        );
+    }
+}
+
+fn render_tier_assignment(rows: &mut TiersRows<'_>, tier: Tier) {
+    let screen = rows.screen;
+    rows.push_text(format!("  {}", tier.label()), text_muted_style());
+    rows.push_text_field(
+        TiersRow::TierHarness(tier),
+        t!(tiers::FIELD_HARNESS).as_ref(),
+        screen.draft.harness(tier),
+        t!(tiers::NONE_CONFIGURED).into_owned(),
+        t!(tiers::HINT_PICK_STEP).as_ref(),
+    );
+    if let Some(dropdown) = screen.dropdown
+        && dropdown.tier == tier
+    {
+        render_harness_dropdown(rows, tier, dropdown.selected);
+    }
+    rows.push_model_field(
+        TiersRow::TierModel(tier),
+        screen.draft.model(tier),
+        inherit_preview(screen, tier),
+    );
+    rows.push_effort_field(
+        TiersRow::TierEffort(tier),
+        screen.draft.effort(tier),
+        !screen.effort_options_for_tier(tier).is_empty(),
+    );
+}
+
+fn render_harness_dropdown(rows: &mut TiersRows<'_>, tier: Tier, selected: usize) {
+    let screen = rows.screen;
+    let assigned = screen.draft.harness(tier);
+    for (index, (name, _)) in screen.configured.iter().enumerate() {
+        let marker = if name == assigned { "● " } else { "  " };
+        let style = if index == selected {
+            Style::default()
+                .fg(on_accent_color())
+                .bg(accent_color())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(text_color()).bg(surface_bg())
+        };
+        rows.push_dropdown_option(index, Span::styled(format!("{marker}{name}"), style));
     }
 }
