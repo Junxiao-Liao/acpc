@@ -37,7 +37,11 @@ impl RemoteWorks {
         command: BridgeServerMessage,
     ) -> Result<Value, ApiError> {
         enum Target {
-            Bridged(Arc<BridgedState>),
+            Bridged(
+                Arc<BridgedState>,
+                Uuid,
+                oneshot::Receiver<Result<Value, ApiError>>,
+            ),
             #[cfg(target_os = "linux")]
             Hosted(LiveSession),
         }
@@ -48,27 +52,20 @@ impl RemoteWorks {
                 .filter(|entry| entry.owner == owner)
                 .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))?;
             match &entry.backend {
-                WorkBackend::Bridged(state) => Target::Bridged(Arc::clone(state)),
+                WorkBackend::Bridged(state) => {
+                    let Some(request_id) = bridge_command_request_id(&command) else {
+                        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_REMOTE_COMMAND));
+                    };
+                    let (tx, rx) = oneshot::channel();
+                    state.pending.lock().await.insert(request_id, tx);
+                    Target::Bridged(Arc::clone(state), request_id, rx)
+                }
                 #[cfg(target_os = "linux")]
                 WorkBackend::Hosted { session, .. } => Target::Hosted(session.clone()),
             }
         };
         match target {
-            Target::Bridged(state) => {
-                let request_id = match &command {
-                    BridgeServerMessage::SubmitPrompt { request_id, .. }
-                    | BridgeServerMessage::CancelTurn { request_id, .. }
-                    | BridgeServerMessage::ResolvePermission { request_id, .. }
-                    | BridgeServerMessage::ResolveForm { request_id, .. }
-                    | BridgeServerMessage::GetForm { request_id, .. }
-                    | BridgeServerMessage::SwitchHarness { request_id, .. }
-                    | BridgeServerMessage::SetModel { request_id, .. }
-                    | BridgeServerMessage::SetThoughtLevel { request_id, .. }
-                    | BridgeServerMessage::SetMode { request_id, .. } => *request_id,
-                    _ => return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_REMOTE_COMMAND)),
-                };
-                let (tx, rx) = oneshot::channel();
-                state.pending.lock().await.insert(request_id, tx);
+            Target::Bridged(state, request_id, rx) => {
                 if state.outbound.send(command).await.is_err() {
                     state.pending.lock().await.remove(&request_id);
                     return Err(ApiError(StatusCode::GONE, REMOTE_WORK_DISCONNECTED));
@@ -185,5 +182,20 @@ impl RemoteWorks {
                 _ => Err(ApiError(StatusCode::BAD_REQUEST, INVALID_COMMAND)),
             },
         }
+    }
+}
+
+fn bridge_command_request_id(command: &BridgeServerMessage) -> Option<Uuid> {
+    match command {
+        BridgeServerMessage::SubmitPrompt { request_id, .. }
+        | BridgeServerMessage::CancelTurn { request_id, .. }
+        | BridgeServerMessage::ResolvePermission { request_id, .. }
+        | BridgeServerMessage::ResolveForm { request_id, .. }
+        | BridgeServerMessage::GetForm { request_id, .. }
+        | BridgeServerMessage::SwitchHarness { request_id, .. }
+        | BridgeServerMessage::SetModel { request_id, .. }
+        | BridgeServerMessage::SetThoughtLevel { request_id, .. }
+        | BridgeServerMessage::SetMode { request_id, .. } => Some(*request_id),
+        BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => None,
     }
 }

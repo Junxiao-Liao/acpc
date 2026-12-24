@@ -61,6 +61,7 @@ _version = 1
 "cloud.remote_work_disconnected" = "remote work disconnected"
 "cloud.remote_work_timed_out" = "remote work timed out"
 "cloud.remote_work_closed" = "remote work closed"
+"cloud.remote_work_replaced" = "remote work bridge was replaced"
 "cloud.work_identifier_unavailable" = "work identifier unavailable"
 "cloud.remote_work_limit_reached" = "remote work limit reached"
 "cloud.remote_work_command_rejected" = "remote work command rejected"

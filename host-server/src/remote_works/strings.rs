@@ -3,6 +3,7 @@ pub(super) const INVALID_REMOTE_COMMAND: &str = "cloud.invalid_remote_command";
 pub(super) const REMOTE_WORK_DISCONNECTED: &str = "cloud.remote_work_disconnected";
 pub(super) const REMOTE_WORK_TIMED_OUT: &str = "cloud.remote_work_timed_out";
 pub(super) const REMOTE_WORK_CLOSED: &str = "cloud.remote_work_closed";
+pub(super) const REMOTE_WORK_REPLACED: &str = "cloud.remote_work_replaced";
 pub(super) const WORK_IDENTIFIER_UNAVAILABLE: &str = "cloud.work_identifier_unavailable";
 pub(super) const REMOTE_WORK_LIMIT_REACHED: &str = "cloud.remote_work_limit_reached";
 pub(super) const REMOTE_WORK_COMMAND_REJECTED: &str = "cloud.remote_work_command_rejected";

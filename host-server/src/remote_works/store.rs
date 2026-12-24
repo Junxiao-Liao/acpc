@@ -23,7 +23,7 @@ use super::strings::{
 use super::strings::{
     FALLBACK_LOCAL_SESSION_TITLE, REMOTE_WORK_CLOSED, REMOTE_WORK_COMMAND_REJECTED,
     REMOTE_WORK_LIMIT_REACHED, REMOTE_WORK_NOT_FOUND, REMOTE_WORK_REGISTRATION_FAILED,
-    WORK_IDENTIFIER_UNAVAILABLE,
+    REMOTE_WORK_REPLACED, WORK_IDENTIFIER_UNAVAILABLE,
 };
 use crate::ApiError;
 #[cfg(target_os = "linux")]
@@ -146,7 +146,6 @@ impl RemoteWorks {
         let owner_key = owner.clone();
         let mut works = self.inner.works.lock().await;
         let mut history = BridgeHistory::default();
-        let mut pending = HashMap::new();
         let mut created_at_ms = now_ms();
         if let Some(existing) = works.get(&id) {
             if existing.owner != owner {
@@ -156,7 +155,6 @@ impl RemoteWorks {
                 WorkBackend::Bridged(previous) => {
                     created_at_ms = existing.summary.created_at_ms;
                     history = std::mem::take(&mut *previous.history.lock().await);
-                    pending = std::mem::take(&mut *previous.pending.lock().await);
                 }
                 #[cfg(target_os = "linux")]
                 WorkBackend::Hosted { .. } => {
@@ -184,7 +182,7 @@ impl RemoteWorks {
         let state = Arc::new(BridgedState {
             history: Mutex::new(history),
             outbound,
-            pending: Mutex::new(pending),
+            pending: Mutex::new(HashMap::new()),
         });
         let summary = RemoteWorkSummary {
             id,
@@ -215,6 +213,13 @@ impl RemoteWorks {
             match &previous.backend {
                 WorkBackend::Bridged(previous_state) => {
                     let _ = previous_state.outbound.try_send(BridgeServerMessage::Close);
+                    let mut pending = previous_state.pending.lock().await;
+                    for (_, reply) in pending.drain() {
+                        let _ = reply.send(Err(ApiError(
+                            StatusCode::CONFLICT,
+                            REMOTE_WORK_REPLACED,
+                        )));
+                    }
                 }
                 #[cfg(target_os = "linux")]
                 WorkBackend::Hosted { .. } => {}
