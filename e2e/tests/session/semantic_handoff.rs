@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 const SECRET: &str = "synthetic-handoff-tool-input";
 const SOURCE_ANSWER: &str = "source answer";
 const TARGET_ANSWER: &str = "target answer";
-const HANDOFF_PREFIX: &str = include_str!("../../core/prompts/handoff/handoff_prefix.md");
-const REPLAY_HEADER: &str = include_str!("../../core/prompts/handoff/replay_header.md");
+const HANDOFF_PREFIX: &str = include_str!("../../../core/prompts/handoff/handoff_prefix.md");
+const REPLAY_HEADER: &str = include_str!("../../../core/prompts/handoff/replay_header.md");
 
 fn script(expected: Option<&str>, steps: Vec<Step>) -> PromptScript {
     PromptScript {

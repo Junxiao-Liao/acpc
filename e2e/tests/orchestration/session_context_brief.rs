@@ -139,10 +139,12 @@ async fn run_brief(disable_setting: bool) -> anyhow::Result<(AcpcWorld, Vec<Valu
     );
     assert_logs_clean(&[lead_log, worker_log]);
     let worker_rows = read_jsonl(&worker_records);
-    let events = world.replay_events(
-        &acpc_e2e::session_id_from_stderr(&outcome.stderr).expect("logical session ID"),
-        None,
-    );
+    let events = world
+        .replay_events(
+            &acpc_e2e::session_id_from_stderr(&outcome.stderr).expect("logical session ID"),
+            None,
+        )
+        .await;
     Ok((world, worker_rows, events))
 }
 

@@ -11,10 +11,10 @@ const SECRET: &str = "synthetic-handoff-tool-input";
 const SOURCE_ANSWER: &str = "source answer";
 const TARGET_ANSWER: &str = "target answer";
 const FIXTURE_SUMMARY: &str = "fixture summary";
-const HANDOFF_PREFIX: &str = include_str!("../../core/prompts/handoff/handoff_prefix.md");
-const REPLAY_HEADER: &str = include_str!("../../core/prompts/handoff/replay_header.md");
-const NEXT_STEP: &str = include_str!("../../core/prompts/handoff/next_step.md");
-const SUMMARIZE_PREFIX: &str = include_str!("../../core/prompts/handoff/summarize_prefix.md");
+const HANDOFF_PREFIX: &str = include_str!("../../../core/prompts/handoff/handoff_prefix.md");
+const REPLAY_HEADER: &str = include_str!("../../../core/prompts/handoff/replay_header.md");
+const NEXT_STEP: &str = include_str!("../../../core/prompts/handoff/next_step.md");
+const SUMMARIZE_PREFIX: &str = include_str!("../../../core/prompts/handoff/summarize_prefix.md");
 
 fn script(expected: Option<&str>, steps: Vec<Step>) -> PromptScript {
     PromptScript {
@@ -394,7 +394,7 @@ async fn orchestrated_handoff_preserves_the_worker_report_and_target_delegation(
         .split_once(&format!("{HANDOFF_PREFIX}{REPLAY_HEADER}"))
         .expect("target delegation and handoff templates");
     assert!(
-        delegation.contains(include_str!("../../core/prompts/delegation/channel_mcp.md").trim())
+        delegation.contains(include_str!("../../../core/prompts/delegation/channel_mcp.md").trim())
     );
     let artifact: Value = serde_json::from_str(artifact)?;
     let recent = artifact["evidence"]["recent_agent_messages"]
