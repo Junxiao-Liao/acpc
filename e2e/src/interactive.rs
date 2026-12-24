@@ -185,7 +185,7 @@ fn spawn_reader(
                 Ok(count) => {
                     sink.lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .extend_from_slice(&buffer[..count]);
+                        .extend_from_slice(buffer.get(..count).unwrap_or(&[]));
                     notify.notify_waiters();
                 }
             }

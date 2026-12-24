@@ -161,7 +161,7 @@ fn count_occurrences(haystack: &[u8], needle: &[u8]) -> usize {
     let mut count = 0;
     let mut index = 0;
     while index + needle.len() <= haystack.len() {
-        if &haystack[index..index + needle.len()] == needle {
+        if haystack.get(index..index + needle.len()) == Some(needle) {
             count += 1;
             index += needle.len();
         } else {
@@ -179,7 +179,7 @@ async fn drain_stream(mut reader: impl AsyncReadExt + Unpin, capture: Arc<Stream
                 capture.notify.notify_waiters();
                 return;
             }
-            Ok(read) => capture.append(&chunk[..read]),
+            Ok(read) => capture.append(chunk.get(..read).unwrap_or(&[])),
         }
     }
 }
@@ -205,9 +205,12 @@ impl CliOutcome {
 
 impl CliSession {
     pub fn spawn(args: &[String], env: &[(String, String)]) -> anyhow::Result<Self> {
-        let mut command = tokio::process::Command::new(&args[0]);
+        let (program, rest) = args
+            .split_first()
+            .ok_or_else(|| anyhow::anyhow!("missing command program"))?;
+        let mut command = tokio::process::Command::new(program);
         command
-            .args(&args[1..])
+            .args(rest)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -388,9 +391,12 @@ pub async fn run_acpc_env(
     env: &[(String, String)],
     timeout_secs: u64,
 ) -> anyhow::Result<CliOutcome> {
-    let mut command = tokio::process::Command::new(&args[0]);
+    let (program, rest) = args
+        .split_first()
+        .ok_or_else(|| anyhow::anyhow!("missing command program"))?;
+    let mut command = tokio::process::Command::new(program);
     command
-        .args(&args[1..])
+        .args(rest)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

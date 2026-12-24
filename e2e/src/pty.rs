@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,7 @@ impl CursorQueryScanner {
     }
 
     fn feed(&mut self, bytes: &[u8]) -> usize {
-        const QUERY: [u8; 4] = [b'\x1b', b'[', b'6', b'n'];
+        const QUERY: [u8; 4] = *b"\x1b[6n";
         let mut found = 0;
         for &byte in bytes {
             if byte == QUERY[self.matched] {
@@ -166,7 +166,7 @@ impl PtySession {
         command.env("TERM", "xterm-256color");
         let child = pair.slave.spawn_command(command)?;
         drop(pair.slave);
-        let mut reader = pair.master.try_clone_reader()?;
+        let reader = pair.master.try_clone_reader()?;
         let writer = Arc::new(Mutex::new(pair.master.take_writer()?));
         let parser = Arc::new(Mutex::new(vt100::Parser::new(
             nonzero(rows),
@@ -190,80 +190,15 @@ impl PtySession {
             started: Instant::now(),
             _master: pair.master,
         };
-        std::thread::spawn(move || {
-            let parser_task = Arc::clone(&parser);
-            let tap_task = Arc::clone(&tap);
-            let capture_task = Arc::clone(&capture);
-            let tail_task = Arc::clone(&tail);
-            let notify_task = Arc::clone(&notify);
-            let writer_task = Arc::clone(&writer);
-            let mut query_scanner = CursorQueryScanner::new();
-            let mut chunk = [0u8; 8192];
-            loop {
-                match reader.read(&mut chunk) {
-                    Ok(0) => {
-                        notify_task.notify_waiters();
-                        return;
-                    }
-                    Ok(read) => {
-                        let bytes = &chunk[..read];
-                        let queries = query_scanner.feed(bytes);
-                        let mut captured = capture_task
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        if captured.len() < 16 * 1024 * 1024 {
-                            captured.extend_from_slice(bytes);
-                        }
-                        drop(captured);
-                        {
-                            let mut tail = tail_task
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner());
-                            if bytes.len() >= RAW_OUTPUT_TAIL_BYTES {
-                                tail.clear();
-                                tail.extend_from_slice(
-                                    &bytes[bytes.len() - RAW_OUTPUT_TAIL_BYTES..],
-                                );
-                            } else {
-                                tail.extend_from_slice(bytes);
-                                let overflow = tail.len().saturating_sub(RAW_OUTPUT_TAIL_BYTES);
-                                if overflow > 0 {
-                                    tail.drain(..overflow);
-                                }
-                            }
-                        }
-                        tap_task
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                            .feed(bytes);
-                        let mut reply = None;
-                        {
-                            let mut terminal = parser_task
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner());
-                            terminal.process(bytes);
-                            if queries > 0 {
-                                let (row, col) = terminal.screen().cursor_position();
-                                reply =
-                                    Some(format!("\x1b[{};{}R", row + 1, col + 1).repeat(queries));
-                            }
-                        }
-                        if let Some(reply) = reply {
-                            let mut writer = writer_task
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner());
-                            let _ = writer.write_all(reply.as_bytes());
-                            let _ = writer.flush();
-                        }
-                        notify_task.notify_waiters();
-                    }
-                    Err(_) => {
-                        notify_task.notify_waiters();
-                        return;
-                    }
-                }
-            }
-        });
+        let targets = PtyReaderTargets {
+            parser,
+            tap,
+            capture,
+            tail,
+            notify,
+            writer,
+        };
+        std::thread::spawn(move || run_pty_reader(reader, &targets));
         Ok(PtySessionHandle { inner })
     }
 }
@@ -374,11 +309,9 @@ impl PtySessionHandle {
             .iter()
             .map(|raw| {
                 let text = String::from_utf8_lossy(raw).into_owned();
-                let payload = text
-                    .split(';')
-                    .nth(2)
-                    .map(|part| part.trim_end_matches(['\x07', '\\', '\x1b']).to_owned())
-                    .unwrap_or_default();
+                let payload = text.split(';').nth(2).map_or_default(|part| {
+                    part.trim_end_matches(['\x07', '\\', '\x1b']).to_owned()
+                });
                 CapturedClipboard {
                     raw_sequence: raw.clone(),
                     payload_base64: payload,
@@ -503,8 +436,87 @@ impl Drop for PtySessionHandle {
 }
 
 fn nonzero(value: u16) -> std::num::NonZero<u16> {
-    match std::num::NonZero::new(value.max(1)) {
-        Some(v) => v,
-        None => unreachable!(),
+    std::num::NonZero::new(value.max(1)).unwrap_or(std::num::NonZero::<u16>::MIN)
+}
+
+struct PtyReaderTargets {
+    parser: Arc<Mutex<vt100::Parser>>,
+    tap: Arc<Mutex<Osc52Tap>>,
+    capture: Arc<Mutex<Vec<u8>>>,
+    tail: Arc<Mutex<Vec<u8>>>,
+    notify: Arc<Notify>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+}
+
+impl PtyReaderTargets {
+    fn append_capture(&self, bytes: &[u8]) {
+        let mut captured = self
+            .capture
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if captured.len() < 16 * 1024 * 1024 {
+            captured.extend_from_slice(bytes);
+        }
     }
+
+    fn append_tail(&self, bytes: &[u8]) {
+        let mut tail = self
+            .tail
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if bytes.len() >= RAW_OUTPUT_TAIL_BYTES {
+            tail.clear();
+            tail.extend_from_slice(&bytes[bytes.len() - RAW_OUTPUT_TAIL_BYTES..]);
+        } else {
+            tail.extend_from_slice(bytes);
+            let overflow = tail.len().saturating_sub(RAW_OUTPUT_TAIL_BYTES);
+            if overflow > 0 {
+                tail.drain(..overflow);
+            }
+        }
+    }
+
+    fn process_screen(&self, bytes: &[u8], cursor_queries: usize) -> Option<String> {
+        let mut terminal = self
+            .parser
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        terminal.process(bytes);
+        (cursor_queries > 0).then(|| {
+            let (row, col) = terminal.screen().cursor_position();
+            format!("\x1b[{};{}R", row + 1, col + 1).repeat(cursor_queries)
+        })
+    }
+
+    fn answer_cursor_queries(&self, reply: &str) {
+        let mut writer = self
+            .writer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _ = writer.write_all(reply.as_bytes());
+        let _ = writer.flush();
+    }
+}
+
+fn run_pty_reader(mut reader: Box<dyn Read + Send>, targets: &PtyReaderTargets) {
+    let mut query_scanner = CursorQueryScanner::new();
+    let mut chunk = [0u8; 8192];
+    while let Ok(read) = reader.read(&mut chunk)
+        && read > 0
+    {
+        let bytes = &chunk[..read];
+        let cursor_queries = query_scanner.feed(bytes);
+        targets.append_capture(bytes);
+        targets.append_tail(bytes);
+        targets
+            .tap
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .feed(bytes);
+        if let Some(reply) = targets.process_screen(bytes, cursor_queries) {
+            targets.answer_cursor_queries(&reply);
+        }
+        targets.notify.notify_waiters();
+    }
+    targets.notify.notify_waiters();
 }

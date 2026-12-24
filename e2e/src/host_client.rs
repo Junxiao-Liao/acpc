@@ -171,11 +171,11 @@ impl HostClient {
     }
 
     pub async fn connect_ws(&self, session_id: &str) -> anyhow::Result<WsStream> {
-        WsStream::connect(
+        Box::pin(WsStream::connect(
             &self.base_url,
             &format!("/api/sessions/{session_id}/ws"),
             self.token.as_deref(),
-        )
+        ))
         .await
     }
 
@@ -269,7 +269,7 @@ impl SseStream {
                 return Ok(None);
             };
             let block: Vec<_> = self.buffer.drain(..position + len).collect();
-            let block = std::str::from_utf8(&block[..position])?;
+            let block = std::str::from_utf8(block.get(..position).unwrap_or(&[]))?;
             let mut id = None;
             let mut event = None;
             let mut data = Vec::new();
@@ -336,7 +336,7 @@ impl WsStream {
                     .map_err(|_| anyhow::anyhow!("invalid ws token"))?,
             );
         }
-        let (stream, _) = tokio_tungstenite::connect_async(request).await?;
+        let (stream, _) = Box::pin(tokio_tungstenite::connect_async(request)).await?;
         Ok(Self { inner: stream })
     }
 

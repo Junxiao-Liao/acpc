@@ -1,7 +1,7 @@
 use crate::fake_acp_spec::{McpRequestStep, Step};
 use serde_json::{Value, json};
 
-pub fn validation_request(tool: &str, arguments: Value, record_as: &str) -> Step {
+pub fn validation_request(tool: &str, arguments: &Value, record_as: &str) -> Step {
     Step::McpRequest(McpRequestStep {
         method: "tools/call".into(),
         params: json!({"name": tool, "arguments": arguments}),

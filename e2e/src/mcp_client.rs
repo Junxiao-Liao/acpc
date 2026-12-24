@@ -13,15 +13,13 @@ pub fn is_stdio_config(config: &Value) -> bool {
 fn tool_text(response: &Value) -> (String, bool, Option<Value>) {
     let result = response.get("result").cloned().unwrap_or_else(|| json!({}));
     let content = result.get("content").and_then(Value::as_array);
-    let text = content
-        .map(|parts| {
-            parts
-                .iter()
-                .filter_map(|part| part.get("text").and_then(Value::as_str))
-                .collect::<Vec<_>>()
-                .join("")
-        })
-        .unwrap_or_default();
+    let text = content.map_or_default(|parts| {
+        parts
+            .iter()
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("")
+    });
     let is_error = result.get("isError").and_then(Value::as_bool) == Some(true);
     let rpc_error = response.get("error").cloned();
     (text, is_error, rpc_error)
@@ -155,8 +153,7 @@ pub async fn raw_http_request(
         .ok_or_else(|| format!("http MCP raw response status missing: {text}"))?;
     let body = text
         .split_once("\r\n\r\n")
-        .map(|(_, body)| body.to_owned())
-        .unwrap_or_default();
+        .map_or_default(|(_, body)| body.to_owned());
     Ok(RawHttpOutcome { status, body })
 }
 
@@ -241,13 +238,12 @@ async fn stdio_request(config: &Value, method: &str, params: Value) -> Result<Va
     let args = config
         .get("args")
         .and_then(Value::as_array)
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
                 .filter_map(|item| item.as_str().map(str::to_owned))
                 .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+        });
     let mut process = tokio::process::Command::new(command);
     process
         .args(&args)

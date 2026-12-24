@@ -22,10 +22,13 @@ impl CapturedMail {
             if end > bytes.len() {
                 break;
             }
-            let window = &bytes[window_start..end];
+            let Some(window) = bytes.get(window_start..end) else {
+                break;
+            };
             if window.iter().all(|byte| byte.is_ascii_digit()) {
-                let preceded = window_start > 0 && bytes[window_start - 1].is_ascii_digit();
-                let followed = end < bytes.len() && bytes[end].is_ascii_digit();
+                let preceded =
+                    window_start > 0 && bytes.get(window_start - 1).is_some_and(u8::is_ascii_digit);
+                let followed = bytes.get(end).is_some_and(u8::is_ascii_digit);
                 if !preceded && !followed {
                     return Some(String::from_utf8_lossy(window).into_owned());
                 }

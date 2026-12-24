@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -180,12 +178,15 @@ fn strip_csi(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut index = 0;
     while index < bytes.len() {
-        if bytes[index] == 0x1b && bytes.get(index + 1) == Some(&b'[') {
+        if bytes.get(index) == Some(&0x1b) && bytes.get(index + 1) == Some(&b'[') {
             let mut cursor = index + 2;
-            while cursor < bytes.len() && matches!(bytes[cursor], b'0'..=b'9' | b';' | b'?') {
+            while bytes
+                .get(cursor)
+                .is_some_and(|byte| matches!(byte, b'0'..=b'9' | b';' | b'?'))
+            {
                 cursor += 1;
             }
-            if cursor < bytes.len() && bytes[cursor].is_ascii_alphabetic() {
+            if bytes.get(cursor).is_some_and(u8::is_ascii_alphabetic) {
                 index = cursor + 1;
                 continue;
             }
@@ -235,8 +236,7 @@ impl StaticHttpServer {
                     let request_line = head
                         .split(|b| *b == b'\n')
                         .next()
-                        .map(|line| String::from_utf8_lossy(line).into_owned())
-                        .unwrap_or_default();
+                        .map_or_default(|line| String::from_utf8_lossy(line).into_owned());
                     let path = request_line
                         .split_whitespace()
                         .nth(1)

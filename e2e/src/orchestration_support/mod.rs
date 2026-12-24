@@ -74,13 +74,11 @@ pub fn assert_logs_clean(paths: &[PathBuf]) {
     }
 }
 
-#[allow(dead_code)]
 pub fn prompt_file(path: &str) -> String {
     std::fs::read_to_string(crate::workspace_root().join("core/prompts").join(path))
         .expect("prompt file")
 }
 
-#[allow(dead_code)]
 pub fn simple_join_worker(gate: &std::path::Path) -> crate::fake_acp_spec::PromptScript {
     crate::fake_acp_spec::PromptScript {
         expect_text: None,

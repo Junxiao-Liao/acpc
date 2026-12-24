@@ -77,7 +77,7 @@ impl AcpcWorld {
     }
 
     pub fn seed_fake_harness(&self, id: &str, scenario: &Scenario) {
-        self.seed_fake_harness_as(id, scenario, true)
+        self.seed_fake_harness_as(id, scenario, true);
     }
 
     pub fn seed_fake_harness_as(&self, id: &str, scenario: &Scenario, default: bool) {

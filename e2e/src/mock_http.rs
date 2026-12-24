@@ -358,7 +358,7 @@ async fn mock_fallback(
         .routes
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(&(method.clone(), path.clone()))
+        .get(&(method, path))
         .cloned();
     match endpoint {
         Some(Endpoint::Json { status, body }) => (status, axum::Json(body)).into_response(),
