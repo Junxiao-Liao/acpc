@@ -318,6 +318,125 @@
   box-shadow: 0 0 0 2px var(--pine-wash);
 }
 
+
+.composer-input-wrap {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+
+.composer-input-wrap textarea {
+  width: 100%;
+}
+
+.composer-completion {
+  position: absolute;
+  z-index: 45;
+  right: 0;
+  bottom: calc(100% + 0.4rem);
+  left: 0;
+  max-height: min(24rem, calc(100dvh - 8rem));
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--panel-raised);
+  box-shadow: var(--shadow);
+  padding: 0.35rem;
+}
+
+.completion-row-group {
+  display: grid;
+}
+
+.completion-section {
+  margin: 0.25rem 0.35rem 0.1rem;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.completion-row {
+  display: grid;
+  grid-template-columns: minmax(max-content, auto) max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.65rem;
+  width: 100%;
+  min-height: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  padding: 0.35rem 0.45rem;
+  text-align: left;
+}
+
+.completion-row[data-highlighted='true'] {
+  background: var(--pine-wash);
+}
+
+.completion-token {
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.completion-badge {
+  border-radius: 999px;
+  background: var(--paper-deep);
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  padding: 0.08rem 0.42rem;
+}
+
+.completion-description {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 0.82rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.completion-file {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.completion-path {
+  overflow-wrap: anywhere;
+}
+
+.completion-deprioritized .completion-path {
+  color: var(--ink-muted);
+}
+
+.completion-status {
+  padding: 0.55rem;
+  color: var(--ink-muted);
+}
+
+.completion-footer {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--rule);
+  padding: 0.4rem 0.45rem 0.2rem;
+}
+
+.completion-detail {
+  overflow-wrap: anywhere;
+  color: var(--ink-muted);
+  font-size: 0.8rem;
+}
+
+@media (max-width: 850px) {
+  .composer-completion {
+    position: fixed;
+    right: 0.5rem;
+    bottom: calc(6.2rem + env(safe-area-inset-bottom));
+    left: 0.5rem;
+  }
+}
+
 .send-button {
   flex: none;
   min-width: 74px;

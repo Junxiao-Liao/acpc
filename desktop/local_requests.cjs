@@ -135,6 +135,12 @@ function localRequest(action, args) {
       if (args.length !== 1 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
       return ['GET', `/api/sessions/${args[0]}/controls`]
     }
+    case 'files': {
+      if (args.length < 1 || args.length > 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
+      const query = args.length === 2 ? args[1] : ''
+      if (typeof query !== 'string' || query.length > 240) return null
+      return ['GET', `/api/sessions/${args[0]}/files?q=${encodeURIComponent(query)}&limit=30`]
+    }
     case 'searchModels': {
       if (args.length !== 2 || typeof args[0] !== 'string' || !UUID.test(args[0])) return null
       if (typeof args[1] !== 'string' || args[1].length > 120) return null

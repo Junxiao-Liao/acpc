@@ -298,6 +298,7 @@ export function LocalWorkspace() {
         : STRINGS.common.tiers.solo
 
   const showStepper = panel !== 'none' || (harnesses !== null && harnesses.length === 0)
+  const selectedSession = sessions?.find((item) => item.id === selectedId)
 
   return (
     <div className="workspace">
@@ -573,7 +574,8 @@ export function LocalWorkspace() {
             <LocalConversation
               key={selectedId}
               id={selectedId}
-              title={sessions?.find((item) => item.id === selectedId)?.title}
+              title={selectedSession?.title}
+              harnessSlug={selectedSession?.harness}
               active={activeIds.has(selectedId)}
               busy={busy}
               harnesses={harnesses ?? []}

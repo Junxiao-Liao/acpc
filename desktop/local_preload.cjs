@@ -99,6 +99,7 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   switchHarness: (id, harness) => ipcRenderer.invoke('local-acpc-request', 'switchHarness', [id, harness]),
   controls: (id) => ipcRenderer.invoke('local-acpc-request', 'controls', [id]),
   searchModels: (id, query) => ipcRenderer.invoke('local-acpc-request', 'searchModels', [id, query]),
+  searchFiles: (id, query) => ipcRenderer.invoke('local-acpc-request', 'files', [id, query]),
   setModel: (id, modelId) => ipcRenderer.invoke('local-acpc-request', 'setModel', [id, modelId]),
   setEffort: (id, thoughtLevel) => ipcRenderer.invoke('local-acpc-request', 'setEffort', [id, thoughtLevel]),
   setMode: (id, modeId) => ipcRenderer.invoke('local-acpc-request', 'setMode', [id, modeId]),

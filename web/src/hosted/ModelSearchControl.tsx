@@ -11,6 +11,7 @@ type Props = {
   search: (query: string) => Promise<ModelSearchResult>
   onSelect: (modelId: string) => Promise<boolean>
   onEffortSelect?: (thoughtLevel: string) => Promise<void>
+  openSignal?: number
 }
 
 export function ModelSearchControl({
@@ -21,6 +22,7 @@ export function ModelSearchControl({
   search,
   onSelect,
   onEffortSelect,
+  openSignal,
 }: Props) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -30,6 +32,10 @@ export function ModelSearchControl({
   const [busy, setBusy] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (openSignal !== undefined && openSignal > 0) setOpen(true)
+  }, [openSignal])
 
   useEffect(() => {
     if (!open) return

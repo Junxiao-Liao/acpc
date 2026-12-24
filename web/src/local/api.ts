@@ -6,6 +6,7 @@ import type {
   SessionControls,
   SessionEvent,
   SessionModel,
+  WorkspaceFilesResult,
 } from '../hosted/types'
 
 export type Reply<T> = { status: number; data: T | null; error?: string | null }
@@ -139,6 +140,7 @@ export type FusionProfile = {
 }
 export type SkillSummary = { name: string; description: string }
 export type PromptAccepted = { turn_id: string }
+export type WorkspaceFilesReply = WorkspaceFilesResult
 export type LoginStatus =
   | { state: 'pending' }
   | { state: 'awaiting_user'; url?: string; code?: string; message: string }
@@ -182,6 +184,7 @@ export type LocalApi = {
   switchHarness: (id: string, harness: string) => Promise<Reply<unknown>>
   controls: (id: string) => Promise<Reply<SessionControls>>
   searchModels: (id: string, query: string) => Promise<Reply<ModelSearchResult>>
+  searchFiles?: (id: string, query: string) => Promise<Reply<WorkspaceFilesReply>>
   setModel: (id: string, modelId: string) => Promise<Reply<{ model_id: string }>>
   setEffort: (id: string, thoughtLevel: string) => Promise<Reply<{ thought_level: string }>>
   setMode?: (id: string, modeId: string) => Promise<Reply<{ mode_id: string }>>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { fetchSecretStatus } from './api'
+import { fetchSecretStatus, fetchWorkFiles } from './api'
 import { ArtifactPane } from './ArtifactPane'
 import { CloudEffortControl } from './CloudEffortControl'
 import { CloudTargetControl } from './CloudTargetControl'
@@ -14,6 +14,7 @@ import { pendingPermissions } from './permissions'
 import { SecretFormPrompt } from './SecretFormPrompt'
 import { SecretTurnControls } from './SecretTurnControls'
 import { Composer } from '../features/conversation/Composer'
+import type { ComposerBuiltinCommand } from '../features/conversation/Composer'
 import { DecisionDock } from '../features/decisions/DecisionDock'
 import { draftKey, getDraft, purgeDrafts, useDraft } from '../features/conversation/useDraft'
 import { Transcript } from '../features/conversation/Transcript'
@@ -24,6 +25,7 @@ import { useProjectedWorkers, useWorkerTreeRows } from '../features/conversation
 import { CrewStrip } from '../features/conversation/CrewStrip'
 import { WorkerInspectorSheet } from '../features/conversation/WorkerInspectorSheet'
 import { projectSecretTurns } from './turnProjection'
+import { projectSlashState } from '../features/conversation/slashCommands'
 import type { Conversation as Selection } from './types'
 import { UsageBadge } from './UsageBadge'
 import { useConversation } from './useConversation'
@@ -54,6 +56,7 @@ export function Conversation({
   const [expiresAt, setExpiresAt] = useState<number | null>(selection.expires_at_ms ?? null)
   const [showSwitch, setShowSwitch] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
+  const [modelControlSignal, setModelControlSignal] = useState(0)
   const [workerInspectorId, setWorkerInspectorId] = useState<string | null>(null)
   const [targetHarness, setTargetHarness] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -178,6 +181,10 @@ export function Conversation({
   const inspectedWorker = workerInspectorId === null ? undefined : workers.find((worker) => worker.id === workerInspectorId)
   const canSwitch = selection.kind === 'work' && selection.origin === 'local'
   const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
+  const slashState = useMemo(
+    () => projectSlashState(view.liveEvents, effectiveControls?.commands, selection.harness, selection.id),
+    [effectiveControls?.commands, selection.harness, selection.id, view.liveEvents],
+  )
   const canControlSession = (selection.kind === 'work' || selection.kind === 'secret') && ((effectiveControls?.models.length ?? 0) > 0 || controlEffortOptions.length > 0)
   const modeControlOptions = modeControl(effectiveControls)
   const controlModeOptions = liveControls.modeOptions ?? modeControlOptions.options
@@ -189,6 +196,31 @@ export function Conversation({
     setOptimisticMode(undefined)
   }, [selection.id, liveControls.mode, modeControlOptions.current])
   const currentMode = optimisticMode ?? liveControls.mode ?? modeControlOptions.current ?? controlModeOptions[0]?.value
+  const openModelControl = useCallback(() => {
+    setModelControlSignal((current) => current + 1)
+  }, [])
+  const builtinCommands = useMemo<readonly ComposerBuiltinCommand[]>(
+    () => canControlSession && !view.closed ? ['tiers'] : [],
+    [canControlSession, view.closed],
+  )
+  const handleBuiltinCommand = useCallback((command: ComposerBuiltinCommand) => {
+    if (command === 'tiers') openModelControl()
+  }, [openModelControl])
+  const canSearchFiles = selection.kind === 'work'
+    && selection.origin === 'local'
+    && (selection.bridge_capabilities ?? []).includes('file_search')
+  const searchSessionFiles = useCallback(
+    async (query: string) => {
+      if (!canSearchFiles) return []
+      try {
+        const result = await fetchWorkFiles(selection.id, query)
+        return Array.isArray(result.files) ? result.files : []
+      } catch {
+        return []
+      }
+    },
+    [canSearchFiles, selection.id],
+  )
 
   const submitSwitch = async (event: FormEvent) => {
     event.preventDefault()
@@ -256,6 +288,7 @@ export function Conversation({
         onEffortSelect={async (thoughtLevel) => {
           if (await view.selectEffort(thoughtLevel)) setOptimisticEffort(thoughtLevel)
         }}
+        openSignal={modelControlSignal}
       />
     </div>
   ) : undefined
@@ -356,11 +389,16 @@ export function Conversation({
         draft={draft}
         setDraft={setDraft}
         control={modelControl}
+        slashCommands={slashState.commands}
+        harnessSlug={slashState.harness}
+        builtinCommands={builtinCommands}
+        onBuiltinCommand={handleBuiltinCommand}
+        searchFiles={canSearchFiles ? searchSessionFiles : undefined}
         sending={view.sending}
         disabled={view.closed || !view.ready}
         placeholder={STRINGS.works.localConversation.messagePlaceholder}
-        onSend={async () => {
-          const original = draft
+        onSend={async (textOverride) => {
+          const original = textOverride ?? draft
           const text = original.trim()
           if (text === '') return false
           sentRef.current = true
