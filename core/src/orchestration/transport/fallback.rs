@@ -3,13 +3,13 @@ use crate::prompts;
 
 const FENCE: &str = "```acpc-delegate";
 
-pub enum FallbackDirective {
+pub(crate) enum FallbackDirective {
     None,
     Delegate(Vec<WorkerInvocation>),
     Error(String),
 }
 
-pub fn parse_fallback(text: &str) -> FallbackDirective {
+pub(crate) fn parse_fallback(text: &str) -> FallbackDirective {
     let Some(start) = text.find(FENCE) else {
         return FallbackDirective::None;
     };
@@ -44,7 +44,7 @@ pub fn parse_fallback(text: &str) -> FallbackDirective {
     }
 }
 
-pub fn error_prompt(error: &str) -> anyhow::Result<String> {
+pub(crate) fn error_prompt(error: &str) -> anyhow::Result<String> {
     prompts::render(
         "delegation/fallback_error.md",
         prompts::FALLBACK_ERROR,
@@ -52,7 +52,7 @@ pub fn error_prompt(error: &str) -> anyhow::Result<String> {
     )
 }
 
-pub fn results_prompt(results: &[(String, String, bool)]) -> anyhow::Result<String> {
+pub(crate) fn results_prompt(results: &[(String, String, bool)]) -> anyhow::Result<String> {
     let rows = results
         .iter()
         .map(|(label, text, ok)| {

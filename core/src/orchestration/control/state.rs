@@ -1,4 +1,4 @@
-use super::*;
+use super::{Registry, LocalEventStore, PathBuf, ActiveOrchestration, ProjectionSender, OrchestrationTier, Uuid, DelegatedTask, ReviewResponse, DelegationOperation, AssignmentLifecycle, SubagentOutcome, BTreeMap, AssignmentReview, SubagentDescriptor, SubagentReview, Mutex, Notify, StdMutex, IpcEndpoint, Arc};
 
 #[derive(Clone)]
 pub(crate) struct RuntimeOrchestration {
@@ -68,7 +68,7 @@ pub(crate) struct AssignmentEntry {
 }
 
 impl AssignmentEntry {
-    pub fn live(&self) -> bool {
+    pub(crate) fn live(&self) -> bool {
         !matches!(
             self.state,
             AssignmentLifecycle::Done
@@ -77,7 +77,7 @@ impl AssignmentEntry {
         )
     }
 
-    pub fn descriptor(&self) -> SubagentDescriptor {
+    pub(crate) fn descriptor(&self) -> SubagentDescriptor {
         SubagentDescriptor {
             handle: self.handle.clone(),
             label: self.worker.clone(),
@@ -94,7 +94,7 @@ pub(crate) struct JoinSnapshot {
 }
 
 impl JoinSnapshot {
-    pub fn empty(&self) -> bool {
+    pub(crate) fn empty(&self) -> bool {
         self.results.is_empty() && self.reviews.is_empty() && self.live.is_empty()
     }
 }

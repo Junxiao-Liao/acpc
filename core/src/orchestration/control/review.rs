@@ -1,4 +1,4 @@
-use super::*;
+use super::{ValidatedForm, Value, Version, Uuid, oneshot, SubagentReview};
 
 pub(crate) enum ReviewExpectation {
     Permission {
@@ -53,10 +53,10 @@ impl ReviewExpectation {
 }
 
 impl AssignmentReview {
-    pub fn view(&self) -> SubagentReview {
+    pub(crate) fn view(&self) -> SubagentReview {
         let answer_schema = match &self.expectation {
             ReviewExpectation::Form { schema } => Some(schema.schema.clone()),
-            _ => None,
+            ReviewExpectation::Permission { .. } => None,
         };
         let allowed_decisions = self
             .expectation

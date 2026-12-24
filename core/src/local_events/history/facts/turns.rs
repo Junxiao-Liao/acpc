@@ -1,4 +1,4 @@
-use super::*;
+use super::{HandoffFacts, SessionEvent, Event, clean, push_bounded_vec, Value, clean_limit, FormOutcome, push_bounded_item, DECISION_LIMIT, HandoffDecision, HandoffError, compact_text, agent_text, HandoffPlanEntry, QuestionAnswerSummary};
 
 impl HandoffFacts {
     pub(crate) fn apply(&mut self, record: &SessionEvent) {
@@ -121,7 +121,7 @@ impl HandoffFacts {
         let mut entries = plan
             .get("entries")
             .and_then(Value::as_array)
-            .map(|items| {
+            .map_or_default(|items| {
                 items
                     .iter()
                     .filter_map(|item| {
@@ -143,8 +143,7 @@ impl HandoffFacts {
                         })
                     })
                     .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            });
         if entries.is_empty()
             && let Some(content) = plan.get("content").and_then(Value::as_str)
         {

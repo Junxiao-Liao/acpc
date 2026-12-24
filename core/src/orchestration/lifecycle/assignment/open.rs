@@ -1,4 +1,4 @@
-use super::*;
+use super::{ActiveContext, Arc, AssignmentLaunch, AssignmentSpec, ChildSession, ControlShared, OpenedAssignment, OrchestrationTier, ParentLink, ProjectionMeta, STATUS_ORPHANED, StartupFailure, SubagentFailureClass, publish, scoped_with_meta, session_message, subagent};
 
 struct OpeningProjection {
     projection_id: String,
@@ -180,7 +180,7 @@ async fn open_child_with_resume(
                     "orchestration",
                     "worker_native_resume_fallback",
                     format!("worker '{}' native resume unavailable; using semantic handoff", opening.worker),
-                    crate::diagnostics::LogFields::new()
+                    &crate::diagnostics::LogFields::new()
                         .worker(opening.worker.clone())
                         .harness(opening.harness.clone())
                         .details(serde_json::json!({
@@ -211,7 +211,7 @@ async fn persist_native_session(
             "orchestration",
             "worker_native_session_persist_failed",
             format!("worker '{}' native session binding could not be persisted", opening.worker),
-            crate::diagnostics::LogFields::new()
+            &crate::diagnostics::LogFields::new()
                 .worker(opening.worker.clone())
                 .harness(opening.harness.clone())
                 .details(serde_json::json!({
@@ -233,7 +233,7 @@ fn log_worker_spawned(
         "orchestration",
         "worker_spawned",
         format!("worker '{}' session opened", opening.worker),
-        crate::diagnostics::LogFields::new()
+        &crate::diagnostics::LogFields::new()
             .worker(opening.worker.clone())
             .harness(opening.harness.clone())
             .details(serde_json::json!({

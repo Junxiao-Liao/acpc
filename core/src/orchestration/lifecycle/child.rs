@@ -6,7 +6,7 @@ use crate::orchestration::delegated::open_delegated_connection;
 use crate::orchestration::policy::{DelegationChannel, OrchestrationTier};
 use crate::session::Session;
 
-pub struct ChildSession {
+pub(crate) struct ChildSession {
     pub projection_id: String,
     pub native: Option<Session>,
     pub control: SubagentControl,
@@ -40,7 +40,7 @@ pub(crate) struct ChildOpenRequest<'a> {
 }
 
 impl ChildSession {
-    pub async fn open(request: ChildOpenRequest<'_>) -> anyhow::Result<Self> {
+    pub(crate) async fn open(request: ChildOpenRequest<'_>) -> anyhow::Result<Self> {
         let ChildOpenRequest {
             config,
             harness_id,
@@ -108,8 +108,7 @@ impl ChildSession {
             .delegation
             .as_ref()
             .filter(|delegation| delegation.bootstrap_pending)
-            .map(|delegation| delegation.instructions.clone())
-            .unwrap_or_default();
+            .map_or_default(|delegation| delegation.instructions.clone());
         let bootstrapped = native
             .delegation
             .as_ref()
@@ -140,11 +139,11 @@ impl ChildSession {
         })
     }
 
-    pub fn native_session_id(&self) -> Option<&str> {
+    pub(crate) fn native_session_id(&self) -> Option<&str> {
         self.native.as_ref().map(|session| session.native_id.as_str())
     }
 
-    pub fn prompt_for_task(&mut self, task: &str) -> anyhow::Result<String> {
+    pub(crate) fn prompt_for_task(&mut self, task: &str) -> anyhow::Result<String> {
         let mut effective = task.to_owned();
         if self.native_resumed {
             effective = crate::orchestration::policy::resume_continuation(task)?;
@@ -163,7 +162,7 @@ impl ChildSession {
         crate::orchestration::policy::first_prompt(&self.instructions, &effective)
     }
 
-    pub async fn shutdown(mut self) {
+    pub(crate) async fn shutdown(mut self) {
         if let Some(native) = self.native.take() {
             native.shutdown().await;
         }

@@ -182,9 +182,9 @@ impl LocalEventStore {
                 .logical_session_id()
                 .eq(&key)
                 .and(orm::SessionEventRow::fields().kind().in_list(vec![
-                    "prompt_finished".to_string(),
-                    "prompt_cancelled".to_string(),
-                    "prompt_failed".to_string(),
+                    "prompt_finished".to_owned(),
+                    "prompt_cancelled".to_owned(),
+                    "prompt_failed".to_owned(),
                 ]))
                 .and(orm::SessionEventRow::fields().seq().le(head)),
         )
@@ -213,7 +213,7 @@ impl LocalEventStore {
                 .and(
                     orm::SessionEventRow::fields()
                         .kind()
-                        .eq("prompt_submitted".to_string()),
+                        .eq("prompt_submitted".to_owned()),
                 )
                 .and(orm::SessionEventRow::fields().seq().le(completion_seq)),
         )
@@ -353,9 +353,8 @@ impl LocalEventStore {
         }
         let state = serde_json::from_str::<Vec<SessionEvent>>(&state_json);
         let facts = serde_json::from_str::<HandoffFacts>(&facts_json);
-        let (state, facts) = match (state, facts) {
-            (Ok(state), Ok(facts)) => (state, facts),
-            _ => return Ok(None),
+        let (Ok(state), Ok(facts)) = (state, facts) else {
+            return Ok(None);
         };
         if facts.covered_head != head
             || state

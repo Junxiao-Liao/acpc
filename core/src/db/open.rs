@@ -62,7 +62,6 @@ pub(crate) fn transient_sqlite_error(error: &anyhow::Error) -> bool {
 pub(crate) fn retry_delay(attempt: u32) -> Duration {
     let jitter = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.subsec_nanos() % 17)
-        .unwrap_or(0);
+        .map_or(0, |duration| duration.subsec_nanos() % 17);
     Duration::from_millis(u64::from(attempt.min(8)) * 15 + u64::from(jitter))
 }

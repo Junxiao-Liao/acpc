@@ -96,7 +96,7 @@ fn collect_if_orphan(directory: &Path) {
                 "scavenged orphaned orchestration temp directory {}",
                 directory.display()
             ),
-            crate::diagnostics::LogFields::new().details(json!({
+            &crate::diagnostics::LogFields::new().details(json!({
                 "path": directory.display().to_string(),
                 "owner_pid": pid,
             })),
@@ -118,8 +118,7 @@ fn grace_period() -> Duration {
     std::env::var(GRACE_PERIOD_ENV)
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
-        .map(Duration::from_millis)
-        .unwrap_or(DEFAULT_GRACE_PERIOD)
+        .map_or(DEFAULT_GRACE_PERIOD, Duration::from_millis)
 }
 
 fn read_owner_pid(directory: &Path) -> Option<u32> {

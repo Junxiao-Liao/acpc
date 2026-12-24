@@ -3,12 +3,12 @@ use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-pub const MAX_ACTIVE_BYTES: u64 = 2 * 1024 * 1024;
+pub(super) const MAX_ACTIVE_BYTES: u64 = 2 * 1024 * 1024;
 const ROTATED_BACKUPS: usize = 2;
 const BUFFER_BYTES: usize = 8 * 1024;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(250);
 
-pub struct JsonlSink {
+pub(super) struct JsonlSink {
     path: PathBuf,
     file: BufWriter<File>,
     bytes: u64,
@@ -25,16 +25,16 @@ fn max_active_bytes() -> u64 {
 }
 
 impl JsonlSink {
-    pub fn open(path: &Path) -> io::Result<Self> {
+    pub(super) fn open(path: &Path) -> io::Result<Self> {
         Self::open_with_limit(path, max_active_bytes())
     }
 
-    pub fn open_with_limit(path: &Path, max_active_bytes: u64) -> io::Result<Self> {
+    pub(super) fn open_with_limit(path: &Path, max_active_bytes: u64) -> io::Result<Self> {
         if let Some(parent) = path.parent() {
             create_private_dirs(parent)?;
         }
         let file = open_private_append(path)?;
-        let bytes = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+        let bytes = file.metadata().map_or(0, |meta| meta.len());
         Ok(Self {
             path: path.to_path_buf(),
             file: BufWriter::with_capacity(BUFFER_BYTES, file),
@@ -44,7 +44,7 @@ impl JsonlSink {
         })
     }
 
-    pub fn write_line(&mut self, line: &str) -> io::Result<()> {
+    pub(super) fn write_line(&mut self, line: &str) -> io::Result<()> {
         let incoming = line.len() as u64 + 1;
         if self.bytes > 0 && self.bytes + incoming > self.max_active_bytes {
             self.rotate()?;
@@ -97,9 +97,7 @@ fn rotated_path(path: &Path, index: usize) -> PathBuf {
         return path.to_path_buf();
     }
     let stem = path
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "log".to_owned());
+        .file_stem().map_or_else(|| "log".to_owned(), |stem| stem.to_string_lossy().into_owned());
     let name = match path.extension() {
         Some(extension) => format!("{stem}.{index}.{}", extension.to_string_lossy()),
         None => format!("{stem}.{index}"),
@@ -107,10 +105,10 @@ fn rotated_path(path: &Path, index: usize) -> PathBuf {
     path.with_file_name(name)
 }
 
-pub fn create_private_dirs(path: &Path) -> io::Result<()> {
+pub(super) fn create_private_dirs(path: &Path) -> io::Result<()> {
     crate::private_fs::create_private_dir_all(path)
 }
 
-pub fn open_private_append(path: &Path) -> io::Result<File> {
+pub(super) fn open_private_append(path: &Path) -> io::Result<File> {
     crate::private_fs::open_private_append(path)
 }

@@ -1,4 +1,4 @@
-use super::*;
+use super::{LocalEventStore, SubagentAssignmentRecord, Path, Uuid, digest_child_trace, bounded, TEXT_BUDGET_CHARS, prompts, compact_trace_digest};
 
 pub(crate) async fn compile_recovery_context(
     store: &LocalEventStore,

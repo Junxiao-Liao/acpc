@@ -1,4 +1,4 @@
-use super::*;
+use super::{Value, Uuid, ReviewExpectation, ReviewReopen, ParentReviewRouter, oneshot, AssignmentReview, AssignmentLifecycle, DecisionReviewRouter, RoutedPermissionReview, ReviewOpenFuture, RoutedFormReview, ReviewCancelFuture, permission_reply, decision_reply};
 
 struct OpenReviewRequest {
     kind: acpc_protocol::orchestration::SubagentReviewKind,
@@ -129,10 +129,10 @@ impl DecisionReviewRouter for ParentReviewRouter {
             if let Some(review) = removed {
                 let reply = match &review.expectation {
                     ReviewExpectation::Permission { .. } => {
-                        permission_reply(review.rpc_id.clone(), None)
+                        permission_reply(&review.rpc_id, None)
                     }
                     ReviewExpectation::Form { .. } => {
-                        decision_reply(review.rpc_id.clone(), "cancel", None)
+                        decision_reply(&review.rpc_id, "cancel", None)
                     }
                 };
                 let _ = review.response.send(reply);

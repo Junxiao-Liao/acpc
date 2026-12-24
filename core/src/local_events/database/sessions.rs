@@ -1,4 +1,4 @@
-use super::*;
+use super::{anyhow, bail, ensure, LocalEventStore, Uuid, SessionLease, Arc, session_lease, SessionEvent, immediate_transaction, now_ms, orm, Event, insert_event, StoredBinding, absolute_wire_path, session_exists, LocalSessionSummary};
 
 impl LocalEventStore {
     pub async fn try_claim(&self, id: Uuid) -> anyhow::Result<Option<SessionLease>> {
@@ -79,7 +79,7 @@ impl LocalEventStore {
                 .and(
                     orm::SessionEventRow::fields()
                         .kind()
-                        .eq("harness_bound".to_string()),
+                        .eq("harness_bound".to_owned()),
                 ),
         )
         .order_by(orm::SessionEventRow::fields().seq().desc())

@@ -1,4 +1,4 @@
-use super::*;
+use super::{OrchestrationSession, Session, OrchestrationConfig, PreparedRoot, RuntimeOrchestration, DelegationChannel, SubagentControl, ActiveOrchestration, role_prompt, OrchestrationTier, first_prompt};
 
 impl OrchestrationSession {
     pub(super) async fn prepare_root(
@@ -13,9 +13,7 @@ impl OrchestrationSession {
         let delegation_timeout_secs = config
             .store
             .load_settings()
-            .await
-            .map(|settings| settings.delegation_timeout_secs)
-            .unwrap_or_else(|_| crate::registry::default_delegation_timeout_secs())
+            .await.map_or_else(|_| crate::registry::default_delegation_timeout_secs(), |settings| settings.delegation_timeout_secs)
             .clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
         let runtime = RuntimeOrchestration {
             registry: config.registry.clone(),
@@ -53,13 +51,10 @@ impl OrchestrationSession {
             }
             return Ok(control);
         }
-        if self.control.is_none() {
-            self.control = Some(SubagentControl::new());
-        }
-        match &self.control {
-            Some(control) => Ok(control.clone()),
-            None => unreachable!("fallback control initialized"),
-        }
+        Ok(self
+            .control
+            .get_or_insert_with(SubagentControl::new)
+            .clone())
     }
 
     pub(super) fn root_prompt(

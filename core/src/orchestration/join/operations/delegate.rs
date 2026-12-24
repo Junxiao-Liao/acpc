@@ -1,4 +1,4 @@
-use super::*;
+use super::{SubagentAssignmentRecord, AssignmentSpec, AssignmentEntry, Arc, ControlShared, ActiveContext, DelegatedTask, HashSet, AssignmentLifecycle, output, DelegateOutput, sanitize_task, AssignmentLaunch, MAX_CHILDREN, MAX_MAILBOX_RESULTS, now_ms, ControlState, normalize_worker, STATUS_RUNNING};
 
 struct PreparedAssignment {
     requested_label: Option<String>,
@@ -84,7 +84,7 @@ async fn prepare_assignment(
 ) -> Result<PreparedAssignment, String> {
     let guidance = item
         .task
-        .map(|task| sanitize_task(shared, task))
+        .map(|task| sanitize_task(shared, &task))
         .filter(|task| !task.trim().is_empty());
     if let Some(task) = guidance.as_deref()
         && task.len() > acpc_protocol::orchestration::DELEGATION_TASK_LIMIT_BYTES
@@ -238,13 +238,10 @@ fn plan_assignment(
     let spawn_seq = state.next_spawn_seq;
     let mut resume_record = item.resume_record;
     let handle = resume_record
-        .as_ref()
-        .map(|record| record.handle.clone())
-        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        .as_ref().map_or_else(|| uuid::Uuid::new_v4().to_string(), |record| record.handle.clone());
     let attempt = resume_record
         .as_ref()
-        .map(|record| record.attempt.saturating_add(1).max(1))
-        .unwrap_or(1);
+        .map_or(1, |record| record.attempt.saturating_add(1).max(1));
     if let Some(record) = resume_record.as_mut() {
         record.attempt = attempt;
     }
@@ -359,7 +356,8 @@ fn spawn_assignment_task(
             cancellation.clone(),
         );
         let (opened, startup_timed_out) =
-            match tokio::time::timeout(std::time::Duration::from_secs(60), opening).await {
+            match Box::pin(tokio::time::timeout(std::time::Duration::from_secs(60), opening)).await
+            {
                 Ok(opened) => (opened, false),
                 Err(_) => (
                     Err(crate::orchestration::assignment::StartupFailure {
@@ -386,7 +384,7 @@ fn spawn_assignment_task(
                 .await;
             }
             Ok(opened) => {
-                crate::orchestration::assignment::run_assignment(
+                Box::pin(crate::orchestration::assignment::run_assignment(
                     crate::orchestration::assignment::AssignmentExecution {
                         shared,
                         active,
@@ -397,7 +395,7 @@ fn spawn_assignment_task(
                         started,
                         timeout_hit,
                     },
-                )
+                ))
                 .await;
                 timeout_task.abort();
             }

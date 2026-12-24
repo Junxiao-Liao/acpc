@@ -1,4 +1,4 @@
-use super::*;
+use super::{Arc, ControlShared, ActiveContext, AssignmentSpec, AssignmentLaunch, OpenedAssignment, Instant, AtomicBool, FutureExt, Ordering, AssignmentOutcomeStatus, SubagentFailureClass, bounded_report, finalize_assignment, FinalizeAssignmentRequest, classify_driver_error, DriverError, redact_text, enrich_driver_error, ChildSession, ProjectionSender, child_meta, ParentReviewRouter, JoinProgress, collect_answer, OrchestrationTier, parse_fallback, FallbackDirective, MAX_CHILD_FALLBACK_ROUNDS, error_prompt, results_prompt, continuation_prompt};
 
 pub(crate) struct AssignmentExecution {
     pub shared: Arc<ControlShared>,
@@ -28,7 +28,7 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
     let model_id = opened.model_id.clone();
     let effort = opened.effort.clone();
     let native_session_id = opened.native_session_id.clone();
-    let execution = std::panic::AssertUnwindSafe(execute_assignment(ExecuteAssignmentRequest {
+    let execution = std::panic::AssertUnwindSafe(Box::pin(execute_assignment(ExecuteAssignmentRequest {
         shared: Arc::clone(&shared),
         active: active.clone(),
         worker: worker.clone(),
@@ -36,7 +36,7 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
         task: spec.task.clone(),
         assignment_token: assignment_token.clone(),
         opened,
-    }))
+    })))
     .catch_unwind()
     .await;
     let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
@@ -149,18 +149,18 @@ async fn execute_assignment(request: ExecuteAssignmentRequest) -> anyhow::Result
         opened,
     } = request;
     let mut child = opened.child;
-    let result = run_child_prompt(
+    let result = Box::pin(run_child_prompt(
         &mut child,
         &active,
         &task,
         assignment_token.clone(),
         Arc::clone(&shared),
         &projection_id,
-    )
+    ))
     .await;
     let secrets = vec![
         child.control.token().to_owned(),
-        child.control.endpoint().location.clone(),
+        child.control.endpoint().location,
     ];
     child.control.deactivate().await;
     child.shutdown().await;
@@ -204,7 +204,7 @@ pub(crate) async fn run_child_prompt(
         &assignment_sender,
     )
     .await;
-    let result = execute_child_prompt(ChildPromptContext {
+    let result = Box::pin(execute_child_prompt(ChildPromptContext {
         child: &mut *child,
         active,
         task,
@@ -213,7 +213,7 @@ pub(crate) async fn run_child_prompt(
         assignment_handle,
         assignment_sender: &assignment_sender,
         generation,
-    })
+    }))
     .await;
     child.control.deactivate().await;
     result
@@ -248,7 +248,8 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
         .native
         .as_mut()
         .ok_or_else(|| anyhow::anyhow!("orchestrated child is closed"))?;
-    let review_router = std::sync::Arc::new(ParentReviewRouter {
+    let review_router: std::sync::Arc<dyn crate::approvals::review_routing::DecisionReviewRouter> =
+        std::sync::Arc::new(ParentReviewRouter {
         shared: parent_control,
         assignment_handle: assignment_handle.to_owned(),
         parent_scope: active.scope.clone(),
@@ -265,9 +266,9 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
         refresh_policy_mode(native, assignment_sender, &mut applied_policy, round).await?;
         let secrets = vec![
             child.control.token().to_owned(),
-            child.control.endpoint().location.clone(),
+            child.control.endpoint().location,
         ];
-        let answer = collect_answer(crate::orchestration::answer::AnswerCollection {
+        let answer = Box::pin(collect_answer(crate::orchestration::answer::AnswerCollection {
             session: &mut *native,
             prompt: &prompt,
             scope: &child.projection_id,
@@ -276,9 +277,9 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             secrets: secrets.clone(),
             fallback_enabled: child.fallback_enabled,
             require_non_empty: child.tier == OrchestrationTier::Worker,
-            review_router: Some(review_router.clone()),
+            review_router: Some(std::sync::Arc::clone(&review_router)),
             steering: None,
-        })
+        }))
         .await?;
         if child.tier != OrchestrationTier::Worker && child.fallback_enabled {
             match parse_fallback(&answer) {
@@ -308,13 +309,13 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
                 FallbackDirective::None => {}
             }
         }
-        if let Some(join) = continuation_prompt(
+        if let Some(join) = Box::pin(continuation_prompt(
             &child.control,
             &child.projection_id,
             generation,
             &mut join_progress,
-            &cancellation,
-        )
+            cancellation,
+        ))
         .await?
         {
             prompt = join;

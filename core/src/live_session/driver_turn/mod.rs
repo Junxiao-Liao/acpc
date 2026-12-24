@@ -78,18 +78,25 @@ pub(super) async fn execute_turn(
     let execution = match planned {
         Err(error) => Err(error),
         Ok(Some(plan)) => {
-            orchestrated::execute_orchestrated_turn(
+            Box::pin(orchestrated::execute_orchestrated_turn(
                 session,
                 input,
                 &turn,
                 plan,
                 orch_session,
                 last_orch,
-            )
+            ))
             .await
         }
         Ok(None) => {
-            solo::execute_solo_turn(session, input, &turn, orch_session, last_orch).await
+            Box::pin(solo::execute_solo_turn(
+                session,
+                input,
+                &turn,
+                orch_session,
+                last_orch,
+            ))
+            .await
         }
     };
 

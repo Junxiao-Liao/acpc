@@ -22,8 +22,7 @@ pub(crate) fn bounded(mut artifact: HandoffArtifact) -> HandoffArtifact {
 
 fn artifact_len(artifact: &HandoffArtifact) -> usize {
     serde_json::to_string(artifact)
-        .map(|text| text.len())
-        .unwrap_or(usize::MAX)
+        .map_or(usize::MAX, |text| text.len())
 }
 
 fn normalize(artifact: &mut HandoffArtifact) {
@@ -71,6 +70,16 @@ fn normalize(artifact: &mut HandoffArtifact) {
             truncate_text(detail, 240);
         }
     }
+    normalize_history_lists(artifact);
+    if let Some(status) = artifact.workspace_status.as_mut() {
+        truncate_text(status, 2048);
+    }
+    if let Some(diff) = artifact.workspace_diff_summary.as_mut() {
+        truncate_text(diff, 2048);
+    }
+}
+
+fn normalize_history_lists(artifact: &mut HandoffArtifact) {
     artifact.recent_user_requests.truncate(6);
     for item in &mut artifact.recent_user_requests {
         truncate_text(item, 700);
@@ -99,12 +108,6 @@ fn normalize(artifact: &mut HandoffArtifact) {
         truncate_text(&mut outcome.worker, 80);
         truncate_text(&mut outcome.status, 32);
         truncate_text(&mut outcome.summary, 500);
-    }
-    if let Some(status) = artifact.workspace_status.as_mut() {
-        truncate_text(status, 2048);
-    }
-    if let Some(diff) = artifact.workspace_diff_summary.as_mut() {
-        truncate_text(diff, 2048);
     }
 }
 
@@ -150,14 +153,11 @@ fn trim_workspace_and_messages(artifact: &mut HandoffArtifact) -> bool {
         artifact.verification.truncate(4);
         return true;
     }
-    if artifact.verification.iter_mut().any(|item| {
+    artifact.verification.iter_mut().any(|item| {
         item.detail
             .as_mut()
             .is_some_and(|detail| truncate_text(detail, 120))
-    }) {
-        return true;
-    }
-    false
+    })
 }
 
 fn trim_structured_sections(artifact: &mut HandoffArtifact) -> bool {
@@ -220,10 +220,7 @@ fn trim_structured_sections(artifact: &mut HandoffArtifact) -> bool {
         }
         return true;
     }
-    if artifact.objective.as_mut().is_some_and(|objective| truncate_text(objective, 320)) {
-        return true;
-    }
-    false
+    artifact.objective.as_mut().is_some_and(|objective| truncate_text(objective, 320))
 }
 
 fn degrade_sections(artifact: &mut HandoffArtifact) -> bool {

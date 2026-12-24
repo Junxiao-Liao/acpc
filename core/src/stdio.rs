@@ -126,11 +126,12 @@ async fn drain_stderr(stderr: ChildStderr, capture: StderrCapture) {
         match reader.read(&mut chunk).await {
             Ok(0) | Err(_) => break,
             Ok(read) => {
-                pending.push_str(&String::from_utf8_lossy(&chunk[..read]));
-                while let Some(newline) = pending.find('\n') {
-                    let line = pending[..newline].trim_end_matches('\r').to_owned();
-                    capture.push_line(&line);
-                    pending = pending[newline + 1..].to_owned();
+                let slice = chunk.get(..read).unwrap_or(&chunk);
+                pending.push_str(&String::from_utf8_lossy(slice));
+                while let Some((line, rest)) = pending.split_once('\n') {
+                    let trimmed = line.trim_end_matches('\r');
+                    capture.push_line(trimmed);
+                    pending = rest.to_owned();
                 }
                 if pending.len() > 2048 {
                     capture.push_line(&pending.clone());
@@ -256,7 +257,7 @@ async fn supervise_process(parts: Supervision) {
             "harness",
             "unexpected_exit",
             message,
-            LogFields::new().details(serde_json::json!({
+            &LogFields::new().details(serde_json::json!({
                 "command": command_label,
                 "exit_code": exit_code,
                 "output_closed": output_closed,
@@ -310,22 +311,19 @@ async fn read_frames(
                 t!(OUTPUT_FRAME_LIMIT).to_string(),
             ));
         }
-        let message = match serde_json::from_str::<Value>(&line) {
-            Ok(message) => message,
-            Err(_) => {
-                let preview: String = line.chars().take(200).collect();
-                let message = t!(MALFORMED_JSON).to_string();
-                log_error(
-                    "acp",
-                    "malformed_frame",
-                    message.clone(),
-                    LogFields::new().details(serde_json::json!({
-                        "preview": preview,
-                        "stderr_tail": stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES),
-                    })),
-                );
-                return Err(DriverError::protocol_violation(message));
-            }
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            let preview: String = line.chars().take(200).collect();
+            let message = t!(MALFORMED_JSON).to_string();
+            log_error(
+                "acp",
+                "malformed_frame",
+                message.clone(),
+                &LogFields::new().details(serde_json::json!({
+                    "preview": preview,
+                    "stderr_tail": stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES),
+                })),
+            );
+            return Err(DriverError::protocol_violation(message));
         };
         if incoming.send(Ok(message)).await.is_err() {
             return Ok(());

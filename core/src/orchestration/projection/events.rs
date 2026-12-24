@@ -153,7 +153,7 @@ pub(crate) struct ProjectionMeta {
 }
 
 impl ProjectionMeta {
-    pub fn root(session_id: &str) -> Self {
+    pub(crate) fn root(session_id: &str) -> Self {
         Self {
             parent_session_id: session_id.to_owned(),
             tier: OrchestrationTier::Lead,
@@ -166,7 +166,7 @@ impl ProjectionMeta {
         }
     }
 
-    pub fn child(
+    pub(crate) fn child(
         parent_session_id: &str,
         tier: OrchestrationTier,
         worker_name: &str,
@@ -184,7 +184,7 @@ impl ProjectionMeta {
         }
     }
 
-    pub fn with_execution(
+    pub(crate) fn with_execution(
         mut self,
         harness_id: &str,
         model_id: Option<&str>,
@@ -196,13 +196,13 @@ impl ProjectionMeta {
         self
     }
 
-    pub fn with_native_session(mut self, native_session_id: Option<&str>) -> Self {
+    pub(crate) fn with_native_session(mut self, native_session_id: Option<&str>) -> Self {
         self.native_session_id = native_session_id.map(str::to_owned);
         self
     }
 }
 
-pub fn scoped(session_id: &str, update: Value) -> OrchestrationUpdate {
+pub(crate) fn scoped(session_id: &str, update: Value) -> OrchestrationUpdate {
     OrchestrationUpdate {
         session_id: session_id.to_owned(),
         update,
@@ -214,30 +214,32 @@ pub(crate) fn scoped_with_meta(
     meta: &ProjectionMeta,
     mut update: Value,
 ) -> OrchestrationUpdate {
-    update["parent_session_id"] = json!(meta.parent_session_id);
-    update["tier"] = json!(meta.tier.as_str());
-    if let Some(worker) = &meta.worker_name {
-        update["worker_name"] = json!(worker);
-    }
-    if meta.spawn_seq != 0 {
-        update["spawn_seq"] = json!(meta.spawn_seq);
-    }
-    if let Some(harness_id) = &meta.harness_id {
-        update["harness_id"] = json!(harness_id);
-    }
-    if let Some(native_session_id) = &meta.native_session_id {
-        update["native_session_id"] = json!(native_session_id);
-    }
-    if let Some(model_id) = &meta.model_id {
-        update["model_id"] = json!(model_id);
-    }
-    if let Some(effort) = &meta.effort {
-        update["effort"] = json!(effort);
+    if let Some(map) = update.as_object_mut() {
+        map.insert("parent_session_id".to_owned(), json!(meta.parent_session_id));
+        map.insert("tier".to_owned(), json!(meta.tier.as_str()));
+        if let Some(worker) = &meta.worker_name {
+            map.insert("worker_name".to_owned(), json!(worker));
+        }
+        if meta.spawn_seq != 0 {
+            map.insert("spawn_seq".to_owned(), json!(meta.spawn_seq));
+        }
+        if let Some(harness_id) = &meta.harness_id {
+            map.insert("harness_id".to_owned(), json!(harness_id));
+        }
+        if let Some(native_session_id) = &meta.native_session_id {
+            map.insert("native_session_id".to_owned(), json!(native_session_id));
+        }
+        if let Some(model_id) = &meta.model_id {
+            map.insert("model_id".to_owned(), json!(model_id));
+        }
+        if let Some(effort) = &meta.effort {
+            map.insert("effort".to_owned(), json!(effort));
+        }
     }
     scoped(session_id, update)
 }
 
-pub fn subagent(
+pub(crate) fn subagent(
     projection_id: &str,
     title: &str,
     cwd: &str,
@@ -245,27 +247,27 @@ pub fn subagent(
     stop_reason: Option<&str>,
     elapsed_ms: Option<u64>,
 ) -> Value {
-    let mut snapshot = json!({"state":state});
+    let mut snapshot = serde_json::Map::new();
+    snapshot.insert("state".to_owned(), json!(state));
     if let Some(stop_reason) = stop_reason {
-        snapshot["stopReason"] = json!(stop_reason);
+        snapshot.insert("stopReason".to_owned(), json!(stop_reason));
     }
-    let mut update = json!({
-        "sessionUpdate":"subagent_update",
-        "sessionId":projection_id,
-        "title":title,
-        "description":"ACP delegated worker",
-        "state":snapshot,
-    });
+    let mut update = serde_json::Map::new();
+    update.insert("sessionUpdate".to_owned(), json!("subagent_update"));
+    update.insert("sessionId".to_owned(), json!(projection_id));
+    update.insert("title".to_owned(), json!(title));
+    update.insert("description".to_owned(), json!("ACP delegated worker"));
+    update.insert("state".to_owned(), Value::Object(snapshot));
     if let Some(elapsed_ms) = elapsed_ms {
-        update["elapsed_ms"] = json!(elapsed_ms);
+        update.insert("elapsed_ms".to_owned(), json!(elapsed_ms));
     }
     if absolute_wire_path(cwd) {
-        update["cwd"] = json!(cwd);
+        update.insert("cwd".to_owned(), json!(cwd));
     }
-    update
+    Value::Object(update)
 }
 
-pub fn session_message(sender: &str, recipient: &str, text: &str) -> Value {
+pub(crate) fn session_message(sender: &str, recipient: &str, text: &str) -> Value {
     json!({
         "sessionUpdate":"session_message",
         "messageId":Uuid::new_v4().to_string(),

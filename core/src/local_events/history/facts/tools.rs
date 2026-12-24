@@ -1,4 +1,4 @@
-use super::*;
+use super::{HandoffFacts, Value, HandoffError, HandoffVerification, exit_code, ACTIVE_TOOL_LIMIT, ToolCallState, push_bounded_item, TOUCHED_FILE_LIMIT, HandoffTouchedFile, OPEN_ERROR_LIMIT, VERIFICATION_LIMIT, clean_limit, compact_text};
 
 impl HandoffFacts {
     pub(super) fn apply_tool_update(&mut self, update: &Value, origin: Option<&str>) {
@@ -36,7 +36,7 @@ impl HandoffFacts {
                     .unwrap_or_else(|| "tool".to_owned()),
                 kind: state.kind.clone(),
                 paths: state.paths.clone(),
-                error: detail.clone(),
+                error: detail,
                 origin: origin.map(str::to_owned),
             });
         }

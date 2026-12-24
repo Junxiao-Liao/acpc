@@ -1,4 +1,4 @@
-use super::*;
+use super::{Instant, Peer, STEER_RESPONSE_TIMEOUT, SteerOutcome, Value, VecDeque, json, mpsc, rpc};
 
 pub(super) struct SteerState {
     inflight: Option<(Value, String, Instant)>,

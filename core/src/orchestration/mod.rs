@@ -29,6 +29,6 @@ pub use driver::{
 pub use mcp_bridge::{
     MCP_PROTOCOL_VERSIONS, subagent_server_instructions, subagent_tool_definitions,
 };
-pub use policy::policy::OrchestrationTier;
-pub use projection::projection::OrchestrationUpdate;
+pub use policy::roles::OrchestrationTier;
+pub use projection::events::OrchestrationUpdate;
 pub use tool_call::{SubagentToolCall, subagent_tool_call};

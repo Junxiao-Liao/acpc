@@ -29,13 +29,13 @@ impl OrchestrationTier {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DelegationChannel {
+pub(crate) enum DelegationChannel {
     Mcp,
     Ipc,
     Fallback,
 }
 
-pub fn role_prompt(
+pub(crate) fn role_prompt(
     tier: OrchestrationTier,
     active: &ActiveOrchestration,
     channel: DelegationChannel,
@@ -91,7 +91,7 @@ fn channel_instructions(channel: DelegationChannel, command: &str) -> anyhow::Re
     }
 }
 
-pub fn first_prompt(role: &str, task: &str) -> anyhow::Result<String> {
+pub(crate) fn first_prompt(role: &str, task: &str) -> anyhow::Result<String> {
     prompts::render(
         "delegation/first_prompt.md",
         prompts::FIRST_PROMPT,
@@ -99,7 +99,7 @@ pub fn first_prompt(role: &str, task: &str) -> anyhow::Result<String> {
     )
 }
 
-pub fn resume_continuation(guidance: &str) -> anyhow::Result<String> {
+pub(crate) fn resume_continuation(guidance: &str) -> anyhow::Result<String> {
     prompts::render(
         "delegation/resume_continuation.md",
         prompts::RESUME_CONTINUATION,
@@ -107,7 +107,7 @@ pub fn resume_continuation(guidance: &str) -> anyhow::Result<String> {
     )
 }
 
-pub fn resume_wrapped_task(context: &str, continuation: &str) -> anyhow::Result<String> {
+pub(crate) fn resume_wrapped_task(context: &str, continuation: &str) -> anyhow::Result<String> {
     prompts::render(
         "delegation/resume_wrapped_task.md",
         prompts::RESUME_WRAPPED_TASK,
@@ -115,7 +115,7 @@ pub fn resume_wrapped_task(context: &str, continuation: &str) -> anyhow::Result<
     )
 }
 
-pub fn resume_default_guidance() -> anyhow::Result<String> {
+pub(crate) fn resume_default_guidance() -> anyhow::Result<String> {
     prompts::render_static(
         "delegation/resume_default_guidance.md",
         prompts::RESUME_DEFAULT_GUIDANCE,
@@ -123,7 +123,7 @@ pub fn resume_default_guidance() -> anyhow::Result<String> {
     .map(|text| text.trim_end().to_owned())
 }
 
-pub fn resume_instruction(handle: &str) -> anyhow::Result<String> {
+pub(crate) fn resume_instruction(handle: &str) -> anyhow::Result<String> {
     prompts::render(
         "delegation/resume_instruction.md",
         prompts::RESUME_INSTRUCTION,
@@ -132,7 +132,7 @@ pub fn resume_instruction(handle: &str) -> anyhow::Result<String> {
     .map(|text| text.trim_end().to_owned())
 }
 
-pub fn interrupted_report(
+pub(crate) fn interrupted_report(
     terminal_report: &str,
     progress_snapshot: &str,
 ) -> anyhow::Result<String> {
@@ -146,7 +146,7 @@ pub fn interrupted_report(
     )
 }
 
-pub fn orphaned_summary(worker: &str, progress_snapshot: Option<&str>) -> anyhow::Result<String> {
+pub(crate) fn orphaned_summary(worker: &str, progress_snapshot: Option<&str>) -> anyhow::Result<String> {
     match progress_snapshot {
         Some(progress_snapshot) => prompts::render(
             "delegation/orphaned_progress_summary.md",

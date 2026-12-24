@@ -1,7 +1,7 @@
-use super::*;
+use super::{ControlShared, Arc, WorkerInvocation, OrchestrationTier, operations, IpcEndpoint, ParentLink, SubagentOutcome, AssignmentLifecycle, Uuid, JoinState, JoinSnapshot, AssignmentReview};
 
 impl ControlShared {
-    pub fn invoke(
+    pub(crate) fn invoke(
         self: &Arc<Self>,
         invocation: WorkerInvocation,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>> {
@@ -17,7 +17,7 @@ impl ControlShared {
                 "orchestration",
                 "subagent_invoke",
                 format!("subagent operation {operation} invoked"),
-                crate::diagnostics::LogFields::new()
+                &crate::diagnostics::LogFields::new()
                     .details(serde_json::json!({"operation": operation})),
             );
             let active = {
@@ -35,12 +35,12 @@ impl ControlShared {
                     operations::delegate_subagents(Arc::clone(&shared), active, tasks).await
                 }
                 WorkerInvocation::ResolveReview { ticket, response } => {
-                    operations::resolve_subagent_review(
+                    Box::pin(operations::resolve_subagent_review(
                         Arc::clone(&shared),
                         active,
                         ticket,
                         response,
-                    )
+                    ))
                     .await
                 }
                 WorkerInvocation::Cancel { handle } => {
@@ -53,7 +53,7 @@ impl ControlShared {
                     "orchestration",
                     "subagent_rejected",
                     format!("subagent operation {operation} rejected: {error}"),
-                    crate::diagnostics::LogFields::new().details(serde_json::json!({
+                    &crate::diagnostics::LogFields::new().details(serde_json::json!({
                         "operation": operation,
                         "error": error,
                     })),
@@ -63,7 +63,7 @@ impl ControlShared {
         })
     }
 
-    pub fn endpoint(&self) -> IpcEndpoint {
+    pub(crate) fn endpoint(&self) -> IpcEndpoint {
         match self.endpoint.lock() {
             Ok(endpoint) => endpoint.clone(),
             Err(_) => IpcEndpoint::new(),
@@ -192,7 +192,7 @@ impl ControlShared {
                 "orchestration",
                 "subagent_outcome_consumed_persist_failed",
                 "subagent outcome consumption could not be persisted".to_owned(),
-                crate::diagnostics::LogFields::new().details(serde_json::json!({
+                &crate::diagnostics::LogFields::new().details(serde_json::json!({
                     "error": format!("{error:#}"),
                     "handles": consumed,
                 })),

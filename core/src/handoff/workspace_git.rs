@@ -6,7 +6,7 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::time::timeout;
 
-pub async fn snapshot(local_cwd: &Path) -> (Option<String>, Option<String>) {
+pub(crate) async fn snapshot(local_cwd: &Path) -> (Option<String>, Option<String>) {
     let status = git_output(
         local_cwd,
         &["status", "--porcelain=v1", "--untracked-files=normal"],

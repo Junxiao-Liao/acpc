@@ -124,27 +124,11 @@ impl ProjectionBudget {
 
 pub async fn orchestrate_turn(
     lead: &mut Session,
-    config: OrchestrationConfig<'_>,
-    text: &str,
-    root_scope: &str,
-    broker: Option<DecisionBroker>,
-    cancellation: CancellationToken,
+    request: TurnRequest<'_>,
     output: impl AsyncFnMut(OrchestrationUpdate) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     let mut session = OrchestrationSession::default();
-    let result = session
-        .run_turn(
-            lead,
-            TurnRequest {
-                config,
-                text,
-                root_scope,
-                broker,
-                cancellation,
-            },
-            output,
-        )
-        .await;
+    let result = session.run_turn(lead, request, output).await;
     session.shutdown().await;
     result
 }

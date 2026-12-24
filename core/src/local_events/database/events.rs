@@ -1,4 +1,4 @@
-use super::*;
+use super::{anyhow, ensure, LocalEventStore, Uuid, Event, SessionEvent, writer, DriverError, EventSubscription, session_exists, latest_seq, orm};
 
 impl LocalEventStore {
     pub async fn append(

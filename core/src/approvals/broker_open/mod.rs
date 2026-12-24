@@ -27,7 +27,7 @@ fn log_broker_event(event: &str, message: impl Into<String>, details: serde_json
         "approvals",
         event,
         message,
-        LogFields::new().details(details),
+        &LogFields::new().details(details),
     );
 }
 
@@ -64,7 +64,7 @@ impl DecisionBroker {
                 crate::approvals::posture::PostureDecision::Approve if approvable => {}
                 crate::approvals::posture::PostureDecision::Approve => {
                     state.opening_rpc.remove(&(self.scope, rpc_key.clone()));
-                    return Ok(ApprovalOpening::Reply(reply(rpc_id, None)));
+                    return Ok(ApprovalOpening::Reply(reply(&rpc_id, None)));
                 }
                 crate::approvals::posture::PostureDecision::Deny { reason } => {
                     state.opening_rpc.remove(&(self.scope, rpc_key.clone()));
@@ -87,7 +87,16 @@ impl DecisionBroker {
                 || policy_allows(policy, request.workspace_edit, self.native_auto()));
         if policy == ApprovalPolicy::Auto && !auto_grant && self.review_router.is_some() {
             return self
-                .route_permission_review(state, &request, rpc_id, rpc_key, params, version)
+                .route_permission_review(
+                    state,
+                    &request,
+                    permission::PermissionCall {
+                        rpc_id,
+                        rpc_key,
+                        params,
+                        version,
+                    },
+                )
                 .await;
         }
         if auto_grant {

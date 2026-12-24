@@ -70,47 +70,39 @@ impl EventSubscription {
             }
             let fallback =
                 self.store.data_dir().is_some() && !self.store.owns_lease(self.logical_session_id);
-            if fallback {
+            let received = if fallback {
                 tokio::select! {
-                    received = self.receiver.recv() => {
-                        match received {
-                            Ok(batch) => {
-                                if let Some(batch) = self.accept_broadcast(batch).await? {
-                                    return Ok(batch);
-                                }
-                            }
-                            Err(broadcast::error::RecvError::Lagged(_)) => {
-                                self.catch_up = true;
-                            }
-                            Err(broadcast::error::RecvError::Closed) => {
-                                self.replay_pending().await?;
-                                if self.pending.is_empty() {
-                                    tokio::time::sleep(FALLBACK_INTERVAL).await;
-                                }
-                            }
-                        }
-                    }
+                    received = self.receiver.recv() => received,
                     _ = tokio::time::sleep(FALLBACK_INTERVAL) => {
                         self.replay_pending().await?;
+                        continue;
                     }
                 }
             } else {
-                match self.receiver.recv().await {
-                    Ok(batch) => {
-                        if let Some(batch) = self.accept_broadcast(batch).await? {
-                            return Ok(batch);
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {
-                        self.catch_up = true;
-                    }
-                    Err(broadcast::error::RecvError::Closed) => {
-                        self.replay_pending().await?;
-                        if self.pending.is_empty() {
-                            tokio::time::sleep(FALLBACK_INTERVAL).await;
-                        }
-                    }
+                self.receiver.recv().await
+            };
+            if let Some(batch) = self.handle_broadcast(received).await? {
+                return Ok(batch);
+            }
+        }
+    }
+
+    async fn handle_broadcast(
+        &mut self,
+        received: Result<Arc<[SessionEvent]>, broadcast::error::RecvError>,
+    ) -> anyhow::Result<Option<Arc<[SessionEvent]>>> {
+        match received {
+            Ok(batch) => self.accept_broadcast(batch).await,
+            Err(broadcast::error::RecvError::Lagged(_)) => {
+                self.catch_up = true;
+                Ok(None)
+            }
+            Err(broadcast::error::RecvError::Closed) => {
+                self.replay_pending().await?;
+                if self.pending.is_empty() {
+                    tokio::time::sleep(FALLBACK_INTERVAL).await;
                 }
+                Ok(None)
             }
         }
     }

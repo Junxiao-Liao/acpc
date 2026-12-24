@@ -23,41 +23,40 @@ use crate::session::Session;
 use crate::tier_preferences::resolve_tier_model;
 use crate::transport::connect;
 
+#[derive(Clone, Copy)]
+pub struct SwitchContext<'a> {
+    pub store: &'a LocalEventStore,
+    pub logical_session_id: Uuid,
+    pub registry: &'a Registry,
+    pub local_cwd: &'a Path,
+}
+
 pub async fn prepare_switch(
-    store: &LocalEventStore,
-    logical_session_id: Uuid,
-    registry: &Registry,
-    local_cwd: &Path,
+    context: SwitchContext<'_>,
     source: HandoffSource<'_>,
     to_harness: &str,
     orchestration_override: Option<ActiveOrchestration>,
 ) -> anyhow::Result<Session> {
     let orchestration = match orchestration_override {
         Some(active) => Some(active),
-        None => store.load_settings().await?.active_orchestration(),
+        None => context.store.load_settings().await?.active_orchestration(),
     };
-    let (session, events) = stage_switch(
-        store,
-        logical_session_id,
-        registry,
-        local_cwd,
-        source,
-        to_harness,
-        orchestration,
-    )
-    .await?;
-    record_switch(store, logical_session_id, session, events).await
+    let (session, events) = Box::pin(stage_switch(context, source, to_harness, orchestration)).await?;
+    record_switch(context.store, context.logical_session_id, session, events).await
 }
 
 pub(crate) async fn stage_switch(
-    store: &LocalEventStore,
-    logical_session_id: Uuid,
-    registry: &Registry,
-    local_cwd: &Path,
+    context: SwitchContext<'_>,
     source: HandoffSource<'_>,
     to_harness: &str,
     orchestration: Option<ActiveOrchestration>,
 ) -> anyhow::Result<(Session, Vec<Event>)> {
+    let SwitchContext {
+        store,
+        logical_session_id,
+        registry,
+        local_cwd,
+    } = context;
     let target = registry.harness(to_harness)?;
     let compile_cwd = source.is_local.then_some(local_cwd);
     let (artifact, event_count) = compile_handoff(store, logical_session_id, compile_cwd).await?;
@@ -279,9 +278,7 @@ async fn apply_target_configuration(
     if let Ok(settings) = store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
     {
-        if let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
-            return Err(error);
-        }
+        session.set_mode_or_manual_fallback(&settings.approval_mode).await?;
     }
     Ok(requested_model)
 

@@ -477,7 +477,7 @@ pub fn spawn_file_index_scan(
 ) {
     tokio::spawn(async move {
         let outcome = tokio::task::spawn_blocking(move || {
-            acpc_core::workspace_files::scan_workspace_files(&root, cancellation)
+            acpc_core::workspace_files::scan_workspace_files(&root, &cancellation)
                 .map_err(|error| error.to_string())
         })
         .await

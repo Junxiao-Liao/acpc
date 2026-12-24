@@ -36,7 +36,7 @@ pub(crate) fn delegation_permission_reply(
         PermissionPolicyAction::Allow => {
             let option = permission_option(params, "allow_once");
             Some(if option.is_some() {
-                json_result(rpc_id, option)
+                json_result(rpc_id, option.as_deref())
             } else {
                 acpc_protocol::rpc::result(
                     rpc_id,
@@ -45,7 +45,7 @@ pub(crate) fn delegation_permission_reply(
             })
         }
         PermissionPolicyAction::Deny => Some(steering_reply(
-            rpc_id.clone(),
+            rpc_id,
             permission_option(params, "reject_once").as_deref(),
         )),
         PermissionPolicyAction::None => None,
@@ -70,7 +70,7 @@ pub(crate) fn mcp_approval_elicitation_reply(
     }
     let content = accept_content(params.get("requestedSchema").unwrap_or(&Value::Null));
     Some(crate::approvals::elicitation_request::decision_reply(
-        rpc_id.clone(),
+        rpc_id,
         "accept",
         Some(content),
     ))
@@ -135,13 +135,11 @@ pub(crate) fn redacted_delegation_error(
         &serde_json::Value::String(format!("{error:#}")),
         &[
             delegation.control.token().to_owned(),
-            delegation.control.endpoint().location.clone(),
+            delegation.control.endpoint().location,
         ],
     );
     let text = redacted
-        .as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| t!(DELEGATED_OPERATION_FAILED).to_string());
+        .as_str().map_or_else(|| t!(DELEGATED_OPERATION_FAILED).to_string(), str::to_owned);
     anyhow::anyhow!(text)
 }
 
@@ -156,12 +154,12 @@ pub(crate) fn redacted_delegation_params(
         params,
         &[
             delegation.control.token().to_owned(),
-            delegation.control.endpoint().location.clone(),
+            delegation.control.endpoint().location,
         ],
     )
 }
 
-fn json_result(rpc_id: &Value, option: Option<String>) -> Value {
+fn json_result(rpc_id: &Value, option: Option<&str>) -> Value {
     acpc_protocol::rpc::result(
         rpc_id,
         &json!({"outcome":{"outcome":"selected","optionId":option}}),

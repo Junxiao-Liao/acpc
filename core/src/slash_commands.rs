@@ -51,8 +51,14 @@ fn is_boundary(chars: &[char], index: usize) -> bool {
     if index == 0 {
         return true;
     }
-    matches!(chars[index - 1], '/' | '_' | '-' | '.' | ':' | ' ')
-        || (chars[index - 1].is_lowercase() && chars[index].is_uppercase())
+    let Some(previous) = chars.get(index - 1) else {
+        return true;
+    };
+    let Some(current) = chars.get(index) else {
+        return false;
+    };
+    matches!(previous, '/' | '_' | '-' | '.' | ':' | ' ')
+        || (previous.is_lowercase() && current.is_uppercase())
 }
 
 fn fuzzy_score(query: &str, key: &str) -> Option<u32> {
@@ -65,16 +71,12 @@ fn fuzzy_score(query: &str, key: &str) -> Option<u32> {
     let mut positions = Vec::with_capacity(query_chars.len());
     let mut cursor = 0usize;
     for wanted in query_chars {
-        let mut found = None;
-        while cursor < key_lower.len() {
-            if key_lower[cursor] == wanted {
-                found = Some(cursor);
-                cursor += 1;
-                break;
-            }
-            cursor += 1;
-        }
-        positions.push(found?);
+        let found = key_lower
+            .get(cursor..)
+            .and_then(|slice| slice.iter().position(|ch| *ch == wanted))
+            .map(|offset| cursor + offset)?;
+        cursor = found + 1;
+        positions.push(found);
     }
     let mut gaps = 0i32;
     let mut consecutive = 0i32;
@@ -83,8 +85,8 @@ fn fuzzy_score(query: &str, key: &str) -> Option<u32> {
         if is_boundary(&key_chars, *position) {
             boundaries += 1;
         }
-        if index > 0 {
-            let distance = position.saturating_sub(positions[index - 1]);
+        if let Some(previous) = index.checked_sub(1).and_then(|prev| positions.get(prev)) {
+            let distance = position.saturating_sub(*previous);
             if distance == 1 {
                 consecutive += 1;
             } else {
@@ -162,7 +164,7 @@ fn builtin_candidates(builtins: &[SlashCommandSpec]) -> Vec<Candidate> {
             continue;
         }
         let normalized = bare_name(&spec.name);
-        let mut keys = vec![normalized.clone()];
+        let mut keys = vec![normalized];
         for alias in &spec.aliases {
             let alias_key = bare_name(alias);
             if !alias_key.is_empty() && !keys.contains(&alias_key) {

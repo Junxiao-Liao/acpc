@@ -1,4 +1,4 @@
-use super::*;
+use super::{t, ElicitationCard, ApprovalOpening, DecisionBroker, DecisionState, Value, duplicate_rpc, parse_form, log_broker_event, invalid_params, pending_count, PENDING_LIMIT, cancel_reply, Uuid, LEAD_ACTOR, RoutedFormReview, bounded_text, Event, cancel_reply_with_reason, oneshot, next_sequence, PendingForm};
 use crate::approvals::elicitation_form::ValidatedForm;
 
 pub(super) struct PreparedForm {
@@ -31,7 +31,7 @@ pub(super) fn prepare_form_open(
             "harness elicitation form could not be parsed and was rejected",
             serde_json::json!({"params": crate::diagnostics::redact_json_value(params)}),
         );
-        return FormPreparation::Opening(ApprovalOpening::Reply(invalid_params(rpc_id.clone())));
+        return FormPreparation::Opening(ApprovalOpening::Reply(invalid_params(rpc_id)));
     };
     if pending_count(state) + state.opening_rpc.len() >= PENDING_LIMIT {
         log_broker_event(
@@ -39,7 +39,7 @@ pub(super) fn prepare_form_open(
             "elicitation form auto-cancelled because the pending approval limit is full",
             serde_json::json!({"pending_limit": PENDING_LIMIT}),
         );
-        return FormPreparation::Opening(ApprovalOpening::Reply(cancel_reply(rpc_id.clone())));
+        return FormPreparation::Opening(ApprovalOpening::Reply(cancel_reply(rpc_id)));
     }
     state.opening_rpc.insert((broker.scope, rpc_key.clone()));
     let card = ElicitationCard {
@@ -101,7 +101,7 @@ impl DecisionBroker {
                     format!("form review routing failed and was auto-cancelled: {error:#}"),
                     serde_json::json!({"title": schema_message}),
                 );
-                Ok(ApprovalOpening::Reply(cancel_reply(rpc_id)))
+                Ok(ApprovalOpening::Reply(cancel_reply(&rpc_id)))
             }
         }
     }
@@ -142,7 +142,7 @@ impl DecisionBroker {
             let _ = self.notifications.send(event);
         }
         Ok(ApprovalOpening::Reply(cancel_reply_with_reason(
-            rpc_id, &denial,
+            &rpc_id, &denial,
         )))
     }
 

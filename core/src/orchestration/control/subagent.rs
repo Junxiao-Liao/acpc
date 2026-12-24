@@ -1,4 +1,4 @@
-use super::*;
+use super::{json, SubagentControl, Arc, IpcEndpoint, ControlOwner, ControlShared, Mutex, ControlState, BTreeMap, Notify, StdMutex, start_listener, start_http, PreparedShim, prepare_shim, fallback_command, RuntimeOrchestration, OrchestrationTier, ProjectionSender, Uuid, ActiveContext, JoinSnapshot, SessionDelegation, Value, Version};
 use crate::orchestration::control::policy_reviews::watch_policy_reviews;
 
 impl SubagentControl {
@@ -85,9 +85,7 @@ impl SubagentControl {
     }
 
     pub(crate) fn command_hint(&self) -> String {
-        self.shim()
-            .map(|shim| shim.command)
-            .unwrap_or_else(fallback_command)
+        self.shim().map_or_else(fallback_command, |shim| shim.command)
     }
 
     pub(crate) async fn activate(
@@ -162,7 +160,7 @@ impl SubagentControl {
         if handles.is_empty() {
             return;
         }
-        let shared = self.owner.shared.clone();
+        let shared = Arc::clone(&self.owner.shared);
         let wait = async move {
             loop {
                 let remaining = {
@@ -215,8 +213,10 @@ pub(crate) fn stdio_server_config(version: Version, control: &SubagentControl) -
         "args":["_mcp"],
         "env":env
     });
-    if version == Version::V2 {
-        config["type"] = json!("stdio");
+    if version == Version::V2
+        && let Some(map) = config.as_object_mut()
+    {
+        map.insert("type".to_owned(), json!("stdio"));
     }
     Some(config)
 }

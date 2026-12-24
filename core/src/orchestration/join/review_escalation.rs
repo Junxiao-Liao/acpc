@@ -36,7 +36,7 @@ pub(crate) async fn escalate_review(
     active: &ActiveContext,
 ) -> Result<(), ReviewEscalationFailure> {
     let Some(parent) = shared.parent() else {
-        return escalate_to_user(active, review).await;
+        return Box::pin(escalate_to_user(active, review)).await;
     };
     review.revision = review.revision.saturating_add(1);
     let mut review_slot = Some(review);
@@ -93,7 +93,7 @@ pub(crate) async fn escalate_stalled_reviews(
             .clone()
             .filter(|active| active.scope == scope && active.generation == generation);
         let mut drained = Vec::new();
-        for (handle, entry) in state.assignments.iter_mut() {
+        for (handle, entry) in &mut state.assignments {
             if entry.parent_scope != scope || entry.generation != generation {
                 continue;
             }
@@ -105,7 +105,7 @@ pub(crate) async fn escalate_stalled_reviews(
     let mut escalated = 0usize;
     for (handle, review) in drained {
         let outcome = match active.as_ref() {
-            Some(active) => escalate_review(shared, &handle, review, active).await,
+            Some(active) => Box::pin(escalate_review(shared, &handle, review, active)).await,
             None => Err(ReviewEscalationFailure {
                 message: "subagent delegation is not active for the stalled review".to_owned(),
                 review: Some(Box::new(review)),
@@ -131,8 +131,8 @@ async fn cancel_stalled_review(
     review: AssignmentReview,
 ) {
     let reply = match &review.expectation {
-        ReviewExpectation::Permission { .. } => permission_reply(review.rpc_id.clone(), None),
-        ReviewExpectation::Form { .. } => decision_reply(review.rpc_id.clone(), "cancel", None),
+        ReviewExpectation::Permission { .. } => permission_reply(&review.rpc_id, None),
+        ReviewExpectation::Form { .. } => decision_reply(&review.rpc_id, "cancel", None),
     };
     let _ = review.response.send(reply);
     if let Some(active) = active {
@@ -178,8 +178,8 @@ pub(crate) async fn escalate_review_to_user(
         ..
     } = review;
     let cancelled = match expectation {
-        ReviewExpectation::Permission { .. } => permission_reply(rpc_id.clone(), None),
-        ReviewExpectation::Form { .. } => decision_reply(rpc_id.clone(), "cancel", None),
+        ReviewExpectation::Permission { .. } => permission_reply(&rpc_id, None),
+        ReviewExpectation::Form { .. } => decision_reply(&rpc_id, "cancel", None),
     };
     match opening {
         ApprovalOpening::Reply(reply) => {

@@ -1,4 +1,4 @@
-use super::*;
+use super::{DecisionBroker, DecisionState, PermissionRequest, Value, ApprovalOpening, Event, PermissionDecision, push_resolved};
 
 impl DecisionBroker {
     pub(super) async fn deny_under_posture(
@@ -17,7 +17,7 @@ impl DecisionBroker {
                 "permission denied by headless posture: {}",
                 request.card.title
             ),
-            crate::diagnostics::LogFields::new().details(serde_json::json!({
+            &crate::diagnostics::LogFields::new().details(serde_json::json!({
                 "decision_id": request.card.decision_id.to_string(),
                 "title": request.card.title,
                 "reason": reason,
@@ -62,7 +62,9 @@ impl DecisionBroker {
             Some(option) => serde_json::json!({"outcome":{"outcome":"selected","optionId":option}}),
             None => serde_json::json!({"outcome":{"outcome":"cancelled"}}),
         };
-        response["_meta"] = serde_json::json!({"reason": reason});
+        if let Some(map) = response.as_object_mut() {
+            map.insert("_meta".to_owned(), serde_json::json!({"reason": reason}));
+        }
         Ok(ApprovalOpening::Reply(acpc_protocol::rpc::result(
             &rpc_id, &response,
         )))

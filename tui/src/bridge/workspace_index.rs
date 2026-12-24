@@ -62,7 +62,7 @@ async fn cached_workspace_index(root: &Path) -> Result<Arc<WorkspaceFileIndex>, 
     let scan_cancellation = cancellation.clone();
     let scan_root = root.clone();
     let scan = tokio::task::spawn_blocking(move || {
-        scan_workspace_files(&scan_root, scan_cancellation)
+        scan_workspace_files(&scan_root, &scan_cancellation)
     });
     let index = match tokio::time::timeout(Duration::from_secs(5), scan).await {
         Ok(Ok(Ok(index))) => index,

@@ -69,7 +69,7 @@ impl Peer {
                 if let Some(trace) = self.trace.as_ref() {
                     trace.log_frame("in", &value);
                 }
-                rpc::parse(&value).map_err(|error| DriverError::protocol_violation(error))
+                rpc::parse(&value).map_err(DriverError::protocol_violation)
             }
             Some(Err(error)) => Err(self.enrich(error)),
             None => Err(self.enrich(DriverError::harness_disconnected(
@@ -112,7 +112,7 @@ impl Peer {
                                 "acp",
                                 "rpc_error",
                                 rendered.clone(),
-                                LogFields::new().details(serde_json::json!({
+                                &LogFields::new().details(serde_json::json!({
                                     "method": method,
                                     "code": error.code,
                                     "data": error.data,

@@ -385,7 +385,7 @@ async fn handle_message(message: Value) -> Option<Value> {
                 error.get("code").and_then(Value::as_i64).unwrap_or(0),
                 error.get("message").and_then(Value::as_str).unwrap_or("")
             ),
-            acpc_core::diagnostics::LogFields::new()
+            &acpc_core::diagnostics::LogFields::new()
                 .details(json!({"error": error, "method": method})),
         );
         return id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":error}));

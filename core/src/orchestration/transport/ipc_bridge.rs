@@ -30,11 +30,11 @@ pub(crate) struct IpcEndpoint {
 }
 
 impl IpcEndpoint {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         endpoint()
     }
 
-    pub fn cleanup(&self) {
+    pub(crate) fn cleanup(&self) {
         if let Some(path) = &self.cleanup_path {
             let _ = std::fs::remove_file(path);
         }
@@ -57,43 +57,47 @@ pub(crate) async fn invoke_once(
 }
 
 pub(crate) fn invocation_request(invocation: &WorkerInvocation, token: &str) -> Value {
-    let mut request = json!({"token":token});
+    let mut request = serde_json::Map::new();
+    request.insert("token".to_owned(), json!(token));
     match invocation {
         WorkerInvocation::Delegate { tasks } => {
-            request["action"] = json!("delegate");
+            request.insert("action".to_owned(), json!("delegate"));
             if tasks.len() == 1 {
                 if let Some(task) = tasks.first() {
                     if let Some(label) = task.label.as_ref() {
-                        request["label"] = json!(label);
+                        request.insert("label".to_owned(), json!(label));
                     }
                     if let Some(text) = task.task.as_ref() {
-                        request["task"] = json!(text);
+                        request.insert("task".to_owned(), json!(text));
                     }
                     if let Some(handle) = task.resume_handle.as_ref() {
-                        request["resume_handle"] = json!(handle);
+                        request.insert("resume_handle".to_owned(), json!(handle));
                     }
                     if let Some(timeout) = task.timeout_secs {
-                        request["timeout_secs"] = json!(timeout);
+                        request.insert("timeout_secs".to_owned(), json!(timeout));
                     }
                     if task.native_resume {
-                        request["native_resume"] = json!(true);
+                        request.insert("native_resume".to_owned(), json!(true));
                     }
                 }
             } else {
-                request["tasks"] = json!(tasks);
+                request.insert("tasks".to_owned(), json!(tasks));
             }
         }
         WorkerInvocation::ResolveReview { ticket, response } => {
-            request["action"] = json!("resolve_review");
-            request["ticket"] = json!(ticket);
-            request["response"] = serde_json::to_value(response).unwrap_or(Value::Null);
+            request.insert("action".to_owned(), json!("resolve_review"));
+            request.insert("ticket".to_owned(), json!(ticket));
+            request.insert(
+                "response".to_owned(),
+                serde_json::to_value(response).unwrap_or(Value::Null),
+            );
         }
         WorkerInvocation::Cancel { handle } => {
-            request["action"] = json!("cancel");
-            request["handle"] = json!(handle);
+            request.insert("action".to_owned(), json!("cancel"));
+            request.insert("handle".to_owned(), json!(handle));
         }
     }
-    request
+    Value::Object(request)
 }
 
 async fn handle_connection(
@@ -116,7 +120,7 @@ async fn handle_connection(
                 "ipc_bridge",
                 "request_too_large",
                 "subagent IPC request exceeded the size limit",
-                crate::diagnostics::LogFields::new()
+                &crate::diagnostics::LogFields::new()
                     .details(json!({"max_bytes": MAX_REQUEST_BYTES})),
             );
             write_response(&mut write, Err("subagent request is too large".to_owned())).await?;
@@ -130,7 +134,7 @@ async fn handle_connection(
                     "ipc_bridge",
                     "malformed_request",
                     "subagent IPC request was not valid JSON",
-                    crate::diagnostics::LogFields::new().details(json!({
+                    &crate::diagnostics::LogFields::new().details(json!({
                         "preview": line.chars().take(200).collect::<String>(),
                     })),
                 );
@@ -147,7 +151,7 @@ async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<S
             "ipc_bridge",
             "invalid_token",
             "subagent IPC request presented an invalid token",
-            crate::diagnostics::LogFields::new().details(json!({
+            &crate::diagnostics::LogFields::new().details(json!({
                 "action": request.get("action").cloned(),
             })),
         );
@@ -173,7 +177,7 @@ async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<S
                 "ipc_bridge",
                 "invalid_action",
                 format!("subagent IPC action '{action}' was malformed or unsupported"),
-                crate::diagnostics::LogFields::new().details(json!({
+                &crate::diagnostics::LogFields::new().details(json!({
                     "action": action,
                     "error": error,
                 })),

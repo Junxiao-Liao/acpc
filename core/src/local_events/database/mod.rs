@@ -104,9 +104,8 @@ impl LocalEventStore {
         let Some(root) = self.data_dir.as_deref() else {
             return;
         };
-        let mut entries = match tokio::fs::read_dir(root.join("session-leases")).await {
-            Ok(entries) => entries,
-            Err(_) => return,
+        let Ok(mut entries) = tokio::fs::read_dir(root.join("session-leases")).await else {
+            return;
         };
         let now = SystemTime::now();
         let mut db = self.db.clone();
@@ -278,7 +277,7 @@ pub(super) async fn latest_seq(
         .first()
         .exec(executor)
         .await?;
-    Ok(row.map(|row| row.seq).unwrap_or(0))
+    Ok(row.map_or(0, |row| row.seq))
 }
 
 pub(super) async fn append_batch_tx(

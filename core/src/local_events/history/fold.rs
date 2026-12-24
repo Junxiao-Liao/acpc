@@ -152,7 +152,7 @@ impl SparseState {
                     .and_then(Value::as_str)
                     .unwrap_or(scope.map_or("worker", String::as_str))
                     .to_owned();
-                let key = (scope.cloned(), worker.clone());
+                let key = (scope.cloned(), worker);
                 let previous = self
                     .events
                     .iter()
@@ -201,9 +201,9 @@ fn event_turn_id(event: &SessionEvent) -> Option<Uuid> {
 }
 
 fn terminal_subagent_event(event: &SessionEvent) -> bool {
-    let update = match &event.event {
-        Event::AgentUpdate { update } | Event::OrchestrationUpdate { update, .. } => update,
-        _ => return false,
+    let (Event::AgentUpdate { update } | Event::OrchestrationUpdate { update, .. }) = &event.event
+    else {
+        return false;
     };
     if update.get("sessionUpdate").and_then(Value::as_str) != Some("subagent_update") {
         return false;

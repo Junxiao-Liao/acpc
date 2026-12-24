@@ -87,10 +87,13 @@ impl FallbackStreamFilter {
             return None;
         }
         let mut update = update.clone();
-        if content.is_array() {
-            update["content"] = serde_json::json!([{"type":"text","text":filtered}]);
-        } else {
-            update["content"] = serde_json::json!({"type":"text","text":filtered});
+        if let Some(map) = update.as_object_mut() {
+            let value = if content.is_array() {
+                serde_json::json!([{"type":"text","text":filtered}])
+            } else {
+                serde_json::json!({"type":"text","text":filtered})
+            };
+            map.insert("content".to_owned(), value);
         }
         Some(update)
     }
@@ -127,8 +130,8 @@ impl FallbackStreamFilter {
             );
         }
         self.messages
-            .get_mut(&key)
-            .unwrap_or_else(|| unreachable!("message filter inserted"))
+            .entry(key)
+            .or_insert_with(|| MessageFilter::new(self.secrets.clone(), self.filter_fallback))
     }
 }
 

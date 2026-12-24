@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use acpc_core::orchestration::{OrchestrationConfig, orchestrate_turn};
+use acpc_core::orchestration::{OrchestrationConfig, TurnRequest, orchestrate_turn};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
 use serde_json::Value;
@@ -48,11 +48,13 @@ pub async fn prompt(
     let mut terminal_text = TerminalText::default();
     let result = orchestrate_turn(
         session,
-        config,
-        text,
-        &root_scope,
-        Some(broker.clone()),
-        cancellation.clone(),
+        TurnRequest {
+            config,
+            text,
+            root_scope: &root_scope,
+            broker: Some(broker.clone()),
+            cancellation: cancellation.clone(),
+        },
         async |update| -> anyhow::Result<()> {
             let lead_scoped = update
                 .update

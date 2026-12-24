@@ -167,12 +167,9 @@ impl DecisionBroker {
                     Event::PermissionWithdrawn { decision_id },
                 )
                 .await;
-            let event = match event {
-                Ok(event) => event,
-                Err(_) => {
-                    self.state.lock().await.resolving.remove(&decision_id);
-                    continue;
-                }
+            let Ok(event) = event else {
+                self.state.lock().await.resolving.remove(&decision_id);
+                continue;
             };
             let _ = self.notifications.send(event);
             let pending = {
@@ -193,7 +190,7 @@ impl DecisionBroker {
                     pending.scope.to_string()
                 }
             });
-            let cancel_reply = reply(pending.rpc_id.clone(), None);
+            let cancel_reply = reply(&pending.rpc_id, None);
             let routed = RoutedPermissionReview {
                 rpc_id: pending.rpc_id.clone(),
                 scope: pending.scope,

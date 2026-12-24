@@ -32,9 +32,7 @@ pub(crate) fn prepare_shim() -> anyhow::Result<Option<PreparedShim>> {
 }
 
 pub(crate) fn fallback_command() -> String {
-    let executable = std::env::current_exe()
-        .map(|path| shell_quote(&path.to_string_lossy()))
-        .unwrap_or_else(|_| "acpc".to_owned());
+    let executable = std::env::current_exe().map_or_else(|_| "acpc".to_owned(), |path| shell_quote(&path.to_string_lossy()));
     format!("{executable} _worker")
 }
 

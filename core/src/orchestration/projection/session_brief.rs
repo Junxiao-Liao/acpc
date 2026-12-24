@@ -13,8 +13,7 @@ pub(crate) async fn session_context_brief(config: &RuntimeOrchestration) -> Opti
         .store
         .load_settings()
         .await
-        .map(|settings| settings.delegation_include_session_brief)
-        .unwrap_or(true);
+        .map_or(true, |settings| settings.delegation_include_session_brief);
     if !enabled {
         return None;
     }
@@ -61,7 +60,9 @@ fn brief_payload(
 ) -> String {
     let objective = objective.map(|text| bounded_text(text, width.saturating_mul(2)));
     let start = decisions.len().saturating_sub(count);
-    let decisions = decisions[start..]
+    let decisions = decisions
+        .get(start..)
+        .unwrap_or(&[])
         .iter()
         .map(|decision| decision_json(decision, width))
         .collect::<Vec<_>>();

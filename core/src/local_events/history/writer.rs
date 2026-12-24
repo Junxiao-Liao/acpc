@@ -303,7 +303,7 @@ impl WriterContext {
                     "local_db",
                     "write_failed",
                     format!("session event write failed: {error:#}"),
-                    crate::diagnostics::LogFields::new()
+                    &crate::diagnostics::LogFields::new()
                         .session(logical_session_id.to_string())
                         .details(serde_json::json!({"operation": "append_batch"})),
                 );

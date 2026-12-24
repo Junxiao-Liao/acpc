@@ -24,7 +24,7 @@ pub(crate) enum CostPatch {
 }
 
 impl UsagePatch {
-    pub fn parse(update: &Value, version: Version) -> Option<Self> {
+    pub(crate) fn parse(update: &Value, version: Version) -> Option<Self> {
         if update.get("sessionUpdate")?.as_str()? != "usage_update" {
             return None;
         }

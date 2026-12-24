@@ -1,4 +1,4 @@
-use super::*;
+use super::{t, Session, DriverInput, Event, MODE_CHANGE_FAILED};
 
 pub(super) async fn apply_deferred_mode(
     session: &mut Session,
@@ -40,7 +40,7 @@ pub(super) async fn apply_deferred_mode(
                         "live_session",
                         "mode_change_failed",
                         format!("deferred mode change failed: {mode_error:#}"),
-                        crate::diagnostics::LogFields::new()
+                        &crate::diagnostics::LogFields::new()
                             .session(input.logical_session_id.to_string()),
                     );
                     let actual = session.approval_policy().map(str::to_owned).or_else(|| {

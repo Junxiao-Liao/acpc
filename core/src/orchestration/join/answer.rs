@@ -67,12 +67,11 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
     );
     let origin = meta.tier.label(meta.worker_name.as_deref());
     let scoped_broker = scoped_answer_broker(sender, session.scope, origin, review_router);
-    let (steer_rx, steer_tx) = match steering {
-        Some(pipe) => (Some(&mut pipe.requests), Some(pipe.outcomes.clone())),
-        None => (None, None),
-    };
-    let outcome = session
-        .prompt_controlled_with_steering(
+    let steering_channels = steering.map(|pipe| crate::session::SteeringChannels {
+        rx: &mut pipe.requests,
+        tx: pipe.outcomes.clone(),
+    });
+    let outcome = Box::pin(session.prompt_controlled_with_steering(
             prompt,
             scoped_broker.as_ref(),
             sender.cancellation.clone(),
@@ -106,9 +105,8 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
                     .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?;
                 collector.push(&redacted)
             },
-            steer_rx,
-            steer_tx,
-        )
+            steering_channels,
+        ))
         .await?;
     ensure!(
         outcome == TurnOutcome::Finished,
@@ -280,10 +278,7 @@ impl AnswerCollector {
             self.order.push(id.to_owned());
             self.messages.insert(id.to_owned(), String::new());
         }
-        Ok(self
-            .messages
-            .get_mut(id)
-            .unwrap_or_else(|| unreachable!("message inserted")))
+        Ok(self.messages.entry(id.to_owned()).or_default())
     }
 
     fn joined_text(&self) -> String {

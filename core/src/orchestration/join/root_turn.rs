@@ -43,7 +43,7 @@ pub(crate) async fn run_root(
         )
         .await;
     seed_recovered_outcomes(&prepared.control, &runtime, root_scope, generation, &sender).await;
-    let result = run_root_turn(RootTurnRequest {
+    let result = Box::pin(run_root_turn(RootTurnRequest {
         lead,
         first: &prepared.prompt,
         root_scope,
@@ -52,7 +52,7 @@ pub(crate) async fn run_root(
         sender: &sender,
         fallback_enabled: prepared.fallback_enabled,
         steering,
-    })
+    }))
     .await;
     prepared.control.deactivate().await;
     if result.is_err() {
@@ -61,7 +61,7 @@ pub(crate) async fn run_root(
     result.map_err(|error| {
         let secrets = vec![
             prepared.control.token().to_owned(),
-            prepared.control.endpoint().location.clone(),
+            prepared.control.endpoint().location,
         ];
         anyhow::anyhow!(redact_text(&format!("{error:#}"), &secrets))
     })
@@ -85,7 +85,7 @@ pub(crate) async fn seed_recovered_outcomes(
                 "orchestration",
                 "subagent_outcome_recovery_failed",
                 "unconsumed subagent outcomes could not be loaded".to_owned(),
-                crate::diagnostics::LogFields::new().details(serde_json::json!({
+                &crate::diagnostics::LogFields::new().details(serde_json::json!({
                     "error": format!("{error:#}"),
                     "scope": root_scope,
                 })),
@@ -165,7 +165,7 @@ fn recovered_entry(
             handle: record.handle.clone(),
             label: record.worker_name.clone(),
             status,
-            report: record.last_summary.clone().unwrap_or_default(),
+            report: record.last_summary.unwrap_or_default(),
             elapsed_ms,
             failure_class,
             resumable,
@@ -210,9 +210,9 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
         );
         let secrets = vec![
             control.token().to_owned(),
-            control.endpoint().location.clone(),
+            control.endpoint().location,
         ];
-        let answer = collect_answer(crate::orchestration::answer::AnswerCollection {
+        let answer = Box::pin(collect_answer(crate::orchestration::answer::AnswerCollection {
             session: &mut *lead,
             prompt: &prompt,
             scope: root_scope,
@@ -223,7 +223,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
             require_non_empty: false,
             review_router: None,
             steering: steering.as_deref_mut(),
-        })
+        }))
         .await?;
         if fallback_enabled {
             match parse_fallback(&answer) {
@@ -249,13 +249,13 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
                 FallbackDirective::None => {}
             }
         }
-        if let Some(join) = continuation_prompt(
+        if let Some(join) = Box::pin(continuation_prompt(
             control,
             root_scope,
             generation,
             &mut join_progress,
             &sender.cancellation,
-        )
+        ))
         .await?
         {
             prompt = join;

@@ -1,4 +1,4 @@
-use super::*;
+use super::{Session, DriverInput, OrchestrationSession, ActiveOrchestration, TurnOutcome, mem, Arc, mpsc, Event, TurnWaitContext, SteeringFlow, wait_solo};
 
 pub(super) async fn execute_solo_turn(
     session: &mut Session,
@@ -46,8 +46,10 @@ pub(super) async fn execute_solo_turn(
                     }
                     Ok(())
                 },
-                steering_supported.then_some(&mut steer_request_rx),
-                steering_supported.then_some(steer_outcome_tx),
+                steering_supported.then_some(crate::session::SteeringChannels {
+                    rx: &mut steer_request_rx,
+                    tx: steer_outcome_tx,
+                }),
             );
             tokio::pin!(prompt);
             let context = TurnWaitContext {

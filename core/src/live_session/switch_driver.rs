@@ -17,34 +17,41 @@ use crate::local_events::LocalEventStore;
 use crate::registry::ActiveOrchestration;
 use crate::session::Session;
 
+pub(super) struct SwitchArgs<'a> {
+    pub store: &'a LocalEventStore,
+    pub id: Uuid,
+    pub shared: &'a Shared,
+    pub broker: &'a DecisionBroker,
+}
+
 pub(super) async fn switch(
     session: &mut Session,
-    store: &LocalEventStore,
-    id: Uuid,
-    shared: &Shared,
-    broker: &DecisionBroker,
+    args: SwitchArgs<'_>,
     request: SwitchRequest,
     orchestration: Option<ActiveOrchestration>,
 ) -> bool {
-    let result = replace_session(session, store, id, shared, broker, &request, orchestration).await;
+    let result = Box::pin(replace_session(session, &args, &request, orchestration)).await;
     let succeeded = result.is_ok();
     if succeeded {
-        broker.clear_grants().await;
+        args.broker.clear_grants().await;
     }
-    shared.admission.lock().await.switching = false;
+    args.shared.admission.lock().await.switching = false;
     let _ = request.reply.send(result);
     succeeded
 }
 
 async fn replace_session(
     session: &mut Session,
-    store: &LocalEventStore,
-    id: Uuid,
-    shared: &Shared,
-    broker: &DecisionBroker,
+    args: &SwitchArgs<'_>,
     request: &SwitchRequest,
     orchestration: Option<ActiveOrchestration>,
 ) -> anyhow::Result<()> {
+    let SwitchArgs {
+        store,
+        id,
+        shared,
+        broker,
+    } = *args;
     let binding = store.latest_binding(id).await?;
     ensure!(
         binding.native_session_id == session.native_id && binding.harness_id != request.target,
@@ -52,10 +59,12 @@ async fn replace_session(
     );
     let _ = request.registry.harness(&request.target)?;
     let prepared = stage_switch(
-        store,
-        id,
-        &request.registry,
-        &request.cwd,
+        crate::handoff::SwitchContext {
+            store,
+            logical_session_id: id,
+            registry: &request.registry,
+            local_cwd: &request.cwd,
+        },
         HandoffSource {
             harness_id: &binding.harness_id,
             is_local: true,

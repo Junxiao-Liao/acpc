@@ -170,8 +170,10 @@ fn orphaned_assignment_event(record: &SubagentAssignmentRecord) -> Event {
         "spawn_seq":record.spawn_seq,
         "harness_id":record.harness_id,
     });
-    if let Some(native_session_id) = record.native_session_id.as_deref() {
-        update["native_session_id"] = json!(native_session_id);
+    if let Some(native_session_id) = record.native_session_id.as_deref()
+        && let Some(map) = update.as_object_mut()
+    {
+        map.insert("native_session_id".to_owned(), json!(native_session_id));
     }
     Event::OrchestrationUpdate {
         session_id: record.parent_scope.clone(),

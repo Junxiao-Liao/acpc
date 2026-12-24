@@ -1,4 +1,4 @@
-use super::*;
+use super::{t, PermissionRequest, ApprovalOpening, DecisionBroker, DecisionState, Value, duplicate_rpc, parse_request, log_broker_event, reply, pending_count, PENDING_LIMIT, LEAD_ACTOR, RoutedPermissionReview, bounded_detail, ApprovalPolicy, Event, PermissionDecision, push_resolved, oneshot, next_sequence, PendingDecision};
 
 pub(super) struct PreparedPermission {
     pub(super) request: PermissionRequest,
@@ -29,7 +29,7 @@ pub(super) fn prepare_permission_open(
             "harness permission request could not be parsed and was auto-cancelled",
             serde_json::json!({"params": crate::diagnostics::redact_json_value(params)}),
         );
-        return PermissionPreparation::Opening(ApprovalOpening::Reply(reply(rpc_id.clone(), None)));
+        return PermissionPreparation::Opening(ApprovalOpening::Reply(reply(rpc_id, None)));
     };
     if let Some(origin) = &broker.origin {
         request.card.origin = Some(origin.clone());
@@ -42,7 +42,7 @@ pub(super) fn prepare_permission_open(
             "permission request auto-cancelled because the pending approval limit is full",
             serde_json::json!({"pending_limit": PENDING_LIMIT}),
         );
-        return PermissionPreparation::Opening(ApprovalOpening::Reply(reply(rpc_id.clone(), None)));
+        return PermissionPreparation::Opening(ApprovalOpening::Reply(reply(rpc_id, None)));
     }
     state.opening_rpc.insert((broker.scope, rpc_key.clone()));
     crate::diagnostics::log(
@@ -50,7 +50,7 @@ pub(super) fn prepare_permission_open(
         "approvals",
         "permission_opened",
         format!("permission request opened: {}", request.card.title),
-        crate::diagnostics::LogFields::new().details(serde_json::json!({
+        &crate::diagnostics::LogFields::new().details(serde_json::json!({
             "decision_id": request.card.decision_id.to_string(),
             "title": request.card.title,
             "policy": format!("{:?}", state.policy),
@@ -60,16 +60,26 @@ pub(super) fn prepare_permission_open(
     PermissionPreparation::Ready(PreparedPermission { request, rpc_key })
 }
 
+pub(super) struct PermissionCall<'a> {
+    pub rpc_id: Value,
+    pub rpc_key: String,
+    pub params: &'a Value,
+    pub version: acpc_protocol::negotiation::Version,
+}
+
 impl DecisionBroker {
     pub(super) async fn route_permission_review(
         &self,
         state: tokio::sync::MutexGuard<'_, DecisionState>,
         request: &PermissionRequest,
-        rpc_id: Value,
-        rpc_key: String,
-        params: &Value,
-        version: acpc_protocol::negotiation::Version,
+        call: PermissionCall<'_>,
     ) -> anyhow::Result<ApprovalOpening> {
+        let PermissionCall {
+            rpc_id,
+            rpc_key,
+            params,
+            version,
+        } = call;
         let Some(router) = self.review_router.clone() else {
             return Ok(ApprovalOpening::Ignored);
         };
@@ -107,7 +117,7 @@ impl DecisionBroker {
                     format!("permission review routing failed and was auto-cancelled: {error:#}"),
                     serde_json::json!({"title": routed_title}),
                 );
-                Ok(ApprovalOpening::Reply(reply(rpc_id, None)))
+                Ok(ApprovalOpening::Reply(reply(&rpc_id, None)))
             }
         }
     }
@@ -128,7 +138,7 @@ impl DecisionBroker {
                 "permission auto-approved under {:?}: {}",
                 policy, request.card.title
             ),
-            crate::diagnostics::LogFields::new().details(serde_json::json!({
+            &crate::diagnostics::LogFields::new().details(serde_json::json!({
                 "decision_id": request.card.decision_id.to_string(),
                 "title": request.card.title,
                 "policy": format!("{:?}", policy),
@@ -177,7 +187,7 @@ impl DecisionBroker {
                 .as_deref()
                 .or(request.allow_always.as_deref())
         };
-        Ok(ApprovalOpening::Reply(reply(rpc_id, option)))
+        Ok(ApprovalOpening::Reply(reply(&rpc_id, option)))
     }
 
     pub(super) async fn queue_permission_request(

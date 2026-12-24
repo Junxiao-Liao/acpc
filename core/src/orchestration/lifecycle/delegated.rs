@@ -22,7 +22,7 @@ pub async fn open_delegated_connection(
     result.map_err(|error| {
         let secrets = vec![
             redaction_control.token().to_owned(),
-            redaction_control.endpoint().location.clone(),
+            redaction_control.endpoint().location,
         ];
         anyhow::anyhow!(redact_text(&format!("{error:#}"), &secrets))
     })

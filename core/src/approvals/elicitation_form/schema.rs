@@ -1,4 +1,4 @@
-use super::*;
+use super::{ValidatedForm, Value, MAX_PROPERTIES, HashSet, Choice, Map, FieldKind, FormField, MAX_OPTIONS};
 
 impl ValidatedForm {
     pub(crate) fn parse(message: &Value, schema: &Value) -> Result<Self, ()> {

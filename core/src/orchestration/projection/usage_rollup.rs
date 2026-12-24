@@ -26,13 +26,13 @@ struct Usage {
 }
 
 impl UsageRollup {
-    pub fn new(root_id: String) -> Self {
+    pub(crate) fn new(root_id: String) -> Self {
         Self {
             sessions: BTreeMap::from([(root_id, Usage::default())]),
         }
     }
 
-    pub fn has_root(&self, root_id: &str) -> bool {
+    pub(crate) fn has_root(&self, root_id: &str) -> bool {
         self.sessions.contains_key(root_id)
             && self
                 .sessions
@@ -40,7 +40,7 @@ impl UsageRollup {
                 .is_some_and(|session| session.parent.is_none())
     }
 
-    pub fn register_child(
+    pub(crate) fn register_child(
         &mut self,
         parent_id: &str,
         child_id: &str,
@@ -74,7 +74,7 @@ impl UsageRollup {
         self.project_ancestors(parent_id)
     }
 
-    pub fn apply(&mut self, session_id: &str, patch: UsagePatch) -> Vec<OrchestrationUpdate> {
+    pub(crate) fn apply(&mut self, session_id: &str, patch: UsagePatch) -> Vec<OrchestrationUpdate> {
         let Some(session) = self.sessions.get_mut(session_id) else {
             return Vec::new();
         };
@@ -85,7 +85,7 @@ impl UsageRollup {
         self.project_ancestors(session_id)
     }
 
-    pub fn close_child(&mut self, child_id: &str) -> Vec<OrchestrationUpdate> {
+    pub(crate) fn close_child(&mut self, child_id: &str) -> Vec<OrchestrationUpdate> {
         let Some(parent_id) = self
             .sessions
             .get(child_id)
@@ -116,8 +116,7 @@ impl UsageRollup {
         let mut pending = self
             .sessions
             .get(session_id)
-            .map(|session| session.children.clone())
-            .unwrap_or_default();
+            .map_or_default(|session| session.children.clone());
         while let Some(child) = pending.pop() {
             if let Some(session) = self.sessions.get(&child) {
                 pending.extend(session.children.iter().cloned());
@@ -128,7 +127,9 @@ impl UsageRollup {
     }
 
     fn usage_enrichment(&self, session_id: &str) -> (String, String, Option<String>, u64) {
-        let session = &self.sessions[session_id];
+        let Some(session) = self.sessions.get(session_id) else {
+            return (session_id.to_owned(), "lead".to_owned(), None, 0);
+        };
         (
             session
                 .parent
@@ -144,7 +145,7 @@ impl UsageRollup {
         let mut projected = Vec::new();
         let mut id = Some(session_id.to_owned());
         while let Some(current) = id {
-            let snapshot = self.sessions[&current].context.map(|context| {
+            let snapshot = self.sessions.get(&current).and_then(|session| session.context).map(|context| {
                 let (cost, partial_cost) = self.tree_cost(&current);
                 (context, cost, partial_cost)
             });
@@ -157,22 +158,21 @@ impl UsageRollup {
                 && session.last_projected.as_ref() != Some(&(context, cost.clone(), partial_cost))
             {
                 let (parent, tier, worker_name, spawn_seq) = enrichment;
-                let mut update = json!({
-                    "sessionUpdate": "usage_update",
-                    "used": context.used,
-                    "size": context.size,
-                    "cost": cost,
-                    "partial_cost": partial_cost,
-                    "parent_session_id": parent,
-                    "tier": tier,
-                });
+                let mut update = serde_json::Map::new();
+                update.insert("sessionUpdate".to_owned(), json!("usage_update"));
+                update.insert("used".to_owned(), json!(context.used));
+                update.insert("size".to_owned(), json!(context.size));
+                update.insert("cost".to_owned(), json!(cost));
+                update.insert("partial_cost".to_owned(), json!(partial_cost));
+                update.insert("parent_session_id".to_owned(), json!(parent));
+                update.insert("tier".to_owned(), json!(tier));
                 if let Some(worker_name) = worker_name {
-                    update["worker_name"] = json!(worker_name);
+                    update.insert("worker_name".to_owned(), json!(worker_name));
                 }
                 if spawn_seq != 0 {
-                    update["spawn_seq"] = json!(spawn_seq);
+                    update.insert("spawn_seq".to_owned(), json!(spawn_seq));
                 }
-                projected.push(scoped(&current, update));
+                projected.push(scoped(&current, serde_json::Value::Object(update)));
                 session.last_projected = Some((context, cost, partial_cost));
             }
         }
@@ -186,9 +186,10 @@ impl UsageRollup {
         if totals.is_empty() {
             return (None, missing);
         }
-        let native_currency = self.sessions[session_id]
-            .native_cost
-            .as_ref()
+        let native_currency = self
+            .sessions
+            .get(session_id)
+            .and_then(|session| session.native_cost.as_ref())
             .map(|cost| cost.currency.clone());
         let Some(currency) = native_currency
             .filter(|currency| totals.contains_key(currency))

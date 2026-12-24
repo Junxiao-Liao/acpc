@@ -167,7 +167,7 @@ pub async fn turn_index(
             .and(
                 orm::SessionEventRow::fields()
                     .kind()
-                    .eq("prompt_submitted".to_string()),
+                    .eq("prompt_submitted".to_owned()),
             ),
     )
     .order_by(orm::SessionEventRow::fields().seq().asc())

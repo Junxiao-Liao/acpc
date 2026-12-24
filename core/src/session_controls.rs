@@ -228,9 +228,7 @@ impl Session {
         let Some((resolved, resolved_policy)) = resolved else {
             anyhow::bail!(t!(MODE_NOT_ADVERTISED).to_string());
         };
-        let requested_result = requested_policy
-            .map(|policy| policy.as_str().to_owned())
-            .unwrap_or_else(|| resolved.clone());
+        let requested_result = requested_policy.map_or_else(|| resolved.clone(), |policy| policy.as_str().to_owned());
         let applied_result = match (requested_policy, resolved_policy) {
             (Some(requested), Some(actual)) if requested == actual => resolved.clone(),
             (Some(acpc_protocol::approval_mode::ApprovalPolicy::Auto), _) => resolved.clone(),

@@ -7,19 +7,19 @@ use acpc_protocol::negotiation::Version;
 use serde_json::{Value, json};
 
 #[derive(Clone, Default)]
-pub struct LeadPermissionPolicy {
+pub(crate) struct LeadPermissionPolicy {
     pub coordinator: bool,
     pub delegation_commands: Vec<String>,
     pub delegation_token: Option<String>,
 }
 
-pub enum PermissionPolicyAction {
+pub(crate) enum PermissionPolicyAction {
     Allow,
     Deny,
     None,
 }
 
-pub fn permission_policy_action(
+pub(crate) fn permission_policy_action(
     params: &Value,
     version: Version,
     policy: &LeadPermissionPolicy,
@@ -46,15 +46,18 @@ pub fn permission_policy_action(
     PermissionPolicyAction::None
 }
 
-pub fn steering_reply(rpc_id: Value, option: Option<&str>) -> Value {
+pub(crate) fn steering_reply(rpc_id: &Value, option: Option<&str>) -> Value {
     let mut response = match option {
         Some(option) => json!({"outcome":{"outcome":"selected","optionId":option}}),
         None => json!({"outcome":{"outcome":"cancelled"}}),
     };
-    response["_meta"] = json!({
-        "reason":"Coordinator tier: delegate workspace edits to your downstream subagent."
-    });
-    acpc_protocol::rpc::result(&rpc_id, &response)
+    if let Some(map) = response.as_object_mut() {
+        map.insert(
+            "_meta".to_owned(),
+            json!({"reason":"Coordinator tier: delegate workspace edits to your downstream subagent."}),
+        );
+    }
+    acpc_protocol::rpc::result(rpc_id, &response)
 }
 
 enum PermissionSubject<'a> {
@@ -92,28 +95,23 @@ fn permission_subject<'a>(params: &'a Value, version: Version) -> PermissionSubj
     if version == Version::V1 {
         return params
             .get("toolCall")
-            .map(PermissionSubject::ToolCall)
-            .unwrap_or(PermissionSubject::Other);
+            .map_or(PermissionSubject::Other, PermissionSubject::ToolCall);
     }
     let Some(subject) = params.get("subject") else {
         return params
             .get("toolCall")
-            .map(PermissionSubject::ToolCall)
-            .unwrap_or(PermissionSubject::Other);
+            .map_or(PermissionSubject::Other, PermissionSubject::ToolCall);
     };
     match subject.get("type").and_then(Value::as_str) {
         Some("tool_call") => embedded_tool_call(subject)
-            .map(PermissionSubject::ToolCall)
-            .unwrap_or(PermissionSubject::Other),
+            .map_or(PermissionSubject::Other, PermissionSubject::ToolCall),
         Some("command") => subject
             .get("command")
             .and_then(Value::as_str)
-            .map(PermissionSubject::Command)
-            .unwrap_or(PermissionSubject::Other),
+            .map_or(PermissionSubject::Other, PermissionSubject::Command),
         _ => embedded_tool_call(subject)
             .or_else(|| params.get("toolCall"))
-            .map(PermissionSubject::ToolCall)
-            .unwrap_or(PermissionSubject::Other),
+            .map_or(PermissionSubject::Other, PermissionSubject::ToolCall),
     }
 }
 
@@ -161,8 +159,7 @@ fn command_text_value(value: &Value, depth: usize) -> Option<String> {
                         .get("args")
                         .or_else(|| map.get("argv"))
                         .and_then(Value::as_array)
-                        .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>())
-                        .unwrap_or_default();
+                        .map_or_default(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>());
                     return if args.is_empty() {
                         Some(base)
                     } else {
@@ -237,8 +234,7 @@ fn has_file_redirection(command: &str) -> bool {
     let mut index = 0usize;
     let mut in_single = false;
     let mut in_double = false;
-    while index < bytes.len() {
-        let byte = bytes[index];
+    while let Some(&byte) = bytes.get(index) {
         if byte == b'\\' && !in_single {
             index += 2;
             continue;
@@ -254,7 +250,7 @@ fn has_file_redirection(command: &str) -> bool {
             continue;
         }
         if !in_single && !in_double && byte == b'>' {
-            let prev = index.checked_sub(1).map(|i| bytes[i]);
+            let prev = index.checked_sub(1).and_then(|i| bytes.get(i).copied());
             let next = bytes.get(index + 1).copied();
             if matches!(prev, Some(b'-' | b'=')) || next == Some(b'=') {
                 index += 1;
@@ -262,10 +258,12 @@ fn has_file_redirection(command: &str) -> bool {
             }
             if next == Some(b'&') {
                 let mut target = index + 2;
-                while target < bytes.len() && bytes[target].is_ascii_whitespace() {
+                while bytes.get(target).is_some_and(u8::is_ascii_whitespace) {
                     target += 1;
                 }
-                if target < bytes.len() && (bytes[target].is_ascii_digit() || bytes[target] == b'-')
+                if bytes
+                    .get(target)
+                    .is_some_and(|ch| ch.is_ascii_digit() || *ch == b'-')
                 {
                     index = target + 1;
                     continue;
@@ -275,10 +273,10 @@ fn has_file_redirection(command: &str) -> bool {
             if matches!(next, Some(b'>' | b'|')) {
                 target += 1;
             }
-            while target < bytes.len() && bytes[target].is_ascii_whitespace() {
+            while bytes.get(target).is_some_and(u8::is_ascii_whitespace) {
                 target += 1;
             }
-            let rest = &command[target..];
+            let rest = command.get(target..).unwrap_or("");
             let token = rest
                 .split(|ch: char| ch.is_ascii_whitespace() || matches!(ch, ';' | '&' | '|' | ')'))
                 .next()

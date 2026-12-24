@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::approvals::elicitation_form::ValidatedForm;
 
-pub struct RoutedPermissionReview {
+pub(crate) struct RoutedPermissionReview {
     pub rpc_id: Value,
     pub scope: Uuid,
     pub actor: String,
@@ -19,7 +19,7 @@ pub struct RoutedPermissionReview {
     pub version: Version,
 }
 
-pub struct RoutedFormReview {
+pub(crate) struct RoutedFormReview {
     pub rpc_id: Value,
     pub scope: Uuid,
     pub actor: String,
@@ -30,13 +30,13 @@ pub struct RoutedFormReview {
     pub native_id: String,
 }
 
-pub type ReviewOpenFuture<'a> = Pin<
+pub(crate) type ReviewOpenFuture<'a> = Pin<
     Box<dyn std::future::Future<Output = Result<oneshot::Receiver<Value>, String>> + Send + 'a>,
 >;
-pub type ReviewCancelFuture<'a> =
+pub(crate) type ReviewCancelFuture<'a> =
     Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>>;
 
-pub trait DecisionReviewRouter: Send + Sync {
+pub(crate) trait DecisionReviewRouter: Send + Sync {
     fn open_permission_review<'a>(&'a self, review: RoutedPermissionReview)
     -> ReviewOpenFuture<'a>;
     fn open_form_review<'a>(&'a self, review: RoutedFormReview) -> ReviewOpenFuture<'a>;

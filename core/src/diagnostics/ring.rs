@@ -6,8 +6,8 @@ use rust_i18n::t;
 use super::redact::redact_secrets;
 use super::strings::{PROCESS_EXITED_WITH_CODE, PROCESS_EXITED_WITHOUT_STATUS};
 
-pub const RING_MAX_BYTES: usize = 32 * 1024;
-pub const RING_MAX_LINES: usize = 100;
+pub(super) const RING_MAX_BYTES: usize = 32 * 1024;
+pub(super) const RING_MAX_LINES: usize = 100;
 pub const REPORT_TAIL_LINES: usize = 20;
 const MAX_LINE_BYTES: usize = 1024;
 
@@ -88,8 +88,7 @@ impl StderrCapture {
     pub fn is_empty(&self) -> bool {
         self.inner
             .lock()
-            .map(|guard| guard.lines.is_empty())
-            .unwrap_or(true)
+            .map_or(true, |guard| guard.lines.is_empty())
     }
 }
 

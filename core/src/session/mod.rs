@@ -31,6 +31,7 @@ mod strings;
 
 mod cancel;
 mod prompt;
+pub(crate) use prompt::SteeringChannels;
 mod steer;
 mod turn;
 

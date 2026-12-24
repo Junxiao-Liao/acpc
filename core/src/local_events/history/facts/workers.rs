@@ -1,4 +1,4 @@
-use super::*;
+use super::{HandoffFacts, Value, push_bounded_vec, clean, WORKER_REPORT_LIMIT, clean_limit, push_bounded_item, WORKER_OUTCOME_LIMIT, HandoffWorkerOutcome};
 
 impl HandoffFacts {
     pub(super) fn apply_worker_message(&mut self, update: &Value) {

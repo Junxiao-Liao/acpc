@@ -1,4 +1,4 @@
-use super::*;
+use super::{Arc, ControlShared, ActiveContext, ReviewResponse, restore_review, ReviewExpectation, permission_reply, decision_reply, AssignmentLifecycle, output, ReviewResolutionOutput, ReviewResolutionStatus, AssignmentReview, escalate_review};
 
 pub(crate) async fn resolve_subagent_review(
     shared: Arc<ControlShared>,
@@ -23,7 +23,7 @@ pub(crate) async fn resolve_subagent_review(
         return Err(message);
     }
     if matches!(response, ReviewResponse::Escalate) {
-        return escalate_pending_review(&shared, &active, handle, review, ticket).await;
+        return Box::pin(escalate_pending_review(&shared, &active, handle, review, ticket)).await;
     }
     let reply = match (&review.expectation, response) {
         (
@@ -37,13 +37,13 @@ pub(crate) async fn resolve_subagent_review(
                 restore_review(&shared, &active, handle, review).await;
                 return Err("review does not offer an allow-once response".to_owned());
             };
-            permission_reply(review.rpc_id.clone(), Some(option))
+            permission_reply(&review.rpc_id, Some(option))
         }
         (ReviewExpectation::Permission { reject_once, .. }, ReviewResponse::Deny) => {
-            permission_reply(review.rpc_id.clone(), reject_once.as_deref())
+            permission_reply(&review.rpc_id, reject_once.as_deref())
         }
         (ReviewExpectation::Permission { .. }, ReviewResponse::Cancel) => {
-            permission_reply(review.rpc_id.clone(), None)
+            permission_reply(&review.rpc_id, None)
         }
         (ReviewExpectation::Form { schema }, ReviewResponse::Answer { content }) => {
             let Some(content) = content.as_object().cloned() else {
@@ -56,13 +56,13 @@ pub(crate) async fn resolve_subagent_review(
                     "invalid answer for ticket '{ticket}' at field '{field}': {error}"
                 ));
             }
-            decision_reply(review.rpc_id.clone(), "accept", Some(content))
+            decision_reply(&review.rpc_id, "accept", Some(content))
         }
         (ReviewExpectation::Form { .. }, ReviewResponse::Deny) => {
-            decision_reply(review.rpc_id.clone(), "decline", None)
+            decision_reply(&review.rpc_id, "decline", None)
         }
         (ReviewExpectation::Form { .. }, ReviewResponse::Cancel) => {
-            decision_reply(review.rpc_id.clone(), "cancel", None)
+            decision_reply(&review.rpc_id, "cancel", None)
         }
         (_, _) => {
             restore_review(&shared, &active, handle, review).await;
@@ -100,7 +100,7 @@ async fn escalate_pending_review(
     review: AssignmentReview,
     ticket: String,
 ) -> Result<String, String> {
-    match escalate_review(shared, &handle, review, active).await {
+    match Box::pin(escalate_review(shared, &handle, review, active)).await {
         Ok(()) => {
             shared.notify_changed();
             output(ReviewResolutionOutput {
@@ -124,7 +124,7 @@ async fn locate_pending_review(
     ticket: &str,
 ) -> Option<(String, AssignmentReview)> {
     let mut state = shared.state.lock().await;
-    for (handle, entry) in state.assignments.iter_mut() {
+    for (handle, entry) in &mut state.assignments {
         if entry.parent_scope != active.scope || entry.generation != active.generation {
             continue;
         }

@@ -183,8 +183,8 @@ impl LiveSession {
             store.mark_ephemeral_owner(id);
         }
         let driver_store = store.clone();
-        let driver_task = tokio::spawn(async move {
-            let result = driver::run(
+        let driver_task = tokio::spawn(Box::pin(async move {
+            let result = Box::pin(driver::run(
                 session,
                 driver::DriverInput {
                     store,
@@ -197,7 +197,7 @@ impl LiveSession {
                     model_configs,
                     orchestration_override: driver_override,
                 },
-            )
+            ))
             .await;
             if let Err(error) = result {
                 *driver_failure.lock().await = Some(error.to_string());
@@ -206,7 +206,7 @@ impl LiveSession {
             if !local {
                 driver_store.unmark_ephemeral_owner(id);
             }
-        });
+        }));
         Self {
             inner: Arc::new(Inner {
                 queue,

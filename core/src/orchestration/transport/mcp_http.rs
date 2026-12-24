@@ -100,11 +100,10 @@ fn parse_headers(request: &Request, token: &str) -> ParsedRequest {
         }
     }
     let authorization_values: Vec<_> = headers.get_all(header::AUTHORIZATION).iter().collect();
-    let authorized = authorization_values.len() == 1
-        && authorization_values[0]
-            .to_str()
-            .ok()
-            .is_some_and(|value| bearer_token_matches(value, token));
+    let authorized = matches!(authorization_values.as_slice(), [value] if value
+        .to_str()
+        .ok()
+        .is_some_and(|value| bearer_token_matches(value, token)));
     let bad_framing = if method == Method::POST {
         if chunked_encoding {
             !content_length_values.is_empty()
@@ -257,7 +256,7 @@ fn rejection(status: StatusCode, level: crate::diagnostics::LogLevel) -> Respons
         "mcp_bridge",
         "http_rejection",
         format!("MCP HTTP request rejected with {status}"),
-        crate::diagnostics::LogFields::new()
+        &crate::diagnostics::LogFields::new()
             .details(json!({"status": status.as_u16(), "reason": reason})),
     );
     (status, [(header::CONTENT_TYPE, "application/json")], "{}").into_response()

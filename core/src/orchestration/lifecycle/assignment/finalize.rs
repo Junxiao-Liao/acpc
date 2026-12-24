@@ -1,4 +1,4 @@
-use super::*;
+use super::{ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, ControlShared, ProjectionMeta, ProjectionSender, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED, SubagentFailureClass, SubagentOutcome, bounded_report, publish, redact_text, scoped_with_meta, session_message, subagent};
 
 pub(crate) struct FinalizeAssignmentRequest<'a> {
     pub shared: &'a Arc<ControlShared>,
@@ -117,7 +117,7 @@ async fn terminal_report(
     let report = bounded_report(&report);
     redact_text(
         &report,
-        &[shared.token.clone(), shared.endpoint().location.clone()],
+        &[shared.token.clone(), shared.endpoint().location],
     )
 }
 
@@ -127,7 +127,7 @@ fn log_terminal(worker: &str, status: AssignmentOutcomeStatus, elapsed_ms: u64, 
             "orchestration",
             "worker_failed",
             format!("worker '{worker}' failed"),
-            crate::diagnostics::LogFields::new()
+            &crate::diagnostics::LogFields::new()
                 .worker(worker.to_owned())
                 .details(serde_json::json!({
                     "report": report,
@@ -140,7 +140,7 @@ fn log_terminal(worker: &str, status: AssignmentOutcomeStatus, elapsed_ms: u64, 
             "orchestration",
             "worker_finished",
             format!("worker '{worker}' finished with status {status:?}"),
-            crate::diagnostics::LogFields::new()
+            &crate::diagnostics::LogFields::new()
                 .worker(worker.to_owned())
                 .details(serde_json::json!({
                     "status": format!("{status:?}"),
@@ -209,7 +209,7 @@ async fn persist_terminal(
                 "orchestration",
                 "worker_terminal_persist_failed",
                 format!("worker '{worker}' terminal state could not be persisted"),
-                crate::diagnostics::LogFields::new()
+                &crate::diagnostics::LogFields::new()
                     .worker(worker.to_owned())
                     .details(serde_json::json!({
                         "error": format!("{error:#}"),
@@ -247,7 +247,12 @@ pub(crate) async fn publish_terminal(
         elapsed_ms,
     } = publication;
     let mut terminal_message = session_message(projection_id, parent_scope, message);
-    terminal_message["terminalStopReason"] = serde_json::json!(stop_reason);
+    if let Some(map) = terminal_message.as_object_mut() {
+        map.insert(
+            "terminalStopReason".to_owned(),
+            serde_json::json!(stop_reason),
+        );
+    }
     publish(
         sender,
         scoped_with_meta(parent_scope, meta, terminal_message),

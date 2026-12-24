@@ -273,7 +273,7 @@ fn resolve_agent(
         && let Some(found) = index.find(&bin_name)
     {
         RegistryResolution::LocalBinary {
-            command: path_to_string(found, &bin_name),
+            command: path_to_string(&found, &bin_name),
             args: agent.binary_args,
         }
     } else if let Some(pkg) = agent.npx_package.as_deref()
@@ -281,7 +281,7 @@ fn resolve_agent(
         && let Some(found) = index.find(&bin_name)
     {
         RegistryResolution::LocalBinary {
-            command: path_to_string(found, &bin_name),
+            command: path_to_string(&found, &bin_name),
             args: agent.npx_args,
         }
     } else if let Some(pkg) = agent.uvx_package.as_deref()
@@ -289,7 +289,7 @@ fn resolve_agent(
         && let Some(found) = index.find(&bin_name)
     {
         RegistryResolution::LocalBinary {
-            command: path_to_string(found, &bin_name),
+            command: path_to_string(&found, &bin_name),
             args: agent.uvx_args,
         }
     } else if let Some(pkg) = agent.npx_package {
@@ -420,10 +420,8 @@ fn non_empty(text: &str) -> Option<String> {
     }
 }
 
-fn path_to_string(path: PathBuf, fallback: &str) -> String {
-    path.to_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| fallback.to_owned())
+fn path_to_string(path: &std::path::Path, fallback: &str) -> String {
+    path.to_str().map_or_else(|| fallback.to_owned(), str::to_owned)
 }
 
 struct PathIndex {
@@ -467,14 +465,14 @@ fn cached_path_index() -> Arc<PathIndex> {
         if let Some((created, index)) = guard.as_ref()
             && now.duration_since(*created) < PATH_INDEX_TTL
         {
-            return index.clone();
+            return Arc::clone(index);
         }
     }
     let scanned = Arc::new(PathIndex::new());
     let mut guard = cache
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    *guard = Some((now, scanned.clone()));
+    *guard = Some((now, Arc::clone(&scanned)));
     scanned
 }
 

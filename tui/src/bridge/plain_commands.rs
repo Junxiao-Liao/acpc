@@ -438,10 +438,12 @@ pub(crate) async fn handle_switch(
         }
     };
     match prepare_switch(
-        store,
-        logical_session_id,
-        &registry,
-        &context.local_cwd,
+        acpc_core::handoff::SwitchContext {
+            store,
+            logical_session_id,
+            registry: &registry,
+            local_cwd: &context.local_cwd,
+        },
         HandoffSource {
             harness_id: context.current_harness.as_str(),
             is_local: true,

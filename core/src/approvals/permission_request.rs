@@ -260,10 +260,10 @@ fn is_workspace_edit(tool_call: Option<&serde_json::Map<String, Value>>) -> bool
     )
 }
 
-pub(crate) fn reply(rpc_id: Value, option: Option<&str>) -> Value {
+pub(crate) fn reply(rpc_id: &Value, option: Option<&str>) -> Value {
     let outcome = match option {
         Some(option) => json!({"outcome":{"outcome":"selected","optionId":option}}),
         None => json!({"outcome":{"outcome":"cancelled"}}),
     };
-    acpc_protocol::rpc::result(&rpc_id, &outcome)
+    acpc_protocol::rpc::result(rpc_id, &outcome)
 }

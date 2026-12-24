@@ -81,7 +81,7 @@ async fn cached_file_index(
     let scan_cancellation = cancellation.clone();
     let scan_root = root.clone();
     let scan = tokio::task::spawn_blocking(move || {
-        scan_workspace_files(&scan_root, scan_cancellation)
+        scan_workspace_files(&scan_root, &scan_cancellation)
     });
     let outcome = match tokio::time::timeout(FILE_SCAN_TIMEOUT, scan).await {
         Ok(Ok(Ok(index))) => Ok(index),

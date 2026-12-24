@@ -1,8 +1,13 @@
-use super::*;
+use super::{t, ensure, json, Session, Value, DecisionBroker, CancellationToken, TurnOutcome, DriverError, PROMPT_CANCELLED, PROMPT_FAILED, mpsc, SteerOutcome, PROMPT_EMPTY, FuturesUnordered, Version, StreamExt, Instant, Duration, CANCELLED_PROMPT_UNFINISHED, RpcMessage, delegation_permission_reply, redacted_delegation_params, ApprovalOpening, UNSUPPORTED_CLIENT_RPC, reject_agent_request, parse_form, cancel_reply, invalid_params, timeout};
 use super::cancel::{send_cancellation, wait_for_decision};
 use super::steer::SteerState;
 
 use super::turn::{AgentRequest, PendingDecision, PromptEvent, TurnContext, TurnIo, TurnRuntime, apply_state_update, is_prompt_evidence, prompt_response_effect, record_failure_notice};
+
+pub(crate) struct SteeringChannels<'a> {
+    pub rx: &'a mut mpsc::UnboundedReceiver<String>,
+    pub tx: mpsc::UnboundedSender<SteerOutcome>,
+}
 
 impl Session {
     pub async fn prompt(
@@ -36,7 +41,7 @@ impl Session {
         cancellation: CancellationToken,
         on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
     ) -> anyhow::Result<TurnOutcome> {
-        self.prompt_controlled_inner(text, broker, cancellation, on_update, None, None)
+        self.prompt_controlled_inner(text, broker, cancellation, on_update, None)
             .await
     }
 
@@ -46,10 +51,9 @@ impl Session {
         broker: Option<&DecisionBroker>,
         cancellation: CancellationToken,
         on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
-        steer_rx: Option<&mut mpsc::UnboundedReceiver<String>>,
-        steer_tx: Option<mpsc::UnboundedSender<SteerOutcome>>,
+        steering: Option<SteeringChannels<'_>>,
     ) -> anyhow::Result<TurnOutcome> {
-        self.prompt_controlled_inner(text, broker, cancellation, on_update, steer_rx, steer_tx)
+        self.prompt_controlled_inner(text, broker, cancellation, on_update, steering)
             .await
     }
 
@@ -59,9 +63,12 @@ impl Session {
         broker: Option<&DecisionBroker>,
         cancellation: CancellationToken,
         mut on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
-        mut steer_rx: Option<&mut mpsc::UnboundedReceiver<String>>,
-        steer_tx: Option<mpsc::UnboundedSender<SteerOutcome>>,
+        steering: Option<SteeringChannels<'_>>,
     ) -> anyhow::Result<TurnOutcome> {
+        let (mut steer_rx, steer_tx) = match steering {
+            Some(channels) => (Some(channels.rx), Some(channels.tx)),
+            None => (None, None),
+        };
         ensure!(!text.is_empty(), t!(PROMPT_EMPTY).to_string());
         if let Some(broker) = broker {
             broker.set_native_auto(self.controls.supports_native_auto_mode());
@@ -321,9 +328,9 @@ impl Session {
                 ApprovalOpening::Ignored => {}
             }
         } else if parse_form(&params, &self.native_id).is_ok() {
-            self.peer.send(cancel_reply(id)).await?;
+            self.peer.send(cancel_reply(&id)).await?;
         } else {
-            self.peer.send(invalid_params(id)).await?;
+            self.peer.send(invalid_params(&id)).await?;
         }
         Ok(())
     }

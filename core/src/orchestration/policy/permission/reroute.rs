@@ -201,13 +201,12 @@ fn advertised_tool_names() -> Vec<String> {
         .ok()
         .as_ref()
         .and_then(Value::as_array)
-        .map(|tools| {
+        .map_or_default(|tools| {
             tools
                 .iter()
                 .filter_map(|tool| tool.get("name").and_then(Value::as_str).map(str::to_owned))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 pub(super) fn is_delegation_command(actual: &str, command: &str) -> bool {
@@ -223,11 +222,19 @@ pub(super) fn is_delegation_command(actual: &str, command: &str) -> bool {
     let Some(expected) = shell_words(command) else {
         return false;
     };
-    if actual.len() < expected.len() + 2 || actual[..expected.len()] != expected[..] {
+    let Some(actual_prefix) = actual.get(..expected.len()) else {
+        return false;
+    };
+    if actual_prefix != expected.as_slice() {
         return false;
     }
-    let action = actual[expected.len()].as_str();
-    let args = &actual[expected.len() + 1..];
+    let Some((action, args)) = actual
+        .get(expected.len()..)
+        .and_then(|rest| rest.split_first())
+    else {
+        return false;
+    };
+    let action = action.as_str();
     fn positional_args(args: &[String], stdin_allowed: bool) -> Option<(usize, bool)> {
         let mut positional = 0usize;
         let mut stdin = false;
@@ -248,8 +255,8 @@ pub(super) fn is_delegation_command(actual: &str, command: &str) -> bool {
             let mut tasks_json = false;
             let mut stdin = false;
             let mut positional = 0usize;
-            while index < args.len() {
-                match args[index].as_str() {
+            while let Some(arg) = args.get(index) {
+                match arg.as_str() {
                     "--label" if !label && index + 1 < args.len() => {
                         label = true;
                         index += 2;

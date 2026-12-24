@@ -1,4 +1,4 @@
-use super::*;
+use super::{anyhow, t, TurnQueue, VecDeque, mpsc, STEERING_CHANNEL_CLOSED, DriverInput, SteerOutcome, TurnOutcome, DriverError, HISTORY_WRITER_CLOSED};
 
 pub(super) struct SteeringFlow<'a> {
     queue: &'a TurnQueue,
@@ -95,11 +95,36 @@ pub(super) struct TurnWaitContext<'a> {
 }
 
 pub(super) async fn wait_orchestrated<F>(
-    mut run: std::pin::Pin<&mut F>,
-    mut context: TurnWaitContext<'_>,
+    run: std::pin::Pin<&mut F>,
+    context: TurnWaitContext<'_>,
 ) -> anyhow::Result<TurnOutcome>
 where
     F: std::future::Future<Output = anyhow::Result<()>>,
+{
+    wait_turn(run, context, true, |result| {
+        result.map(|()| TurnOutcome::Finished)
+    })
+    .await
+}
+
+pub(super) async fn wait_solo<F>(
+    prompt: std::pin::Pin<&mut F>,
+    context: TurnWaitContext<'_>,
+) -> anyhow::Result<TurnOutcome>
+where
+    F: std::future::Future<Output = anyhow::Result<TurnOutcome>>,
+{
+    wait_turn(prompt, context, false, |result| result).await
+}
+
+async fn wait_turn<F, T>(
+    mut run: std::pin::Pin<&mut F>,
+    mut context: TurnWaitContext<'_>,
+    orchestrated: bool,
+    map_outcome: fn(anyhow::Result<T>) -> anyhow::Result<TurnOutcome>,
+) -> anyhow::Result<TurnOutcome>
+where
+    F: std::future::Future<Output = anyhow::Result<T>>,
 {
     let mut writer_failure = context
         .input
@@ -115,8 +140,8 @@ where
         let _ = run.await;
         return Err(DriverError::history_write_failed(message));
     }
-    enum Wait {
-        Completed(anyhow::Result<()>),
+    enum Wait<T> {
+        Completed(anyhow::Result<T>),
         Shutdown,
         WriterFailed(String),
         WriterRecovered,
@@ -141,10 +166,10 @@ where
             outcome = context.steer_outcome_rx.recv(), if context.steering_supported => Wait::Steering(outcome),
         };
         match selected {
-            Wait::Completed(result) => break result.map(|()| TurnOutcome::Finished),
+            Wait::Completed(result) => break map_outcome(result),
             Wait::Shutdown => {
                 context.turn.cancellation.cancel();
-                break run.await.map(|()| TurnOutcome::Finished);
+                break map_outcome(run.await);
             }
             Wait::WriterFailed(message) => {
                 context.prompt_cancellation.cancel();
@@ -153,105 +178,17 @@ where
             }
             Wait::WriterRecovered => {}
             Wait::NewInput => {
-                if let Err(error) = context
+                context
                     .steering
-                    .new_input(context.turn, context.steering_supported, true)
-                    .await
-                {
-                    break Err(error);
-                }
-            }
-            Wait::Steering(Some(SteerOutcome::Accepted(text))) => {
-                if let Err(error) = context.steering.accepted(context.turn, &text).await {
-                    break Err(error);
-                }
-            }
-            Wait::Steering(Some(SteerOutcome::Idle(_text))) => {}
-            Wait::Steering(Some(SteerOutcome::Rejected(_text))) => {
-                if let Err(error) = context.steering.rejected(context.turn).await {
-                    break Err(error);
-                }
-            }
-            Wait::Steering(None) => {}
-        }
-    }
-}
-
-pub(super) async fn wait_solo<F>(
-    mut prompt: std::pin::Pin<&mut F>,
-    mut context: TurnWaitContext<'_>,
-) -> anyhow::Result<TurnOutcome>
-where
-    F: std::future::Future<Output = anyhow::Result<TurnOutcome>>,
-{
-    let mut writer_failure = context
-        .input
-        .store
-        .writer_failure_watch(context.input.logical_session_id);
-    if let Some(message) = context
-        .input
-        .store
-        .writer_fatal_error(context.input.logical_session_id)
-        .await
-    {
-        context.prompt_cancellation.cancel();
-        let _ = prompt.await;
-        return Err(DriverError::history_write_failed(message));
-    }
-    enum Wait {
-        Completed(anyhow::Result<TurnOutcome>),
-        Shutdown,
-        WriterFailed(String),
-        WriterRecovered,
-        NewInput,
-        Steering(Option<SteerOutcome>),
-    }
-    loop {
-        let selected = tokio::select! {
-            biased;
-            _ = context.input.shared.cancellation.cancelled() => Wait::Shutdown,
-            changed = writer_failure.changed() => {
-                if changed.is_err() {
-                    Wait::WriterFailed(t!(HISTORY_WRITER_CLOSED).to_string())
-                } else if let Some(message) = writer_failure.borrow().clone() {
-                    Wait::WriterFailed(message)
-                } else {
-                    Wait::WriterRecovered
-                }
-            }
-            result = &mut prompt => Wait::Completed(result),
-            _ = context.input.shared.notify.notified() => Wait::NewInput,
-            outcome = context.steer_outcome_rx.recv(), if context.steering_supported => Wait::Steering(outcome),
-        };
-        match selected {
-            Wait::Completed(result) => break result,
-            Wait::Shutdown => {
-                context.turn.cancellation.cancel();
-                break prompt.await;
-            }
-            Wait::WriterFailed(message) => {
-                context.prompt_cancellation.cancel();
-                let _ = prompt.await;
-                break Err(DriverError::history_write_failed(message));
-            }
-            Wait::WriterRecovered => {}
-            Wait::NewInput => {
-                if let Err(error) = context
-                    .steering
-                    .new_input(context.turn, context.steering_supported, false)
-                    .await
-                {
-                    break Err(error);
-                }
+                    .new_input(context.turn, context.steering_supported, orchestrated)
+                    .await?;
             }
             Wait::Steering(Some(SteerOutcome::Accepted(text))) => {
                 context.steering.accepted(context.turn, &text).await?;
             }
             Wait::Steering(Some(SteerOutcome::Idle(_text))) => {}
             Wait::Steering(Some(SteerOutcome::Rejected(_text))) => {
-                if let Err(error) = context.steering.rejected(context.turn).await {
-                    break Err(error);
-                }
+                context.steering.rejected(context.turn).await?;
             }
             Wait::Steering(None) => {}
         }

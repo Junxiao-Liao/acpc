@@ -22,11 +22,8 @@ use crate::orchestration::control::{
 use crate::orchestration::review_escalation::{escalate_review, restore_review};
 use crate::orchestration::worker_names::normalize_worker;
 
-fn sanitize_task(shared: &ControlShared, task: String) -> String {
-    redact_text(
-        &task,
-        &[shared.token.clone(), shared.endpoint().location.clone()],
-    )
+fn sanitize_task(shared: &ControlShared, task: &str) -> String {
+    redact_text(task, &[shared.token.clone(), shared.endpoint().location])
 }
 
 fn output(value: impl Serialize) -> Result<String, String> {

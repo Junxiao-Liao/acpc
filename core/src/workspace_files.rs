@@ -88,7 +88,7 @@ fn normalized_relative_path(root: &Path, path: &Path) -> Option<String> {
 
 pub fn scan_workspace_files(
     root: &Path,
-    cancellation: CancellationToken,
+    cancellation: &CancellationToken,
 ) -> std::io::Result<WorkspaceFileIndex> {
     let root = root.canonicalize()?;
     let mut normal = VecDeque::new();
@@ -179,8 +179,14 @@ fn path_boundary(chars: &[char], index: usize) -> bool {
     if index == 0 {
         return true;
     }
-    matches!(chars[index - 1], '/' | '_' | '-' | '.' | ' ')
-        || (chars[index - 1].is_lowercase() && chars[index].is_uppercase())
+    let Some(previous) = chars.get(index - 1) else {
+        return true;
+    };
+    let Some(current) = chars.get(index) else {
+        return false;
+    };
+    matches!(previous, '/' | '_' | '-' | '.' | ' ')
+        || (previous.is_lowercase() && current.is_uppercase())
 }
 
 fn find_char(
@@ -192,8 +198,9 @@ fn find_char(
 ) -> Option<usize> {
     let mut first = None;
     let mut boundary = None;
-    for index in start..key_lower.len() {
-        if key_lower[index] != wanted {
+    for (offset, ch) in key_lower.get(start..)?.iter().enumerate() {
+        let index = start + offset;
+        if *ch != wanted {
             continue;
         }
         if first.is_none() {
@@ -237,8 +244,8 @@ fn fuzzy_path_score(query: &str, path: &str) -> Option<i32> {
         if path_boundary(&key_chars, *position) {
             boundaries += 1;
         }
-        if index > 0 {
-            let distance = position.saturating_sub(positions[index - 1]);
+        if let Some(previous) = index.checked_sub(1).and_then(|prev| positions.get(prev)) {
+            let distance = position.saturating_sub(*previous);
             if distance == 1 {
                 consecutive += 1;
             } else {

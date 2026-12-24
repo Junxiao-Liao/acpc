@@ -34,12 +34,18 @@ pub fn subagent_tool_definitions() -> anyhow::Result<Value> {
     ]))
 }
 
+fn param_description<'a>(copy: &'a crate::orchestration::tool_copy::ToolCopy, name: &str) -> &'a str {
+    copy.params
+        .get(name)
+        .map_or("", |param| param.description.as_str())
+}
+
 fn assignment_properties(delegate: &crate::orchestration::tool_copy::ToolCopy) -> Value {
-    let label = delegate.params["label"].description.as_str();
-    let task = delegate.params["task"].description.as_str();
-    let resume_handle = delegate.params["resume_handle"].description.as_str();
-    let timeout_secs = delegate.params["timeout_secs"].description.as_str();
-    let native_resume = delegate.params["native_resume"].description.as_str();
+    let label = param_description(delegate, "label");
+    let task = param_description(delegate, "task");
+    let resume_handle = param_description(delegate, "resume_handle");
+    let timeout_secs = param_description(delegate, "timeout_secs");
+    let native_resume = param_description(delegate, "native_resume");
     json!({
         "label":{"type":"string","minLength":1,"maxLength":32,"description":label},
         "task":{"type":"string","minLength":1,"maxLength":16384,"description":task},
@@ -51,18 +57,18 @@ fn assignment_properties(delegate: &crate::orchestration::tool_copy::ToolCopy) -
 
 fn delegate_tool_definition(delegate: &crate::orchestration::tool_copy::ToolCopy) -> Value {
     let properties = assignment_properties(delegate);
-    let tasks = delegate.params["tasks"].description.as_str();
+    let tasks = param_description(delegate, "tasks");
     json!({
         "name":delegate.tool.name,
         "description":delegate.tool.description,
         "inputSchema":{
             "type":"object",
             "properties":{
-                "label":properties["label"].clone(),
-                "task":properties["task"].clone(),
-                "resume_handle":properties["resume_handle"].clone(),
-                "timeout_secs":properties["timeout_secs"].clone(),
-                "native_resume":properties["native_resume"].clone(),
+                "label":properties.get("label").cloned().unwrap_or(Value::Null),
+                "task":properties.get("task").cloned().unwrap_or(Value::Null),
+                "resume_handle":properties.get("resume_handle").cloned().unwrap_or(Value::Null),
+                "timeout_secs":properties.get("timeout_secs").cloned().unwrap_or(Value::Null),
+                "native_resume":properties.get("native_resume").cloned().unwrap_or(Value::Null),
                 "tasks":{
                     "type":"array",
                     "minItems":1,
@@ -90,9 +96,9 @@ fn delegate_tool_definition(delegate: &crate::orchestration::tool_copy::ToolCopy
 }
 
 fn resolve_response_schema(resolve: &crate::orchestration::tool_copy::ToolCopy) -> Value {
-    let response = resolve.params["response"].description.as_str();
-    let decision = resolve.params["decision"].description.as_str();
-    let content = resolve.params["content"].description.as_str();
+    let response = param_description(resolve, "response");
+    let decision = param_description(resolve, "decision");
+    let content = param_description(resolve, "content");
     json!({
         "type":"object",
         "description":response,
@@ -117,7 +123,7 @@ fn resolve_response_schema(resolve: &crate::orchestration::tool_copy::ToolCopy) 
 }
 
 fn resolve_review_tool_definition(resolve: &crate::orchestration::tool_copy::ToolCopy) -> Value {
-    let ticket = resolve.params["ticket"].description.as_str();
+    let ticket = param_description(resolve, "ticket");
     json!({
         "name":resolve.tool.name,
         "description":resolve.tool.description,
@@ -134,7 +140,7 @@ fn resolve_review_tool_definition(resolve: &crate::orchestration::tool_copy::Too
 }
 
 fn cancel_tool_definition(cancel: &crate::orchestration::tool_copy::ToolCopy) -> Value {
-    let handle = cancel.params["handle"].description.as_str();
+    let handle = param_description(cancel, "handle");
     json!({
         "name":cancel.tool.name,
         "description":cancel.tool.description,
@@ -160,7 +166,7 @@ pub(crate) async fn start_http(
         "mcp_bridge",
         "server_started",
         format!("MCP subagent bridge listening on port {port}"),
-        crate::diagnostics::LogFields::new().details(json!({"port": port, "url": endpoint.url})),
+        &crate::diagnostics::LogFields::new().details(json!({"port": port, "url": endpoint.url})),
     );
     let task = tokio::spawn(async move {
         let _ = crate::orchestration::mcp_http_transport::serve(listener, shared).await;
@@ -181,7 +187,7 @@ fn initialize_result(message: &Value) -> Value {
         "mcp_bridge",
         "initialize",
         format!("MCP initialize negotiated protocol {version}"),
-        crate::diagnostics::LogFields::new()
+        &crate::diagnostics::LogFields::new()
             .details(json!({"requested": requested, "negotiated": version})),
     );
     match subagent_server_instructions() {
@@ -207,7 +213,7 @@ async fn tool_call_result(shared: Arc<ControlShared>, message: &Value) -> Value 
             "MCP tool call {}",
             params.get("name").and_then(Value::as_str).unwrap_or("")
         ),
-        crate::diagnostics::LogFields::new().details(json!({
+        &crate::diagnostics::LogFields::new().details(json!({
             "tool": params.get("name").cloned().unwrap_or(Value::Null),
             "arguments": params.get("arguments").cloned().unwrap_or(Value::Null),
         })),
@@ -245,7 +251,7 @@ async fn method_result(
 fn rpc_response(id: Option<Value>, response: Option<Value>) -> Option<Value> {
     match (id, response) {
         (Some(id), Some(result)) if result.get("error").is_some() => {
-            let error = result["error"].clone();
+            let error = result.get("error").cloned().unwrap_or(Value::Null);
             crate::diagnostics::log_error(
                 "mcp_bridge",
                 "rpc_error_response",
@@ -254,7 +260,7 @@ fn rpc_response(id: Option<Value>, response: Option<Value>) -> Option<Value> {
                     error.get("code").and_then(Value::as_i64).unwrap_or(0),
                     error.get("message").and_then(Value::as_str).unwrap_or("")
                 ),
-                crate::diagnostics::LogFields::new().details(json!({"error": error})),
+                &crate::diagnostics::LogFields::new().details(json!({"error": error})),
             );
             Some(json!({
                 "jsonrpc":"2.0",

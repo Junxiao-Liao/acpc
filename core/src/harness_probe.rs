@@ -351,9 +351,8 @@ async fn drain_probe_updates(
         if now >= deadline {
             return;
         }
-        let message = match timeout(deadline - now, peer.receive()).await {
-            Ok(Ok(message)) => message,
-            _ => return,
+        let Ok(Ok(message)) = timeout(deadline - now, peer.receive()).await else {
+            return;
         };
         match message {
             RpcMessage::Notification { method, params } if method == "session/update" => {

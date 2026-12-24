@@ -164,8 +164,7 @@ impl NativeConnection {
         }
         let bootstrap = delegation
             .as_ref()
-            .map(delegation_bootstrap)
-            .unwrap_or((None, Vec::new()));
+            .map_or((None, Vec::new()), delegation_bootstrap);
         let system_prompt = combine_system_prompt(handoff, bootstrap.0.as_deref());
         if system_prompt.is_some() && !self.negotiated.capabilities.system_prompt {
             self.shutdown().await;
@@ -181,17 +180,21 @@ impl NativeConnection {
             negotiated,
             forms,
         } = self;
-        let mut params = json!({"cwd":wire_cwd});
+        let mut params = serde_json::Map::new();
+        params.insert("cwd".to_owned(), json!(wire_cwd));
         if negotiated.version == Version::V1 || !bootstrap.1.is_empty() {
-            params["mcpServers"] = json!(bootstrap.1);
+            params.insert("mcpServers".to_owned(), json!(bootstrap.1));
         }
         if let Some(system_prompt) = system_prompt {
-            params["systemPrompt"] =
-                json!({"mode":"append","content":[{"type":"text","text":system_prompt}]});
+            params.insert(
+                "systemPrompt".to_owned(),
+                json!({"mode":"append","content":[{"type":"text","text":system_prompt}]}),
+            );
         }
         if capabilities.additional_directories && !additional_dirs.is_empty() {
-            params["additionalDirectories"] = json!(additional_dirs);
+            params.insert("additionalDirectories".to_owned(), json!(additional_dirs));
         }
+        let params = Value::Object(params);
         let mut control_updates = Vec::new();
         let created = peer
             .call_with_updates("session/new", params, |update_method, update_params| {
@@ -236,7 +239,7 @@ impl NativeConnection {
         &self,
         wire_cwd: &str,
         native_id: &str,
-        mcp_servers: Vec<Value>,
+        mcp_servers: &[Value],
         system_prompt: Option<&str>,
     ) -> anyhow::Result<(&'static str, Value)> {
         ensure!(
@@ -245,25 +248,28 @@ impl NativeConnection {
         );
         let version = self.negotiated.version;
         let capabilities = self.negotiated.capabilities;
-        let (method, mut params) = if version == Version::V2 && capabilities.resume {
-            ("session/resume", json!({}))
+        let method = if version == Version::V2 && capabilities.resume {
+            "session/resume"
         } else if version == Version::V1 && capabilities.load {
-            ("session/load", json!({}))
+            "session/load"
         } else if version == Version::V1 && capabilities.resume {
-            ("session/resume", json!({}))
+            "session/resume"
         } else {
             bail!(t!(ATTACH_UNSUPPORTED).to_string());
         };
-        params["cwd"] = json!(wire_cwd);
-        params["sessionId"] = json!(native_id);
+        let mut params = serde_json::Map::new();
+        params.insert("cwd".to_owned(), json!(wire_cwd));
+        params.insert("sessionId".to_owned(), json!(native_id));
         if version == Version::V1 || !mcp_servers.is_empty() {
-            params["mcpServers"] = json!(mcp_servers);
+            params.insert("mcpServers".to_owned(), json!(mcp_servers));
         }
         if let Some(system_prompt) = system_prompt {
-            params["systemPrompt"] =
-                json!({"mode":"append","content":[{"type":"text","text":system_prompt}]});
+            params.insert(
+                "systemPrompt".to_owned(),
+                json!({"mode":"append","content":[{"type":"text","text":system_prompt}]}),
+            );
         }
-        Ok((method, params))
+        Ok((method, Value::Object(params)))
     }
 
     pub async fn resume_session(self, wire_cwd: &str, native_id: &str) -> anyhow::Result<Session> {
@@ -289,15 +295,14 @@ impl NativeConnection {
     ) -> anyhow::Result<Session> {
         let mcp_servers = delegation
             .as_ref()
-            .map(|delegation| delegation.mcp_servers.clone())
-            .unwrap_or_default();
+            .map_or_default(|delegation| delegation.mcp_servers.clone());
         let system_prompt = delegation
             .as_ref()
             .and_then(|delegation| delegation.system_prompt.clone());
         let request = match self.attachment_request(
             wire_cwd,
             native_id,
-            mcp_servers,
+            &mcp_servers,
             system_prompt.as_deref(),
         ) {
             Ok(request) => request,

@@ -1,4 +1,4 @@
-use super::*;
+use super::{DecisionBroker, Uuid, PermissionDecision, DecisionAcknowledgment, GRANT_LIMIT, Event, push_resolved, reply, FormDecision, FormOutcome, decision_reply};
 
 impl DecisionBroker {
     pub async fn resolve(
@@ -79,7 +79,7 @@ impl DecisionBroker {
                 "permission '{}' resolved as {:?}",
                 pending.card.title, decision
             ),
-            crate::diagnostics::LogFields::new().details(serde_json::json!({
+            &crate::diagnostics::LogFields::new().details(serde_json::json!({
                 "decision_id": id.to_string(),
                 "decision": format!("{decision:?}"),
                 "title": pending.card.title,
@@ -89,7 +89,7 @@ impl DecisionBroker {
         let _ = self.notifications.send(event);
         let _ = pending
             .response
-            .send(reply(pending.rpc_id, option.as_deref()));
+            .send(reply(&pending.rpc_id, option.as_deref()));
         Ok(DecisionAcknowledgment::Resolved)
     }
 
@@ -158,7 +158,7 @@ impl DecisionBroker {
         let _ = self.notifications.send(event);
         let _ = pending
             .response
-            .send(decision_reply(pending.rpc_id, action, content));
+            .send(decision_reply(&pending.rpc_id, action, content));
         Ok(DecisionAcknowledgment::Resolved)
     }
 
