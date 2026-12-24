@@ -74,6 +74,7 @@ impl HostedAuth {
 
     pub async fn shutdown(&self) {
         self.catalog.shutdown().await;
+        self.remote_works.stop_all().await;
         #[cfg(target_os = "linux")]
         if let Some(secret_chats) = &self.secret_chats {
             secret_chats.stop_all().await;

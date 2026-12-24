@@ -111,6 +111,16 @@ pub(super) struct BridgedRegistration {
 }
 
 impl RemoteWorks {
+    pub(crate) async fn stop_all(&self) {
+        let works = std::mem::take(&mut *self.inner.works.lock().await);
+        futures_util::future::join_all(
+            works
+                .into_values()
+                .map(|entry| async move { entry.stop().await }),
+        )
+        .await;
+    }
+
     pub(crate) fn subscribe_live(&self, owner: &str) -> watch::Receiver<()> {
         self.inner.live.watch(owner)
     }
