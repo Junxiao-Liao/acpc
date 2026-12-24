@@ -8,7 +8,6 @@ use uuid::Uuid;
 
 use crate::ApiError;
 use crate::cloud_catalog::store::CloudCatalog;
-use crate::cloud_catalog::strings::HOSTED_RUNTIME_UNAVAILABLE;
 use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{path_value, query_value};
 use crate::hosted_auth::{self, HostedAuth};

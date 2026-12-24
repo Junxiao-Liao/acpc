@@ -17,6 +17,7 @@ use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
 
+use super::chats::{finish_workspace_removal, prepare_workspace_removal};
 use super::controls::{validate_instructions, validate_note_content, validate_project_defaults};
 
 pub(super) async fn create_project(

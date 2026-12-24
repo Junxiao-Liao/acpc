@@ -265,5 +265,5 @@ pub(crate) fn reply(rpc_id: Value, option: Option<&str>) -> Value {
         Some(option) => json!({"outcome":{"outcome":"selected","optionId":option}}),
         None => json!({"outcome":{"outcome":"cancelled"}}),
     };
-    acpc_protocol::rpc::result(rpc_id, outcome)
+    acpc_protocol::rpc::result(&rpc_id, &outcome)
 }

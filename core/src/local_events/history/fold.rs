@@ -165,7 +165,7 @@ impl SparseState {
                 });
                 let event = previous.map_or_else(
                     || event.clone(),
-                    |previous| merge_subagent_event(previous, event.clone()),
+                    |previous| merge_subagent_event(&previous, event.clone()),
                 );
                 self.events.insert(event.seq, event);
             }

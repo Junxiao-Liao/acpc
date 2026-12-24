@@ -57,7 +57,7 @@ impl Peer {
             .next_id
             .checked_add(1)
             .ok_or_else(|| DriverError::protocol_violation(t!(REQUEST_ID_OVERFLOW).to_string()))?;
-        let message = rpc::request(id, method, params);
+        let message = rpc::request(id, method, &params);
         self.send(message).await?;
         self.next_id = id;
         Ok(id)
@@ -69,7 +69,7 @@ impl Peer {
                 if let Some(trace) = self.trace.as_ref() {
                     trace.log_frame("in", &value);
                 }
-                rpc::parse(value).map_err(|error| DriverError::protocol_violation(error))
+                rpc::parse(&value).map_err(|error| DriverError::protocol_violation(error))
             }
             Some(Err(error)) => Err(self.enrich(error)),
             None => Err(self.enrich(DriverError::harness_disconnected(
@@ -176,9 +176,9 @@ pub fn format_rpc_error(error: &RpcError) -> String {
 
 pub async fn reject_agent_request(peer: &Peer, id: Value, method: &str) -> anyhow::Result<()> {
     let reply = if method == "session/request_permission" {
-        acpc_protocol::rpc::result(id, serde_json::json!({"outcome":{"outcome":"cancelled"}}))
+        acpc_protocol::rpc::result(&id, &serde_json::json!({"outcome":{"outcome":"cancelled"}}))
     } else {
-        acpc_protocol::rpc::error(id, -32601, "Method not supported")
+        acpc_protocol::rpc::error(&id, -32601, "Method not supported")
     };
     peer.send(reply).await
 }

@@ -90,14 +90,26 @@ pub enum Event {
     },
 }
 
-pub fn merge_subagent_event(previous: SessionEvent, mut latest: SessionEvent) -> SessionEvent {
-    let previous_update = match &previous.event {
-        Event::AgentUpdate { update } | Event::OrchestrationUpdate { update, .. } => update,
-        _ => return latest,
+pub fn merge_subagent_event(previous: &SessionEvent, mut latest: SessionEvent) -> SessionEvent {
+    let (Event::AgentUpdate {
+        update: previous_update,
+    }
+    | Event::OrchestrationUpdate {
+        update: previous_update,
+        ..
+    }) = &previous.event
+    else {
+        return latest;
     };
-    let latest_update = match &mut latest.event {
-        Event::AgentUpdate { update } | Event::OrchestrationUpdate { update, .. } => update,
-        _ => return latest,
+    let (Event::AgentUpdate {
+        update: latest_update,
+    }
+    | Event::OrchestrationUpdate {
+        update: latest_update,
+        ..
+    }) = &mut latest.event
+    else {
+        return latest;
     };
     if let (Some(base), Some(patch)) = (previous_update.as_object(), latest_update.as_object_mut())
     {

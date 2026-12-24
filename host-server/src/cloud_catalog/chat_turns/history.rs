@@ -54,7 +54,6 @@ pub(crate) async fn history_page(
         starts.iter().min().copied().unwrap_or(head + 1)
     };
     let events = load_event_window(&mut db, owner, &key, chat, floor, head).await?;
-    let mut state = Vec::new();
     let state = load_binding_state(&mut db, owner, &key, chat, floor).await?;
     Ok(HistoryPage {
         version: 1,

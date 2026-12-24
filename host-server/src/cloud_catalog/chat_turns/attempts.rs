@@ -14,7 +14,7 @@ use crate::cloud_catalog::chat_turns::attempt_store::{
     AttemptInsertion, committed_turn_events, fingerprint, insert_attempt, load_attempt,
     mark_failed,
 };
-use crate::cloud_catalog::store::CloudCatalog;
+use crate::cloud_catalog::store::{CloudCatalog, unavailable};
 use crate::cloud_catalog::strings::{
     HOSTED_CHAT_ATTEMPT_FAILED, HOSTED_CHAT_ATTEMPT_OUTCOME_UNKNOWN, REQUEST_ID_INPUT_CONFLICT,
 };

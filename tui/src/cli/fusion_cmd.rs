@@ -154,7 +154,7 @@ pub(super) async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -
     }
 }
 
-fn non_empty(value: String) -> Option<String> {
+pub(super) fn non_empty(value: String) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed == "default" || trimmed == "none" {
         None

@@ -14,7 +14,7 @@ use crate::hosted_auth::{self, HostedAuth};
 use crate::remote_works::history::BridgeEventRejection;
 use crate::remote_works::store::{BridgedRegistration, BridgedState};
 
-async fn connect_bridge(
+pub(super) async fn connect_bridge(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,

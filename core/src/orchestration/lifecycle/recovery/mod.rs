@@ -22,7 +22,9 @@ const MAX_NOTICES: usize = 4;
 mod digest;
 mod resume;
 
-pub(crate) use resume::*;
+pub(crate) use resume::{compile_progress_snapshot, compile_recovery_context};
+use digest::{compact_trace_digest, digest_child_trace};
+use resume::recovery_line;
 
 fn inline_bounded(text: &str, limit: usize) -> String {
     bounded(&text.split_whitespace().collect::<Vec<_>>().join(" "), limit)

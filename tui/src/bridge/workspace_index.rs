@@ -1,12 +1,16 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use acpc_core::workspace_files::{
     WorkspaceFileIndex, scan_workspace_files, search_workspace_files,
 };
+use rust_i18n::t;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+use crate::strings::bridge;
 
 fn workspace_index_cache() -> &'static tokio::sync::Mutex<
     BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>,

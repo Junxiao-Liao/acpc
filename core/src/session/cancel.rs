@@ -8,7 +8,7 @@ pub(super) async fn send_cancellation(
 ) -> anyhow::Result<()> {
     let cancel = rpc::notification(
         "session/cancel",
-        json!({"sessionId": native_id}),
+        &json!({"sessionId": native_id}),
     );
     match timeout_at(deadline, peer.send(cancel)).await {
         Ok(Ok(())) => {}

@@ -24,23 +24,23 @@ pub struct RpcError {
     pub data: Option<Value>,
 }
 
-pub fn request(id: u64, method: &str, params: Value) -> Value {
+pub fn request(id: u64, method: &str, params: &Value) -> Value {
     json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
 }
 
-pub fn notification(method: &str, params: Value) -> Value {
+pub fn notification(method: &str, params: &Value) -> Value {
     json!({"jsonrpc":"2.0","method":method,"params":params})
 }
 
-pub fn result(id: Value, result: Value) -> Value {
+pub fn result(id: &Value, result: &Value) -> Value {
     json!({"jsonrpc":"2.0","id":id,"result":result})
 }
 
-pub fn error(id: Value, code: i64, message: &str) -> Value {
+pub fn error(id: &Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
 
-pub fn parse(value: Value) -> Result<RpcMessage, &'static str> {
+pub fn parse(value: &Value) -> Result<RpcMessage, &'static str> {
     let object = value.as_object().ok_or("message must be an object")?;
     if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return Err("jsonrpc must be 2.0");

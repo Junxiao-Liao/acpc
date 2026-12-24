@@ -1,5 +1,8 @@
-use super::*;
-use crate::orchestration::shell_syntax::{shell_join, shell_words};
+use super::reroute::{
+    is_delegation_command, is_delegation_mcp_tool_call, mcp_prefixed_parts, server_strings,
+    tool_name_strings,
+};
+use crate::orchestration::shell_syntax::shell_join;
 use acpc_protocol::negotiation::Version;
 use serde_json::{Value, json};
 
@@ -51,7 +54,7 @@ pub fn steering_reply(rpc_id: Value, option: Option<&str>) -> Value {
     response["_meta"] = json!({
         "reason":"Coordinator tier: delegate workspace edits to your downstream subagent."
     });
-    acpc_protocol::rpc::result(rpc_id, response)
+    acpc_protocol::rpc::result(&rpc_id, &response)
 }
 
 enum PermissionSubject<'a> {

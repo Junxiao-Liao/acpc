@@ -191,8 +191,14 @@ pub fn parse_v1_modes_option(modes: &Value) -> Option<SessionConfigOption> {
         .get("currentModeId")
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| choices[0].value.clone());
+        .map_or_else(
+            || {
+                choices
+                    .first()
+                    .map_or_else(String::new, |choice| choice.value.clone())
+            },
+            str::to_owned,
+        );
     Some(SessionConfigOption {
         id: "mode".to_owned(),
         name: "Mode".to_owned(),

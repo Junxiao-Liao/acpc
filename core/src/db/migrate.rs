@@ -25,7 +25,7 @@ pub struct LegacyColumn {
 }
 
 #[async_trait::async_trait]
-trait MigrationExecutor {
+trait MigrationExecutor: Send {
     async fn user_version(&mut self) -> anyhow::Result<i64>;
     async fn execute_sql(&mut self, sql: &str) -> anyhow::Result<()>;
     async fn set_user_version(&mut self, version: i64) -> anyhow::Result<()>;

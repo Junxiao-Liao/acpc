@@ -97,7 +97,8 @@ pub(crate) async fn seed_recovered_outcomes(
         return;
     }
     let mut seeded = false;
-    let mut state = control.shared().state.lock().await;
+    let shared = control.shared();
+    let mut state = shared.state.lock().await;
     for record in records {
         if state
             .assignments

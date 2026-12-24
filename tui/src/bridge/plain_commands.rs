@@ -18,7 +18,7 @@ use crate::strings::bridge;
 use crate::strings::cli;
 use crate::terminal_session::TerminalSessionContext;
 
-pub(super) async fn open_plain_bridge(
+pub(crate) async fn open_plain_bridge(
     session: &Session,
     store: &LocalEventStore,
     logical_session_id: Uuid,
@@ -47,14 +47,14 @@ pub(super) async fn open_plain_bridge(
     }
 }
 
-pub(super) async fn recv_bridge(bridge: &mut Option<LiveBridge>) -> Option<BridgeCommand> {
+pub(crate) async fn recv_bridge(bridge: &mut Option<LiveBridge>) -> Option<BridgeCommand> {
     match bridge {
         Some(active) => active.commands.recv().await,
         None => std::future::pending().await,
     }
 }
 
-pub(super) async fn handle_plain_bridge_command(
+pub(crate) async fn handle_plain_bridge_command(
     cmd: BridgeCommand,
     session: &mut Session,
     store: &LocalEventStore,
@@ -410,7 +410,7 @@ pub(super) async fn handle_plain_bridge_command(
     }
 }
 
-pub(super) async fn handle_switch(
+pub(crate) async fn handle_switch(
     session: &mut Session,
     store: &LocalEventStore,
     logical_session_id: Uuid,

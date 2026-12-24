@@ -1,4 +1,3 @@
-use super::*;
 use crate::orchestration::shell_syntax::shell_words;
 use serde_json::Value;
 
@@ -43,7 +42,7 @@ pub(crate) fn is_builtin_subagent_server(name: &str) -> bool {
     normalize_server_name(name) == "acpc-subagents"
 }
 
-fn server_strings(tool_call: &Value, params: &Value) -> Vec<String> {
+pub(super) fn server_strings(tool_call: &Value, params: &Value) -> Vec<String> {
     let mut servers = Vec::new();
     if let Some(input) = tool_call.get("rawInput") {
         if let Some(server) =
@@ -96,7 +95,7 @@ fn server_strings(tool_call: &Value, params: &Value) -> Vec<String> {
     servers
 }
 
-fn tool_name_strings(tool_call: &Value, params: &Value) -> Vec<String> {
+pub(super) fn tool_name_strings(tool_call: &Value, params: &Value) -> Vec<String> {
     let mut names = Vec::new();
     if let Some(input) = tool_call.get("rawInput") {
         if let Some(name) =
@@ -171,7 +170,7 @@ pub(super) fn is_delegation_mcp_tool_call(tool_call: &Value, params: &Value) -> 
     false
 }
 
-fn mcp_prefixed_parts(name: &str) -> Option<(String, String)> {
+pub(super) fn mcp_prefixed_parts(name: &str) -> Option<(String, String)> {
     let stripped = name.strip_prefix("mcp__")?;
     let (server, tool) = stripped.split_once("__")?;
     if server.is_empty() || tool.is_empty() {

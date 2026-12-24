@@ -1,4 +1,5 @@
 pub(crate) mod files;
+#[cfg(feature = "hosted")]
 pub(crate) mod live_changes;
 pub(crate) mod local_catalog;
 pub(crate) mod local_lifecycle;

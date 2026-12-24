@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use acpc_protocol::capabilities::SessionControls;
@@ -10,7 +11,7 @@ use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
 use crate::ApiError;
-use crate::remote_works::history::BridgeEventRejection;
+use crate::remote_works::history::{BridgeEventRejection, BridgeHistory};
 use crate::remote_works::notifications::maybe_push_event;
 use crate::remote_works::strings::{
     FALLBACK_LOCAL_SESSION_TITLE, REMOTE_WORK_COMMAND_REJECTED, REMOTE_WORK_LIMIT_REACHED,
@@ -25,7 +26,7 @@ use crate::remote_works::store::{MAX_BUFFERED_EVENTS, MAX_WORKS_PER_OWNER};
 use crate::web_push::WebPushService;
 
 impl RemoteWorks {
-    pub(super) async fn register_bridged(
+    pub(crate) async fn register_bridged(
         &self,
         registration: BridgedRegistration,
     ) -> Result<Arc<BridgedState>, ApiError> {
@@ -105,7 +106,7 @@ impl RemoteWorks {
         Ok(state)
     }
 
-    pub(super) async fn push_bridged_event(
+    pub(crate) async fn push_bridged_event(
         &self,
         owner: &str,
         id: Uuid,
@@ -138,7 +139,7 @@ impl RemoteWorks {
         Ok(())
     }
 
-    pub(super) async fn update_bridged_controls(
+    pub(crate) async fn update_bridged_controls(
         &self,
         owner: &str,
         id: Uuid,
@@ -158,7 +159,7 @@ impl RemoteWorks {
         Ok(())
     }
 
-    pub(super) async fn complete_bridged_response(
+    pub(crate) async fn complete_bridged_response(
         &self,
         owner: &str,
         id: Uuid,
@@ -186,7 +187,7 @@ impl RemoteWorks {
         }
     }
 
-    pub(super) async fn disconnect_bridged(
+    pub(crate) async fn disconnect_bridged(
         &self,
         owner: &str,
         id: Uuid,
@@ -214,7 +215,7 @@ impl RemoteWorks {
         }
     }
 
-    pub(super) async fn unregister_bridged(
+    pub(crate) async fn unregister_bridged(
         &self,
         owner: &str,
         id: Uuid,

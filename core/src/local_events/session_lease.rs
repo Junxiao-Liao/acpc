@@ -55,6 +55,7 @@ pub(super) fn try_claim(
     match file.try_lock() {
         Ok(()) => {
             owned.insert(id);
+            drop(owned);
             Ok(Some(SessionLease {
                 lock: Some(file),
                 path,

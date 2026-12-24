@@ -24,7 +24,9 @@ use crate::hosted_auth::HostedAuth;
 use crate::hosted_runtime::{HostedRuntime, WorkspaceLease};
 use crate::mutation::commit;
 
-pub(super) struct DurableTurnRequest {
+const MAX_CAPTURED_ACTIVITY_UPDATES: usize = 64;
+
+pub(crate) struct DurableTurnRequest {
     pub auth: HostedAuth,
     pub catalog: CloudCatalog,
     pub admission: TurnAdmission,
@@ -38,7 +40,7 @@ pub(super) struct DurableTurnRequest {
     pub shutdown: CancellationToken,
 }
 
-pub(super) async fn execute_durable_turn(request: DurableTurnRequest) -> Result<DurableTurn, ApiError> {
+pub(crate) async fn execute_durable_turn(request: DurableTurnRequest) -> Result<DurableTurn, ApiError> {
     let DurableTurnRequest {
         auth,
         catalog,

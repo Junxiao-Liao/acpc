@@ -108,7 +108,8 @@ async fn main() -> anyhow::Result<()> {
     let (shutdown_started, shutdown_watch) = tokio::sync::watch::channel(false);
     let result = {
         let server = axum::serve(listener, router(state.clone()))
-            .with_graceful_shutdown(local_shutdown_trigger(parent, cause_tx, shutdown_started));
+            .with_graceful_shutdown(local_shutdown_trigger(parent, cause_tx, shutdown_started))
+            .into_future();
         tokio::pin!(server);
         tokio::select! {
             result = &mut server => result,

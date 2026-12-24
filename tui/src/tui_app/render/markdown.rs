@@ -11,7 +11,7 @@ use crate::tui_app::markdown_parse::{MarkdownBlock, parse_blocks, plain_style};
 use crate::tui_app::markdown_table::render_table;
 use crate::tui_app::selection::{RenderedLine, extend_source_map, grapheme_width, text_width};
 use crate::tui_app::theme::{
-    code_color, surface_bg, text_faint_color, text_muted_style, tool_color,
+    accent_style, code_color, surface_bg, text_faint_color, text_muted_style, tool_color,
 };
 
 pub struct RenderedMarkdown {

@@ -1,7 +1,7 @@
 pub(crate) mod control;
 mod join;
 mod lifecycle;
-mod policy;
+pub(crate) mod policy;
 mod projection;
 pub(crate) mod strings;
 mod transport;

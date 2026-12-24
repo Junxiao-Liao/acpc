@@ -43,15 +43,15 @@ pub(crate) fn parse_form(params: &Value, native_id: &str) -> Result<ValidatedFor
 }
 
 pub(crate) fn invalid_params(rpc_id: Value) -> Value {
-    acpc_protocol::rpc::error(rpc_id, -32602, "Invalid params")
+    acpc_protocol::rpc::error(&rpc_id, -32602, "Invalid params")
 }
 
 pub(crate) fn cancel_reply(rpc_id: Value) -> Value {
-    acpc_protocol::rpc::result(rpc_id, json!({"action":"cancel"}))
+    acpc_protocol::rpc::result(&rpc_id, &json!({"action":"cancel"}))
 }
 
 pub(crate) fn cancel_reply_with_reason(rpc_id: Value, reason: &str) -> Value {
-    acpc_protocol::rpc::result(rpc_id, json!({"action":"cancel","_meta":{"reason":reason}}))
+    acpc_protocol::rpc::result(&rpc_id, &json!({"action":"cancel","_meta":{"reason":reason}}))
 }
 
 pub(crate) fn decision_reply(
@@ -63,5 +63,5 @@ pub(crate) fn decision_reply(
     if let Some(content) = content {
         result["content"] = Value::Object(content);
     }
-    acpc_protocol::rpc::result(rpc_id, result)
+    acpc_protocol::rpc::result(&rpc_id, &result)
 }

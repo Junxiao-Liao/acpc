@@ -39,8 +39,8 @@ pub(crate) fn delegation_permission_reply(
                 json_result(rpc_id, option)
             } else {
                 acpc_protocol::rpc::result(
-                    rpc_id.clone(),
-                    json!({"outcome":{"outcome":"cancelled"}}),
+                    rpc_id,
+                    &json!({"outcome":{"outcome":"cancelled"}}),
                 )
             })
         }
@@ -163,8 +163,8 @@ pub(crate) fn redacted_delegation_params(
 
 fn json_result(rpc_id: &Value, option: Option<String>) -> Value {
     acpc_protocol::rpc::result(
-        rpc_id.clone(),
-        json!({"outcome":{"outcome":"selected","optionId":option}}),
+        rpc_id,
+        &json!({"outcome":{"outcome":"selected","optionId":option}}),
     )
 }
 

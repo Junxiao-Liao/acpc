@@ -18,7 +18,7 @@ use crate::tui_app::session_ops::SwitchHarnessRequest;
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, spawn_switch_harness};
 use crate::tui_app::state::TuiState;
 
-pub(super) async fn open_bridge(
+pub(crate) async fn open_bridge(
     active: &ActiveSession,
     store: &LocalEventStore,
     local_cwd: &Path,
@@ -38,14 +38,14 @@ pub(super) async fn open_bridge(
     start_bridge(registration, store.clone()).await
 }
 
-pub(super) async fn recv_bridge(bridge: &mut Option<LiveBridge>) -> Option<BridgeCommand> {
+pub(crate) async fn recv_bridge(bridge: &mut Option<LiveBridge>) -> Option<BridgeCommand> {
     match bridge {
         Some(active) => active.commands.recv().await,
         None => std::future::pending().await,
     }
 }
 
-pub(super) async fn handle_idle_command(
+pub(crate) async fn handle_idle_command(
     cmd: BridgeCommand,
     active: &mut ActiveSession,
     store: &LocalEventStore,

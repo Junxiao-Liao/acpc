@@ -189,9 +189,8 @@ fn parse_review_response(encoded: &Value) -> Result<ReviewResponse, String> {
                 .filter(|content| content.is_object())
                 .cloned()
                 .ok_or_else(|| "answer content must be a JSON object".to_owned())?;
-            let size = serde_json::to_vec(&content)
-                .map(|bytes| bytes.len())
-                .unwrap_or(usize::MAX);
+            let size =
+                serde_json::to_vec(&content).map_or(usize::MAX, |bytes| bytes.len());
             if size > 4096 {
                 return Err("answer content exceeds the 4096 byte limit".to_owned());
             }

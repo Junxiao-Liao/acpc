@@ -45,7 +45,7 @@ fn delegate_copy() -> anyhow::Result<ToolCopy> {
     load_copy(
         &COPY,
         "tools/delegate.toml",
-        include_str!("../../prompts/tools/delegate.toml"),
+        include_str!("../../../prompts/tools/delegate.toml"),
         "delegate",
         &[
             "label",
@@ -64,7 +64,7 @@ fn resolve_copy() -> anyhow::Result<ToolCopy> {
     load_copy(
         &COPY,
         "tools/resolve_subagent_review.toml",
-        include_str!("../../prompts/tools/resolve_subagent_review.toml"),
+        include_str!("../../../prompts/tools/resolve_subagent_review.toml"),
         "resolve_subagent_review",
         &["ticket", "response", "decision", "content"],
         false,
@@ -76,7 +76,7 @@ fn cancel_copy() -> anyhow::Result<ToolCopy> {
     load_copy(
         &COPY,
         "tools/cancel_subagent.toml",
-        include_str!("../../prompts/tools/cancel_subagent.toml"),
+        include_str!("../../../prompts/tools/cancel_subagent.toml"),
         "cancel_subagent",
         &["handle"],
         false,

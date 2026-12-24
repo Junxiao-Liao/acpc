@@ -8,7 +8,7 @@ use crate::ApiError;
 use crate::cloud_catalog::chat_turns::context::Exchange;
 use crate::cloud_catalog::chat_turns::derived;
 use crate::cloud_catalog::orm;
-use crate::cloud_catalog::store::CloudCatalog;
+use crate::cloud_catalog::store::{CloudCatalog, unavailable};
 
 pub(crate) struct IndexRow {
     pub turn_id: String,

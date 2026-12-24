@@ -17,7 +17,6 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 #[cfg(target_os = "linux")]
-#[cfg(target_os = "linux")]
 use super::strings::FALLBACK_HOSTED_WORK_TITLE;
 use super::strings::{
     HOSTED_WORKS_RUNTIME_UNAVAILABLE, PROMPT_MUST_NOT_BE_EMPTY, REMOTE_PEER_NO_FILE_SEARCH,
@@ -69,8 +68,8 @@ struct RemoteFilesQuery {
 
 pub(crate) fn router() -> Router<HostedAuth> {
     Router::new()
-        .route("/ws", routing::get(connect_bridge))
-        .route("/api/remote-works/connect", routing::get(connect_bridge))
+        .route("/ws", routing::get(bridge::connect_bridge))
+        .route("/api/remote-works/connect", routing::get(bridge::connect_bridge))
         .route(
             "/api/works",
             routing::get(list_works).post(create_hosted_work),

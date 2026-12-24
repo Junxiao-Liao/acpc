@@ -47,7 +47,7 @@ use rust_i18n::t;
 use terminal_session::TerminalSessionContext;
 use uuid::Uuid;
 
-use crate::strings::cli;
+use crate::strings::cli as cli_strings;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -129,7 +129,7 @@ async fn local_main(
             .harness
             .as_deref()
             .or_else(|| settings.effective_lead(&registry))
-            .ok_or_else(|| anyhow!(t!(cli::NO_HARNESS_CONFIGURED).to_string()))?;
+            .ok_or_else(|| anyhow!(t!(cli_strings::NO_HARNESS_CONFIGURED).to_string()))?;
         let harness = registry.harness(harness_id)?;
         let wire_cwd = harness.wire_cwd(&local_cwd)?.to_owned();
         let transport = connect(harness, &local_cwd).await?;
@@ -183,7 +183,7 @@ async fn local_main(
         if let Some(middle_id) = active.middle.as_deref() {
             registry.harness(middle_id)?;
         }
-        eprintln!("{}", t!(cli::AUTOMATED_WORKERS_TERMS_WARNING));
+        eprintln!("{}", t!(cli_strings::AUTOMATED_WORKERS_TERMS_WARNING));
         if let Some(warning) =
             consumer_subscription_warning(&registry, active.middle.as_deref(), &active.worker)
         {
@@ -198,7 +198,7 @@ async fn local_main(
             args.harness
                 .as_deref()
                 .or_else(|| settings.effective_lead(&registry))
-                .ok_or_else(|| anyhow!(t!(cli::NO_HARNESSES_CONFIGURED).to_string()))?,
+                .ok_or_else(|| anyhow!(t!(cli_strings::NO_HARNESSES_CONFIGURED).to_string()))?,
         )
     };
     let model_id = args.model.as_deref().or_else(|| {
@@ -223,7 +223,7 @@ async fn local_main(
     let _session_lease = launched.session_lease;
     let mut session = launched.session;
     let logical_session_id = launched.logical_session_id;
-    eprintln!("{}", t!(cli::SESSION_LABEL, id = logical_session_id));
+    eprintln!("{}", t!(cli_strings::SESSION_LABEL, id = logical_session_id));
     let mut context = TerminalSessionContext {
         local_cwd: launched.local_cwd,
         current_harness: launched.harness_id,
@@ -255,7 +255,7 @@ fn build_headless_posture(
     let mut exec_rules = Vec::new();
     for spec in allow_exec {
         let rule = acpc_core::approvals::HeadlessPosture::parse_exec_rule(spec)
-            .ok_or_else(|| anyhow!(t!(cli::INVALID_ALLOW_EXEC_RULE, spec = spec).to_string()))?;
+            .ok_or_else(|| anyhow!(t!(cli_strings::INVALID_ALLOW_EXEC_RULE, spec = spec).to_string()))?;
         exec_rules.push(rule);
     }
     Ok(acpc_core::approvals::HeadlessPosture {
@@ -278,7 +278,7 @@ fn build_cli_orchestration(
         return Ok(None);
     };
     if !allow_automated_workers {
-        bail!(t!(cli::AUTOMATED_WORKERS_REQUIRE_FLAG).to_string());
+        bail!(t!(cli_strings::AUTOMATED_WORKERS_REQUIRE_FLAG).to_string());
     }
     Ok(Some(ActiveOrchestration {
         middle,
@@ -290,7 +290,7 @@ fn build_cli_orchestration(
         delegation_policy: delegation_policy
             .map(|value| {
                 acpc_core::DelegationPolicy::parse(value).ok_or_else(|| {
-                    anyhow!(t!(cli::INVALID_DELEGATION_POLICY, value = value).to_string())
+                    anyhow!(t!(cli_strings::INVALID_DELEGATION_POLICY, value = value).to_string())
                 })
             })
             .transpose()?
@@ -307,11 +307,11 @@ async fn parse_resume_arg(
     if continue_latest {
         let cwd_str = local_cwd
             .to_str()
-            .ok_or_else(|| anyhow!(t!(cli::WORKSPACE_NOT_UTF8).to_string()))?;
+            .ok_or_else(|| anyhow!(t!(cli_strings::WORKSPACE_NOT_UTF8).to_string()))?;
         let latest = store
             .latest_session_for_cwd(cwd_str)
             .await?
-            .ok_or_else(|| anyhow!(t!(cli::NO_SAVED_SESSION).to_string()))?;
+            .ok_or_else(|| anyhow!(t!(cli_strings::NO_SAVED_SESSION).to_string()))?;
         return Ok((Some(latest), false));
     }
     match resume {

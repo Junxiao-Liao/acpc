@@ -1,7 +1,7 @@
 use std::io::Write;
 
 use acpc_core::approvals::DecisionBroker;
-use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
+use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession, TurnRequest};
 use acpc_core::turn_queue::{TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
@@ -111,17 +111,19 @@ pub async fn run_plain_or_oneshot(
                     let result = orch_session
                         .run_turn(
                             session,
-                            OrchestrationConfig {
-                                registry: &registry,
-                                store,
-                                local_cwd: &context.local_cwd,
-                                active,
-                                approval_mode: active_mode.as_deref(),
+                            TurnRequest {
+                                config: OrchestrationConfig {
+                                    registry: &registry,
+                                    store,
+                                    local_cwd: &context.local_cwd,
+                                    active,
+                                    approval_mode: active_mode.as_deref(),
+                                },
+                                text: &turn.text,
+                                root_scope: &root_scope,
+                                broker: Some(broker.clone()),
+                                cancellation: turn.cancellation.clone(),
                             },
-                            &turn.text,
-                            &root_scope,
-                            Some(broker.clone()),
-                            turn.cancellation.clone(),
                             async move |event| {
                                 let lead_scoped = event
                                     .update

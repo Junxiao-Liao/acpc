@@ -64,7 +64,7 @@ impl DecisionBroker {
         };
         response["_meta"] = serde_json::json!({"reason": reason});
         Ok(ApprovalOpening::Reply(acpc_protocol::rpc::result(
-            rpc_id, response,
+            &rpc_id, &response,
         )))
     }
 }

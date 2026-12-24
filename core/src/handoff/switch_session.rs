@@ -135,14 +135,14 @@ async fn open_target_connection(
             let (connection, delegation) =
                 open_delegated_connection(target, local_cwd, active, OrchestrationTier::Lead, true)
                     .await?;
-            (connection, Some(delegation))
+            Ok((connection, Some(delegation)))
         }
         None => {
             let transport = connect(target, local_cwd).await?;
-            (
+            Ok((
                 NativeConnection::open_with_forms(Peer::new(transport), true).await?,
                 None,
-            )
+            ))
         }
     }
 }
@@ -155,7 +155,7 @@ async fn start_handoff_session(
     additional_directories: &[String],
 ) -> anyhow::Result<Session> {
     let capabilities = connection.capabilities();
-    let mut session = if capabilities.system_prompt {
+    let session = if capabilities.system_prompt {
         match delegation {
             Some(delegation) => {
                 connection

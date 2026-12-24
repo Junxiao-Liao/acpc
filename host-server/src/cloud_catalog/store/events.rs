@@ -18,7 +18,7 @@ use crate::cloud_catalog::store::now_ms;
 use crate::cloud_catalog::strings::CHAT_NOT_FOUND;
 
 impl CloudCatalog {
-    pub(super) async fn replay(
+    pub(crate) async fn replay(
         &self,
         owner: &str,
         chat: Uuid,
@@ -49,7 +49,7 @@ impl CloudCatalog {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) async fn validate_turn_admission(
+    pub(crate) async fn validate_turn_admission(
         &self,
         owner: &str,
         chat: Uuid,
@@ -76,7 +76,7 @@ impl CloudCatalog {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) async fn commit_turn(
+    pub(crate) async fn commit_turn(
         self,
         owner: String,
         chat: Uuid,

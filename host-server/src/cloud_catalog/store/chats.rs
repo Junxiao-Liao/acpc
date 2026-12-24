@@ -12,7 +12,7 @@ use crate::cloud_catalog::records::ChatRecord;
 use crate::cloud_catalog::strings::{CHAT_CREATION_REQUEST_CONFLICT, CHAT_NOT_FOUND};
 
 impl CloudCatalog {
-    pub(super) async fn chat_exists(&self, owner: &str, chat: Uuid) -> Result<(), ApiError> {
+    pub(crate) async fn chat_exists(&self, owner: &str, chat: Uuid) -> Result<(), ApiError> {
         let mut db = self.db();
         let rows = toasty::sql::query("SELECT 1 FROM chats WHERE owner = ?1 AND id = ?2")
             .bind(owner.to_owned())
@@ -26,7 +26,7 @@ impl CloudCatalog {
         Ok(())
     }
 
-    pub(super) async fn create_chat(
+    pub(crate) async fn create_chat(
         &self,
         owner: String,
         requested_id: Option<Uuid>,
@@ -100,7 +100,7 @@ impl CloudCatalog {
         Ok(record)
     }
 
-    pub(super) async fn delete_chat(&self, owner: String, chat: Uuid) -> Result<(), ApiError> {
+    pub(crate) async fn delete_chat(&self, owner: String, chat: Uuid) -> Result<(), ApiError> {
         let _guard = self.writer.lock().await;
         let mut db = self.db();
         let mut transaction = immediate_transaction(&mut db).await?;
@@ -129,7 +129,7 @@ impl CloudCatalog {
         Ok(())
     }
 
-    pub(super) async fn list_chats(
+    pub(crate) async fn list_chats(
         &self,
         owner: String,
         page: CatalogPage,

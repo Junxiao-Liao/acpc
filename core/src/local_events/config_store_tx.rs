@@ -1,3 +1,5 @@
+use anyhow::ensure;
+
 use super::config_store::nullable_text;
 use super::database::{immediate_transaction, now_ms};
 use super::orm;

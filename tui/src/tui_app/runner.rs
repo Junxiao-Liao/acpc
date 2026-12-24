@@ -10,7 +10,10 @@ use uuid::Uuid;
 
 use rust_i18n::t;
 
+use std::time::Duration;
+
 use super::AppLaunch;
+use super::render;
 use crate::remote_bridge::LiveBridge;
 use crate::strings::{app, connect};
 use crate::tui_app::actions::apply_idle_action;
@@ -29,11 +32,9 @@ use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, StartSessionRequest, spawn_start_session,
 };
 use crate::tui_app::state::{RenderMetrics, TuiState};
-use crate::tui_app::terminal_events::{
-    next_terminal_event, push_coalesced, spawn_terminal_event_reader,
-};
+use crate::tui_app::terminal_events::{next_terminal_event, spawn_terminal_event_reader};
 use crate::tui_app::terminal_guard::{TerminalGuard, create_terminal, draw_synchronized};
-use crate::tui_app::theme::set_active_theme;
+use crate::tui_app::theme::{ThemeId, set_active_theme};
 
 fn cancel_file_index_scan(state: &mut TuiState) {
     if state.composer.file_scan_cancel.is_none() && !state.composer.file_index_loading {

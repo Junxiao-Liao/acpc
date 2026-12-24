@@ -1,7 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use uuid::Uuid;
-
 use crate::tui_app::state::core::{
     TerminalStream, TranscriptItem, WorkerStreaming, WorkersFocus,
 };

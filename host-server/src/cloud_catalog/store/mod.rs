@@ -12,12 +12,10 @@ mod controls;
 mod events;
 
 use super::changes::CatalogChanges;
-use super::orm;
 use super::strings::PROJECT_NOT_FOUND;
 use crate::ApiError;
 
-pub(crate) use super::store_helpers::stale_cursor;
-pub(super) use super::store_helpers::{now_ms, unavailable};
+pub(crate) use super::store_helpers::{now_ms, stale_cursor, unavailable};
 
 const CHAT_CHILD_DELETE_STATEMENTS: &[&str] = &[
     "DELETE FROM chat_events WHERE owner = ?1 AND chat_id = ?2",

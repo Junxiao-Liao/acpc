@@ -30,7 +30,8 @@ pub(crate) async fn run_hosted(
         .with_graceful_shutdown(async move {
             crate::shutdown_signal().await;
             shutdown_started.send_replace(true);
-        });
+        })
+        .into_future();
         tokio::pin!(server);
         tokio::select! {
             result = &mut server => result,

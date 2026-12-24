@@ -18,10 +18,10 @@ use ratatui::layout::Rect;
 
 pub(super) type AppTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 
-pub(super) struct TerminalGuard;
+pub(crate) struct TerminalGuard;
 
 impl TerminalGuard {
-    pub(super) fn enter() -> anyhow::Result<Self> {
+    pub(crate) fn enter() -> anyhow::Result<Self> {
         install_panic_hook();
         enable_raw_mode()?;
         execute!(
@@ -42,7 +42,7 @@ impl Drop for TerminalGuard {
     }
 }
 
-pub(super) fn create_terminal() -> anyhow::Result<AppTerminal> {
+pub(crate) fn create_terminal() -> anyhow::Result<AppTerminal> {
     let writer = BufWriter::with_capacity(64 * 1024, io::stdout());
     let backend = CrosstermBackend::new(writer);
     let mut terminal = Terminal::new(backend)?;
@@ -53,7 +53,7 @@ pub(super) fn create_terminal() -> anyhow::Result<AppTerminal> {
     Ok(terminal)
 }
 
-pub(super) fn draw_synchronized(
+pub(crate) fn draw_synchronized(
     terminal: &mut AppTerminal,
     force_full_redraw: bool,
     draw_frame: impl FnOnce(&mut ratatui::Frame<'_>),

@@ -53,7 +53,7 @@ pub(crate) async fn compile_progress_snapshot(
     compact_trace_digest(&events, handle)
 }
 
-fn recovery_line(
+pub(super) fn recovery_line(
     source: &'static str,
     template: &'static str,
     values: &[(&str, &str)],

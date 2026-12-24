@@ -12,7 +12,7 @@ use crate::remote_works::store::{
 };
 
 impl RemoteWorks {
-    pub(super) async fn list(&self, owner: &str) -> Vec<RemoteWorkSummary> {
+    pub(crate) async fn list(&self, owner: &str) -> Vec<RemoteWorkSummary> {
         let works = self.inner.works.lock().await;
         let mut items: Vec<RemoteWorkSummary> = works
             .values()
@@ -23,7 +23,7 @@ impl RemoteWorks {
         items
     }
 
-    pub(super) async fn summary(
+    pub(crate) async fn summary(
         &self,
         owner: &str,
         id: Uuid,
@@ -36,7 +36,7 @@ impl RemoteWorks {
             .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))
     }
 
-    pub(super) async fn replay(
+    pub(crate) async fn replay(
         &self,
         owner: &str,
         id: Uuid,
@@ -53,7 +53,7 @@ impl RemoteWorks {
         replay_events(source, id, after_seq).await
     }
 
-    pub(super) async fn snapshot(&self, owner: &str, id: Uuid) -> Result<BridgeSnapshot, ApiError> {
+    pub(crate) async fn snapshot(&self, owner: &str, id: Uuid) -> Result<BridgeSnapshot, ApiError> {
         let state = {
             let works = self.inner.works.lock().await;
             let entry = works
@@ -66,7 +66,7 @@ impl RemoteWorks {
         Ok(history.snapshot(id))
     }
 
-    pub(super) async fn stream_handles(
+    pub(crate) async fn stream_handles(
         &self,
         owner: &str,
         id: Uuid,
@@ -79,7 +79,7 @@ impl RemoteWorks {
         Ok((entry.changes.subscribe(), entry.closed.subscribe()))
     }
 
-    pub(super) async fn close(&self, owner: &str, id: Uuid) -> Result<(), ApiError> {
+    pub(crate) async fn close(&self, owner: &str, id: Uuid) -> Result<(), ApiError> {
         let entry = {
             let mut works = self.inner.works.lock().await;
             if works.get(&id).is_some_and(|entry| entry.owner == owner) {
@@ -95,6 +95,4 @@ impl RemoteWorks {
         self.notify_live(owner);
         Ok(())
     }
-}
-
 }

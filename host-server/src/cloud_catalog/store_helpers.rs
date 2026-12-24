@@ -30,11 +30,11 @@ pub(crate) fn stale_cursor() -> ApiError {
     ApiError(StatusCode::CONFLICT, CHAT_CURSOR_CHANGED)
 }
 
-pub(super) fn unavailable() -> ApiError {
+pub(crate) fn unavailable() -> ApiError {
     ApiError(StatusCode::INTERNAL_SERVER_ERROR, CATALOG_UNAVAILABLE)
 }
 
-pub(super) fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis() as i64)

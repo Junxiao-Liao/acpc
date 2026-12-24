@@ -19,8 +19,7 @@ use crate::hosted_auth::{self, HostedAuth};
 mod execute;
 mod prepare;
 
-pub(crate) use execute::capture_effort_options;
-pub(super) use execute::{DurableTurnRequest, execute_durable_turn};
+pub(crate) use execute::{DurableTurnRequest, capture_effort_options, execute_durable_turn};
 
 pub(crate) type TurnProgress = Arc<dyn Fn(&str, Option<&str>) + Send + Sync>;
 

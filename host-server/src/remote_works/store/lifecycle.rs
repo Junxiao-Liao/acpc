@@ -25,7 +25,7 @@ use crate::remote_works::strings::{
 use crate::web_push::WebPushService;
 
 impl RemoteWorks {
-    pub(super) async fn create_hosted(
+    pub(crate) async fn create_hosted(
         &self,
         owner: String,
         title: String,
@@ -108,7 +108,7 @@ impl RemoteWorks {
         Ok(summary)
     }
 
-    pub(super) async fn update_hosted_controls(
+    pub(crate) async fn update_hosted_controls(
         &self,
         owner: &str,
         id: Uuid,

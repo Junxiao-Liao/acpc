@@ -48,13 +48,14 @@ impl BridgeHistory {
         if event.seq != self.head + 1 {
             return Err(BridgeEventRejection::Gap);
         }
+        let seq = event.seq;
         self.events.push_back(event);
         while self.events.len() > retention {
             if let Some(evicted) = self.events.pop_front() {
                 self.fold(evicted)?;
             }
         }
-        self.head = event.seq;
+        self.head = seq;
         Ok(())
     }
 
@@ -204,7 +205,7 @@ impl BridgeHistory {
                 });
                 let evicted = previous.map_or_else(
                     || evicted.clone(),
-                    |previous| merge_subagent_event(previous, evicted.clone()),
+                    |previous| merge_subagent_event(&previous, evicted.clone()),
                 );
                 self.prefix.insert(evicted.seq, evicted);
             }

@@ -225,7 +225,8 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
     let message_budget = content_width.saturating_sub(1);
     let message = truncate_width(&message, message_budget);
     let message_w = message.width();
-    if !message.is_empty() {
+    let mut has_content = !message.is_empty();
+    if has_content {
         spans.push(Span::styled(message, Style::default().fg(message_color)));
         if dismissible {
             hit_map.push_target(
@@ -299,7 +300,6 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_ma
         items.push((state.notifications.usage_summary.clone(), text_muted_color(), None));
     }
 
-    let mut has_content = !message.is_empty();
     for (text, color, target) in items {
         let item_w = text.width();
         let gap = if has_content { 2usize } else { 0 };

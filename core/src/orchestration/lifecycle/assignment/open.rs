@@ -19,10 +19,11 @@ pub(crate) async fn open_assignment(
     let opening_projection = opening_projection(&active, spec, launch);
     publish_opening(&active, &opening_projection, &spec.task).await;
     let mut native_resume_session_id = native_resume_target(spec, launch);
-    let mut recovery_context = if native_resume_session_id.is_none() {
-        compile_spec_recovery_context(&active, spec).await
-    } else {
+    let has_native_resume = native_resume_session_id.is_some();
+    let mut recovery_context = if has_native_resume {
         None
+    } else {
+        compile_spec_recovery_context(&active, spec).await
     };
     let opening = open_child_with_resume(
         &active,
@@ -60,7 +61,7 @@ pub(crate) async fn open_assignment(
         spec,
         &opening_projection,
         native_session_id.as_deref(),
-        native_resume_session_id.is_some(),
+        has_native_resume,
     );
     if let Err(error) = apply_opening_mode(&mut child, &active).await {
         child.shutdown().await;

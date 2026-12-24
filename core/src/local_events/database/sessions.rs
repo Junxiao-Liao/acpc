@@ -128,7 +128,7 @@ impl LocalEventStore {
 
     pub async fn recent_sessions(&self) -> anyhow::Result<Vec<LocalSessionSummary>> {
         let mut db = self.db.clone();
-        let rows = toasty::sql::query(include_str!("recent_sessions.sql"))
+        let rows = toasty::sql::query(include_str!("../recent_sessions.sql"))
             .exec(&mut db)
             .await?;
         let mut sessions = Vec::new();

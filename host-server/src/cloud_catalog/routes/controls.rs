@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use acpc_protocol::events::SessionEvent;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Extension, Json, Path, State};
 use axum::http::{HeaderMap, StatusCode};
