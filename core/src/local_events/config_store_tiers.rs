@@ -233,34 +233,7 @@ impl LocalEventStore {
         let _guard = self.writer.lock().await;
         let mut db = self.db();
         let mut transaction = immediate_transaction(&mut db).await?;
-        let preference_rows = toasty::sql::query(
-            "SELECT COALESCE(MAX(updated_at_ms), 0) FROM tier_model_preferences WHERE tier = ?1 AND harness_id = ?2",
-        )
-        .bind(tier.as_str())
-        .bind(harness_id)
-        .exec(&mut transaction)
-        .await?;
-        let mut current_revision = preference_rows
-            .first()
-            .and_then(|row| row.as_record())
-            .and_then(|record| record.fields.first())
-            .and_then(crate::db::value_as_i64)
-            .unwrap_or(0);
-        let effort_rows = toasty::sql::query(
-            "SELECT COALESCE(MAX(updated_at_ms), 0) FROM tier_model_effort WHERE tier = ?1 AND harness_id = ?2",
-        )
-        .bind(tier.as_str())
-        .bind(harness_id)
-        .exec(&mut transaction)
-        .await?;
-        if let Some(value) = effort_rows
-            .first()
-            .and_then(|row| row.as_record())
-            .and_then(|record| record.fields.first())
-            .and_then(crate::db::value_as_i64)
-        {
-            current_revision = current_revision.max(value);
-        }
+        let current_revision = current_tier_revision(&mut transaction, tier, harness_id).await?;
         if let Some(expected) = expected_revision {
             ensure!(
                 expected == current_revision,
@@ -268,80 +241,164 @@ impl LocalEventStore {
             );
         }
         let timestamp = now_ms()?;
-        if let Some(model) = model_id.as_deref() {
-            orm::TierModelPreferenceRow::upsert_by_tier_and_harness_id(
-                tier.as_str().to_owned(),
-                harness_id.to_owned(),
-            )
-            .model_id(model.to_owned())
-            .updated_at_ms(timestamp)
-            .exec(&mut transaction)
-            .await?;
-        } else {
-            orm::TierModelPreferenceRow::filter(
-                orm::TierModelPreferenceRow::fields()
-                    .tier()
-                    .eq(tier.as_str().to_owned())
-                    .and(
-                        orm::TierModelPreferenceRow::fields()
-                            .harness_id()
-                            .eq(harness_id.to_owned()),
-                    ),
-            )
-            .delete()
-            .exec(&mut transaction)
-            .await?;
-        }
-        if let Some(level) = effort.as_deref() {
-            let effort_model = model_id.as_deref().unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
-            if level.is_empty() {
-                toasty::sql::statement(
-                    "DELETE FROM tier_model_effort WHERE tier = ?1 AND harness_id = ?2 AND model_id IN (?3, ?4)",
-                )
-                .bind(tier.as_str())
-                .bind(harness_id)
-                .bind(effort_model)
-                .bind(DEFAULT_MODEL_EFFORT_KEY)
-                .exec(&mut transaction)
-                .await?;
-            } else {
-                orm::TierModelEffortRow::upsert_by_tier_and_harness_id_and_model_id(
-                    tier.as_str().to_owned(),
-                    harness_id.to_owned(),
-                    effort_model.to_owned(),
-                )
-                .thought_level(level.to_owned())
-                .updated_at_ms(timestamp)
-                .exec(&mut transaction)
-                .await?;
-            }
-        }
+        write_tier_model_preference(
+            &mut transaction,
+            tier,
+            harness_id,
+            model_id.as_deref(),
+            timestamp,
+        )
+        .await?;
+        write_tier_effort(
+            &mut transaction,
+            tier,
+            harness_id,
+            model_id.as_deref(),
+            effort.as_deref(),
+            timestamp,
+        )
+        .await?;
         let model_value = nullable_text(model_id.as_deref());
-        match tier {
-            Tier::Lead => {
-                orm::LocalSettingsRow::filter_by_id(1)
-                    .update()
-                    .lead_model_id(model_value)
-                    .exec(&mut transaction)
-                    .await?;
-            }
-            Tier::Middle => {
-                orm::LocalSettingsRow::filter_by_id(1)
-                    .update()
-                    .middle_model_id(model_value)
-                    .exec(&mut transaction)
-                    .await?;
-            }
-            Tier::Worker => {
-                orm::LocalSettingsRow::filter_by_id(1)
-                    .update()
-                    .worker_model_id(model_value)
-                    .exec(&mut transaction)
-                    .await?;
-            }
-        }
+        sync_tier_model_setting(&mut transaction, tier, model_value).await?;
         transaction.commit().await?;
         self.changes.send_replace(());
         self.get_tier_preferences(tier, harness_id).await
     }
+}
+
+async fn current_tier_revision(
+    executor: &mut dyn toasty::Executor,
+    tier: Tier,
+    harness_id: &str,
+) -> anyhow::Result<i64> {
+    let preference_rows = toasty::sql::query(
+        "SELECT COALESCE(MAX(updated_at_ms), 0) FROM tier_model_preferences WHERE tier = ?1 AND harness_id = ?2",
+    )
+    .bind(tier.as_str())
+    .bind(harness_id)
+    .exec(executor)
+    .await?;
+    let mut current_revision = preference_rows
+        .first()
+        .and_then(|row| row.as_record())
+        .and_then(|record| record.fields.first())
+        .and_then(crate::db::value_as_i64)
+        .unwrap_or(0);
+    let effort_rows = toasty::sql::query(
+        "SELECT COALESCE(MAX(updated_at_ms), 0) FROM tier_model_effort WHERE tier = ?1 AND harness_id = ?2",
+    )
+    .bind(tier.as_str())
+    .bind(harness_id)
+    .exec(executor)
+    .await?;
+    if let Some(value) = effort_rows
+        .first()
+        .and_then(|row| row.as_record())
+        .and_then(|record| record.fields.first())
+        .and_then(crate::db::value_as_i64)
+    {
+        current_revision = current_revision.max(value);
+    }
+    Ok(current_revision)
+}
+
+async fn write_tier_model_preference(
+    executor: &mut dyn toasty::Executor,
+    tier: Tier,
+    harness_id: &str,
+    model_id: Option<&str>,
+    timestamp: i64,
+) -> anyhow::Result<()> {
+    if let Some(model) = model_id {
+        orm::TierModelPreferenceRow::upsert_by_tier_and_harness_id(
+            tier.as_str().to_owned(),
+            harness_id.to_owned(),
+        )
+        .model_id(model.to_owned())
+        .updated_at_ms(timestamp)
+        .exec(executor)
+        .await?;
+    } else {
+        orm::TierModelPreferenceRow::filter(
+            orm::TierModelPreferenceRow::fields()
+                .tier()
+                .eq(tier.as_str().to_owned())
+                .and(
+                    orm::TierModelPreferenceRow::fields()
+                        .harness_id()
+                        .eq(harness_id.to_owned()),
+                ),
+        )
+        .delete()
+        .exec(executor)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn write_tier_effort(
+    executor: &mut dyn toasty::Executor,
+    tier: Tier,
+    harness_id: &str,
+    model_id: Option<&str>,
+    effort: Option<&str>,
+    timestamp: i64,
+) -> anyhow::Result<()> {
+    let Some(level) = effort else {
+        return Ok(());
+    };
+    let effort_model = model_id.unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
+    if level.is_empty() {
+        toasty::sql::statement(
+            "DELETE FROM tier_model_effort WHERE tier = ?1 AND harness_id = ?2 AND model_id IN (?3, ?4)",
+        )
+        .bind(tier.as_str())
+        .bind(harness_id)
+        .bind(effort_model)
+        .bind(DEFAULT_MODEL_EFFORT_KEY)
+        .exec(executor)
+        .await?;
+    } else {
+        orm::TierModelEffortRow::upsert_by_tier_and_harness_id_and_model_id(
+            tier.as_str().to_owned(),
+            harness_id.to_owned(),
+            effort_model.to_owned(),
+        )
+        .thought_level(level.to_owned())
+        .updated_at_ms(timestamp)
+        .exec(executor)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn sync_tier_model_setting(
+    executor: &mut dyn toasty::Executor,
+    tier: Tier,
+    model_value: Option<String>,
+) -> anyhow::Result<()> {
+    match tier {
+        Tier::Lead => {
+            orm::LocalSettingsRow::filter_by_id(1)
+                .update()
+                .lead_model_id(model_value)
+                .exec(executor)
+                .await?;
+        }
+        Tier::Middle => {
+            orm::LocalSettingsRow::filter_by_id(1)
+                .update()
+                .middle_model_id(model_value)
+                .exec(executor)
+                .await?;
+        }
+        Tier::Worker => {
+            orm::LocalSettingsRow::filter_by_id(1)
+                .update()
+                .worker_model_id(model_value)
+                .exec(executor)
+                .await?;
+        }
+    }
+    Ok(())
 }

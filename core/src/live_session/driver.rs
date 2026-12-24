@@ -141,12 +141,31 @@ async fn drive(
                     std::future::pending::<anyhow::Result<Option<serde_json::Value>>>().await
                 }
             } => {
+                handle_idle_update(harness, input, idle).await?;
+            }
+            Some(request) = input.switches.recv() => {
+                handle_switch(harness, input, forms, orch_session, last_orch, request).await;
+            }
+            Some(request) = input.model_configs.recv() => {
+                handle_model_config(harness, input, forms, request).await;
+            }
+        }
+    }
+    input.queue.cancel_active_turn().await;
+    Ok(())
+}
+
+async fn handle_idle_update(
+    harness: &mut HarnessState,
+    input: &mut DriverInput,
+    idle: anyhow::Result<Option<serde_json::Value>>,
+) -> anyhow::Result<()> {
                 let update = match idle {
                     Err(error)
                         if input.local_cwd.is_some() && harness_disconnected(&error) =>
                     {
                         disconnect_harness(harness, input, error).await;
-                        continue;
+                        return Ok(());
                     }
                     result => result?,
                 };
@@ -179,25 +198,34 @@ async fn drive(
                         *input.shared.controls.write().await = session.controls().clone();
                     }
                 }
-            }
-            Some(request) = input.switches.recv() => {
+    Ok(())
+}
+
+async fn handle_switch(
+    harness: &mut HarnessState,
+    input: &mut DriverInput,
+    forms: bool,
+    orch_session: &mut Option<OrchestrationSession>,
+    last_orch: &mut Option<ActiveOrchestration>,
+    request: SwitchRequest,
+) {
                 if let Err(error) = recover_harness(harness, input, forms).await {
                     input.shared.admission.lock().await.switching = false;
                     let _ = request.reply.send(Err(error));
-                    continue;
+                    return;
                 }
                 let Some(session) = harness.connected_mut() else {
                     let error = anyhow!(t!(SESSION_RECOVERY_UNAVAILABLE).to_string());
                     input.shared.admission.lock().await.switching = false;
                     let _ = request.reply.send(Err(error));
-                    continue;
+                    return;
                 };
                 let orchestration = match orchestration_plan(input).await {
                     Ok(plan) => plan.map(|plan| plan.active),
                     Err(error) => {
                         input.shared.admission.lock().await.switching = false;
                         let _ = request.reply.send(Err(error));
-                        continue;
+                        return;
                     }
                 };
                 if switch_driver::switch(
@@ -216,18 +244,24 @@ async fn drive(
                     }
                     *last_orch = None;
                 }
-            }
-            Some(request) = input.model_configs.recv() => {
+}
+
+async fn handle_model_config(
+    harness: &mut HarnessState,
+    input: &mut DriverInput,
+    forms: bool,
+    request: ModelConfigRequest,
+) {
                 if let Err(error) = recover_harness(harness, input, forms).await {
                     input.shared.admission.lock().await.switching = false;
                     let _ = request.reply.send(Err(error));
-                    continue;
+                    return;
                 }
                 let Some(session) = harness.connected_mut() else {
                     let error = anyhow!(t!(SESSION_RECOVERY_UNAVAILABLE).to_string());
                     input.shared.admission.lock().await.switching = false;
                     let _ = request.reply.send(Err(error));
-                    continue;
+                    return;
                 };
                 let result = match &request.kind {
                     ModelConfigRequestKind::SelectModel(model_id) => session.set_model(model_id).await,
@@ -304,11 +338,6 @@ async fn drive(
                 }
                 input.shared.admission.lock().await.switching = false;
                 let _ = request.reply.send(result);
-            }
-        }
-    }
-    input.queue.cancel_active_turn().await;
-    Ok(())
 }
 
 fn harness_disconnected(error: &anyhow::Error) -> bool {

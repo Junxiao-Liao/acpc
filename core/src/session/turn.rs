@@ -1,0 +1,246 @@
+use super::*;
+use super::steer::SteerState;
+
+pub(super) type PendingDecision = std::pin::Pin<
+    Box<dyn std::future::Future<Output = anyhow::Result<Option<Value>>> + Send>,
+>;
+
+pub(super) struct TurnRuntime {
+    pub(super) expected_id: Value,
+    pub(super) acknowledged: bool,
+    pub(super) completion: Option<TurnOutcome>,
+    pub(super) prompt_evidence: bool,
+    pub(super) failure_notices: Vec<String>,
+    pub(super) cancel_requested: bool,
+    pub(super) cancel_deadline: Option<Instant>,
+    pub(super) steer: SteerState,
+}
+
+pub(super) struct TurnContext<'a> {
+    pub(super) broker: Option<&'a DecisionBroker>,
+    pub(super) cancellation: &'a CancellationToken,
+    pub(super) steer_tx: &'a Option<mpsc::UnboundedSender<SteerOutcome>>,
+    pub(super) version: Version,
+}
+
+pub(super) struct TurnIo<'a, F>
+where
+    F: AsyncFnMut(Value) -> anyhow::Result<()>,
+{
+    pub(super) pending_replies: &'a mut FuturesUnordered<PendingDecision>,
+    pub(super) on_update: &'a mut F,
+}
+
+pub(super) enum PromptEvent {
+    Message(RpcMessage),
+    Ignored,
+    Steer(String),
+    SteerClosed,
+    CancelRequested,
+    CancelDeadline,
+    SteerDeadline,
+}
+
+pub(super) struct AgentRequest {
+    pub(super) id: Value,
+    pub(super) method: String,
+    pub(super) params: Value,
+}
+
+impl Session {
+    pub(super) async fn next_prompt_event(
+        &mut self,
+        pending_replies: &mut FuturesUnordered<PendingDecision>,
+        steer_rx: &mut Option<&mut mpsc::UnboundedReceiver<String>>,
+        context: &TurnContext<'_>,
+        runtime: &TurnRuntime,
+    ) -> anyhow::Result<PromptEvent> {
+        let event = tokio::select! {
+            message = self.peer.receive() => PromptEvent::Message(message?),
+            reply = pending_replies.next(), if !pending_replies.is_empty() => {
+                if let Some(reply) = reply.transpose()?.flatten() {
+                    self.peer.send(reply).await?;
+                }
+                PromptEvent::Ignored
+            }
+            steer_text = async {
+                if let Some(receiver) = steer_rx.as_mut() {
+                    receiver.recv().await
+                } else {
+                    std::future::pending().await
+                }
+            } => {
+                match steer_text {
+                    Some(text) => PromptEvent::Steer(text),
+                    None => PromptEvent::SteerClosed,
+                }
+            }
+            _ = context.cancellation.cancelled(), if !runtime.cancel_requested => {
+                PromptEvent::CancelRequested
+            }
+            _ = async {
+                if let Some(deadline) = runtime.cancel_deadline {
+                    sleep_until(deadline).await;
+                }
+            }, if runtime.cancel_deadline.is_some() => {
+                PromptEvent::CancelDeadline
+            }
+            _ = async {
+                if let Some(deadline) = runtime.steer.deadline() {
+                    sleep_until(deadline).await;
+                }
+            }, if runtime.steer.deadline().is_some() => {
+                PromptEvent::SteerDeadline
+            }
+        };
+        Ok(event)
+    }
+
+}
+
+pub(super) fn prompt_response_effect(
+    runtime: &mut TurnRuntime,
+    version: Version,
+    outcome: Result<Value, rpc::RpcError>,
+) -> anyhow::Result<Option<TurnOutcome>> {
+    match outcome {
+        Ok(result) => {
+            if version == Version::V1 {
+                return match result.get("stopReason").and_then(Value::as_str) {
+                    Some("cancelled") => Ok(Some(TurnOutcome::Cancelled)),
+                    Some("error") => {
+                        Err(DriverError::transient(t!(AGENT_STOPPED_WITH_ERROR).to_string()))
+                    }
+                    Some("refusal") => {
+                        Err(DriverError::transient(t!(AGENT_REFUSED_PROMPT).to_string()))
+                    }
+                    _ => Ok(Some(TurnOutcome::Finished)),
+                };
+            }
+            runtime.acknowledged = true;
+        }
+        Err(error) => {
+            if runtime.cancel_requested && error.code == -32800 {
+                if version == Version::V1 || !runtime.prompt_evidence {
+                    return Ok(Some(TurnOutcome::Cancelled));
+                }
+                runtime.acknowledged = true;
+            } else {
+                return Err(DriverError::transient(crate::peer::format_rpc_error(
+                    &error,
+                )));
+            }
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn record_failure_notice(runtime: &mut TurnRuntime, update: &Value) {
+    if let Some(notice) = failure_notice(update)
+        && !runtime.failure_notices.iter().any(|existing| existing == &notice)
+    {
+        runtime.failure_notices.push(notice);
+        if runtime.failure_notices.len() > 4 {
+            runtime.failure_notices.remove(0);
+        }
+    }
+}
+
+pub(super) fn apply_state_update(runtime: &mut TurnRuntime, update: &Value) -> anyhow::Result<()> {
+    match update.get("state").and_then(Value::as_str) {
+        Some("running" | "requires_action") => {
+            runtime.prompt_evidence = true;
+        }
+        Some("idle")
+            if matches!(
+                update.get("stopReason").and_then(Value::as_str),
+                Some("error" | "refusal")
+            ) =>
+        {
+            let stop_reason = update
+                .get("stopReason")
+                .and_then(Value::as_str)
+                .unwrap_or("error");
+            let fallback = if stop_reason == "refusal" {
+                t!(AGENT_REFUSED_PROMPT).to_string()
+            } else {
+                t!(AGENT_PROMPT_ERROR).to_string()
+            };
+            return Err(DriverError::transient(stop_failure_detail(
+                update,
+                &runtime.failure_notices,
+                fallback,
+            )));
+        }
+        Some("idle") if runtime.prompt_evidence => {
+            match update.get("stopReason").and_then(Value::as_str) {
+                Some("cancelled") => {
+                    runtime.completion = Some(TurnOutcome::Cancelled);
+                }
+                Some(_) | None => {
+                    runtime.completion = Some(TurnOutcome::Finished);
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn failure_notice(update: &Value) -> Option<String> {
+    if update.get("sessionUpdate").and_then(Value::as_str) != Some("notice") {
+        return None;
+    }
+    if update.get("severity").and_then(Value::as_str) == Some("info") {
+        return None;
+    }
+    let title = update
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if title.is_empty() {
+        return None;
+    }
+    let description = update
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if description.is_empty() {
+        Some(title.to_owned())
+    } else {
+        Some(format!("{title} — {description}"))
+    }
+}
+
+fn stop_failure_detail(update: &Value, notices: &[String], fallback: String) -> String {
+    if let Some(notice) = notices.last() {
+        return notice.clone();
+    }
+    if let Some(error) = update.get("error")
+        && let Ok(error) = serde_json::from_value::<rpc::RpcError>(error.clone())
+    {
+        return crate::peer::format_rpc_error(&error);
+    }
+    fallback
+}
+
+pub(super) fn is_prompt_evidence(kind: &str) -> bool {
+    matches!(
+        kind,
+        "user_message"
+            | "user_message_chunk"
+            | "agent_message"
+            | "agent_message_chunk"
+            | "agent_thought"
+            | "agent_thought_chunk"
+            | "tool_call"
+            | "tool_call_update"
+            | "tool_call_content_chunk"
+            | "terminal_update"
+            | "terminal_output_chunk"
+            | "plan_update"
+            | "plan_removed"
+    )
+}

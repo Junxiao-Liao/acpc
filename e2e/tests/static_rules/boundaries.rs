@@ -418,7 +418,7 @@ fn sqlite_hygiene_violations(root: &Path) -> Vec<String> {
         }
     }
     for relative in [
-        "core/src/local_events/database.rs",
+        "core/src/local_events/database/mod.rs",
         "host-server/src/cloud_catalog/store.rs",
     ] {
         let path = join_relative(root, relative);

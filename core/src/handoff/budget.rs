@@ -109,6 +109,12 @@ fn normalize(artifact: &mut HandoffArtifact) {
 }
 
 fn trim_once(artifact: &mut HandoffArtifact) -> bool {
+    trim_workspace_and_messages(artifact)
+        || trim_structured_sections(artifact)
+        || degrade_sections(artifact)
+}
+
+fn trim_workspace_and_messages(artifact: &mut HandoffArtifact) -> bool {
     if let Some(diff) = artifact.workspace_diff_summary.as_mut()
         && truncate_text(diff, 768)
     {
@@ -151,6 +157,10 @@ fn trim_once(artifact: &mut HandoffArtifact) -> bool {
     }) {
         return true;
     }
+    false
+}
+
+fn trim_structured_sections(artifact: &mut HandoffArtifact) -> bool {
     if artifact.decisions.len() > 4 {
         artifact.decisions.truncate(4);
         return true;
@@ -213,6 +223,10 @@ fn trim_once(artifact: &mut HandoffArtifact) -> bool {
     if artifact.objective.as_mut().is_some_and(|objective| truncate_text(objective, 320)) {
         return true;
     }
+    false
+}
+
+fn degrade_sections(artifact: &mut HandoffArtifact) -> bool {
     if artifact.workspace_diff_summary.take().is_some() {
         return true;
     }

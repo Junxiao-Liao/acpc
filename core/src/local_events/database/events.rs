@@ -1,0 +1,182 @@
+use super::*;
+
+impl LocalEventStore {
+    pub async fn append(
+        &self,
+        logical_session_id: Uuid,
+        event: Event,
+    ) -> anyhow::Result<SessionEvent> {
+        let mut events = self.append_batch(logical_session_id, vec![event]).await?;
+        events
+            .pop()
+            .ok_or_else(|| anyhow!("event batch did not return an event"))
+    }
+
+    pub async fn append_batch(
+        &self,
+        logical_session_id: Uuid,
+        events: Vec<Event>,
+    ) -> anyhow::Result<Vec<SessionEvent>> {
+        ensure!(
+            events
+                .iter()
+                .all(|event| !matches!(event, Event::SessionCreated)),
+            "SessionCreated is only written by create"
+        );
+        let committed = writer::send_boundary(&self.writer_tx, logical_session_id, events)
+            .await
+            .map_err(|error| DriverError::history_write_failed(format!("{error:#}")))?;
+        if self.data_dir.is_some()
+            && committed.iter().any(|event| {
+                matches!(
+                    event.event,
+                    Event::PromptFinished { .. }
+                        | Event::PromptCancelled { .. }
+                        | Event::PromptFailed { .. }
+                )
+            })
+        {
+            self.schedule_checkpoint(logical_session_id);
+        }
+        Ok(committed)
+    }
+
+    pub(super) fn schedule_checkpoint(&self, logical_session_id: Uuid) {
+        if self.data_dir.is_none() {
+            return;
+        }
+        let start = {
+            let mut schedules = self
+                .checkpoint_schedules
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let schedule = schedules.entry(logical_session_id).or_default();
+            if schedule.running {
+                schedule.pending = true;
+                false
+            } else {
+                schedule.running = true;
+                true
+            }
+        };
+        if !start {
+            return;
+        }
+        let store = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let _ = store.advance_checkpoint(logical_session_id).await;
+                let rerun = {
+                    let mut schedules = store
+                        .checkpoint_schedules
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if schedules
+                        .get_mut(&logical_session_id)
+                        .is_some_and(|schedule| std::mem::take(&mut schedule.pending))
+                    {
+                        true
+                    } else {
+                        schedules.remove(&logical_session_id);
+                        false
+                    }
+                };
+                if !rerun {
+                    break;
+                }
+            }
+        });
+    }
+
+    pub(crate) fn writer_failure_watch(
+        &self,
+        logical_session_id: Uuid,
+    ) -> tokio::sync::watch::Receiver<Option<String>> {
+        self.write_shared.failure_watch(logical_session_id)
+    }
+
+    pub(crate) async fn writer_fatal_error(&self, logical_session_id: Uuid) -> Option<String> {
+        self.write_shared.poison_error(logical_session_id).await
+    }
+
+    pub(crate) async fn enqueue_update(
+        &self,
+        logical_session_id: Uuid,
+        event: Event,
+    ) -> anyhow::Result<()> {
+        writer::send_coalesced(
+            &self.writer_tx,
+            &self.write_shared,
+            logical_session_id,
+            event,
+        )
+        .await
+        .map_err(|error| DriverError::history_write_failed(format!("{error:#}")))
+    }
+
+    pub async fn subscribe(
+        &self,
+        logical_session_id: Uuid,
+        after_seq: i64,
+    ) -> anyhow::Result<EventSubscription> {
+        ensure!(after_seq >= 0, "subscription cursor must not be negative");
+        let receiver = self
+            .write_shared
+            .broadcast_sender(logical_session_id)
+            .subscribe();
+        let head = self.head(logical_session_id).await?;
+        ensure!(
+            after_seq <= head,
+            "subscription cursor is ahead of committed history"
+        );
+        let mut subscription =
+            EventSubscription::new(self.clone(), logical_session_id, after_seq, receiver)?;
+        subscription.fill_initial(head);
+        Ok(subscription)
+    }
+
+    pub async fn head(&self, logical_session_id: Uuid) -> anyhow::Result<i64> {
+        let mut db = self.db.clone();
+        let key = logical_session_id.to_string();
+        ensure!(
+            session_exists(&mut db, &key).await?,
+            "unknown logical session"
+        );
+        latest_seq(&mut db, &key).await
+    }
+
+    pub async fn replay(
+        &self,
+        logical_session_id: Uuid,
+        after_seq: i64,
+    ) -> anyhow::Result<Vec<SessionEvent>> {
+        ensure!(after_seq >= 0, "replay cursor must not be negative");
+        let mut db = self.db.clone();
+        let key = logical_session_id.to_string();
+        ensure!(
+            session_exists(&mut db, &key).await?,
+            "unknown logical session"
+        );
+        let rows = orm::SessionEventRow::filter(
+            orm::SessionEventRow::fields()
+                .logical_session_id()
+                .eq(&key)
+                .and(orm::SessionEventRow::fields().seq().gt(after_seq)),
+        )
+        .order_by(orm::SessionEventRow::fields().seq().asc())
+        .limit(256)
+        .exec(&mut db)
+        .await?;
+        let mut events = Vec::with_capacity(rows.len());
+        for row in rows {
+            let event: Event = serde_json::from_str(&row.payload)
+                .map_err(|_| anyhow!("stored session event is invalid"))?;
+            events.push(SessionEvent {
+                logical_session_id,
+                seq: row.seq,
+                event,
+            });
+        }
+        Ok(events)
+    }
+}

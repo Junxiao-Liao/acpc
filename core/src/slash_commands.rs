@@ -145,22 +145,16 @@ fn candidate_output(candidate: Candidate, key_index: usize) -> SlashCommandMatch
     }
 }
 
-pub fn match_slash_commands(
-    input: &str,
-    builtins: &[SlashCommandSpec],
-    harness_commands: &[SessionCommand],
-    harness_slug: &str,
-) -> Vec<SlashCommandMatch> {
-    if !input.starts_with('/') || input.chars().any(char::is_whitespace) {
-        return Vec::new();
-    }
-    let query = input.trim_start_matches('/').to_lowercase();
-    let harness = harness_slug.trim().trim_start_matches('/');
+fn collect_builtin_names(builtins: &[SlashCommandSpec]) -> Vec<String> {
     let mut builtin_names = Vec::new();
     for spec in builtins {
         builtin_names.push(bare_name(&spec.name));
         builtin_names.extend(spec.aliases.iter().map(|alias| bare_name(alias)));
     }
+    builtin_names
+}
+
+fn builtin_candidates(builtins: &[SlashCommandSpec]) -> Vec<Candidate> {
     let mut candidates = Vec::new();
     for (index, spec) in builtins.iter().enumerate() {
         let name = token_name(&spec.name);
@@ -188,6 +182,15 @@ pub fn match_slash_commands(
             builtin: true,
         });
     }
+    candidates
+}
+
+fn harness_candidates(
+    harness_commands: &[SessionCommand],
+    harness: &str,
+    builtin_names: &[String],
+) -> Vec<Candidate> {
+    let mut candidates = Vec::new();
     let mut seen_harness = Vec::new();
     for (index, command) in harness_commands.iter().enumerate() {
         let name = token_name(&command.name);
@@ -228,6 +231,23 @@ pub fn match_slash_commands(
             builtin: false,
         });
     }
+    candidates
+}
+
+pub fn match_slash_commands(
+    input: &str,
+    builtins: &[SlashCommandSpec],
+    harness_commands: &[SessionCommand],
+    harness_slug: &str,
+) -> Vec<SlashCommandMatch> {
+    if !input.starts_with('/') || input.chars().any(char::is_whitespace) {
+        return Vec::new();
+    }
+    let query = input.trim_start_matches('/').to_lowercase();
+    let harness = harness_slug.trim().trim_start_matches('/');
+    let builtin_names = collect_builtin_names(builtins);
+    let mut candidates = builtin_candidates(builtins);
+    candidates.extend(harness_candidates(harness_commands, harness, &builtin_names));
     if query.is_empty() {
         return candidates
             .into_iter()

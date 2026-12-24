@@ -1,0 +1,151 @@
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use acpc_protocol::capabilities::SessionControls;
+use acpc_protocol::negotiation::{Negotiated, Version};
+use acpc_protocol::rpc::{self, RpcMessage};
+use anyhow::ensure;
+use futures_util::stream::{FuturesUnordered, StreamExt};
+use rust_i18n::t;
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::{Instant, sleep_until, timeout, timeout_at};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::approvals::DecisionBroker;
+use crate::approvals::broker::ApprovalOpening;
+use crate::approvals::elicitation_request::{cancel_reply, invalid_params, parse_form};
+use crate::driver_error::DriverError;
+use crate::orchestration::control::{SessionDelegation, SubagentControl};
+use crate::peer::{Peer, reject_agent_request};
+use crate::session_delegation::{delegation_permission_reply, redacted_delegation_params};
+use crate::turn_queue::TurnOutcome;
+use strings::{
+    AGENT_PROMPT_ERROR, AGENT_REFUSED_PROMPT, AGENT_STOPPED_WITH_ERROR,
+    CANCELLED_PROMPT_UNFINISHED, PROMPT_CANCEL_SEND_TIMED_OUT, PROMPT_CANCEL_TIMED_OUT,
+    PROMPT_CANCELLED, PROMPT_EMPTY, PROMPT_FAILED, UNSUPPORTED_CLIENT_RPC,
+};
+
+mod strings;
+
+mod cancel;
+mod prompt;
+mod steer;
+mod turn;
+
+const STEER_RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Debug)]
+pub(crate) enum SteerOutcome {
+    Accepted(String),
+    Idle(String),
+    Rejected(String),
+}
+
+pub(crate) struct PromptSteering {
+    pub(crate) requests: mpsc::UnboundedReceiver<String>,
+    pub(crate) outcomes: mpsc::UnboundedSender<SteerOutcome>,
+}
+
+impl PromptSteering {
+    pub(crate) fn new(
+        requests: mpsc::UnboundedReceiver<String>,
+        outcomes: mpsc::UnboundedSender<SteerOutcome>,
+    ) -> Self {
+        Self { requests, outcomes }
+    }
+}
+
+pub struct Session {
+    pub(crate) peer: Peer,
+    pub negotiated: Negotiated,
+    pub native_id: String,
+    pub(crate) scope: Uuid,
+    forms: bool,
+    pub(crate) controls: SessionControls,
+    pub(crate) delegation: Option<SessionDelegation>,
+    pub(crate) approval_policy: Option<String>,
+}
+
+impl Session {
+    pub(crate) fn new(peer: Peer, negotiated: Negotiated, native_id: String, forms: bool) -> Self {
+        Self {
+            peer,
+            negotiated,
+            native_id,
+            scope: Uuid::new_v4(),
+            forms,
+            controls: SessionControls::default(),
+            delegation: None,
+            approval_policy: None,
+        }
+    }
+
+    pub(crate) fn with_controls(mut self, response: &Value) -> Self {
+        self.controls.apply_session_response(response);
+        self
+    }
+
+    pub(crate) fn with_control_updates(mut self, updates: &[Value]) -> Self {
+        for update in updates {
+            self.controls.apply_session_update(update);
+        }
+        self
+    }
+
+    pub fn controls(&self) -> &SessionControls {
+        &self.controls
+    }
+
+    pub(crate) fn uses_forms(&self) -> bool {
+        self.forms
+    }
+
+    pub fn approval_policy(&self) -> Option<&str> {
+        self.approval_policy.as_deref()
+    }
+
+    pub(crate) fn attach_delegation(&mut self, delegation: SessionDelegation) {
+        self.delegation = Some(delegation);
+    }
+
+    pub(crate) fn detach_delegation(&mut self) {
+        self.delegation = None;
+    }
+
+    pub async fn receive_idle_update(&mut self) -> anyhow::Result<Option<Value>> {
+        match self.peer.receive().await? {
+            RpcMessage::Notification { method, params }
+                if method == "session/update"
+                    && params.get("sessionId").and_then(Value::as_str)
+                        == Some(self.native_id.as_str()) =>
+            {
+                let Some(update) = params.get("update").filter(|value| value.is_object()) else {
+                    return Ok(None);
+                };
+                self.controls.apply_session_update(update);
+                Ok(Some(update.clone()))
+            }
+            RpcMessage::Request { id, method, .. } => {
+                reject_agent_request(&self.peer, id, &method).await?;
+                Ok(None)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn delegation_control(&self) -> Option<SubagentControl> {
+        self.delegation
+            .as_ref()
+            .map(|delegation| delegation.control())
+    }
+
+    pub async fn shutdown(self) {
+        if let Some(control) = self.delegation_control() {
+            control.shutdown_children().await;
+        }
+        self.peer.shutdown().await;
+    }
+}
+

@@ -1,0 +1,175 @@
+use super::*;
+
+impl ValidatedForm {
+    pub(crate) fn valid_content(&self, content: &Map<String, Value>) -> bool {
+        self.content_error(content).is_none()
+    }
+
+    pub(crate) fn content_error(&self, content: &Map<String, Value>) -> Option<(String, String)> {
+        let serialized = serde_json::to_vec(content).ok()?;
+        if serialized.len() > MAX_RESPONSE_BYTES {
+            return Some((
+                "answer".to_owned(),
+                t!(ANSWER_RESPONSE_LIMIT, max = MAX_RESPONSE_BYTES).to_string(),
+            ));
+        }
+        for key in content.keys() {
+            if !self
+                .fields
+                .iter()
+                .any(|field| field.name.as_str() == key.as_str())
+            {
+                let known = self
+                    .fields
+                    .iter()
+                    .map(|field| field.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Some((key.clone(), t!(UNKNOWN_FIELD, known = known).to_string()));
+            }
+        }
+        for field in &self.fields {
+            match content.get(&field.name) {
+                None => {
+                    if field.required {
+                        let satisfied_by_other = !field.choices.is_empty()
+                            && matching_companion(&self.fields, &field.name, true).is_some_and(
+                                |companion| non_empty_string(content, &companion.name).is_some(),
+                            );
+                        if !satisfied_by_other {
+                            return Some((
+                                field.name.clone(),
+                                t!(MISSING_REQUIRED_FIELD).to_string(),
+                            ));
+                        }
+                    }
+                }
+                Some(Value::Null) => {
+                    return Some((field.name.clone(), t!(FIELD_NOT_NULL).to_string()));
+                }
+                Some(value) if !field.valid_value(value) => {
+                    return Some((
+                        field.name.clone(),
+                        t!(FIELD_INVALID, expectation = field.expectation()).to_string(),
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+        None
+    }
+}
+
+impl FieldKind {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::String => "string",
+            Self::Integer => "integer",
+            Self::Number => "number",
+            Self::Boolean => "boolean",
+            Self::Array => "array",
+        }
+    }
+}
+
+impl FormField {
+    pub(super) fn expectation(&self) -> String {
+        let kind = self.kind.name();
+        if self.choices.is_empty() {
+            return kind.to_owned();
+        }
+        let options = self
+            .choices
+            .iter()
+            .map(|choice| choice.value.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        match self.kind {
+            FieldKind::Array => format!("{kind} of: {options}"),
+            _ => format!("{kind}, one of: {options}"),
+        }
+    }
+
+    pub(super) fn valid_value(&self, value: &Value) -> bool {
+        match self.kind {
+            FieldKind::String => {
+                let Some(text) = value.as_str() else {
+                    return false;
+                };
+                if text.len() > MAX_STRING_BYTES {
+                    return false;
+                }
+                let length = text.chars().count();
+                if self.string_minimum.is_some_and(|minimum| length < minimum)
+                    || self.string_maximum.is_some_and(|maximum| length > maximum)
+                {
+                    return false;
+                }
+                self.choices.is_empty()
+                    || self
+                        .choices
+                        .iter()
+                        .any(|choice| choice.value.as_str() == text)
+            }
+            FieldKind::Integer => {
+                let Some(number) = numeric(value).filter(|number| {
+                    number.fract() == 0.0 && number.abs() <= MAX_SAFE_BINARY64_INTEGER
+                }) else {
+                    return false;
+                };
+                numeric_bounds(number, self.number_minimum, self.number_maximum)
+            }
+            FieldKind::Number => {
+                let Some(number) = numeric(value) else {
+                    return false;
+                };
+                numeric_bounds(number, self.number_minimum, self.number_maximum)
+            }
+            FieldKind::Boolean => value.is_boolean(),
+            FieldKind::Array => {
+                let Some(items) = value.as_array() else {
+                    return false;
+                };
+                if self
+                    .items_minimum
+                    .is_some_and(|minimum| items.len() < minimum)
+                    || self
+                        .items_maximum
+                        .is_some_and(|maximum| items.len() > maximum)
+                {
+                    return false;
+                }
+                let mut selected = HashSet::new();
+                items.iter().all(|item| {
+                    let Some(text) = item.as_str() else {
+                        return false;
+                    };
+                    selected.insert(text)
+                        && self
+                            .choices
+                            .iter()
+                            .any(|choice| choice.value.as_str() == text)
+                })
+            }
+        }
+    }
+}
+
+fn numeric(value: &Value) -> Option<f64> {
+    if let Some(integer) = value.as_i64()
+        && integer.unsigned_abs() > MAX_SAFE_BINARY64_INTEGER as u64
+    {
+        return None;
+    }
+    if let Some(integer) = value.as_u64()
+        && integer > MAX_SAFE_BINARY64_INTEGER as u64
+    {
+        return None;
+    }
+    value.as_f64().filter(|number| number.is_finite())
+}
+
+fn numeric_bounds(value: f64, minimum: Option<f64>, maximum: Option<f64>) -> bool {
+    minimum.is_none_or(|minimum| value >= minimum) && maximum.is_none_or(|maximum| value <= maximum)
+}
+

@@ -117,12 +117,11 @@ fn command_grant_key(command: &str) -> Option<SessionGrantKey> {
     })
 }
 
-pub(super) fn parse_request(
-    rpc_id: Value,
+fn request_subject(
     params: &Value,
     version: Version,
-) -> Option<PermissionRequest> {
-    let (tool_call, raw_title) = match version {
+) -> (Option<&serde_json::Map<String, Value>>, Option<&str>) {
+    match version {
         Version::V1 => {
             let tool_call = params.get("toolCall").and_then(Value::as_object);
             let raw_title = tool_call
@@ -155,18 +154,16 @@ pub(super) fn parse_request(
             let tool_call = tool_call.or_else(|| params.get("toolCall").and_then(Value::as_object));
             (tool_call, raw_title)
         }
-    };
-    let title: String = raw_title
-        .unwrap_or_default()
-        .chars()
-        .filter(|character| !character.is_control())
-        .take(200)
-        .collect();
-    let title = if title.trim().is_empty() {
-        t!(PERMISSION_REQUESTED).to_string()
-    } else {
-        title
-    };
+    }
+}
+
+struct ParsedOptions {
+    allow_once: Option<String>,
+    allow_always: Option<String>,
+    reject_once: Option<String>,
+}
+
+fn parse_options(params: &Value) -> Option<ParsedOptions> {
     let options = params.get("options")?.as_array()?;
     if options.len() > 32 {
         return None;
@@ -194,8 +191,34 @@ pub(super) fn parse_request(
             _ => {}
         }
     }
-    let allow_always = allow_fallback;
-    let reject_once = reject_once.or(reject_fallback);
+    Some(ParsedOptions {
+        allow_once,
+        allow_always: allow_fallback,
+        reject_once: reject_once.or(reject_fallback),
+    })
+}
+
+pub(super) fn parse_request(
+    rpc_id: Value,
+    params: &Value,
+    version: Version,
+) -> Option<PermissionRequest> {
+    let (tool_call, raw_title) = request_subject(params, version);
+    let title: String = raw_title
+        .unwrap_or_default()
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(200)
+        .collect();
+    let title = if title.trim().is_empty() {
+        t!(PERMISSION_REQUESTED).to_string()
+    } else {
+        title
+    };
+    let parsed_options = parse_options(params)?;
+    let allow_once = parsed_options.allow_once;
+    let allow_always = parsed_options.allow_always;
+    let reject_once = parsed_options.reject_once;
     let grant_key = grant_key_for(tool_call, params, version);
     let workspace_edit = is_workspace_edit(tool_call);
     let tool_call_value = tool_call.map(|map| Value::Object(map.clone()));

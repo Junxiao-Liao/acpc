@@ -211,7 +211,7 @@ struct TurnAssembly {
     answers: Vec<String>,
 }
 
-pub fn render_verbatim(events: &[Event], budget_chars: usize) -> String {
+fn assemble_turns(events: &[Event]) -> Vec<TurnAssembly> {
     let mut turns: Vec<TurnAssembly> = Vec::new();
     let mut current = TurnAssembly::default();
     let mut open = false;
@@ -288,6 +288,11 @@ pub fn render_verbatim(events: &[Event], budget_chars: usize) -> String {
     if open {
         turns.push(std::mem::take(&mut current));
     }
+    turns
+}
+
+pub fn render_verbatim(events: &[Event], budget_chars: usize) -> String {
+    let turns = assemble_turns(events);
 
     let mut sections: Vec<String> = Vec::new();
     for (idx, turn) in turns.iter().enumerate() {

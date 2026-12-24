@@ -16,7 +16,7 @@ use crate::model_effort::{
     apply_thought_level_if_available, restore_remembered_thought_level_for_tier,
 };
 use crate::native_connection::NativeConnection;
-use crate::orchestration::{OrchestrationTier, open_delegated_connection};
+use crate::orchestration::{OrchestrationTier, SessionDelegation, open_delegated_connection};
 use crate::peer::Peer;
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::Session;
@@ -75,7 +75,62 @@ pub(crate) async fn stage_switch(
     }
     let handoff = format_handoff(&artifact, summary.as_deref())?;
     let wire_cwd = target.wire_cwd(local_cwd)?.to_owned();
-    let (connection, delegation) = match orchestration.as_ref() {
+    let (connection, delegation) = open_target_connection(
+        target,
+        local_cwd,
+        orchestration.as_ref(),
+    )
+    .await?;
+    let capabilities = connection.capabilities();
+    let additional_directories = if capabilities.additional_directories {
+        match target_directories(registry, local_cwd).await {
+            Ok(directories) => directories,
+            Err(error) => {
+                connection.shutdown().await;
+                return Err(error);
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    let mut session = start_handoff_session(
+        connection,
+        delegation,
+        &wire_cwd,
+        &handoff,
+        &additional_directories,
+    )
+    .await?;
+    let requested_model = match apply_target_configuration(&mut session, store, target, to_harness).await {
+        Ok(model) => model,
+        Err(error) => {
+            session.shutdown().await;
+            return Err(error);
+        }
+    };
+    let active_model = session.controls().current_model.clone().or(requested_model);
+    let events = vec![
+        Event::HandoffCompiled {
+            from_harness: source.harness_id.to_owned(),
+            to_harness: to_harness.to_owned(),
+            summarized,
+        },
+        Event::HarnessBound {
+            harness_id: to_harness.to_owned(),
+            native_session_id: session.native_id.clone(),
+            cwd: Some(wire_cwd),
+            model_id: active_model,
+        },
+    ];
+    Ok((session, events))
+}
+
+async fn open_target_connection(
+    target: &crate::registry::Harness,
+    local_cwd: &Path,
+    orchestration: Option<&ActiveOrchestration>,
+) -> anyhow::Result<(NativeConnection, Option<SessionDelegation>)> {
+    match orchestration {
         Some(active) => {
             let (connection, delegation) =
                 open_delegated_connection(target, local_cwd, active, OrchestrationTier::Lead, true)
@@ -89,34 +144,32 @@ pub(crate) async fn stage_switch(
                 None,
             )
         }
-    };
+    }
+}
+
+async fn start_handoff_session(
+    connection: NativeConnection,
+    delegation: Option<SessionDelegation>,
+    wire_cwd: &str,
+    handoff: &str,
+    additional_directories: &[String],
+) -> anyhow::Result<Session> {
     let capabilities = connection.capabilities();
-    let additional_directories = if capabilities.additional_directories {
-        match target_directories(registry, local_cwd).await {
-            Ok(directories) => directories,
-            Err(error) => {
-                connection.shutdown().await;
-                return Err(error);
-            }
-        }
-    } else {
-        Vec::new()
-    };
     let mut session = if capabilities.system_prompt {
         match delegation {
             Some(delegation) => {
                 connection
                     .new_session_with_context_and_delegation(
-                        &wire_cwd,
-                        Some(&handoff),
-                        &additional_directories,
+                        wire_cwd,
+                        Some(handoff),
+                        additional_directories,
                         delegation,
                     )
                     .await?
             }
             None => {
                 connection
-                    .new_session_with_context(&wire_cwd, Some(&handoff), &additional_directories)
+                    .new_session_with_context(wire_cwd, Some(handoff), additional_directories)
                     .await?
             }
         }
@@ -125,16 +178,16 @@ pub(crate) async fn stage_switch(
             Some(delegation) => {
                 connection
                     .new_session_with_context_and_delegation(
-                        &wire_cwd,
+                        wire_cwd,
                         None,
-                        &additional_directories,
+                        additional_directories,
                         delegation,
                     )
                     .await?
             }
             None => {
                 connection
-                    .new_session_with_context(&wire_cwd, None, &additional_directories)
+                    .new_session_with_context(wire_cwd, None, additional_directories)
                     .await?
             }
         };
@@ -144,9 +197,9 @@ pub(crate) async fn stage_switch(
             .filter(|delegation| delegation.bootstrap_pending)
         {
             Some(delegation) => {
-                crate::orchestration::policy::first_prompt(&delegation.instructions, &handoff)?
+                crate::orchestration::policy::first_prompt(&delegation.instructions, handoff)?
             }
-            None => handoff.clone(),
+            None => handoff.to_owned(),
         };
         let result = {
             let prompt: Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> = Box::pin(
@@ -163,6 +216,16 @@ pub(crate) async fn stage_switch(
         }
         session
     };
+    Ok(session)
+
+}
+
+async fn apply_target_configuration(
+    session: &mut Session,
+    store: &LocalEventStore,
+    target: &crate::registry::Harness,
+    to_harness: &str,
+) -> anyhow::Result<Option<String>> {
     if !session.controls().models.is_empty() {
         let _ = store
             .replace_harness_models(to_harness, session.controls().models.clone())
@@ -176,7 +239,7 @@ pub(crate) async fn stage_switch(
         )
         .await;
     }
-    crate::model_effort::record_session_model_effort_options(&session, store, to_harness).await;
+    crate::model_effort::record_session_model_effort_options(session, store, to_harness).await;
     let settings = store.load_settings().await.ok();
     let resolution = resolve_tier_model(
         store,
@@ -197,15 +260,15 @@ pub(crate) async fn stage_switch(
     if let Some(model_id) = requested_model.as_deref()
         && session.set_model(model_id).await.is_ok()
     {
-        crate::model_effort::record_session_model_effort_options(&session, store, to_harness).await;
+        crate::model_effort::record_session_model_effort_options(session, store, to_harness).await;
     }
     let applied_effort = match resolution.effort.as_deref() {
-        Some(level) => apply_thought_level_if_available(&mut session, level).await,
+        Some(level) => apply_thought_level_if_available(session, level).await,
         None => false,
     };
     if !applied_effort {
         restore_remembered_thought_level_for_tier(
-            &mut session,
+            session,
             store,
             to_harness,
             requested_model.as_deref(),
@@ -217,25 +280,11 @@ pub(crate) async fn stage_switch(
         && !settings.approval_mode.trim().is_empty()
     {
         if let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
-            session.shutdown().await;
             return Err(error);
         }
     }
-    let active_model = session.controls().current_model.clone().or(requested_model);
-    let events = vec![
-        Event::HandoffCompiled {
-            from_harness: source.harness_id.to_owned(),
-            to_harness: to_harness.to_owned(),
-            summarized,
-        },
-        Event::HarnessBound {
-            harness_id: to_harness.to_owned(),
-            native_session_id: session.native_id.clone(),
-            cwd: Some(wire_cwd),
-            model_id: active_model,
-        },
-    ];
-    Ok((session, events))
+    Ok(requested_model)
+
 }
 
 pub(crate) async fn record_switch(
