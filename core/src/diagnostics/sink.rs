@@ -1,19 +1,15 @@
 use std::fs::File;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 pub(super) const MAX_ACTIVE_BYTES: u64 = 2 * 1024 * 1024;
 const ROTATED_BACKUPS: usize = 2;
-const BUFFER_BYTES: usize = 8 * 1024;
-const FLUSH_INTERVAL: Duration = Duration::from_millis(250);
 
 pub(super) struct JsonlSink {
     path: PathBuf,
-    file: BufWriter<File>,
+    file: File,
     bytes: u64,
     max_active_bytes: u64,
-    last_flush: Instant,
 }
 
 fn max_active_bytes() -> u64 {
@@ -37,42 +33,24 @@ impl JsonlSink {
         let bytes = file.metadata().map_or(0, |meta| meta.len());
         Ok(Self {
             path: path.to_path_buf(),
-            file: BufWriter::with_capacity(BUFFER_BYTES, file),
+            file,
             bytes,
             max_active_bytes: max_active_bytes.max(1024),
-            last_flush: Instant::now(),
         })
     }
 
     pub(super) fn write_line(&mut self, line: &str) -> io::Result<()> {
-        let incoming = line.len() as u64 + 1;
+        let entry = format!("{line}\n");
+        let incoming = entry.len() as u64;
         if self.bytes > 0 && self.bytes + incoming > self.max_active_bytes {
             self.rotate()?;
         }
-        if let Err(error) = self.file.write_all(line.as_bytes()) {
-            self.flush_after_error();
-            return Err(error);
-        }
-        if let Err(error) = self.file.write_all(b"\n") {
-            self.flush_after_error();
-            return Err(error);
-        }
+        self.file.write_all(entry.as_bytes())?;
         self.bytes += incoming;
-        if self.last_flush.elapsed() >= FLUSH_INTERVAL {
-            self.file.flush()?;
-            self.last_flush = Instant::now();
-        }
         Ok(())
     }
 
-    fn flush_after_error(&mut self) {
-        let _ = self.file.flush();
-        self.last_flush = Instant::now();
-    }
-
     fn rotate(&mut self) -> io::Result<()> {
-        self.file.flush()?;
-        self.last_flush = Instant::now();
         for index in (1..=ROTATED_BACKUPS).rev() {
             let source = rotated_path(&self.path, index - 1);
             let target = rotated_path(&self.path, index);
@@ -80,15 +58,9 @@ impl JsonlSink {
                 let _ = std::fs::rename(&source, &target);
             }
         }
-        self.file = BufWriter::with_capacity(BUFFER_BYTES, open_private_append(&self.path)?);
+        self.file = open_private_append(&self.path)?;
         self.bytes = 0;
         Ok(())
-    }
-}
-
-impl Drop for JsonlSink {
-    fn drop(&mut self) {
-        let _ = self.file.flush();
     }
 }
 
