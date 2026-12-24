@@ -1,7 +1,7 @@
 use rust_i18n::t;
 
 use crate::strings::commands;
-use crate::tui_app::commands::resolve_slash_command;
+use crate::tui_app::commands::{SlashMatch, harness_qualified_submission, resolve_slash_command};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{ToastKind, TuiState};
@@ -65,16 +65,56 @@ fn dispatch_theme(state: &mut TuiState, arg: &str) -> UiAction {
     UiAction::None
 }
 
+pub fn record_prompt_history(state: &mut TuiState, text: &str) {
+    if state.history.last().map(String::as_str) == Some(text) {
+        return;
+    }
+    state.history.push(text.to_owned());
+    if state.history.len() > 100 {
+        state.history.remove(0);
+    }
+    if let Some(store) = state.history_store.clone() {
+        let cwd = state.local_cwd.to_string_lossy().into_owned();
+        let prompt = text.to_owned();
+        tokio::spawn(async move {
+            let _ = store.append_prompt_history(&cwd, &prompt).await;
+        });
+    }
+}
+
+pub fn dispatch_slash_selection(state: &mut TuiState, chosen: &SlashMatch) -> UiAction {
+    if matches!(
+        &chosen.unified.source,
+        acpc_core::slash_commands::SlashCommandSource::Harness { .. }
+    ) {
+        state.scroll_transcript_bottom();
+        record_prompt_history(state, &chosen.unified.dispatch_text);
+        return UiAction::SubmitPrompt(chosen.unified.dispatch_text.clone());
+    }
+    dispatch_composer_line(state, &chosen.unified.dispatch_text)
+}
+
 pub fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiAction {
     let trimmed = text.trim_end();
     if !trimmed.starts_with('/') {
         state.scroll_transcript_bottom();
         return UiAction::SubmitPrompt(trimmed.to_owned());
     }
+    if let Some(scoped) = harness_qualified_submission(trimmed, &state.harness) {
+        state.scroll_transcript_bottom();
+        return UiAction::SubmitPrompt(scoped);
+    }
     let mut parts = trimmed.splitn(2, char::is_whitespace);
     let token = parts.next().unwrap_or("");
     let arg = parts.next().unwrap_or("").trim();
     if let Some(command) = resolve_slash_command(token) {
+        if !command.accepts_args && !arg.is_empty() {
+            state.set_toast(
+                t!(commands::TAKES_NO_ARGS, command = command.name).into_owned(),
+                ToastKind::Error,
+            );
+            return UiAction::None;
+        }
         match command.name {
             "/copy" => return dispatch_copy(state, arg),
             "/export" => {

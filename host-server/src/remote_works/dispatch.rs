@@ -195,7 +195,8 @@ fn bridge_command_request_id(command: &BridgeServerMessage) -> Option<Uuid> {
         | BridgeServerMessage::SwitchHarness { request_id, .. }
         | BridgeServerMessage::SetModel { request_id, .. }
         | BridgeServerMessage::SetThoughtLevel { request_id, .. }
-        | BridgeServerMessage::SetMode { request_id, .. } => Some(*request_id),
+        | BridgeServerMessage::SetMode { request_id, .. }
+        | BridgeServerMessage::SearchFiles { request_id, .. } => Some(*request_id),
         BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => None,
     }
 }

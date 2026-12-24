@@ -4,6 +4,7 @@ use ratatui::layout::Rect;
 pub enum HitTarget {
     Composer,
     SlashItem(usize),
+    FileCompletion(usize),
     ApprovalChoice(usize),
     StatusFusion,
     StatusHarnesses,

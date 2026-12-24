@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
+    workspace_files_payload,
 };
 use rust_i18n::t;
 
@@ -388,6 +389,22 @@ pub(super) async fn handle_plain_bridge_command(
                 .await
             }
         },
+        BridgeServerMessage::SearchFiles {
+            request_id,
+            q,
+            limit,
+        } => {
+            let reply = cmd.reply;
+            let root = context.local_cwd.clone();
+            tokio::spawn(async move {
+                match workspace_files_payload(&root, &q, limit).await {
+                    Ok(payload) => reply_bridge(&reply, request_id, true, payload).await,
+                    Err(error) => {
+                        reply_bridge(&reply, request_id, false, error_payload(&error)).await
+                    }
+                }
+            });
+        }
         BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => {}
     }
 }

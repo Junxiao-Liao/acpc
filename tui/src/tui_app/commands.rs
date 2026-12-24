@@ -1,3 +1,9 @@
+use acpc_core::slash_commands::{
+    self, SlashCommandMatch as UnifiedSlashMatch, SlashCommandSource, SlashCommandSpec,
+};
+use acpc_protocol::capabilities::SessionControls;
+use rust_i18n::t;
+
 use crate::strings::commands;
 
 #[derive(Clone, Copy)]
@@ -6,12 +12,25 @@ pub struct SlashCommand {
     pub aliases: &'static [&'static str],
     pub description_key: &'static str,
     pub completes_on_enter: bool,
+    pub accepts_args: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct SlashMatch {
-    pub command: &'static SlashCommand,
-    pub matched_alias: Option<&'static str>,
+    pub unified: UnifiedSlashMatch,
+    pub command: Option<&'static SlashCommand>,
+}
+
+impl SlashMatch {
+    pub fn fills_on_enter(&self) -> bool {
+        self.command
+            .is_some_and(|command| command.completes_on_enter)
+            || self.unified.input_hint.is_some()
+    }
+
+    pub fn insert_text(&self) -> String {
+        format!("{} ", self.unified.display_token)
+    }
 }
 
 pub const SLASH_COMMANDS: &[SlashCommand] = &[
@@ -20,66 +39,77 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         aliases: &["/harnesses", "/login"],
         description_key: commands::DESCRIPTION_CONNECT,
         completes_on_enter: false,
+        accepts_args: false,
     },
     SlashCommand {
         name: "/tiers",
         aliases: &["/tier", "/fusion", "/model", "/effort"],
         description_key: commands::DESCRIPTION_TIERS,
         completes_on_enter: false,
+        accepts_args: false,
     },
     SlashCommand {
         name: "/theme",
         aliases: &[],
         description_key: commands::DESCRIPTION_THEME,
         completes_on_enter: true,
+        accepts_args: true,
     },
     SlashCommand {
         name: "/resume",
         aliases: &["/sessions"],
         description_key: commands::DESCRIPTION_RESUME,
         completes_on_enter: false,
+        accepts_args: false,
     },
     SlashCommand {
         name: "/new",
         aliases: &["/clear"],
         description_key: commands::DESCRIPTION_NEW,
         completes_on_enter: false,
+        accepts_args: false,
     },
     SlashCommand {
         name: "/bridge",
         aliases: &[],
         description_key: commands::DESCRIPTION_BRIDGE,
         completes_on_enter: false,
+        accepts_args: false,
     },
     SlashCommand {
         name: "/copy",
         aliases: &[],
         description_key: commands::DESCRIPTION_COPY,
         completes_on_enter: false,
+        accepts_args: true,
     },
     SlashCommand {
         name: "/fork",
         aliases: &[],
         description_key: commands::DESCRIPTION_FORK,
         completes_on_enter: false,
+        accepts_args: false,
     },
     SlashCommand {
         name: "/export",
         aliases: &[],
         description_key: commands::DESCRIPTION_EXPORT,
         completes_on_enter: false,
+        accepts_args: true,
     },
     SlashCommand {
         name: "/tree",
         aliases: &["/rewind"],
         description_key: commands::DESCRIPTION_TREE,
         completes_on_enter: false,
+        accepts_args: false,
     },
     SlashCommand {
         name: "/help",
         aliases: &[],
         description_key: commands::DESCRIPTION_HELP,
         completes_on_enter: false,
+        accepts_args: false,
     },
 ];
 
@@ -97,46 +127,51 @@ pub fn resolve_slash_command(token: &str) -> Option<&'static SlashCommand> {
     })
 }
 
-pub fn match_slash_commands(input: &str) -> Vec<SlashMatch> {
-    if !input.starts_with('/') || input.contains(' ') || input.contains('\n') {
-        return Vec::new();
-    }
-    let needle = input.to_ascii_lowercase();
-    let bare = needle.trim_start_matches('/');
-    let matches = collect_matches(&needle, true);
-    if !matches.is_empty() || bare.is_empty() {
-        return matches;
-    }
-    collect_matches(bare, false)
+fn builtin_specs() -> Vec<SlashCommandSpec> {
+    SLASH_COMMANDS
+        .iter()
+        .map(|command| SlashCommandSpec {
+            name: command.name.to_owned(),
+            aliases: command
+                .aliases
+                .iter()
+                .map(|alias| (*alias).to_owned())
+                .collect(),
+            description: Some(t!(command.description_key).into_owned()),
+            input_hint: None,
+        })
+        .collect()
 }
 
-fn collect_matches(needle: &str, prefix: bool) -> Vec<SlashMatch> {
-    let mut matches: Vec<SlashMatch> = Vec::new();
-    let hit = |text: &str| {
-        if prefix {
-            text.to_ascii_lowercase().starts_with(needle)
-        } else {
-            text.to_ascii_lowercase().contains(needle)
-        }
-    };
-    for cmd in SLASH_COMMANDS {
-        if hit(cmd.name) {
-            matches.push(SlashMatch {
-                command: cmd,
-                matched_alias: None,
-            });
-        }
+pub fn match_slash_commands(
+    input: &str,
+    controls: &SessionControls,
+    harness: &str,
+) -> Vec<SlashMatch> {
+    slash_commands::match_slash_commands(input, &builtin_specs(), &controls.commands, harness)
+        .into_iter()
+        .map(|unified| {
+            let command = match &unified.source {
+                SlashCommandSource::BuiltIn { index } => SLASH_COMMANDS.get(*index),
+                SlashCommandSource::Harness { .. } => None,
+            };
+            SlashMatch { unified, command }
+        })
+        .collect()
+}
+
+pub fn visible_slash_matches(
+    input: &str,
+    controls: &SessionControls,
+    harness: &str,
+    dismissed: Option<&str>,
+) -> Vec<SlashMatch> {
+    if dismissed == Some(input) {
+        return Vec::new();
     }
-    for cmd in SLASH_COMMANDS {
-        if matches.iter().any(|m| m.command.name == cmd.name) {
-            continue;
-        }
-        if let Some(alias) = cmd.aliases.iter().find(|alias| hit(alias)) {
-            matches.push(SlashMatch {
-                command: cmd,
-                matched_alias: Some(alias),
-            });
-        }
-    }
-    matches
+    match_slash_commands(input, controls, harness)
+}
+
+pub fn harness_qualified_submission(input: &str, harness: &str) -> Option<String> {
+    slash_commands::harness_qualified_command(input, harness)
 }

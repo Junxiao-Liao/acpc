@@ -1,9 +1,14 @@
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use acpc_core::LocalEventStore;
+use acpc_core::workspace_files::{
+    WorkspaceFileIndex, scan_workspace_files, search_workspace_files,
+};
 use acpc_protocol::capabilities::SessionControls;
-use acpc_protocol::events::SessionEvent;
+use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
 use anyhow::anyhow;
 use futures_util::{SinkExt, StreamExt};
@@ -20,6 +25,7 @@ use crate::remote_host::validate_origin;
 use crate::strings::bridge;
 use rust_i18n::t;
 
+#[derive(Clone)]
 pub struct BridgeRegistration {
     pub host_origin: String,
     pub bearer_token: String,
@@ -95,7 +101,11 @@ async fn register_stream(
         harness: registration.harness.clone(),
         cwd: registration.cwd.clone(),
         controls: registration.controls.clone(),
-        capabilities: vec!["set_mode".to_owned(), "tiered_controls".to_owned()],
+        capabilities: vec![
+            "set_mode".to_owned(),
+            "tiered_controls".to_owned(),
+            "file_search".to_owned(),
+        ],
     };
     stream
         .send(Message::Text(serde_json::to_string(&register)?.into()))
@@ -115,7 +125,7 @@ pub async fn start_bridge(
     let (status_tx, status_rx) = tokio::sync::watch::channel(BridgeStatus::Connected);
     let cancel = CancellationToken::new();
     let task_cancel = cancel.clone();
-    let task_registration = BridgeRegistration {
+    let task_registration = Arc::new(tokio::sync::RwLock::new(BridgeRegistration {
         controls: registration.controls.clone(),
         title: registration.title.clone(),
         harness: registration.harness.clone(),
@@ -123,8 +133,10 @@ pub async fn start_bridge(
         host_origin: registration.host_origin.clone(),
         bearer_token: registration.bearer_token.clone(),
         logical_session_id: registration.logical_session_id,
-    };
+    }));
     let session_id = registration.logical_session_id;
+    let task_host_origin = registration.host_origin.clone();
+    let task_bearer_token = registration.bearer_token.clone();
     tokio::spawn(async move {
         let mut stream = stream;
         let mut retry_attempt = 0_u32;
@@ -137,6 +149,7 @@ pub async fn start_bridge(
                 &out_tx,
                 &mut out_rx,
                 &task_cancel,
+                &task_registration,
             )
             .await;
             let _ = status_tx.send(BridgeStatus::Reconnecting);
@@ -148,7 +161,7 @@ pub async fn start_bridge(
                     let retry = tokio::select! {
                         _ = task_cancel.cancelled() => break 'outer,
                         _ = tokio::time::sleep(reconnect_delay(retry_attempt)) => connect_async(
-                            match connect_request(&task_registration.host_origin, &task_registration.bearer_token) {
+                            match connect_request(&task_host_origin, &task_bearer_token) {
                                 Ok(request) => request,
                                 Err(_) => break 'outer,
                             }
@@ -156,7 +169,8 @@ pub async fn start_bridge(
                     };
                     match retry {
                         Ok((mut fresh, _)) => {
-                            if register_stream(&mut fresh, &task_registration)
+                            let registration = task_registration.read().await.clone();
+                            if register_stream(&mut fresh, &registration)
                                 .await
                                 .is_ok()
                             {
@@ -185,6 +199,32 @@ pub async fn start_bridge(
     })
 }
 
+fn apply_registration_event(registration: &mut BridgeRegistration, event: &SessionEvent) {
+    let root_id = registration.logical_session_id.to_string();
+    match &event.event {
+        Event::HarnessBound {
+            harness_id,
+            model_id,
+            ..
+        } => {
+            if registration.harness != *harness_id {
+                registration.controls.commands.clear();
+            }
+            registration.harness = harness_id.clone();
+            registration.title =
+                t!(bridge::WORK_TITLE, harness = harness_id.as_str()).into_owned();
+            if let Some(model) = model_id {
+                registration.controls.current_model = Some(model.clone());
+            }
+        }
+        Event::AgentUpdate { update } => registration.controls.apply_session_update(update),
+        Event::OrchestrationUpdate { session_id, update } if session_id == &root_id => {
+            registration.controls.apply_session_update(update);
+        }
+        _ => {}
+    }
+}
+
 async fn serve_connection(
     stream: &mut WsStream,
     store: &LocalEventStore,
@@ -193,6 +233,7 @@ async fn serve_connection(
     out_tx: &mpsc::Sender<BridgeClientMessage>,
     out_rx: &mut mpsc::Receiver<BridgeClientMessage>,
     task_cancel: &CancellationToken,
+    registration: &Arc<tokio::sync::RwLock<BridgeRegistration>>,
 ) -> bool {
     let (mut sink, mut source) = stream.split();
     let mut subscription: Option<acpc_core::EventSubscription> = None;
@@ -205,6 +246,9 @@ async fn serve_connection(
                 return false;
             }
             Some(message) = out_rx.recv() => {
+                if let BridgeClientMessage::Controls { controls } = &message {
+                    registration.write().await.controls = controls.clone();
+                }
                 let sent = match serde_json::to_string(&message) {
                     Ok(text) => send_bounded(&mut sink, Message::Text(text.into())).await,
                     Err(_) => false,
@@ -223,6 +267,12 @@ async fn serve_connection(
                 let Ok(batch) = batch else {
                     return true;
                 };
+                {
+                    let mut registration = registration.write().await;
+                    for event in batch.iter() {
+                        apply_registration_event(&mut registration, event);
+                    }
+                }
                 let mut sent = true;
                 for event in batch.iter() {
                     let packet = BridgeClientMessage::Event { event: event.clone() };
@@ -301,6 +351,104 @@ async fn serve_connection(
     }
 }
 
+fn workspace_index_cache() -> &'static tokio::sync::Mutex<
+    BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>,
+> {
+    static CACHE: OnceLock<
+        tokio::sync::Mutex<BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>>,
+    > = OnceLock::new();
+    CACHE.get_or_init(|| tokio::sync::Mutex::new(BTreeMap::new()))
+}
+
+fn workspace_scan_locks() -> &'static tokio::sync::Mutex<
+    BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>,
+> {
+    static LOCKS: OnceLock<
+        tokio::sync::Mutex<BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
+    > = OnceLock::new();
+    LOCKS.get_or_init(|| tokio::sync::Mutex::new(BTreeMap::new()))
+}
+
+async fn cached_workspace_index(root: &Path) -> Result<Arc<WorkspaceFileIndex>, String> {
+    let root = tokio::fs::canonicalize(root)
+        .await
+        .map_err(|error| error.to_string())?;
+    {
+        let cache = workspace_index_cache().lock().await;
+        if let Some((loaded_at, index)) = cache.get(&root)
+            && loaded_at.elapsed().as_secs() < 30
+        {
+            return Ok(Arc::clone(index));
+        }
+    }
+    let scan_lock = {
+        let mut locks = workspace_scan_locks().lock().await;
+        locks
+            .entry(root.clone())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    };
+    let _scan_guard = scan_lock.lock().await;
+    {
+        let cache = workspace_index_cache().lock().await;
+        if let Some((loaded_at, index)) = cache.get(&root)
+            && loaded_at.elapsed().as_secs() < 30
+        {
+            return Ok(Arc::clone(index));
+        }
+    }
+    let cancellation = CancellationToken::new();
+    let scan_cancellation = cancellation.clone();
+    let scan_root = root.clone();
+    let scan = tokio::task::spawn_blocking(move || {
+        scan_workspace_files(&scan_root, scan_cancellation)
+    });
+    let index = match tokio::time::timeout(Duration::from_secs(5), scan).await {
+        Ok(Ok(Ok(index))) => index,
+        Ok(Ok(Err(error))) => return Err(error.to_string()),
+        Ok(Err(error)) => return Err(error.to_string()),
+        Err(_) => {
+            cancellation.cancel();
+            return Err(t!(bridge::ERROR_FILE_SCAN_TIMEOUT).into_owned());
+        }
+    };
+    let index = Arc::new(index);
+    let mut cache = workspace_index_cache().lock().await;
+    if cache.len() >= 8 && !cache.contains_key(&root)
+        && let Some(oldest) = cache
+            .iter()
+            .max_by_key(|(_, (loaded_at, _))| loaded_at.elapsed())
+            .map(|(path, _)| path.clone())
+    {
+        cache.remove(&oldest);
+    }
+    cache.insert(root, (Instant::now(), Arc::clone(&index)));
+    Ok(index)
+}
+
+pub async fn workspace_files_payload(
+    root: &Path,
+    query: &str,
+    limit: usize,
+) -> Result<Value, String> {
+    let index = cached_workspace_index(root).await?;
+    let matches = search_workspace_files(&index, query, limit.clamp(1, 30));
+    let files = matches
+        .iter()
+        .map(|entry| {
+            json!({
+                "path": entry.path.as_str(),
+                "deprioritized": entry.deprioritized,
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "files": files,
+        "truncated": index.truncated,
+        "visited": index.visited,
+    }))
+}
+
 fn bridge_request_id(message: &BridgeServerMessage) -> Option<Uuid> {
     match message {
         BridgeServerMessage::SubmitPrompt { request_id, .. }
@@ -311,7 +459,8 @@ fn bridge_request_id(message: &BridgeServerMessage) -> Option<Uuid> {
         | BridgeServerMessage::SwitchHarness { request_id, .. }
         | BridgeServerMessage::SetModel { request_id, .. }
         | BridgeServerMessage::SetThoughtLevel { request_id, .. }
-        | BridgeServerMessage::SetMode { request_id, .. } => Some(*request_id),
+        | BridgeServerMessage::SetMode { request_id, .. }
+        | BridgeServerMessage::SearchFiles { request_id, .. } => Some(*request_id),
         BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => None,
     }
 }

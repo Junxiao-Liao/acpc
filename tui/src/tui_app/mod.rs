@@ -137,19 +137,31 @@ pub fn should_use_fullscreen(plain: bool) -> bool {
     !plain && io::stdin().is_terminal() && io::stdout().is_terminal()
 }
 
+fn cancel_file_index_scan(state: &mut TuiState) {
+    if state.file_scan_cancel.is_none() && !state.file_index_loading {
+        return;
+    }
+    state.file_scan_generation = state.file_scan_generation.wrapping_add(1).max(1);
+    if let Some(cancellation) = state.file_scan_cancel.take() {
+        cancellation.cancel();
+    }
+    state.file_index_loading = false;
+}
+
 fn maybe_scan_file_index(
     state: &mut TuiState,
     local_cwd: &std::path::Path,
     bg_tx: &mpsc::UnboundedSender<BgResult>,
 ) {
-    if state.overlay.is_some() || state.file_index_loading {
-        return;
-    }
     let token = crate::tui_app::file_completion::at_token_at_cursor(
         state.editor.text(),
         state.editor.cursor(),
     );
-    if token.is_none() {
+    if state.overlay.is_some() || token.is_none() {
+        cancel_file_index_scan(state);
+        return;
+    }
+    if state.file_index_loading {
         return;
     }
     let stale = state
@@ -159,8 +171,17 @@ fn maybe_scan_file_index(
     if !stale {
         return;
     }
+    state.file_scan_generation = state.file_scan_generation.wrapping_add(1).max(1);
+    let scan_id = state.file_scan_generation;
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    state.file_scan_cancel = Some(cancellation.clone());
     state.file_index_loading = true;
-    crate::tui_app::background::spawn_file_index_scan(local_cwd.to_path_buf(), bg_tx.clone());
+    crate::tui_app::background::spawn_file_index_scan(
+        local_cwd.to_path_buf(),
+        scan_id,
+        cancellation,
+        bg_tx.clone(),
+    );
 }
 
 pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {

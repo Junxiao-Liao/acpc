@@ -8,7 +8,7 @@ use unicode_width::UnicodeWidthStr;
 use rust_i18n::t;
 
 use crate::strings::{app, bridge};
-use crate::tui_app::commands::match_slash_commands;
+use crate::tui_app::commands::visible_slash_matches;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render_approval::{
     ApprovalRenderState, approval_height_for, render_approval_card,
@@ -196,11 +196,17 @@ pub fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut RenderMetrics
         render_status_bar(frame, footer_area, state, &mut metrics.hit_map);
 
         if state.overlay.is_none() {
-            let matches = match_slash_commands(state.editor.text());
+            let matches = visible_slash_matches(
+                state.editor.text(),
+                &state.controls,
+                &state.harness,
+                state.slash_popup_dismissed.as_deref(),
+            );
             if !matches.is_empty() {
                 render_slash_popup(
                     frame,
                     composer_rule_area,
+                    state.editor.text(),
                     &matches,
                     state.slash_selected,
                     &mut metrics.hit_map,

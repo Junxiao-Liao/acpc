@@ -10,6 +10,7 @@ pub(super) const REMOTE_WORK_COMMAND_REJECTED: &str = "cloud.remote_work_command
 pub(super) const PROMPT_MUST_NOT_BE_EMPTY: &str = "cloud.prompt_must_not_be_empty";
 pub(super) const HOSTED_WORKS_RUNTIME_UNAVAILABLE: &str = "cloud.hosted_works_runtime_unavailable";
 pub(super) const REMOTE_PEER_NO_MODE_CONTROL: &str = "cloud.remote_peer_no_mode_control";
+pub(super) const REMOTE_PEER_NO_FILE_SEARCH: &str = "cloud.remote_peer_no_file_search";
 pub(super) const FALLBACK_LOCAL_SESSION_TITLE: &str = "cloud.fallback_local_session_title";
 #[cfg(target_os = "linux")]
 pub(super) const FALLBACK_HOSTED_WORK_TITLE: &str = "cloud.fallback_hosted_work_title";

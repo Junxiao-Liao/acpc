@@ -20,6 +20,9 @@ pub fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool)
             model_id,
             ..
         } => {
+            if state.harness != *harness_id {
+                state.controls.commands.clear();
+            }
             state.harness = harness_id.clone();
             if let Some(model) = model_id {
                 state.controls.current_model = Some(model.clone());

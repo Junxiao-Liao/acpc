@@ -80,6 +80,53 @@ pub(super) struct BridgedState {
     pub(super) pending: Mutex<HashMap<Uuid, PendingReply>>,
 }
 
+fn summary_control_update(update: &Value) -> bool {
+    matches!(
+        update
+            .get("sessionUpdate")
+            .and_then(Value::as_str),
+        Some(
+            "available_commands_update"
+                | "current_model_update"
+                | "current_mode_update"
+                | "config_option_update"
+        )
+    )
+}
+
+fn apply_summary_control_event(
+    summary: &mut RemoteWorkSummary,
+    id: Uuid,
+    event: &SessionEvent,
+) -> bool {
+    let root_id = id.to_string();
+    match &event.event {
+        Event::HarnessBound {
+            harness_id,
+            model_id,
+            ..
+        } => {
+            if summary.harness != *harness_id {
+                summary.controls.commands.clear();
+            }
+            summary.harness = harness_id.clone();
+            if let Some(model) = model_id {
+                summary.controls.current_model = Some(model.clone());
+            }
+            true
+        }
+        Event::AgentUpdate { update } => {
+            summary.controls.apply_session_update(update);
+            summary_control_update(update)
+        }
+        Event::OrchestrationUpdate { session_id, update } if session_id == &root_id => {
+            summary.controls.apply_session_update(update);
+            summary_control_update(update)
+        }
+        _ => false,
+    }
+}
+
 impl WorkEntry {
     async fn stop(self) {
         self.closed.send_replace(true);
@@ -309,6 +356,22 @@ impl RemoteWorks {
                         let Ok(batch) = batch else {
                             break;
                         };
+                        let mut controls_changed = false;
+                        {
+                            let mut works = watcher_works.works.lock().await;
+                            if let Some(entry) = works.get_mut(&id) {
+                                for event in batch.iter() {
+                                    controls_changed |= apply_summary_control_event(
+                                        &mut entry.summary,
+                                        id,
+                                        event,
+                                    );
+                                }
+                            }
+                        }
+                        if controls_changed {
+                            live.notify(&live_owner);
+                        }
                         for event in batch.iter() {
                             if let Some(push) = &push {
                                 maybe_push_event(push, &push_owner, id, &event.event);
@@ -376,11 +439,7 @@ impl RemoteWorks {
                 .lock()
                 .await
                 .push(event.clone(), id, MAX_BUFFERED_EVENTS)?;
-            if let Event::HarnessBound { harness_id, .. } = &event.event {
-                entry.summary.harness = harness_id.clone();
-            } else if let Event::AgentUpdate { update } = &event.event {
-                entry.summary.controls.apply_session_update(update);
-            }
+            apply_summary_control_event(&mut entry.summary, id, &event);
             entry.changes.clone()
         };
         if let Some(push) = push {

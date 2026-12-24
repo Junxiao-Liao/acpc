@@ -74,7 +74,8 @@ pub struct SetupSnapshot {
 
 pub enum BgResult {
     FileIndexLoaded {
-        outcome: Result<Vec<String>, String>,
+        scan_id: u64,
+        outcome: Result<acpc_core::workspace_files::WorkspaceFileIndex, String>,
     },
     RegistrySynced {
         op_id: u64,
@@ -468,13 +469,20 @@ pub fn spawn_load_sessions(store: LocalEventStore, tx: mpsc::UnboundedSender<BgR
     });
 }
 
-pub fn spawn_file_index_scan(root: PathBuf, tx: mpsc::UnboundedSender<BgResult>) {
+pub fn spawn_file_index_scan(
+    root: PathBuf,
+    scan_id: u64,
+    cancellation: CancellationToken,
+    tx: mpsc::UnboundedSender<BgResult>,
+) {
     tokio::spawn(async move {
         let outcome = tokio::task::spawn_blocking(move || {
-            crate::tui_app::file_completion::scan_workspace(&root, 5000)
+            acpc_core::workspace_files::scan_workspace_files(&root, cancellation)
+                .map_err(|error| error.to_string())
         })
         .await
-        .map_err(|error| error.to_string());
-        let _ = tx.send(BgResult::FileIndexLoaded { outcome });
+        .map_err(|error| error.to_string())
+        .and_then(|outcome| outcome);
+        let _ = tx.send(BgResult::FileIndexLoaded { scan_id, outcome });
     });
 }

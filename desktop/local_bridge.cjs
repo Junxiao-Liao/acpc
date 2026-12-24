@@ -152,6 +152,11 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
           reply = await sidecar.request('POST', `/api/sessions/${sessionId}/effort`, body)
         } else if (message.type === 'set_mode') {
           reply = await sidecar.request('POST', `/api/sessions/${sessionId}/mode`, { mode_id: message.mode_id })
+        } else if (message.type === 'search_files') {
+          const query = typeof message.q === 'string' ? message.q : ''
+          const requestedLimit = Number.isInteger(message.limit) ? message.limit : 30
+          const limit = Math.min(Math.max(requestedLimit, 1), 30)
+          reply = await sidecar.request('GET', `/api/sessions/${sessionId}/files?q=${encodeURIComponent(query)}&limit=${limit}`)
         } else {
           return
         }
@@ -202,7 +207,7 @@ function openLocalBridge({ sidecar, sessionId, title, harness, cwd, hostOrigin, 
           harness: harness || 'local',
           cwd: cwd || '.',
           controls,
-          capabilities: ['set_mode', 'tiered_controls'],
+          capabilities: ['set_mode', 'tiered_controls', 'file_search'],
         })
       })()
     })

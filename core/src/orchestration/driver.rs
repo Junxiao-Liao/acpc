@@ -1,6 +1,9 @@
 use std::path::Path;
+use std::sync::Arc;
 
+use acpc_protocol::capabilities::SessionControls;
 use rust_i18n::t;
+use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
 use crate::approvals::DecisionBroker;
@@ -97,7 +100,14 @@ fn essential_update(update: &serde_json::Value) -> bool {
         update
             .get("sessionUpdate")
             .and_then(serde_json::Value::as_str),
-        Some("session_message" | "subagent_update")
+        Some(
+            "session_message"
+                | "subagent_update"
+                | "available_commands_update"
+                | "current_model_update"
+                | "current_mode_update"
+                | "config_option_update",
+        )
     )
 }
 
@@ -143,6 +153,46 @@ fn capped_events(
             update: update.update,
         })
         .collect()
+}
+
+fn control_update(update: &serde_json::Value) -> bool {
+    matches!(
+        update
+            .get("sessionUpdate")
+            .and_then(serde_json::Value::as_str),
+        Some(
+            "available_commands_update"
+                | "current_model_update"
+                | "current_mode_update"
+                | "config_option_update"
+        )
+    )
+}
+
+async fn apply_control_events(
+    events: &[acpc_protocol::events::Event],
+    root_scope: &str,
+    shared_controls: &Arc<RwLock<SessionControls>>,
+) {
+    let applies = events.iter().any(|event| {
+        matches!(
+            event,
+            acpc_protocol::events::Event::OrchestrationUpdate { session_id, update }
+                if session_id == root_scope && control_update(update)
+        )
+    });
+    if !applies {
+        return;
+    }
+    let mut controls = shared_controls.write().await;
+    for event in events {
+        if let acpc_protocol::events::Event::OrchestrationUpdate { session_id, update } = event
+            && session_id == root_scope
+            && control_update(update)
+        {
+            controls.apply_session_update(update);
+        }
+    }
 }
 
 async fn write_orchestration_events(
@@ -286,6 +336,7 @@ impl OrchestrationSession {
         broker: DecisionBroker,
         cancellation: CancellationToken,
         steering: Option<&mut PromptSteering>,
+        shared_controls: Arc<RwLock<SessionControls>>,
     ) -> anyhow::Result<()> {
         validate_config(config)?;
         let (tx, mut receiver) = tokio::sync::mpsc::channel(PROJECTION_CHANNEL_CAPACITY);
@@ -313,6 +364,7 @@ impl OrchestrationSession {
                 event = receiver.recv() => match event {
                     Some(event) => {
                         let events = capped_events(event, usage, &mut budget);
+                        apply_control_events(&events, &root_scope, &shared_controls).await;
                         if write_failure.is_none() && !events.is_empty()
                             && let Err(error) = write_orchestration_events(store, logical_session_id, events).await
                         {
@@ -335,6 +387,7 @@ impl OrchestrationSession {
                 result = &mut cycle => {
                     while let Ok(event) = receiver.try_recv() {
                         let events = capped_events(event, usage, &mut budget);
+                        apply_control_events(&events, &root_scope, &shared_controls).await;
                         if write_failure.is_none() && !events.is_empty()
                             && let Err(error) = write_orchestration_events(store, logical_session_id, events).await
                         {

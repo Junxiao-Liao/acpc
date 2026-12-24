@@ -20,9 +20,11 @@ pub mod session;
 mod session_controls;
 mod session_delegation;
 pub mod skills;
+pub mod slash_commands;
 pub mod tier_preferences;
 pub mod transport;
 pub mod turn_queue;
+pub mod workspace_files;
 
 mod native_connection;
 mod stdio;

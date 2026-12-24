@@ -10,12 +10,14 @@ import type { PermissionDecision } from '../hosted/permissions'
 import { pendingPermissions } from '../hosted/permissions'
 import { SecretTurnControls } from '../hosted/SecretTurnControls'
 import { Composer } from '../features/conversation/Composer'
+import type { ComposerBuiltinCommand } from '../features/conversation/Composer'
 import { draftKey, getDraft, useDraft } from '../features/conversation/useDraft'
 import { Transcript } from '../features/conversation/Transcript'
 import { ReadingPane } from '../features/conversation/ReadingPane'
 import { DetailsInspector } from '../features/conversation/DetailsInspector'
 import { DecisionDock } from '../features/decisions/DecisionDock'
 import { projectSecretTurns } from '../hosted/turnProjection'
+import { projectSlashState } from '../features/conversation/slashCommands'
 import { useProjectedWorkers, useWorkerTreeRows } from '../features/conversation/useProjectedWorkers'
 import { CrewStrip } from '../features/conversation/CrewStrip'
 import { WorkerInspectorSheet } from '../features/conversation/WorkerInspectorSheet'
@@ -34,6 +36,7 @@ const focusWanted = new Map<string, boolean>()
 type Props = {
   id: string
   title?: string
+  harnessSlug?: string
   active: boolean
   busy: boolean
   harnesses: Harness[]
@@ -43,7 +46,7 @@ type Props = {
   onDecisionFocusConsumed?: () => void
 }
 
-export function LocalConversation({ id, title, active, busy, harnesses, onResume, onRelease, focusDecisionId = null, onDecisionFocusConsumed }: Props) {
+export function LocalConversation({ id, title, harnessSlug, active, busy, harnesses, onResume, onRelease, focusDecisionId = null, onDecisionFocusConsumed }: Props) {
   const { events, liveEvents, workerEvents, rows, ready, failed, canLoadOlder, loadingOlder, atLatest, loadOlder, returnToLatest } = useLocalEvents(id)
   const draftId = draftKey('local', 'session', id)
   const [draft, setDraft] = useDraft(draftId)
@@ -54,6 +57,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
   const [switchTarget, setSwitchTarget] = useState('')
   const [showBridge, setShowBridge] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
+  const [modelControlSignal, setModelControlSignal] = useState(0)
   const [workerInspectorId, setWorkerInspectorId] = useState<string | null>(null)
   const [showJump, setShowJump] = useState(false)
   const [bridgeHost, setBridgeHost] = useState('')
@@ -218,9 +222,9 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
     }
   }, [active, approvals, forms])
 
-  const send = async (): Promise<boolean> => {
+  const send = async (textOverride?: string): Promise<boolean> => {
     const api = window.acpcLocal
-    const original = draft
+    const original = textOverride ?? draft
     if (api === undefined || sending || busy || original.trim() === '' || original.length > 3000) return false
     setSending(true)
     try {
@@ -355,7 +359,37 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
   const liveControls = useMemo(() => liveControlValues(liveEvents, id), [liveEvents, id])
   const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
   const controlModeOptions = liveControls.modeOptions ?? activeModeControl.options
+  const slashState = useMemo(
+    () => projectSlashState(liveEvents, controls?.commands, harnessSlug, id),
+    [controls?.commands, harnessSlug, id, liveEvents],
+  )
+  const searchSessionFiles = useCallback(
+    async (query: string) => {
+      const searchFiles = window.acpcLocal?.searchFiles
+      if (searchFiles === undefined || !active) return []
+      try {
+        const reply = await searchFiles(id, query)
+        if (reply.status === 200 && reply.data !== null) return reply.data.files
+      } catch {
+        return []
+      }
+      return []
+    },
+    [active, id],
+  )
   const currentMode = liveControls.mode ?? activeModeControl.current ?? selectedMode ?? controlModeOptions[0]?.value ?? 'manual'
+  const openModelControl = useCallback(() => {
+    setModelControlSignal((current) => current + 1)
+  }, [])
+  const builtinCommands = useMemo<readonly ComposerBuiltinCommand[]>(() => {
+    if (!active) return ['connect']
+    return ['tiers', 'bridge']
+  }, [active])
+  const handleBuiltinCommand = useCallback((command: ComposerBuiltinCommand) => {
+    if (command === 'connect') void onResume()
+    else if (command === 'tiers') openModelControl()
+    else if (command === 'bridge') setShowBridge(true)
+  }, [onResume, openModelControl])
 
   const modelControl = active ? (
     <div className="inline-control">
@@ -380,6 +414,7 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
         search={searchModels}
         onSelect={selectModel}
         onEffortSelect={selectEffort}
+        openSignal={modelControlSignal}
       />
     </div>
   ) : undefined
@@ -517,12 +552,17 @@ export function LocalConversation({ id, title, active, busy, harnesses, onResume
         draft={draft}
         setDraft={setDraft}
         control={modelControl}
+        slashCommands={slashState.commands}
+        harnessSlug={slashState.harness}
+        builtinCommands={builtinCommands}
+        onBuiltinCommand={handleBuiltinCommand}
+        searchFiles={active ? searchSessionFiles : undefined}
         sending={sending}
         disabled={busy}
         placeholder={active ? STRINGS.works.localConversation.messagePlaceholder : STRINGS.works.localConversation.resumePlaceholder}
-        onSend={() => {
+        onSend={(textOverride) => {
           stickRef.current = true
-          return send()
+          return send(textOverride)
         }}
       />
     </>

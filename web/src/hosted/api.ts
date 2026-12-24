@@ -14,6 +14,7 @@ import type {
   RemoteWorkSummary,
   SessionEvent,
   TargetsResponse,
+  WorkspaceFilesResult,
 } from './types'
 
 export class HostedError extends Error {
@@ -320,6 +321,10 @@ export function setSecretMode(id: string, modeId: string, signal?: AbortSignal):
 
 export function searchWorkModels(id: string, q: string, signal?: AbortSignal): Promise<ModelSearchResult> {
   return request<ModelSearchResult>(`/api/works/${encodeURIComponent(id)}/models?q=${encodeURIComponent(q)}`, { signal })
+}
+
+export function fetchWorkFiles(id: string, q: string, signal?: AbortSignal): Promise<WorkspaceFilesResult> {
+  return request<WorkspaceFilesResult>(`/api/works/${encodeURIComponent(id)}/files?q=${encodeURIComponent(q)}&limit=30`, { signal })
 }
 
 export function setWorkModel(id: string, modelId: string, signal?: AbortSignal): Promise<unknown> {

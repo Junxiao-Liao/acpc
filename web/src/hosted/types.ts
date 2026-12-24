@@ -32,6 +32,9 @@ export type SessionControls = {
   config_options: SessionConfigOption[]
   commands: SessionCommand[]
 }
+export type WorkspaceFileMatch = { path: string; deprioritized?: boolean }
+export type WorkspaceFilesResult = { files: WorkspaceFileMatch[]; truncated?: boolean; visited?: number }
+
 export type ModelSearchResult = {
   guidance?: string
   matches: SessionModel[]
