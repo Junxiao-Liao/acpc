@@ -118,7 +118,7 @@ pub async fn migrate_file(path: &Path, plan: &MigrationPlan) -> anyhow::Result<(
     loop {
         match migrate_file_once(path, plan).await {
             Ok(()) => return Ok(()),
-            Err(error) if transient_migration_error(&error) && attempt < 20 => {
+            Err(error) if super::connect::transient_sqlite_error(&error) && attempt < 20 => {
                 attempt += 1;
                 tokio::time::sleep(super::connect::retry_delay(attempt)).await;
             }
@@ -203,7 +203,7 @@ pub async fn ensure_schema_version(
     loop {
         match migrate_once(db, plan).await {
             Ok(()) => return Ok(()),
-            Err(error) if transient_migration_error(&error) && attempt < 20 => {
+            Err(error) if super::connect::transient_sqlite_error(&error) && attempt < 20 => {
                 attempt += 1;
                 tokio::time::sleep(super::connect::retry_delay(attempt)).await;
             }
@@ -435,17 +435,4 @@ pub fn value_as_string(value: &toasty::stmt::Value) -> Option<String> {
         toasty::stmt::Value::String(value) => Some(value.clone()),
         _ => None,
     }
-}
-
-fn transient_migration_error(error: &anyhow::Error) -> bool {
-    let message = format!("{error:#}").to_ascii_lowercase();
-    [
-        "lock",
-        "busy",
-        "snapshot",
-        "shared wal coordination",
-        "changed concurrently",
-    ]
-    .iter()
-    .any(|part| message.contains(part))
 }

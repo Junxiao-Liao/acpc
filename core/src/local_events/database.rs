@@ -186,6 +186,10 @@ impl LocalEventStore {
         self.write_shared.failure_watch(logical_session_id)
     }
 
+    pub(crate) async fn writer_fatal_error(&self, logical_session_id: Uuid) -> Option<String> {
+        self.write_shared.poison_error(logical_session_id).await
+    }
+
     pub(crate) async fn enqueue_text(
         &self,
         logical_session_id: Uuid,

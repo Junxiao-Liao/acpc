@@ -4,6 +4,7 @@ mod migrate;
 mod path;
 mod strings;
 
+pub(crate) use connect::{retry_delay, transient_sqlite_error};
 pub use connect::{connect_file, connect_memory};
 pub use driver::PragmaTurso;
 pub use migrate::{

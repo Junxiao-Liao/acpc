@@ -9,12 +9,14 @@ use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
 use tokio::time::Instant;
 use uuid::Uuid;
 
+use crate::db::transient_sqlite_error;
 use crate::local_events::database::append_batch_tx;
 
 const CHANNEL_CAPACITY: usize = 64;
 const TEXT_BATCH_WINDOW: Duration = Duration::from_millis(8);
 const TEXT_BATCH_BYTES: usize = 64 * 1024;
 const BROADCAST_CAPACITY: usize = 128;
+const TRANSIENT_WRITE_RETRY_BUDGET: Duration = Duration::from_secs(10);
 
 pub(crate) enum Write {
     Text {
@@ -76,13 +78,15 @@ impl WriteShared {
             .subscribe()
     }
 
-    async fn poison(&self, logical_session_id: Uuid, error: &anyhow::Error) {
+    async fn fail(&self, logical_session_id: Uuid, error: &anyhow::Error, fatal: bool) {
         let message = error.to_string();
-        self.poisoned
-            .lock()
-            .await
-            .entry(logical_session_id)
-            .or_insert_with(|| message.clone());
+        if fatal {
+            self.poisoned
+                .lock()
+                .await
+                .entry(logical_session_id)
+                .or_insert_with(|| message.clone());
+        }
         let sender = {
             let mut failures = self
                 .failures
@@ -94,6 +98,21 @@ impl WriteShared {
                 .clone()
         };
         sender.send_replace(Some(message));
+    }
+
+    async fn clear_failure(&self, logical_session_id: Uuid) {
+        let sender = {
+            let failures = self
+                .failures
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            failures.get(&logical_session_id).cloned()
+        };
+        if let Some(sender) = sender
+            && sender.borrow().is_some()
+        {
+            sender.send_replace(None);
+        }
     }
 }
 
@@ -337,10 +356,13 @@ async fn commit_events(
     events: Vec<Event>,
 ) -> anyhow::Result<Vec<SessionEvent>> {
     let _guard = writer_lock.lock().await;
-    let result = append_batch_tx(db, logical_session_id, events).await;
+    let result = append_batch_recoverable(db, logical_session_id, events).await;
     drop(_guard);
     match result {
         Ok(committed) => {
+            if shared.poison_error(logical_session_id).await.is_none() {
+                shared.clear_failure(logical_session_id).await;
+            }
             if !committed.is_empty() {
                 let batch: Arc<[SessionEvent]> = committed.clone().into();
                 let _ = shared.broadcast_sender(logical_session_id).send(batch);
@@ -356,8 +378,37 @@ async fn commit_events(
                     .session(logical_session_id.to_string())
                     .details(serde_json::json!({"operation": "append_batch"})),
             );
-            shared.poison(logical_session_id, &error).await;
+            shared
+                .fail(
+                    logical_session_id,
+                    &error,
+                    !transient_sqlite_error(&error),
+                )
+                .await;
             Err(error)
+        }
+    }
+}
+
+async fn append_batch_recoverable(
+    db: &mut toasty::Db,
+    logical_session_id: Uuid,
+    events: Vec<Event>,
+) -> anyhow::Result<Vec<SessionEvent>> {
+    let started = Instant::now();
+    let mut attempt = 0u32;
+    loop {
+        match append_batch_tx(db, logical_session_id, events.clone()).await {
+            Err(error) if transient_sqlite_error(&error) => {
+                let elapsed = started.elapsed();
+                if elapsed >= TRANSIENT_WRITE_RETRY_BUDGET {
+                    return Err(error);
+                }
+                attempt += 1;
+                let remaining = TRANSIENT_WRITE_RETRY_BUDGET - elapsed;
+                tokio::time::sleep(crate::db::retry_delay(attempt).min(remaining)).await;
+            }
+            result => return result,
         }
     }
 }

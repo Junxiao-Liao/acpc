@@ -16,7 +16,7 @@ pub async fn connect_memory(models: toasty::ModelSet) -> anyhow::Result<toasty::
         let result = build(driver.clone(), models.clone()).await;
         match result {
             Ok(db) => return Ok(db),
-            Err(error) if transient_connect_error(&error) && attempt < 20 => {
+            Err(error) if transient_sqlite_error(&error) && attempt < 20 => {
                 attempt += 1;
                 tokio::time::sleep(retry_delay(attempt)).await;
             }
@@ -35,7 +35,7 @@ async fn connect_with_retry(
         let result = build(driver.clone(), models.clone()).await;
         match result {
             Ok(db) => return Ok(db),
-            Err(error) if transient_connect_error(&error) && attempt < 20 => {
+            Err(error) if transient_sqlite_error(&error) && attempt < 20 => {
                 attempt += 1;
                 tokio::time::sleep(retry_delay(attempt)).await;
             }
@@ -60,9 +60,15 @@ async fn build(driver: PragmaTurso, models: toasty::ModelSet) -> anyhow::Result<
     Ok(db)
 }
 
-fn transient_connect_error(error: &anyhow::Error) -> bool {
+pub(crate) fn transient_sqlite_error(error: &anyhow::Error) -> bool {
     let message = format!("{error:#}").to_ascii_lowercase();
-    ["lock", "busy", "snapshot", "shared wal coordination"]
+    [
+        "lock",
+        "busy",
+        "snapshot",
+        "shared wal coordination",
+        "changed concurrently",
+    ]
         .iter()
         .any(|part| message.contains(part))
 }

@@ -9,7 +9,7 @@ use rust_i18n::t;
 use tokio::sync::mpsc;
 
 use super::strings::{
-    HISTORY_WRITE_FAILED, HISTORY_WRITER_CLOSED, INVALID_ORCHESTRATION_SETTINGS,
+    HISTORY_WRITER_CLOSED, INVALID_ORCHESTRATION_SETTINGS,
     ORCHESTRATION_SESSION_UNAVAILABLE, STEERING_CHANNEL_CLOSED,
 };
 use crate::live_session::driver::{DriverInput, OrchestrationOverride};
@@ -103,9 +103,21 @@ pub(super) async fn execute_turn(
                 steering_supported.then_some(&mut steering_state),
             );
             tokio::pin!(run);
+            let mut writer_failure = input.store.writer_failure_watch(input.logical_session_id);
+            if let Some(message) = input
+                .store
+                .writer_fatal_error(input.logical_session_id)
+                .await
+            {
+                turn.cancellation.cancel();
+                let _ = run.await;
+                return Err(anyhow!(message));
+            }
             enum Wait {
                 Completed(anyhow::Result<()>),
                 Shutdown,
+                WriterFailed(String),
+                WriterRecovered,
                 NewInput,
                 Steering(Option<SteerOutcome>),
             }
@@ -115,6 +127,15 @@ pub(super) async fn execute_turn(
                 let selected = tokio::select! {
                     biased;
                     _ = input.shared.cancellation.cancelled() => Wait::Shutdown,
+                    changed = writer_failure.changed() => {
+                        if changed.is_err() {
+                            Wait::WriterFailed(t!(HISTORY_WRITER_CLOSED).to_string())
+                        } else if let Some(message) = writer_failure.borrow().clone() {
+                            Wait::WriterFailed(message)
+                        } else {
+                            Wait::WriterRecovered
+                        }
+                    }
                     result = &mut run => Wait::Completed(result),
                     _ = input.shared.notify.notified() => Wait::NewInput,
                     outcome = steer_outcome_rx.recv(), if steering_supported => Wait::Steering(outcome),
@@ -125,6 +146,12 @@ pub(super) async fn execute_turn(
                         turn.cancellation.cancel();
                         break run.await.map(|()| TurnOutcome::Finished);
                     }
+                    Wait::WriterFailed(message) => {
+                        turn.cancellation.cancel();
+                        let _ = run.await;
+                        break Err(anyhow!(message));
+                    }
+                    Wait::WriterRecovered => {}
                     Wait::NewInput => {
                         if interrupting || turn.cancellation.is_cancelled() {
                             continue;
@@ -240,8 +267,11 @@ pub(super) async fn execute_turn(
             );
             tokio::pin!(prompt);
             let mut writer_failure = input.store.writer_failure_watch(input.logical_session_id);
-            let existing_failure = { writer_failure.borrow().clone() };
-            if let Some(message) = existing_failure {
+            if let Some(message) = input
+                .store
+                .writer_fatal_error(input.logical_session_id)
+                .await
+            {
                 prompt_cancellation.cancel();
                 let _ = prompt.await;
                 return Err(anyhow!(message));
@@ -250,6 +280,7 @@ pub(super) async fn execute_turn(
                 Completed(anyhow::Result<TurnOutcome>),
                 Shutdown,
                 WriterFailed(String),
+                WriterRecovered,
                 NewInput,
                 Steering(Option<SteerOutcome>),
             }
@@ -260,15 +291,13 @@ pub(super) async fn execute_turn(
                     biased;
                     _ = input.shared.cancellation.cancelled() => Wait::Shutdown,
                     changed = writer_failure.changed() => {
-                        let message = if changed.is_ok() {
-                            writer_failure
-                                .borrow()
-                                .clone()
-                                .unwrap_or_else(|| t!(HISTORY_WRITE_FAILED).to_string())
+                        if changed.is_err() {
+                            Wait::WriterFailed(t!(HISTORY_WRITER_CLOSED).to_string())
+                        } else if let Some(message) = writer_failure.borrow().clone() {
+                            Wait::WriterFailed(message)
                         } else {
-                            t!(HISTORY_WRITER_CLOSED).to_string()
-                        };
-                        Wait::WriterFailed(message)
+                            Wait::WriterRecovered
+                        }
                     }
                     result = &mut prompt => Wait::Completed(result),
                     _ = input.shared.notify.notified() => Wait::NewInput,
@@ -285,6 +314,7 @@ pub(super) async fn execute_turn(
                         let _ = prompt.await;
                         break Err(anyhow!(message));
                     }
+                    Wait::WriterRecovered => {}
                     Wait::NewInput => {
                         if turn.cancellation.is_cancelled() {
                             continue;
