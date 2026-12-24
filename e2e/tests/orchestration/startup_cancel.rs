@@ -13,7 +13,9 @@ use acpc_protocol::orchestration::{
     DelegateOutput, SubagentOutcome,
 };
 use anyhow::Context;
-use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl, role_paths};
+use acpc_e2e::orchestration_support::{
+    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
+};
 use serde_json::json;
 use tokio::{
     io::AsyncWriteExt,

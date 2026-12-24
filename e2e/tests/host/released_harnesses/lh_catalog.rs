@@ -176,7 +176,12 @@ async fn probe_catalog(lh: &Path, cwd: &Path, home: &Path, path: &OsString) -> a
         id: 0,
         updates: Vec::new(),
     };
-    let initialized = wire.call("initialize", json!({"protocolVersion":2,"info":{"name":"acpc-e2e","version":"0"},"capabilities":{},"clientCapabilities":{}})).await?;
+    let initialized = wire
+        .call(
+            "initialize",
+            json!({"protocolVersion":2,"info":{"name":"acpc-e2e","version":"0"},"capabilities":{},"clientCapabilities":{}}),
+        )
+        .await?;
     assert_eq!(initialized["protocolVersion"], 2);
     let created = wire
         .call("session/new", json!({"cwd":cwd,"mcpServers":[]}))

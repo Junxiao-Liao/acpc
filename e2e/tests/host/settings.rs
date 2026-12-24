@@ -164,8 +164,24 @@ async fn host_tier_changes_check_revision_and_apply_to_new_session() -> anyhow::
     let revision = saved["revision"].as_i64().context("preference revision")?;
     assert!(revision > 0);
     assert_eq!(saved["model_id"], MODEL);
-    require(client.post_json("/api/tier-preferences", json!({"tier":"lead","harness_id":"fixture","model_id":"initial-model","expected_revision":revision + 1})).await?, 409);
-    let saved = require(client.post_json("/api/tier-preferences", json!({"tier":"lead","harness_id":"fixture","thought_level":"medium","expected_revision":revision})).await?, 200);
+    require(
+        client
+            .post_json(
+                "/api/tier-preferences",
+                json!({"tier":"lead","harness_id":"fixture","model_id":"initial-model","expected_revision":revision + 1}),
+            )
+            .await?,
+        409,
+    );
+    let saved = require(
+        client
+            .post_json(
+                "/api/tier-preferences",
+                json!({"tier":"lead","harness_id":"fixture","thought_level":"medium","expected_revision":revision}),
+            )
+            .await?,
+        200,
+    );
     assert_eq!(saved["model_id"], MODEL);
     assert_eq!(saved["effort"], "medium");
     let effective = lead_target(&client).await?;

@@ -6,7 +6,9 @@ use acpc_e2e::{
     },
 };
 use anyhow::Context;
-use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl, role_paths};
+use acpc_e2e::orchestration_support::{
+    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
+};
 use serde_json::{Value, json};
 
 const ROOT: &str = "coordinate the fixture report";

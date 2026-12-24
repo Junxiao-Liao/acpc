@@ -14,7 +14,9 @@ use acpc_protocol::orchestration::{
     SubagentReviewKind,
 };
 use anyhow::Context;
-use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl, role_paths};
+use acpc_e2e::orchestration_support::{
+    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

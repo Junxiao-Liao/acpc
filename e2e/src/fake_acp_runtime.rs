@@ -308,7 +308,9 @@ pub async fn run(scenario: Scenario) {
                         Some(message) => {
                             let mut line = serde_json::to_string(&message).unwrap_or_default();
                             line.push('\n');
-                            if stdout.write_all(line.as_bytes()).await.is_err() || stdout.flush().await.is_err() {
+                            if stdout.write_all(line.as_bytes()).await.is_err()
+                                || stdout.flush().await.is_err()
+                            {
                                 std::process::exit(0);
                             }
                         }

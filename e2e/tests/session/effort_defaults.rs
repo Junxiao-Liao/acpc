@@ -1,6 +1,8 @@
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::db_fixtures as db;
-use acpc_e2e::fake_acp_spec::{FakeModelSpec, FakeOptionSpec, FakeVersion, PromptScript, Scenario, Step};
+use acpc_e2e::fake_acp_spec::{
+    FakeModelSpec, FakeOptionSpec, FakeVersion, PromptScript, Scenario, Step,
+};
 use acpc_e2e::orchestration_support::read_jsonl;
 use acpc_protocol::orchestration::Tier;
 

@@ -97,7 +97,12 @@ async fn host_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> anyh
     assert_eq!(registry.status, 200);
     assert_eq!(registry.body, json!({"synced_at_ms":null,"agents":[]}));
     let fixture = Scenario::v1().named("local-process-fixture");
-    let probe = client.post_json("/api/harnesses/probe", json!({"command":resolve_fake_acp_bin(),"env":{"ACPC_FAKE_SCENARIO":fixture.to_json()}})).await?;
+    let probe = client
+        .post_json(
+            "/api/harnesses/probe",
+            json!({"command":resolve_fake_acp_bin(),"env":{"ACPC_FAKE_SCENARIO":fixture.to_json()}}),
+        )
+        .await?;
     assert_eq!(probe.status, 200, "{probe:?}");
     assert_eq!(probe.body["ok"], true, "{probe:?}");
     assert_eq!(probe.body["protocol_version"], "v1");

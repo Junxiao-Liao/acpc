@@ -379,7 +379,16 @@ async fn cloud_admission_case(
     let mut pending = spawn_post_turn(host, &held, token, "cloud held test", 0, None, LONG_TURN);
     let container = wait_for_held_turn(initial, &pending).await?;
     let release = async {
-        let (status, busy) = post_turn(host, &held, token, "cloud first test", 0, None, LONG_TURN).await?;
+        let (status, busy) = post_turn(
+            host,
+            &held,
+            token,
+            "cloud first test",
+            0,
+            None,
+            LONG_TURN,
+        )
+        .await?;
         ensure!(
             status == StatusCode::CONFLICT && busy == json!("cloud chat turn already running"),
             "busy admission mismatch: {status} {busy}"
@@ -411,15 +420,42 @@ async fn cloud_admission_case(
     ensure!(status == StatusCode::OK, "held turn failed: {status} {body}");
     assert_cloud_turn(&body, &held, 1, "cloud held test", "cloud held answer")?;
     ensure!(events(host, &held, token, 0).await?.as_slice() == turn_events(&body)?);
-    let (status, stale) = post_turn(host, &held, token, "cloud first test", 0, None, LONG_TURN).await?;
+    let (status, stale) = post_turn(
+        host,
+        &held,
+        token,
+        "cloud first test",
+        0,
+        None,
+        LONG_TURN,
+    )
+    .await?;
     ensure!(
         status == StatusCode::CONFLICT && stale == json!("cloud chat cursor changed"),
         "stale admission mismatch: {status} {stale}"
     );
-    let (status, failure) = post_turn(host, &held, token, "cloud failing test", 3, None, LONG_TURN).await?;
+    let (status, failure) = post_turn(
+        host,
+        &held,
+        token,
+        "cloud failing test",
+        3,
+        None,
+        LONG_TURN,
+    )
+    .await?;
     ensure!(status == StatusCode::BAD_GATEWAY, "failure status: {status} {failure}");
     ensure!(events(host, &held, token, 3).await?.is_empty());
-    let (status, retry) = post_turn(host, &held, token, "cloud retry test", 3, None, LONG_TURN).await?;
+    let (status, retry) = post_turn(
+        host,
+        &held,
+        token,
+        "cloud retry test",
+        3,
+        None,
+        LONG_TURN,
+    )
+    .await?;
     ensure!(status == StatusCode::OK, "retry failed: {status} {retry}");
     assert_cloud_turn(&retry, &held, 4, "cloud retry test", "cloud retry answer")
 }
@@ -430,12 +466,39 @@ async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
     let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
     let chat = create_project_and_chat(&host, &token, "cloud project").await?;
     ensure!(events(&host, &chat, &token, 0).await?.is_empty());
-    let (status, first) = post_turn(&host, &chat, &token, "cloud first test", 0, None, LONG_TURN).await?;
+    let (status, first) = post_turn(
+        &host,
+        &chat,
+        &token,
+        "cloud first test",
+        0,
+        None,
+        LONG_TURN,
+    )
+    .await?;
     ensure!(status == StatusCode::OK, "first turn: {status} {first}");
     assert_cloud_turn(&first, &chat, 1, "cloud first test", "cloud first answer")?;
-    let (status, stale) = post_turn(&host, &chat, &token, "cloud follow-up test", 0, None, LONG_TURN).await?;
+    let (status, stale) = post_turn(
+        &host,
+        &chat,
+        &token,
+        "cloud follow-up test",
+        0,
+        None,
+        LONG_TURN,
+    )
+    .await?;
     ensure!(status == StatusCode::CONFLICT, "stale cursor: {status} {stale}");
-    let (status, failure) = post_turn(&host, &chat, &token, "cloud failing test", 3, None, LONG_TURN).await?;
+    let (status, failure) = post_turn(
+        &host,
+        &chat,
+        &token,
+        "cloud failing test",
+        3,
+        None,
+        LONG_TURN,
+    )
+    .await?;
     ensure!(status == StatusCode::BAD_GATEWAY, "failure status: {status} {failure}");
     ensure!(events(&host, &chat, &token, 3).await?.is_empty());
     host.stop().await?;
@@ -461,13 +524,31 @@ async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
         .write(true)
         .open(&lock_path)?;
     lock.try_lock().map_err(|error| anyhow::anyhow!("workspace lock fixture: {error}"))?;
-    let (status, busy) = post_turn(&host, &chat, &token, "cloud follow-up test", 3, None, LONG_TURN).await?;
+    let (status, busy) = post_turn(
+        &host,
+        &chat,
+        &token,
+        "cloud follow-up test",
+        3,
+        None,
+        LONG_TURN,
+    )
+    .await?;
     ensure!(
         status == StatusCode::CONFLICT && busy == json!("hosted chat workspace busy"),
         "locked workspace mismatch: {status} {busy}"
     );
     drop(lock);
-    let (status, follow) = post_turn(&host, &chat, &token, "cloud follow-up test", 3, None, LONG_TURN).await?;
+    let (status, follow) = post_turn(
+        &host,
+        &chat,
+        &token,
+        "cloud follow-up test",
+        3,
+        None,
+        LONG_TURN,
+    )
+    .await?;
     ensure!(status == StatusCode::OK, "follow-up failed: {status} {follow}");
     assert_cloud_turn(&follow, &chat, 4, "cloud follow-up test", "cloud follow-up answer")?;
     let second_chat = create_project_and_chat(&host, &foreign, "second cloud chat").await?;
@@ -476,14 +557,32 @@ async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
     std::fs::write(sibling.join("durable-marker"), "chat-only")?;
     let symlink = real.workspace_root.join(&second_chat);
     std::os::unix::fs::symlink(&sibling, &symlink)?;
-    let (status, rejected) = post_turn(&host, &second_chat, &foreign, "cloud first test", 0, None, LONG_TURN).await?;
+    let (status, rejected) = post_turn(
+        &host,
+        &second_chat,
+        &foreign,
+        "cloud first test",
+        0,
+        None,
+        LONG_TURN,
+    )
+    .await?;
     ensure!(
         status == StatusCode::SERVICE_UNAVAILABLE,
         "symlinked workspace status: {status} {rejected}"
     );
     ensure!(events(&host, &second_chat, &foreign, 0).await?.is_empty());
     std::fs::remove_file(&symlink)?;
-    let (status, second) = post_turn(&host, &second_chat, &foreign, "cloud first test", 0, None, LONG_TURN).await?;
+    let (status, second) = post_turn(
+        &host,
+        &second_chat,
+        &foreign,
+        "cloud first test",
+        0,
+        None,
+        LONG_TURN,
+    )
+    .await?;
     ensure!(status == StatusCode::OK, "second turn failed: {status} {second}");
     assert_cloud_turn(&second, &second_chat, 1, "cloud first test", "cloud first answer")?;
     for chat_id in [&chat, &second_chat] {
@@ -493,7 +592,16 @@ async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
             "cloud workspace markers are not separate"
         );
     }
-    let (status, foreign_turn) = post_turn(&host, &chat, &foreign, "cloud first test", 0, None, LONG_TURN).await?;
+    let (status, foreign_turn) = post_turn(
+        &host,
+        &chat,
+        &foreign,
+        "cloud first test",
+        0,
+        None,
+        LONG_TURN,
+    )
+    .await?;
     ensure!(status == StatusCode::NOT_FOUND, "foreign turn: {status} {foreign_turn}");
     cloud_admission_case(&host, &token, &foreign, &real.initial_containers).await
 }
