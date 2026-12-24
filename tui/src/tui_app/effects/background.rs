@@ -318,7 +318,6 @@ pub(crate) fn spawn_probe_harness(
 }
 
 pub(crate) struct SaveHarnessRequest {
-    pub op_id: u64,
     pub original_id: Option<String>,
     pub id: String,
     pub harness: Harness,
@@ -331,13 +330,13 @@ pub(crate) struct SaveHarnessRequest {
 }
 
 pub(crate) fn spawn_save_harness(
+    op_id: u64,
     store: LocalEventStore,
     req: SaveHarnessRequest,
     cancel: CancellationToken,
     tx: mpsc::UnboundedSender<BgResult>,
 ) {
     let SaveHarnessRequest {
-        op_id,
         original_id,
         id,
         mut harness,

@@ -1,5 +1,6 @@
 use acpc_core::LocalEventStore;
 use acpc_protocol::approval_mode::{ApprovalPolicy, match_requested_mode};
+use acpc_protocol::capabilities::SessionConfigChoice;
 
 use rust_i18n::t;
 
@@ -47,113 +48,151 @@ pub(crate) fn open_mode_picker(state: &mut TuiState) {
     });
 }
 
-pub(crate) async fn apply_mode(
+pub(crate) async fn set_mode(
     active: Option<&ActiveSession>,
     store: &LocalEventStore,
     state: &mut TuiState,
-    requested: Option<&str>,
+    requested: String,
+) {
+    let (choices, native) = state.session.controls.effective_mode_choices();
+    if choices.is_empty() {
+        return;
+    }
+    let Some(target) = match_requested_mode(&requested, &choices).map(str::to_owned) else {
+        let valid = choices
+            .iter()
+            .map(|choice| choice.value.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        state.set_toast(
+            t!(app::UNKNOWN_MODE, requested = requested, valid = valid).into_owned(),
+            ToastKind::Error,
+        );
+        return;
+    };
+    let applied = match active {
+        Some(live) => match switch_live_mode(live, state, &target).await {
+            Ok(actual) => actual,
+            Err(error) => {
+                state.set_toast(
+                    t!(app::MODE_CHANGE_FAILED, error = error).into_owned(),
+                    ToastKind::Error,
+                );
+                return;
+            }
+        },
+        None => target,
+    };
+    state.session.approval_mode = applied.clone();
+    save_applied_mode(store, state, &applied).await;
+    announce_applied_mode(state, &choices, native, &applied, &[]);
+}
+
+pub(crate) async fn cycle_mode(
+    active: Option<&ActiveSession>,
+    store: &LocalEventStore,
+    state: &mut TuiState,
 ) {
     let (choices, native) = state.session.controls.effective_mode_choices();
     if choices.is_empty() {
         return;
     }
     let current = effective_mode_id(state);
-    let (applied_target, skipped) = if let Some(requested) = requested {
-        let target = match match_requested_mode(requested, &choices) {
-            Some(matched) => matched.to_owned(),
-            None => {
-                let valid = choices
-                    .iter()
-                    .map(|choice| choice.value.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                state.set_toast(
-                    t!(app::UNKNOWN_MODE, requested = requested, valid = valid).into_owned(),
-                    ToastKind::Error,
-                );
+    let following = choices_after_current(&choices, &current);
+    let (applied, skipped) = match active {
+        Some(live) => match cycle_live_mode(live, state, &following, &current).await {
+            Ok(cycled) => cycled,
+            Err(message) => {
+                state.set_toast(message, ToastKind::Error);
                 return;
             }
-        };
-        if let Some(live) = active {
-            match live.live.set_mode(target.clone()).await {
-                Ok(()) => {
-                    state.session.controls = live.live.controls().await;
-                    let actual = live.live.active_mode().await.unwrap_or(target);
-                    state.session.approval_mode = actual.clone();
-                    (actual, Vec::new())
-                }
-                Err(error) => {
-                    state.set_toast(
-                        t!(app::MODE_CHANGE_FAILED, error = error).into_owned(),
-                        ToastKind::Error,
-                    );
-                    return;
-                }
-            }
-        } else {
-            state.session.approval_mode = target.clone();
-            (target, Vec::new())
-        }
-    } else {
-        let current_idx = choices
-            .iter()
-            .position(|choice| choice.value.eq_ignore_ascii_case(&current))
-            .unwrap_or(0);
-        if let Some(live) = active {
-            let idle = live.live.is_idle().await;
-            let mut skipped = Vec::new();
-            let mut last_error = None::<String>;
-            let mut applied = None::<String>;
-            for step in 1..choices.len() {
-                let candidate = &choices[(current_idx + step) % choices.len()];
-                match live.live.set_mode(candidate.value.clone()).await {
-                    Ok(()) => {
-                        state.session.controls = live.live.controls().await;
-                        let actual = live
-                            .live
-                            .active_mode()
-                            .await
-                            .unwrap_or_else(|| candidate.value.clone());
-                        if idle && actual.eq_ignore_ascii_case(&current) {
-                            skipped.push(candidate.name.clone());
-                            continue;
-                        }
-                        state.session.approval_mode = actual.clone();
-                        applied = Some(actual);
-                        break;
-                    }
-                    Err(error) => {
-                        last_error = Some(error.to_string());
-                        skipped.push(candidate.name.clone());
-                    }
-                }
-            }
-            let Some(actual) = applied else {
-                let msg = match last_error {
-                    Some(error) => t!(app::MODE_CHANGE_FAILED, error = error).into_owned(),
-                    None => t!(app::NO_OTHER_MODE).into_owned(),
-                };
-                state.set_toast(msg, ToastKind::Error);
+        },
+        None => {
+            let Some(next) = following.first().copied().or_else(|| choices.first()) else {
                 return;
             };
-            (actual, skipped)
-        } else {
-            let target = choices[(current_idx + 1) % choices.len()].value.clone();
-            state.session.approval_mode = target.clone();
-            (target, Vec::new())
+            (next.value.clone(), Vec::new())
         }
     };
-    let display = choices
+    state.session.approval_mode = applied.clone();
+    save_applied_mode(store, state, &applied).await;
+    announce_applied_mode(state, &choices, native, &applied, &skipped);
+}
+
+fn choices_after_current<'a>(
+    choices: &'a [SessionConfigChoice],
+    current: &str,
+) -> Vec<&'a SessionConfigChoice> {
+    let current_index = choices
         .iter()
-        .find(|choice| choice.value.eq_ignore_ascii_case(&applied_target))
-        .map_or_else(|| applied_target.clone(), |choice| choice.name.clone());
+        .position(|choice| choice.value.eq_ignore_ascii_case(current))
+        .unwrap_or(0);
+    choices
+        .iter()
+        .cycle()
+        .skip(current_index + 1)
+        .take(choices.len().saturating_sub(1))
+        .collect()
+}
+
+async fn switch_live_mode(
+    live: &ActiveSession,
+    state: &mut TuiState,
+    target: &str,
+) -> anyhow::Result<String> {
+    live.live.set_mode(target.to_owned()).await?;
+    state.session.controls = live.live.controls().await;
+    Ok(live
+        .live
+        .active_mode()
+        .await
+        .unwrap_or_else(|| target.to_owned()))
+}
+
+async fn cycle_live_mode(
+    live: &ActiveSession,
+    state: &mut TuiState,
+    candidates: &[&SessionConfigChoice],
+    current: &str,
+) -> Result<(String, Vec<String>), String> {
+    let idle = live.live.is_idle().await;
+    let mut skipped = Vec::new();
+    let mut last_error = None;
+    for candidate in candidates {
+        match switch_live_mode(live, state, &candidate.value).await {
+            Ok(actual) if idle && actual.eq_ignore_ascii_case(current) => {}
+            Ok(actual) => return Ok((actual, skipped)),
+            Err(error) => last_error = Some(error),
+        }
+        skipped.push(candidate.name.clone());
+    }
+    Err(match last_error {
+        Some(error) => t!(app::MODE_CHANGE_FAILED, error = error).into_owned(),
+        None => t!(app::NO_OTHER_MODE).into_owned(),
+    })
+}
+
+async fn save_applied_mode(store: &LocalEventStore, state: &mut TuiState, applied: &str) {
     if let Ok(mut settings) = store.load_settings().await {
-        settings.approval_mode = applied_target.clone();
+        settings.approval_mode = applied.to_owned();
         let _ = store.save_settings(&settings).await;
         if let Some(snapshot) = state.session.cached_setup.as_mut() {
-            snapshot.settings.approval_mode = applied_target.clone();
+            snapshot.settings.approval_mode = applied.to_owned();
         }
     }
+}
+
+fn announce_applied_mode(
+    state: &mut TuiState,
+    choices: &[SessionConfigChoice],
+    native: bool,
+    applied: &str,
+    skipped: &[String],
+) {
+    let display = choices
+        .iter()
+        .find(|choice| choice.value.eq_ignore_ascii_case(applied))
+        .map_or(applied, |choice| choice.name.as_str());
     let suffix = if native {
         "".into()
     } else {
