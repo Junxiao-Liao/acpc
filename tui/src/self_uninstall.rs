@@ -1,11 +1,12 @@
 use std::env;
 use std::fs;
 use std::io::{self, IsTerminal, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, anyhow, bail};
 use rust_i18n::t;
 
+use crate::cli_progress::{CliStatusBar, format_bytes};
 use crate::strings::cli;
 
 pub fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
@@ -51,23 +52,88 @@ pub fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
         }
     }
 
-    remove_executable(&target_exe)?;
+    let remove_data = purge && data_dir.exists();
+    let stage_total = 2
+        + (if remove_data { 1 } else { 0 })
+        + (if purge { 1 } else { 0 });
+    let mut stage_index = 1;
+
+    let binary_bar = CliStatusBar::start(
+        stage_index,
+        stage_total,
+        t!(cli::UNINSTALL_STAGE_BINARY).to_string(),
+    );
+    match remove_executable(&target_exe) {
+        Ok(()) => {
+            binary_bar.finish_ok(t!(cli::UNINSTALL_STAGE_BINARY_DONE).to_string());
+        }
+        Err(error) => {
+            binary_bar.finish_err();
+            return Err(error);
+        }
+    }
     println!(
         "{}",
         t!(cli::UNINSTALL_BINARY_REMOVED, path = target_exe.display())
     );
+    stage_index += 1;
+
+    if remove_data {
+        let mut data_bar = CliStatusBar::start(
+            stage_index,
+            stage_total,
+            t!(cli::UNINSTALL_STAGE_DATA).to_string(),
+        );
+        let removal_result = remove_data_dir_with_progress(data_dir, &mut data_bar)
+            .with_context(|| {
+                t!(cli::UNINSTALL_DATA_REMOVE_FAILED, path = data_dir.display()).into_owned()
+            });
+        match removal_result {
+            Ok(()) => {
+                data_bar.finish_ok(t!(cli::UNINSTALL_STAGE_DATA_DONE).to_string());
+            }
+            Err(error) => {
+                data_bar.finish_err();
+                return Err(error);
+            }
+        }
+        println!(
+            "{}",
+            t!(cli::UNINSTALL_DATA_REMOVED, path = data_dir.display())
+        );
+        stage_index += 1;
+    }
 
     if purge {
-        if data_dir.exists() {
-            fs::remove_dir_all(data_dir).with_context(|| {
-                t!(cli::UNINSTALL_DATA_REMOVE_FAILED, path = data_dir.display()).into_owned()
-            })?;
-            println!(
-                "{}",
-                t!(cli::UNINSTALL_DATA_REMOVED, path = data_dir.display())
-            );
+        let path_bar = CliStatusBar::start(
+            stage_index,
+            stage_total,
+            t!(cli::UNINSTALL_STAGE_PATH).to_string(),
+        );
+        let removed_paths = remove_path_entries(&install_dir);
+        path_bar.finish_ok(t!(cli::UNINSTALL_STAGE_PATH_DONE).to_string());
+        #[cfg(unix)]
+        {
+            for profile in removed_paths {
+                println!(
+                    "{}",
+                    t!(cli::UNINSTALL_PATH_ENTRY_REMOVED, path = profile.display())
+                );
+            }
         }
-        remove_path_entries(&install_dir);
+        #[cfg(windows)]
+        {
+            if !removed_paths.is_empty() {
+                println!(
+                    "{}",
+                    t!(
+                        cli::UNINSTALL_USER_PATH_REMOVED,
+                        path = install_dir.display()
+                    )
+                );
+            }
+        }
+        stage_index += 1;
     } else if data_dir.exists() {
         println!(
             "{}",
@@ -75,6 +141,12 @@ pub fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
         );
     }
 
+    let complete_bar = CliStatusBar::start(
+        stage_index,
+        stage_total,
+        t!(cli::UNINSTALL_STAGE_COMPLETE).to_string(),
+    );
+    complete_bar.finish_ok(t!(cli::UNINSTALL_STAGE_COMPLETE_DONE).to_string());
     println!("{}", t!(cli::UNINSTALL_DONE));
     Ok(())
 }
@@ -109,13 +181,101 @@ fn remove_executable(target_exe: &Path) -> anyhow::Result<()> {
     }
 }
 
+struct RemovalPlan {
+    entries: Vec<RemovalEntry>,
+    total_bytes: u64,
+}
+
+struct RemovalEntry {
+    path: PathBuf,
+    is_directory: bool,
+    byte_size: u64,
+    depth: usize,
+}
+
+fn remove_data_dir_with_progress(data_dir: &Path, bar: &mut CliStatusBar) -> anyhow::Result<()> {
+    let plan = scan_removal_plan(data_dir)?;
+    let total_items = plan.entries.len() as u64 + 1;
+    let total_bytes = plan.total_bytes;
+    let mut completed = 0_u64;
+    let mut bytes_done = 0_u64;
+    update_data_progress(bar, completed, total_items, bytes_done, total_bytes);
+    for entry in plan.entries {
+        if entry.is_directory {
+            fs::remove_dir(&entry.path)?;
+        } else {
+            fs::remove_file(&entry.path)?;
+        }
+        completed += 1;
+        bytes_done = bytes_done.saturating_add(entry.byte_size);
+        update_data_progress(bar, completed, total_items, bytes_done, total_bytes);
+    }
+    fs::remove_dir(data_dir)?;
+    completed += 1;
+    update_data_progress(bar, completed, total_items, bytes_done, total_bytes);
+    Ok(())
+}
+
+fn scan_removal_plan(root: &Path) -> anyhow::Result<RemovalPlan> {
+    let mut entries = Vec::new();
+    let mut directories = vec![root.to_path_buf()];
+    let mut total_bytes = 0_u64;
+    while let Some(directory) = directories.pop() {
+        for entry in fs::read_dir(&directory)? {
+            let entry = entry?;
+            let path = entry.path();
+            let metadata = fs::symlink_metadata(&path)?;
+            let is_directory = metadata.file_type().is_dir();
+            let byte_size = if is_directory { 0 } else { metadata.len() };
+            let depth = path
+                .strip_prefix(root)
+                .map(|relative| relative.components().count())
+                .unwrap_or(1);
+            if is_directory {
+                directories.push(path.clone());
+            }
+            total_bytes = total_bytes.saturating_add(byte_size);
+            entries.push(RemovalEntry {
+                path,
+                is_directory,
+                byte_size,
+                depth,
+            });
+        }
+    }
+    entries.sort_by(|left, right| right.depth.cmp(&left.depth));
+    Ok(RemovalPlan {
+        entries,
+        total_bytes,
+    })
+}
+
+fn update_data_progress(
+    bar: &mut CliStatusBar,
+    completed: u64,
+    total_items: u64,
+    bytes_done: u64,
+    total_bytes: u64,
+) {
+    let detail = t!(
+        cli::UNINSTALL_DATA_PROGRESS,
+        completed = completed,
+        total = total_items,
+        bytes_done = format_bytes(bytes_done),
+        bytes_total = format_bytes(total_bytes)
+    )
+    .to_string();
+    bar.set_items(completed, total_items, &detail);
+}
+
 #[cfg(unix)]
-fn remove_path_entries(install_dir: &Path) {
+fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
+    let mut removed_profiles = Vec::new();
     let Some(home) = dirs::home_dir() else {
-        return;
+        return removed_profiles;
     };
     let Some(dir_str) = install_dir.to_str() else {
-        return;
+        return removed_profiles;
     };
     let canonical_install =
         fs::canonicalize(install_dir).unwrap_or_else(|_| install_dir.to_path_buf());
@@ -152,18 +312,16 @@ fn remove_path_entries(install_dir: &Path) {
             updated.push('\n');
         }
         if fs::write(&profile, updated).is_ok() {
-            println!(
-                "{}",
-                t!(cli::UNINSTALL_PATH_ENTRY_REMOVED, path = profile.display())
-            );
+            removed_profiles.push(profile);
         }
     }
+    removed_profiles
 }
 
 #[cfg(windows)]
-fn remove_path_entries(install_dir: &Path) {
+fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
     let Some(dir_str) = install_dir.to_str() else {
-        return;
+        return Vec::new();
     };
     let escaped = dir_str.replace('\'', "''");
     let script = format!(
@@ -179,12 +337,7 @@ fn remove_path_entries(install_dir: &Path) {
         .status()
         && status.success()
     {
-        println!(
-            "{}",
-            t!(
-                cli::UNINSTALL_USER_PATH_REMOVED,
-                path = install_dir.display()
-            )
-        );
+        return vec![install_dir.to_path_buf()];
     }
+    Vec::new()
 }
