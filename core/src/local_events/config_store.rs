@@ -270,6 +270,7 @@ fn settings_from_row(row: orm::LocalSettingsRow) -> anyhow::Result<LocalSettings
         bridge_enabled: row.bridge_enabled,
         delegation_timeout_secs: u64::try_from(row.delegation_timeout_secs)
             .unwrap_or_else(|_| crate::registry::default_delegation_timeout_secs()),
+        delegation_include_session_brief: row.delegation_include_session_brief,
     })
 }
 
@@ -420,6 +421,7 @@ async fn save_settings_tx(db: &mut toasty::Db, settings: LocalSettings) -> anyho
         .bridge_origin(nullable_text(settings.bridge_origin.as_deref()))
         .bridge_enabled(settings.bridge_enabled)
         .delegation_timeout_secs(i64::try_from(settings.delegation_timeout_secs).unwrap_or(600))
+        .delegation_include_session_brief(settings.delegation_include_session_brief)
         .exec(&mut transaction)
         .await?;
     for (tier, harness, model) in [

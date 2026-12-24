@@ -339,6 +339,15 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
                     "{}",
                     t!(cli::FUSION_WORKERS_LINE, state = workers_state.as_ref())
                 );
+                let brief_state = if settings.delegation_include_session_brief {
+                    t!(cli::FUSION_SESSION_BRIEF_ENABLED)
+                } else {
+                    t!(cli::FUSION_SESSION_BRIEF_DISABLED)
+                };
+                println!(
+                    "{}",
+                    t!(cli::FUSION_SESSION_BRIEF_LINE, state = brief_state.as_ref())
+                );
             }
             Ok(())
         }
@@ -352,6 +361,7 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
             worker_model,
             allow_automated_workers,
             delegation_policy,
+            include_session_brief,
         } => {
             let registry = store.load_registry().await?;
             let mut settings = store.load_settings().await?;
@@ -389,6 +399,9 @@ async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::R
                     .ok_or_else(|| {
                         anyhow!(t!(cli::INVALID_DELEGATION_POLICY, value = value).to_string())
                     })?;
+            }
+            if let Some(include) = include_session_brief {
+                settings.delegation_include_session_brief = include;
             }
             store.save_settings(&settings).await?;
             println!(

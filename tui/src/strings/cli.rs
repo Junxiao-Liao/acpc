@@ -73,6 +73,8 @@ pub(crate) const HELP_FUSION_WORKER_MODEL: &str = "cli.help_fusion_worker_model"
 pub(crate) const HELP_FUSION_ALLOW_AUTOMATED_WORKERS: &str =
     "cli.help_fusion_allow_automated_workers";
 pub(crate) const HELP_FUSION_DELEGATION_POLICY: &str = "cli.help_fusion_delegation_policy";
+pub(crate) const HELP_FUSION_INCLUDE_SESSION_BRIEF: &str =
+    "cli.help_fusion_include_session_brief";
 pub(crate) const ABOUT_CONFIG_HANDOFF: &str = "cli.about_config_handoff";
 pub(crate) const HELP_HANDOFF_SUMMARIZE_WITH: &str = "cli.help_handoff_summarize_with";
 pub(crate) const HELP_HANDOFF_MINIMUM_EVENTS: &str = "cli.help_handoff_minimum_events";
@@ -127,6 +129,9 @@ pub(crate) const FUSION_WORKERS_LINE: &str = "cli.fusion.workers_line";
 pub(crate) const FUSION_DEFAULT_MODEL_LABEL: &str = "cli.fusion.default_model_label";
 pub(crate) const FUSION_WORKERS_AUTHORIZED: &str = "cli.fusion.workers_authorized";
 pub(crate) const FUSION_WORKERS_NOT_AUTHORIZED: &str = "cli.fusion.workers_not_authorized";
+pub(crate) const FUSION_SESSION_BRIEF_LINE: &str = "cli.fusion.session_brief_line";
+pub(crate) const FUSION_SESSION_BRIEF_ENABLED: &str = "cli.fusion.session_brief_enabled";
+pub(crate) const FUSION_SESSION_BRIEF_DISABLED: &str = "cli.fusion.session_brief_disabled";
 pub(crate) const FUSION_INVALID_MODE: &str = "cli.fusion.invalid_mode";
 pub(crate) const FUSION_SAVED: &str = "cli.fusion.saved";
 

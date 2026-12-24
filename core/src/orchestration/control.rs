@@ -46,6 +46,7 @@ pub(crate) struct RuntimeOrchestration {
     pub local_cwd: PathBuf,
     pub active: ActiveOrchestration,
     pub approval_mode: Option<String>,
+    pub root_scope: String,
 }
 
 #[derive(Clone)]

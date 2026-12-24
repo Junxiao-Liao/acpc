@@ -120,6 +120,7 @@ export type LocalSettings = {
   worker_model: string | null
   allow_automated_workers: boolean
   delegation_policy?: DelegationPolicy
+  delegation_include_session_brief?: boolean
   approval_mode?: string
   theme?: string
   delegation_timeout_secs?: number

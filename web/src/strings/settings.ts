@@ -80,6 +80,8 @@ export const SETTINGS_STRINGS = {
     flexible: 'Flexible',
     coordinator: 'Coordinator',
     delegationDescription: 'Flexible lets the lead implement directly when that is simpler and delegate otherwise. Coordinator keeps mutating implementation work with workers while the lead owns review and final answers.',
+    sessionBrief: 'Include parent session brief in worker prompts',
+    sessionBriefDescription: 'Workers receive read-only root objective and answered decisions; the delegated task remains authoritative.',
     leadHarness: 'Lead harness',
     middleHarness: 'Middle harness',
     workerHarness: 'Worker harness',

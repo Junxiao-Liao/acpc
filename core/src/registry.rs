@@ -180,6 +180,8 @@ pub struct LocalSettings {
     pub bridge_enabled: bool,
     #[serde(default = "default_delegation_timeout_secs")]
     pub delegation_timeout_secs: u64,
+    #[serde(default = "default_delegation_include_session_brief")]
+    pub delegation_include_session_brief: bool,
 }
 
 impl Default for LocalSettings {
@@ -201,6 +203,7 @@ impl Default for LocalSettings {
             bridge_origin: None,
             bridge_enabled: false,
             delegation_timeout_secs: default_delegation_timeout_secs(),
+            delegation_include_session_brief: default_delegation_include_session_brief(),
         }
     }
 }
@@ -215,6 +218,10 @@ fn default_approval_mode() -> String {
 
 pub fn default_delegation_timeout_secs() -> u64 {
     600
+}
+
+pub fn default_delegation_include_session_brief() -> bool {
+    true
 }
 
 impl LocalSettings {

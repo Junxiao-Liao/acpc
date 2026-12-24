@@ -83,6 +83,7 @@ Examples:
 "cli.help_fusion_worker_model" = "Optional ACP model ID for the worker harness"
 "cli.help_fusion_allow_automated_workers" = "Authorize automated downstream workers (true or false)"
 "cli.help_fusion_delegation_policy" = "Delegation policy: flexible or coordinator"
+"cli.help_fusion_include_session_brief" = "Set delegation.include_session_brief: include read-only parent context in worker system prompts (true or false)"
 "cli.about_config_handoff" = "Configure optional LLM handoff summarization when switching harnesses"
 "cli.help_handoff_summarize_with" = "Harness ID used to summarize long histories during /switch"
 "cli.help_handoff_minimum_events" = "Minimum event count before LLM summarization runs"
@@ -137,6 +138,9 @@ Examples:
 "cli.fusion.default_model_label" = "default"
 "cli.fusion.workers_authorized" = "authorized"
 "cli.fusion.workers_not_authorized" = "not authorized"
+"cli.fusion.session_brief_line" = "session brief: %{state}"
+"cli.fusion.session_brief_enabled" = "enabled"
+"cli.fusion.session_brief_disabled" = "disabled"
 "cli.fusion.invalid_mode" = "invalid mode '%{mode}'; use solo, 2-tier, or 3-tier"
 "cli.fusion.saved" = "Saved Fusion settings (%{mode})."
 

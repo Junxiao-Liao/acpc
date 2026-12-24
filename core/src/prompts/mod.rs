@@ -24,6 +24,8 @@ pub(crate) const FALLBACK_ERROR: &str = include_str!("../../prompts/delegation/f
 pub(crate) const FALLBACK_RESULTS: &str =
     include_str!("../../prompts/delegation/fallback_results.md");
 pub(crate) const FIRST_PROMPT: &str = include_str!("../../prompts/delegation/first_prompt.md");
+pub(crate) const SESSION_CONTEXT_BRIEF: &str =
+    include_str!("../../prompts/delegation/session_context_brief.md");
 
 pub(crate) const HANDOFF_PREFIX: &str = include_str!("../../prompts/handoff/handoff_prefix.md");
 pub(crate) const SUMMARIZE_PREFIX: &str = include_str!("../../prompts/handoff/summarize_prefix.md");
