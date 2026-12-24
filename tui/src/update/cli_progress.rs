@@ -126,9 +126,9 @@ impl CliStatusBar {
         self.draw(&line, now);
     }
 
-    pub(crate) fn finish_ok(mut self, done_label: String) {
+    pub(crate) fn finish_ok(mut self, done_label: &str) {
         if self.interactive {
-            let line = self.done_line(&done_label);
+            let line = self.done_line(done_label);
             self.write_final_line(&line);
         }
         self.active_line = false;
@@ -205,7 +205,7 @@ impl CliStatusBar {
     }
 
     fn spinner_line(&self, now: Instant, detail: Option<String>) -> String {
-        let spinner = SPINNER[self.spinner_index];
+        let spinner = SPINNER.get(self.spinner_index).copied().unwrap_or(' ');
         let base = format!("{} {} {}", self.stage_prefix(), spinner, self.label);
         let elapsed = format!("{:.1}s", now.duration_since(self.started).as_secs_f64());
         let candidates = match detail {
@@ -217,7 +217,7 @@ impl CliStatusBar {
             ],
             _ => vec![format!("{base} {elapsed}"), base],
         };
-        first_fitting_line(candidates)
+        first_fitting_line(&candidates)
     }
 
     fn byte_line(&self, now: Instant, downloaded: u64, total: Option<u64>) -> String {
@@ -306,7 +306,7 @@ impl CliStatusBar {
     fn done_line(&self, done_label: &str) -> String {
         let preferred = format!("{} ✓ {done_label}", self.stage_prefix());
         let compact = format!("{} ✓", self.stage_prefix());
-        first_fitting_line(vec![preferred, compact])
+        first_fitting_line(&[preferred, compact])
     }
 
     fn draw(&mut self, line: &str, now: Instant) {
@@ -353,10 +353,18 @@ impl Drop for CliStatusBar {
     }
 }
 
+#[expect(
+    clippy::exit,
+    reason = "an interrupted update or uninstall must end with the shell's SIGINT status"
+)]
+fn exit_after_interrupt() -> ! {
+    std::process::exit(130)
+}
+
 fn install_interrupt_cleanup() {
     INTERRUPT_CLEANUP_ONCE.call_once(|| {
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            let _ = handle.spawn(async {
+            handle.spawn(async {
                 if tokio::signal::ctrl_c().await.is_ok() {
                     if ACTIVE_BARS.load(Ordering::Relaxed) > 0 {
                         let mut stderr = io::stderr().lock();
@@ -364,7 +372,7 @@ fn install_interrupt_cleanup() {
                         let _ = writeln!(stderr);
                         let _ = stderr.flush();
                     }
-                    std::process::exit(130);
+                    exit_after_interrupt();
                 }
             });
         }
@@ -382,7 +390,7 @@ pub(crate) fn format_bytes(bytes: u64) -> String {
         value /= 1024.0;
         unit += 1;
     }
-    format!("{value:.1} {}", UNITS[unit])
+    format!("{value:.1} {}", UNITS.get(unit).copied().unwrap_or("TB"))
 }
 
 fn progress_bar(fraction: f64, width: usize) -> String {
@@ -396,9 +404,9 @@ fn terminal_width() -> usize {
     })
 }
 
-fn first_fitting_line(lines: Vec<String>) -> String {
+fn first_fitting_line(lines: &[String]) -> String {
     let width = terminal_width();
-    for line in &lines {
+    for line in lines {
         if line.width() <= width {
             return line.clone();
         }

@@ -40,7 +40,7 @@ pub(crate) fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()>
         stage_total,
         t!(cli::UNINSTALL_STAGE_COMPLETE).to_string(),
     );
-    complete_bar.finish_ok(t!(cli::UNINSTALL_STAGE_COMPLETE_DONE).to_string());
+    complete_bar.finish_ok(&t!(cli::UNINSTALL_STAGE_COMPLETE_DONE));
     write_stdout_line(t!(cli::UNINSTALL_DONE))?;
     Ok(())
 }
@@ -95,7 +95,7 @@ fn remove_binary_stage(
     });
     match removal {
         Ok(()) => {
-            binary_bar.finish_ok(t!(cli::UNINSTALL_STAGE_BINARY_DONE).to_string());
+            binary_bar.finish_ok(&t!(cli::UNINSTALL_STAGE_BINARY_DONE));
             write_stdout_line(t!(
                 cli::UNINSTALL_BINARY_REMOVED,
                 path = target_exe.display()
@@ -125,7 +125,7 @@ fn remove_data_stage(
         });
     match removal_result {
         Ok(()) => {
-            data_bar.finish_ok(t!(cli::UNINSTALL_STAGE_DATA_DONE).to_string());
+            data_bar.finish_ok(&t!(cli::UNINSTALL_STAGE_DATA_DONE));
             write_stdout_line(t!(cli::UNINSTALL_DATA_REMOVED, path = data_dir.display()))?;
             Ok(())
         }
@@ -147,7 +147,7 @@ fn remove_path_stage(
         t!(cli::UNINSTALL_STAGE_PATH).to_string(),
     );
     let removed_paths = remove_path_entries(install_dir);
-    path_bar.finish_ok(t!(cli::UNINSTALL_STAGE_PATH_DONE).to_string());
+    path_bar.finish_ok(&t!(cli::UNINSTALL_STAGE_PATH_DONE));
     print_removed_path_entries(&removed_paths, install_dir)?;
     Ok(())
 }
@@ -213,7 +213,7 @@ fn scan_removal_plan(root: &Path) -> anyhow::Result<RemovalPlan> {
             });
         }
     }
-    entries.sort_by(|left, right| right.depth.cmp(&left.depth));
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.depth));
     Ok(RemovalPlan {
         entries,
         total_bytes,

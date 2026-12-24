@@ -148,7 +148,7 @@ async fn resolve_tag(
     };
     match resolve_bar.wait_with_spinner(resolve_future).await {
         Ok(tag) => {
-            resolve_bar.finish_ok(t!(cli::UPDATE_RESOLVED, tag = tag.as_str()).to_string());
+            resolve_bar.finish_ok(&t!(cli::UPDATE_RESOLVED, tag = tag.as_str()));
             Ok(tag)
         }
         Err(error) => {
@@ -196,7 +196,7 @@ async fn download_stage(
     .await
     {
         Ok(hash) => {
-            download_bar.finish_ok(t!(cli::UPDATE_DOWNLOADED, tag = resolved_tag).to_string());
+            download_bar.finish_ok(&t!(cli::UPDATE_DOWNLOADED, tag = resolved_tag));
             Ok(hash)
         }
         Err(error) => {
@@ -224,7 +224,7 @@ async fn verify_stage(
         verify_bar.finish_err();
         return Err(error);
     }
-    verify_bar.finish_ok(t!(cli::UPDATE_VERIFIED).to_string());
+    verify_bar.finish_ok(&t!(cli::UPDATE_VERIFIED));
     Ok(())
 }
 
@@ -254,7 +254,7 @@ async fn install_stage(
         install_bar.finish_err();
         return Err(error);
     }
-    install_bar.finish_ok(t!(cli::UPDATE_INSTALLED).to_string());
+    install_bar.finish_ok(&t!(cli::UPDATE_INSTALLED));
     Ok(())
 }
 
@@ -264,7 +264,7 @@ fn finish_update(
     stage_total: usize,
 ) -> std::io::Result<()> {
     let complete_bar = CliStatusBar::start(5, stage_total, t!(cli::UPDATE_COMPLETING).to_string());
-    complete_bar.finish_ok(t!(cli::UPDATE_COMPLETED).to_string());
+    complete_bar.finish_ok(&t!(cli::UPDATE_COMPLETED));
     write_stdout_line(t!(
         cli::UPDATE_UPDATED,
         current = current_version,

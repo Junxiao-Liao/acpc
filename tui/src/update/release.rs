@@ -141,7 +141,7 @@ pub(crate) fn validate_tag(tag: &str) -> anyhow::Result<()> {
     ensure!(
         !tag.contains("..")
             && !matches!(tag, "main" | "master" | "HEAD")
-            && tag.as_bytes()[0].is_ascii_alphanumeric()
+            && tag.starts_with(|first: char| first.is_ascii_alphanumeric())
             && tag
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-')),
