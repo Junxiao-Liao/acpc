@@ -47,7 +47,10 @@ fn open_items(plan: &[HandoffPlanEntry]) -> Vec<String> {
     let mut items = Vec::new();
     for entry in plan {
         let status = entry.status.to_ascii_lowercase();
-        if matches!(status.as_str(), "completed" | "done" | "cancelled" | "canceled" | "snapshot") {
+        if matches!(
+            status.as_str(),
+            "completed" | "done" | "cancelled" | "canceled" | "snapshot"
+        ) {
             continue;
         }
         if !items.contains(&entry.content) {

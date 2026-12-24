@@ -79,11 +79,7 @@ impl LocalEventStore {
         Ok(())
     }
 
-    pub async fn clear_model_effort(
-        &self,
-        harness_id: &str,
-        model_id: &str,
-    ) -> anyhow::Result<()> {
+    pub async fn clear_model_effort(&self, harness_id: &str, model_id: &str) -> anyhow::Result<()> {
         ensure!(
             !harness_id.trim().is_empty(),
             "model effort harness must not be empty"

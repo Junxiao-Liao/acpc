@@ -159,7 +159,9 @@ fn command_text_value(value: &Value, depth: usize) -> Option<String> {
                         .get("args")
                         .or_else(|| map.get("argv"))
                         .and_then(Value::as_array)
-                        .map_or_default(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>());
+                        .map_or_default(|items| {
+                            items.iter().filter_map(Value::as_str).collect::<Vec<_>>()
+                        });
                     return if args.is_empty() {
                         Some(base)
                     } else {

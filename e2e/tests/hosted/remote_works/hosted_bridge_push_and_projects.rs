@@ -14,7 +14,8 @@ pub async fn verify_hosted_bridge_push_and_projects() -> anyhow::Result<()> {
     let mut fixture = VapidFixture::open(root.path()).await?;
     let host = fixture.start().await?;
 
-    let token = acpc_e2e::hosted_support::native_auth(&host, &mut fixture.smtp, OWNER_EMAIL).await?;
+    let token =
+        acpc_e2e::hosted_support::native_auth(&host, &mut fixture.smtp, OWNER_EMAIL).await?;
 
     let vapid = authed(&host, &token, "GET", "/api/push/vapid-key", None).await?;
     ensure!(

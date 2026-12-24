@@ -17,7 +17,6 @@ use crate::strings::native_connection::{
     MISSING_SESSION_ID, PAGE_LIMIT, SESSION_NOT_IDLE, SESSIONS_UNSUPPORTED, STATE_UNAVAILABLE,
 };
 
-
 const MAX_LIST_PAGES: usize = 64;
 const MAX_LIST_SESSIONS: usize = 4096;
 

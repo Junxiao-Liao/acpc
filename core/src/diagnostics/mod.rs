@@ -200,7 +200,9 @@ pub fn log_error(component: &str, event: &str, message: impl Into<String>, field
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
+        .map_or(0, |duration| {
+            duration.as_millis().min(u128::from(u64::MAX)) as u64
+        })
 }
 
 pub(crate) fn wire_tracing_enabled() -> bool {

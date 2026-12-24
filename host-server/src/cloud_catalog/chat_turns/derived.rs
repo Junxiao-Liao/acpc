@@ -17,7 +17,10 @@ pub(crate) fn content_revision_hash(
         "history_prefix_seq": covered_seq,
     }))
     .unwrap_or_default();
-    format!("content-v1:{}", hex::encode(Sha256::digest(encoded.as_bytes())))
+    format!(
+        "content-v1:{}",
+        hex::encode(Sha256::digest(encoded.as_bytes()))
+    )
 }
 
 pub(crate) fn budget_profile_hash(budget: &crate::hosted_runtime::ModelBudget) -> String {
@@ -30,7 +33,10 @@ pub(crate) fn budget_profile_values(context_tokens: usize, reserve_tokens: usize
         "reserve_tokens": reserve_tokens,
     }))
     .unwrap_or_default();
-    format!("budget-v1:{}", hex::encode(Sha256::digest(encoded.as_bytes())))
+    format!(
+        "budget-v1:{}",
+        hex::encode(Sha256::digest(encoded.as_bytes()))
+    )
 }
 
 pub(crate) fn expanded_budget_compatible(
@@ -39,7 +45,9 @@ pub(crate) fn expanded_budget_compatible(
     current: &crate::hosted_runtime::ModelBudget,
 ) -> bool {
     let summarized = summarized_context_tokens.saturating_sub(summarized_reserve_tokens);
-    let current = current.context_tokens.saturating_sub(current.reserve_tokens);
+    let current = current
+        .context_tokens
+        .saturating_sub(current.reserve_tokens);
     summarized > 0 && current >= summarized
 }
 

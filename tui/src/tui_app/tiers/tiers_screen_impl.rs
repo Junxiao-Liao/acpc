@@ -263,7 +263,10 @@ impl TiersScreen {
             .unwrap_or_default()
     }
 
-    pub(crate) fn effort_options_for_default(&self, harness_index: usize) -> Vec<SessionConfigChoice> {
+    pub(crate) fn effort_options_for_default(
+        &self,
+        harness_index: usize,
+    ) -> Vec<SessionConfigChoice> {
         let Some((id, _)) = self.configured.get(harness_index) else {
             return Vec::new();
         };
@@ -323,10 +326,7 @@ pub(crate) fn step_cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: 
 }
 
 pub(crate) fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
-    let current = current.clamp(
-        1,
-        acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,
-    );
+    let current = current.clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
     let mut options = vec![
         60,
         300,

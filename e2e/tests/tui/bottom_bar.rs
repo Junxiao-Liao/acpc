@@ -9,7 +9,9 @@ const LONG_MODEL: &str = "openrouter/nvidia/nemotron-3.5-super-vl:free";
 const SHORT_MODEL: &str = "nemotron-3.5-super-vl:free";
 
 fn scenario() -> Scenario {
-    let mut scenario = Scenario::v2().named("bottom-bar-mock").session("bottom-session");
+    let mut scenario = Scenario::v2()
+        .named("bottom-bar-mock")
+        .session("bottom-session");
     scenario.controls.models = vec![
         FakeModelSpec {
             id: LONG_MODEL.into(),
@@ -109,14 +111,7 @@ async fn bottom_bar_compact_topology_has_no_offline_or_dot_noise() -> anyhow::Re
         "compact topology missing from bottom bar; expected {expected:?}: {bottom:?}\n{}",
         pty.screen_text()
     );
-    for forbidden in [
-        LONG_MODEL,
-        "lead/",
-        "[offline]",
-        "[2-tier]",
-        "Tiers",
-        "·",
-    ] {
+    for forbidden in [LONG_MODEL, "lead/", "[offline]", "[2-tier]", "Tiers", "·"] {
         assert!(
             !bottom.contains(forbidden),
             "bottom bar contains obsolete noise {forbidden:?}: {bottom:?}"

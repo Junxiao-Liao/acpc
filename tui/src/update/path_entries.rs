@@ -52,8 +52,7 @@ pub(crate) fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
         else {
             return false;
         };
-        fs::canonicalize(dir)
-            .is_ok_and(|resolved| resolved == canonical_install)
+        fs::canonicalize(dir).is_ok_and(|resolved| resolved == canonical_install)
     };
     for name in [".zshrc", ".bashrc", ".profile"] {
         let profile = home.join(name);
@@ -80,8 +79,8 @@ pub(crate) fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
 
 #[cfg(windows)]
 pub(crate) fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
-    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
     use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
 
     let Some(dir_str) = install_dir.to_str() else {
         return Vec::new();

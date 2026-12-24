@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -8,9 +7,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use acpc_e2e::fake_acp_spec::{
     FakeModelSpec, FakeOptionSpec, PermissionStep, PromptScript, Scenario, Step,
 };
+use acpc_e2e::hosted_support::HostedHost;
 use acpc_e2e::target_binary;
 use anyhow::{Context, ensure};
-use acpc_e2e::hosted_support::HostedHost;
 use reqwest::{Method, Response, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;

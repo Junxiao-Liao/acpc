@@ -1,4 +1,8 @@
-use super::{anyhow, bail, ensure, LocalEventStore, Uuid, SessionLease, Arc, session_lease, SessionEvent, immediate_transaction, now_ms, orm, Event, insert_event, StoredBinding, absolute_wire_path, session_exists, LocalSessionSummary};
+use super::{
+    Arc, Event, LocalEventStore, LocalSessionSummary, SessionEvent, SessionLease, StoredBinding,
+    Uuid, absolute_wire_path, anyhow, bail, ensure, immediate_transaction, insert_event, now_ms,
+    orm, session_exists, session_lease,
+};
 
 impl LocalEventStore {
     pub async fn try_claim(&self, id: Uuid) -> anyhow::Result<Option<SessionLease>> {
@@ -191,5 +195,4 @@ impl LocalEventStore {
         row.map(|row| Uuid::parse_str(&row.logical_session_id).map_err(Into::into))
             .transpose()
     }
-
 }

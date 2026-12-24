@@ -108,7 +108,16 @@ pub(crate) async fn enable_bridge(
         if let Some(old) = bridge.take() {
             old.cancel.cancel();
         }
-        match open_bridge(live, store, local_cwd, &state.session.harness, origin, token).await {
+        match open_bridge(
+            live,
+            store,
+            local_cwd,
+            &state.session.harness,
+            origin,
+            token,
+        )
+        .await
+        {
             Ok(opened) => {
                 *bridge = Some(opened);
                 state.notifications.bridge_active = true;

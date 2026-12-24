@@ -97,12 +97,7 @@ async fn run_brief(disable_setting: bool) -> anyhow::Result<(AcpcWorld, Vec<Valu
     if disable_setting {
         let configured = world
             .run_in(
-                &[
-                    "fusion",
-                    "set",
-                    "--include-session-brief",
-                    "false",
-                ],
+                &["fusion", "set", "--include-session-brief", "false"],
                 &world.workspace,
                 10,
             )

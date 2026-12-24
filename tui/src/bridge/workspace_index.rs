@@ -12,21 +12,18 @@ use tokio_util::sync::CancellationToken;
 
 use crate::strings::bridge;
 
-fn workspace_index_cache() -> &'static tokio::sync::Mutex<
-    BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>,
-> {
+fn workspace_index_cache()
+-> &'static tokio::sync::Mutex<BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>> {
     static CACHE: OnceLock<
         tokio::sync::Mutex<BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>>,
     > = OnceLock::new();
     CACHE.get_or_init(|| tokio::sync::Mutex::new(BTreeMap::new()))
 }
 
-fn workspace_scan_locks() -> &'static tokio::sync::Mutex<
-    BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>,
-> {
-    static LOCKS: OnceLock<
-        tokio::sync::Mutex<BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
-    > = OnceLock::new();
+fn workspace_scan_locks()
+-> &'static tokio::sync::Mutex<BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>> {
+    static LOCKS: OnceLock<tokio::sync::Mutex<BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>> =
+        OnceLock::new();
     LOCKS.get_or_init(|| tokio::sync::Mutex::new(BTreeMap::new()))
 }
 
@@ -61,9 +58,8 @@ async fn cached_workspace_index(root: &Path) -> Result<Arc<WorkspaceFileIndex>, 
     let cancellation = CancellationToken::new();
     let scan_cancellation = cancellation.clone();
     let scan_root = root.clone();
-    let scan = tokio::task::spawn_blocking(move || {
-        scan_workspace_files(&scan_root, &scan_cancellation)
-    });
+    let scan =
+        tokio::task::spawn_blocking(move || scan_workspace_files(&scan_root, &scan_cancellation));
     let index = match tokio::time::timeout(Duration::from_secs(5), scan).await {
         Ok(Ok(Ok(index))) => index,
         Ok(Ok(Err(error))) => return Err(error.to_string()),
@@ -75,7 +71,8 @@ async fn cached_workspace_index(root: &Path) -> Result<Arc<WorkspaceFileIndex>, 
     };
     let index = Arc::new(index);
     let mut cache = workspace_index_cache().lock().await;
-    if cache.len() >= 8 && !cache.contains_key(&root)
+    if cache.len() >= 8
+        && !cache.contains_key(&root)
         && let Some(oldest) = cache
             .iter()
             .max_by_key(|(_, (loaded_at, _))| loaded_at.elapsed())
@@ -109,4 +106,3 @@ pub(crate) async fn workspace_files_payload(
         "visited": index.visited,
     }))
 }
-

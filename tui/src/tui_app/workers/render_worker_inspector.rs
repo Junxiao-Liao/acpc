@@ -33,9 +33,10 @@ pub(crate) fn render_worker_inspector(
         ("↑↓/Wheel", t!(app::HINT_SCROLL), None),
         ("Esc", t!(app::HINT_BACK), Some(HitTarget::CloseOverlay)),
     ];
-    let title = state
-        .streaming.workers
-        .get(worker_key).map_or_else(|| t!(app::WORKER_UNAVAILABLE_TITLE).into_owned(), |node| format!("{} · {} ", tier_label(&node.tier), node.name));
+    let title = state.streaming.workers.get(worker_key).map_or_else(
+        || t!(app::WORKER_UNAVAILABLE_TITLE).into_owned(),
+        |node| format!("{} · {} ", tier_label(&node.tier), node.name),
+    );
     let right_spans = vec![Span::styled(title, accent_style())];
     let body = render_screen_chrome(
         frame,
@@ -51,14 +52,15 @@ pub(crate) fn render_worker_inspector(
     );
     hit_map.push_scroll_zone(body, ScrollZone::OverlayList);
     let width = body.width.max(24) as usize;
-    let lines = state
-        .streaming.workers
-        .get(worker_key).map_or_else(|| {
+    let lines = state.streaming.workers.get(worker_key).map_or_else(
+        || {
             vec![Line::from(Span::styled(
                 t!(app::WORKER_GONE),
                 text_muted_style(),
             ))]
-        }, |node| inspector_lines(state, node, width));
+        },
+        |node| inspector_lines(state, node, width),
+    );
     let total = lines.len();
     let view_h = body.height as usize;
     let max_scroll = total.saturating_sub(view_h);
@@ -86,7 +88,8 @@ pub(crate) fn worker_inspector_line_count(
     width: usize,
 ) -> usize {
     state
-        .streaming.workers
+        .streaming
+        .workers
         .get(worker_key)
         .map_or(1, |node| inspector_lines(state, node, width).len())
 }
@@ -218,7 +221,6 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
     }
     lines
 }
-
 
 fn push_notice(
     lines: &mut Vec<Line<'static>>,

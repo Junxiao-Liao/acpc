@@ -88,8 +88,15 @@ pub(crate) async fn apply_session_bg_result(result: SessionBgResult, ctx: Sessio
                         }
                     }
                     if let Some((host, token)) = bridge_config.clone() {
-                        match open_bridge(&started, store, local_cwd, &state.session.harness, host, token)
-                            .await
+                        match open_bridge(
+                            &started,
+                            store,
+                            local_cwd,
+                            &state.session.harness,
+                            host,
+                            token,
+                        )
+                        .await
                         {
                             Ok(opened) => {
                                 state.notifications.bridge_active = true;

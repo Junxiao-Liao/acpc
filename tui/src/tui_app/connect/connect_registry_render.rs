@@ -13,8 +13,8 @@ use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::overlay_state::format_cmd_line;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    SPINNER, accent_color, ok_color, row_focus_bg, surface_bg, text_faint_color,
-    text_muted_color, warn_color,
+    SPINNER, accent_color, ok_color, row_focus_bg, surface_bg, text_faint_color, text_muted_color,
+    warn_color,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, full_row, render_scrollbar};
 

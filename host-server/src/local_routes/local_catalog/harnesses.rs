@@ -1,4 +1,10 @@
-use super::{Deserialize, json, t, Harness, State, HostState, Json, Value, DetailedError, StatusCode, HARNESSES_UNAVAILABLE, RegistryCatalogSnapshot, cached_registry_catalog, REGISTRY_CACHE_UNAVAILABLE, sync_official_registry, REGISTRY_SYNC_FAILED, JsonRejection, json_body, HARNESS_COMMAND_EMPTY, probe_harness_auto, record_model_effort_options, Path, PathRejection, path_value, INVALID_HARNESS_CONFIGURATION, HARNESS_DELETION_FAILED, HARNESS_NOT_FOUND};
+use super::{
+    Deserialize, DetailedError, HARNESS_COMMAND_EMPTY, HARNESS_DELETION_FAILED, HARNESS_NOT_FOUND,
+    HARNESSES_UNAVAILABLE, Harness, HostState, INVALID_HARNESS_CONFIGURATION, Json, JsonRejection,
+    Path, PathRejection, REGISTRY_CACHE_UNAVAILABLE, REGISTRY_SYNC_FAILED, RegistryCatalogSnapshot,
+    State, StatusCode, Value, cached_registry_catalog, json, json_body, path_value,
+    probe_harness_auto, record_model_effort_options, sync_official_registry, t,
+};
 
 #[derive(Deserialize)]
 pub(crate) struct ProbeHarnessRequest {
@@ -7,7 +13,6 @@ pub(crate) struct ProbeHarnessRequest {
     #[serde(flatten)]
     harness: Harness,
 }
-
 
 pub(crate) async fn harnesses(
     State(state): State<HostState>,
@@ -178,4 +183,3 @@ pub(crate) async fn delete_harness(
     }
     Ok(StatusCode::NO_CONTENT)
 }
-

@@ -11,8 +11,7 @@ use crate::cloud_catalog::chat_turns::attempt_state::{
     ActiveAttempt, DurableTurnData, Key, Preview, active, final_text, publish, wait_active,
 };
 use crate::cloud_catalog::chat_turns::attempt_store::{
-    AttemptInsertion, committed_turn_events, fingerprint, insert_attempt, load_attempt,
-    mark_failed,
+    AttemptInsertion, committed_turn_events, fingerprint, insert_attempt, load_attempt, mark_failed,
 };
 use crate::cloud_catalog::store::{CloudCatalog, unavailable};
 use crate::cloud_catalog::strings::{
@@ -118,12 +117,7 @@ fn saved_preview(request_id: Option<Uuid>, turn_id: Uuid, events: &[SessionEvent
     }
 }
 
-fn failed_preview(
-    request_id: Option<Uuid>,
-    turn_id: Uuid,
-    after_seq: i64,
-    error: &str,
-) -> Preview {
+fn failed_preview(request_id: Option<Uuid>, turn_id: Uuid, after_seq: i64, error: &str) -> Preview {
     Preview {
         status: "failed",
         request_id,
@@ -146,7 +140,10 @@ pub(crate) async fn submit_attempt(
             .await?;
         let permit = input.admission.try_acquire(&input.owner, input.chat)?;
         let identity = TurnIdentity::fresh(None);
-        return Box::pin(commit(Box::pin(run_direct_attempt(input, identity, permit)))).await;
+        return Box::pin(commit(Box::pin(run_direct_attempt(
+            input, identity, permit,
+        ))))
+        .await;
     };
     match load_attempt(&input.catalog, &input.owner, input.chat, request_id).await? {
         Some(row) if row.payload_hash != fingerprint => {
@@ -204,7 +201,10 @@ async fn run_direct_attempt(
     } = input;
     let turn_id = identity.turn_id;
     let key = (owner.clone(), chat, identity.request_id.unwrap_or(turn_id));
-    let run = activate(key, initial_preview(identity.request_id, turn_id, after_seq));
+    let run = activate(
+        key,
+        initial_preview(identity.request_id, turn_id, after_seq),
+    );
     let progress = progress_publisher(
         owner.clone(),
         chat,

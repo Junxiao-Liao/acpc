@@ -24,9 +24,9 @@ use super::strings::{
 use crate::ApiError;
 use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value};
-use crate::local_routes::files::invalid_file_query;
 use crate::hosted_auth::{self, HostedAuth};
 use crate::hosted_stream::{self, StreamAccess};
+use crate::local_routes::files::invalid_file_query;
 #[cfg(target_os = "linux")]
 use crate::mutation::commit;
 use crate::strings::{ENCODING_FAILED, INVALID_REPLAY_CURSOR};
@@ -69,7 +69,10 @@ struct RemoteFilesQuery {
 pub(crate) fn router() -> Router<HostedAuth> {
     Router::new()
         .route("/ws", routing::get(bridge::connect_bridge))
-        .route("/api/remote-works/connect", routing::get(bridge::connect_bridge))
+        .route(
+            "/api/remote-works/connect",
+            routing::get(bridge::connect_bridge),
+        )
         .route(
             "/api/works",
             routing::get(list_works).post(create_hosted_work),

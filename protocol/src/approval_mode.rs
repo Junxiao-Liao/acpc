@@ -40,8 +40,9 @@ impl ApprovalPolicy {
             }
             "auto" | "automode" | "auto_mode" | "more_auto" => Some(Self::Auto),
             "bypass" | "yolo" | "bypasspermissions" | "bypass_permissions" | "full_access"
-            | "fullaccess" | "dontask" | "dont_ask" | "never_ask" | "autoaccept"
-            | "sysadmin" => Some(Self::Bypass),
+            | "fullaccess" | "dontask" | "dont_ask" | "never_ask" | "autoaccept" | "sysadmin" => {
+                Some(Self::Bypass)
+            }
             _ => None,
         }
     }
@@ -121,7 +122,10 @@ pub fn match_execution_mode(
 }
 
 pub fn non_approval_native_mode(mode_id: &str) -> bool {
-    matches!(normalize_mode_id(mode_id).as_str(), "plan" | "read_only" | "readonly")
+    matches!(
+        normalize_mode_id(mode_id).as_str(),
+        "plan" | "read_only" | "readonly"
+    )
 }
 
 fn normalize_mode_id(value: &str) -> String {

@@ -131,11 +131,8 @@ async fn resolve_tag(
     requested_version: Option<&str>,
     stage_total: usize,
 ) -> anyhow::Result<String> {
-    let mut resolve_bar = CliStatusBar::start(
-        1,
-        stage_total,
-        t!(cli::UPDATE_RESOLVING).to_string(),
-    );
+    let mut resolve_bar =
+        CliStatusBar::start(1, stage_total, t!(cli::UPDATE_RESOLVING).to_string());
     let resolve_future = async {
         match requested_version
             .map(str::trim)
@@ -214,11 +211,7 @@ async fn verify_stage(
     archive_hash: &str,
     stage_total: usize,
 ) -> anyhow::Result<()> {
-    let mut verify_bar = CliStatusBar::start(
-        3,
-        stage_total,
-        t!(cli::UPDATE_VERIFYING).to_string(),
-    );
+    let mut verify_bar = CliStatusBar::start(3, stage_total, t!(cli::UPDATE_VERIFYING).to_string());
     let verify_future = async {
         let sums_bytes = fetch_bytes_limited(client, sums_url, MAX_SUMS_BYTES).await?;
         let sums_text = String::from_utf8(sums_bytes)
@@ -239,11 +232,8 @@ async fn install_stage(
     asset: PlatformAsset,
     stage_total: usize,
 ) -> anyhow::Result<()> {
-    let mut install_bar = CliStatusBar::start(
-        4,
-        stage_total,
-        t!(cli::UPDATE_INSTALLING).to_string(),
-    );
+    let mut install_bar =
+        CliStatusBar::start(4, stage_total, t!(cli::UPDATE_INSTALLING).to_string());
     let install_archive_path = archive_path.to_path_buf();
     let install_temp_path = temp_path.to_path_buf();
     let install_task = tokio::task::spawn_blocking(move || {
@@ -267,11 +257,7 @@ async fn install_stage(
 }
 
 fn finish_update(current_version: &str, resolved_tag: &str, stage_total: usize) {
-    let complete_bar = CliStatusBar::start(
-        5,
-        stage_total,
-        t!(cli::UPDATE_COMPLETING).to_string(),
-    );
+    let complete_bar = CliStatusBar::start(5, stage_total, t!(cli::UPDATE_COMPLETING).to_string());
     complete_bar.finish_ok(t!(cli::UPDATE_COMPLETED).to_string());
     println!(
         "{}",

@@ -74,11 +74,7 @@ impl WebPushService {
         );
         let private_raw = std::env::var(&config.private_key_env)
             .map_err(|_| anyhow::anyhow!(t!(MISSING_VAPID_PRIVATE_KEY_ENV).to_string()))?;
-        let keys = VapidKeys::load(
-            &config.public_key,
-            &private_raw,
-            config.subject.clone(),
-        )?;
+        let keys = VapidKeys::load(&config.public_key, &private_raw, config.subject.clone())?;
         let client = Client::builder()
             .timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())

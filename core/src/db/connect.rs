@@ -60,4 +60,3 @@ async fn build(driver: PragmaTurso, models: toasty::ModelSet) -> anyhow::Result<
         .map_err(|error| anyhow::anyhow!(error.to_string()))?;
     Ok(db)
 }
-

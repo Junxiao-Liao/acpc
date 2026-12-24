@@ -123,10 +123,13 @@ async fn resume(
     }
     if let Ok(settings) = input.store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
-        && let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
-            session.shutdown().await;
-            return Err(error);
-        }
+        && let Err(error) = session
+            .set_mode_or_manual_fallback(&settings.approval_mode)
+            .await
+    {
+        session.shutdown().await;
+        return Err(error);
+    }
     Ok(LaunchedSession {
         session_lease,
         session,
@@ -224,10 +227,13 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     }
     if let Ok(settings) = input.store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
-        && let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
-            session.shutdown().await;
-            return Err(error);
-        }
+        && let Err(error) = session
+            .set_mode_or_manual_fallback(&settings.approval_mode)
+            .await
+    {
+        session.shutdown().await;
+        return Err(error);
+    }
     let active_model = session.controls().current_model.clone().or(requested_model);
     if let Err(error) = input.store.create(logical_session_id, &wire_cwd).await {
         session.shutdown().await;
@@ -361,10 +367,13 @@ pub(crate) async fn fork_launch(
     }
     if let Ok(settings) = input.store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
-        && let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
-            session.shutdown().await;
-            return Err(error);
-        }
+        && let Err(error) = session
+            .set_mode_or_manual_fallback(&settings.approval_mode)
+            .await
+    {
+        session.shutdown().await;
+        return Err(error);
+    }
     let active_model = session.controls().current_model.clone().or(requested_model);
     let events = vec![Event::HarnessBound {
         harness_id: harness_id.to_owned(),

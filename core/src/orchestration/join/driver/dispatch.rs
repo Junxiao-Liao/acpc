@@ -1,4 +1,7 @@
-use super::{t, ProjectionMessage, UsageRollup, ProjectionBudget, OrchestrationUpdate, expand_message, PROJECTION_BOUND_NOTICE, Arc, RwLock, SessionControls, LocalEventStore};
+use super::{
+    Arc, LocalEventStore, OrchestrationUpdate, PROJECTION_BOUND_NOTICE, ProjectionBudget,
+    ProjectionMessage, RwLock, SessionControls, UsageRollup, expand_message, t,
+};
 
 pub(super) fn essential_update(update: &serde_json::Value) -> bool {
     matches!(
@@ -111,7 +114,10 @@ pub(super) async fn write_orchestration_events(
     Ok(())
 }
 
-pub(super) fn usage_for<'a>(usage: &'a mut Option<UsageRollup>, root_id: &str) -> &'a mut UsageRollup {
+pub(super) fn usage_for<'a>(
+    usage: &'a mut Option<UsageRollup>,
+    root_id: &str,
+) -> &'a mut UsageRollup {
     if usage
         .as_ref()
         .is_none_or(|rollup| !rollup.has_root(root_id))
@@ -130,4 +136,3 @@ pub(super) async fn output_updates(
     }
     Ok(())
 }
-

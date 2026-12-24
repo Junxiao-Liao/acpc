@@ -1,4 +1,7 @@
-use super::{DecisionBroker, DecisionState, PermissionRequest, Value, ApprovalOpening, Event, PermissionDecision, push_resolved};
+use super::{
+    ApprovalOpening, DecisionBroker, DecisionState, Event, PermissionDecision, PermissionRequest,
+    Value, push_resolved,
+};
 
 impl DecisionBroker {
     pub(super) async fn deny_under_posture(

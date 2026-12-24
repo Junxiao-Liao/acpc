@@ -78,10 +78,7 @@ pub(crate) fn wrap_block(
                         4,
                         vec![
                             Span::styled("  │ ", Style::default().fg(text_faint_color())),
-                            Span::styled(
-                                chunk,
-                                text_muted_style().add_modifier(Modifier::ITALIC),
-                            ),
+                            Span::styled(chunk, text_muted_style().add_modifier(Modifier::ITALIC)),
                         ],
                         (idx > 0).then_some(""),
                     ));
@@ -130,7 +127,8 @@ pub(crate) fn wrap_block(
                 }
                 _ => ("●", tool_color()),
             };
-            let display = tool_display_text(title, command.as_deref(), target.as_deref(), locations);
+            let display =
+                tool_display_text(title, command.as_deref(), target.as_deref(), locations);
             let status_label = match exit_code {
                 Some(code) => t!(app::EXIT_CODE, code = code).into_owned(),
                 None => status.clone(),
@@ -158,7 +156,10 @@ pub(crate) fn wrap_block(
             let detail_width = wrap_width.saturating_sub(4).max(8);
             for index in &visible_indices {
                 let detail = &detail_lines[*index];
-                for (chunk_index, chunk) in wrap_source_plain(&detail.text, detail_width).into_iter().enumerate() {
+                for (chunk_index, chunk) in wrap_source_plain(&detail.text, detail_width)
+                    .into_iter()
+                    .enumerate()
+                {
                     let style = match detail.kind {
                         ToolLineKind::Input => Style::default().fg(text_faint_color()),
                         ToolLineKind::Output => text_muted_style(),
@@ -273,7 +274,10 @@ fn tool_display_text(
             crate::tui_app::text_sanitize::sanitize_terminal_text(target)
         );
     }
-    if let Some(location) = locations.first().filter(|location| !location.trim().is_empty()) {
+    if let Some(location) = locations
+        .first()
+        .filter(|location| !location.trim().is_empty())
+    {
         return format!("{clean_title} {location}");
     }
     clean_title
@@ -349,9 +353,7 @@ fn tool_detail_lines(
     expanded: bool,
 ) -> Vec<ToolLine> {
     let mut lines = Vec::new();
-    if expanded
-        && let Some(input) = input.filter(|input| !input.trim().is_empty())
-    {
+    if expanded && let Some(input) = input.filter(|input| !input.trim().is_empty()) {
         for line in input.lines() {
             lines.push(ToolLine {
                 text: crate::tui_app::text_sanitize::sanitize_terminal_text(line),
@@ -374,4 +376,3 @@ fn tool_detail_lines(
     }
     lines
 }
-

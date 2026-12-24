@@ -64,8 +64,8 @@ async fn uninstall_tty_purge_renders_live_item_progress() -> anyhow::Result<()> 
             .is_match(&raw),
         "TTY uninstall output missing step progress:\n{raw}"
     );
-    let item_progress = regex::Regex::new(r"\((?P<done>[0-9]+) / (?P<total>[0-9]+) files\)")
-        .expect("regex");
+    let item_progress =
+        regex::Regex::new(r"\((?P<done>[0-9]+) / (?P<total>[0-9]+) files\)").expect("regex");
     let intermediate = item_progress.captures_iter(&raw).any(|capture| {
         let done = capture
             .name("done")

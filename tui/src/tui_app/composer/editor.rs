@@ -3,9 +3,11 @@ use ratatui::text::{Line, Span};
 
 use rust_i18n::t;
 
+use super::editor_wrap::{
+    byte_index_at_char_col, next_char_boundary, prev_char_boundary, wrap_chars,
+};
 use crate::strings::app;
 use crate::tui_app::selection::cell_width;
-use super::editor_wrap::{byte_index_at_char_col, next_char_boundary, prev_char_boundary, wrap_chars};
 use crate::tui_app::theme::{
     EMPTY_GUTTER, FOCUS_GUTTER, accent_style, text_color, text_faint_color,
 };
@@ -252,9 +254,7 @@ impl ComposerEditor {
         let Some(rel_nl) = self.text[self.cursor..].find('\n') else {
             return false;
         };
-        let line_start = self.text[..self.cursor]
-            .rfind('\n')
-            .map_or(0, |i| i + 1);
+        let line_start = self.text[..self.cursor].rfind('\n').map_or(0, |i| i + 1);
         let col = self.text[line_start..self.cursor].chars().count();
         let next_start = self.cursor + rel_nl + 1;
         let next_end = self.text[next_start..]
@@ -373,7 +373,13 @@ impl ComposerEditor {
         }
     }
 
-    pub(crate) fn move_to_visual_position(&mut self, width: usize, height: usize, row: usize, col: usize) {
+    pub(crate) fn move_to_visual_position(
+        &mut self,
+        width: usize,
+        height: usize,
+        row: usize,
+        col: usize,
+    ) {
         let body_width = width.saturating_sub(2).max(1);
         let (cursor_line, cursor_char_col) = self.cursor_line_col();
         let mut visual_rows = Vec::new();

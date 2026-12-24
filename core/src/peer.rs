@@ -10,12 +10,11 @@ use crate::diagnostics::{
     LogFields, StderrCapture, WireTracer, log_error, redact_json_value, redact_secrets,
 };
 use crate::driver_error::{DriverError, enrich_driver_error};
-use crate::transport::WireTransport;
 use crate::strings::peer::{
     CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, REQUEST_ID_OVERFLOW, REQUEST_TIMED_OUT, RPC_ERROR,
     RPC_ERROR_DATA, STDERR_TAIL_LABEL, UNSERIALIZABLE_DATA,
 };
-
+use crate::transport::WireTransport;
 
 pub struct Peer {
     io: WireTransport,

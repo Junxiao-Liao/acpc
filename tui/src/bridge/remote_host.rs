@@ -29,7 +29,10 @@ struct ChatItem {
     title: String,
 }
 
-pub(crate) async fn run_remote_cloud(origin: &str, existing_token: Option<String>) -> anyhow::Result<()> {
+pub(crate) async fn run_remote_cloud(
+    origin: &str,
+    existing_token: Option<String>,
+) -> anyhow::Result<()> {
     let origin = validate_origin(origin)?;
     let client = Client::builder().timeout(Duration::from_secs(30)).build()?;
     let token = match existing_token {

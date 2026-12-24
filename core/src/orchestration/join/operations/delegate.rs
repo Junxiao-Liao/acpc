@@ -1,4 +1,9 @@
-use super::{SubagentAssignmentRecord, AssignmentSpec, AssignmentEntry, Arc, ControlShared, ActiveContext, DelegatedTask, HashSet, AssignmentLifecycle, output, DelegateOutput, sanitize_task, AssignmentLaunch, MAX_CHILDREN, MAX_MAILBOX_RESULTS, now_ms, ControlState, normalize_worker, STATUS_RUNNING};
+use super::{
+    ActiveContext, Arc, AssignmentEntry, AssignmentLaunch, AssignmentLifecycle, AssignmentSpec,
+    ControlShared, ControlState, DelegateOutput, DelegatedTask, HashSet, MAX_CHILDREN,
+    MAX_MAILBOX_RESULTS, STATUS_RUNNING, SubagentAssignmentRecord, normalize_worker, now_ms,
+    output, sanitize_task,
+};
 
 struct PreparedAssignment {
     requested_label: Option<String>,
@@ -98,10 +103,7 @@ async fn prepare_assignment(
     let timeout_secs = item
         .timeout_secs
         .unwrap_or(active.config.delegation_timeout_secs)
-        .clamp(
-            1,
-            acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,
-        );
+        .clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
     let resume_record = match item.resume_handle.as_deref() {
         Some(handle) => {
             let record = active
@@ -237,8 +239,10 @@ fn plan_assignment(
     state.next_spawn_seq += 1;
     let spawn_seq = state.next_spawn_seq;
     let mut resume_record = item.resume_record;
-    let handle = resume_record
-        .as_ref().map_or_else(|| uuid::Uuid::new_v4().to_string(), |record| record.handle.clone());
+    let handle = resume_record.as_ref().map_or_else(
+        || uuid::Uuid::new_v4().to_string(),
+        |record| record.handle.clone(),
+    );
     let attempt = resume_record
         .as_ref()
         .map_or(1, |record| record.attempt.saturating_add(1).max(1));
@@ -355,18 +359,21 @@ fn spawn_assignment_task(
             &launch,
             cancellation.clone(),
         );
-        let (opened, startup_timed_out) =
-            match Box::pin(tokio::time::timeout(std::time::Duration::from_secs(60), opening)).await
-            {
-                Ok(opened) => (opened, false),
-                Err(_) => (
-                    Err(crate::orchestration::assignment::StartupFailure {
-                        error: anyhow::anyhow!("worker startup timed out after 60 seconds"),
-                        cancelled: cancellation.is_cancelled(),
-                    }),
-                    true,
-                ),
-            };
+        let (opened, startup_timed_out) = match Box::pin(tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            opening,
+        ))
+        .await
+        {
+            Ok(opened) => (opened, false),
+            Err(_) => (
+                Err(crate::orchestration::assignment::StartupFailure {
+                    error: anyhow::anyhow!("worker startup timed out after 60 seconds"),
+                    cancelled: cancellation.is_cancelled(),
+                }),
+                true,
+            ),
+        };
         match opened {
             Err(failure) => {
                 timeout_task.abort();
@@ -430,7 +437,10 @@ async fn finish_startup_failure(context: StartupFailureContext<'_>) {
             context.failure.error
         )
     } else {
-        format!("child '{worker}' failed to start: {:#}", context.failure.error)
+        format!(
+            "child '{worker}' failed to start: {:#}",
+            context.failure.error
+        )
     };
     let status = if cancelled {
         acpc_protocol::orchestration::AssignmentOutcomeStatus::Cancelled

@@ -244,9 +244,8 @@ impl PtySession {
                             terminal.process(bytes);
                             if queries > 0 {
                                 let (row, col) = terminal.screen().cursor_position();
-                                reply = Some(
-                                    format!("\x1b[{};{}R", row + 1, col + 1).repeat(queries),
-                                );
+                                reply =
+                                    Some(format!("\x1b[{};{}R", row + 1, col + 1).repeat(queries));
                             }
                         }
                         if let Some(reply) = reply {

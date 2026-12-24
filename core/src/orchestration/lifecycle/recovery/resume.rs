@@ -1,4 +1,7 @@
-use super::{LocalEventStore, SubagentAssignmentRecord, Path, Uuid, digest_child_trace, bounded, TEXT_BUDGET_CHARS, prompts, compact_trace_digest};
+use super::{
+    LocalEventStore, Path, SubagentAssignmentRecord, TEXT_BUDGET_CHARS, Uuid, bounded,
+    compact_trace_digest, digest_child_trace, prompts,
+};
 
 pub(crate) async fn compile_recovery_context(
     store: &LocalEventStore,
@@ -62,4 +65,3 @@ pub(super) fn recovery_line(
         .ok()
         .map(|line| line.trim_end().to_owned())
 }
-

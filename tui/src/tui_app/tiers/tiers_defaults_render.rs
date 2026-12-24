@@ -2,7 +2,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use rust_i18n::t;
 
-use super::tiers_render::{LABEL_W, RowHit, note_focus, push_line_hit, row_focused, section_header};
+use super::tiers_render::{
+    LABEL_W, RowHit, note_focus, push_line_hit, row_focused, section_header,
+};
 use crate::strings::tiers;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::state::TuiState;

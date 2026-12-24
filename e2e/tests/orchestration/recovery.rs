@@ -348,11 +348,12 @@ async fn sparse_state_compacts_hundreds_of_terminal_subagents() -> anyhow::Resul
     let world = AcpcWorld::new();
     let store = db::open_store(&world.data_dir).await?;
     let session = uuid::Uuid::new_v4();
-    store.create(
-        session,
-        world.workspace.to_str().context("workspace is not UTF-8")?,
-    )
-    .await?;
+    store
+        .create(
+            session,
+            world.workspace.to_str().context("workspace is not UTF-8")?,
+        )
+        .await?;
     let scope = session.to_string();
     let mut events = Vec::new();
     for index in 0..320 {
@@ -405,6 +406,9 @@ async fn sparse_state_compacts_hundreds_of_terminal_subagents() -> anyhow::Resul
             _ => false,
         })
         .count();
-    assert!(terminal <= 64, "terminal subagent entries unbounded: {terminal}");
+    assert!(
+        terminal <= 64,
+        "terminal subagent entries unbounded: {terminal}"
+    );
     Ok(())
 }

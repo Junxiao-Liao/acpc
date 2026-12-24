@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use interprocess::local_socket::traits::tokio::Listener as _;
+use interprocess::local_socket::{ConnectOptions, ListenerOptions, Name};
 #[cfg(unix)]
 use interprocess::local_socket::{GenericFilePath, ToFsName};
 #[cfg(not(unix))]
 use interprocess::local_socket::{GenericNamespaced, ToNsName};
-use interprocess::local_socket::traits::tokio::Listener as _;
-use interprocess::local_socket::{ConnectOptions, ListenerOptions, Name};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::task::JoinHandle;

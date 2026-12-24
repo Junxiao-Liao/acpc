@@ -85,7 +85,8 @@ fn render_transcript(
         .hit_map
         .push_scroll_zone(area, ScrollZone::Transcript);
     let has_worker_streaming = state
-        .streaming.worker_streaming
+        .streaming
+        .worker_streaming
         .values()
         .any(|buffer| !buffer.thought.is_empty() || !buffer.assistant.is_empty());
     if state.streaming.transcript.is_empty()
@@ -232,7 +233,8 @@ fn refresh_transcript_cache(
     let new_len = state.streaming.transcript.len();
     let old_len = cache.items.len();
     let mut prefix = 0usize;
-    while prefix < new_len.min(old_len) && state.streaming.transcript[prefix] == cache.items[prefix] {
+    while prefix < new_len.min(old_len) && state.streaming.transcript[prefix] == cache.items[prefix]
+    {
         prefix += 1;
     }
     let mut suffix = 0usize;

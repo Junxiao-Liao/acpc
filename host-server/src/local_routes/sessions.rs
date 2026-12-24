@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::extract::{json_body, path_value};
+use crate::local_routes::workspace::workspace_path;
 use crate::mutation::commit;
 use crate::strings::{
     INVALID_WORKSPACE, NO_HARNESS_CONFIGURED, REGISTRY_UNAVAILABLE, SESSION_ACTIVE_ELSEWHERE,
@@ -21,7 +22,6 @@ use crate::strings::{
     SESSION_LIMIT_REACHED, SESSION_RECORDING_FAILED, SETTINGS_UNAVAILABLE, UNKNOWN_HARNESS,
     UNKNOWN_SESSION,
 };
-use crate::local_routes::workspace::workspace_path;
 use crate::{ApiError, DetailedError, HostState};
 
 pub(crate) const SESSION_LIMIT: usize = 16;
@@ -88,7 +88,10 @@ async fn create_session_inner(
         model_id: session.controls().current_model.clone().or(requested_model),
     };
     let recorded = async {
-        state.store.create(logical_session_id, &target.wire_cwd).await?;
+        state
+            .store
+            .create(logical_session_id, &target.wire_cwd)
+            .await?;
         state.store.append(logical_session_id, binding).await?;
         Ok::<(), anyhow::Error>(())
     }
@@ -180,17 +183,15 @@ async fn open_target_session(
 ) -> Result<acpc_core::Session, DetailedError> {
     let orchestration = settings.active_orchestration();
     let opened = match orchestration.as_ref() {
-        Some(active) => {
-            open_delegated_connection(
-                &target.harness,
-                &target.workspace,
-                active,
-                OrchestrationTier::Lead,
-                true,
-            )
-            .await
-            .map(|(connection, delegation)| (connection, Some(delegation)))
-        }
+        Some(active) => open_delegated_connection(
+            &target.harness,
+            &target.workspace,
+            active,
+            OrchestrationTier::Lead,
+            true,
+        )
+        .await
+        .map(|(connection, delegation)| (connection, Some(delegation))),
         None => {
             let open = async {
                 let transport = connect(&target.harness, &target.workspace).await?;
@@ -312,10 +313,7 @@ async fn delete_session_inner(state: HostState, id: Uuid) -> Result<StatusCode, 
         .try_claim(id)
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, SESSION_DELETION_FAILED))?
-        .ok_or(ApiError(
-            StatusCode::CONFLICT,
-            SESSION_ACTIVE_ELSEWHERE,
-        ))?;
+        .ok_or(ApiError(StatusCode::CONFLICT, SESSION_ACTIVE_ELSEWHERE))?;
     let deleted = state
         .store
         .delete_session(id)
@@ -333,7 +331,10 @@ pub(crate) async fn apply_initial_mode(
     approval_mode: &str,
 ) -> anyhow::Result<Option<String>> {
     if !approval_mode.trim().is_empty() {
-        return session.set_mode_or_manual_fallback(approval_mode).await.map(Some);
+        return session
+            .set_mode_or_manual_fallback(approval_mode)
+            .await
+            .map(Some);
     }
     Ok(session
         .controls()

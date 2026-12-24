@@ -103,7 +103,8 @@ impl From<ApiError> for DetailedError {
 }
 
 pub(crate) fn localized_text(text: &str) -> String {
-    crate::_rust_i18n_try_translate(&rust_i18n::locale(), text).map_or_else(|| text.to_owned(), |text| text.into_owned())
+    crate::_rust_i18n_try_translate(&rust_i18n::locale(), text)
+        .map_or_else(|| text.to_owned(), |text| text.into_owned())
 }
 
 impl IntoResponse for DetailedError {
@@ -142,11 +143,13 @@ fn catalog_api() -> Router<HostState> {
         )
         .route(
             "/api/harnesses/{id}",
-            axum::routing::put(local_routes::local_catalog::upsert_harness).delete(local_routes::local_catalog::delete_harness),
+            axum::routing::put(local_routes::local_catalog::upsert_harness)
+                .delete(local_routes::local_catalog::delete_harness),
         )
         .route(
             "/api/settings",
-            axum::routing::get(local_routes::local_catalog::get_settings).put(local_routes::local_catalog::save_settings),
+            axum::routing::get(local_routes::local_catalog::get_settings)
+                .put(local_routes::local_catalog::save_settings),
         )
         .route(
             "/api/tier-targets",
@@ -162,9 +165,13 @@ fn catalog_api() -> Router<HostState> {
         )
         .route(
             "/api/profiles/{name}",
-            axum::routing::put(local_routes::local_catalog::save_profile).delete(local_routes::local_catalog::delete_profile),
+            axum::routing::put(local_routes::local_catalog::save_profile)
+                .delete(local_routes::local_catalog::delete_profile),
         )
-        .route("/api/skills", axum::routing::get(local_routes::login_routes::list_skills))
+        .route(
+            "/api/skills",
+            axum::routing::get(local_routes::login_routes::list_skills),
+        )
 }
 
 fn login_api() -> Router<HostState> {
@@ -184,9 +191,13 @@ fn session_api() -> Router<HostState> {
     Router::new()
         .route(
             "/api/sessions",
-            axum::routing::post(local_routes::sessions::create_session).get(local_routes::local_catalog::local_sessions),
+            axum::routing::post(local_routes::sessions::create_session)
+                .get(local_routes::local_catalog::local_sessions),
         )
-        .route("/api/attention", axum::routing::get(local_routes::routes::attention))
+        .route(
+            "/api/attention",
+            axum::routing::get(local_routes::routes::attention),
+        )
         .route(
             "/api/sessions/{id}",
             axum::routing::delete(local_routes::sessions::delete_session),
@@ -241,7 +252,8 @@ fn session_api() -> Router<HostState> {
         )
         .route(
             "/api/sessions/{id}/forms/{decision_id}",
-            axum::routing::get(local_routes::routes::get_form).post(local_routes::routes::resolve_form),
+            axum::routing::get(local_routes::routes::get_form)
+                .post(local_routes::routes::resolve_form),
         )
         .route(
             "/api/sessions/{id}/history",
@@ -260,4 +272,3 @@ fn session_api() -> Router<HostState> {
             axum::routing::get(local_routes::websocket::stream_events),
         )
 }
-

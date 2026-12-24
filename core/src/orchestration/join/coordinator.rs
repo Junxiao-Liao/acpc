@@ -83,9 +83,11 @@ pub(crate) async fn continuation_prompt(
                     }
                 } else {
                     progress.stalled_reviews = 0;
-                    Box::pin(crate::orchestration::review_escalation::escalate_stalled_reviews(
-                        &shared, scope, generation,
-                    ))
+                    Box::pin(
+                        crate::orchestration::review_escalation::escalate_stalled_reviews(
+                            &shared, scope, generation,
+                        ),
+                    )
                     .await;
                 }
             }

@@ -116,4 +116,3 @@ fn sanitize_line(raw: &str) -> String {
         redacted
     }
 }
-

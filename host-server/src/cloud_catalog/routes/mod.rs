@@ -37,12 +37,30 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
             routing::post(chats::create_chat).get(chats::list_chats),
         )
         .route("/api/cloud/chats/{id}", routing::delete(chats::delete_chat))
-        .route("/api/cloud/chats/{id}/events", routing::get(stream::chat_events))
-        .route("/api/cloud/chats/{id}/stream", routing::get(stream::chat_stream))
-        .route("/api/cloud/chats/{id}/ws", routing::get(stream::chat_websocket))
-        .route("/api/cloud/chats/{id}/targets", routing::get(controls::chat_targets))
-        .route("/api/cloud/chats/{id}/history", routing::get(stream::chat_history))
-        .route("/api/cloud/chats/{id}/switch", routing::post(controls::switch_chat))
+        .route(
+            "/api/cloud/chats/{id}/events",
+            routing::get(stream::chat_events),
+        )
+        .route(
+            "/api/cloud/chats/{id}/stream",
+            routing::get(stream::chat_stream),
+        )
+        .route(
+            "/api/cloud/chats/{id}/ws",
+            routing::get(stream::chat_websocket),
+        )
+        .route(
+            "/api/cloud/chats/{id}/targets",
+            routing::get(controls::chat_targets),
+        )
+        .route(
+            "/api/cloud/chats/{id}/history",
+            routing::get(stream::chat_history),
+        )
+        .route(
+            "/api/cloud/chats/{id}/switch",
+            routing::post(controls::switch_chat),
+        )
         .route(
             "/api/cloud/chats/{id}/effort",
             routing::post(controls::set_chat_effort),
@@ -65,7 +83,9 @@ fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
             "/api/cloud/chats/{id}/prompts",
             routing::post(crate::cloud_catalog::turn::submit),
         )
-        .layer(Extension(crate::cloud_catalog::turn_admission::TurnAdmission::default()))
+        .layer(Extension(
+            crate::cloud_catalog::turn_admission::TurnAdmission::default(),
+        ))
 }
 
 #[cfg(not(target_os = "linux"))]

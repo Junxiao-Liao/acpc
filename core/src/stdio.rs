@@ -15,13 +15,12 @@ use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 use crate::diagnostics::{LogFields, StderrCapture, log_error};
 use crate::driver_error::DriverError;
-use crate::transport::{CHANNEL_CAPACITY, MAX_FRAME_BYTES, WireTransport};
 use crate::strings::stdio::{
     INVALID_OUTPUT_FRAME, MALFORMED_JSON, OUTGOING_FRAME_LIMIT, OUTPUT_FRAME_LIMIT, PROCESS_EXITED,
     PROCESS_OUTPUT_CLOSED, SERIALIZE_OUTGOING_FAILED, SPAWN_FAILED, STDERR_CAPTURE_TIMED_OUT,
     STDERR_UNAVAILABLE, STDIN_UNAVAILABLE, STDOUT_UNAVAILABLE, WRITE_INPUT_FAILED,
 };
-
+use crate::transport::{CHANNEL_CAPACITY, MAX_FRAME_BYTES, WireTransport};
 
 const SCRUBBED_ENVIRONMENT: &[&str] = &[
     "ACPC_BRIDGE_TOKEN",

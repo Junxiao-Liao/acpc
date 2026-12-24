@@ -75,7 +75,8 @@ pub(super) async fn prepare_workspace_removal(
     chats: &[Uuid],
 ) -> Result<WorkspaceRemoval, ApiError> {
     for chat in chats {
-        crate::cloud_catalog::chat_turns::attempt_state::cancel_active_chat_attempts(owner, *chat).await?;
+        crate::cloud_catalog::chat_turns::attempt_state::cancel_active_chat_attempts(owner, *chat)
+            .await?;
     }
     let mut leases = Vec::new();
     if let Some(runtime) = auth.runtime.as_ref() {

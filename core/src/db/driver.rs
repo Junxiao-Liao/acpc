@@ -50,7 +50,6 @@ impl PragmaTurso {
     }
 }
 
-
 #[async_trait::async_trait]
 impl Driver for PragmaTurso {
     fn url(&self) -> Cow<'_, str> {
@@ -73,7 +72,9 @@ impl Driver for PragmaTurso {
         }
         let inner = match self.inner.connect(cx).await {
             Ok(inner) => inner,
-            Err(error) if self.multiprocess_wal && super::open::unsupported_multiprocess_wal(&error) => {
+            Err(error)
+                if self.multiprocess_wal && super::open::unsupported_multiprocess_wal(&error) =>
+            {
                 self.degraded_driver().connect(cx).await?
             }
             Err(error) => return Err(error),

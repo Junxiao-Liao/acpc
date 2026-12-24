@@ -101,7 +101,11 @@ pub(crate) async fn open_tree_overlay(
     })));
 }
 
-pub(crate) fn handle_tree_key(tree: &mut TreeState, key: KeyEvent, keep_overlay: &mut bool) -> UiAction {
+pub(crate) fn handle_tree_key(
+    tree: &mut TreeState,
+    key: KeyEvent,
+    keep_overlay: &mut bool,
+) -> UiAction {
     match key.code {
         KeyCode::Up => {
             tree.selected = tree.selected.saturating_sub(1);

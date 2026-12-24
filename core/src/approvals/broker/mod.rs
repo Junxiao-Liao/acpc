@@ -285,7 +285,6 @@ impl DecisionBroker {
         cards.sort_by_key(|(sequence, _)| *sequence);
         cards.into_iter().map(|(_, card)| card).collect()
     }
-
 }
 
 pub(crate) fn bounded_detail(value: &Value) -> String {

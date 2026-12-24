@@ -9,7 +9,6 @@ use crate::strings::session_controls::{
     THOUGHT_LEVEL_EMPTY, THOUGHT_LEVEL_OPTION_MISSING, THOUGHT_LEVEL_UNAVAILABLE,
 };
 
-
 impl Session {
     pub async fn set_model(&mut self, model_id: &str) -> anyhow::Result<()> {
         let model_id = model_id.trim();
@@ -216,9 +215,7 @@ impl Session {
                         },
                     )
                 })
-                .or_else(|| {
-                    acpc_protocol::approval_mode::match_requested_mode(mode_id, choices)
-                })?;
+                .or_else(|| acpc_protocol::approval_mode::match_requested_mode(mode_id, choices))?;
             let matched_policy = choices
                 .iter()
                 .find(|choice| choice.value == matched)
@@ -228,7 +225,8 @@ impl Session {
         let Some((resolved, resolved_policy)) = resolved else {
             anyhow::bail!(t!(MODE_NOT_ADVERTISED).to_string());
         };
-        let requested_result = requested_policy.map_or_else(|| resolved.clone(), |policy| policy.as_str().to_owned());
+        let requested_result =
+            requested_policy.map_or_else(|| resolved.clone(), |policy| policy.as_str().to_owned());
         let applied_result = match (requested_policy, resolved_policy) {
             (Some(requested), Some(actual)) if requested == actual => resolved.clone(),
             (Some(acpc_protocol::approval_mode::ApprovalPolicy::Auto), _) => resolved.clone(),

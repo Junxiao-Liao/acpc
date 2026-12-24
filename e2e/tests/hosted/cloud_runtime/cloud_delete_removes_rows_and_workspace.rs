@@ -32,13 +32,8 @@ fn make_workspace_private(path: &std::path::Path) {
     }
 }
 
-async fn boot_workspace_cloud() -> anyhow::Result<(
-    TempDir,
-    CloudFixture,
-    CloudHost,
-    String,
-    PathBuf,
-)> {
+async fn boot_workspace_cloud()
+-> anyhow::Result<(TempDir, CloudFixture, CloudHost, String, PathBuf)> {
     let directory = tempfile::tempdir()?;
     let runtime_dir = directory.path().join("runtime");
     let runtime = write_runtime_fixture(&runtime_dir, false, false)?;

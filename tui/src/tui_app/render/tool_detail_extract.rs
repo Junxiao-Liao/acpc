@@ -1,9 +1,12 @@
 use serde_json::Value;
 
-use crate::tui_app::state::ToolDiff;
 use super::tool_detail::TOOL_OUTPUT_CAP;
+use crate::tui_app::state::ToolDiff;
 
-pub(super) fn primary_input_fields(input: &Value, kind: Option<&str>) -> (Option<String>, Option<String>) {
+pub(super) fn primary_input_fields(
+    input: &Value,
+    kind: Option<&str>,
+) -> (Option<String>, Option<String>) {
     if let Some(text) = input.as_str() {
         return (Some(text.to_owned()), None);
     }

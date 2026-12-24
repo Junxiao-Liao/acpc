@@ -1,8 +1,7 @@
-
 use std::time::Duration;
 
-use anyhow::{Context, ensure};
 use acpc_e2e::hosted_support::{EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, native_auth};
+use anyhow::{Context, ensure};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tempfile::TempDir;

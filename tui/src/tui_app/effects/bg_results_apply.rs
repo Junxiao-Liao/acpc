@@ -2,7 +2,9 @@ use acpc_core::DEFAULT_MODEL_EFFORT_KEY;
 use acpc_protocol::capabilities::filter_models;
 use rust_i18n::t;
 
-use super::bg_results::{apply_probe_to_connect, apply_probe_to_tiers, cache_probe_effort, cache_tier_preference};
+use super::bg_results::{
+    apply_probe_to_connect, apply_probe_to_tiers, cache_probe_effort, cache_tier_preference,
+};
 use crate::strings::{app, connect, tiers};
 use crate::tui_app::background::{BgResult, FusionOutcome};
 use crate::tui_app::overlay_state::Overlay;
@@ -121,7 +123,10 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                                 .clone()
                                 .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
                             cache_probe_effort(
-                                cached.harness_model_efforts.entry(id.to_owned()).or_default(),
+                                cached
+                                    .harness_model_efforts
+                                    .entry(id.to_owned())
+                                    .or_default(),
                                 model_id,
                                 effort.clone(),
                             );
@@ -153,7 +158,8 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
                         screen.status =
                             t!(app::PROBE_RESULT, label = label, summary = summary).into_owned();
                         screen.status_is_error = false;
-                    } else if let Some(Overlay::ModelPicker(picker)) = state.overlay.overlay.as_mut()
+                    } else if let Some(Overlay::ModelPicker(picker)) =
+                        state.overlay.overlay.as_mut()
                         && harness_id.as_deref() == Some(picker.harness_id.as_str())
                     {
                         overlay_handled = true;

@@ -11,7 +11,6 @@ use crate::strings::registry::{
     PROFILE_NAME_CHARACTERS, PROFILE_NAME_LENGTH, SESSION_CWD_NOT_UTF8,
 };
 
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Registry {
     pub harnesses: BTreeMap<String, Harness>,

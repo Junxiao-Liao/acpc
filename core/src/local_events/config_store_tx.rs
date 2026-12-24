@@ -3,7 +3,9 @@ use anyhow::ensure;
 use super::config_store::nullable_text;
 use super::database::{immediate_transaction, now_ms};
 use super::orm;
-use crate::registry::{DelegationPolicy, HandoffPolicy, Harness, LocalSettings, StorageSettings, TierMode};
+use crate::registry::{
+    DelegationPolicy, HandoffPolicy, Harness, LocalSettings, StorageSettings, TierMode,
+};
 
 pub(super) fn settings_from_row(row: orm::LocalSettingsRow) -> anyhow::Result<LocalSettings> {
     let tier_mode = TierMode::parse(&row.tier_mode)
@@ -165,7 +167,10 @@ pub(super) async fn upsert_harness_tx(
     Ok(())
 }
 
-pub(super) async fn save_settings_tx(db: &mut toasty::Db, settings: LocalSettings) -> anyhow::Result<()> {
+pub(super) async fn save_settings_tx(
+    db: &mut toasty::Db,
+    settings: LocalSettings,
+) -> anyhow::Result<()> {
     let mut transaction = immediate_transaction(db).await?;
     let handoff_harness = settings
         .handoff

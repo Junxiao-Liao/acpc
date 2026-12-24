@@ -11,7 +11,10 @@ use crate::tui_app::form_state::{
 };
 use crate::tui_app::text_input::TextInput;
 
-pub(crate) fn build_compact_kind(field: &FormFieldView, needs_raw_json: &mut bool) -> FormFieldKind {
+pub(crate) fn build_compact_kind(
+    field: &FormFieldView,
+    needs_raw_json: &mut bool,
+) -> FormFieldKind {
     if field.kind == "string" && !field.choices.is_empty() {
         let selected = field
             .default
@@ -55,21 +58,11 @@ pub(crate) fn build_compact_kind(field: &FormFieldView, needs_raw_json: &mut boo
                 .unwrap_or(false),
         ),
         "integer" => FormFieldKind::Number {
-            text: TextInput::new(
-                field
-                    .default
-                    .as_ref()
-                    .map_or_default(Value::to_string),
-            ),
+            text: TextInput::new(field.default.as_ref().map_or_default(Value::to_string)),
             integer: true,
         },
         "number" => FormFieldKind::Number {
-            text: TextInput::new(
-                field
-                    .default
-                    .as_ref()
-                    .map_or_default(Value::to_string),
-            ),
+            text: TextInput::new(field.default.as_ref().map_or_default(Value::to_string)),
             integer: false,
         },
         "string" => FormFieldKind::Text(TextInput::new(
@@ -221,12 +214,7 @@ pub(crate) fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
             )
         } else if field.kind == "integer" || field.kind == "number" {
             QuestionKind::Number {
-                text: TextInput::new(
-                    field
-                        .default
-                        .as_ref()
-                        .map_or_default(Value::to_string),
-                ),
+                text: TextInput::new(field.default.as_ref().map_or_default(Value::to_string)),
                 integer: field.kind == "integer",
             }
         } else {

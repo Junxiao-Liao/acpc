@@ -146,7 +146,10 @@ pub(crate) fn interrupted_report(
     )
 }
 
-pub(crate) fn orphaned_summary(worker: &str, progress_snapshot: Option<&str>) -> anyhow::Result<String> {
+pub(crate) fn orphaned_summary(
+    worker: &str,
+    progress_snapshot: Option<&str>,
+) -> anyhow::Result<String> {
     match progress_snapshot {
         Some(progress_snapshot) => prompts::render(
             "delegation/orphaned_progress_summary.md",

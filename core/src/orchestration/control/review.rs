@@ -1,4 +1,4 @@
-use super::{ValidatedForm, Value, Version, Uuid, oneshot, SubagentReview};
+use super::{SubagentReview, Uuid, ValidatedForm, Value, Version, oneshot};
 
 pub(crate) enum ReviewExpectation {
     Permission {
@@ -78,4 +78,3 @@ impl AssignmentReview {
         }
     }
 }
-

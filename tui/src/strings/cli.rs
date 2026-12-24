@@ -75,8 +75,7 @@ pub(crate) const HELP_FUSION_ALLOW_AUTOMATED_WORKERS: &str =
 pub(crate) const HELP_FUSION_DELEGATION_POLICY: &str = "cli.help_fusion_delegation_policy";
 pub(crate) const HELP_FUSION_DELEGATION_TIMEOUT: &str = "cli.help_fusion_delegation_timeout";
 pub(crate) const INVALID_DELEGATION_TIMEOUT: &str = "cli.invalid_delegation_timeout";
-pub(crate) const HELP_FUSION_INCLUDE_SESSION_BRIEF: &str =
-    "cli.help_fusion_include_session_brief";
+pub(crate) const HELP_FUSION_INCLUDE_SESSION_BRIEF: &str = "cli.help_fusion_include_session_brief";
 pub(crate) const ABOUT_CONFIG_HANDOFF: &str = "cli.about_config_handoff";
 pub(crate) const HELP_HANDOFF_SUMMARIZE_WITH: &str = "cli.help_handoff_summarize_with";
 pub(crate) const HELP_HANDOFF_MINIMUM_EVENTS: &str = "cli.help_handoff_minimum_events";
@@ -168,8 +167,7 @@ pub(crate) const UPDATE_INVALID_TAG: &str = "cli.update.invalid_tag";
 pub(crate) const UPDATE_INSECURE_URL: &str = "cli.update.insecure_url";
 pub(crate) const UPDATE_CHECKSUM_MISSING: &str = "cli.update.checksum_missing";
 pub(crate) const UPDATE_CHECKSUM_MISMATCH: &str = "cli.update.checksum_mismatch";
-pub(crate) const UPDATE_ARCHIVE_EXTRACTION_FAILED: &str =
-    "cli.update.archive_extraction_failed";
+pub(crate) const UPDATE_ARCHIVE_EXTRACTION_FAILED: &str = "cli.update.archive_extraction_failed";
 pub(crate) const UPDATE_BINARY_MISSING_IN_ARCHIVE: &str = "cli.update.binary_missing_in_archive";
 
 pub(crate) const UNINSTALL_REQUIRES_YES: &str = "cli.uninstall.requires_yes";

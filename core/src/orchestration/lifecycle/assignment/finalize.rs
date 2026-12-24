@@ -1,4 +1,9 @@
-use super::{ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, ControlShared, ProjectionMeta, ProjectionSender, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED, SubagentFailureClass, SubagentOutcome, bounded_report, publish, redact_text, scoped_with_meta, session_message, subagent};
+use super::{
+    ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, ControlShared, ProjectionMeta,
+    ProjectionSender, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED, SubagentFailureClass,
+    SubagentOutcome, bounded_report, publish, redact_text, scoped_with_meta, session_message,
+    subagent,
+};
 
 pub(crate) struct FinalizeAssignmentRequest<'a> {
     pub shared: &'a Arc<ControlShared>,
@@ -30,12 +35,7 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
         std::mem::take(&mut request.report),
     )
     .await;
-    log_terminal(
-        request.worker,
-        request.status,
-        request.elapsed_ms,
-        &report,
-    );
+    log_terminal(request.worker, request.status, request.elapsed_ms, &report);
     let projection = terminal_projection(&request);
     let terminal_reason = match request.status {
         AssignmentOutcomeStatus::Done => "completed",
@@ -107,18 +107,16 @@ async fn terminal_report(
         .await
     };
     let report = match progress_snapshot {
-        Some(snapshot) => match crate::orchestration::policy::interrupted_report(&report, &snapshot)
-        {
-            Ok(rendered) => rendered,
-            Err(_) => report,
-        },
+        Some(snapshot) => {
+            match crate::orchestration::policy::interrupted_report(&report, &snapshot) {
+                Ok(rendered) => rendered,
+                Err(_) => report,
+            }
+        }
         None => report,
     };
     let report = bounded_report(&report);
-    redact_text(
-        &report,
-        &[shared.token.clone(), shared.endpoint().location],
-    )
+    redact_text(&report, &[shared.token.clone(), shared.endpoint().location])
 }
 
 fn log_terminal(worker: &str, status: AssignmentOutcomeStatus, elapsed_ms: u64, report: &str) {
@@ -232,9 +230,7 @@ pub(crate) struct TerminalPublication<'a> {
     pub elapsed_ms: Option<u64>,
 }
 
-pub(crate) async fn publish_terminal(
-    publication: TerminalPublication<'_>,
-) -> anyhow::Result<()> {
+pub(crate) async fn publish_terminal(publication: TerminalPublication<'_>) -> anyhow::Result<()> {
     let TerminalPublication {
         sender,
         parent_scope,

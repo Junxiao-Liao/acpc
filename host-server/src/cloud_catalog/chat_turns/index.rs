@@ -353,7 +353,11 @@ async fn load_repair_inputs(
         orm::ChatTurnBindingRow::fields()
             .owner()
             .eq(owner.to_owned())
-            .and(orm::ChatTurnBindingRow::fields().chat_id().eq(key.to_owned()))
+            .and(
+                orm::ChatTurnBindingRow::fields()
+                    .chat_id()
+                    .eq(key.to_owned()),
+            )
             .and(orm::ChatTurnBindingRow::fields().seq().le(head)),
     )
     .order_by(orm::ChatTurnBindingRow::fields().seq().asc())

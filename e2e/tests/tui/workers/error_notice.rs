@@ -201,11 +201,7 @@ async fn wedged_worker_timeout_surfaces_timeout_not_start_failure() -> anyhow::R
     worker.prompts = vec![PromptScript {
         expect_text: Some("wait too long".into()),
         ack: None,
-        steps: vec![
-            Step::Delay { ms: 10_000 },
-            text("too late"),
-            finish(),
-        ],
+        steps: vec![Step::Delay { ms: 10_000 }, text("too late"), finish()],
     }];
     let pty = spawn_failure_tui(
         &world,

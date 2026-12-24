@@ -30,8 +30,7 @@ pub(crate) async fn run_hosted(
     let result = {
         let server = axum::serve(
             listener,
-            hosted_auth::router(hosted.clone())
-                .into_make_service_with_connect_info::<SocketAddr>(),
+            hosted_auth::router(hosted.clone()).into_make_service_with_connect_info::<SocketAddr>(),
         )
         .with_graceful_shutdown(async move {
             crate::shutdown_signal().await;
@@ -50,12 +49,10 @@ pub(crate) async fn run_hosted(
 }
 
 #[cfg(not(feature = "hosted"))]
-pub(crate) async fn run_hosted(
-    _: &Path,
-    _: Option<&Path>,
-    _: u16,
-) -> anyhow::Result<()> {
-    Err(anyhow::anyhow!(t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()))
+pub(crate) async fn run_hosted(_: &Path, _: Option<&Path>, _: u16) -> anyhow::Result<()> {
+    Err(anyhow::anyhow!(
+        t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
+    ))
 }
 
 #[cfg(feature = "hosted")]
@@ -82,16 +79,15 @@ async fn open_secret_chat_hosting(
     _: &Path,
     _: &Path,
 ) -> anyhow::Result<acpc_host_server::hosted_auth::HostedAuth> {
-    Err(anyhow::anyhow!(t!(crate::cli_strings::SECRET_CHAT_HOSTING_REQUIRES_LINUX).to_string()))
+    Err(anyhow::anyhow!(
+        t!(crate::cli_strings::SECRET_CHAT_HOSTING_REQUIRES_LINUX).to_string()
+    ))
 }
 
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) async fn check_hosted_runtime(path: &Path) -> anyhow::Result<()> {
     acpc_host_server::hosted_runtime::check(path).await?;
-    #[expect(
-        clippy::print_stdout,
-        reason = "hosted runtime readiness CLI output"
-    )]
+    #[expect(clippy::print_stdout, reason = "hosted runtime readiness CLI output")]
     {
         println!("{}", t!(crate::cli_strings::HOSTED_RUNTIME_READY));
     }
@@ -100,10 +96,14 @@ pub(crate) async fn check_hosted_runtime(path: &Path) -> anyhow::Result<()> {
 
 #[cfg(all(feature = "hosted", not(target_os = "linux")))]
 pub(crate) async fn check_hosted_runtime(_: &Path) -> anyhow::Result<()> {
-    Err(anyhow::anyhow!(t!(crate::cli_strings::HOSTED_RUNTIME_CHECKS_REQUIRE_LINUX).to_string()))
+    Err(anyhow::anyhow!(
+        t!(crate::cli_strings::HOSTED_RUNTIME_CHECKS_REQUIRE_LINUX).to_string()
+    ))
 }
 
 #[cfg(not(feature = "hosted"))]
 pub(crate) async fn check_hosted_runtime(_: &Path) -> anyhow::Result<()> {
-    Err(anyhow::anyhow!(t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()))
+    Err(anyhow::anyhow!(
+        t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
+    ))
 }

@@ -16,7 +16,12 @@ fn mode_options(values: &[&str]) -> Vec<FakeOptionSpec> {
 
 fn mode_scenario(world: &AcpcWorld, modes: &[&str], current: &str) -> Scenario {
     let mut scenario = base_scenario(world);
-    scenario.records_file = Some(world.path("approval-mode-records.jsonl").display().to_string());
+    scenario.records_file = Some(
+        world
+            .path("approval-mode-records.jsonl")
+            .display()
+            .to_string(),
+    );
     scenario.record_config_options = true;
     scenario.controls.modes = mode_options(modes);
     scenario.controls.current_mode = current.into();
@@ -73,11 +78,17 @@ async fn unsupported_native_auto_is_skipped_when_cycling() -> anyhow::Result<()>
     wait_screen(&pty, "mode:Manual", 5).await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
-    assert!(outcome.status.success(), "mode TUI exited with {:?}", outcome.status);
+    assert!(
+        outcome.status.success(),
+        "mode TUI exited with {:?}",
+        outcome.status
+    );
     let values = mode_records(&world);
     assert_order(&values, &["acceptEdits", "bypassPermissions", "manual"]);
     assert!(
-        !values.iter().any(|value| value == "auto" || value == "more_auto"),
+        !values
+            .iter()
+            .any(|value| value == "auto" || value == "more_auto"),
         "unsupported native auto was sent: {values:?}"
     );
     world.assert_clean_fixture();
@@ -101,7 +112,11 @@ async fn native_auto_alias_is_sent_when_supported() -> anyhow::Result<()> {
     wait_screen(&pty, "mode:Auto", 5).await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
-    assert!(outcome.status.success(), "mode TUI exited with {:?}", outcome.status);
+    assert!(
+        outcome.status.success(),
+        "mode TUI exited with {:?}",
+        outcome.status
+    );
     let values = mode_records(&world);
     assert_order(&values, &["acceptEdits", "more_auto"]);
     assert!(
@@ -135,10 +150,16 @@ async fn persisted_auto_falls_back_to_harness_default_honestly() -> anyhow::Resu
     );
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
-    assert!(outcome.status.success(), "mode TUI exited with {:?}", outcome.status);
+    assert!(
+        outcome.status.success(),
+        "mode TUI exited with {:?}",
+        outcome.status
+    );
     let values = mode_records(&world);
     assert!(
-        !values.iter().any(|value| value == "auto" || value == "more_auto"),
+        !values
+            .iter()
+            .any(|value| value == "auto" || value == "more_auto"),
         "unsupported persisted auto was sent: {values:?}"
     );
     world.assert_clean_fixture();

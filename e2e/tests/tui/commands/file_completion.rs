@@ -6,8 +6,7 @@ const ALPHA: &str = "core/src/alpha_story.rs";
 const RANK_ALPHA: &str = "core/src/alpha_rank.rs";
 const TARGET_ALPHA: &str = "target/generated/alpha_target.rs";
 const IGNORED_ALPHA: &str = "ignored/alpha_ignored.rs";
-const LONG_PATH: &str =
-    "deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs";
+const LONG_PATH: &str = "deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs";
 
 fn create_workspace_file(world: &AcpcWorld, relative: &str) {
     let path = world.workspace.join(relative);

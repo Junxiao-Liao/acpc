@@ -81,9 +81,7 @@ pub(crate) fn handle_form_key(
             state.notifications.notice.clear();
         }
         form.error.clear();
-        if had_error
-            && let FormLayout::Questions(qform) = &mut form.layout
-        {
+        if had_error && let FormLayout::Questions(qform) = &mut form.layout {
             qform.scroll = 0;
         }
     }

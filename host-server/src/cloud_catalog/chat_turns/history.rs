@@ -120,7 +120,11 @@ async fn load_binding_state(
         orm::ChatTurnBindingRow::fields()
             .owner()
             .eq(owner.to_owned())
-            .and(orm::ChatTurnBindingRow::fields().chat_id().eq(key.to_owned()))
+            .and(
+                orm::ChatTurnBindingRow::fields()
+                    .chat_id()
+                    .eq(key.to_owned()),
+            )
             .and(orm::ChatTurnBindingRow::fields().seq().lt(floor)),
     )
     .order_by(orm::ChatTurnBindingRow::fields().seq().desc())

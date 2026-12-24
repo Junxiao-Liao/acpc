@@ -1,6 +1,5 @@
 use super::support::*;
 
-
 fn tool_copy_scenario(world: &AcpcWorld) -> Scenario {
     let command = "cargo test COPY_TOOL_COMMAND -- --exact";
     let output = (1..=8)

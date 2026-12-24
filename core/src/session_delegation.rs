@@ -11,7 +11,6 @@ use crate::orchestration::redact_update;
 use crate::registry::DelegationPolicy;
 use crate::strings::session_delegation::DELEGATED_OPERATION_FAILED;
 
-
 pub(crate) fn delegation_permission_reply(
     delegation: Option<&SessionDelegation>,
     version: Version,
@@ -38,10 +37,7 @@ pub(crate) fn delegation_permission_reply(
             Some(if option.is_some() {
                 json_result(rpc_id, option.as_deref())
             } else {
-                acpc_protocol::rpc::result(
-                    rpc_id,
-                    &json!({"outcome":{"outcome":"cancelled"}}),
-                )
+                acpc_protocol::rpc::result(rpc_id, &json!({"outcome":{"outcome":"cancelled"}}))
             })
         }
         PermissionPolicyAction::Deny => Some(steering_reply(
@@ -139,7 +135,8 @@ pub(crate) fn redacted_delegation_error(
         ],
     );
     let text = redacted
-        .as_str().map_or_else(|| t!(DELEGATED_OPERATION_FAILED).to_string(), str::to_owned);
+        .as_str()
+        .map_or_else(|| t!(DELEGATED_OPERATION_FAILED).to_string(), str::to_owned);
     anyhow::anyhow!(text)
 }
 

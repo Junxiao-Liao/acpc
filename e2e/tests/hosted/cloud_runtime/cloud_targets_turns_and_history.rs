@@ -293,8 +293,15 @@ async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
     let targets_path = format!("/api/cloud/chats/{chat}/targets");
     let foreign = native_login(host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
     let launches = boot.runtime_dir.join("launches.txt");
-    assert_target_catalog_and_foreign_scope(host, &chat, &targets_path, &token, &foreign, &launches)
-        .await?;
+    assert_target_catalog_and_foreign_scope(
+        host,
+        &chat,
+        &targets_path,
+        &token,
+        &foreign,
+        &launches,
+    )
+    .await?;
     let first = submit_turn(host, &chat, &token, "first question", 0).await?;
     ensure!(
         answer_text(&first)?.starts_with("answer:sha256:02020:beta-deep:first question:h0"),

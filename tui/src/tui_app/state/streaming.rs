@@ -1,8 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::tui_app::state::core::{
-    TerminalStream, TranscriptItem, WorkerStreaming, WorkersFocus,
-};
+use crate::tui_app::state::core::{TerminalStream, TranscriptItem, WorkerStreaming, WorkersFocus};
 use crate::tui_app::worker_tree::{WorkerKey, WorkerNode};
 
 #[derive(Default)]

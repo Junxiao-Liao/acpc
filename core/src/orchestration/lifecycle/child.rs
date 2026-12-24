@@ -83,22 +83,16 @@ impl ChildSession {
             session_recovery_context,
         )
         .await?;
-        let requested_model = match configure_child_native(
-            &mut native,
-            config,
-            harness_id,
-            model_id,
-            effort,
-            tier,
-        )
-        .await
-        {
-            Ok(requested_model) => requested_model,
-            Err(error) => {
-                native.shutdown().await;
-                return Err(error);
-            }
-        };
+        let requested_model =
+            match configure_child_native(&mut native, config, harness_id, model_id, effort, tier)
+                .await
+            {
+                Ok(requested_model) => requested_model,
+                Err(error) => {
+                    native.shutdown().await;
+                    return Err(error);
+                }
+            };
         let fallback_enabled = tier != OrchestrationTier::Worker
             && native
                 .delegation
@@ -140,7 +134,9 @@ impl ChildSession {
     }
 
     pub(crate) fn native_session_id(&self) -> Option<&str> {
-        self.native.as_ref().map(|session| session.native_id.as_str())
+        self.native
+            .as_ref()
+            .map(|session| session.native_id.as_str())
     }
 
     pub(crate) fn prompt_for_task(&mut self, task: &str) -> anyhow::Result<String> {
@@ -184,7 +180,6 @@ fn append_session_brief(
 fn append_block(base: &str, block: &str) -> String {
     format!("{}\n\n{}", base.trim_end(), block)
 }
-
 
 async fn open_child_native_session(
     connection: crate::NativeConnection,

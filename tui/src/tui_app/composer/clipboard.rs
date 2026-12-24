@@ -24,9 +24,7 @@ fn write_osc52(text: &str) -> io::Result<()> {
     let mut stdout = io::stdout();
     if std::env::var_os("TMUX").is_some() {
         write!(stdout, "\x1bPtmux;\x1b\x1b]52;c;{encoded}\x07\x1b\\")?;
-    } else if std::env::var("TERM")
-        .is_ok_and(|term| term.starts_with("screen"))
-    {
+    } else if std::env::var("TERM").is_ok_and(|term| term.starts_with("screen")) {
         write!(stdout, "\x1bP\x1b]52;c;{encoded}\x07\x1b\\")?;
     } else {
         write!(stdout, "\x1b]52;c;{encoded}\x07")?;

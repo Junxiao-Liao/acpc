@@ -1,4 +1,6 @@
-use super::{ValidatedForm, Value, MAX_PROPERTIES, HashSet, Choice, Map, FieldKind, FormField, MAX_OPTIONS};
+use super::{
+    Choice, FieldKind, FormField, HashSet, MAX_OPTIONS, MAX_PROPERTIES, Map, ValidatedForm, Value,
+};
 
 impl ValidatedForm {
     pub(crate) fn parse(message: &Value, schema: &Value) -> Result<Self, ()> {
@@ -61,7 +63,6 @@ impl ValidatedForm {
             fields,
         })
     }
-
 }
 
 #[derive(Default)]

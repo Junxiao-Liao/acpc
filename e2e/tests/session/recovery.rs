@@ -117,7 +117,8 @@ async fn idle_recovery_case(version: FakeVersion) -> anyhow::Result<()> {
     let session_id = acpc_e2e::session_id_from_stderr(&stderr).context("missing session id")?;
     let events = world.replay_events(&session_id, None).await;
     assert_eq!(
-        events.iter()
+        events
+            .iter()
             .filter(|event| event["kind"].as_str() == Some("prompt_finished"))
             .count(),
         2,
@@ -215,13 +216,16 @@ fn dangling_events(
 }
 
 #[tokio::test]
-async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed_history(
-) -> anyhow::Result<()> {
+async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed_history()
+-> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let store = db::open_store(&world.data_dir).await?;
     let session = Uuid::new_v4();
     store
-        .create(session, world.workspace.to_str().context("workspace is not UTF-8")?)
+        .create(
+            session,
+            world.workspace.to_str().context("workspace is not UTF-8")?,
+        )
         .await?;
     let completed_turn = Uuid::new_v4();
     let submitted_turn = Uuid::new_v4();
@@ -268,7 +272,9 @@ async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed
         turn_id.is_none() && reason.as_deref() == Some("interrupted_by_crash")
     }));
     assert!(
-        !failures.iter().any(|(turn_id, _)| *turn_id == Some(completed_turn)),
+        !failures
+            .iter()
+            .any(|(turn_id, _)| *turn_id == Some(completed_turn)),
         "completed turn was rewritten: {events:?}"
     );
     assert!(events.iter().any(|event| matches!(
@@ -319,9 +325,15 @@ async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed
             (),
         )
         .await?;
-    let row = rows.next().await?.context("assignment ledger row missing")?;
+    let row = rows
+        .next()
+        .await?
+        .context("assignment ledger row missing")?;
     assert_eq!(row.get::<String>(0)?, "orphaned");
-    assert_eq!(row.get::<Option<String>>(1)?, Some("transient_crash".into()));
+    assert_eq!(
+        row.get::<Option<String>>(1)?,
+        Some("transient_crash".into())
+    );
     assert_eq!(row.get::<i64>(2)?, 0);
     assert!(row.get::<Option<i64>>(3)?.is_some());
     drop(lease);
@@ -357,7 +369,9 @@ async fn contended_history_writer_retries_and_preserves_chunk_order() -> anyhow:
         .expect("interactive session did not initialize");
     let connection = db::connect(&world.data_dir).await?;
     connection.execute("BEGIN IMMEDIATE", ()).await?;
-    run.write_line("durable").await.expect("write durable prompt");
+    run.write_line("durable")
+        .await
+        .expect("write durable prompt");
     tokio::time::sleep(Duration::from_millis(500)).await;
     connection.execute("COMMIT", ()).await?;
     let expected: String = pieces.concat();
@@ -379,6 +393,9 @@ async fn contended_history_writer_retries_and_preserves_chunk_order() -> anyhow:
         })
         .filter_map(|event| event["update"]["content"]["text"].as_str())
         .collect();
-    assert_eq!(chunks, pieces.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(
+        chunks,
+        pieces.iter().map(String::as_str).collect::<Vec<_>>()
+    );
     Ok(())
 }

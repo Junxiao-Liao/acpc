@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use uuid::Uuid;
 
 use crate::orchestration::ipc_bridge::IpcEndpoint;
-use crate::orchestration::temp_artifacts::{SHIM_DIRECTORY_PREFIX, artifact_directory, write_pid_marker};
+use crate::orchestration::temp_artifacts::{
+    SHIM_DIRECTORY_PREFIX, artifact_directory, write_pid_marker,
+};
 use crate::registry::Harness;
 
 #[derive(Clone)]
@@ -32,7 +34,10 @@ pub(crate) fn prepare_shim() -> anyhow::Result<Option<PreparedShim>> {
 }
 
 pub(crate) fn fallback_command() -> String {
-    let executable = std::env::current_exe().map_or_else(|_| "acpc".to_owned(), |path| shell_quote(&path.to_string_lossy()));
+    let executable = std::env::current_exe().map_or_else(
+        |_| "acpc".to_owned(),
+        |path| shell_quote(&path.to_string_lossy()),
+    );
     format!("{executable} _worker")
 }
 
@@ -43,9 +48,10 @@ pub(crate) fn inject_harness_env(
     shim: Option<&PreparedShim>,
 ) -> Harness {
     let mut harness = harness.clone();
-    harness
-        .env
-        .insert(crate::orchestration::ipc_bridge::SOCKET_ENV.to_owned(), endpoint.location.clone());
+    harness.env.insert(
+        crate::orchestration::ipc_bridge::SOCKET_ENV.to_owned(),
+        endpoint.location.clone(),
+    );
     harness.env.insert(
         crate::orchestration::ipc_bridge::TOKEN_ENV.to_owned(),
         token.to_owned(),
@@ -70,12 +76,18 @@ pub(crate) fn inject_harness_env(
     harness
 }
 
-fn write_shim_script(directory: &std::path::Path, executable: &std::path::Path) -> anyhow::Result<()> {
+fn write_shim_script(
+    directory: &std::path::Path,
+    executable: &std::path::Path,
+) -> anyhow::Result<()> {
     write_platform_shim_script(directory, executable)
 }
 
 #[cfg(windows)]
-fn write_platform_shim_script(directory: &std::path::Path, executable: &std::path::Path) -> anyhow::Result<()> {
+fn write_platform_shim_script(
+    directory: &std::path::Path,
+    executable: &std::path::Path,
+) -> anyhow::Result<()> {
     let path = directory.join("acpc-worker.cmd");
     let script = format!("@echo off\r\n\"{}\" _worker %*\r\n", executable.display());
     crate::private_fs::write_private_file(&path, script.as_bytes())?;
@@ -83,7 +95,10 @@ fn write_platform_shim_script(directory: &std::path::Path, executable: &std::pat
 }
 
 #[cfg(not(windows))]
-fn write_platform_shim_script(directory: &std::path::Path, executable: &std::path::Path) -> anyhow::Result<()> {
+fn write_platform_shim_script(
+    directory: &std::path::Path,
+    executable: &std::path::Path,
+) -> anyhow::Result<()> {
     let path = directory.join("acpc-worker");
     let script = format!(
         "#!/bin/sh\nexec {} _worker \"$@\"\n",

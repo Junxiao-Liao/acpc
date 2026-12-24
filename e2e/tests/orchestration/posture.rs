@@ -1,6 +1,9 @@
-
 use std::path::Path;
 
+use acpc_e2e::orchestration_support::{
+    assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, read_jsonl,
+    role_paths,
+};
 use acpc_e2e::{
     acpc_world::{AcpcWorld, harness_is_closed},
     fake_acp_spec::{
@@ -9,10 +12,6 @@ use acpc_e2e::{
     },
 };
 use anyhow::Context;
-use acpc_e2e::orchestration_support::{
-    assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, read_jsonl,
-    role_paths,
-};
 use serde_json::{Value, json};
 
 fn script(prompt: Option<&str>, steps: Vec<Step>) -> PromptScript {

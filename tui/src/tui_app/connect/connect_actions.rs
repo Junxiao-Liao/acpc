@@ -8,7 +8,8 @@ use rust_i18n::t;
 use crate::strings::connect;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::session_ops::{
-    ResumeSessionRequest, SessionBgResult, StartSessionRequest, spawn_resume_session, spawn_start_session,
+    ResumeSessionRequest, SessionBgResult, StartSessionRequest, spawn_resume_session,
+    spawn_start_session,
 };
 use crate::tui_app::state::TuiState;
 

@@ -1,4 +1,8 @@
-use super::{ActiveContext, Arc, AssignmentLaunch, AssignmentSpec, ChildSession, ControlShared, OpenedAssignment, OrchestrationTier, ParentLink, ProjectionMeta, STATUS_ORPHANED, StartupFailure, SubagentFailureClass, publish, scoped_with_meta, session_message, subagent};
+use super::{
+    ActiveContext, Arc, AssignmentLaunch, AssignmentSpec, ChildSession, ControlShared,
+    OpenedAssignment, OrchestrationTier, ParentLink, ProjectionMeta, STATUS_ORPHANED,
+    StartupFailure, SubagentFailureClass, publish, scoped_with_meta, session_message, subagent,
+};
 
 struct OpeningProjection {
     projection_id: String,
@@ -70,7 +74,13 @@ pub(crate) async fn open_assignment(
             cancelled: cancelled_while_opening || assignment_token.is_cancelled(),
         });
     }
-    publish_current_model(&active, &opening_projection, &child, native_session_id.as_deref()).await;
+    publish_current_model(
+        &active,
+        &opening_projection,
+        &child,
+        native_session_id.as_deref(),
+    )
+    .await;
     child.control.shared().set_parent(ParentLink {
         control: Arc::clone(&shared),
         assignment_handle: opening_projection.projection_id.clone(),
@@ -118,11 +128,7 @@ fn opening_projection(
     }
 }
 
-async fn publish_opening(
-    active: &ActiveContext,
-    opening: &OpeningProjection,
-    task: &str,
-) {
+async fn publish_opening(active: &ActiveContext, opening: &OpeningProjection, task: &str) {
     let _ = publish(
         &active.sender,
         scoped_with_meta(
@@ -179,7 +185,10 @@ async fn open_child_with_resume(
                     crate::diagnostics::LogLevel::Info,
                     "orchestration",
                     "worker_native_resume_fallback",
-                    format!("worker '{}' native resume unavailable; using semantic handoff", opening.worker),
+                    format!(
+                        "worker '{}' native resume unavailable; using semantic handoff",
+                        opening.worker
+                    ),
                     &crate::diagnostics::LogFields::new()
                         .worker(opening.worker.clone())
                         .harness(opening.harness.clone())
@@ -210,7 +219,10 @@ async fn persist_native_session(
         crate::diagnostics::log_error(
             "orchestration",
             "worker_native_session_persist_failed",
-            format!("worker '{}' native session binding could not be persisted", opening.worker),
+            format!(
+                "worker '{}' native session binding could not be persisted",
+                opening.worker
+            ),
             &crate::diagnostics::LogFields::new()
                 .worker(opening.worker.clone())
                 .harness(opening.harness.clone())
@@ -248,7 +260,10 @@ fn log_worker_spawned(
     );
 }
 
-async fn apply_opening_mode(child: &mut ChildSession, active: &ActiveContext) -> anyhow::Result<()> {
+async fn apply_opening_mode(
+    child: &mut ChildSession,
+    active: &ActiveContext,
+) -> anyhow::Result<()> {
     let Some(broker) = active.sender.broker.as_ref() else {
         return Ok(());
     };

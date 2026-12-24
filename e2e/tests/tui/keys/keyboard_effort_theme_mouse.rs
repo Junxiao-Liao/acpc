@@ -12,7 +12,6 @@ pub async fn replace_main_scenario(data_dir: &Path, scenario: &Scenario) -> anyh
     Ok(())
 }
 
-
 async fn exercise_initial_transcript_and_tiers(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "hello a4").await?;
     wait_screen(pty, "echo(model-alpha): hello a4", 8).await?;
@@ -125,8 +124,7 @@ async fn exercise_theme_connect_topology_and_copy_mode(
     wait_screen(pty, TOPOLOGY, 5).await?;
     settle(400).await;
     assert!(
-        !pty
-            .screen_text()
+        !pty.screen_text()
             .lines()
             .any(|line| line.trim() == "Worker"),
         "round-tripped topology change left the worker tier visible:\n{}",

@@ -28,7 +28,10 @@ pub(super) fn drain_and_coalesce_events(
     batch
 }
 
-pub(super) async fn poll_login(attempt: &mut Option<HarnessLoginAttempt>, state: &mut TuiState) -> bool {
+pub(super) async fn poll_login(
+    attempt: &mut Option<HarnessLoginAttempt>,
+    state: &mut TuiState,
+) -> bool {
     let Some(active) = attempt.as_ref() else {
         return false;
     };
@@ -53,7 +56,10 @@ pub(super) async fn next_history_batch(
 }
 
 pub(super) async fn auto_open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
-    if !state.overlay.pending_forms.is_empty() && state.overlay.overlay.is_none() && !state.overlay.form_minimized {
+    if !state.overlay.pending_forms.is_empty()
+        && state.overlay.overlay.is_none()
+        && !state.overlay.form_minimized
+    {
         crate::tui_app::session_ops::open_pending_form(active, state).await;
     }
 }

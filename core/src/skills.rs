@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::strings::skills::FALLBACK_DESCRIPTION;
 
-
 const MAX_SKILL_BYTES: u64 = 128 * 1024;
 const MAX_SKILLS: usize = 64;
 

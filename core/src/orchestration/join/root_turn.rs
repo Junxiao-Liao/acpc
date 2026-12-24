@@ -1,14 +1,14 @@
 use anyhow::ensure;
 
+use crate::local_events::subagent_assignments::{
+    STATUS_CANCELLED, STATUS_COMPLETED, SubagentAssignmentRecord,
+};
 use crate::orchestration::answer::{collect_answer, redact_text};
 use crate::orchestration::control::{
     AssignmentEntry, RuntimeOrchestration, SubagentControl, WorkerInvocation,
 };
 use crate::orchestration::fallback::{
     FallbackDirective, error_prompt, parse_fallback, results_prompt,
-};
-use crate::local_events::subagent_assignments::{
-    STATUS_CANCELLED, STATUS_COMPLETED, SubagentAssignmentRecord,
 };
 use crate::orchestration::join::{JoinProgress, continuation_prompt};
 use crate::orchestration::policy::OrchestrationTier;
@@ -208,22 +208,21 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
             !sender.cancellation.is_cancelled(),
             "orchestration turn cancelled"
         );
-        let secrets = vec![
-            control.token().to_owned(),
-            control.endpoint().location,
-        ];
-        let answer = Box::pin(collect_answer(crate::orchestration::answer::AnswerCollection {
-            session: &mut *lead,
-            prompt: &prompt,
-            scope: root_scope,
-            sender,
-            meta: &meta,
-            secrets,
-            fallback_enabled,
-            require_non_empty: false,
-            review_router: None,
-            steering: steering.as_deref_mut(),
-        }))
+        let secrets = vec![control.token().to_owned(), control.endpoint().location];
+        let answer = Box::pin(collect_answer(
+            crate::orchestration::answer::AnswerCollection {
+                session: &mut *lead,
+                prompt: &prompt,
+                scope: root_scope,
+                sender,
+                meta: &meta,
+                secrets,
+                fallback_enabled,
+                require_non_empty: false,
+                review_router: None,
+                steering: steering.as_deref_mut(),
+            },
+        ))
         .await?;
         if fallback_enabled {
             match parse_fallback(&answer) {

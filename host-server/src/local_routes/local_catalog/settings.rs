@@ -1,4 +1,7 @@
-use super::{t, State, HostState, Json, LocalSettings, DetailedError, StatusCode, SETTINGS_UNAVAILABLE, JsonRejection, json_body, INVALID_SETTINGS};
+use super::{
+    DetailedError, HostState, INVALID_SETTINGS, Json, JsonRejection, LocalSettings,
+    SETTINGS_UNAVAILABLE, State, StatusCode, json_body, t,
+};
 
 pub(crate) async fn get_settings(
     State(state): State<HostState>,
@@ -26,4 +29,3 @@ pub(crate) async fn save_settings(
         })?;
     Ok(StatusCode::NO_CONTENT)
 }
-

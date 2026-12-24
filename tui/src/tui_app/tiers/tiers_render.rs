@@ -1,12 +1,4 @@
 use super::tiers_defaults_render::{render_defaults_section, value_span};
-use acpc_core::{DelegationPolicy, TierMode};
-use acpc_protocol::orchestration::Tier;
-use ratatui::Frame;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
-use rust_i18n::t;
 use crate::strings::tiers;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
@@ -17,6 +9,14 @@ use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, render_screen_chrome, styled_field_row,
 };
+use acpc_core::{DelegationPolicy, TierMode};
+use acpc_protocol::orchestration::Tier;
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+use rust_i18n::t;
 
 pub(super) const LABEL_W: usize = 14;
 
@@ -57,7 +57,11 @@ pub(crate) fn render_tiers_screen(
         ("↑↓", t!(tiers::HINT_MOVE), None),
         ("←→", t!(tiers::HINT_CHANGE), None),
         ("Enter", t!(tiers::HINT_PICK_ACTION), None),
-        ("Esc", t!(tiers::HINT_APPLY_CLOSE), Some(HitTarget::CloseOverlay)),
+        (
+            "Esc",
+            t!(tiers::HINT_APPLY_CLOSE),
+            Some(HitTarget::CloseOverlay),
+        ),
     ];
     let body = render_screen_chrome(frame, area, &breadcrumbs, right_spans, &hints, hit_map);
     if body.height < 4 || body.width < 20 {
@@ -89,7 +93,14 @@ pub(crate) fn render_tiers_screen(
         lines.push(Line::raw(""));
         render_assignments_section(screen, width, &mut lines, &mut hits, &mut focused_line);
         lines.push(Line::raw(""));
-        render_defaults_section(state, screen, width, &mut lines, &mut hits, &mut focused_line);
+        render_defaults_section(
+            state,
+            screen,
+            width,
+            &mut lines,
+            &mut hits,
+            &mut focused_line,
+        );
     }
 
     let viewport = content.height as usize;
@@ -407,7 +418,10 @@ fn render_assignments_section(
     let warnings = screen.consumer_warning_harnesses();
     if !warnings.is_empty() {
         lines.push(Line::from(Span::styled(
-            format!("  {}", t!(tiers::CONSUMER_WARNING, harnesses = warnings.join(", "))),
+            format!(
+                "  {}",
+                t!(tiers::CONSUMER_WARNING, harnesses = warnings.join(", "))
+            ),
             Style::default().fg(warn_color()),
         )));
     }

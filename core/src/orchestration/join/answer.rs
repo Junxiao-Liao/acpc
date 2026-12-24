@@ -72,42 +72,42 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         tx: pipe.outcomes.clone(),
     });
     let outcome = Box::pin(session.prompt_controlled_with_steering(
-            prompt,
-            scoped_broker.as_ref(),
-            sender.cancellation.clone(),
-            async move |update| -> anyhow::Result<()> {
-                let redacted = redact_update(&update, &collector_secrets);
-                let usage = UsagePatch::parse(&redacted, version);
-                if let Some(patch) = usage {
-                    publish_usage(&sender_owned, &scope_owned, patch).await?;
-                } else if !matches!(
-                    redacted.get("sessionUpdate").and_then(Value::as_str),
-                    Some("user_message" | "user_message_chunk")
-                ) {
-                    let filtered = if stream_filtered {
-                        let mut filter = filter_ref
-                            .lock()
-                            .map_err(|_| anyhow::anyhow!("answer stream filter poisoned"))?;
-                        filter.filter_update(&redacted)
-                    } else {
-                        Some(redacted.clone())
-                    };
-                    if let Some(filtered) = filtered {
-                        publish_active(
-                            &sender_owned,
-                            scoped_with_meta(&scope_owned, &meta, filtered),
-                        )
-                        .await?;
-                    }
+        prompt,
+        scoped_broker.as_ref(),
+        sender.cancellation.clone(),
+        async move |update| -> anyhow::Result<()> {
+            let redacted = redact_update(&update, &collector_secrets);
+            let usage = UsagePatch::parse(&redacted, version);
+            if let Some(patch) = usage {
+                publish_usage(&sender_owned, &scope_owned, patch).await?;
+            } else if !matches!(
+                redacted.get("sessionUpdate").and_then(Value::as_str),
+                Some("user_message" | "user_message_chunk")
+            ) {
+                let filtered = if stream_filtered {
+                    let mut filter = filter_ref
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("answer stream filter poisoned"))?;
+                    filter.filter_update(&redacted)
+                } else {
+                    Some(redacted.clone())
+                };
+                if let Some(filtered) = filtered {
+                    publish_active(
+                        &sender_owned,
+                        scoped_with_meta(&scope_owned, &meta, filtered),
+                    )
+                    .await?;
                 }
-                let mut collector = collector_ref
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?;
-                collector.push(&redacted)
-            },
-            steering_channels,
-        ))
-        .await?;
+            }
+            let mut collector = collector_ref
+                .lock()
+                .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?;
+            collector.push(&redacted)
+        },
+        steering_channels,
+    ))
+    .await?;
     ensure!(
         outcome == TurnOutcome::Finished,
         "orchestration turn cancelled"
@@ -124,7 +124,6 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
     })
     .await
 }
-
 
 const MAX_FAILURE_NOTICES: usize = 4;
 const NOTICE_LIMIT_BYTES: usize = 240;
@@ -334,7 +333,6 @@ fn append_bounded(text: &mut String, part: &str, truncated: &mut bool, other_len
     text.push_str(&part[..end]);
     *truncated = true;
 }
-
 
 fn scoped_answer_broker(
     sender: &ProjectionSender,

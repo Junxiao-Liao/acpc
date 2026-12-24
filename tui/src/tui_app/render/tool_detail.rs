@@ -49,8 +49,8 @@ pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
         .or_else(|| update.get("name"))
         .and_then(Value::as_str);
     let input_kind = kind.as_deref().or(title_kind);
-    let (command, target) = raw_input
-        .map_or_default(|input| primary_input_fields(input, input_kind));
+    let (command, target) =
+        raw_input.map_or_default(|input| primary_input_fields(input, input_kind));
     let raw_output_text = update
         .get("rawOutput")
         .map(|value| extract_text_value(value).unwrap_or_default());
@@ -70,7 +70,11 @@ pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
             output
                 .get("exitCode")
                 .or_else(|| output.get("exit_code"))
-                .or_else(|| output.get("exitStatus").and_then(|status| status.get("exitCode")))
+                .or_else(|| {
+                    output
+                        .get("exitStatus")
+                        .and_then(|status| status.get("exitCode"))
+                })
         })
         .or_else(|| update.get("exitCode"))
         .or_else(|| update.get("exit_code"))
@@ -80,7 +84,9 @@ pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
     collect_locations(update.get("locations"), &mut locations);
     collect_locations(update.get("location"), &mut locations);
     collect_locations(
-        update.get("rawOutput").and_then(|output| output.get("locations")),
+        update
+            .get("rawOutput")
+            .and_then(|output| output.get("locations")),
         &mut locations,
     );
     let mut diffs = Vec::new();
@@ -101,8 +107,7 @@ pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
         locations: dedupe_strings(locations),
         diffs: dedupe_diffs(diffs),
         terminals: dedupe_strings(terminals),
-        replace_locations: update.get("locations").is_some()
-            || update.get("location").is_some(),
+        replace_locations: update.get("locations").is_some() || update.get("location").is_some(),
         replace_diffs: update.get("content").is_some()
             || update.get("rawOutput").is_some()
             || update.get("diff").is_some(),
@@ -161,7 +166,8 @@ pub(crate) fn patch_text_field(update: &Value, keys: &[&str], default: &str) -> 
         .map(|key| {
             update
                 .get(key)
-                .and_then(Value::as_str).map_or_else(|| default.to_owned(), str::to_owned)
+                .and_then(Value::as_str)
+                .map_or_else(|| default.to_owned(), str::to_owned)
         })
 }
 
@@ -280,9 +286,7 @@ pub(crate) fn patch_from_terminal_event(update: &Value) -> Option<TerminalEventP
         .or_else(|| update.get("exit_code"))
         .and_then(Value::as_i64)
         .map(|code| code as i32);
-    let exited = update
-        .get("exitStatus")
-        .map(|status| status.is_object());
+    let exited = update.get("exitStatus").map(|status| status.is_object());
     if kind == "terminal_output_chunk" {
         return Some(TerminalEventPatch {
             terminal_id,

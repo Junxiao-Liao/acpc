@@ -22,10 +22,7 @@ pub(crate) async fn session_context_brief(config: &RuntimeOrchestration) -> Opti
     render_context_brief(facts.objective.as_deref(), &facts.decisions)
 }
 
-fn render_context_brief(
-    objective: Option<&str>,
-    decisions: &[HandoffDecision],
-) -> Option<String> {
+fn render_context_brief(objective: Option<&str>, decisions: &[HandoffDecision]) -> Option<String> {
     let answered = decisions
         .iter()
         .filter(|decision| decision.outcome == "accepted" && !decision.answers.is_empty())
@@ -104,10 +101,7 @@ fn decision_json(decision: &HandoffDecision, width: usize) -> Value {
                         Value::String(bounded_text(&answer.answer, width.saturating_mul(2))),
                     );
                     if let Some(note) = answer.note.as_deref() {
-                        value.insert(
-                            "note".to_owned(),
-                            Value::String(bounded_text(note, width)),
-                        );
+                        value.insert("note".to_owned(), Value::String(bounded_text(note, width)));
                     }
                     Value::Object(value)
                 })

@@ -17,7 +17,6 @@ use crate::strings::harness_login::{
     LOGIN_PROCESS_FAILED, LOGIN_PROCESS_START_FAILED, LOGIN_TIMED_OUT, LOGIN_WAITING,
 };
 
-
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_LINE_BYTES: usize = 512;
 

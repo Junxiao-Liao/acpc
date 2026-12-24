@@ -5,7 +5,10 @@ use rust_i18n::t;
 use crate::arguments::FusionCommand;
 use crate::strings::cli;
 
-pub(super) async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -> anyhow::Result<()> {
+pub(super) async fn run_fusion(
+    store: &LocalEventStore,
+    action: FusionCommand,
+) -> anyhow::Result<()> {
     match action {
         FusionCommand::Show => {
             let settings = store.load_settings().await?;
@@ -136,7 +139,8 @@ pub(super) async fn run_fusion(store: &LocalEventStore, action: FusionCommand) -
                     })?;
             }
             if let Some(value) = delegation_timeout_secs {
-                if !(1..=acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS).contains(&value) {
+                if !(1..=acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS).contains(&value)
+                {
                     bail!(t!(cli::INVALID_DELEGATION_TIMEOUT, value = value).to_string());
                 }
                 settings.delegation_timeout_secs = value;

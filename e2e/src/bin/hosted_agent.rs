@@ -260,9 +260,7 @@ fn handle_prompt(
         );
         "cloud first answer".to_owned()
     } else if message == "cloud follow-up test" {
-        require(
-            std::fs::read_to_string("durable-marker").ok().as_deref() == Some("chat-only"),
-        );
+        require(std::fs::read_to_string("durable-marker").ok().as_deref() == Some("chat-only"));
         require(
             payload.get("history")
                 == Some(&json!([

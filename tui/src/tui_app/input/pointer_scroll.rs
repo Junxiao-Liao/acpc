@@ -2,15 +2,21 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::ScrollZone;
 
-pub(super) fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isize, metrics: &RenderMetrics) {
-    let max_scroll = metrics
-        .hit_map
-        .scrollbar_for_zone(zone).map_or_else(|| match zone {
+pub(super) fn scroll_zone_by(
+    state: &mut TuiState,
+    zone: ScrollZone,
+    delta: isize,
+    metrics: &RenderMetrics,
+) {
+    let max_scroll = metrics.hit_map.scrollbar_for_zone(zone).map_or_else(
+        || match zone {
             ScrollZone::Transcript => metrics
                 .total_lines
                 .saturating_sub(metrics.transcript_area.height as usize),
             _ => 0,
-        }, |scrollbar| scrollbar.max_offset);
+        },
+        |scrollbar| scrollbar.max_offset,
+    );
     let apply = |current: usize| {
         if delta < 0 {
             current.saturating_sub((-delta) as usize)
@@ -31,8 +37,7 @@ pub(super) fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isiz
         }
         ScrollZone::Form => {
             if let Some(Overlay::Form(form)) = state.overlay.overlay.as_mut()
-                && let crate::tui_app::form_state::FormLayout::Questions(qform) =
-                    &mut form.layout
+                && let crate::tui_app::form_state::FormLayout::Questions(qform) = &mut form.layout
             {
                 let current = metrics
                     .hit_map
@@ -42,7 +47,9 @@ pub(super) fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isiz
                 qform.follow_focus = false;
             }
         }
-        ScrollZone::Workers => state.streaming.workers_scroll = apply(state.streaming.workers_scroll),
+        ScrollZone::Workers => {
+            state.streaming.workers_scroll = apply(state.streaming.workers_scroll)
+        }
         ScrollZone::ConnectLeft => {
             if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
                 connect.left_scroll = apply(connect.left_scroll);
@@ -71,7 +78,12 @@ pub(super) fn scroll_zone_by(state: &mut TuiState, zone: ScrollZone, delta: isiz
     }
 }
 
-pub(super) fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: usize, max_offset: usize) {
+pub(super) fn set_zone_scroll(
+    state: &mut TuiState,
+    zone: ScrollZone,
+    offset: usize,
+    max_offset: usize,
+) {
     let clamped = offset.min(max_offset);
     match zone {
         ScrollZone::Transcript => {
@@ -81,8 +93,7 @@ pub(super) fn set_zone_scroll(state: &mut TuiState, zone: ScrollZone, offset: us
         ScrollZone::Approval => state.overlay.approval_scroll = clamped,
         ScrollZone::Form => {
             if let Some(Overlay::Form(form)) = state.overlay.overlay.as_mut()
-                && let crate::tui_app::form_state::FormLayout::Questions(qform) =
-                    &mut form.layout
+                && let crate::tui_app::form_state::FormLayout::Questions(qform) = &mut form.layout
             {
                 qform.scroll = clamped;
                 qform.follow_focus = false;

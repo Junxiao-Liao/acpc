@@ -40,7 +40,8 @@ fn cancel_file_index_scan(state: &mut TuiState) {
     if state.composer.file_scan_cancel.is_none() && !state.composer.file_index_loading {
         return;
     }
-    state.composer.file_scan_generation = state.composer.file_scan_generation.wrapping_add(1).max(1);
+    state.composer.file_scan_generation =
+        state.composer.file_scan_generation.wrapping_add(1).max(1);
     if let Some(cancellation) = state.composer.file_scan_cancel.take() {
         cancellation.cancel();
     }
@@ -64,12 +65,14 @@ fn maybe_scan_file_index(
         return;
     }
     let stale = state
-        .composer.file_index_loaded_at
+        .composer
+        .file_index_loaded_at
         .is_none_or(|loaded| loaded.elapsed().as_secs() > 30);
     if !stale {
         return;
     }
-    state.composer.file_scan_generation = state.composer.file_scan_generation.wrapping_add(1).max(1);
+    state.composer.file_scan_generation =
+        state.composer.file_scan_generation.wrapping_add(1).max(1);
     let scan_id = state.composer.file_scan_generation;
     let cancellation = tokio_util::sync::CancellationToken::new();
     state.composer.file_scan_cancel = Some(cancellation.clone());
@@ -144,7 +147,8 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                 .and_then(|(_, harness)| harness.default_model().map(str::to_owned))
         });
     if let Some(error) = startup_error {
-        state.notifications.notice = t!(app::STARTUP_SETTINGS_LOAD_FAILED, error = error).into_owned();
+        state.notifications.notice =
+            t!(app::STARTUP_SETTINGS_LOAD_FAILED, error = error).into_owned();
     }
 
     let (bg_tx, mut bg_rx) = mpsc::unbounded_channel::<BgResult>();
@@ -185,7 +189,8 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                 });
             }
             Err(error) => {
-                state.notifications.notice = t!(app::RECENT_SESSIONS_LOAD_FAILED, error = error).into_owned();
+                state.notifications.notice =
+                    t!(app::RECENT_SESSIONS_LOAD_FAILED, error = error).into_owned();
             }
         }
     } else if let Some(id) = resume_id {
@@ -220,8 +225,9 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             StartSessionRequest {
                 op_id,
                 local_cwd: local_cwd.clone(),
-                harness_id: harness_override
-                    .or_else(|| (!state.session.harness.is_empty()).then_some(state.session.harness.clone())),
+                harness_id: harness_override.or_else(|| {
+                    (!state.session.harness.is_empty()).then_some(state.session.harness.clone())
+                }),
                 model_id: model_override.or_else(|| state.session.controls.current_model.clone()),
                 orchestration: initial_orch.clone(),
                 notice: t!(connect::CONNECTED_NOTICE, id = target_label).into_owned(),
@@ -279,12 +285,15 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                 }
                 Err(error) => {
                     subscription_failed_for = Some(id);
-                    state.notifications.notice = t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error).into_owned();
+                    state.notifications.notice =
+                        t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error).into_owned();
                     dirty = true;
                 }
             }
         }
-        if login_attempt.is_some() && runner_support::poll_login(&mut login_attempt, &mut state).await {
+        if login_attempt.is_some()
+            && runner_support::poll_login(&mut login_attempt, &mut state).await
+        {
             dirty = true;
         }
         let driver_stopped = match active.as_ref() {
@@ -301,7 +310,8 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             }
             event_subscription = None;
             decision_subscription = None;
-            state.notifications.notice = t!(app::SESSION_DRIVER_STOPPED, error = error).into_owned();
+            state.notifications.notice =
+                t!(app::SESSION_DRIVER_STOPPED, error = error).into_owned();
             state.session.active_turn = None;
             state.session.turn_started_at = None;
             state.session.queued_count = 0;
@@ -471,4 +481,3 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     }
     result
 }
-

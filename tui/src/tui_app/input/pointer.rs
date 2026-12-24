@@ -179,7 +179,8 @@ fn pointer_drag(
             state.viewport.drag_selection = Some(DragSelection::start(line, c));
         } else {
             let bounds = selection_bounds(origin.0, origin.1, metrics);
-            state.viewport.screen_selection = Some(ScreenSelection::start(origin.1, origin.0, bounds));
+            state.viewport.screen_selection =
+                Some(ScreenSelection::start(origin.1, origin.0, bounds));
         }
     }
     update_selection(state, col, row, metrics, false);
@@ -381,7 +382,8 @@ fn scroll_completion_popup(
             }
             state.composer.file_popup_selected = state.composer.file_popup_selected.min(count - 1);
             if delta < 0 {
-                state.composer.file_popup_selected = state.composer.file_popup_selected.saturating_sub(1);
+                state.composer.file_popup_selected =
+                    state.composer.file_popup_selected.saturating_sub(1);
             } else if state.composer.file_popup_selected + 1 < count {
                 state.composer.file_popup_selected += 1;
             }

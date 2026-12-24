@@ -344,8 +344,7 @@ const V2_DDL: &[&str] = &[
 const V2_LEGACY_COLUMNS: &[LegacyColumn] = &[LegacyColumn {
     table: "local_settings",
     column: "delegation_timeout_secs",
-    alteration:
-        "ALTER TABLE local_settings ADD COLUMN delegation_timeout_secs INTEGER NOT NULL DEFAULT 600",
+    alteration: "ALTER TABLE local_settings ADD COLUMN delegation_timeout_secs INTEGER NOT NULL DEFAULT 600",
 }];
 
 const MIGRATE_V0_TO_V1: MigrationStep = MigrationStep {
@@ -364,26 +363,22 @@ const V3_LEGACY_COLUMNS: &[LegacyColumn] = &[
     LegacyColumn {
         table: "local_settings",
         column: "storage_max_sessions",
-        alteration:
-            "ALTER TABLE local_settings ADD COLUMN storage_max_sessions INTEGER NOT NULL DEFAULT 200",
+        alteration: "ALTER TABLE local_settings ADD COLUMN storage_max_sessions INTEGER NOT NULL DEFAULT 200",
     },
     LegacyColumn {
         table: "local_settings",
         column: "storage_max_session_age_days",
-        alteration:
-            "ALTER TABLE local_settings ADD COLUMN storage_max_session_age_days INTEGER NOT NULL DEFAULT 90",
+        alteration: "ALTER TABLE local_settings ADD COLUMN storage_max_session_age_days INTEGER NOT NULL DEFAULT 90",
     },
     LegacyColumn {
         table: "local_settings",
         column: "storage_max_db_bytes",
-        alteration:
-            "ALTER TABLE local_settings ADD COLUMN storage_max_db_bytes INTEGER NOT NULL DEFAULT 536870912",
+        alteration: "ALTER TABLE local_settings ADD COLUMN storage_max_db_bytes INTEGER NOT NULL DEFAULT 536870912",
     },
     LegacyColumn {
         table: "local_settings",
         column: "storage_last_gc_ms",
-        alteration:
-            "ALTER TABLE local_settings ADD COLUMN storage_last_gc_ms INTEGER NOT NULL DEFAULT 0",
+        alteration: "ALTER TABLE local_settings ADD COLUMN storage_last_gc_ms INTEGER NOT NULL DEFAULT 0",
     },
 ];
 
@@ -396,8 +391,7 @@ const MIGRATE_V2_TO_V3: MigrationStep = MigrationStep {
 const V4_LEGACY_COLUMNS: &[LegacyColumn] = &[LegacyColumn {
     table: "local_settings",
     column: "delegation_include_session_brief",
-    alteration:
-        "ALTER TABLE local_settings ADD COLUMN delegation_include_session_brief INTEGER NOT NULL DEFAULT 1",
+    alteration: "ALTER TABLE local_settings ADD COLUMN delegation_include_session_brief INTEGER NOT NULL DEFAULT 1",
 }];
 
 const MIGRATE_V3_TO_V4: MigrationStep = MigrationStep {

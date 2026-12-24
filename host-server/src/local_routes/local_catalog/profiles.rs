@@ -1,4 +1,8 @@
-use super::{t, State, HostState, Json, FusionProfile, DetailedError, StatusCode, PROFILES_UNAVAILABLE, Path, PathRejection, JsonRejection, path_value, json_body, INVALID_PROFILE, PROFILE_DELETION_FAILED, PROFILE_NOT_FOUND};
+use super::{
+    DetailedError, FusionProfile, HostState, INVALID_PROFILE, Json, JsonRejection,
+    PROFILE_DELETION_FAILED, PROFILE_NOT_FOUND, PROFILES_UNAVAILABLE, Path, PathRejection, State,
+    StatusCode, json_body, path_value, t,
+};
 
 pub(crate) async fn list_profiles(
     State(state): State<HostState>,
@@ -42,4 +46,3 @@ pub(crate) async fn delete_profile(
     }
     Ok(StatusCode::NO_CONTENT)
 }
-

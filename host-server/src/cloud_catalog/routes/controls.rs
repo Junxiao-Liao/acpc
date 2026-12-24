@@ -6,7 +6,9 @@ use axum::http::{HeaderMap, StatusCode};
 use uuid::Uuid;
 
 use crate::ApiError;
-use crate::cloud_catalog::records::{ChatEffortInput, ChatSwitchInput, valid_optional_identifier, valid_title};
+use crate::cloud_catalog::records::{
+    ChatEffortInput, ChatSwitchInput, valid_optional_identifier, valid_title,
+};
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::strings::{
     HOSTED_RUNTIME_UNAVAILABLE, INVALID_FILE_CONTENT, INVALID_INSTRUCTIONS,
@@ -33,7 +35,8 @@ pub(super) async fn cloud_targets(
         .runtime
         .clone()
         .ok_or(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))?;
-    let response = crate::cloud_catalog::chat_turns::routing::targets_response(&runtime, None, None)?;
+    let response =
+        crate::cloud_catalog::chat_turns::routing::targets_response(&runtime, None, None)?;
     Ok(Json(response))
 }
 
@@ -55,12 +58,15 @@ pub(super) async fn chat_targets(
         .runtime
         .clone()
         .ok_or(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))?;
-    let effective =
-        match crate::cloud_catalog::chat_turns::routing::effective_target(&catalog, &runtime, &owner, id).await {
-            Ok(effective) => Some(effective),
-            Err(error) if error.0 == StatusCode::NOT_FOUND => return Err(error),
-            Err(_) => None,
-        };
+    let effective = match crate::cloud_catalog::chat_turns::routing::effective_target(
+        &catalog, &runtime, &owner, id,
+    )
+    .await
+    {
+        Ok(effective) => Some(effective),
+        Err(error) if error.0 == StatusCode::NOT_FOUND => return Err(error),
+        Err(_) => None,
+    };
     let discovered = match effective.as_ref() {
         Some(choice) => catalog
             .effort_options(&choice.harness, &choice.model)
@@ -75,8 +81,11 @@ pub(super) async fn chat_targets(
             }),
         None => None,
     };
-    let response =
-        crate::cloud_catalog::chat_turns::routing::targets_response(&runtime, effective.as_ref(), discovered)?;
+    let response = crate::cloud_catalog::chat_turns::routing::targets_response(
+        &runtime,
+        effective.as_ref(),
+        discovered,
+    )?;
     Ok(Json(response))
 }
 

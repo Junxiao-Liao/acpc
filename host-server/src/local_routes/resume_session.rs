@@ -11,14 +11,14 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::extract::path_value;
-use crate::mutation::commit;
 use crate::local_routes::sessions::{SESSION_LIMIT, apply_initial_mode};
+use crate::local_routes::workspace::stored_workspace_path;
+use crate::mutation::commit;
 use crate::strings::{
     INVALID_WORKSPACE, REGISTRY_UNAVAILABLE, SESSION_ACTIVE, SESSION_LOOKUP_FAILED,
     SESSION_NOT_RESUMABLE, SESSION_RESUME_FAILED, SESSION_RESUME_FAILED_WITH_ERROR,
     SETTINGS_UNAVAILABLE, UNKNOWN_SESSION,
 };
-use crate::local_routes::workspace::stored_workspace_path;
 use crate::{DetailedError, HostState};
 
 pub(crate) async fn resume_session(

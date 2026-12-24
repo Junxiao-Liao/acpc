@@ -1,8 +1,6 @@
 use std::iter::Peekable;
 
-use pulldown_cmark::{
-    Alignment, CodeBlockKind, Event, HeadingLevel, OffsetIter, Tag, TagEnd,
-};
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, OffsetIter, Tag, TagEnd};
 use ratatui::style::{Modifier, Style};
 
 use crate::tui_app::markdown_inline::InlineAtom;
@@ -15,7 +13,10 @@ use crate::tui_app::theme::{
 pub(crate) enum MarkdownBlock {
     Paragraph(Vec<InlineAtom>),
     Heading(Vec<InlineAtom>),
-    CodeBlock { language: String, text: String },
+    CodeBlock {
+        language: String,
+        text: String,
+    },
     Quote(Vec<MarkdownBlock>),
     List {
         start: Option<u64>,
@@ -67,7 +68,10 @@ pub(crate) fn parse_blocks(events: &mut MarkdownEvents<'_>, base: Style) -> Vec<
                 blocks.push(parse_table(events, alignments));
             }
             Event::Start(Tag::HtmlBlock) => {
-                blocks.push(MarkdownBlock::Html(parse_text_block(events, TagEnd::HtmlBlock)));
+                blocks.push(MarkdownBlock::Html(parse_text_block(
+                    events,
+                    TagEnd::HtmlBlock,
+                )));
             }
             Event::Rule => blocks.push(MarkdownBlock::Rule),
             Event::End(_) => break,
@@ -93,11 +97,7 @@ fn heading_style(level: HeadingLevel) -> Style {
     }
 }
 
-fn parse_list(
-    events: &mut MarkdownEvents<'_>,
-    start: Option<u64>,
-    base: Style,
-) -> MarkdownBlock {
+fn parse_list(events: &mut MarkdownEvents<'_>, start: Option<u64>, base: Style) -> MarkdownBlock {
     let mut items = Vec::new();
     while let Some((event, _)) = events.next() {
         match event {
@@ -280,10 +280,7 @@ impl InlineBuilder {
                 self.push_text(&text, style);
             }
             Event::Code(text) | Event::InlineMath(text) | Event::DisplayMath(text) => {
-                self.push_text(
-                    &text,
-                    Style::default().fg(code_color()).bg(surface_bg()),
-                );
+                self.push_text(&text, Style::default().fg(code_color()).bg(surface_bg()));
             }
             Event::SoftBreak | Event::HardBreak => {
                 let style = self.current_style();
@@ -323,4 +320,3 @@ impl InlineBuilder {
         }
     }
 }
-

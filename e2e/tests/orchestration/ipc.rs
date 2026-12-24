@@ -1,4 +1,3 @@
-
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
     EnvExpectation, ExtractPromptStep, FakeVersion, PermissionStep, PromptScript, Step,

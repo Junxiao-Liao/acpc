@@ -6,9 +6,7 @@ use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-pub(crate) use super::connect_consent_render::{
-    render_connect_login_view, render_consent_view,
-};
+pub(crate) use super::connect_consent_render::{render_connect_login_view, render_consent_view};
 use crate::strings::{app, connect};
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessFormSlot};

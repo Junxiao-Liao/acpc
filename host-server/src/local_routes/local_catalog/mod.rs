@@ -24,13 +24,15 @@ use crate::strings::{
 };
 use crate::{DetailedError, HostState};
 
-
 mod harnesses;
 mod profiles;
 mod settings;
 mod tiers;
 
-pub(crate) use harnesses::{delete_harness, harnesses, probe_harness_config, registry_catalog, sync_registry, upsert_harness};
+pub(crate) use harnesses::{
+    delete_harness, harnesses, probe_harness_config, registry_catalog, sync_registry,
+    upsert_harness,
+};
 pub(crate) use profiles::{delete_profile, list_profiles, save_profile};
 pub(crate) use settings::{get_settings, save_settings};
 pub(crate) use tiers::{set_tier_preferences_route, tier_targets};
@@ -58,4 +60,3 @@ pub(crate) async fn local_sessions(
         .collect();
     Ok(Json(json!(items)))
 }
-

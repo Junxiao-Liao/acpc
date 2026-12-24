@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 
-use acpc_protocol::orchestration::{AssignmentOutcomeStatus, SubagentFailureClass, SubagentOutcome};
+use acpc_protocol::orchestration::{
+    AssignmentOutcomeStatus, SubagentFailureClass, SubagentOutcome,
+};
 
 use crate::driver_error::{DriverError, classify_driver_error, enrich_driver_error};
 use crate::local_events::subagent_assignments::{
@@ -127,4 +129,3 @@ pub(crate) async fn resolve_downstream_assignment(active: &ActiveContext) -> Ass
         tier,
     }
 }
-

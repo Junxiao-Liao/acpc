@@ -19,10 +19,7 @@ fn shell_install_env(
             "ACPC_RELEASE_DOWNLOAD_URL".into(),
             format!("{}/download", server.url),
         ),
-        (
-            "ACPC_INSTALL_DIR".into(),
-            install_dir.display().to_string(),
-        ),
+        ("ACPC_INSTALL_DIR".into(), install_dir.display().to_string()),
     ]
 }
 
@@ -46,13 +43,8 @@ async fn install_sh_tty_shows_live_download_progress() -> anyhow::Result<()> {
     };
     let world = AcpcWorld::new();
     let archive_bytes = noisy_update_archive(&world, asset_name, 384 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(
-        asset_name,
-        archive_bytes,
-        8 * 1024,
-        10,
-    ))
-    .await?;
+    let server =
+        ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 8 * 1024, 10)).await?;
     let install_dir = world.path("install-sh-tty-bin");
     let home = world.path("install-sh-tty-home");
     std::fs::create_dir_all(&home)?;
@@ -98,13 +90,8 @@ async fn install_sh_noninteractive_stays_clean_and_silent() -> anyhow::Result<()
     };
     let world = AcpcWorld::new();
     let archive_bytes = noisy_update_archive(&world, asset_name, 32 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(
-        asset_name,
-        archive_bytes,
-        16 * 1024,
-        0,
-    ))
-    .await?;
+    let server =
+        ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 0)).await?;
     let install_dir = world.path("install-sh-piped-bin");
     let home = world.path("install-sh-piped-home");
     std::fs::create_dir_all(&home)?;
@@ -158,11 +145,7 @@ async fn install_sh_noninteractive_stays_clean_and_silent() -> anyhow::Result<()
     Ok(())
 }
 
-fn powershell_install_args(
-    script: &Path,
-    install_dir: &Path,
-    noninteractive: bool,
-) -> Vec<String> {
+fn powershell_install_args(script: &Path, install_dir: &Path, noninteractive: bool) -> Vec<String> {
     let mut args = vec![
         "-NoProfile".into(),
         "-ExecutionPolicy".into(),
@@ -202,13 +185,8 @@ async fn install_ps1_tty_shows_live_download_progress() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let asset = "acpc-x86_64-pc-windows-msvc.zip";
     let archive_bytes = noisy_update_archive(&world, asset, 512 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(
-        asset,
-        archive_bytes,
-        8 * 1024,
-        10,
-    ))
-    .await?;
+    let server =
+        ChunkedHttpServer::start(release_routes(asset, archive_bytes, 8 * 1024, 10)).await?;
     let install_dir = world.path("install-ps1-tty-bin");
     let script = install_script_path("install.ps1");
     let args = powershell_install_args(&script, &install_dir, false);
@@ -250,13 +228,8 @@ async fn install_ps1_noninteractive_uses_clean_stage_lines() -> anyhow::Result<(
     let world = AcpcWorld::new();
     let asset = "acpc-x86_64-pc-windows-msvc.zip";
     let archive_bytes = noisy_update_archive(&world, asset, 512 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(
-        asset,
-        archive_bytes,
-        16 * 1024,
-        0,
-    ))
-    .await?;
+    let server =
+        ChunkedHttpServer::start(release_routes(asset, archive_bytes, 16 * 1024, 0)).await?;
     let install_dir = world.path("install-ps1-piped-bin");
     let script = install_script_path("install.ps1");
     let args = powershell_install_args(&script, &install_dir, true);
@@ -290,7 +263,10 @@ async fn install_ps1_noninteractive_uses_clean_stage_lines() -> anyhow::Result<(
         "non-interactive install.ps1 emitted progress noise:\n{combined}"
     );
     let binary = install_dir.join("acpc.exe");
-    assert!(binary.exists(), "non-interactive install.ps1 missing binary");
+    assert!(
+        binary.exists(),
+        "non-interactive install.ps1 missing binary"
+    );
     let mut version = tokio::process::Command::new(&binary);
     version
         .arg("--version")

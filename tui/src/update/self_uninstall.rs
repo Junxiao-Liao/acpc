@@ -21,9 +21,7 @@ pub(crate) fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()>
         return Ok(());
     }
     let remove_data = purge && data_dir.exists();
-    let stage_total = 2
-        + (if remove_data { 1 } else { 0 })
-        + (if purge { 1 } else { 0 });
+    let stage_total = 2 + (if remove_data { 1 } else { 0 }) + (if purge { 1 } else { 0 });
     let mut stage_index = 1;
     remove_binary_stage(&target_exe, stage_index, stage_total)?;
     stage_index += 1;
@@ -130,8 +128,8 @@ fn remove_data_stage(
         stage_total,
         t!(cli::UNINSTALL_STAGE_DATA).to_string(),
     );
-    let removal_result = remove_data_dir_with_progress(data_dir, &mut data_bar)
-        .with_context(|| {
+    let removal_result =
+        remove_data_dir_with_progress(data_dir, &mut data_bar).with_context(|| {
             t!(cli::UNINSTALL_DATA_REMOVE_FAILED, path = data_dir.display()).into_owned()
         });
     match removal_result {
@@ -246,4 +244,3 @@ fn update_data_progress(
     .to_string();
     bar.set_items(completed, total_items, &detail);
 }
-

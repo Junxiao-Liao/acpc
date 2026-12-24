@@ -51,10 +51,7 @@ pub(crate) fn render_raw_json_dock(
         )));
     }
     for chunk in &err_lines {
-        header.push(Line::from(Span::styled(
-            format!("  {chunk}"),
-            err_style(),
-        )));
+        header.push(Line::from(Span::styled(format!("  {chunk}"), err_style())));
     }
     if form.confirm_cancel {
         header.push(Line::from(Span::styled(
@@ -141,10 +138,7 @@ pub(crate) fn render_compact_fields_dock(
         Style::default().fg(text_faint_color()),
     )));
     for chunk in &err_lines {
-        header.push(Line::from(Span::styled(
-            format!("  {chunk}"),
-            err_style(),
-        )));
+        header.push(Line::from(Span::styled(format!("  {chunk}"), err_style())));
     }
     if form.confirm_cancel {
         header.push(Line::from(Span::styled(
@@ -217,9 +211,7 @@ pub(crate) fn render_compact_fields_dock(
                 Style::default().fg(user_color()).bg(bg),
             )],
             FormFieldKind::Enum { options, selected } => {
-                let choice = options
-                    .get(*selected)
-                    .map_or("", |c| c.label.as_str());
+                let choice = options.get(*selected).map_or("", |c| c.label.as_str());
                 vec![Span::styled(
                     format!("‹ {choice} ›"),
                     Style::default().fg(user_color()).bg(bg),

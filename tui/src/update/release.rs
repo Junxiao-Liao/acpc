@@ -43,7 +43,10 @@ impl ReleaseEndpoints {
     }
 }
 
-pub(crate) async fn fetch_latest_tag(client: &reqwest::Client, api_base: &str) -> anyhow::Result<String> {
+pub(crate) async fn fetch_latest_tag(
+    client: &reqwest::Client,
+    api_base: &str,
+) -> anyhow::Result<String> {
     let url = format!("{}/latest", api_base.trim_end_matches('/'));
     validate_url(&url)?;
     let response = client
@@ -151,9 +154,9 @@ pub(crate) fn validate_url(raw_url: &str) -> anyhow::Result<()> {
     let parsed = url::Url::parse(raw_url)
         .map_err(|_| anyhow!(t!(cli::UPDATE_INSECURE_URL, url = raw_url).to_string()))?;
     let loopback_http = parsed.scheme() == "http"
-        && parsed
-            .host_str()
-            .is_some_and(|host| host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1");
+        && parsed.host_str().is_some_and(|host| {
+            host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+        });
     ensure!(
         parsed.username().is_empty()
             && parsed.password().is_none()
@@ -163,7 +166,11 @@ pub(crate) fn validate_url(raw_url: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(crate) fn verify_checksum(sums_text: &str, asset_name: &str, actual: &str) -> anyhow::Result<()> {
+pub(crate) fn verify_checksum(
+    sums_text: &str,
+    asset_name: &str,
+    actual: &str,
+) -> anyhow::Result<()> {
     let expected = sums_text
         .lines()
         .find_map(|line| {
@@ -190,4 +197,3 @@ pub(crate) fn verify_checksum(sums_text: &str, asset_name: &str, actual: &str) -
     );
     Ok(())
 }
-

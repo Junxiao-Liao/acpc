@@ -1,4 +1,8 @@
-use super::{OrchestrationSession, Session, OrchestrationConfig, PreparedRoot, RuntimeOrchestration, DelegationChannel, SubagentControl, ActiveOrchestration, role_prompt, OrchestrationTier, first_prompt};
+use super::{
+    ActiveOrchestration, DelegationChannel, OrchestrationConfig, OrchestrationSession,
+    OrchestrationTier, PreparedRoot, RuntimeOrchestration, Session, SubagentControl, first_prompt,
+    role_prompt,
+};
 
 impl OrchestrationSession {
     pub(super) async fn prepare_root(
@@ -13,7 +17,11 @@ impl OrchestrationSession {
         let delegation_timeout_secs = config
             .store
             .load_settings()
-            .await.map_or_else(|_| crate::registry::default_delegation_timeout_secs(), |settings| settings.delegation_timeout_secs)
+            .await
+            .map_or_else(
+                |_| crate::registry::default_delegation_timeout_secs(),
+                |settings| settings.delegation_timeout_secs,
+            )
             .clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
         let runtime = RuntimeOrchestration {
             registry: config.registry.clone(),
@@ -84,5 +92,4 @@ impl OrchestrationSession {
         };
         Ok((prompt, true))
     }
-
 }

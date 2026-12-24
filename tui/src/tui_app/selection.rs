@@ -233,7 +233,6 @@ impl RenderedLine {
     }
 }
 
-
 fn line_visible_width(line: &Line<'static>) -> usize {
     line.spans
         .iter()
@@ -339,7 +338,10 @@ impl DragSelection {
     }
 }
 
-pub(super) fn extract_markdown(lines: &[RenderedLine], selection: &DragSelection) -> Option<String> {
+pub(super) fn extract_markdown(
+    lines: &[RenderedLine],
+    selection: &DragSelection,
+) -> Option<String> {
     if !selection.is_non_empty() || lines.is_empty() {
         return None;
     }
@@ -436,12 +438,17 @@ pub(super) fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(
     Some((cells[first].0, cells[last].1))
 }
 
-pub(super) fn line_selection(rendered: &RenderedLine) -> Option<(usize, usize)> { (rendered.visible_width() > 0).then_some((0, rendered.visible_width())) }
+pub(super) fn line_selection(rendered: &RenderedLine) -> Option<(usize, usize)> {
+    (rendered.visible_width() > 0).then_some((0, rendered.visible_width()))
+}
 
 pub(super) fn trim_copied_edges(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let nonempty = |line: &&str| !line.trim().is_empty();
-    match (lines.iter().position(nonempty), lines.iter().rposition(nonempty)) {
+    match (
+        lines.iter().position(nonempty),
+        lines.iter().rposition(nonempty),
+    ) {
         (Some(start), Some(end)) => lines[start..=end]
             .iter()
             .map(|line| line.trim_end())
@@ -451,7 +458,9 @@ pub(super) fn trim_copied_edges(text: &str) -> String {
     }
 }
 
-fn is_word_char(ch: char) -> bool { ch.is_alphanumeric() || matches!(ch, '_' | '-' | '/' | '.') }
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || matches!(ch, '_' | '-' | '/' | '.')
+}
 
 fn highlight_line(line: &Line<'static>, from: usize, to: usize) -> Line<'static> {
     if from >= to {

@@ -175,8 +175,9 @@ impl PlainWorkerTracker {
             .get("stopReason")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let suffix = stop_reason
-            .map_or_default(|reason| t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned());
+        let suffix = stop_reason.map_or_default(|reason| {
+            t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned()
+        });
         Some(
             t!(
                 cli::WORKER_SUBAGENT_LINE,

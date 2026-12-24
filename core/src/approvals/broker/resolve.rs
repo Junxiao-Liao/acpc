@@ -1,4 +1,7 @@
-use super::{DecisionBroker, Uuid, PermissionDecision, DecisionAcknowledgment, GRANT_LIMIT, Event, push_resolved, reply, FormDecision, FormOutcome, decision_reply};
+use super::{
+    DecisionAcknowledgment, DecisionBroker, Event, FormDecision, FormOutcome, GRANT_LIMIT,
+    PermissionDecision, Uuid, decision_reply, push_resolved, reply,
+};
 
 impl DecisionBroker {
     pub async fn resolve(
@@ -161,5 +164,4 @@ impl DecisionBroker {
             .send(decision_reply(&pending.rpc_id, action, content));
         Ok(DecisionAcknowledgment::Resolved)
     }
-
 }

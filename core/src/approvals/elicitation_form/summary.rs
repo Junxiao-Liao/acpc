@@ -1,5 +1,8 @@
-use super::{ValidatedForm, ElicitationCard, FormView, FormFieldView, FormChoiceView, Map, Value, is_companion_field, matching_companion, non_empty_string};
 use super::schema::sanitize_bounded;
+use super::{
+    ElicitationCard, FormChoiceView, FormFieldView, FormView, Map, ValidatedForm, Value,
+    is_companion_field, matching_companion, non_empty_string,
+};
 
 impl ValidatedForm {
     pub(crate) fn view(&self, card: ElicitationCard) -> FormView {
@@ -93,5 +96,4 @@ impl ValidatedForm {
         }
         summaries
     }
-
 }

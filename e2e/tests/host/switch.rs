@@ -287,10 +287,7 @@ async fn complete_gated_switch(
     assert_eq!(binding["kind"], "harness_bound");
     assert_eq!(binding["harness_id"], "target");
     assert_eq!(binding["native_session_id"], "target-native");
-    assert_eq!(
-        binding["cwd"].as_str().map(Path::new),
-        Some(project)
-    );
+    assert_eq!(binding["cwd"].as_str().map(Path::new), Some(project));
     assert_eq!(replay(client, id, cursor).await?, [compiled, binding]);
     Ok(())
 }
@@ -303,10 +300,7 @@ fn assert_handoff_records(world: &AcpcWorld, project: &Path) -> anyhow::Result<(
         .collect();
     assert_eq!(opened.len(), 1);
     assert_eq!(opened[0]["system_prompt_mode"], "append");
-    assert_eq!(
-        opened[0]["cwd"].as_str().map(Path::new),
-        Some(project)
-    );
+    assert_eq!(opened[0]["cwd"].as_str().map(Path::new), Some(project));
     assert!(
         opened[0]["additional_directories"].is_null()
             || opened[0]["additional_directories"] == json!([])

@@ -24,12 +24,14 @@ pub(crate) struct StreamAccess {
 impl StreamAccess {
     pub(crate) async fn open(auth: HostedAuth, headers: &HeaderMap) -> Result<Self, ApiError> {
         let record = hosted_auth::authenticate_session(&auth, headers).await?;
-        let slot = std::sync::Arc::clone(&auth.stream_slots).try_acquire_owned().map_err(|_| {
-            ApiError(
-                StatusCode::TOO_MANY_REQUESTS,
-                crate::strings::HOSTED_STREAM_LIMIT_REACHED,
-            )
-        })?;
+        let slot = std::sync::Arc::clone(&auth.stream_slots)
+            .try_acquire_owned()
+            .map_err(|_| {
+                ApiError(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    crate::strings::HOSTED_STREAM_LIMIT_REACHED,
+                )
+            })?;
         Ok(Self {
             auth,
             record,

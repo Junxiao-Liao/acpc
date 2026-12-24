@@ -46,7 +46,8 @@ pub(crate) fn render_connect_screen(
             accent_style().add_modifier(Modifier::BOLD),
         ));
     } else if let Some(toast) = state
-        .notifications.toast
+        .notifications
+        .toast
         .as_ref()
         .filter(|toast| toast.message != connect.status)
     {
@@ -320,8 +321,10 @@ fn render_configured_pane(
         for (idx, (id, harness)) in connect.configured.iter().enumerate() {
             let sel = focused && connect.left_selected == idx + 2;
             let is_active = state.session.harness == *id;
-            let model_tag = harness
-                .default_model().map_or_else(|| t!(connect::MODEL_TAG_DEFAULT).into_owned(), |m| t!(connect::MODEL_TAG, model = m).into_owned());
+            let model_tag = harness.default_model().map_or_else(
+                || t!(connect::MODEL_TAG_DEFAULT).into_owned(),
+                |m| t!(connect::MODEL_TAG, model = m).into_owned(),
+            );
             let cached_count = connect.harness_models.get(id).map_or(0, Vec::len);
             let left = if is_active {
                 format!("● {id}")

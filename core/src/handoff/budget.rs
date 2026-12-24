@@ -21,8 +21,7 @@ pub(crate) fn bounded(mut artifact: HandoffArtifact) -> HandoffArtifact {
 }
 
 fn artifact_len(artifact: &HandoffArtifact) -> usize {
-    serde_json::to_string(artifact)
-        .map_or(usize::MAX, |text| text.len())
+    serde_json::to_string(artifact).map_or(usize::MAX, |text| text.len())
 }
 
 fn normalize(artifact: &mut HandoffArtifact) {
@@ -146,7 +145,11 @@ fn trim_workspace_and_messages(artifact: &mut HandoffArtifact) -> bool {
         artifact.worker_outcomes.truncate(3);
         return true;
     }
-    if artifact.worker_outcomes.iter_mut().any(|outcome| truncate_text(&mut outcome.summary, 180)) {
+    if artifact
+        .worker_outcomes
+        .iter_mut()
+        .any(|outcome| truncate_text(&mut outcome.summary, 180))
+    {
         return true;
     }
     if artifact.verification.len() > 4 {
@@ -165,9 +168,11 @@ fn trim_structured_sections(artifact: &mut HandoffArtifact) -> bool {
         artifact.decisions.truncate(4);
         return true;
     }
-    if artifact.decisions.iter_mut().any(|decision| {
-        decision.answers.len() > 3 || truncate_text(&mut decision.prompt, 120)
-    }) {
+    if artifact
+        .decisions
+        .iter_mut()
+        .any(|decision| decision.answers.len() > 3 || truncate_text(&mut decision.prompt, 120))
+    {
         for decision in &mut artifact.decisions {
             decision.answers.truncate(3);
             truncate_text(&mut decision.prompt, 120);
@@ -190,14 +195,22 @@ fn trim_structured_sections(artifact: &mut HandoffArtifact) -> bool {
         artifact.touched_files.truncate(12);
         return true;
     }
-    if artifact.touched_files.iter_mut().any(|file| truncate_text(&mut file.path, 160)) {
+    if artifact
+        .touched_files
+        .iter_mut()
+        .any(|file| truncate_text(&mut file.path, 160))
+    {
         return true;
     }
     if artifact.active_plan.len() > 6 {
         artifact.active_plan.truncate(6);
         return true;
     }
-    if artifact.active_plan.iter_mut().any(|entry| truncate_text(&mut entry.content, 160)) {
+    if artifact
+        .active_plan
+        .iter_mut()
+        .any(|entry| truncate_text(&mut entry.content, 160))
+    {
         return true;
     }
     if artifact.open_items.len() > 6 {
@@ -211,16 +224,21 @@ fn trim_structured_sections(artifact: &mut HandoffArtifact) -> bool {
         artifact.open_errors.truncate(4);
         return true;
     }
-    if artifact.open_errors.iter_mut().any(|error| {
-        error.paths.len() > 1 || truncate_text(&mut error.error, 160)
-    }) {
+    if artifact
+        .open_errors
+        .iter_mut()
+        .any(|error| error.paths.len() > 1 || truncate_text(&mut error.error, 160))
+    {
         for error in &mut artifact.open_errors {
             error.paths.truncate(1);
             truncate_text(&mut error.error, 160);
         }
         return true;
     }
-    artifact.objective.as_mut().is_some_and(|objective| truncate_text(objective, 320))
+    artifact
+        .objective
+        .as_mut()
+        .is_some_and(|objective| truncate_text(objective, 320))
 }
 
 fn degrade_sections(artifact: &mut HandoffArtifact) -> bool {

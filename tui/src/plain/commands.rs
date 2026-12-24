@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore};
 use acpc_core::harness_login::HarnessLoginAttempt;
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore};
 use acpc_protocol::capabilities::HarnessLoginStatus;
 use rust_i18n::t;
 

@@ -304,4 +304,3 @@ pub(super) fn is_delegation_command(actual: &str, command: &str) -> bool {
         _ => false,
     }
 }
-

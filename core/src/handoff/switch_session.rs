@@ -41,7 +41,8 @@ pub async fn prepare_switch(
         Some(active) => Some(active),
         None => context.store.load_settings().await?.active_orchestration(),
     };
-    let (session, events) = Box::pin(stage_switch(context, source, to_harness, orchestration)).await?;
+    let (session, events) =
+        Box::pin(stage_switch(context, source, to_harness, orchestration)).await?;
     record_switch(context.store, context.logical_session_id, session, events).await
 }
 
@@ -74,12 +75,8 @@ pub(crate) async fn stage_switch(
     }
     let handoff = format_handoff(&artifact, summary.as_deref())?;
     let wire_cwd = target.wire_cwd(local_cwd)?.to_owned();
-    let (connection, delegation) = open_target_connection(
-        target,
-        local_cwd,
-        orchestration.as_ref(),
-    )
-    .await?;
+    let (connection, delegation) =
+        open_target_connection(target, local_cwd, orchestration.as_ref()).await?;
     let capabilities = connection.capabilities();
     let additional_directories = if capabilities.additional_directories {
         match target_directories(registry, local_cwd).await {
@@ -100,13 +97,14 @@ pub(crate) async fn stage_switch(
         &additional_directories,
     )
     .await?;
-    let requested_model = match apply_target_configuration(&mut session, store, target, to_harness).await {
-        Ok(model) => model,
-        Err(error) => {
-            session.shutdown().await;
-            return Err(error);
-        }
-    };
+    let requested_model =
+        match apply_target_configuration(&mut session, store, target, to_harness).await {
+            Ok(model) => model,
+            Err(error) => {
+                session.shutdown().await;
+                return Err(error);
+            }
+        };
     let active_model = session.controls().current_model.clone().or(requested_model);
     let events = vec![
         Event::HandoffCompiled {
@@ -216,7 +214,6 @@ async fn start_handoff_session(
         session
     };
     Ok(session)
-
 }
 
 async fn apply_target_configuration(
@@ -278,10 +275,11 @@ async fn apply_target_configuration(
     if let Ok(settings) = store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
     {
-        session.set_mode_or_manual_fallback(&settings.approval_mode).await?;
+        session
+            .set_mode_or_manual_fallback(&settings.approval_mode)
+            .await?;
     }
     Ok(requested_model)
-
 }
 
 pub(crate) async fn record_switch(

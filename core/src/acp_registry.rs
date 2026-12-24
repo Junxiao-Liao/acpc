@@ -16,7 +16,6 @@ use crate::strings::acp_registry::{
 use crate::local_events::LocalEventStore;
 use crate::registry::validate_harness_id;
 
-
 pub const OFFICIAL_ACP_REGISTRY_URL: &str =
     "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
@@ -421,7 +420,8 @@ fn non_empty(text: &str) -> Option<String> {
 }
 
 fn path_to_string(path: &std::path::Path, fallback: &str) -> String {
-    path.to_str().map_or_else(|| fallback.to_owned(), str::to_owned)
+    path.to_str()
+        .map_or_else(|| fallback.to_owned(), str::to_owned)
 }
 
 struct PathIndex {

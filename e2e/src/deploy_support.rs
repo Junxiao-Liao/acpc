@@ -11,7 +11,11 @@ pub struct ComposeGuard {
 
 impl ComposeGuard {
     pub fn new(project: String, files: Vec<PathBuf>, env: Vec<(String, String)>) -> Self {
-        Self { project, files, env }
+        Self {
+            project,
+            files,
+            env,
+        }
     }
 }
 
@@ -45,7 +49,10 @@ pub fn stage_deploy_fixture() -> anyhow::Result<TempDir> {
         "compose.pages.yml",
         "auth.example.json",
     ] {
-        std::fs::copy(crate::workspace_root().join("deploy").join(name), deploy.join(name))?;
+        std::fs::copy(
+            crate::workspace_root().join("deploy").join(name),
+            deploy.join(name),
+        )?;
     }
     std::fs::copy(crate::resolve_acpc_host_bin(), target.join("acpc-host"))?;
     Ok(root)

@@ -89,11 +89,7 @@ pub(crate) fn render_approval_card(
     let total_rows = content_rows.len();
     let max_scroll = total_rows.saturating_sub(view_h);
     let scroll = interaction.scroll.min(max_scroll);
-    let visible: Vec<Line<'static>> = content_rows
-        .into_iter()
-        .skip(scroll)
-        .take(view_h)
-        .collect();
+    let visible: Vec<Line<'static>> = content_rows.into_iter().skip(scroll).take(view_h).collect();
     frame.render_widget(Paragraph::new(visible), content_area);
     hit_map.push_scroll_zone(area, ScrollZone::Approval);
     if let Some(sb) = render_scrollbar(

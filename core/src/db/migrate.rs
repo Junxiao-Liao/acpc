@@ -4,7 +4,12 @@ use anyhow::{Context, bail, ensure};
 use rust_i18n::t;
 use toasty_core::driver::operation::TransactionMode;
 
-use super::strings::{SCHEMA_VERSION_READ_FAILED, DATABASE_PATH_NOT_UTF8, MIGRATION_BEGIN_FAILED, SCHEMA_VERSION_CHANGED_CONCURRENTLY, MIGRATION_COMMIT_FAILED, SCHEMA_VERSION_CANNOT_MIGRATE, MIGRATION_STEP_FAILED, SCHEMA_VERSION_STAMP_FAILED, COLUMN_ADD_FAILED, SCHEMA_VERSION_NEGATIVE, MIGRATION_CHAIN_NOT_CONTIGUOUS, MIGRATION_CHAIN_MISMATCH, SCHEMA_VERSION_NEWER};
+use super::strings::{
+    COLUMN_ADD_FAILED, DATABASE_PATH_NOT_UTF8, MIGRATION_BEGIN_FAILED, MIGRATION_CHAIN_MISMATCH,
+    MIGRATION_CHAIN_NOT_CONTIGUOUS, MIGRATION_COMMIT_FAILED, MIGRATION_STEP_FAILED,
+    SCHEMA_VERSION_CANNOT_MIGRATE, SCHEMA_VERSION_CHANGED_CONCURRENTLY, SCHEMA_VERSION_NEGATIVE,
+    SCHEMA_VERSION_NEWER, SCHEMA_VERSION_READ_FAILED, SCHEMA_VERSION_STAMP_FAILED,
+};
 
 pub struct MigrationPlan {
     pub version: i64,
@@ -275,14 +280,17 @@ async fn apply_migration_steps(
                 .to_string()
             })?;
         }
-        executor.set_user_version(to_version).await.with_context(|| {
-            t!(
-                SCHEMA_VERSION_STAMP_FAILED,
-                label = plan.label,
-                version = to_version
-            )
-            .to_string()
-        })?;
+        executor
+            .set_user_version(to_version)
+            .await
+            .with_context(|| {
+                t!(
+                    SCHEMA_VERSION_STAMP_FAILED,
+                    label = plan.label,
+                    version = to_version
+                )
+                .to_string()
+            })?;
         current = to_version;
     }
     Ok(())
@@ -292,23 +300,16 @@ async fn ensure_column(
     executor: &mut dyn MigrationExecutor,
     legacy: &LegacyColumn,
 ) -> anyhow::Result<()> {
-    if executor
-        .column_exists(legacy.table, legacy.column)
-        .await?
-    {
+    if executor.column_exists(legacy.table, legacy.column).await? {
         return Ok(());
     }
     if let Err(error) = executor.execute_sql(legacy.alteration).await
-        && !executor
-            .column_exists(legacy.table, legacy.column)
-            .await?
+        && !executor.column_exists(legacy.table, legacy.column).await?
     {
         return Err(error);
     }
     ensure!(
-        executor
-            .column_exists(legacy.table, legacy.column)
-            .await?,
+        executor.column_exists(legacy.table, legacy.column).await?,
         t!(
             COLUMN_ADD_FAILED,
             table = legacy.table,

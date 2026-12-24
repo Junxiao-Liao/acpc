@@ -75,9 +75,7 @@ impl WorkspaceLease {
             _lock: lock,
             ..
         } = self;
-        let lock_path = mount
-            .parent()
-            .map(|root| root.join(format!("{chat}.lock")));
+        let lock_path = mount.parent().map(|root| root.join(format!("{chat}.lock")));
         drop(lock);
         let Some(lock_path) = lock_path else {
             return Err(unavailable());

@@ -74,7 +74,12 @@ fn is_numeric_column(rows: &[Vec<Vec<InlineAtom>>], column: usize) -> bool {
         .iter()
         .skip(1)
         .filter_map(|row| row.get(column))
-        .map(|atoms| atoms.iter().map(|atom| atom.text.as_str()).collect::<String>())
+        .map(|atoms| {
+            atoms
+                .iter()
+                .map(|atom| atom.text.as_str())
+                .collect::<String>()
+        })
         .filter(|cell| !cell.is_empty())
         .peekable();
     cells.peek().is_some()

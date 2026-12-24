@@ -1,4 +1,9 @@
-use super::{t, ElicitationCard, ApprovalOpening, DecisionBroker, DecisionState, Value, duplicate_rpc, parse_form, log_broker_event, invalid_params, pending_count, PENDING_LIMIT, cancel_reply, Uuid, LEAD_ACTOR, RoutedFormReview, bounded_text, Event, cancel_reply_with_reason, oneshot, next_sequence, PendingForm};
+use super::{
+    ApprovalOpening, DecisionBroker, DecisionState, ElicitationCard, Event, LEAD_ACTOR,
+    PENDING_LIMIT, PendingForm, RoutedFormReview, Uuid, Value, bounded_text, cancel_reply,
+    cancel_reply_with_reason, duplicate_rpc, invalid_params, log_broker_event, next_sequence,
+    oneshot, parse_form, pending_count, t,
+};
 use crate::approvals::elicitation_form::ValidatedForm;
 
 pub(super) struct PreparedForm {
@@ -74,8 +79,8 @@ impl DecisionBroker {
         });
         let schema_message = prepared.schema.message.clone();
         let view = prepared.schema.view(prepared.card.clone());
-        let detail = serde_json::to_string(&view)
-            .unwrap_or_else(|_| prepared.schema.message.clone());
+        let detail =
+            serde_json::to_string(&view).unwrap_or_else(|_| prepared.schema.message.clone());
         let routed = RoutedFormReview {
             rpc_id: rpc_id.clone(),
             scope: self.scope,
@@ -174,9 +179,7 @@ impl DecisionBroker {
         let decision_id = prepared.card.decision_id;
         let (sender, response) = oneshot::channel();
         let mut state = self.state.lock().await;
-        state
-            .opening_rpc
-            .remove(&(self.scope, prepared.rpc_key));
+        state.opening_rpc.remove(&(self.scope, prepared.rpc_key));
         let sequence = next_sequence(&mut state);
         state.forms.insert(
             decision_id,

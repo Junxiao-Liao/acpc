@@ -37,7 +37,10 @@ pub(crate) async fn resolve_form(
                 if state.notifications.notice == invalid_message() {
                     state.notifications.notice.clear();
                 }
-                state.overlay.pending_forms.retain(|card| card.decision_id != id);
+                state
+                    .overlay
+                    .pending_forms
+                    .retain(|card| card.decision_id != id);
                 if state.overlay.pending_forms.is_empty() {
                     state.overlay.form_minimized = false;
                 }
@@ -78,7 +81,10 @@ pub(crate) async fn resolve_form(
         }
         state.set_toast(message, ToastKind::Error);
     }
-    if !invalid && state.overlay.pending_forms.len() <= 1 && state.notifications.notice == t!(app::FORM_INPUT_REQUIRED) {
+    if !invalid
+        && state.overlay.pending_forms.len() <= 1
+        && state.notifications.notice == t!(app::FORM_INPUT_REQUIRED)
+    {
         state.notifications.notice.clear();
     }
 }

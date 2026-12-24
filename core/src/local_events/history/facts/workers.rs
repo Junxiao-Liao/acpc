@@ -1,4 +1,7 @@
-use super::{HandoffFacts, Value, push_bounded_vec, clean, WORKER_REPORT_LIMIT, clean_limit, push_bounded_item, WORKER_OUTCOME_LIMIT, HandoffWorkerOutcome};
+use super::{
+    HandoffFacts, HandoffWorkerOutcome, Value, WORKER_OUTCOME_LIMIT, WORKER_REPORT_LIMIT, clean,
+    clean_limit, push_bounded_item, push_bounded_vec,
+};
 
 impl HandoffFacts {
     pub(super) fn apply_worker_message(&mut self, update: &Value) {
@@ -80,7 +83,6 @@ impl HandoffFacts {
             },
         );
     }
-
 }
 
 fn message_text(update: &Value) -> Option<String> {
@@ -102,4 +104,3 @@ fn message_text(update: &Value) -> Option<String> {
 fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or(text)
 }
-

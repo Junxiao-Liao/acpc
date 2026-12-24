@@ -69,14 +69,14 @@ fn parse_headers(request: &Request, token: &str) -> ParsedRequest {
                 .any(|token| token.trim().eq_ignore_ascii_case("chunked"))
         });
     let content_type_values: Vec<_> = headers.get_all(header::CONTENT_TYPE).iter().collect();
-    let json_content = content_type_values.first().and_then(|value| value.to_str().ok()).is_some_and(
-        |value| {
-            value
-                .split(';')
-                .next()
-                .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"))
-        },
-    );
+    let json_content = content_type_values
+        .first()
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value.split(';').next().is_some_and(|media_type| {
+                media_type.trim().eq_ignore_ascii_case("application/json")
+            })
+        });
     let origin_values: Vec<_> = headers.get_all(header::ORIGIN).iter().collect();
     let invalid_origin = origin_values.iter().any(|value| {
         value
@@ -138,13 +138,22 @@ fn parse_headers(request: &Request, token: &str) -> ParsedRequest {
 
 fn validate_request(parsed: &ParsedRequest) -> Option<Response> {
     if parsed.invalid_headers {
-        return Some(rejection(StatusCode::BAD_REQUEST, crate::diagnostics::LogLevel::Error));
+        return Some(rejection(
+            StatusCode::BAD_REQUEST,
+            crate::diagnostics::LogLevel::Error,
+        ));
     }
     if parsed.invalid_origin {
-        return Some(rejection(StatusCode::FORBIDDEN, crate::diagnostics::LogLevel::Error));
+        return Some(rejection(
+            StatusCode::FORBIDDEN,
+            crate::diagnostics::LogLevel::Error,
+        ));
     }
     if parsed.unsupported_protocol {
-        return Some(rejection(StatusCode::BAD_REQUEST, crate::diagnostics::LogLevel::Debug));
+        return Some(rejection(
+            StatusCode::BAD_REQUEST,
+            crate::diagnostics::LogLevel::Debug,
+        ));
     }
     if parsed.accept_seen && !parsed.accept_allowed {
         return Some(rejection(
@@ -153,10 +162,16 @@ fn validate_request(parsed: &ParsedRequest) -> Option<Response> {
         ));
     }
     if parsed.path != "/mcp" {
-        return Some(rejection(StatusCode::NOT_FOUND, crate::diagnostics::LogLevel::Debug));
+        return Some(rejection(
+            StatusCode::NOT_FOUND,
+            crate::diagnostics::LogLevel::Debug,
+        ));
     }
     if !parsed.authorized {
-        return Some(rejection(StatusCode::UNAUTHORIZED, crate::diagnostics::LogLevel::Error));
+        return Some(rejection(
+            StatusCode::UNAUTHORIZED,
+            crate::diagnostics::LogLevel::Error,
+        ));
     }
     if parsed.method != Method::POST {
         return Some(rejection(
@@ -207,17 +222,24 @@ async fn handle_http_request(
 ) -> Response {
     let parsed = parse_headers(&request, &shared.token);
     if header_bytes(&parsed.headers) > MAX_HEADER_BYTES {
-        return rejection(StatusCode::PAYLOAD_TOO_LARGE, crate::diagnostics::LogLevel::Error);
+        return rejection(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            crate::diagnostics::LogLevel::Error,
+        );
     }
     if parsed.content_length > MAX_BODY_BYTES {
-        return rejection(StatusCode::PAYLOAD_TOO_LARGE, crate::diagnostics::LogLevel::Error);
+        return rejection(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            crate::diagnostics::LogLevel::Error,
+        );
     }
     let body = match to_bytes(request.into_body(), MAX_BODY_BYTES).await {
         Ok(body) => body,
         Err(error) => {
-            let status = if error.source().is_some_and(|source| {
-                source.is::<http_body_util::LengthLimitError>()
-            }) {
+            let status = if error
+                .source()
+                .is_some_and(|source| source.is::<http_body_util::LengthLimitError>())
+            {
                 StatusCode::PAYLOAD_TOO_LARGE
             } else {
                 StatusCode::BAD_REQUEST
@@ -231,7 +253,12 @@ async fn handle_http_request(
     match dispatch_jsonrpc(shared, &body).await {
         Some(response) => {
             let body = serde_json::to_vec(&response).unwrap_or_else(|_| b"{}".to_vec());
-            (StatusCode::OK, [(header::CONTENT_TYPE, "application/json")], body).into_response()
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json")],
+                body,
+            )
+                .into_response()
         }
         None => (
             StatusCode::ACCEPTED,

@@ -1,4 +1,6 @@
-use super::{Arc, ControlShared, ActiveContext, output, CancelSubagentOutput, CancelSubagentStatus};
+use super::{
+    ActiveContext, Arc, CancelSubagentOutput, CancelSubagentStatus, ControlShared, output,
+};
 
 pub(crate) async fn cancel_subagent(
     shared: Arc<ControlShared>,
@@ -58,4 +60,3 @@ pub(crate) async fn cancel_subagent(
         }
     }
 }
-

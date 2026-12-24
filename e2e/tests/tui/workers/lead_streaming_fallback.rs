@@ -42,7 +42,9 @@ async fn fallback_lead_thinking_streams_before_delegation_finishes() -> anyhow::
                     path: release_finish.display().to_string(),
                     timeout_ms: Some(8_000),
                 },
-                text("```acpc-delegate\n{\"action\":\"delegate\",\"label\":\"helper\",\"task\":\"fallback worker task\"}\n```"),
+                text(
+                    "```acpc-delegate\n{\"action\":\"delegate\",\"label\":\"helper\",\"task\":\"fallback worker task\"}\n```",
+                ),
                 finish(),
             ]),
             script(vec![

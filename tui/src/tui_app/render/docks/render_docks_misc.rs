@@ -102,7 +102,8 @@ pub(crate) fn render_sessions_dock(
             let title = item
                 .title
                 .as_deref()
-                .filter(|text| !text.trim().is_empty()).map_or_else(|| format!("#{short}"), str::to_owned);
+                .filter(|text| !text.trim().is_empty())
+                .map_or_else(|| format!("#{short}"), str::to_owned);
             let unknown_harness = t!(overlays::UNKNOWN_HARNESS);
             let harness = item.harness.as_deref().unwrap_or(unknown_harness.as_ref());
             lines.push(full_row(

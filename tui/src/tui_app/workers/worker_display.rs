@@ -13,8 +13,7 @@ use crate::tui_app::theme::{
     tool_color, warn_color,
 };
 use crate::tui_app::worker_tree::{
-    WorkerKey, WorkerNode, WorkerStatus, first_nonempty_line, worker_error_detail,
-    worker_tree_keys,
+    WorkerKey, WorkerNode, WorkerStatus, first_nonempty_line, worker_error_detail, worker_tree_keys,
 };
 
 pub(crate) fn worker_status_color(status: WorkerStatus) -> ratatui::style::Color {
@@ -38,7 +37,8 @@ pub(crate) fn tier_label(tier: &str) -> String {
 pub(crate) fn active_actor_label(state: &TuiState) -> Option<String> {
     let harness = state.session.harness.trim();
     let model = state
-        .session.controls
+        .session
+        .controls
         .current_model
         .as_deref()
         .map(str::trim)
@@ -106,9 +106,14 @@ pub(crate) fn worker_configuration(node: &WorkerNode, state: &TuiState) -> Strin
     }
 }
 
-pub(crate) fn worker_anchor_lines(state: &TuiState, session_id: &str, width: usize) -> Vec<RenderedLine> {
+pub(crate) fn worker_anchor_lines(
+    state: &TuiState,
+    session_id: &str,
+    width: usize,
+) -> Vec<RenderedLine> {
     let Some(node) = state
-        .streaming.workers
+        .streaming
+        .workers
         .values()
         .find(|worker| worker.session_id == session_id)
     else {
@@ -243,7 +248,8 @@ impl TuiState {
     }
 
     pub(crate) fn worker_key_for_session(&self, session_id: &str) -> Option<WorkerKey> {
-        self.streaming.workers
+        self.streaming
+            .workers
             .values()
             .find(|w| w.session_id == session_id)
             .map(WorkerNode::key)
@@ -251,7 +257,8 @@ impl TuiState {
 
     pub(crate) fn worker_tree_keys(&self) -> Vec<WorkerKey> {
         let root = self
-            .session.logical_session_id
+            .session
+            .logical_session_id
             .map_or_default(|id| id.to_string());
         worker_tree_keys(&self.streaming.workers, &root)
     }
@@ -263,7 +270,8 @@ impl TuiState {
             return;
         }
         let current = self
-            .streaming.worker_selected
+            .streaming
+            .worker_selected
             .as_ref()
             .and_then(|s| keys.iter().position(|k| k == s));
         let next = match current {
@@ -283,7 +291,8 @@ impl TuiState {
             return None;
         }
         if self
-            .streaming.worker_selected
+            .streaming
+            .worker_selected
             .as_ref()
             .is_none_or(|s| !keys.contains(s))
         {

@@ -39,10 +39,7 @@ async fn compose_container(project: &str, service: &str, all: bool) -> anyhow::R
 
 fn base_env(fixture: &Path) -> Vec<(String, String)> {
     vec![
-        (
-            "ACPC_HOST_BINARY".into(),
-            "target/debug/acpc-host".into(),
-        ),
+        ("ACPC_HOST_BINARY".into(), "target/debug/acpc-host".into()),
         (
             "CLOUDFLARED_IMAGE".into(),
             "docker.io/cloudflare/cloudflared:2026.12.0".into(),
@@ -246,20 +243,17 @@ async fn pages_template_enforces_origin_secret_through_caddy() -> anyhow::Result
         match pages_status(&client, &api, None, None).await {
             Ok(StatusCode::NOT_FOUND) => break,
             Ok(_) | Err(_) => {
-                ensure!(Instant::now() < deadline, "pages origin did not become ready");
+                ensure!(
+                    Instant::now() < deadline,
+                    "pages origin did not become ready"
+                );
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
         }
     }
-    ensure!(
-        pages_status(&client, &api, Some("wrong"), None).await? == StatusCode::NOT_FOUND
-    );
-    ensure!(
-        pages_status(&client, &base, Some(&secret), None).await? == StatusCode::NOT_FOUND
-    );
-    ensure!(
-        pages_status(&client, &api, Some(&secret), None).await? == StatusCode::UNAUTHORIZED
-    );
+    ensure!(pages_status(&client, &api, Some("wrong"), None).await? == StatusCode::NOT_FOUND);
+    ensure!(pages_status(&client, &base, Some(&secret), None).await? == StatusCode::NOT_FOUND);
+    ensure!(pages_status(&client, &api, Some(&secret), None).await? == StatusCode::UNAUTHORIZED);
     ensure!(
         pages_status(
             &client,
@@ -267,7 +261,8 @@ async fn pages_template_enforces_origin_secret_through_caddy() -> anyhow::Result
             Some(&secret),
             Some("https://other.example.test"),
         )
-        .await? == StatusCode::FORBIDDEN
+        .await?
+            == StatusCode::FORBIDDEN
     );
     Ok(())
 }

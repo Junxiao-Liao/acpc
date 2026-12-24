@@ -80,7 +80,9 @@ pub(super) struct PreparePromptRequest<'a> {
     pub shutdown: &'a CancellationToken,
 }
 
-pub(super) async fn prepare_prompt(request: PreparePromptRequest<'_>) -> Result<PromptPlan, ApiError> {
+pub(super) async fn prepare_prompt(
+    request: PreparePromptRequest<'_>,
+) -> Result<PromptPlan, ApiError> {
     let PreparePromptRequest {
         runtime,
         target,
@@ -194,24 +196,25 @@ async fn compaction_loop(
                 HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY,
             ));
         }
-        let end = compaction_end(
-            &ctx.snapshot.exchanges,
-            covered,
-            batch,
-            ctx.model_budget,
-        )?;
+        let end = compaction_end(&ctx.snapshot.exchanges, covered, batch, ctx.model_budget)?;
         let prior = summary.clone();
         match Box::pin(ctx.summarize(model, prior.as_deref(), covered, end, effort)).await {
             Ok(next) => {
                 let mut selected_summary = next.clone();
                 let mut selected_end = end;
-                let mut candidate = ctx.build_prompt(Some(&selected_summary), selected_end, user_text)?;
+                let mut candidate =
+                    ctx.build_prompt(Some(&selected_summary), selected_end, user_text)?;
                 if budget::fits(ctx.model_budget, &candidate)? {
                     for width in 1..(end - covered) {
                         let refined_end = covered + width;
-                        let refined =
-                            Box::pin(ctx.summarize(model, prior.as_deref(), covered, refined_end, effort))
-                                .await?;
+                        let refined = Box::pin(ctx.summarize(
+                            model,
+                            prior.as_deref(),
+                            covered,
+                            refined_end,
+                            effort,
+                        ))
+                        .await?;
                         let refined_candidate =
                             ctx.build_prompt(Some(&refined), refined_end, user_text)?;
                         if budget::fits(ctx.model_budget, &refined_candidate)? {

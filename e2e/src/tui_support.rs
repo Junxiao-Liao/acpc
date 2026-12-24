@@ -279,4 +279,3 @@ impl Drop for StaticHttpServer {
 pub fn sha256_hex(data: &[u8]) -> String {
     format!("{:x}", sha2::Sha256::digest(data))
 }
-

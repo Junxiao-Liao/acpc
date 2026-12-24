@@ -14,7 +14,9 @@ use uuid::Uuid;
 
 use super::history::BridgeHistory;
 #[cfg(target_os = "linux")]
-use super::strings::{BRIDGE_SNAPSHOT_UNAVAILABLE, WORK_IDENTIFIER_UNAVAILABLE, WORK_REPLAY_FAILED};
+use super::strings::{
+    BRIDGE_SNAPSHOT_UNAVAILABLE, WORK_IDENTIFIER_UNAVAILABLE, WORK_REPLAY_FAILED,
+};
 use super::strings::{REMOTE_WORK_CLOSED, REMOTE_WORK_REPLACED};
 use crate::ApiError;
 use crate::local_routes::live_changes::LiveChanges;
@@ -76,9 +78,7 @@ pub(crate) struct BridgedState {
 
 pub(super) fn summary_control_update(update: &Value) -> bool {
     matches!(
-        update
-            .get("sessionUpdate")
-            .and_then(Value::as_str),
+        update.get("sessionUpdate").and_then(Value::as_str),
         Some(
             "available_commands_update"
                 | "current_model_update"
@@ -128,7 +128,11 @@ impl WorkEntry {
     }
 }
 
-pub(super) async fn close_bridged(state: &Arc<BridgedState>, status: StatusCode, error: &'static str) {
+pub(super) async fn close_bridged(
+    state: &Arc<BridgedState>,
+    status: StatusCode,
+    error: &'static str,
+) {
     let _ = state.outbound.try_send(BridgeServerMessage::Close);
     let mut pending = state.pending.lock().await;
     for (_, reply) in pending.drain() {
@@ -187,7 +191,6 @@ impl RemoteWorks {
     pub(super) fn notify_live(&self, owner: &str) {
         self.inner.live.notify(owner);
     }
-
 }
 
 #[cfg(target_os = "linux")]
@@ -199,10 +202,9 @@ pub(super) async fn reclaim_bridge_history(
             entry.summary.created_at_ms,
             std::mem::take(&mut *previous.history.lock().await),
         )),
-        WorkBackend::Hosted { .. } => Err(ApiError(
-            StatusCode::CONFLICT,
-            WORK_IDENTIFIER_UNAVAILABLE,
-        )),
+        WorkBackend::Hosted { .. } => {
+            Err(ApiError(StatusCode::CONFLICT, WORK_IDENTIFIER_UNAVAILABLE))
+        }
     }
 }
 
@@ -300,10 +302,9 @@ pub(super) async fn replay_events(
 pub(super) fn snapshot_bridged_state(entry: &WorkEntry) -> Result<Arc<BridgedState>, ApiError> {
     match &entry.backend {
         WorkBackend::Bridged(state) => Ok(Arc::clone(state)),
-        WorkBackend::Hosted { .. } => Err(ApiError(
-            StatusCode::NOT_FOUND,
-            BRIDGE_SNAPSHOT_UNAVAILABLE,
-        )),
+        WorkBackend::Hosted { .. } => {
+            Err(ApiError(StatusCode::NOT_FOUND, BRIDGE_SNAPSHOT_UNAVAILABLE))
+        }
     }
 }
 

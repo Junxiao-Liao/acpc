@@ -316,8 +316,7 @@ fn render_model_picker_dock(
             Span::styled(t!(tiers::PICKER_EFFORT_LABEL), text_muted_style()),
             Span::styled("● ", accent_style().add_modifier(Modifier::BOLD)),
             Span::styled(
-                selected
-                    .map_or_default(|choice| choice.name.clone()),
+                selected.map_or_default(|choice| choice.name.clone()),
                 accent_style().add_modifier(Modifier::BOLD),
             ),
             Span::styled(

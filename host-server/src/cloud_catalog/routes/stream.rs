@@ -98,7 +98,9 @@ pub(super) async fn chat_history(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let query = query_value(query)?;
-    let page = crate::cloud_catalog::chat_turns::history::history_page(&catalog, &owner, id, query.before).await?;
+    let page =
+        crate::cloud_catalog::chat_turns::history::history_page(&catalog, &owner, id, query.before)
+            .await?;
     Ok(Json(page))
 }
 

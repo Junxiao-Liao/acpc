@@ -129,7 +129,6 @@ impl RemoteWorks {
         self.notify_live(owner);
         Ok(())
     }
-
 }
 
 struct HostedWatcher {
@@ -157,7 +156,6 @@ fn spawn_hosted_watcher(watcher: HostedWatcher) {
         live,
     } = watcher;
     tokio::spawn(async move {
-
         let Ok(mut subscription) = store.subscribe(id, 0).await else {
             return;
         };
@@ -217,6 +215,5 @@ fn spawn_hosted_watcher(watcher: HostedWatcher) {
                 }
             }
         }
-
-});
+    });
 }

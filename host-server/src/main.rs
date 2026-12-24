@@ -70,7 +70,12 @@ async fn main() -> anyhow::Result<()> {
             args.data_dir.is_none() && args.workspace_root.is_none(),
             t!(AUTH_MODE_CANNOT_COMBINE_LOCAL).to_string()
         );
-        return hosted_entry::run_hosted(&auth_config, args.secret_chat_runtime.as_deref(), args.port).await;
+        return hosted_entry::run_hosted(
+            &auth_config,
+            args.secret_chat_runtime.as_deref(),
+            args.port,
+        )
+        .await;
     }
     let Some(workspace_root) = args.workspace_root else {
         bail!(t!(LOCAL_MODE_REQUIRES_WORKSPACE_ROOT).to_string());

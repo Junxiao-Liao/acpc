@@ -115,7 +115,11 @@ pub(super) fn scroll_approval_by(state: &mut TuiState, metrics: &RenderMetrics, 
     };
 }
 
-pub(super) fn scroll_approval_page(state: &mut TuiState, metrics: &RenderMetrics, direction: isize) {
+pub(super) fn scroll_approval_page(
+    state: &mut TuiState,
+    metrics: &RenderMetrics,
+    direction: isize,
+) {
     let (_, viewport, _) = approval_scroll_metrics(metrics, state.overlay.approval_scroll);
     scroll_approval_by(
         state,

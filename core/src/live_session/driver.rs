@@ -160,44 +160,44 @@ async fn handle_idle_update(
     input: &mut DriverInput,
     idle: anyhow::Result<Option<serde_json::Value>>,
 ) -> anyhow::Result<()> {
-                let update = match idle {
-                    Err(error)
-                        if input.local_cwd.is_some() && harness_disconnected(&error) =>
-                    {
-                        disconnect_harness(harness, input, error).await;
-                        return Ok(());
-                    }
-                    result => result?,
-                };
-                if let Some(update) = update {
-                    let control_changed = matches!(
-                        update.get("sessionUpdate").and_then(serde_json::Value::as_str),
-                        Some("config_option_update" | "current_model_update")
-                    );
-                    let _ = input
-                        .store
-                        .append(
-                            input.logical_session_id,
-                            Event::AgentUpdate {
-                                update: update.clone(),
-                            },
-                        )
-                        .await;
-                    if control_changed
-                        && let Ok(binding) = input.store.latest_binding(input.logical_session_id).await
-                        && let Some(session) = harness.connected_mut()
-                    {
-                        crate::model_effort::record_session_model_effort_options(
-                            session,
-                            &input.store,
-                            &binding.harness_id,
-                        )
-                        .await;
-                    }
-                    if let Some(session) = harness.connected_mut() {
-                        *input.shared.controls.write().await = session.controls().clone();
-                    }
-                }
+    let update = match idle {
+        Err(error) if input.local_cwd.is_some() && harness_disconnected(&error) => {
+            disconnect_harness(harness, input, error).await;
+            return Ok(());
+        }
+        result => result?,
+    };
+    if let Some(update) = update {
+        let control_changed = matches!(
+            update
+                .get("sessionUpdate")
+                .and_then(serde_json::Value::as_str),
+            Some("config_option_update" | "current_model_update")
+        );
+        let _ = input
+            .store
+            .append(
+                input.logical_session_id,
+                Event::AgentUpdate {
+                    update: update.clone(),
+                },
+            )
+            .await;
+        if control_changed
+            && let Ok(binding) = input.store.latest_binding(input.logical_session_id).await
+            && let Some(session) = harness.connected_mut()
+        {
+            crate::model_effort::record_session_model_effort_options(
+                session,
+                &input.store,
+                &binding.harness_id,
+            )
+            .await;
+        }
+        if let Some(session) = harness.connected_mut() {
+            *input.shared.controls.write().await = session.controls().clone();
+        }
+    }
     Ok(())
 }
 
@@ -209,43 +209,43 @@ async fn handle_switch(
     last_orch: &mut Option<ActiveOrchestration>,
     request: SwitchRequest,
 ) {
-                if let Err(error) = Box::pin(recover_harness(harness, input, forms)).await {
-                    input.shared.admission.lock().await.switching = false;
-                    let _ = request.reply.send(Err(error));
-                    return;
-                }
-                let Some(session) = harness.connected_mut() else {
-                    let error = anyhow!(t!(SESSION_RECOVERY_UNAVAILABLE).to_string());
-                    input.shared.admission.lock().await.switching = false;
-                    let _ = request.reply.send(Err(error));
-                    return;
-                };
-                let orchestration = match orchestration_plan(input).await {
-                    Ok(plan) => plan.map(|plan| plan.active),
-                    Err(error) => {
-                        input.shared.admission.lock().await.switching = false;
-                        let _ = request.reply.send(Err(error));
-                        return;
-                    }
-                };
-                if Box::pin(switch_driver::switch(
-                    session,
-                    switch_driver::SwitchArgs {
-                        store: &input.store,
-                        id: input.logical_session_id,
-                        shared: &input.shared,
-                        broker: &input.broker,
-                    },
-                    request,
-                    orchestration,
-                ))
-                .await
-                {
-                    if let Some(orchestration) = mem::take(orch_session) {
-                        orchestration.shutdown().await;
-                    }
-                    *last_orch = None;
-                }
+    if let Err(error) = Box::pin(recover_harness(harness, input, forms)).await {
+        input.shared.admission.lock().await.switching = false;
+        let _ = request.reply.send(Err(error));
+        return;
+    }
+    let Some(session) = harness.connected_mut() else {
+        let error = anyhow!(t!(SESSION_RECOVERY_UNAVAILABLE).to_string());
+        input.shared.admission.lock().await.switching = false;
+        let _ = request.reply.send(Err(error));
+        return;
+    };
+    let orchestration = match orchestration_plan(input).await {
+        Ok(plan) => plan.map(|plan| plan.active),
+        Err(error) => {
+            input.shared.admission.lock().await.switching = false;
+            let _ = request.reply.send(Err(error));
+            return;
+        }
+    };
+    if Box::pin(switch_driver::switch(
+        session,
+        switch_driver::SwitchArgs {
+            store: &input.store,
+            id: input.logical_session_id,
+            shared: &input.shared,
+            broker: &input.broker,
+        },
+        request,
+        orchestration,
+    ))
+    .await
+    {
+        if let Some(orchestration) = mem::take(orch_session) {
+            orchestration.shutdown().await;
+        }
+        *last_orch = None;
+    }
 }
 
 async fn handle_model_config(

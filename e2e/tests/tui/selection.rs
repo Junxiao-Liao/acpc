@@ -1,4 +1,3 @@
-
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, finish, text};
 use acpc_e2e::pty::PtySession;

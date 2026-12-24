@@ -1,6 +1,8 @@
-
 use std::time::Duration;
 
+use acpc_e2e::orchestration_support::{
+    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
+};
 use acpc_e2e::{
     acpc_world::{AcpcWorld, harness_is_closed},
     fake_acp_spec::{
@@ -13,16 +15,12 @@ use acpc_protocol::orchestration::{
     DelegateOutput, SubagentOutcome,
 };
 use anyhow::Context;
-use acpc_e2e::orchestration_support::{
-    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
-};
 use serde_json::json;
 use tokio::{
     io::AsyncWriteExt,
     net::TcpListener,
     time::{sleep, timeout},
 };
-
 
 fn cancel_lead_prompts(
     arrived: &std::path::Path,

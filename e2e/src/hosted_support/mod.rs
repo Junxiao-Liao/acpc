@@ -2,11 +2,11 @@
 
 pub mod bridge;
 pub mod cloud_runtime;
-mod turns;
 mod feed;
 pub mod push;
 mod raw;
 mod smtp;
+mod turns;
 
 pub use feed::EventFeed;
 pub use raw::RawResponse;

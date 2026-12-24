@@ -11,7 +11,11 @@ fn thinking_chunk(message_id: &str, text: &str) -> Step {
 }
 
 fn live_thinking_row(screen: &str, collapsed: bool) -> anyhow::Result<u16> {
-    let glyph = if collapsed { "▸ Thinking" } else { "▾ Thinking" };
+    let glyph = if collapsed {
+        "▸ Thinking"
+    } else {
+        "▾ Thinking"
+    };
     screen
         .lines()
         .position(|line| line.contains(glyph) && line.contains('…'))
@@ -137,12 +141,7 @@ async fn streaming_thinking_is_incremental_and_preserves_fold_choice() -> anyhow
         "expanded committed thought dropped its first line or suffix:\n{expanded}"
     );
     pty.write(ENTER)?;
-    wait_screen_clear(
-        &pty,
-        &["COPY_THOUGHT_GAMMA", "COPY_THOUGHT_DELTA"],
-        3,
-    )
-    .await?;
+    wait_screen_clear(&pty, &["COPY_THOUGHT_GAMMA", "COPY_THOUGHT_DELTA"], 3).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "COPY_THOUGHT_DELTA", 4).await?;
 

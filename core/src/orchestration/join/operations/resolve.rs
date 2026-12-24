@@ -1,4 +1,8 @@
-use super::{Arc, ControlShared, ActiveContext, ReviewResponse, restore_review, ReviewExpectation, permission_reply, decision_reply, AssignmentLifecycle, output, ReviewResolutionOutput, ReviewResolutionStatus, AssignmentReview, escalate_review};
+use super::{
+    ActiveContext, Arc, AssignmentLifecycle, AssignmentReview, ControlShared, ReviewExpectation,
+    ReviewResolutionOutput, ReviewResolutionStatus, ReviewResponse, decision_reply,
+    escalate_review, output, permission_reply, restore_review,
+};
 
 pub(crate) async fn resolve_subagent_review(
     shared: Arc<ControlShared>,
@@ -23,7 +27,10 @@ pub(crate) async fn resolve_subagent_review(
         return Err(message);
     }
     if matches!(response, ReviewResponse::Escalate) {
-        return Box::pin(escalate_pending_review(&shared, &active, handle, review, ticket)).await;
+        return Box::pin(escalate_pending_review(
+            &shared, &active, handle, review, ticket,
+        ))
+        .await;
     }
     let reply = match (&review.expectation, response) {
         (
@@ -90,8 +97,6 @@ pub(crate) async fn resolve_subagent_review(
         status: ReviewResolutionStatus::Resolved,
     })
 }
-
-
 
 async fn escalate_pending_review(
     shared: &Arc<ControlShared>,

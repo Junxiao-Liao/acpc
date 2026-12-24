@@ -190,7 +190,8 @@ pub fn percent_below_100(output: &str) -> bool {
 
 pub fn has_redraw_carriage_return(output: &str) -> bool {
     let bytes = output.as_bytes();
-    bytes.iter().enumerate().any(|(index, byte)| {
-        *byte == b'\r' && bytes.get(index + 1) != Some(&b'\n')
-    })
+    bytes
+        .iter()
+        .enumerate()
+        .any(|(index, byte)| *byte == b'\r' && bytes.get(index + 1) != Some(&b'\n'))
 }

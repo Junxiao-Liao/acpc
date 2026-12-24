@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use acpc_protocol::capabilities::HarnessLoginConfig;
 use anyhow::ensure;
 
-use super::config_store_tx::{delete_harness_tx, save_settings_tx, settings_from_row, upsert_harness_tx};
+use super::config_store_tx::{
+    delete_harness_tx, save_settings_tx, settings_from_row, upsert_harness_tx,
+};
 use super::database::{LocalEventStore, now_ms};
 use super::orm;
 use crate::registry::{

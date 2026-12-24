@@ -56,7 +56,6 @@ fn decision_schema() -> Value {
     })
 }
 
-
 fn seed_handoff_harnesses(world: &AcpcWorld) {
     let mut source = Scenario::v1();
     source.prompts = vec![
@@ -160,7 +159,9 @@ fn assert_handoff_artifact(world: &AcpcWorld) -> anyhow::Result<()> {
             "touched file {path} missing: {evidence}"
         );
     }
-    let plan = evidence["active_plan"].as_array().expect("active plan digest");
+    let plan = evidence["active_plan"]
+        .as_array()
+        .expect("active plan digest");
     for (content, status) in [
         ("Inspect storage layer", "completed"),
         ("Harden session cache", "in_progress"),
@@ -171,7 +172,9 @@ fn assert_handoff_artifact(world: &AcpcWorld) -> anyhow::Result<()> {
             "plan entry {content}/{status} missing: {evidence}"
         );
     }
-    let errors = evidence["open_errors"].as_array().expect("tool error digest");
+    let errors = evidence["open_errors"]
+        .as_array()
+        .expect("tool error digest");
     assert!(
         errors.iter().filter_map(Value::as_str).any(|error| {
             error.contains("Edit src/main.rs")

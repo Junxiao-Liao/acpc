@@ -7,11 +7,11 @@ use tokio::sync::mpsc;
 
 use rust_i18n::t;
 
+use crate::bridge::controller::bridge_tier;
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
     workspace_files_payload,
 };
-use crate::bridge::controller::bridge_tier;
 use crate::strings::{app, bridge};
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::session_ops::SwitchHarnessRequest;

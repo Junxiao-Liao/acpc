@@ -223,7 +223,10 @@ async fn local_main(
     let _session_lease = launched.session_lease;
     let mut session = launched.session;
     let logical_session_id = launched.logical_session_id;
-    eprintln!("{}", t!(cli_strings::SESSION_LABEL, id = logical_session_id));
+    eprintln!(
+        "{}",
+        t!(cli_strings::SESSION_LABEL, id = logical_session_id)
+    );
     let mut context = TerminalSessionContext {
         local_cwd: launched.local_cwd,
         current_harness: launched.harness_id,
@@ -254,8 +257,10 @@ fn build_headless_posture(
 ) -> anyhow::Result<acpc_core::approvals::HeadlessPosture> {
     let mut exec_rules = Vec::new();
     for spec in allow_exec {
-        let rule = acpc_core::approvals::HeadlessPosture::parse_exec_rule(spec)
-            .ok_or_else(|| anyhow!(t!(cli_strings::INVALID_ALLOW_EXEC_RULE, spec = spec).to_string()))?;
+        let rule =
+            acpc_core::approvals::HeadlessPosture::parse_exec_rule(spec).ok_or_else(|| {
+                anyhow!(t!(cli_strings::INVALID_ALLOW_EXEC_RULE, spec = spec).to_string())
+            })?;
         exec_rules.push(rule);
     }
     Ok(acpc_core::approvals::HeadlessPosture {

@@ -198,7 +198,6 @@ impl LocalEventStore {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .contains(&logical_session_id)
     }
-
 }
 
 pub(crate) fn now_ms() -> anyhow::Result<i64> {

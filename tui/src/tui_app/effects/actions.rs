@@ -22,8 +22,8 @@ use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::preference_actions::{apply_mode, apply_set_theme, open_mode_picker};
 use crate::tui_app::session_ops::{
-    ActiveSession, SessionBgResult, SwitchHarnessRequest, open_pending_form,
-    ResumeSessionRequest, orchestration_from_apply, spawn_resume_session, spawn_switch_harness,
+    ActiveSession, ResumeSessionRequest, SessionBgResult, SwitchHarnessRequest, open_pending_form,
+    orchestration_from_apply, spawn_resume_session, spawn_switch_harness,
 };
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::tiers_actions::{open_tiers, spawn_picker_probe};
@@ -220,7 +220,8 @@ pub(crate) async fn apply_idle_action(action: UiAction, ctx: IdleActionContext<'
         UiAction::ApplyFusion(apply) => {
             let settings_to_save = Some({
                 let mut next_settings = state
-                    .session.cached_setup
+                    .session
+                    .cached_setup
                     .as_ref()
                     .map_or_default(|snap| snap.settings.clone());
                 next_settings.tier_mode = apply.tier_mode;
@@ -349,7 +350,8 @@ pub(crate) async fn apply_idle_action(action: UiAction, ctx: IdleActionContext<'
                         Ok(attempt) => {
                             let status = attempt.status().await;
                             *login_attempt = Some(attempt);
-                            if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
+                            if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
+                            {
                                 connect.login = Some((harness_name, status));
                             }
                         }

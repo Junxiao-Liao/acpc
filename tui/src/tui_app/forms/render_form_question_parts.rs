@@ -17,9 +17,7 @@ use crate::tui_app::theme::{
     text_color, text_faint_color, text_muted_color, text_muted_style, text_strong_style,
     warn_style,
 };
-use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, ScrollZone, button_span, render_scrollbar,
-};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, button_span, render_scrollbar};
 
 pub(super) fn question_kind_badge(kind: &QuestionKind) -> std::borrow::Cow<'static, str> {
     match kind {
@@ -323,14 +321,7 @@ pub(super) fn render_review_body(
         rendered.push(line);
     }
     frame.render_widget(Paragraph::new(rendered), area);
-    if let Some(sb) = render_scrollbar(
-        frame,
-        area,
-        total,
-        view_h,
-        scroll,
-        scrollbar_dragging,
-    ) {
+    if let Some(sb) = render_scrollbar(frame, area, total, view_h, scroll, scrollbar_dragging) {
         hit_map.push_scrollbar(ScrollZone::Form, sb);
     }
 }

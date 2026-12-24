@@ -11,10 +11,7 @@ pub(crate) fn is_tiers_target(target: &HitTarget) -> bool {
     )
 }
 
-fn locate_row(
-    screen: &crate::tui_app::tiers_state::TiersScreen,
-    row: TiersRow,
-) -> Option<usize> {
+fn locate_row(screen: &crate::tui_app::tiers_state::TiersScreen, row: TiersRow) -> Option<usize> {
     screen.rows().iter().position(|r| *r == row)
 }
 
@@ -202,11 +199,12 @@ fn open_picker_for_row(state: &mut TuiState, row: TiersRow) -> UiAction {
     }
     picker.return_overlay = Some(Box::new(Overlay::Tiers(screen)));
     state.overlay.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
-    probe
-        .map_or(UiAction::None, |harness_id| UiAction::ProbeActiveHarnessForPicker {
+    probe.map_or(UiAction::None, |harness_id| {
+        UiAction::ProbeActiveHarnessForPicker {
             harness_id,
             model_id: probe_model,
-        })
+        }
+    })
 }
 
 pub(crate) fn scroll_tiers_focus(state: &mut TuiState, delta: isize) {

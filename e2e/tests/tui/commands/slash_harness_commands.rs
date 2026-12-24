@@ -11,7 +11,11 @@ fn command(name: &str, description: &str, hint: Option<&str>) -> serde_json::Val
 
 fn command_rows(include_late: bool) -> Vec<serde_json::Value> {
     let mut rows = vec![
-        command("models", "Search the harness model catalog", Some("<query>")),
+        command(
+            "models",
+            "Search the harness model catalog",
+            Some("<query>"),
+        ),
         command("help", "Harness-native help", None),
         command("compact", "Compact harness context", Some("<instructions>")),
         command("plan", "Create a harness execution plan", None),
@@ -268,7 +272,8 @@ async fn switching_lead_harness_replaces_stale_slash_commands() -> anyhow::Resul
         "stale main harness command survived the lead switch: {rows:?}"
     );
     assert!(
-        rows.iter().any(|row| row.contains("/secondcmd") && row.contains("lead")),
+        rows.iter()
+            .any(|row| row.contains("/secondcmd") && row.contains("lead")),
         "replacement lead command is missing or unbadged: {rows:?}"
     );
 

@@ -1,4 +1,7 @@
-use super::{anyhow, t, TurnQueue, VecDeque, mpsc, STEERING_CHANNEL_CLOSED, DriverInput, SteerOutcome, TurnOutcome, DriverError, HISTORY_WRITER_CLOSED};
+use super::{
+    DriverError, DriverInput, HISTORY_WRITER_CLOSED, STEERING_CHANNEL_CLOSED, SteerOutcome,
+    TurnOutcome, TurnQueue, VecDeque, anyhow, mpsc, t,
+};
 
 pub(super) struct SteeringFlow<'a> {
     queue: &'a TurnQueue,
@@ -55,7 +58,8 @@ impl<'a> SteeringFlow<'a> {
         &mut self,
         turn: &crate::turn_queue::QueuedTurn,
     ) -> anyhow::Result<()> {
-        if !self.interrupting && !turn.cancellation.is_cancelled()
+        if !self.interrupting
+            && !turn.cancellation.is_cancelled()
             && self.queue.cancel_active(turn.id).await?
         {
             self.interrupting = true;
@@ -79,7 +83,11 @@ impl<'a> SteeringFlow<'a> {
             self.forwarded.pop_front();
             return;
         }
-        if let Some(index) = self.forwarded.iter().position(|candidate| candidate == text) {
+        if let Some(index) = self
+            .forwarded
+            .iter()
+            .position(|candidate| candidate == text)
+        {
             self.forwarded.remove(index);
         }
     }

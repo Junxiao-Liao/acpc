@@ -1,4 +1,8 @@
-use super::{HandoffFacts, SessionEvent, Event, clean, push_bounded_vec, Value, clean_limit, FormOutcome, push_bounded_item, DECISION_LIMIT, HandoffDecision, HandoffError, compact_text, agent_text, HandoffPlanEntry, QuestionAnswerSummary};
+use super::{
+    DECISION_LIMIT, Event, FormOutcome, HandoffDecision, HandoffError, HandoffFacts,
+    HandoffPlanEntry, QuestionAnswerSummary, SessionEvent, Value, agent_text, clean, clean_limit,
+    compact_text, push_bounded_item, push_bounded_vec,
+};
 
 impl HandoffFacts {
     pub(crate) fn apply(&mut self, record: &SessionEvent) {
@@ -51,11 +55,15 @@ impl HandoffFacts {
                     })
                     .collect::<Vec<_>>();
                 if !prompt.is_empty() || !answers.is_empty() {
-                    push_bounded_item(&mut self.decisions, DECISION_LIMIT, HandoffDecision {
-                        prompt,
-                        outcome,
-                        answers,
-                    });
+                    push_bounded_item(
+                        &mut self.decisions,
+                        DECISION_LIMIT,
+                        HandoffDecision {
+                            prompt,
+                            outcome,
+                            answers,
+                        },
+                    );
                 }
             }
             Event::PromptFinished { .. } | Event::PromptCancelled { .. } => self.flush_agent(),
@@ -158,7 +166,6 @@ impl HandoffFacts {
         entries.truncate(12);
         self.active_plan = entries;
     }
-
 }
 
 fn clean_answer(answer: &QuestionAnswerSummary) -> QuestionAnswerSummary {
@@ -172,4 +179,3 @@ fn clean_answer(answer: &QuestionAnswerSummary) -> QuestionAnswerSummary {
             .filter(|note| !note.is_empty()),
     }
 }
-

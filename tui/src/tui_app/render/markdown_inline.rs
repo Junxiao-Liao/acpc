@@ -25,9 +25,7 @@ impl InlineAtom {
 
 pub(crate) type WrappedAtoms = (Vec<InlineAtom>, Option<&'static str>);
 
-pub(crate) fn atom_spans<'a>(
-    atoms: &'a [InlineAtom],
-) -> impl Iterator<Item = Span<'static>> + 'a {
+pub(crate) fn atom_spans<'a>(atoms: &'a [InlineAtom]) -> impl Iterator<Item = Span<'static>> + 'a {
     atoms
         .chunk_by(|left, right| left.style == right.style)
         .map(|run| {

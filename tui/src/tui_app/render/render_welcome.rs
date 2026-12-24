@@ -20,7 +20,12 @@ pub(super) fn render_welcome(
     state: &TuiState,
     hit_map: &mut HitMap,
 ) {
-    let model = state.session.controls.current_model.as_deref().unwrap_or("default");
+    let model = state
+        .session
+        .controls
+        .current_model
+        .as_deref()
+        .unwrap_or("default");
     let harness_label = if state.session.harness.is_empty() {
         t!(app::NONE).into_owned()
     } else {

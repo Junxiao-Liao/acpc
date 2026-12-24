@@ -10,14 +10,12 @@ use serde::Serialize;
 use crate::approvals::elicitation_request::decision_reply;
 use crate::approvals::permission_request::reply as permission_reply;
 use crate::local_events::now_ms;
-use crate::local_events::subagent_assignments::{
-    STATUS_RUNNING, SubagentAssignmentRecord,
-};
+use crate::local_events::subagent_assignments::{STATUS_RUNNING, SubagentAssignmentRecord};
 use crate::orchestration::answer::redact_text;
 use crate::orchestration::assignment::AssignmentSpec;
 use crate::orchestration::control::{
-    ActiveContext, AssignmentEntry, AssignmentLaunch, AssignmentReview, ControlShared, ControlState,
-    MAX_CHILDREN, MAX_MAILBOX_RESULTS, ReviewExpectation, WorkerInvocation,
+    ActiveContext, AssignmentEntry, AssignmentLaunch, AssignmentReview, ControlShared,
+    ControlState, MAX_CHILDREN, MAX_MAILBOX_RESULTS, ReviewExpectation, WorkerInvocation,
 };
 use crate::orchestration::review_escalation::{escalate_review, restore_review};
 use crate::orchestration::worker_names::normalize_worker;

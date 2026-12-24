@@ -231,7 +231,10 @@ input_image = false
     )?;
     let mut install = Command::new(lh);
     clean_command(&mut install, home, path);
-    install.arg("install").arg(&extension).current_dir(workspace);
+    install
+        .arg("install")
+        .arg(&extension)
+        .current_dir(workspace);
     run_success(&mut install, "lh fixture provider install").await
 }
 
@@ -403,7 +406,11 @@ fn validate_samples(rows: &[SampleRow], process_name: &str, root: u32) -> anyhow
 
 fn validate_cleanup(rows: &[&[SampleRow]]) -> anyhow::Result<()> {
     let mut observed = BTreeMap::new();
-    for row in rows.iter().flat_map(|rows| rows.iter()).flat_map(|row| &row.processes) {
+    for row in rows
+        .iter()
+        .flat_map(|rows| rows.iter())
+        .flat_map(|row| &row.processes)
+    {
         observed.entry(row.pid).or_insert(row.start_time_seconds);
     }
     for (pid, started) in observed {
@@ -484,7 +491,6 @@ async fn trial(
         active_provider_wait_peak_rss_kib: active_peak,
     })
 }
-
 
 fn sha256(path: &Path) -> anyhow::Result<String> {
     Ok(format!("{:x}", sha2::Sha256::digest(fs::read(path)?)))

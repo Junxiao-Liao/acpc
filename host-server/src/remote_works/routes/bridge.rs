@@ -125,12 +125,11 @@ async fn handle_bridge_message(
                 Err(_) => false,
             }
         }
-        BridgeClientMessage::Controls { controls } => {
-            auth.remote_works
-                .update_bridged_controls(owner, id, state, controls)
-                .await
-                .is_ok()
-        }
+        BridgeClientMessage::Controls { controls } => auth
+            .remote_works
+            .update_bridged_controls(owner, id, state, controls)
+            .await
+            .is_ok(),
         BridgeClientMessage::Response {
             request_id,
             ok,

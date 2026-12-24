@@ -34,7 +34,8 @@ pub(crate) async fn load_older_history(
     metrics: &RenderMetrics,
 ) {
     let Some((id, before)) = state
-        .session.logical_session_id
+        .session
+        .logical_session_id
         .zip(state.session.session_history.oldest_floor())
     else {
         return;

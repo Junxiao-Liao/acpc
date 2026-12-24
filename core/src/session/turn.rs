@@ -1,9 +1,12 @@
-use super::{t, Value, TurnOutcome, Instant, DecisionBroker, CancellationToken, mpsc, SteerOutcome, Version, FuturesUnordered, RpcMessage, Session, StreamExt, sleep_until, rpc, DriverError, AGENT_STOPPED_WITH_ERROR, AGENT_REFUSED_PROMPT, AGENT_PROMPT_ERROR};
 use super::steer::SteerState;
+use super::{
+    AGENT_PROMPT_ERROR, AGENT_REFUSED_PROMPT, AGENT_STOPPED_WITH_ERROR, CancellationToken,
+    DecisionBroker, DriverError, FuturesUnordered, Instant, RpcMessage, Session, SteerOutcome,
+    StreamExt, TurnOutcome, Value, Version, mpsc, rpc, sleep_until, t,
+};
 
-pub(super) type PendingDecision = std::pin::Pin<
-    Box<dyn std::future::Future<Output = anyhow::Result<Option<Value>>> + Send>,
->;
+pub(super) type PendingDecision =
+    std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<Option<Value>>> + Send>>;
 
 pub(super) struct TurnRuntime {
     pub(super) expected_id: Value,
@@ -95,7 +98,6 @@ impl Session {
         };
         Ok(event)
     }
-
 }
 
 pub(super) fn prompt_response_effect(
@@ -108,9 +110,9 @@ pub(super) fn prompt_response_effect(
             if version == Version::V1 {
                 return match result.get("stopReason").and_then(Value::as_str) {
                     Some("cancelled") => Ok(Some(TurnOutcome::Cancelled)),
-                    Some("error") => {
-                        Err(DriverError::transient(t!(AGENT_STOPPED_WITH_ERROR).to_string()))
-                    }
+                    Some("error") => Err(DriverError::transient(
+                        t!(AGENT_STOPPED_WITH_ERROR).to_string(),
+                    )),
                     Some("refusal") => {
                         Err(DriverError::transient(t!(AGENT_REFUSED_PROMPT).to_string()))
                     }
@@ -137,7 +139,10 @@ pub(super) fn prompt_response_effect(
 
 pub(super) fn record_failure_notice(runtime: &mut TurnRuntime, update: &Value) {
     if let Some(notice) = failure_notice(update)
-        && !runtime.failure_notices.iter().any(|existing| existing == &notice)
+        && !runtime
+            .failure_notices
+            .iter()
+            .any(|existing| existing == &notice)
     {
         runtime.failure_notices.push(notice);
         if runtime.failure_notices.len() > 4 {

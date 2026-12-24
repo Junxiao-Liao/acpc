@@ -74,4 +74,3 @@ async fn run_sessions(store: &LocalEventStore) -> anyhow::Result<()> {
     }
     Ok(())
 }
-

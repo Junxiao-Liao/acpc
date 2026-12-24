@@ -96,8 +96,10 @@ fn rotated_path(path: &Path, index: usize) -> PathBuf {
     if index == 0 {
         return path.to_path_buf();
     }
-    let stem = path
-        .file_stem().map_or_else(|| "log".to_owned(), |stem| stem.to_string_lossy().into_owned());
+    let stem = path.file_stem().map_or_else(
+        || "log".to_owned(),
+        |stem| stem.to_string_lossy().into_owned(),
+    );
     let name = match path.extension() {
         Some(extension) => format!("{stem}.{index}.{}", extension.to_string_lossy()),
         None => format!("{stem}.{index}"),

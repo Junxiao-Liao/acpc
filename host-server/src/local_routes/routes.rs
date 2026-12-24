@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use crate::event_cursor::EventsQuery;
 use crate::extract::{json_body, path_value, query_value, replay_error};
-use crate::mutation::commit;
 use crate::local_routes::sessions::live_session;
+use crate::mutation::commit;
 use crate::strings::{
     CANCELLATION_RECORDING_FAILED, DECISION_RECORDING_FAILED, EVENT_REPLAY_FAILED,
     FORM_UNAVAILABLE, HISTORY_LOAD_FAILED, INVALID_HISTORY_CURSOR, INVALID_REPLAY_CURSOR,

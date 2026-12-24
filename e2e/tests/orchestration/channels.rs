@@ -1,16 +1,15 @@
-
 use std::path::Path;
 
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
     ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, Step, VarExtraction,
 };
+use acpc_e2e::orchestration_support::surface::{assert_mcp_surface, surface_request};
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, read_jsonl,
     simple_join_worker,
 };
 use serde_json::json;
-use acpc_e2e::orchestration_support::surface::{assert_mcp_surface, surface_request};
 
 fn delegate_batch_steps(gate: &Path) -> Vec<Step> {
     vec![

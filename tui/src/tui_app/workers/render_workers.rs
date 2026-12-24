@@ -31,7 +31,12 @@ struct DisplayRow {
     selected: bool,
 }
 
-pub(crate) fn render_workers(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
+pub(crate) fn render_workers(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &TuiState,
+    hit_map: &mut HitMap,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -163,7 +168,8 @@ fn display_rows(state: &TuiState, compact: bool) -> Vec<DisplayRow> {
         };
         let usage = node.usage.compact_label();
         let selected = state
-            .streaming.worker_selected
+            .streaming
+            .worker_selected
             .as_ref()
             .is_some_and(|selected| *selected == key);
         let right = elapsed.clone();
@@ -237,7 +243,8 @@ fn worker_depth(state: &TuiState, node: &WorkerNode) -> usize {
     let mut parent = node.parent_session_id.as_str();
     for _ in 0..8 {
         let Some(parent_node) = state
-            .streaming.workers
+            .streaming
+            .workers
             .values()
             .find(|worker| worker.session_id == parent)
         else {
@@ -291,9 +298,7 @@ fn render_display_row(row: &DisplayRow, width: usize) -> Line<'static> {
     } else if row.session_id.is_some() {
         left = format!("  {left}");
     }
-    let color = row
-        .status
-        .map_or(text_muted_color(), worker_status_color);
+    let color = row.status.map_or(text_muted_color(), worker_status_color);
     let mut spans = vec![
         Span::styled(
             gutter,

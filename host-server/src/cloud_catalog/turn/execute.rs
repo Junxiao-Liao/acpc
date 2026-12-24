@@ -40,7 +40,9 @@ pub(crate) struct DurableTurnRequest {
     pub shutdown: CancellationToken,
 }
 
-pub(crate) async fn execute_durable_turn(request: DurableTurnRequest) -> Result<DurableTurn, ApiError> {
+pub(crate) async fn execute_durable_turn(
+    request: DurableTurnRequest,
+) -> Result<DurableTurn, ApiError> {
     let DurableTurnRequest {
         auth,
         catalog,
@@ -135,7 +137,13 @@ pub(crate) async fn execute_durable_turn(request: DurableTurnRequest) -> Result<
 fn resolve_target(
     runtime: &HostedRuntime,
     snapshot: &context::TurnSnapshot,
-) -> Result<(crate::hosted_runtime::Target, crate::hosted_runtime::ModelBudget), ApiError> {
+) -> Result<
+    (
+        crate::hosted_runtime::Target,
+        crate::hosted_runtime::ModelBudget,
+    ),
+    ApiError,
+> {
     let (_, target) = runtime
         .target(Some(&snapshot.choice.harness))
         .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?;

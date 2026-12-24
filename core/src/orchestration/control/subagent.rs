@@ -1,4 +1,9 @@
-use super::{json, SubagentControl, Arc, IpcEndpoint, ControlOwner, ControlShared, Mutex, ControlState, BTreeMap, Notify, StdMutex, start_listener, start_http, PreparedShim, prepare_shim, fallback_command, RuntimeOrchestration, OrchestrationTier, ProjectionSender, Uuid, ActiveContext, JoinSnapshot, SessionDelegation, Value, Version};
+use super::{
+    ActiveContext, Arc, BTreeMap, ControlOwner, ControlShared, ControlState, IpcEndpoint,
+    JoinSnapshot, Mutex, Notify, OrchestrationTier, PreparedShim, ProjectionSender,
+    RuntimeOrchestration, SessionDelegation, StdMutex, SubagentControl, Uuid, Value, Version,
+    fallback_command, json, prepare_shim, start_http, start_listener,
+};
 use crate::orchestration::control::policy_reviews::watch_policy_reviews;
 
 impl SubagentControl {
@@ -85,7 +90,8 @@ impl SubagentControl {
     }
 
     pub(crate) fn command_hint(&self) -> String {
-        self.shim().map_or_else(fallback_command, |shim| shim.command)
+        self.shim()
+            .map_or_else(fallback_command, |shim| shim.command)
     }
 
     pub(crate) async fn activate(

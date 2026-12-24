@@ -1,4 +1,8 @@
-use super::{Event, recovery_line, prompts, inline_bounded, COMPACT_TEXT_CHARS, bounded, COMPACT_SNAPSHOT_CHARS, MAX_PROMPTS, MAX_TOOL_CALLS, MAX_LOCATIONS, MAX_NOTICES, TRACE_BUDGET_CHARS, MAX_ASSISTANT_MESSAGES, TEXT_BUDGET_CHARS, BTreeMap, BTreeSet, Value};
+use super::{
+    BTreeMap, BTreeSet, COMPACT_SNAPSHOT_CHARS, COMPACT_TEXT_CHARS, Event, MAX_ASSISTANT_MESSAGES,
+    MAX_LOCATIONS, MAX_NOTICES, MAX_PROMPTS, MAX_TOOL_CALLS, TEXT_BUDGET_CHARS, TRACE_BUDGET_CHARS,
+    Value, bounded, inline_bounded, prompts, recovery_line,
+};
 
 pub(super) fn compact_trace_digest(events: &[Event], handle: &str) -> Option<String> {
     let trace = collect_child_trace(events, handle);
@@ -6,13 +10,11 @@ pub(super) fn compact_trace_digest(events: &[Event], handle: &str) -> Option<Str
         return None;
     }
     let event_count = trace.event_count.to_string();
-    let mut lines = vec![
-        recovery_line(
-            "delegation/recovery_compact_events.md",
-            prompts::RECOVERY_COMPACT_EVENTS,
-            &[("event_count", event_count.as_str())],
-        )?,
-    ];
+    let mut lines = vec![recovery_line(
+        "delegation/recovery_compact_events.md",
+        prompts::RECOVERY_COMPACT_EVENTS,
+        &[("event_count", event_count.as_str())],
+    )?];
     if !trace.tool_calls.is_empty() {
         let completed = trace
             .tool_calls
@@ -21,16 +23,14 @@ pub(super) fn compact_trace_digest(events: &[Event], handle: &str) -> Option<Str
             .count();
         let tool_count = trace.tool_calls.len().to_string();
         let completed_count = completed.to_string();
-        lines.push(
-            recovery_line(
-                "delegation/recovery_compact_tools.md",
-                prompts::RECOVERY_COMPACT_TOOLS,
-                &[
-                    ("tool_count", tool_count.as_str()),
-                    ("completed_count", completed_count.as_str()),
-                ],
-            )?,
-        );
+        lines.push(recovery_line(
+            "delegation/recovery_compact_tools.md",
+            prompts::RECOVERY_COMPACT_TOOLS,
+            &[
+                ("tool_count", tool_count.as_str()),
+                ("completed_count", completed_count.as_str()),
+            ],
+        )?);
         let recent = trace
             .tool_order
             .iter()
@@ -42,24 +42,20 @@ pub(super) fn compact_trace_digest(events: &[Event], handle: &str) -> Option<Str
             .collect::<Vec<_>>();
         if !recent.is_empty() {
             let tools = recent.join("; ");
-            lines.push(
-                recovery_line(
-                    "delegation/recovery_compact_recent_tools.md",
-                    prompts::RECOVERY_COMPACT_RECENT_TOOLS,
-                    &[("tools", tools.as_str())],
-                )?,
-            );
+            lines.push(recovery_line(
+                "delegation/recovery_compact_recent_tools.md",
+                prompts::RECOVERY_COMPACT_RECENT_TOOLS,
+                &[("tools", tools.as_str())],
+            )?);
         }
     }
     if let Some(text) = trace.latest_assistant() {
         let text = inline_bounded(text, COMPACT_TEXT_CHARS);
-        lines.push(
-            recovery_line(
-                "delegation/recovery_compact_assistant.md",
-                prompts::RECOVERY_COMPACT_ASSISTANT,
-                &[("text", text.as_str())],
-            )?,
-        );
+        lines.push(recovery_line(
+            "delegation/recovery_compact_assistant.md",
+            prompts::RECOVERY_COMPACT_ASSISTANT,
+            &[("text", text.as_str())],
+        )?);
     }
     if !trace.locations.is_empty() {
         let locations = trace
@@ -69,23 +65,19 @@ pub(super) fn compact_trace_digest(events: &[Event], handle: &str) -> Option<Str
             .map(String::as_str)
             .collect::<Vec<_>>()
             .join("; ");
-        lines.push(
-            recovery_line(
-                "delegation/recovery_compact_locations.md",
-                prompts::RECOVERY_COMPACT_LOCATIONS,
-                &[("locations", locations.as_str())],
-            )?,
-        );
+        lines.push(recovery_line(
+            "delegation/recovery_compact_locations.md",
+            prompts::RECOVERY_COMPACT_LOCATIONS,
+            &[("locations", locations.as_str())],
+        )?);
     }
     if let Some(notice) = trace.notices.last() {
         let notice = inline_bounded(notice, 240);
-        lines.push(
-            recovery_line(
-                "delegation/recovery_compact_notice.md",
-                prompts::RECOVERY_COMPACT_NOTICE,
-                &[("notice", notice.as_str())],
-            )?,
-        );
+        lines.push(recovery_line(
+            "delegation/recovery_compact_notice.md",
+            prompts::RECOVERY_COMPACT_NOTICE,
+            &[("notice", notice.as_str())],
+        )?);
     }
     Some(bounded(lines.join("\n").trim_end(), COMPACT_SNAPSHOT_CHARS))
 }
@@ -181,7 +173,6 @@ pub(super) fn digest_child_trace(events: &[Event], handle: &str) -> anyhow::Resu
     Ok(bounded(output.trim_end(), TRACE_BUDGET_CHARS))
 }
 
-
 fn assistant_digest_items(trace: &TraceDigest) -> String {
     trace
         .assistant_order
@@ -271,8 +262,7 @@ fn collect_child_trace(events: &[Event], handle: &str) -> TraceDigest {
                 if let Some(text) = update_text(update) {
                     if update.get("recipientSessionId").and_then(Value::as_str) == Some(handle) {
                         digest.prompts.push(bounded(&text, TEXT_BUDGET_CHARS));
-                    } else if update.get("senderSessionId").and_then(Value::as_str)
-                        == Some(handle)
+                    } else if update.get("senderSessionId").and_then(Value::as_str) == Some(handle)
                     {
                         append_assistant_message(
                             &mut digest.assistant_order,
@@ -446,4 +436,3 @@ fn collect_locations(value: &Value, locations: &mut BTreeSet<String>, depth: usi
         _ => {}
     }
 }
-

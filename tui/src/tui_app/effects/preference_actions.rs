@@ -14,7 +14,8 @@ pub(crate) fn effective_mode_id(state: &TuiState) -> String {
         return state.session.approval_mode.clone();
     }
     state
-        .session.controls
+        .session
+        .controls
         .mode_option()
         .and_then(|option| option.current_value_str().map(str::to_owned))
         .filter(|value| !value.is_empty())
@@ -26,7 +27,8 @@ pub(crate) fn effective_mode_badge(state: &TuiState) -> (String, ApprovalPolicy)
     let (choices, _) = state.session.controls.effective_mode_choices();
     let label = choices
         .iter()
-        .find(|choice| choice.value.eq_ignore_ascii_case(&mode_id)).map_or_else(|| mode_id.clone(), |choice| choice.name.clone());
+        .find(|choice| choice.value.eq_ignore_ascii_case(&mode_id))
+        .map_or_else(|| mode_id.clone(), |choice| choice.name.clone());
     (label, state.session.controls.classify_mode(&mode_id))
 }
 
@@ -143,7 +145,8 @@ pub(crate) async fn apply_mode(
     };
     let display = choices
         .iter()
-        .find(|choice| choice.value.eq_ignore_ascii_case(&applied_target)).map_or_else(|| applied_target.clone(), |choice| choice.name.clone());
+        .find(|choice| choice.value.eq_ignore_ascii_case(&applied_target))
+        .map_or_else(|| applied_target.clone(), |choice| choice.name.clone());
     if let Ok(mut settings) = store.load_settings().await {
         settings.approval_mode = applied_target.clone();
         let _ = store.save_settings(&settings).await;

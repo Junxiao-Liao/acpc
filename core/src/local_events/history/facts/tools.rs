@@ -1,4 +1,8 @@
-use super::{HandoffFacts, Value, HandoffError, HandoffVerification, exit_code, ACTIVE_TOOL_LIMIT, ToolCallState, push_bounded_item, TOUCHED_FILE_LIMIT, HandoffTouchedFile, OPEN_ERROR_LIMIT, VERIFICATION_LIMIT, clean_limit, compact_text};
+use super::{
+    ACTIVE_TOOL_LIMIT, HandoffError, HandoffFacts, HandoffTouchedFile, HandoffVerification,
+    OPEN_ERROR_LIMIT, TOUCHED_FILE_LIMIT, ToolCallState, VERIFICATION_LIMIT, Value, clean_limit,
+    compact_text, exit_code, push_bounded_item,
+};
 
 impl HandoffFacts {
     pub(super) fn apply_tool_update(&mut self, update: &Value, origin: Option<&str>) {
@@ -30,10 +34,7 @@ impl HandoffFacts {
         if matches!(status.as_str(), "failed" | "error") {
             let detail = error_text(update).unwrap_or_else(|| "failed".to_owned());
             self.push_error(HandoffError {
-                source: state
-                    .title
-                    .clone()
-                    .unwrap_or_else(|| "tool".to_owned()),
+                source: state.title.clone().unwrap_or_else(|| "tool".to_owned()),
                 kind: state.kind.clone(),
                 paths: state.paths.clone(),
                 error: detail,
@@ -42,10 +43,7 @@ impl HandoffFacts {
         }
         if terminal && is_verification_tool(&state) {
             self.push_verification(HandoffVerification {
-                tool: state
-                    .title
-                    .clone()
-                    .unwrap_or_else(|| "tool".to_owned()),
+                tool: state.title.clone().unwrap_or_else(|| "tool".to_owned()),
                 status: status.clone(),
                 target: state.target.clone(),
                 detail: if matches!(status.as_str(), "failed" | "error") {
@@ -56,9 +54,7 @@ impl HandoffFacts {
                 exit_code: exit_code(update),
             });
         }
-        if !terminal
-            && let Some(key) = key
-        {
+        if !terminal && let Some(key) = key {
             if self.active_tools.len() >= ACTIVE_TOOL_LIMIT
                 && let Some(oldest) = self.active_tools.keys().next().cloned()
             {
@@ -259,7 +255,11 @@ fn extract_target(update: &Value) -> Option<String> {
 }
 
 fn tool_action(state: &ToolCallState) -> &'static str {
-    let kind = state.kind.as_deref().unwrap_or_default().to_ascii_lowercase();
+    let kind = state
+        .kind
+        .as_deref()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     let title = state
         .title
         .as_deref()
@@ -285,7 +285,11 @@ fn tool_action(state: &ToolCallState) -> &'static str {
 }
 
 fn is_verification_tool(state: &ToolCallState) -> bool {
-    let kind = state.kind.as_deref().unwrap_or_default().to_ascii_lowercase();
+    let kind = state
+        .kind
+        .as_deref()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     let text = format!(
         "{} {}",
         state.title.as_deref().unwrap_or_default(),
@@ -358,4 +362,3 @@ fn keyed_text(value: &Value, keys: &[&str], depth: u8) -> Option<String> {
     }
     None
 }
-

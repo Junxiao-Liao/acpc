@@ -55,10 +55,7 @@ fn messages<'a>(records: &'a [Value], kind: &str) -> Vec<&'a Value> {
 fn prepare_source(world: &AcpcWorld) {
     let mut source = Scenario::v1();
     source.prompts = vec![
-        script(
-            Some("hello"),
-            vec![text(SOURCE_ANSWER), finish()],
-        ),
+        script(Some("hello"), vec![text(SOURCE_ANSWER), finish()]),
         script(Some("continue"), vec![text(SOURCE_ANSWER), finish()]),
     ];
     record_harness(world, "source", source, true);

@@ -92,9 +92,7 @@ pub(crate) fn spawn_apply_fusion(
                     .set_harness_default_model(harness_id, default_model.as_deref())
                     .await?;
                 if let Some(effort) = default_effort.as_deref() {
-                    let model = default_model
-                        .as_deref()
-                        .unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
+                    let model = default_model.as_deref().unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
                     if effort.trim().is_empty() {
                         store.clear_model_effort(harness_id, model).await?;
                     } else {

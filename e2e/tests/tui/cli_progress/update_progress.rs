@@ -29,13 +29,8 @@ async fn update_tty_renders_live_single_line_download_progress() -> anyhow::Resu
     let world = AcpcWorld::new();
     let copied = copied_update_binary(&world, "tty-update-bin")?;
     let archive_bytes = noisy_update_archive(&world, asset_name, 512 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(
-        asset_name,
-        archive_bytes,
-        16 * 1024,
-        20,
-    ))
-    .await?;
+    let server =
+        ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 20)).await?;
     let env = update_env(&server);
     let args = vec![
         "update".to_owned(),
@@ -100,13 +95,8 @@ async fn update_tty_no_color_disables_redraws() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let copied = copied_update_binary(&world, "no-color-update-bin")?;
     let archive_bytes = noisy_update_archive(&world, asset_name, 64 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(
-        asset_name,
-        archive_bytes,
-        16 * 1024,
-        2,
-    ))
-    .await?;
+    let server =
+        ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 2)).await?;
     let mut env = update_env(&server);
     env.push(("NO_COLOR".into(), "1".into()));
     let args = vec![
@@ -149,13 +139,8 @@ async fn update_piped_no_color_uses_clean_stage_lines() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let copied = copied_update_binary(&world, "piped-update-bin")?;
     let archive_bytes = noisy_update_archive(&world, asset_name, 64 * 1024)?;
-    let server = ChunkedHttpServer::start(release_routes(
-        asset_name,
-        archive_bytes,
-        16 * 1024,
-        2,
-    ))
-    .await?;
+    let server =
+        ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 2)).await?;
     let mut command = tokio::process::Command::new(&copied);
     command
         .arg("update")
@@ -238,7 +223,9 @@ async fn update_rejects_oversized_archive_mid_stream() -> anyhow::Result<()> {
         updated.stderr
     );
     assert!(
-        updated.stderr.contains("downloaded asset exceeds size limit"),
+        updated
+            .stderr
+            .contains("downloaded asset exceeds size limit"),
         "oversized archive error missing size-limit detail:\n{}",
         updated.stderr
     );

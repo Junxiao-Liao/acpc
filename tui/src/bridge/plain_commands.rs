@@ -242,9 +242,7 @@ pub(crate) async fn handle_plain_bridge_command(
                     return;
                 };
                 let saved = store.get_tier_preferences(tier, &harness_id).await.ok();
-                let preference_model_id = saved
-                    .as_ref()
-                    .and_then(|values| values.model_id.clone());
+                let preference_model_id = saved.as_ref().and_then(|values| values.model_id.clone());
                 let effort_model_id = preference_model_id
                     .clone()
                     .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
@@ -463,4 +461,3 @@ pub(crate) async fn handle_switch(
         Err(error) => eprintln!("{}", t!(cli::PLAIN_SWITCH_FAILED, error = error)),
     }
 }
-

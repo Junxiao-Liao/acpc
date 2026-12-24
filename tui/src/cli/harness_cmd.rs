@@ -271,4 +271,3 @@ fn format_args(args: &[String]) -> String {
         format!(" {}", args.join(" "))
     }
 }
-

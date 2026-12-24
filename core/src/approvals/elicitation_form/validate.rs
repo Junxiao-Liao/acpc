@@ -1,4 +1,8 @@
-use super::{t, ValidatedForm, Map, Value, MAX_RESPONSE_BYTES, ANSWER_RESPONSE_LIMIT, UNKNOWN_FIELD, matching_companion, non_empty_string, MISSING_REQUIRED_FIELD, FIELD_NOT_NULL, FIELD_INVALID, FieldKind, FormField, MAX_STRING_BYTES, MAX_SAFE_BINARY64_INTEGER, HashSet};
+use super::{
+    ANSWER_RESPONSE_LIMIT, FIELD_INVALID, FIELD_NOT_NULL, FieldKind, FormField, HashSet,
+    MAX_RESPONSE_BYTES, MAX_SAFE_BINARY64_INTEGER, MAX_STRING_BYTES, MISSING_REQUIRED_FIELD, Map,
+    UNKNOWN_FIELD, ValidatedForm, Value, matching_companion, non_empty_string, t,
+};
 
 impl ValidatedForm {
     pub(crate) fn valid_content(&self, content: &Map<String, Value>) -> bool {
@@ -172,4 +176,3 @@ fn numeric(value: &Value) -> Option<f64> {
 fn numeric_bounds(value: f64, minimum: Option<f64>, maximum: Option<f64>) -> bool {
     minimum.is_none_or(|minimum| value >= minimum) && maximum.is_none_or(|maximum| value <= maximum)
 }
-

@@ -54,10 +54,7 @@ impl CliStatusBar {
             let line = bar.spinner_line(now, None);
             bar.draw(&line, now);
         } else {
-            eprintln!(
-                "[{}/{}] {}",
-                bar.stage_index, bar.stage_total, bar.label
-            );
+            eprintln!("[{}/{}] {}", bar.stage_index, bar.stage_total, bar.label);
         }
         bar
     }
@@ -358,11 +355,7 @@ fn install_interrupt_cleanup() {
                 if tokio::signal::ctrl_c().await.is_ok() {
                     if ACTIVE_BARS.load(Ordering::Relaxed) > 0 {
                         let mut stderr = io::stderr().lock();
-                        let _ = queue!(
-                            stderr,
-                            MoveToColumn(0),
-                            Clear(ClearType::CurrentLine)
-                        );
+                        let _ = queue!(stderr, MoveToColumn(0), Clear(ClearType::CurrentLine));
                         let _ = writeln!(stderr);
                         let _ = stderr.flush();
                     }
@@ -393,8 +386,9 @@ fn progress_bar(fraction: f64, width: usize) -> String {
 }
 
 fn terminal_width() -> usize {
-    crossterm::terminal::size()
-        .map_or(FALLBACK_WIDTH, |(columns, _)| usize::from(columns).saturating_sub(1).max(1))
+    crossterm::terminal::size().map_or(FALLBACK_WIDTH, |(columns, _)| {
+        usize::from(columns).saturating_sub(1).max(1)
+    })
 }
 
 fn first_fitting_line(lines: Vec<String>) -> String {

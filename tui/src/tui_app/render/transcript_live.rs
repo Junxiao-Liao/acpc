@@ -48,14 +48,20 @@ pub(super) fn diff_detail_lines(diff: &crate::tui_app::state::ToolDiff) -> Vec<T
         prefix += 1;
     }
     let mut suffix = 0usize;
-    while suffix < old_lines.len().saturating_sub(prefix).min(new_lines.len().saturating_sub(prefix))
+    while suffix
+        < old_lines
+            .len()
+            .saturating_sub(prefix)
+            .min(new_lines.len().saturating_sub(prefix))
         && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
     {
         suffix += 1;
     }
     let old_end = old_lines.len().saturating_sub(suffix);
     let new_end = new_lines.len().saturating_sub(suffix);
-    let changed = old_end.saturating_sub(prefix).max(new_end.saturating_sub(prefix));
+    let changed = old_end
+        .saturating_sub(prefix)
+        .max(new_end.saturating_sub(prefix));
     for index in 0..changed {
         if prefix + index < old_end {
             lines.push(ToolLine {
@@ -129,7 +135,8 @@ pub(super) fn append_streaming(
     code_blocks: &mut Vec<String>,
 ) {
     let stream_actor = state
-        .streaming.streaming_actor
+        .streaming
+        .streaming_actor
         .clone()
         .or_else(|| crate::tui_app::worker_display::active_actor_label(state));
     if !state.streaming.streaming_thought.is_empty() {
@@ -154,7 +161,10 @@ pub(super) fn append_streaming(
     let mut ordered_sessions = Vec::new();
     for key in state.worker_tree_keys() {
         if let Some(node) = state.streaming.workers.get(&key)
-            && state.streaming.worker_streaming.contains_key(&node.session_id)
+            && state
+                .streaming
+                .worker_streaming
+                .contains_key(&node.session_id)
             && !ordered_sessions.contains(&node.session_id)
         {
             ordered_sessions.push(node.session_id.clone());
@@ -204,7 +214,8 @@ fn append_live_thought(
     actor: Option<&str>,
     key: &str,
 ) {
-    let expanded = state.streaming.full_detail || state.streaming.expanded_streaming_thoughts.contains(key);
+    let expanded =
+        state.streaming.full_detail || state.streaming.expanded_streaming_thoughts.contains(key);
     let show_actor = state.session.orchestration.is_some();
     let actor = actor.filter(|actor| show_actor && !actor.is_empty());
     let mut label = match actor {
@@ -221,7 +232,10 @@ fn append_live_thought(
         RenderedLine::from_styled_spans(
             4,
             vec![
-                Span::styled(format!("  {disclosure} "), Style::default().fg(text_faint_color())),
+                Span::styled(
+                    format!("  {disclosure} "),
+                    Style::default().fg(text_faint_color()),
+                ),
                 Span::styled(
                     label,
                     Style::default()

@@ -145,4 +145,3 @@ pub(super) async fn handle_effort_command(
         Err(error) => eprintln!("{}", t!(cli::PLAIN_EFFORT_FAILED, error = error)),
     }
 }
-

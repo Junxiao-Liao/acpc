@@ -144,11 +144,12 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
                 }
                 picker.return_overlay = Some(Box::new(Overlay::Tiers(screen)));
                 state.overlay.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
-                return probe
-                    .map_or(UiAction::None, |harness_id| UiAction::ProbeActiveHarnessForPicker {
+                return probe.map_or(UiAction::None, |harness_id| {
+                    UiAction::ProbeActiveHarnessForPicker {
                         harness_id,
                         model_id: probe_model,
-                    });
+                    }
+                });
             }
             if let TiersKeyOutcome::Action(action) = action {
                 state.overlay.overlay = Some(Overlay::Tiers(screen));

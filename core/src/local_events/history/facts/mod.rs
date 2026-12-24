@@ -56,7 +56,6 @@ struct ToolCallState {
     target: Option<String>,
 }
 
-
 mod tools;
 mod turns;
 mod workers;
@@ -110,7 +109,10 @@ pub(crate) fn agent_text(update: &Value) -> Option<(String, bool)> {
 }
 
 fn compact_text(text: &str, limit: usize) -> String {
-    clean_limit(&text.split_whitespace().collect::<Vec<_>>().join(" "), limit)
+    clean_limit(
+        &text.split_whitespace().collect::<Vec<_>>().join(" "),
+        limit,
+    )
 }
 
 fn exit_code(update: &Value) -> Option<i64> {

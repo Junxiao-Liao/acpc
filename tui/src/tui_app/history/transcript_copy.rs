@@ -60,7 +60,10 @@ pub(crate) fn transcript_text(state: &TuiState, count: Option<usize>, turn_only:
     } else {
         let start = match count {
             Some(n) => state.streaming.transcript.len().saturating_sub(n),
-            None => state.streaming.binding_start_index.min(state.streaming.transcript.len()),
+            None => state
+                .streaming
+                .binding_start_index
+                .min(state.streaming.transcript.len()),
         };
         &state.streaming.transcript[start..]
     };
@@ -83,7 +86,10 @@ fn last_turn_items(state: &TuiState) -> &[TranscriptItem] {
         }
     }
     if start == state.streaming.transcript.len() && !state.streaming.transcript.is_empty() {
-        start = state.streaming.binding_start_index.min(state.streaming.transcript.len());
+        start = state
+            .streaming
+            .binding_start_index
+            .min(state.streaming.transcript.len());
     }
     &state.streaming.transcript[start..]
 }

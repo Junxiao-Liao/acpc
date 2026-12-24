@@ -92,10 +92,7 @@ pub(crate) async fn cancel_active_chat_attempts(owner: &str, chat: Uuid) -> Resu
             attempt.cancellation.cancel();
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                CHAT_TURN_ALREADY_RUNNING,
-            ));
+            return Err(ApiError(StatusCode::CONFLICT, CHAT_TURN_ALREADY_RUNNING));
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

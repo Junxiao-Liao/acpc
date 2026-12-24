@@ -68,7 +68,11 @@ pub(crate) fn render_mode_picker_dock(
         let right = choice
             .description
             .as_deref()
-            .filter(|desc| !desc.is_empty()).map_or_else(|| choice.value.clone(), |desc| format!("{} · {desc}", choice.value));
+            .filter(|desc| !desc.is_empty())
+            .map_or_else(
+                || choice.value.clone(),
+                |desc| format!("{} · {desc}", choice.value),
+            );
         lines.push(full_row(
             abs == selected,
             content_w,

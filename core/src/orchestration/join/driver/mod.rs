@@ -25,8 +25,8 @@ mod dispatch;
 mod step;
 
 use dispatch::{
-    apply_control_events, capped_events, capped_updates, essential_update, output_updates, usage_for,
-    write_orchestration_events,
+    apply_control_events, capped_events, capped_updates, essential_update, output_updates,
+    usage_for, write_orchestration_events,
 };
 
 pub const MAX_TURN_EVENTS: usize = 32768;

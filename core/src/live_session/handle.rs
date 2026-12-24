@@ -330,9 +330,14 @@ impl LiveSession {
             .read()
             .await
             .classify_mode(&mode_id);
-        self.inner
-            .broker
-            .set_native_auto(self.inner.shared.controls.read().await.supports_native_auto_mode());
+        self.inner.broker.set_native_auto(
+            self.inner
+                .shared
+                .controls
+                .read()
+                .await
+                .supports_native_auto_mode(),
+        );
         self.inner.broker.set_policy(policy).await;
         *self.inner.shared.desired_mode.lock().await = Some(mode_id);
         *self.inner.shared.desired_mode_pending.lock().await = false;
@@ -364,9 +369,14 @@ impl LiveSession {
             .read()
             .await
             .classify_mode(&mode_id);
-        self.inner
-            .broker
-            .set_native_auto(self.inner.shared.controls.read().await.supports_native_auto_mode());
+        self.inner.broker.set_native_auto(
+            self.inner
+                .shared
+                .controls
+                .read()
+                .await
+                .supports_native_auto_mode(),
+        );
         self.inner.broker.set_policy(policy).await;
         *self.inner.shared.desired_mode.lock().await = Some(mode_id);
         *self.inner.shared.desired_mode_pending.lock().await = true;

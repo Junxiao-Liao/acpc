@@ -193,7 +193,8 @@ impl TuiState {
     }
 
     pub(crate) fn bump_transcript(&mut self) {
-        self.streaming.transcript_version = self.streaming.transcript_version.wrapping_add(1).max(1);
+        self.streaming.transcript_version =
+            self.streaming.transcript_version.wrapping_add(1).max(1);
     }
 
     pub(crate) fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {
@@ -206,7 +207,8 @@ impl TuiState {
 
     pub(crate) fn prune_expired_toast(&mut self) -> bool {
         if self
-            .notifications.toast
+            .notifications
+            .toast
             .as_ref()
             .is_some_and(|toast| Instant::now() >= toast.expires_at)
         {
@@ -242,13 +244,19 @@ impl TuiState {
     }
 
     pub(crate) fn pending_op_blocks_launch(&self) -> bool {
-        self.notifications.pending_op
+        self.notifications
+            .pending_op
             .as_ref()
             .is_some_and(|op| op.kind.blocks_launch())
     }
 
     pub(crate) fn finish_pending_op(&mut self, op_id: u64) -> bool {
-        if self.notifications.pending_op.as_ref().is_some_and(|op| op.id == op_id) {
+        if self
+            .notifications
+            .pending_op
+            .as_ref()
+            .is_some_and(|op| op.id == op_id)
+        {
             self.notifications.pending_op = None;
             return true;
         }
@@ -257,7 +265,8 @@ impl TuiState {
 
     pub(crate) fn cancel_pending_op(&mut self) -> bool {
         if self
-            .notifications.pending_op
+            .notifications
+            .pending_op
             .as_ref()
             .is_some_and(|op| matches!(op.kind, PendingOpKind::LoadingSetup))
         {
@@ -335,7 +344,9 @@ impl TuiState {
 
     pub(crate) fn push_system(&mut self, text: impl Into<String>) {
         self.flush_streaming();
-        self.streaming.transcript.push(TranscriptItem::System(text.into()));
+        self.streaming
+            .transcript
+            .push(TranscriptItem::System(text.into()));
         self.bump_transcript();
     }
 
@@ -353,7 +364,8 @@ impl TuiState {
         }
         self.streaming.transcript.remove(index);
         self.streaming.expanded_transcript_folds.clear();
-        self.streaming.message_positions
+        self.streaming
+            .message_positions
             .retain(|_, position| *position != index);
         for position in self.streaming.message_positions.values_mut() {
             if *position > index {
@@ -361,7 +373,8 @@ impl TuiState {
             }
         }
         if self.streaming.binding_start_index > index {
-            self.streaming.binding_start_index = self.streaming.binding_start_index.saturating_sub(1);
+            self.streaming.binding_start_index =
+                self.streaming.binding_start_index.saturating_sub(1);
         }
         self.bump_transcript();
     }
@@ -373,11 +386,14 @@ impl TuiState {
         let expanded = self.streaming.expanded_streaming_thoughts.remove("");
         let text = std::mem::take(&mut self.streaming.streaming_thought);
         let actor = self
-            .streaming.streaming_actor
+            .streaming
+            .streaming_actor
             .clone()
             .or_else(|| crate::tui_app::worker_display::active_actor_label(self));
         let index = self.streaming.transcript.len();
-        self.streaming.transcript.push(TranscriptItem::Thought { text, actor });
+        self.streaming
+            .transcript
+            .push(TranscriptItem::Thought { text, actor });
         if expanded {
             self.streaming.expanded_transcript_folds.insert(index);
         }
@@ -387,13 +403,15 @@ impl TuiState {
     pub(crate) fn flush_streaming(&mut self) {
         let mut changed = self.commit_streaming_thought();
         let actor = self
-            .streaming.streaming_actor
+            .streaming
+            .streaming_actor
             .clone()
             .or_else(|| crate::tui_app::worker_display::active_actor_label(self));
         if !self.streaming.streaming_assistant.is_empty() {
             let text = std::mem::take(&mut self.streaming.streaming_assistant);
             let index = self.streaming.transcript.len();
-            self.streaming.transcript
+            self.streaming
+                .transcript
                 .push(TranscriptItem::Assistant { text, actor });
             if let Some(id) = self.streaming.streaming_message_id.take() {
                 self.streaming.message_positions.insert(id, index);

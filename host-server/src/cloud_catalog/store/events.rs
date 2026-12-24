@@ -8,9 +8,9 @@ use acpc_protocol::events::SessionEvent;
 use axum::http::StatusCode;
 use uuid::Uuid;
 
-use super::{chat_instructions, int_field, text_field, unavailable};
 #[cfg(target_os = "linux")]
 use super::{TurnCommitMeta, immediate_transaction, stale_cursor};
+use super::{chat_instructions, int_field, text_field, unavailable};
 use crate::ApiError;
 #[cfg(target_os = "linux")]
 use crate::cloud_catalog::orm;
@@ -136,10 +136,25 @@ async fn commit_events(
     )
     .await?;
     let end_seq = committed.last().map_or(current_seq, |event| event.seq);
-    write_turn_index(&mut transaction, &owner, &chat_key, &meta, current_seq, &committed).await?;
+    write_turn_index(
+        &mut transaction,
+        &owner,
+        &chat_key,
+        &meta,
+        current_seq,
+        &committed,
+    )
+    .await?;
     write_context_summary(&mut transaction, &owner, &chat_key, &meta).await?;
-    finalize_prompt_attempt(&mut transaction, &owner, &chat_key, &meta, &committed, end_seq)
-        .await?;
+    finalize_prompt_attempt(
+        &mut transaction,
+        &owner,
+        &chat_key,
+        &meta,
+        &committed,
+        end_seq,
+    )
+    .await?;
     transaction.commit().await.map_err(|_| unavailable())?;
     Ok(committed)
 }
@@ -258,24 +273,27 @@ async fn write_context_summary(
     meta: &TurnCommitMeta,
 ) -> Result<(), ApiError> {
     if let Some(summary) = &meta.summary {
-        orm::ChatContextSummaryRow::upsert_by_owner_and_chat_id(owner.to_owned(), chat_key.to_owned())
-            .covered_seq(summary.covered_seq)
-            .harness(meta.harness.clone())
-            .model(meta.model.clone())
-            .revision_hash(format!(
-                "{}:{}",
-                summary.content_revision_hash, summary.budget_profile_hash
-            ))
-            .content_revision_hash(summary.content_revision_hash.clone())
-            .budget_profile_hash(summary.budget_profile_hash.clone())
-            .budget_context_tokens(i64::try_from(summary.budget_context_tokens).unwrap_or(i64::MAX))
-            .budget_reserve_tokens(i64::try_from(summary.budget_reserve_tokens).unwrap_or(i64::MAX))
-            .summary_version(orm::SUMMARY_VERSION)
-            .summary(summary.summary.clone())
-            .updated_at_ms(now_ms())
-            .exec(&mut *transaction)
-            .await
-            .map_err(|_| unavailable())?;
+        orm::ChatContextSummaryRow::upsert_by_owner_and_chat_id(
+            owner.to_owned(),
+            chat_key.to_owned(),
+        )
+        .covered_seq(summary.covered_seq)
+        .harness(meta.harness.clone())
+        .model(meta.model.clone())
+        .revision_hash(format!(
+            "{}:{}",
+            summary.content_revision_hash, summary.budget_profile_hash
+        ))
+        .content_revision_hash(summary.content_revision_hash.clone())
+        .budget_profile_hash(summary.budget_profile_hash.clone())
+        .budget_context_tokens(i64::try_from(summary.budget_context_tokens).unwrap_or(i64::MAX))
+        .budget_reserve_tokens(i64::try_from(summary.budget_reserve_tokens).unwrap_or(i64::MAX))
+        .summary_version(orm::SUMMARY_VERSION)
+        .summary(summary.summary.clone())
+        .updated_at_ms(now_ms())
+        .exec(&mut *transaction)
+        .await
+        .map_err(|_| unavailable())?;
     }
     Ok(())
 }

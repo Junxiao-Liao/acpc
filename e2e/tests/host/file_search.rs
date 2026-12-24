@@ -32,7 +32,9 @@ fn seed(world: &AcpcWorld) -> anyhow::Result<()> {
             world.workspace.join("project").join("linked_secret.rs"),
         )?;
     }
-    let mut fixture = Scenario::v1().named("file-search-fixture").session("file-search");
+    let mut fixture = Scenario::v1()
+        .named("file-search-fixture")
+        .session("file-search");
     fixture.log_file = Some(world.fixture_log.display().to_string());
     fixture.prompts = vec![PromptScript {
         expect_text: None,
@@ -69,9 +71,7 @@ fn response_strings(value: &Value) -> Vec<String> {
 
 async fn search(client: &HostClient, session: &str, query: &str) -> anyhow::Result<Vec<String>> {
     let response = client
-        .get(&format!(
-            "/api/sessions/{session}/files?q={query}&limit=30"
-        ))
+        .get(&format!("/api/sessions/{session}/files?q={query}&limit=30"))
         .await?;
     assert_eq!(response.status, 200, "{response:?}");
     Ok(response_strings(&response.body))

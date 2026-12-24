@@ -8,13 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 pub const MAX_WORKSPACE_SCAN_ENTRIES: usize = 40_000;
 
-const HEAVY_DIRECTORIES: &[&str] = &[
-    "target",
-    "node_modules",
-    "dist",
-    "build",
-    "__pycache__",
-];
+const HEAVY_DIRECTORIES: &[&str] = &["target", "node_modules", "dist", "build", "__pycache__"];
 const PRUNED_DIRECTORIES: &[&str] = &[".git", ".hg", ".svn"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,10 +95,7 @@ pub fn scan_workspace_files(
     let mut entries = Vec::new();
     let mut visited = 0usize;
     let mut truncated = false;
-    'scan: while let Some(directory) = normal
-        .pop_front()
-        .or_else(|| low_priority.pop_front())
-    {
+    'scan: while let Some(directory) = normal.pop_front().or_else(|| low_priority.pop_front()) {
         if cancellation.is_cancelled() || visited >= MAX_WORKSPACE_SCAN_ENTRIES {
             truncated = true;
             break;
@@ -254,9 +245,7 @@ fn fuzzy_path_score(query: &str, path: &str) -> Option<i32> {
         }
     }
     let contiguous = path.to_lowercase().contains(&query_lower);
-    let mut score = 180
-        + boundaries * 28
-        + consecutive * 18
+    let mut score = 180 + boundaries * 28 + consecutive * 18
         - positions.first().copied().unwrap_or(0) as i32 * 4
         - gaps * 3
         - key_chars.len() as i32 / 10;

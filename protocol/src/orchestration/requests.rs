@@ -7,8 +7,7 @@ pub const DELEGATION_TASK_LIMIT_BYTES: usize = 16 * 1024;
 pub const DELEGATION_BATCH_LIMIT: usize = 8;
 pub const DELEGATION_ACTION_LIMIT: usize = 8;
 pub const DELEGATION_MAX_TIMEOUT_SECS: u64 = 86_400;
-const DELEGATION_SHAPE_ERROR: &str =
-    "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch";
+const DELEGATION_SHAPE_ERROR: &str = "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch";
 const FALLBACK_EXAMPLE: &str = "{\"action\":\"delegate\",\"task\":\"inspect the parser\"}";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -189,8 +188,7 @@ fn parse_review_response(encoded: &Value) -> Result<ReviewResponse, String> {
                 .filter(|content| content.is_object())
                 .cloned()
                 .ok_or_else(|| "answer content must be a JSON object".to_owned())?;
-            let size =
-                serde_json::to_vec(&content).map_or(usize::MAX, |bytes| bytes.len());
+            let size = serde_json::to_vec(&content).map_or(usize::MAX, |bytes| bytes.len());
             if size > 4096 {
                 return Err("answer content exceeds the 4096 byte limit".to_owned());
             }
@@ -227,9 +225,7 @@ fn delegated_tasks(
                 || timeout_secs.is_some()
                 || native_resume
             {
-                return Err(
-                    "single-assignment keys are only valid without 'tasks'".to_owned()
-                );
+                return Err("single-assignment keys are only valid without 'tasks'".to_owned());
             }
             if tasks.is_empty() {
                 return Err(DELEGATION_SHAPE_ERROR.to_owned());
@@ -367,7 +363,9 @@ fn optional_u64(
             .as_u64()
             .map(Some)
             .ok_or_else(|| format!("{operation} key '{key}' must be a positive integer")),
-        Some(_) => Err(format!("{operation} key '{key}' must be a positive integer")),
+        Some(_) => Err(format!(
+            "{operation} key '{key}' must be a positive integer"
+        )),
     }
 }
 
@@ -411,7 +409,13 @@ fn optional_task_array(
             .ok_or_else(|| format!("{operation} key 'tasks[{index}]' must be an object"))?;
         reject_unknown_keys(
             item_object,
-            &["label", "task", "resume_handle", "timeout_secs", "native_resume"],
+            &[
+                "label",
+                "task",
+                "resume_handle",
+                "timeout_secs",
+                "native_resume",
+            ],
             operation,
         )?;
         let label = optional_string(item_object, operation, "label")?;
@@ -442,4 +446,3 @@ fn bounded_operation(value: &str) -> String {
         .take(80)
         .collect()
 }
-

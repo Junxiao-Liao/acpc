@@ -12,7 +12,13 @@ pub(crate) fn scoped_stream_key(session_id: &str, item_id: &str) -> String {
 pub(crate) fn worker_row_actor(state: &TuiState, session_id: &str) -> String {
     state
         .worker_key_for_session(session_id)
-        .and_then(|key| state.streaming.workers.get(&key).map(|node| node.name.clone()))
+        .and_then(|key| {
+            state
+                .streaming
+                .workers
+                .get(&key)
+                .map(|node| node.name.clone())
+        })
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| session_id.to_owned())
 }
@@ -28,7 +34,10 @@ pub(crate) fn flush_worker_streaming(state: &mut TuiState, session_id: &str) {
     };
     let actor = if actor.is_empty() { None } else { Some(actor) };
     if !buffer.thought.is_empty() {
-        let expanded = state.streaming.expanded_streaming_thoughts.remove(session_id);
+        let expanded = state
+            .streaming
+            .expanded_streaming_thoughts
+            .remove(session_id);
         let index = state.streaming.transcript.len();
         state.streaming.transcript.push(TranscriptItem::Thought {
             text: buffer.thought,
@@ -48,7 +57,8 @@ pub(crate) fn flush_worker_streaming(state: &mut TuiState, session_id: &str) {
             && !id.is_empty()
         {
             state
-                .streaming.message_positions
+                .streaming
+                .message_positions
                 .insert(scoped_stream_key(session_id, &id), index);
         }
     }
@@ -61,7 +71,8 @@ fn worker_buffer<'a>(
 ) -> &'a mut crate::tui_app::state::WorkerStreaming {
     let actor = worker_row_actor(state, session_id);
     let entry = state
-        .streaming.worker_streaming
+        .streaming
+        .worker_streaming
         .entry(session_id.to_owned())
         .or_default();
     if entry.actor.is_empty() || entry.actor == session_id {
@@ -82,7 +93,8 @@ pub(crate) fn mirror_worker_stream_row(
                 return;
             };
             let flush_message = state
-                .streaming.worker_streaming
+                .streaming
+                .worker_streaming
                 .get(session_id)
                 .is_some_and(|buffer| !buffer.assistant.is_empty());
             if flush_message {
@@ -126,7 +138,8 @@ pub(crate) fn mirror_worker_stream_row(
                 return;
             };
             let flush_thought = state
-                .streaming.worker_streaming
+                .streaming
+                .worker_streaming
                 .get(session_id)
                 .is_some_and(|buffer| !buffer.thought.is_empty());
             if flush_thought {
@@ -134,7 +147,8 @@ pub(crate) fn mirror_worker_stream_row(
             }
             let scoped = scoped_stream_key(session_id, &id);
             let same_stream = state
-                .streaming.worker_streaming
+                .streaming
+                .worker_streaming
                 .get(session_id)
                 .is_some_and(|buffer| {
                     !buffer.assistant.is_empty()
@@ -178,7 +192,8 @@ pub(crate) fn mirror_worker_stream_row(
             let actor = if actor.is_empty() { None } else { Some(actor) };
             let index = state.streaming.transcript.len();
             state
-                .streaming.transcript
+                .streaming
+                .transcript
                 .push(TranscriptItem::Assistant { text, actor });
             if !id.is_empty() {
                 state.streaming.message_positions.insert(scoped, index);
@@ -197,11 +212,8 @@ pub(crate) fn mirror_worker_stream_row(
                 &["title", "name"],
                 &fallback_title,
             );
-            let status = crate::tui_app::tool_detail::patch_text_field(
-                update,
-                &["status"],
-                "pending",
-            );
+            let status =
+                crate::tui_app::tool_detail::patch_text_field(update, &["status"], "pending");
             let removed = status.as_deref() == Some("deleted")
                 || update.get("deleted").and_then(Value::as_bool) == Some(true);
             let scoped = scoped_stream_key(session_id, call_id);
@@ -288,10 +300,14 @@ pub(crate) fn flush_worker_thought_row(state: &mut TuiState, session_id: &str) {
         buffer.actor.clone()
     };
     let actor = if actor.is_empty() { None } else { Some(actor) };
-    let expanded = state.streaming.expanded_streaming_thoughts.remove(session_id);
+    let expanded = state
+        .streaming
+        .expanded_streaming_thoughts
+        .remove(session_id);
     let index = state.streaming.transcript.len();
     state
-        .streaming.transcript
+        .streaming
+        .transcript
         .push(TranscriptItem::Thought { text, actor });
     if expanded {
         state.streaming.expanded_transcript_folds.insert(index);
@@ -315,13 +331,15 @@ pub(crate) fn flush_worker_message_row(state: &mut TuiState, session_id: &str) {
     let actor = if actor.is_empty() { None } else { Some(actor) };
     let index = state.streaming.transcript.len();
     state
-        .streaming.transcript
+        .streaming
+        .transcript
         .push(TranscriptItem::Assistant { text, actor });
     if let Some(id) = message_id
         && !id.is_empty()
     {
         state
-            .streaming.message_positions
+            .streaming
+            .message_positions
             .insert(scoped_stream_key(session_id, &id), index);
     }
 }

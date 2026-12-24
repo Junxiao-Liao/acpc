@@ -215,7 +215,10 @@ pub(crate) fn scoped_with_meta(
     mut update: Value,
 ) -> OrchestrationUpdate {
     if let Some(map) = update.as_object_mut() {
-        map.insert("parent_session_id".to_owned(), json!(meta.parent_session_id));
+        map.insert(
+            "parent_session_id".to_owned(),
+            json!(meta.parent_session_id),
+        );
         map.insert("tier".to_owned(), json!(meta.tier.as_str()));
         if let Some(worker) = &meta.worker_name {
             map.insert("worker_name".to_owned(), json!(worker));

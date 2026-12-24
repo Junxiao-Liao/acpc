@@ -19,18 +19,28 @@ pub(crate) fn append_transcript_items(
 ) {
     let mut index = 0usize;
     while index < state.streaming.transcript.len() {
-        if matches!(state.streaming.transcript[index], TranscriptItem::Thought { .. }) {
+        if matches!(
+            state.streaming.transcript[index],
+            TranscriptItem::Thought { .. }
+        ) {
             let actor = item_actor(&state.streaming.transcript[index]);
             let mut end = index + 1;
             while end < state.streaming.transcript.len()
-                && matches!(state.streaming.transcript[end], TranscriptItem::Thought { .. })
+                && matches!(
+                    state.streaming.transcript[end],
+                    TranscriptItem::Thought { .. }
+                )
                 && item_actor(&state.streaming.transcript[end]) == actor
             {
                 end += 1;
             }
             if !state.streaming.full_detail {
-                let expanded = (index..end)
-                    .any(|item_index| state.streaming.expanded_transcript_folds.contains(&item_index));
+                let expanded = (index..end).any(|item_index| {
+                    state
+                        .streaming
+                        .expanded_transcript_folds
+                        .contains(&item_index)
+                });
                 lines.push(thought_fold_summary(
                     &state.streaming.transcript[index..end],
                     index,
@@ -55,10 +65,16 @@ pub(crate) fn append_transcript_items(
                 continue;
             }
         }
-        if matches!(state.streaming.transcript[index], TranscriptItem::WorkerAnchor(_)) {
+        if matches!(
+            state.streaming.transcript[index],
+            TranscriptItem::WorkerAnchor(_)
+        ) {
             let mut end = index + 1;
             while end < state.streaming.transcript.len()
-                && matches!(state.streaming.transcript[end], TranscriptItem::WorkerAnchor(_))
+                && matches!(
+                    state.streaming.transcript[end],
+                    TranscriptItem::WorkerAnchor(_)
+                )
             {
                 end += 1;
             }
@@ -156,10 +172,7 @@ fn thought_fold_summary(
                 format!("  {disclosure} "),
                 Style::default().fg(text_muted_color()),
             ),
-            Span::styled(
-                summary,
-                text_muted_style().add_modifier(Modifier::ITALIC),
-            ),
+            Span::styled(summary, text_muted_style().add_modifier(Modifier::ITALIC)),
         ],
         None,
     )

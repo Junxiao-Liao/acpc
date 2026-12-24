@@ -54,9 +54,7 @@ pub async fn resolve_model_effort(
     model_id: Option<&str>,
     tier: Option<Tier>,
 ) -> Option<String> {
-    let model_id = model_id
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
+    let model_id = model_id.map(str::trim).filter(|value| !value.is_empty());
     if let Some(tier) = tier {
         if let Some(model) = model_id
             && let Ok(Some(level)) = store.get_tier_model_effort(tier, harness_id, model).await

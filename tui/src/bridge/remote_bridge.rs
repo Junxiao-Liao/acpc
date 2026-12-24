@@ -167,10 +167,7 @@ pub(crate) async fn start_bridge(
                     match retry {
                         Ok((mut fresh, _)) => {
                             let registration = task_registration.read().await.clone();
-                            if register_stream(&mut fresh, &registration)
-                                .await
-                                .is_ok()
-                            {
+                            if register_stream(&mut fresh, &registration).await.is_ok() {
                                 stream = fresh;
                                 retry_attempt = 0;
                                 let _ = status_tx.send(BridgeStatus::Connected);
@@ -208,8 +205,7 @@ fn apply_registration_event(registration: &mut BridgeRegistration, event: &Sessi
                 registration.controls.commands.clear();
             }
             registration.harness = harness_id.clone();
-            registration.title =
-                t!(bridge::WORK_TITLE, harness = harness_id.as_str()).into_owned();
+            registration.title = t!(bridge::WORK_TITLE, harness = harness_id.as_str()).into_owned();
             if let Some(model) = model_id {
                 registration.controls.current_model = Some(model.clone());
             }

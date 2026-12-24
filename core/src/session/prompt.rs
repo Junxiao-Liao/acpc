@@ -1,8 +1,17 @@
-use super::{t, ensure, json, Session, Value, DecisionBroker, CancellationToken, TurnOutcome, DriverError, PROMPT_CANCELLED, PROMPT_FAILED, mpsc, SteerOutcome, PROMPT_EMPTY, FuturesUnordered, Version, StreamExt, Instant, Duration, CANCELLED_PROMPT_UNFINISHED, RpcMessage, delegation_permission_reply, redacted_delegation_params, ApprovalOpening, UNSUPPORTED_CLIENT_RPC, reject_agent_request, parse_form, cancel_reply, invalid_params, timeout};
 use super::cancel::{send_cancellation, wait_for_decision};
 use super::steer::SteerState;
+use super::{
+    ApprovalOpening, CANCELLED_PROMPT_UNFINISHED, CancellationToken, DecisionBroker, DriverError,
+    Duration, FuturesUnordered, Instant, PROMPT_CANCELLED, PROMPT_EMPTY, PROMPT_FAILED, RpcMessage,
+    Session, SteerOutcome, StreamExt, TurnOutcome, UNSUPPORTED_CLIENT_RPC, Value, Version,
+    cancel_reply, delegation_permission_reply, ensure, invalid_params, json, mpsc, parse_form,
+    redacted_delegation_params, reject_agent_request, t, timeout,
+};
 
-use super::turn::{AgentRequest, PendingDecision, PromptEvent, TurnContext, TurnIo, TurnRuntime, apply_state_update, is_prompt_evidence, prompt_response_effect, record_failure_notice};
+use super::turn::{
+    AgentRequest, PendingDecision, PromptEvent, TurnContext, TurnIo, TurnRuntime,
+    apply_state_update, is_prompt_evidence, prompt_response_effect, record_failure_notice,
+};
 
 pub(crate) struct SteeringChannels<'a> {
     pub rx: &'a mut mpsc::UnboundedReceiver<String>,
@@ -148,12 +157,7 @@ impl Session {
                 return Ok(outcome);
             }
             let event = self
-                .next_prompt_event(
-                    &mut *io.pending_replies,
-                    steer_rx,
-                    context,
-                    runtime,
-                )
+                .next_prompt_event(&mut *io.pending_replies, steer_rx, context, runtime)
                 .await?;
             match event {
                 PromptEvent::Message(message) => {
@@ -178,13 +182,8 @@ impl Session {
                     runtime.cancel_requested = true;
                     let deadline = Instant::now() + Duration::from_secs(5);
                     runtime.cancel_deadline = Some(deadline);
-                    send_cancellation(
-                        &mut self.peer,
-                        &self.native_id,
-                        context.broker,
-                        deadline,
-                    )
-                    .await?;
+                    send_cancellation(&mut self.peer, &self.native_id, context.broker, deadline)
+                        .await?;
                 }
                 PromptEvent::CancelDeadline => {
                     return Err(DriverError::turn_timeout(
@@ -215,12 +214,7 @@ impl Session {
             RpcMessage::Response { id, outcome } if runtime.steer.matches_response(&id) => {
                 runtime
                     .steer
-                    .finish_response(
-                        &mut self.peer,
-                        &self.native_id,
-                        &outcome,
-                        context.steer_tx,
-                    )
+                    .finish_response(&mut self.peer, &self.native_id, &outcome, context.steer_tx)
                     .await;
                 Ok(None)
             }
@@ -229,8 +223,13 @@ impl Session {
             }
             RpcMessage::Response { .. } => Ok(None),
             RpcMessage::Request { id, method, params } => {
-                self.handle_agent_request(AgentRequest { id, method, params }, context, runtime, io)
-                    .await?;
+                self.handle_agent_request(
+                    AgentRequest { id, method, params },
+                    context,
+                    runtime,
+                    io,
+                )
+                .await?;
                 Ok(None)
             }
             RpcMessage::Notification { method, params } => {
@@ -252,8 +251,8 @@ impl Session {
         F: AsyncFnMut(Value) -> anyhow::Result<()>,
     {
         let AgentRequest { id, method, params } = request;
-        let in_scope = params.get("sessionId").and_then(Value::as_str)
-            == Some(self.native_id.as_str());
+        let in_scope =
+            params.get("sessionId").and_then(Value::as_str) == Some(self.native_id.as_str());
         if method == "elicitation/create" {
             return self
                 .handle_elicitation(id, params, context, runtime, io)
@@ -279,7 +278,8 @@ impl Session {
                 {
                     ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
                     ApprovalOpening::Pending { response } => {
-                        io.pending_replies.push(Box::pin(wait_for_decision(response)));
+                        io.pending_replies
+                            .push(Box::pin(wait_for_decision(response)));
                     }
                     ApprovalOpening::Ignored => {}
                 }
@@ -319,11 +319,15 @@ impl Session {
             self.peer.send(reply).await?;
         } else if let (Some(broker), false) = (context.broker, runtime.cancel_requested) {
             let redacted_params = redacted_delegation_params(self.delegation.as_ref(), &params);
-            match broker.open_form(id, &redacted_params, &self.native_id).await? {
+            match broker
+                .open_form(id, &redacted_params, &self.native_id)
+                .await?
+            {
                 ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
                 ApprovalOpening::Pending { response } => {
                     runtime.prompt_evidence = true;
-                    io.pending_replies.push(Box::pin(wait_for_decision(response)));
+                    io.pending_replies
+                        .push(Box::pin(wait_for_decision(response)));
                 }
                 ApprovalOpening::Ignored => {}
             }
@@ -403,4 +407,3 @@ impl Session {
         drain_error
     }
 }
-

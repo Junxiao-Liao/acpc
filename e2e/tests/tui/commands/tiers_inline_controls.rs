@@ -96,8 +96,8 @@ async fn tiers_single_axis_default_effort_and_auto_apply() -> anyhow::Result<()>
         !screen.contains("Save"),
         "explicit save chrome rendered:\n{screen}"
     );
-    let mode_row = acpc_e2e::tui_support::focused_row_text(&screen, "Mode")
-        .expect("initial Mode row focus");
+    let mode_row =
+        acpc_e2e::tui_support::focused_row_text(&screen, "Mode").expect("initial Mode row focus");
     assert!(
         mode_row.contains("1-tier"),
         "initial Mode row mismatch: {mode_row:?}\n{screen}"
@@ -121,8 +121,8 @@ async fn tiers_single_axis_default_effort_and_auto_apply() -> anyhow::Result<()>
     pty.write(RIGHT)?;
     settle(180).await;
     let screen = pty.screen_text();
-    let effort_row = acpc_e2e::tui_support::focused_row_text(&screen, "Effort")
-        .expect("focused effort row");
+    let effort_row =
+        acpc_e2e::tui_support::focused_row_text(&screen, "Effort").expect("focused effort row");
     assert!(
         effort_row.contains(" low") && !effort_row.contains("needs explicit model"),
         "effort did not step without an explicit model: {effort_row:?}\n{screen}"

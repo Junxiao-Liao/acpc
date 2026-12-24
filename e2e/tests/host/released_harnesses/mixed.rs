@@ -17,8 +17,8 @@ use axum::{
 };
 use serde_json::{Value, json};
 
-use super::{LEAF_REPORT, LEAF_TASK, MIDDLE_REPORT, MIDDLE_TASK};
 use super::NATIVE_MODEL;
+use super::{LEAF_REPORT, LEAF_TASK, MIDDLE_REPORT, MIDDLE_TASK};
 
 pub(super) fn lh_binary() -> anyhow::Result<PathBuf> {
     Ok(

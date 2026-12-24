@@ -55,8 +55,8 @@ pub(crate) fn transient_sqlite_error(error: &anyhow::Error) -> bool {
         "shared wal coordination",
         "changed concurrently",
     ]
-        .iter()
-        .any(|part| message.contains(part))
+    .iter()
+    .any(|part| message.contains(part))
 }
 
 pub(crate) fn retry_delay(attempt: u32) -> Duration {

@@ -56,13 +56,16 @@ async fn delete_session_removes_live_handle_database_rows_and_lease_file() -> an
         .create_session(json!({"harness":"delete-target","workspace":"project"}))
         .await?;
     assert_eq!(created.status, 201, "{created:?}");
-    let session_id = created.body["id"]
-        .as_str()
-        .expect("session id")
-        .to_owned();
+    let session_id = created.body["id"].as_str().expect("session id").to_owned();
     insert_deletion_probe_rows(&world.data_dir, &session_id).await?;
     assert_eq!(
-        count_rows(&world.data_dir, "sessions", "logical_session_id", &session_id).await?,
+        count_rows(
+            &world.data_dir,
+            "sessions",
+            "logical_session_id",
+            &session_id
+        )
+        .await?,
         1,
         "session row was not created"
     );
@@ -86,26 +89,25 @@ async fn delete_session_removes_live_handle_database_rows_and_lease_file() -> an
         "checkpoint probe row was not created"
     );
     assert_eq!(
-        count_rows(&world.data_dir, "subagent_assignments", "session_id", &session_id).await?,
+        count_rows(
+            &world.data_dir,
+            "subagent_assignments",
+            "session_id",
+            &session_id
+        )
+        .await?,
         1,
         "assignment probe row was not created"
     );
-    let lease_path = world
-        .data_dir
-        .join("session-leases")
-        .join(&session_id);
-    wait_for_condition(5, "live session lease creation", || {
-        Ok(lease_path.exists())
-    })
-    .await?;
+    let lease_path = world.data_dir.join("session-leases").join(&session_id);
+    wait_for_condition(5, "live session lease creation", || Ok(lease_path.exists())).await?;
 
-    let deleted = client.delete(&format!("/api/sessions/{session_id}")).await?;
+    let deleted = client
+        .delete(&format!("/api/sessions/{session_id}"))
+        .await?;
     assert_eq!(deleted.status, 204, "{deleted:?}");
     assert_rows_deleted(&world.data_dir, &session_id).await?;
-    wait_for_condition(5, "session lease unlink", || {
-        Ok(!lease_path.exists())
-    })
-    .await?;
+    wait_for_condition(5, "session lease unlink", || Ok(!lease_path.exists())).await?;
     let listed = client.get("/api/sessions").await?;
     assert_eq!(listed.status, 200, "{listed:?}");
     assert!(

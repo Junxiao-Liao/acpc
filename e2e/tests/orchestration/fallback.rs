@@ -1,15 +1,14 @@
-
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{ExtractPromptStep, FakeVersion, PromptScript, Step, finish, text};
+use acpc_e2e::orchestration_support::{
+    assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, prompt_file,
+    read_jsonl, role_paths, simple_join_worker,
+};
 use acpc_protocol::orchestration::{
     AssignmentOutcomeStatus, CancelSubagentOutput, CancelSubagentStatus, DelegateOutput,
     SubagentOutcome,
 };
 use anyhow::Context;
-use acpc_e2e::orchestration_support::{
-    assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, prompt_file,
-    read_jsonl, role_paths, simple_join_worker,
-};
 use serde_json::json;
 
 fn capture_prompt(marker: &str, kind: &str) -> Vec<Step> {
@@ -130,11 +129,7 @@ async fn fallback_delegates_asynchronously_and_delivers_one_join() {
     );
 }
 
-
-fn fallback_cancel_lead_prompts(
-    ready: &std::path::Path,
-    final_text: &str,
-) -> Vec<PromptScript> {
+fn fallback_cancel_lead_prompts(ready: &std::path::Path, final_text: &str) -> Vec<PromptScript> {
     let mut cancel = capture_prompt("ACPC SUBAGENT OPERATION RESULTS", "delegated");
     cancel.extend([
         Step::ExtractPrompt(ExtractPromptStep {

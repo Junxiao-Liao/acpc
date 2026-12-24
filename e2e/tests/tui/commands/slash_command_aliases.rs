@@ -61,7 +61,12 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
     wait_screen(&pty, "Connect, configure, and authenticate", 5).await?;
     pty.write(DOWN)?;
     settle(150).await;
-    wait_screen(&pty, "Configure 1/2/3-tier harnesses, models, and effort", 5).await?;
+    wait_screen(
+        &pty,
+        "Configure 1/2/3-tier harnesses, models, and effort",
+        5,
+    )
+    .await?;
     let tiers_row = wait_slash_row(&pty, "/tiers", "(/").await?;
     assert!(
         tiers_row.contains("/model") && tiers_row.contains("/effort"),

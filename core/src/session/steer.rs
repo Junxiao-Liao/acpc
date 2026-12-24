@@ -1,4 +1,6 @@
-use super::{Instant, Peer, STEER_RESPONSE_TIMEOUT, SteerOutcome, Value, VecDeque, json, mpsc, rpc};
+use super::{
+    Instant, Peer, STEER_RESPONSE_TIMEOUT, SteerOutcome, Value, VecDeque, json, mpsc, rpc,
+};
 
 pub(super) struct SteerState {
     inflight: Option<(Value, String, Instant)>,
@@ -143,7 +145,10 @@ pub(super) async fn start_steer_request(
     .await
 }
 
-pub(super) fn report_steer(sender: &Option<mpsc::UnboundedSender<SteerOutcome>>, outcome: SteerOutcome) {
+pub(super) fn report_steer(
+    sender: &Option<mpsc::UnboundedSender<SteerOutcome>>,
+    outcome: SteerOutcome,
+) {
     if let Some(sender) = sender {
         let _ = sender.send(outcome);
     }

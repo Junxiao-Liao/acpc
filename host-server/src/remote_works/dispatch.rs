@@ -99,7 +99,10 @@ fn resolve_target_sync(entry: &WorkEntry) -> Option<LiveSession> {
 }
 
 #[cfg(target_os = "linux")]
-async fn resolve_target(entry: &WorkEntry, command: &BridgeServerMessage) -> Result<Target, ApiError> {
+async fn resolve_target(
+    entry: &WorkEntry,
+    command: &BridgeServerMessage,
+) -> Result<Target, ApiError> {
     if let Some(session) = resolve_target_sync(entry) {
         return Ok(Target::Hosted(session));
     }
@@ -110,7 +113,10 @@ async fn resolve_target(entry: &WorkEntry, command: &BridgeServerMessage) -> Res
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn resolve_target(entry: &WorkEntry, command: &BridgeServerMessage) -> Result<Target, ApiError> {
+async fn resolve_target(
+    entry: &WorkEntry,
+    command: &BridgeServerMessage,
+) -> Result<Target, ApiError> {
     let WorkBackend::Bridged(state) = &entry.backend;
     bridged_target(state, command).await
 }
@@ -263,9 +269,7 @@ impl RemoteWorks {
         session
             .set_thought_level(thought_level.to_owned())
             .await
-            .map_err(|_| {
-                ApiError(StatusCode::CONFLICT, THOUGHT_LEVEL_CHANGE_REJECTED)
-            })?;
+            .map_err(|_| ApiError(StatusCode::CONFLICT, THOUGHT_LEVEL_CHANGE_REJECTED))?;
         self.update_hosted_controls(owner, id, session.controls().await)
             .await?;
         Ok(json!({"thought_level": thought_level}))
@@ -320,9 +324,8 @@ async fn hosted_resolve_form(
 #[cfg(target_os = "linux")]
 async fn hosted_get_form(session: &LiveSession, decision_id: Uuid) -> Result<Value, ApiError> {
     match session.broker().form(decision_id).await {
-        Some(form) => Ok(serde_json::to_value(form).map_err(|_| {
-            ApiError(StatusCode::INTERNAL_SERVER_ERROR, FORM_ENCODING_FAILED)
-        })?),
+        Some(form) => Ok(serde_json::to_value(form)
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, FORM_ENCODING_FAILED))?),
         None => Err(ApiError(StatusCode::NOT_FOUND, FORM_UNAVAILABLE)),
     }
 }

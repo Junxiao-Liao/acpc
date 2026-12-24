@@ -156,7 +156,6 @@ impl CloudCatalog {
         self.changes.send_replace(());
         self.catalog_changes.notify(owner);
     }
-
 }
 
 pub(super) async fn delete_chat_rows(

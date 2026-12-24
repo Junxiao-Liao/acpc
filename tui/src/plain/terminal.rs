@@ -8,6 +8,9 @@ use acpc_protocol::events::Event;
 use rust_i18n::t;
 use uuid::Uuid;
 
+use super::control_commands::{
+    handle_effort_command, handle_model_command, reset_orchestration_after_switch,
+};
 use crate::remote_bridge::BridgeCommand;
 use crate::strings::cli;
 use crate::terminal_bridge_commands::{
@@ -15,9 +18,6 @@ use crate::terminal_bridge_commands::{
 };
 use crate::terminal_commands::{
     handle_login_command, handle_tier_effort_command, handle_tier_model_command, split_tier_prefix,
-};
-use super::control_commands::{
-    handle_effort_command, handle_model_command, reset_orchestration_after_switch,
 };
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
@@ -91,7 +91,9 @@ pub(crate) async fn run_plain_or_oneshot(
         active_mode = Some(settings.approval_mode);
     }
     if let Some(mode) = active_mode.as_deref() {
-        broker.set_policy(session.controls().classify_mode(mode)).await;
+        broker
+            .set_policy(session.controls().classify_mode(mode))
+            .await;
     }
     let queue = TurnQueue::new(store.clone(), logical_session_id);
     let mut orch_session = OrchestrationSession::default();
@@ -129,7 +131,9 @@ pub(crate) async fn run_plain_or_oneshot(
                                     .update
                                     .get("tier")
                                     .and_then(serde_json::Value::as_str)
-                                    .map_or(event.session_id == display_root, |tier| tier == "lead");
+                                    .map_or(event.session_id == display_root, |tier| {
+                                        tier == "lead"
+                                    });
                                 let scope_id = event.session_id.clone();
                                 update_store
                                     .append(

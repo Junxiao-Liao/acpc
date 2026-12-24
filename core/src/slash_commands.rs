@@ -249,7 +249,11 @@ pub fn match_slash_commands(
     let harness = harness_slug.trim().trim_start_matches('/');
     let builtin_names = collect_builtin_names(builtins);
     let mut candidates = builtin_candidates(builtins);
-    candidates.extend(harness_candidates(harness_commands, harness, &builtin_names));
+    candidates.extend(harness_candidates(
+        harness_commands,
+        harness,
+        &builtin_names,
+    ));
     if query.is_empty() {
         return candidates
             .into_iter()
@@ -268,7 +272,14 @@ pub fn match_slash_commands(
         } else {
             2u8
         };
-        ranked.push((category, score, !candidate.builtin, candidate.order, key_index, candidate));
+        ranked.push((
+            category,
+            score,
+            !candidate.builtin,
+            candidate.order,
+            key_index,
+            candidate,
+        ));
     }
     ranked.sort_by_key(|(category, score, harness_after, order, key_index, _)| {
         (*category, *score, *harness_after, *key_index, *order)

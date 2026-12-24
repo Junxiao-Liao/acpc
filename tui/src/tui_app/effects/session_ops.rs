@@ -391,7 +391,9 @@ pub(crate) async fn finalize_active(
     state.reset_for_session(logical_session_id, launched.harness_id, controls);
     match history {
         Ok(page) => crate::tui_app::history_view::apply_latest_page(state, page),
-        Err(error) => state.notifications.notice = t!(app::HISTORY_LOAD_FAILED, error = error).into_owned(),
+        Err(error) => {
+            state.notifications.notice = t!(app::HISTORY_LOAD_FAILED, error = error).into_owned()
+        }
     }
     state.session.session_connected = true;
     let live = LiveSession::start_local_with_launch_policy(
@@ -407,7 +409,8 @@ pub(crate) async fn finalize_active(
         state.session.approval_mode = mode.clone();
         live.initialize_mode(mode).await;
     } else if !state.session.approval_mode.trim().is_empty() {
-        live.initialize_mode(state.session.approval_mode.clone()).await;
+        live.initialize_mode(state.session.approval_mode.clone())
+            .await;
     }
     let decision_events = live.broker().subscribe();
     ActiveSession {
@@ -454,7 +457,10 @@ pub(crate) async fn open_pending_form(active: Option<&ActiveSession>, state: &mu
     open_pending_form_from_broker(active.map(|active| active.live.broker()), state).await;
 }
 
-pub(crate) async fn open_pending_form_from_broker(broker: Option<&DecisionBroker>, state: &mut TuiState) {
+pub(crate) async fn open_pending_form_from_broker(
+    broker: Option<&DecisionBroker>,
+    state: &mut TuiState,
+) {
     let Some(first) = state.overlay.pending_forms.first() else {
         return;
     };

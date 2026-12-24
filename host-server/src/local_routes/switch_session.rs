@@ -9,13 +9,13 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::extract::{json_body, path_value};
-use crate::mutation::commit;
 use crate::local_routes::sessions::live_session;
+use crate::local_routes::workspace::stored_workspace_path;
+use crate::mutation::commit;
 use crate::strings::{
     HARNESS_SWITCH_NOT_COMPLETED, INVALID_WORKSPACE, REGISTRY_UNAVAILABLE, SESSION_LOOKUP_FAILED,
     UNKNOWN_OR_UNSUPPORTED_HARNESS,
 };
-use crate::local_routes::workspace::stored_workspace_path;
 use crate::{ApiError, HostState};
 
 #[derive(Deserialize)]

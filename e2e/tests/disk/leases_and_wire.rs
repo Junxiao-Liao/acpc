@@ -85,11 +85,7 @@ fn seed_wire_file(world: &AcpcWorld, name: &str, bytes: u64) -> anyhow::Result<(
 
 fn seed_wire_files(world: &AcpcWorld, bytes: u64) -> anyhow::Result<()> {
     for index in 0..8 {
-        seed_wire_file(
-            world,
-            &format!("acp-wire-seeded-{index:02}.jsonl"),
-            bytes,
-        )?;
+        seed_wire_file(world, &format!("acp-wire-seeded-{index:02}.jsonl"), bytes)?;
     }
     Ok(())
 }

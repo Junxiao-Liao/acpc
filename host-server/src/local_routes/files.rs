@@ -16,10 +16,10 @@ use uuid::Uuid;
 
 use crate::extract::{path_value, query_value};
 use crate::local_routes::sessions::live_session;
+use crate::local_routes::workspace::stored_workspace_path;
 use crate::strings::{
     FILE_SEARCH_UNAVAILABLE, INVALID_FILE_QUERY, INVALID_WORKSPACE, SESSION_LOOKUP_FAILED,
 };
-use crate::local_routes::workspace::stored_workspace_path;
 use crate::{ApiError, HostState};
 
 const FILE_INDEX_TTL: Duration = Duration::from_secs(30);
@@ -46,9 +46,7 @@ pub(crate) fn invalid_file_query(query: &str) -> bool {
     {
         return true;
     }
-    query
-        .split(['/', '\\'])
-        .any(|component| component == "..")
+    query.split(['/', '\\']).any(|component| component == "..")
 }
 
 async fn cached_file_index(
@@ -83,9 +81,8 @@ async fn cached_file_index(
     let cancellation = CancellationToken::new();
     let scan_cancellation = cancellation.clone();
     let scan_root = root.clone();
-    let scan = tokio::task::spawn_blocking(move || {
-        scan_workspace_files(&scan_root, &scan_cancellation)
-    });
+    let scan =
+        tokio::task::spawn_blocking(move || scan_workspace_files(&scan_root, &scan_cancellation));
     let outcome = match tokio::time::timeout(FILE_SCAN_TIMEOUT, scan).await {
         Ok(Ok(Ok(index))) => Ok(index),
         Ok(Ok(Err(_))) | Ok(Err(_)) | Err(_) => {
@@ -99,7 +96,8 @@ async fn cached_file_index(
     let outcome = outcome?;
     let index = Arc::new(outcome);
     let mut cache = state.file_indexes.lock().await;
-    if cache.len() >= MAX_FILE_INDEX_ROOTS && !cache.contains_key(&root)
+    if cache.len() >= MAX_FILE_INDEX_ROOTS
+        && !cache.contains_key(&root)
         && let Some(oldest) = cache
             .iter()
             .max_by_key(|(_, (loaded_at, _))| loaded_at.elapsed())
@@ -124,9 +122,11 @@ pub(crate) async fn session_files(
     }
     let limit = query.limit.unwrap_or(30).clamp(1, 30);
     let _session = live_session(&state, id).await?;
-    let binding = state.store.latest_binding(id).await.map_err(|_| {
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, SESSION_LOOKUP_FAILED)
-    })?;
+    let binding = state
+        .store
+        .latest_binding(id)
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, SESSION_LOOKUP_FAILED))?;
     let root = stored_workspace_path(&state.workspace_root, &binding.cwd)
         .await
         .ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_WORKSPACE))?;

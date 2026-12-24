@@ -58,7 +58,10 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
                 if state.session.active_turn.is_some() {
                     state.set_toast(t!(app::STEERING_INPUT).into_owned(), ToastKind::Info);
                     let index = state.streaming.transcript.len();
-                    state.streaming.transcript.push(TranscriptItem::User(text.clone()));
+                    state
+                        .streaming
+                        .transcript
+                        .push(TranscriptItem::User(text.clone()));
                     state.session.queued_prompt_rows.insert(*turn_id, index);
                     state.bump_transcript();
                 }
@@ -83,7 +86,10 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
                 }
             }
             if !already_rendered {
-                state.streaming.transcript.push(TranscriptItem::User(text.clone()));
+                state
+                    .streaming
+                    .transcript
+                    .push(TranscriptItem::User(text.clone()));
             }
             state.bump_transcript();
         }
@@ -108,7 +114,8 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
             state.push_system(t!(app::TURN_CANCELLED).into_owned());
         }
         Event::PromptFinished { turn_id } => {
-            if turn_id.is_none_or(|id| state.session.active_turn == Some(id)) && state.session.active_turn.is_some()
+            if turn_id.is_none_or(|id| state.session.active_turn == Some(id))
+                && state.session.active_turn.is_some()
             {
                 state.flush_streaming();
                 state.session.active_turn = None;
@@ -159,11 +166,13 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
         Event::PermissionResolved { decision_id, .. }
         | Event::PermissionWithdrawn { decision_id } => {
             state
-                .overlay.pending_permissions
+                .overlay
+                .pending_permissions
                 .retain(|card| card.decision_id != *decision_id);
             state.overlay.approval_selected = 0;
             state.overlay.approval_scroll = 0;
-            state.overlay.approval_shown_at = (!state.overlay.pending_permissions.is_empty()).then(Instant::now);
+            state.overlay.approval_shown_at =
+                (!state.overlay.pending_permissions.is_empty()).then(Instant::now);
             if state.overlay.pending_permissions.is_empty()
                 && state.notifications.notice == t!(app::PERMISSION_APPROVAL_REQUIRED)
             {
@@ -173,7 +182,8 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
         }
         Event::ElicitationRequested { card } => {
             state
-                .overlay.form_cards
+                .overlay
+                .form_cards
                 .insert(card.decision_id, card.message.clone());
             if live {
                 state.overlay.pending_forms.push(card.clone());
@@ -187,7 +197,8 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
             answers,
         } => {
             state
-                .overlay.pending_forms
+                .overlay
+                .pending_forms
                 .retain(|card| card.decision_id != *decision_id);
             if state.overlay.pending_forms.is_empty() {
                 state.overlay.form_minimized = false;
@@ -197,11 +208,14 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
             {
                 state.overlay.overlay = None;
             }
-            if state.overlay.pending_forms.is_empty() && state.notifications.notice == t!(app::FORM_INPUT_REQUIRED) {
+            if state.overlay.pending_forms.is_empty()
+                && state.notifications.notice == t!(app::FORM_INPUT_REQUIRED)
+            {
                 state.notifications.notice.clear();
             }
             let message = state
-                .overlay.form_cards
+                .overlay
+                .form_cards
                 .get(decision_id)
                 .cloned()
                 .unwrap_or_else(|| t!(app::FORM_FALLBACK).into_owned());

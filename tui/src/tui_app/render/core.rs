@@ -57,12 +57,14 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
         );
     if !fullscreen_overlay {
         let approval_height = state
-            .overlay.pending_permissions
+            .overlay
+            .pending_permissions
             .first()
             .map_or(0, |card| approval_height_for(area.width, card));
         let composer_max = (area.height / 3).clamp(1, 6) as usize;
         let composer_rows = state
-            .composer.editor
+            .composer
+            .editor
             .visual_height(area.width as usize, composer_max);
 
         let vertical = Layout::default()
@@ -99,7 +101,8 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
                 .as_deref()
                 .and_then(|origin| {
                     state
-                        .streaming.workers
+                        .streaming
+                        .workers
                         .values()
                         .find(|w| {
                             origin == w.name
@@ -108,7 +111,8 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
                         })
                         .or_else(|| {
                             state
-                                .streaming.workers
+                                .streaming
+                                .workers
                                 .values()
                                 .find(|w| origin.contains(&w.session_id))
                         })
@@ -125,19 +129,21 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
                     selected: state.overlay.approval_selected,
                     in_grace: state.approval_in_grace(),
                     scroll: state.overlay.approval_scroll,
-                    scrollbar_dragging: state.viewport.active_scrollbar_drag == Some(ScrollZone::Approval),
+                    scrollbar_dragging: state.viewport.active_scrollbar_drag
+                        == Some(ScrollZone::Approval),
                 },
                 &mut metrics.hit_map,
             );
         }
 
-        let rule_color = if state.session.active_turn.is_some() || state.notifications.pending_op.is_some() {
-            accent_color()
-        } else if state.overlay.overlay.is_none() {
-            border_focus_color()
-        } else {
-            border_color()
-        };
+        let rule_color =
+            if state.session.active_turn.is_some() || state.notifications.pending_op.is_some() {
+                accent_color()
+            } else if state.overlay.overlay.is_none() {
+                border_focus_color()
+            } else {
+                border_color()
+            };
         render_hairline(frame, composer_rule_area, rule_color);
         let max_scroll = metrics
             .total_lines
@@ -211,7 +217,8 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
                 render_file_popup(frame, composer_rule_area, state, &mut metrics.hit_map);
             }
             if let Some(rendered) = rendered
-                && (state.overlay.pending_permissions.is_empty() || !state.composer.editor.is_empty())
+                && (state.overlay.pending_permissions.is_empty()
+                    || !state.composer.editor.is_empty())
             {
                 let cx = composer_area
                     .x
@@ -284,7 +291,8 @@ fn tier_preference<'a>(
     harness: &str,
 ) -> Option<&'a acpc_core::TierPreferenceValues> {
     state
-        .session.cached_setup
+        .session
+        .cached_setup
         .as_ref()?
         .tier_preferences
         .iter()
@@ -329,7 +337,8 @@ pub(super) fn configured_tier_model<'a>(
 
 pub(super) fn harness_default_model<'a>(state: &'a TuiState, harness: &str) -> Option<&'a str> {
     state
-        .session.cached_setup
+        .session
+        .cached_setup
         .as_ref()?
         .harnesses
         .iter()

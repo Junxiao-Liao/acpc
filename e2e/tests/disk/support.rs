@@ -74,9 +74,9 @@ pub fn assert_new_wire_frames(world: &AcpcWorld) -> anyhow::Result<()> {
         }
     }
     assert!(
-        frames.iter().any(|row| {
-            row["direction"] == "out" && row["frame"]["method"] == "session/prompt"
-        }),
+        frames
+            .iter()
+            .any(|row| { row["direction"] == "out" && row["frame"]["method"] == "session/prompt" }),
         "newest wire trace frames missing: {frames:?}"
     );
     Ok(())

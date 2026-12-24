@@ -14,8 +14,8 @@ use crate::tui_app::form_state::{
 use crate::tui_app::markdown::wrap_source_plain;
 use crate::tui_app::render_form_fields::{render_compact_fields_dock, render_raw_json_dock};
 use crate::tui_app::render_form_question_parts::{
-    padded_line, push_form_error_lines, push_form_message_lines, push_option_lines,
-    push_other_row, question_focus_bg, question_kind_badge, render_review_body,
+    padded_line, push_form_error_lines, push_form_message_lines, push_option_lines, push_other_row,
+    question_focus_bg, question_kind_badge, render_review_body,
 };
 use crate::tui_app::theme::{
     accent_color, accent_style, ok_color, on_accent_color, surface_bg, text_faint_color,
@@ -105,24 +105,9 @@ fn render_question_dock(
     let body = Rect::new(inner.x, y, inner.width, content_bottom.saturating_sub(y));
     if body.height > 0 {
         if qform.is_in_review() {
-            render_review_body(
-                frame,
-                body,
-                qform,
-                form,
-                scrollbar_dragging,
-                hit_map,
-            );
+            render_review_body(frame, body, qform, form, scrollbar_dragging, hit_map);
         } else if let Some(item) = qform.current_item() {
-            render_question_body(
-                frame,
-                body,
-                item,
-                qform,
-                form,
-                scrollbar_dragging,
-                hit_map,
-            );
+            render_question_body(frame, body, item, qform, form, scrollbar_dragging, hit_map);
         }
     }
     render_dock_footer(frame, inner, &footer);
@@ -220,10 +205,7 @@ fn render_question_body(
     if let Some(desc) = &item.description {
         for chunk in wrap_source_plain(desc, w.saturating_sub(4).max(12)) {
             lines.push((
-                Line::from(Span::styled(
-                    format!("  {chunk}"),
-                    text_muted_style(),
-                )),
+                Line::from(Span::styled(format!("  {chunk}"), text_muted_style())),
                 None,
             ));
         }
@@ -431,14 +413,7 @@ fn render_question_body(
         rendered.push(line);
     }
     frame.render_widget(Paragraph::new(rendered), area);
-    if let Some(sb) = render_scrollbar(
-        frame,
-        area,
-        total,
-        view_h,
-        scroll,
-        scrollbar_dragging,
-    ) {
+    if let Some(sb) = render_scrollbar(frame, area, total, view_h, scroll, scrollbar_dragging) {
         hit_map.push_scrollbar(ScrollZone::Form, sb);
     }
     if let Some((cx, row)) = cursor_pos

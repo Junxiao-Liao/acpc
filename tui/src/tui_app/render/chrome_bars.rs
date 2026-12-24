@@ -20,7 +20,8 @@ use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
 pub(super) fn compact_topology_label(state: &TuiState) -> Option<String> {
     let settings = state
-        .session.cached_setup
+        .session
+        .cached_setup
         .as_ref()
         .map(|snapshot| &snapshot.settings);
     let lead_harness = if state.session.harness.is_empty() {
@@ -51,12 +52,14 @@ pub(super) fn compact_topology_label(state: &TuiState) -> Option<String> {
         lead_model = None;
     }
     let current_effort = state
-        .session.controls
+        .session
+        .controls
         .thought_level_option()
         .and_then(|option| option.current_value_str())
         .filter(|effort| !effort.is_empty());
     let baseline_effort = state
-        .session.cached_setup
+        .session
+        .cached_setup
         .as_ref()
         .and_then(|snapshot| snapshot.harness_current_effort.get(lead_harness))
         .map(String::as_str);
@@ -98,11 +101,8 @@ pub(super) fn compact_topology_label(state: &TuiState) -> Option<String> {
             harness,
             active_model,
         );
-        let effort = configured_tier_effort(
-            state,
-            acpc_protocol::orchestration::Tier::Middle,
-            harness,
-        );
+        let effort =
+            configured_tier_effort(state, acpc_protocol::orchestration::Tier::Middle, harness);
         parts.push(compact_endpoint(harness, model, effort));
     }
     if let Some(harness) = worker_harness {
@@ -113,18 +113,25 @@ pub(super) fn compact_topology_label(state: &TuiState) -> Option<String> {
             harness,
             active_model,
         );
-        let effort = configured_tier_effort(
-            state,
-            acpc_protocol::orchestration::Tier::Worker,
-            harness,
-        );
+        let effort =
+            configured_tier_effort(state, acpc_protocol::orchestration::Tier::Worker, harness);
         parts.push(compact_endpoint(harness, model, effort));
     }
     Some(parts.join("->"))
 }
 
-pub(super) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
-    let model = state.session.controls.current_model.as_deref().unwrap_or("default");
+pub(super) fn render_header(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &TuiState,
+    hit_map: &mut HitMap,
+) {
+    let model = state
+        .session
+        .controls
+        .current_model
+        .as_deref()
+        .unwrap_or("default");
     let harness = if state.session.harness.is_empty() {
         t!(app::NO_HARNESS).into_owned()
     } else {
@@ -134,7 +141,8 @@ pub(super) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState,
     let harness_w = harness.width() as u16;
     let model_w = model.width() as u16;
     let effort = state
-        .session.controls
+        .session
+        .controls
         .thought_level_option()
         .and_then(|option| option.current_value_str().map(str::to_owned))
         .filter(|level| !level.is_empty())
@@ -187,13 +195,19 @@ pub(super) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &TuiState,
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-pub(super) fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiState, hit_map: &mut HitMap) {
+pub(super) fn render_status_bar(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &TuiState,
+    hit_map: &mut HitMap,
+) {
     if area.width == 0 {
         return;
     }
     let width = area.width as usize;
     let (message, message_color, dismissible) = if let Some(op) = state
-        .notifications.pending_op
+        .notifications
+        .pending_op
         .as_ref()
         .filter(|op| !op.kind.uses_scoped_indicator())
     {
@@ -218,11 +232,16 @@ pub(super) fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiSt
             false,
         )
     } else if !state.notifications.notice.is_empty() {
-        (state.notifications.notice.clone(), text_muted_color(), false)
+        (
+            state.notifications.notice.clone(),
+            text_muted_color(),
+            false,
+        )
     } else if state.session.active_turn.is_some() {
         let spin = SPINNER[(state.viewport.tick as usize) % SPINNER.len()];
         let elapsed = state
-            .session.turn_started_at
+            .session
+            .turn_started_at
             .map_or_default(|start| format!("{}s", start.elapsed().as_secs()));
         (
             t!(app::WORKING, spin = spin, elapsed = elapsed).into_owned(),
@@ -258,11 +277,13 @@ pub(super) fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiSt
     }
 
     let scoped_op_shown = state
-        .notifications.pending_op
+        .notifications
+        .pending_op
         .as_ref()
         .is_some_and(|op| !op.kind.uses_scoped_indicator());
-    let form_message_shown =
-        !scoped_op_shown && state.notifications.toast.is_none() && !state.overlay.pending_forms.is_empty();
+    let form_message_shown = !scoped_op_shown
+        && state.notifications.toast.is_none()
+        && !state.overlay.pending_forms.is_empty();
     let mut items: Vec<(String, Color, Option<HitTarget>)> = Vec::new();
     let (mode_label, mode_policy) = crate::tui_app::preference_actions::effective_mode_badge(state);
     let mode_color = match mode_policy {
@@ -316,7 +337,11 @@ pub(super) fn render_status_bar(frame: &mut Frame<'_>, area: Rect, state: &TuiSt
         ));
     }
     if !state.notifications.usage_summary.is_empty() {
-        items.push((state.notifications.usage_summary.clone(), text_muted_color(), None));
+        items.push((
+            state.notifications.usage_summary.clone(),
+            text_muted_color(),
+            None,
+        ));
     }
 
     for (text, color, target) in items {

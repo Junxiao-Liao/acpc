@@ -134,7 +134,9 @@ async fn build_agent_image(root: &Path) -> anyhow::Result<(String, ImageGuard)> 
     ensure!(
         id.strip_prefix("sha256:")
             .is_some_and(|digest| digest.len() == 64
-                && digest.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))),
+                && digest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))),
         "fixture image ID is not a pinned sha256 digest: {id}"
     );
     Ok((id, ImageGuard { tag }))
@@ -233,8 +235,7 @@ async fn probe_runtime_contract(real: &RealRuntime) -> anyhow::Result<()> {
     assert_container_set(&real.initial_containers).await?;
     let root = real.runtime.parent().context("runtime has no parent")?;
     let podman = find_podman()?;
-    let image = serde_json::from_str::<Value>(&std::fs::read_to_string(&real.runtime)?)?
-        ["image"]
+    let image = serde_json::from_str::<Value>(&std::fs::read_to_string(&real.runtime)?)?["image"]
         .as_str()
         .context("runtime image missing")?
         .to_owned();
@@ -329,7 +330,10 @@ async fn create_project_and_chat(
             Some(&json!({"title":title,"instructions":"Prefer plain text"})),
         )
         .await?;
-    ensure!(status == StatusCode::CREATED, "project create: {status} {project}");
+    ensure!(
+        status == StatusCode::CREATED,
+        "project create: {status} {project}"
+    );
     let (status, chat) = host
         .api_json(
             Method::POST,
@@ -338,8 +342,14 @@ async fn create_project_and_chat(
             Some(&json!({"title":title,"project_id":project["id"]})),
         )
         .await?;
-    ensure!(status == StatusCode::CREATED, "chat create: {status} {chat}");
-    chat["id"].as_str().map(str::to_owned).context("chat id missing")
+    ensure!(
+        status == StatusCode::CREATED,
+        "chat create: {status} {chat}"
+    );
+    chat["id"]
+        .as_str()
+        .map(str::to_owned)
+        .context("chat id missing")
 }
 
 async fn wait_for_held_turn(
@@ -349,7 +359,11 @@ async fn wait_for_held_turn(
     let deadline = Instant::now() + Duration::from_secs(20);
     while Instant::now() < deadline {
         ensure!(!handle.is_finished(), "held turn returned before its gate");
-        let started: Vec<_> = hosted_containers().await?.difference(initial).cloned().collect();
+        let started: Vec<_> = hosted_containers()
+            .await?
+            .difference(initial)
+            .cloned()
+            .collect();
         for container in started {
             let ready = podman(vec![
                 "exec".into(),
@@ -396,12 +410,23 @@ async fn cloud_admission_case(
         );
         let (status, inaccessible) =
             probe_turn(host, &held, foreign, "cloud first test", 0).await?;
-        ensure!(status == StatusCode::NOT_FOUND, "foreign admission: {status}");
+        ensure!(
+            status == StatusCode::NOT_FOUND,
+            "foreign admission: {status}"
+        );
         ensure!(events(host, &held, token, 0).await?.is_empty());
-        let (status, independent) =
-            probe_turn(host, &other, token, "cloud first test", 0).await?;
-        ensure!(status == StatusCode::OK, "independent turn: {status} {independent}");
-        assert_cloud_turn(&independent, &other, 1, "cloud first test", "cloud first answer")?;
+        let (status, independent) = probe_turn(host, &other, token, "cloud first test", 0).await?;
+        ensure!(
+            status == StatusCode::OK,
+            "independent turn: {status} {independent}"
+        );
+        assert_cloud_turn(
+            &independent,
+            &other,
+            1,
+            "cloud first test",
+            "cloud first answer",
+        )?;
         anyhow::Ok(())
     };
     let admission = release.await;
@@ -418,7 +443,10 @@ async fn cloud_admission_case(
     let (status, body) = timeout(Duration::from_secs(30), &mut pending)
         .await
         .context("held turn did not finish")???;
-    ensure!(status == StatusCode::OK, "held turn failed: {status} {body}");
+    ensure!(
+        status == StatusCode::OK,
+        "held turn failed: {status} {body}"
+    );
     assert_cloud_turn(&body, &held, 1, "cloud held test", "cloud held answer")?;
     ensure!(events(host, &held, token, 0).await?.as_slice() == turn_events(&body)?);
     let (status, stale) = probe_turn(host, &held, token, "cloud first test", 0).await?;
@@ -427,7 +455,10 @@ async fn cloud_admission_case(
         "stale admission mismatch: {status} {stale}"
     );
     let (status, failure) = probe_turn(host, &held, token, "cloud failing test", 3).await?;
-    ensure!(status == StatusCode::BAD_GATEWAY, "failure status: {status} {failure}");
+    ensure!(
+        status == StatusCode::BAD_GATEWAY,
+        "failure status: {status} {failure}"
+    );
     ensure!(events(host, &held, token, 3).await?.is_empty());
     let (status, retry) = probe_turn(host, &held, token, "cloud retry test", 3).await?;
     ensure!(status == StatusCode::OK, "retry failed: {status} {retry}");
@@ -444,9 +475,15 @@ async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
     ensure!(status == StatusCode::OK, "first turn: {status} {first}");
     assert_cloud_turn(&first, &chat, 1, "cloud first test", "cloud first answer")?;
     let (status, stale) = probe_turn(&host, &chat, &token, "cloud follow-up test", 0).await?;
-    ensure!(status == StatusCode::CONFLICT, "stale cursor: {status} {stale}");
+    ensure!(
+        status == StatusCode::CONFLICT,
+        "stale cursor: {status} {stale}"
+    );
     let (status, failure) = probe_turn(&host, &chat, &token, "cloud failing test", 3).await?;
-    ensure!(status == StatusCode::BAD_GATEWAY, "failure status: {status} {failure}");
+    ensure!(
+        status == StatusCode::BAD_GATEWAY,
+        "failure status: {status} {failure}"
+    );
     ensure!(events(&host, &chat, &token, 3).await?.is_empty());
     host.stop().await?;
     let host = fixture.start(&real.runtime).await?;
@@ -466,11 +503,9 @@ async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
         .await?;
     ensure!(status == StatusCode::NOT_FOUND, "foreign replay: {status}");
     let lock_path = real.workspace_root.join(format!("{chat}.lock"));
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&lock_path)?;
-    lock.try_lock().map_err(|error| anyhow::anyhow!("workspace lock fixture: {error}"))?;
+    let lock = OpenOptions::new().read(true).write(true).open(&lock_path)?;
+    lock.try_lock()
+        .map_err(|error| anyhow::anyhow!("workspace lock fixture: {error}"))?;
     let (status, busy) = probe_turn(&host, &chat, &token, "cloud follow-up test", 3).await?;
     ensure!(
         status == StatusCode::CONFLICT && busy == json!("hosted chat workspace busy"),
@@ -478,22 +513,25 @@ async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
     );
     drop(lock);
     let (status, follow) = probe_turn(&host, &chat, &token, "cloud follow-up test", 3).await?;
-    ensure!(status == StatusCode::OK, "follow-up failed: {status} {follow}");
-    assert_cloud_turn(&follow, &chat, 4, "cloud follow-up test", "cloud follow-up answer")?;
+    ensure!(
+        status == StatusCode::OK,
+        "follow-up failed: {status} {follow}"
+    );
+    assert_cloud_turn(
+        &follow,
+        &chat,
+        4,
+        "cloud follow-up test",
+        "cloud follow-up answer",
+    )?;
     let second_chat = create_project_and_chat(&host, &foreign, "second cloud chat").await?;
     let sibling = real.workspace_root.join("sibling-fixture");
     std::fs::create_dir(&sibling)?;
     std::fs::write(sibling.join("durable-marker"), "chat-only")?;
     let symlink = real.workspace_root.join(&second_chat);
     std::os::unix::fs::symlink(&sibling, &symlink)?;
-    let (status, rejected) = probe_turn(
-        &host,
-        &second_chat,
-        &foreign,
-        "cloud first test",
-        0,
-    )
-    .await?;
+    let (status, rejected) =
+        probe_turn(&host, &second_chat, &foreign, "cloud first test", 0).await?;
     ensure!(
         status == StatusCode::SERVICE_UNAVAILABLE,
         "symlinked workspace status: {status} {rejected}"
@@ -501,8 +539,17 @@ async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
     ensure!(events(&host, &second_chat, &foreign, 0).await?.is_empty());
     std::fs::remove_file(&symlink)?;
     let (status, second) = probe_turn(&host, &second_chat, &foreign, "cloud first test", 0).await?;
-    ensure!(status == StatusCode::OK, "second turn failed: {status} {second}");
-    assert_cloud_turn(&second, &second_chat, 1, "cloud first test", "cloud first answer")?;
+    ensure!(
+        status == StatusCode::OK,
+        "second turn failed: {status} {second}"
+    );
+    assert_cloud_turn(
+        &second,
+        &second_chat,
+        1,
+        "cloud first test",
+        "cloud first answer",
+    )?;
     for chat_id in [&chat, &second_chat] {
         ensure!(
             std::fs::read_to_string(real.workspace_root.join(chat_id).join("durable-marker"))?
@@ -511,7 +558,10 @@ async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
         );
     }
     let (status, foreign_turn) = probe_turn(&host, &chat, &foreign, "cloud first test", 0).await?;
-    ensure!(status == StatusCode::NOT_FOUND, "foreign turn: {status} {foreign_turn}");
+    ensure!(
+        status == StatusCode::NOT_FOUND,
+        "foreign turn: {status} {foreign_turn}"
+    );
     cloud_admission_case(&host, &token, &foreign, &real.initial_containers).await
 }
 
@@ -524,7 +574,8 @@ async fn real_podman_hosted_runtime_end_to_end() -> anyhow::Result<()> {
     assert_container_set(&real.initial_containers).await?;
     ensure!(
         !std::fs::read_dir(&real.workspace_root)?
-            .any(|entry| entry.is_ok_and(|entry| entry.file_name().to_string_lossy().ends_with(".cid"))),
+            .any(|entry| entry
+                .is_ok_and(|entry| entry.file_name().to_string_lossy().ends_with(".cid"))),
         "container cid files leaked in the workspace root"
     );
     Ok(())

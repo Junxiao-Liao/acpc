@@ -51,7 +51,10 @@ pub(crate) fn cancel_reply(rpc_id: &Value) -> Value {
 }
 
 pub(crate) fn cancel_reply_with_reason(rpc_id: &Value, reason: &str) -> Value {
-    acpc_protocol::rpc::result(rpc_id, &json!({"action":"cancel","_meta":{"reason":reason}}))
+    acpc_protocol::rpc::result(
+        rpc_id,
+        &json!({"action":"cancel","_meta":{"reason":reason}}),
+    )
 }
 
 pub(crate) fn decision_reply(

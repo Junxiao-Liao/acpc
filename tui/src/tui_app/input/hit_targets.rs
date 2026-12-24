@@ -197,7 +197,11 @@ impl HitMap {
             .map(|(rect, _)| *rect)
     }
 
-    pub(crate) fn scrollbar_at(&self, col: u16, row: u16) -> Option<(ScrollZone, ScrollbarMetrics)> {
+    pub(crate) fn scrollbar_at(
+        &self,
+        col: u16,
+        row: u16,
+    ) -> Option<(ScrollZone, ScrollbarMetrics)> {
         self.scrollbars
             .iter()
             .rev()

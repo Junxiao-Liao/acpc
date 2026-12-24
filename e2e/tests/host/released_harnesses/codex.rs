@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 #[path = "codex_orchestration.rs"]
 mod orchestration;
 
-use super::{clean_command, prepare_workspace};
 pub(super) use super::{MODEL, NATIVE_MODEL, STATIC_PROVIDER, install_provider};
+use super::{clean_command, prepare_workspace};
 
 const RESPONSES: &str = "/v1/responses";
 const TURNS: [(&str, &str); 2] = [

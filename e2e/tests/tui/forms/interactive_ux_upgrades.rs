@@ -1,6 +1,5 @@
 use super::support::*;
 
-
 fn seed_ux_scenario(world: &AcpcWorld) -> anyhow::Result<()> {
     std::fs::create_dir_all(world.workspace.join("src"))?;
     std::fs::write(

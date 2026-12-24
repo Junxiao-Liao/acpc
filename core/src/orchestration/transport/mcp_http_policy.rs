@@ -57,8 +57,5 @@ pub(crate) fn bearer_token_matches(header: &str, expected: &str) -> bool {
     if parts.next().is_some() || !scheme.eq_ignore_ascii_case("bearer") {
         return false;
     }
-    credentials
-        .as_bytes()
-        .ct_eq(expected.as_bytes())
-        .into()
+    credentials.as_bytes().ct_eq(expected.as_bytes()).into()
 }

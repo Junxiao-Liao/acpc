@@ -82,7 +82,6 @@ pub(super) struct Choice {
     description: Option<String>,
 }
 
-
 mod schema;
 mod summary;
 mod validate;

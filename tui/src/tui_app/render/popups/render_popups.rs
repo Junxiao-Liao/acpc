@@ -30,7 +30,9 @@ fn popup_width(frame: &Frame<'_>, anchor: Rect, natural: usize) -> (u16, u16) {
     let area = frame.area();
     let maximum = area.width.saturating_sub(4).max(1);
     let minimum = 24.min(maximum);
-    let width = (natural.min(u16::MAX as usize) as u16).min(maximum).max(minimum);
+    let width = (natural.min(u16::MAX as usize) as u16)
+        .min(maximum)
+        .max(minimum);
     let preferred = anchor.x.saturating_add(2);
     let x = if preferred.saturating_add(width) <= area.right() {
         preferred
@@ -88,7 +90,10 @@ fn detail_lines(details: &[String], width: usize, maximum: usize) -> Vec<Line<'s
             if lines.len() >= maximum {
                 return lines;
             }
-            lines.push(Line::from(Span::styled(row, text_muted_style().bg(surface_bg()))));
+            lines.push(Line::from(Span::styled(
+                row,
+                text_muted_style().bg(surface_bg()),
+            )));
         }
     }
     lines
@@ -133,12 +138,7 @@ pub(crate) fn render_slash_popup(
                 + sources[index].width()
                 + 2
                 + 2
-                + item
-                    .unified
-                    .description
-                    .as_deref()
-                    .unwrap_or("")
-                    .width()
+                + item.unified.description.as_deref().unwrap_or("").width()
                 + 4
         })
         .max()
@@ -178,7 +178,8 @@ pub(crate) fn render_slash_popup(
             acpc_core::slash_commands::SlashCommandSource::Harness { .. }
         )
     });
-    let detail_capacity = (anchor.y as usize).saturating_sub(5 + (if use_sections { 1 } else { 0 }));
+    let detail_capacity =
+        (anchor.y as usize).saturating_sub(5 + (if use_sections { 1 } else { 0 }));
     let detail_rows = detail_lines(&details, row_width, detail_capacity);
     let mut visible = matches.len().min(8).max(1);
     let mut height;
@@ -258,15 +259,9 @@ pub(crate) fn render_slash_popup(
                     .add_modifier(Modifier::BOLD | focus),
             ),
             Span::styled("  ", Style::default().bg(bg).add_modifier(focus)),
-            Span::styled(
-                badge,
-                text_muted_style().bg(bg).add_modifier(focus),
-            ),
+            Span::styled(badge, text_muted_style().bg(bg).add_modifier(focus)),
             Span::styled("  ", Style::default().bg(bg).add_modifier(focus)),
-            Span::styled(
-                description,
-                text_muted_style().bg(bg).add_modifier(focus),
-            ),
+            Span::styled(description, text_muted_style().bg(bg).add_modifier(focus)),
         ];
         let used: usize = spans.iter().map(|span| span.content.as_ref().width()).sum();
         if used < row_width {
@@ -277,12 +272,7 @@ pub(crate) fn render_slash_popup(
         }
         lines.push(Line::from(spans));
         hit_map.push_target(
-            Rect::new(
-                popup.x + 1,
-                target_y,
-                popup.width.saturating_sub(2),
-                1,
-            ),
+            Rect::new(popup.x + 1, target_y, popup.width.saturating_sub(2), 1),
             HitTarget::SlashItem(abs),
         );
         target_y += 1;
@@ -344,17 +334,17 @@ pub(crate) fn render_file_popup(
         return;
     };
     if state
-        .composer.file_popup_dismissed
+        .composer
+        .file_popup_dismissed
         .as_ref()
         .is_some_and(|dismissed| dismissed.0 == token.start && dismissed.1 == token.query)
     {
         return;
     }
     let loading = state.composer.file_index_loading && state.composer.file_index.is_none();
-    let candidates = state
-        .composer.file_index
-        .as_ref()
-        .map_or_default(|index| crate::tui_app::file_completion::match_files(&token.query, index, 8));
+    let candidates = state.composer.file_index.as_ref().map_or_default(|index| {
+        crate::tui_app::file_completion::match_files(&token.query, index, 8)
+    });
     if !loading && candidates.is_empty() {
         return;
     }
@@ -367,13 +357,18 @@ pub(crate) fn render_file_popup(
     let (x, width) = popup_width(frame, anchor, natural.max(32));
     let row_width = width.saturating_sub(2) as usize;
     let focused = state
-        .composer.file_popup_selected
+        .composer
+        .file_popup_selected
         .min(candidates.len().saturating_sub(1));
     let detail_capacity = (anchor.y as usize).saturating_sub(5);
     let detail_rows = if candidates.is_empty() {
         Vec::new()
     } else {
-        detail_lines(&[candidates[focused].path.clone()], row_width, detail_capacity)
+        detail_lines(
+            &[candidates[focused].path.clone()],
+            row_width,
+            detail_capacity,
+        )
     };
     let mut visible = candidates.len().min(8).max(1);
     let loading_extra = usize::from(loading && !candidates.is_empty());

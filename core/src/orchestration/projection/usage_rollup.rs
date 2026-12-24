@@ -74,7 +74,11 @@ impl UsageRollup {
         self.project_ancestors(parent_id)
     }
 
-    pub(crate) fn apply(&mut self, session_id: &str, patch: UsagePatch) -> Vec<OrchestrationUpdate> {
+    pub(crate) fn apply(
+        &mut self,
+        session_id: &str,
+        patch: UsagePatch,
+    ) -> Vec<OrchestrationUpdate> {
         let Some(session) = self.sessions.get_mut(session_id) else {
             return Vec::new();
         };
@@ -145,10 +149,14 @@ impl UsageRollup {
         let mut projected = Vec::new();
         let mut id = Some(session_id.to_owned());
         while let Some(current) = id {
-            let snapshot = self.sessions.get(&current).and_then(|session| session.context).map(|context| {
-                let (cost, partial_cost) = self.tree_cost(&current);
-                (context, cost, partial_cost)
-            });
+            let snapshot = self
+                .sessions
+                .get(&current)
+                .and_then(|session| session.context)
+                .map(|context| {
+                    let (cost, partial_cost) = self.tree_cost(&current);
+                    (context, cost, partial_cost)
+                });
             let enrichment = self.usage_enrichment(&current);
             let Some(session) = self.sessions.get_mut(&current) else {
                 break;

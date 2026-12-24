@@ -13,16 +13,16 @@ use uuid::Uuid;
 use crate::ApiError;
 use crate::remote_works::history::{BridgeEventRejection, BridgeHistory};
 use crate::remote_works::notifications::maybe_push_event;
+use crate::remote_works::store::{
+    BridgedRegistration, BridgedState, RemoteWorks, WorkBackend, WorkEntry,
+    apply_summary_control_event, bridged_state_of, now_ms, reclaim_bridge_history, retire_previous,
+    sanitize_title,
+};
+use crate::remote_works::store::{MAX_BUFFERED_EVENTS, MAX_WORKS_PER_OWNER};
 use crate::remote_works::strings::{
     FALLBACK_LOCAL_SESSION_TITLE, REMOTE_WORK_COMMAND_REJECTED, REMOTE_WORK_LIMIT_REACHED,
     REMOTE_WORK_REGISTRATION_FAILED, WORK_IDENTIFIER_UNAVAILABLE,
 };
-use crate::remote_works::store::{
-    BridgedRegistration, BridgedState, RemoteWorks, WorkBackend, WorkEntry,
-    apply_summary_control_event, bridged_state_of, now_ms, reclaim_bridge_history,
-    retire_previous, sanitize_title,
-};
-use crate::remote_works::store::{MAX_BUFFERED_EVENTS, MAX_WORKS_PER_OWNER};
 use crate::web_push::WebPushService;
 
 impl RemoteWorks {
@@ -234,5 +234,4 @@ impl RemoteWorks {
             self.notify_live(owner);
         }
     }
-
 }

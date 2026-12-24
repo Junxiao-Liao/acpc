@@ -34,7 +34,10 @@ pub fn subagent_tool_definitions() -> anyhow::Result<Value> {
     ]))
 }
 
-fn param_description<'a>(copy: &'a crate::orchestration::tool_copy::ToolCopy, name: &str) -> &'a str {
+fn param_description<'a>(
+    copy: &'a crate::orchestration::tool_copy::ToolCopy,
+    name: &str,
+) -> &'a str {
     copy.params
         .get(name)
         .map_or("", |param| param.description.as_str())
@@ -226,11 +229,7 @@ async fn tool_call_result(shared: Arc<ControlShared>, message: &Value) -> Value 
     }
 }
 
-async fn method_result(
-    shared: Arc<ControlShared>,
-    method: &str,
-    message: &Value,
-) -> Option<Value> {
+async fn method_result(shared: Arc<ControlShared>, method: &str, message: &Value) -> Option<Value> {
     match method {
         "initialize" => Some(initialize_result(message)),
         "ping" => Some(json!({})),

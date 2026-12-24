@@ -76,7 +76,6 @@ fn assert_contiguous(rows: &[Value], session_id: &str, label: &str) {
     }
 }
 
-
 fn assert_writer_outcomes(writer_outcomes: &[acpc_e2e::process::CliOutcome]) {
     for (index, outcome) in writer_outcomes.iter().enumerate() {
         let label = format!("session writer {index}");

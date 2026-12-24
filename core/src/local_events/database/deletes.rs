@@ -33,5 +33,4 @@ impl LocalEventStore {
         self.changes.send_replace(());
         Ok(true)
     }
-
 }

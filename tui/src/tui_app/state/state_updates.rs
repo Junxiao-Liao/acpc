@@ -5,12 +5,11 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::worker_updates::{
-    apply_worker_controls, apply_worker_notice, apply_worker_session_message, apply_worker_snapshot,
-    apply_worker_stream_update, apply_worker_usage,
+    apply_worker_controls, apply_worker_notice, apply_worker_session_message,
+    apply_worker_snapshot, apply_worker_stream_update, apply_worker_usage,
 };
 
 use crate::tui_app::worker_display::active_actor_label;
-
 
 pub(crate) fn terminal_lookup_key(scope: &str, terminal_id: &str) -> String {
     format!("{scope}\u{1f}{terminal_id}")
@@ -25,7 +24,8 @@ pub(crate) fn link_terminal_calls(
     for terminal_id in terminals {
         let key = terminal_lookup_key(scope, terminal_id);
         state
-            .streaming.terminal_tool_calls
+            .streaming
+            .terminal_tool_calls
             .insert(key.clone(), call_id.to_owned());
         if let Some((command, output, exit_code, exited)) = terminal_snapshot(state, &key) {
             apply_terminal_snapshot_to_tool(state, call_id, command, output, exit_code, exited);
@@ -39,7 +39,11 @@ pub(crate) fn apply_terminal_event(state: &mut TuiState, scope: &str, update: &V
     };
     let key = terminal_lookup_key(scope, &patch.terminal_id);
     {
-        let entry = state.streaming.terminal_streams.entry(key.clone()).or_default();
+        let entry = state
+            .streaming
+            .terminal_streams
+            .entry(key.clone())
+            .or_default();
         if patch.command.is_some() {
             entry.command = patch.command;
         }
@@ -70,7 +74,8 @@ pub(crate) fn apply_terminal_event(state: &mut TuiState, scope: &str, update: &V
         terminal_lookup_key(scope, &patch.terminal_id)
     };
     let call_id = state
-        .streaming.terminal_tool_calls
+        .streaming
+        .terminal_tool_calls
         .get(&key)
         .cloned()
         .unwrap_or(fallback_call_id);
@@ -104,10 +109,15 @@ fn apply_terminal_snapshot_to_tool(
     exit_code: Option<i32>,
     exited: bool,
 ) -> bool {
-    let binding_start = state.streaming.binding_start_index.min(state.streaming.transcript.len());
-    let Some(existing) = state.streaming.transcript[binding_start..].iter_mut().rev().find(
-        |item| matches!(item, TranscriptItem::Tool { call_id: id, .. } if id == call_id),
-    ) else {
+    let binding_start = state
+        .streaming
+        .binding_start_index
+        .min(state.streaming.transcript.len());
+    let Some(existing) = state.streaming.transcript[binding_start..]
+        .iter_mut()
+        .rev()
+        .find(|item| matches!(item, TranscriptItem::Tool { call_id: id, .. } if id == call_id))
+    else {
         return false;
     };
     let status = if exited
@@ -205,11 +215,8 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
                 &["title", "name"],
                 &fallback_title,
             );
-            let status = crate::tui_app::tool_detail::patch_text_field(
-                update,
-                &["status"],
-                "pending",
-            );
+            let status =
+                crate::tui_app::tool_detail::patch_text_field(update, &["status"], "pending");
             state.flush_streaming();
             let removed = status.as_deref() == Some("deleted")
                 || update.get("deleted").and_then(Value::as_bool) == Some(true);
@@ -226,7 +233,10 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
             }
             let patch = crate::tui_app::tool_detail::patch_from_update(update);
             let terminals = patch.terminals.clone();
-            let binding_start = state.streaming.binding_start_index.min(state.streaming.transcript.len());
+            let binding_start = state
+                .streaming
+                .binding_start_index
+                .min(state.streaming.transcript.len());
             if !call_id.is_empty()
                 && let Some(existing) = state.streaming.transcript[binding_start..].iter_mut().rev().find(
                     |item| matches!(item, TranscriptItem::Tool { call_id: id, .. } if id == &call_id),
@@ -272,7 +282,10 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
             };
             let patch = crate::tui_app::tool_detail::patch_from_chunk(update);
             let terminals = patch.terminals.clone();
-            let binding_start = state.streaming.binding_start_index.min(state.streaming.transcript.len());
+            let binding_start = state
+                .streaming
+                .binding_start_index
+                .min(state.streaming.transcript.len());
             if let Some(existing) = state.streaming.transcript[binding_start..].iter_mut().rev().find(
                 |item| matches!(item, TranscriptItem::Tool { call_id: id, .. } if id == &call_id),
             ) {
@@ -358,7 +371,8 @@ pub(crate) fn apply_orchestration_update(
 
 fn is_lead_scoped(state: &TuiState, session_id: &str) -> bool {
     state
-        .session.logical_session_id
+        .session
+        .logical_session_id
         .is_some_and(|id| id.to_string() == session_id)
 }
 
@@ -430,7 +444,10 @@ fn apply_full_message(state: &mut TuiState, message_id: &str, content: Option<&V
         actor: active_actor_label(state),
     });
     if !message_id.is_empty() {
-        state.streaming.message_positions.insert(message_id.to_owned(), index);
+        state
+            .streaming
+            .message_positions
+            .insert(message_id.to_owned(), index);
     }
     state.bump_transcript();
 }

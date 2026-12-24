@@ -59,18 +59,23 @@ pub(crate) fn needs_animation(state: &TuiState, has_login: bool) -> bool {
         Some(Overlay::ModelPicker(picker)) => picker.loading,
         _ => false,
     };
-    state.session.active_turn.is_some() || state.notifications.pending_op.is_some() || overlay_loading || has_login
+    state.session.active_turn.is_some()
+        || state.notifications.pending_op.is_some()
+        || overlay_loading
+        || has_login
 }
 
 fn next_deadline(state: &TuiState) -> Option<Instant> {
     let now = StdInstant::now();
     let toast_until = state
-        .notifications.toast
+        .notifications
+        .toast
         .as_ref()
         .map(|toast| toast.expires_at)
         .filter(|at| *at > now);
     let grace_until = state
-        .overlay.approval_shown_at
+        .overlay
+        .approval_shown_at
         .map(|shown| shown + Duration::from_millis(APPROVAL_GRACE_MS))
         .filter(|at| *at > now);
     let earliest = [toast_until, grace_until].into_iter().flatten().min()?;

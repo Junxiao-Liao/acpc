@@ -131,7 +131,9 @@ async fn load_tier_preferences<'a>(
     values
 }
 
-pub(crate) async fn load_startup_snapshot(store: &LocalEventStore) -> anyhow::Result<SetupSnapshot> {
+pub(crate) async fn load_startup_snapshot(
+    store: &LocalEventStore,
+) -> anyhow::Result<SetupSnapshot> {
     let harnesses = store.list_harnesses().await?;
     let settings = store.load_settings().await?;
     let tier_preferences = load_tier_preferences(store, harnesses.keys()).await;

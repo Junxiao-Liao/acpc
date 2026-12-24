@@ -414,7 +414,12 @@ async fn unresponsive_native_steer_times_out_cancels_and_reprompts() {
     );
     run.close_stdin();
     let code = run.wait_exit(15).await.expect("exit");
-    assert_eq!(code, Some(0), "steering timeout run failed: {}", run.stderr_text());
+    assert_eq!(
+        code,
+        Some(0),
+        "steering timeout run failed: {}",
+        run.stderr_text()
+    );
     world.assert_clean_fixture();
     assert_eq!(
         std::fs::read_to_string(&steer_count_path).unwrap_or_default(),
@@ -429,7 +434,11 @@ async fn unresponsive_native_steer_times_out_cancels_and_reprompts() {
         .filter(|kind| kind.starts_with("prompt_"))
         .collect();
     assert!(
-        kinds.iter().filter(|kind| **kind == "prompt_cancelled").count() == 1,
+        kinds
+            .iter()
+            .filter(|kind| **kind == "prompt_cancelled")
+            .count()
+            == 1,
         "active turn was not cancelled exactly once: {events:?}"
     );
     assert_eq!(kinds.last(), Some(&"prompt_finished"), "{events:?}");

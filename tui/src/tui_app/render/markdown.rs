@@ -27,8 +27,11 @@ struct MarkdownOutput {
 pub(crate) fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown {
     let clean = crate::tui_app::text_sanitize::sanitize_terminal_text(text);
     let width = max_width.max(12);
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let mut events = Parser::new_ext(&clean, options).into_offset_iter().peekable();
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let mut events = Parser::new_ext(&clean, options)
+        .into_offset_iter()
+        .peekable();
     let blocks = parse_blocks(&mut events, plain_style());
     let mut output = MarkdownOutput {
         lines: Vec::new(),
@@ -84,7 +87,9 @@ fn render_block(
             output.lines.extend(render_table(table, width));
         }
         MarkdownBlock::Rule => render_rule(&mut output.lines, width),
-        MarkdownBlock::Html(text) => render_html_text(output, first_prefix, cont_prefix, width, text),
+        MarkdownBlock::Html(text) => {
+            render_html_text(output, first_prefix, cont_prefix, width, text)
+        }
     }
 }
 
@@ -115,7 +120,11 @@ fn render_list_item(
     output: &mut MarkdownOutput,
 ) {
     for (index, block) in blocks.iter().enumerate() {
-        let first = if index == 0 { first_prefix } else { cont_prefix };
+        let first = if index == 0 {
+            first_prefix
+        } else {
+            cont_prefix
+        };
         render_block(block, first, cont_prefix, width, output);
     }
 }
@@ -250,7 +259,11 @@ fn push_wrapped_atoms(
         return;
     }
     for (index, (row, join)) in rows.into_iter().enumerate() {
-        let prefix = if index == 0 { first_prefix } else { cont_prefix };
+        let prefix = if index == 0 {
+            first_prefix
+        } else {
+            cont_prefix
+        };
         let prefix_cols = text_width(prefix);
         let prefix_style = if prefix.contains('•') {
             accent_style()

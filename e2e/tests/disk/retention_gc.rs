@@ -35,10 +35,7 @@ async fn session_count(data_dir: &Path, session_id: &str) -> anyhow::Result<i64>
     .await
 }
 
-async fn insert_retention_batch(
-    data_dir: &Path,
-    rows: &[(String, i64)],
-) -> anyhow::Result<()> {
+async fn insert_retention_batch(data_dir: &Path, rows: &[(String, i64)]) -> anyhow::Result<()> {
     let connection = db::connect(data_dir).await?;
     let sessions = rows
         .iter()

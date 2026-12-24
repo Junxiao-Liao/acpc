@@ -74,7 +74,10 @@ pub(super) fn apply_probe_to_connect(
                 .clone()
                 .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
             cache_probe_effort(
-                connect.harness_model_efforts.entry(id.to_owned()).or_default(),
+                connect
+                    .harness_model_efforts
+                    .entry(id.to_owned())
+                    .or_default(),
                 model_id,
                 effort.clone(),
             );
@@ -136,7 +139,10 @@ pub(super) fn apply_probe_to_tiers(
                 .clone()
                 .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
             cache_probe_effort(
-                screen.harness_model_efforts.entry(id.to_owned()).or_default(),
+                screen
+                    .harness_model_efforts
+                    .entry(id.to_owned())
+                    .or_default(),
                 model_id,
                 effort.clone(),
             );

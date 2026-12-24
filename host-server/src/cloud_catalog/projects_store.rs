@@ -122,14 +122,13 @@ impl CloudCatalog {
         for chat_key in &chat_keys {
             delete_chat_rows(&mut transaction, &owner, chat_key).await?;
         }
-        let deleted_chats = toasty::sql::statement(
-            "DELETE FROM chats WHERE owner = ?1 AND project_id = ?2",
-        )
-        .bind(owner.clone())
-        .bind(project_key.clone())
-        .exec(&mut transaction)
-        .await
-        .map_err(|_| unavailable())?;
+        let deleted_chats =
+            toasty::sql::statement("DELETE FROM chats WHERE owner = ?1 AND project_id = ?2")
+                .bind(owner.clone())
+                .bind(project_key.clone())
+                .exec(&mut transaction)
+                .await
+                .map_err(|_| unavailable())?;
         if deleted_chats != chat_keys.len() as u64 {
             return Err(unavailable());
         }

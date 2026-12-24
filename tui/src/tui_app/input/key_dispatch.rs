@@ -14,7 +14,11 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState, WorkersFocus};
 
-pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) -> UiAction {
+pub(super) fn handle_key_impl(
+    state: &mut TuiState,
+    key: KeyEvent,
+    metrics: &RenderMetrics,
+) -> UiAction {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         if copy_active_selection(state, metrics) {
             return UiAction::None;
@@ -45,7 +49,8 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
         }
         let now = Instant::now();
         if state
-            .notifications.last_ctrl_c
+            .notifications
+            .last_ctrl_c
             .is_some_and(|prev| now.duration_since(prev) <= Duration::from_secs(2))
         {
             return UiAction::Quit;
@@ -59,7 +64,8 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
         return handle_overlay_key(state, key, metrics);
     }
     if key.code == KeyCode::Esc
-        && (state.viewport.drag_selection.take().is_some() || state.viewport.screen_selection.take().is_some())
+        && (state.viewport.drag_selection.take().is_some()
+            || state.viewport.screen_selection.take().is_some())
     {
         return UiAction::None;
     }
@@ -107,7 +113,9 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
                     );
                 }
             }
-            KeyCode::Char('y') if plain_key && card.can_approve && !state.approval_in_grace() => { return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Approve); }
+            KeyCode::Char('y') if plain_key && card.can_approve && !state.approval_in_grace() => {
+                return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Approve);
+            }
             KeyCode::Char('a')
                 if plain_key && card.can_always_this_session && !state.approval_in_grace() =>
             {
@@ -116,8 +124,12 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
                     PermissionDecision::AlwaysThisSession,
                 );
             }
-            KeyCode::Char('n') if plain_key && card.can_deny && !state.approval_in_grace() => { return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Deny); }
-            KeyCode::Esc if !state.approval_in_grace() => { return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Cancel); }
+            KeyCode::Char('n') if plain_key && card.can_deny && !state.approval_in_grace() => {
+                return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Deny);
+            }
+            KeyCode::Esc if !state.approval_in_grace() => {
+                return UiAction::ResolvePermission(card.decision_id, PermissionDecision::Cancel);
+            }
             _ => {}
         }
     }
@@ -138,10 +150,22 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
                 UiAction::None
             }
             KeyCode::Char('f') => UiAction::OpenFormOverlay,
-            KeyCode::Left => { state.composer.editor.move_word_left(); UiAction::None }
-            KeyCode::Right => { state.composer.editor.move_word_right(); UiAction::None }
-            KeyCode::Home => { state.composer.editor.set_cursor(0); UiAction::None }
-            KeyCode::End => { state.composer.editor.move_document_end(); UiAction::None }
+            KeyCode::Left => {
+                state.composer.editor.move_word_left();
+                UiAction::None
+            }
+            KeyCode::Right => {
+                state.composer.editor.move_word_right();
+                UiAction::None
+            }
+            KeyCode::Home => {
+                state.composer.editor.set_cursor(0);
+                UiAction::None
+            }
+            KeyCode::End => {
+                state.composer.editor.move_document_end();
+                UiAction::None
+            }
             KeyCode::Backspace => {
                 state.composer.editor.delete_word_back();
                 state.composer.slash_selected = 0;
@@ -182,9 +206,18 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
     }
     if key.modifiers.contains(KeyModifiers::ALT) {
         return match key.code {
-            KeyCode::Char('w') | KeyCode::Char('W') => { state.toggle_workers_focus(); UiAction::None }
-            KeyCode::Left => { state.composer.editor.move_word_left(); UiAction::None }
-            KeyCode::Right => { state.composer.editor.move_word_right(); UiAction::None }
+            KeyCode::Char('w') | KeyCode::Char('W') => {
+                state.toggle_workers_focus();
+                UiAction::None
+            }
+            KeyCode::Left => {
+                state.composer.editor.move_word_left();
+                UiAction::None
+            }
+            KeyCode::Right => {
+                state.composer.editor.move_word_right();
+                UiAction::None
+            }
             KeyCode::Backspace => {
                 state.composer.editor.delete_word_back();
                 state.composer.slash_selected = 0;
@@ -200,7 +233,10 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
                 state.composer.slash_selected = 0;
                 UiAction::None
             }
-            KeyCode::Enter => { state.composer.editor.insert_char('\n'); UiAction::None }
+            KeyCode::Enter => {
+                state.composer.editor.insert_char('\n');
+                UiAction::None
+            }
             _ => UiAction::None,
         };
     }
@@ -303,7 +339,8 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
                 return UiAction::None;
             }
             KeyCode::Esc => {
-                state.composer.slash_popup_dismissed = Some(state.composer.editor.text().to_owned());
+                state.composer.slash_popup_dismissed =
+                    Some(state.composer.editor.text().to_owned());
                 return UiAction::None;
             }
             KeyCode::Enter if key.modifiers.is_empty() => {
@@ -337,24 +374,25 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
             state.composer.editor.cursor(),
         );
         if let Some(token) = token {
-            if state.composer.file_popup_dismissed.as_ref() != Some(&(token.start, token.query.clone())) {
+            if state.composer.file_popup_dismissed.as_ref()
+                != Some(&(token.start, token.query.clone()))
+            {
                 state.composer.file_popup_dismissed = None;
             }
             if state.composer.file_popup_dismissed.is_none() {
-                let candidates = state
-                    .composer.file_index
-                    .clone()
-                    .map_or_default(|index| crate::tui_app::file_completion::match_files(&token.query, &index, 8));
+                let candidates = state.composer.file_index.clone().map_or_default(|index| {
+                    crate::tui_app::file_completion::match_files(&token.query, &index, 8)
+                });
                 let popup_visible = !candidates.is_empty() || state.composer.file_index_loading;
                 if popup_visible {
                     if !candidates.is_empty() {
-                        state.composer.file_popup_selected = state
-                            .composer.file_popup_selected
-                            .min(candidates.len() - 1);
+                        state.composer.file_popup_selected =
+                            state.composer.file_popup_selected.min(candidates.len() - 1);
                     }
                     match key.code {
                         KeyCode::Up if !candidates.is_empty() => {
-                            state.composer.file_popup_selected = state.composer.file_popup_selected.saturating_sub(1);
+                            state.composer.file_popup_selected =
+                                state.composer.file_popup_selected.saturating_sub(1);
                             return UiAction::None;
                         }
                         KeyCode::Down if !candidates.is_empty() => {
@@ -409,14 +447,19 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
         }
         KeyCode::PageUp => {
             state.scroll_transcript_by(metrics, -8);
-            if !state.viewport.follow_tail && state.viewport.scroll_top == 0 && state.session.session_history.can_load_older()
+            if !state.viewport.follow_tail
+                && state.viewport.scroll_top == 0
+                && state.session.session_history.can_load_older()
             {
                 UiAction::LoadOlderHistory
             } else {
                 UiAction::None
             }
         }
-        KeyCode::PageDown => { state.scroll_transcript_by(metrics, 8); UiAction::None }
+        KeyCode::PageDown => {
+            state.scroll_transcript_by(metrics, 8);
+            UiAction::None
+        }
         KeyCode::Home => {
             if state.composer.editor.is_empty() {
                 state.scroll_transcript_to(0, metrics);
@@ -439,8 +482,14 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
             }
             UiAction::None
         }
-        KeyCode::Left => { state.composer.editor.move_left(); UiAction::None }
-        KeyCode::Right => { state.composer.editor.move_right(); UiAction::None }
+        KeyCode::Left => {
+            state.composer.editor.move_left();
+            UiAction::None
+        }
+        KeyCode::Right => {
+            state.composer.editor.move_right();
+            UiAction::None
+        }
         KeyCode::Up => {
             if !state.composer.editor.is_on_first_line() {
                 state.composer.editor.move_up();
@@ -450,7 +499,10 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
                     Some(index) => index.saturating_sub(1),
                 };
                 state.composer.history_index = Some(next);
-                state.composer.editor.set_text(state.composer.history[next].clone());
+                state
+                    .composer
+                    .editor
+                    .set_text(state.composer.history[next].clone());
             }
             UiAction::None
         }
@@ -462,7 +514,10 @@ pub(super) fn handle_key_impl(state: &mut TuiState, key: KeyEvent, metrics: &Ren
             } else if let Some(index) = state.composer.history_index {
                 if index + 1 < state.composer.history.len() {
                     state.composer.history_index = Some(index + 1);
-                    state.composer.editor.set_text(state.composer.history[index + 1].clone());
+                    state
+                        .composer
+                        .editor
+                        .set_text(state.composer.history[index + 1].clone());
                 } else {
                     state.composer.history_index = None;
                     state.composer.editor.clear();
