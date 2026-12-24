@@ -2,8 +2,7 @@ fn main() {
     let executable = std::env::current_exe().unwrap_or_default();
     let name = executable
         .file_stem()
-        .map(|stem| stem.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+        .map_or_default(|stem| stem.to_string_lossy().to_lowercase());
     if name == "mock-local-acp" {
         return;
     }

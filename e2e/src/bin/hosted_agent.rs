@@ -1,7 +1,20 @@
+#![expect(
+    clippy::exit,
+    reason = "the fixture stands in for a hosted harness, and the exit code is how it reports a failed isolation check or a scripted crash"
+)]
+
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+struct HostedAgent<Input> {
+    input: Input,
+    fixture: PathBuf,
+    target: String,
+    model: String,
+    message_id: String,
+}
 
 fn main() {
     let argv: Vec<_> = std::env::args().skip(1).collect();
@@ -21,26 +34,38 @@ fn main() {
         .chars()
         .take(12)
         .collect::<String>();
-    let mut model = "alpha-fast".to_owned();
-    let mut message_id = "mock-answer".to_owned();
-    let stdin = std::io::stdin();
-    let mut input = std::io::BufReader::new(stdin.lock());
-    let mut line = String::new();
-    loop {
-        line.clear();
-        let read = match input.read_line(&mut line) {
-            Ok(read) => read,
-            Err(_) => return,
-        };
-        if read == 0 {
-            return;
+    HostedAgent {
+        input: std::io::BufReader::new(std::io::stdin().lock()),
+        fixture,
+        target,
+        model: "alpha-fast".to_owned(),
+        message_id: "mock-answer".to_owned(),
+    }
+    .serve();
+}
+
+impl<Input: BufRead> HostedAgent<Input> {
+    fn serve(&mut self) {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let Ok(read) = self.input.read_line(&mut line) else {
+                return;
+            };
+            if read == 0 {
+                return;
+            }
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                std::process::exit(1);
+            };
+            self.dispatch(&message);
         }
-        let Ok(message) = serde_json::from_str::<Value>(&line) else {
-            std::process::exit(1);
-        };
+    }
+
+    fn dispatch(&mut self, message: &Value) {
         let method = message.get("method").and_then(Value::as_str).unwrap_or("");
-        let request_id = message.get("id").cloned().unwrap_or(Value::Null);
-        let params = message.get("params").cloned().unwrap_or(Value::Null);
+        let request_id = message.get("id").unwrap_or(&Value::Null);
+        let params = message.get("params").unwrap_or(&Value::Null);
         match method {
             "initialize" => write(&json!({
                 "jsonrpc":"2.0",
@@ -51,94 +76,332 @@ fn main() {
                     "capabilities":{"session":{"systemPrompt":true}}
                 }
             })),
-            "session/new" => {
-                append_text(&fixture.join("launches.txt"), &format!("{target}\n"));
-                write(&json!({
-                    "jsonrpc":"2.0",
-                    "id":request_id,
-                    "result":{
-                        "sessionId":"mock-session",
-                        "models":{
-                            "currentModelId":model,
-                            "availableModels":[
-                                {"modelId":"alpha-fast","name":"Alpha"},
-                                {"modelId":"beta-deep","name":"Beta"},
-                                {"modelId":"tiny","name":"Tiny"}
-                            ]
-                        },
-                        "configOptions":[{
-                            "id":"thought_level",
-                            "name":"Effort",
-                            "category":"thought_level",
-                            "type":"select",
-                            "currentValue":"medium",
-                            "options":[
-                                {"value":"low","name":"Low"},
-                                {"value":"medium","name":"Medium"},
-                                {"value":"high","name":"High"}
-                            ]
-                        }]
-                    }
-                }));
-            }
+            "session/new" => self.start_session(request_id),
             "session/set_model" => {
                 if let Some(selected) = params.get("modelId").and_then(Value::as_str) {
-                    model = selected.to_owned();
+                    selected.clone_into(&mut self.model);
                 }
                 write(&json!({"jsonrpc":"2.0","id":request_id,"result":{}}));
             }
-            "session/set_config_option" => {
-                let config_id = params.get("configId").and_then(Value::as_str).unwrap_or("");
-                let value = params.get("value").cloned().unwrap_or(Value::Null);
-                append_json(
-                    &fixture.join("prompts.jsonl"),
-                    &json!({"config_write":{"id":config_id,"value":value}}),
-                );
-                let current_value = params
-                    .get("value")
-                    .cloned()
-                    .unwrap_or_else(|| json!("medium"));
-                if config_id == "thought_level" {
-                    write(&json!({
-                        "jsonrpc":"2.0",
-                        "id":request_id,
-                        "result":{
-                            "configOptions":[{
-                                "id":"thought_level",
-                                "category":"thought_level",
-                                "type":"select",
-                                "currentValue":current_value,
-                                "options":[
-                                    {"value":"low","name":"Low"},
-                                    {"value":"medium","name":"Medium"},
-                                    {"value":"high","name":"High"}
-                                ]
-                            }]
-                        }
-                    }));
-                } else {
-                    if let Some(selected) = value.as_str() {
-                        model = selected.to_owned();
-                    }
-                    write(&json!({
-                        "jsonrpc":"2.0",
-                        "id":request_id,
-                        "result":{"configOptions":[{"id":"model","currentValue":model}]}
-                    }));
-                }
-            }
-            "session/prompt" => handle_prompt(
-                &mut input,
-                &fixture,
-                &target,
-                &model,
-                &mut message_id,
-                request_id,
-                &params,
-            ),
+            "session/set_config_option" => self.set_config_option(request_id, params),
+            "session/prompt" => self.handle_prompt(request_id, params),
             _ => {}
         }
     }
+
+    fn start_session(&self, request_id: &Value) {
+        append_text(
+            &self.fixture.join("launches.txt"),
+            &format!("{}\n", self.target),
+        );
+        write(&json!({
+            "jsonrpc":"2.0",
+            "id":request_id,
+            "result":{
+                "sessionId":"mock-session",
+                "models":{
+                    "currentModelId":self.model,
+                    "availableModels":[
+                        {"modelId":"alpha-fast","name":"Alpha"},
+                        {"modelId":"beta-deep","name":"Beta"},
+                        {"modelId":"tiny","name":"Tiny"}
+                    ]
+                },
+                "configOptions":[{
+                    "id":"thought_level",
+                    "name":"Effort",
+                    "category":"thought_level",
+                    "type":"select",
+                    "currentValue":"medium",
+                    "options":effort_options()
+                }]
+            }
+        }));
+    }
+
+    fn set_config_option(&mut self, request_id: &Value, params: &Value) {
+        let config_id = params.get("configId").and_then(Value::as_str).unwrap_or("");
+        let value = params.get("value").cloned().unwrap_or(Value::Null);
+        append_json(
+            &self.fixture.join("prompts.jsonl"),
+            &json!({"config_write":{"id":config_id,"value":value}}),
+        );
+        if config_id == "thought_level" {
+            let current_value = params
+                .get("value")
+                .cloned()
+                .unwrap_or_else(|| json!("medium"));
+            write(&json!({
+                "jsonrpc":"2.0",
+                "id":request_id,
+                "result":{
+                    "configOptions":[{
+                        "id":"thought_level",
+                        "category":"thought_level",
+                        "type":"select",
+                        "currentValue":current_value,
+                        "options":effort_options()
+                    }]
+                }
+            }));
+        } else {
+            if let Some(selected) = value.as_str() {
+                selected.clone_into(&mut self.model);
+            }
+            write(&json!({
+                "jsonrpc":"2.0",
+                "id":request_id,
+                "result":{"configOptions":[{"id":"model","currentValue":self.model}]}
+            }));
+        }
+    }
+
+    fn handle_prompt(&mut self, request_id: &Value, params: &Value) {
+        let session = params.get("sessionId").unwrap_or(&Value::Null);
+        let text = params
+            .get("prompt")
+            .and_then(Value::as_array)
+            .and_then(|parts| parts.first())
+            .and_then(|part| part.get("text"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        write(&json!({"jsonrpc":"2.0","id":request_id,"result":{}}));
+        notify(
+            session,
+            &json!({"sessionUpdate":"state_update","state":"running"}),
+        );
+        let payload = prompt_payload(text);
+        append_json(&self.fixture.join("prompts.jsonl"), &payload);
+        let answer = self.answer(session, &payload);
+        notify(
+            session,
+            &json!({
+                "sessionUpdate":"agent_message_chunk",
+                "messageId":self.message_id,
+                "content":{"type":"text","text":answer}
+            }),
+        );
+        notify(
+            session,
+            &json!({"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}),
+        );
+    }
+
+    fn answer(&mut self, session: &Value, payload: &Value) -> String {
+        let message = payload.get("message").and_then(Value::as_str).unwrap_or("");
+        match message {
+            "fail now" | "cloud failing test" => std::process::exit(9),
+            "cloud held test" => answer_after_release().to_owned(),
+            "cloud first test" => answer_first_turn(payload).to_owned(),
+            "cloud follow-up test" => answer_follow_up_turn(payload).to_owned(),
+            "cloud retry test" => answer_retry_turn(payload).to_owned(),
+            "oversized input" => "oversized".to_owned(),
+            "form please" => self.answer_form(session).to_owned(),
+            "permission please" => self.answer_permission(session).to_owned(),
+            "slow answer" => {
+                std::thread::sleep(Duration::from_millis(1200));
+                "slow complete".to_owned()
+            }
+            "slow save" => answer_with_large_tool_calls(session).to_owned(),
+            "fragmented answer" => self.answer_in_fragments(session).to_owned(),
+            _ => self.answer_with_context(session, payload, message),
+        }
+    }
+
+    fn answer_form(&mut self, session: &Value) -> &'static str {
+        write(&json!({
+            "jsonrpc":"2.0",
+            "id":"mock-form",
+            "method":"elicitation/create",
+            "params":{
+                "sessionId":session,
+                "mode":"form",
+                "message":"Pick a value",
+                "requestedSchema":{
+                    "type":"object",
+                    "properties":{
+                        "choice":{
+                            "type":"string",
+                            "oneOf":[{"const":"one","title":"One"}]
+                        }
+                    },
+                    "required":["choice"]
+                }
+            }
+        }));
+        let response = read_response(&mut self.input);
+        if response
+            .get("result")
+            .and_then(|result| result.get("action"))
+            .and_then(Value::as_str)
+            == Some("accept")
+        {
+            "form accepted"
+        } else {
+            "form unresolved"
+        }
+    }
+
+    fn answer_permission(&mut self, session: &Value) -> &'static str {
+        write(&json!({
+            "jsonrpc":"2.0",
+            "id":"mock-permission",
+            "method":"session/request_permission",
+            "params":{
+                "sessionId":session,
+                "toolCall":{"toolCallId":"mock-tool","title":"Use mock tool","kind":"execute","rawInput":{}},
+                "options":[
+                    {"optionId":"allow","name":"Allow","kind":"allow_once"},
+                    {"optionId":"deny","name":"Deny","kind":"reject_once"}
+                ]
+            }
+        }));
+        let response = read_response(&mut self.input);
+        if response
+            .get("result")
+            .and_then(|result| result.get("outcome"))
+            .and_then(|outcome| outcome.get("optionId"))
+            .and_then(Value::as_str)
+            == Some("allow")
+        {
+            "permission accepted"
+        } else {
+            "permission denied"
+        }
+    }
+
+    fn answer_in_fragments(&mut self, session: &Value) -> &'static str {
+        "fragmented".clone_into(&mut self.message_id);
+        notify(
+            session,
+            &json!({
+                "sessionUpdate":"agent_thought_chunk",
+                "content":{"type":"text","text":"hidden thought"}
+            }),
+        );
+        notify(
+            session,
+            &json!({
+                "sessionUpdate":"tool_call",
+                "toolCallId":"hidden-tool",
+                "title":"hidden tool",
+                "status":"completed"
+            }),
+        );
+        notify(
+            session,
+            &json!({
+                "sessionUpdate":"agent_message_chunk",
+                "messageId":"fragmented",
+                "content":{"type":"text","text":"part-one "}
+            }),
+        );
+        std::thread::sleep(Duration::from_millis(200));
+        notify(
+            session,
+            &json!({
+                "sessionUpdate":"agent_message_chunk",
+                "messageId":"fragmented",
+                "content":{"type":"text","text":"part-two "}
+            }),
+        );
+        "part-three"
+    }
+
+    fn answer_with_context(&self, session: &Value, payload: &Value, message: &str) -> String {
+        let history_len = payload
+            .get("history")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        if message == "tool heavy" {
+            for index in 0..20 {
+                notify(
+                    session,
+                    &json!({
+                        "sessionUpdate":"tool_call",
+                        "toolCallId":format!("tool-{index}"),
+                        "title":"mock tool",
+                        "status":"completed"
+                    }),
+                );
+            }
+        }
+        format!(
+            "answer:{}:{}:{message}:h{history_len}",
+            self.target, self.model
+        )
+    }
+}
+
+fn effort_options() -> Value {
+    json!([
+        {"value":"low","name":"Low"},
+        {"value":"medium","name":"Medium"},
+        {"value":"high","name":"High"}
+    ])
+}
+
+fn answer_after_release() -> &'static str {
+    require(std::fs::File::create("/tmp/acpc-turn-ready").is_ok());
+    let started = std::time::Instant::now();
+    while !Path::new("/tmp/acpc-turn-release").exists() {
+        require(started.elapsed() < Duration::from_secs(50));
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    "cloud held answer"
+}
+
+fn answer_first_turn(payload: &Value) -> &'static str {
+    require(!Path::new("durable-marker").exists());
+    require(std::fs::write("durable-marker", "chat-only").is_ok());
+    require(
+        payload.get("project_instructions").and_then(Value::as_str) == Some("Prefer plain text"),
+    );
+    require(
+        payload
+            .get("history")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty),
+    );
+    "cloud first answer"
+}
+
+fn answer_follow_up_turn(payload: &Value) -> &'static str {
+    require(std::fs::read_to_string("durable-marker").ok().as_deref() == Some("chat-only"));
+    require(
+        payload.get("history")
+            == Some(&json!([
+                {"role":"user","text":"cloud first test"},
+                {"role":"assistant","text":"cloud first answer"}
+            ])),
+    );
+    "cloud follow-up answer"
+}
+
+fn answer_retry_turn(payload: &Value) -> &'static str {
+    require(
+        payload.get("history")
+            == Some(&json!([
+                {"role":"user","text":"cloud held test"},
+                {"role":"assistant","text":"cloud held answer"}
+            ])),
+    );
+    "cloud retry answer"
+}
+
+fn answer_with_large_tool_calls(session: &Value) -> &'static str {
+    for index in 0..60 {
+        notify(
+            session,
+            &json!({
+                "sessionUpdate":"tool_call",
+                "toolCallId":format!("save-tool-{index}"),
+                "title":format!("save tool {}", "x".repeat(16 * 1024)),
+                "status":"completed"
+            }),
+        );
+    }
+    "slow save complete"
 }
 
 fn require(condition: bool) {
@@ -161,8 +424,7 @@ fn require_isolation() {
     {
         require(!nix::unistd::getuid().is_root());
         let flags = nix::sys::statvfs::statvfs("/")
-            .map(|stat| stat.flags())
-            .unwrap_or_else(|_| std::process::exit(2));
+            .map_or_else(|_| std::process::exit(2), |stat| stat.flags());
         require(flags.contains(nix::sys::statvfs::FsFlags::ST_RDONLY));
     }
 }
@@ -196,233 +458,12 @@ fn append_json(path: &Path, value: &Value) {
     append_text(path, &format!("{encoded}\n"));
 }
 
-fn notify(session: &Value, update: Value) {
+fn notify(session: &Value, update: &Value) {
     write(&json!({
         "jsonrpc":"2.0",
         "method":"session/update",
         "params":{"sessionId":session,"update":update}
     }));
-}
-
-fn handle_prompt(
-    input: &mut impl BufRead,
-    fixture: &Path,
-    target: &str,
-    model: &str,
-    message_id: &mut String,
-    request_id: Value,
-    params: &Value,
-) {
-    let session = params.get("sessionId").cloned().unwrap_or(Value::Null);
-    let text = params
-        .get("prompt")
-        .and_then(Value::as_array)
-        .and_then(|parts| parts.first())
-        .and_then(|part| part.get("text"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    write(&json!({"jsonrpc":"2.0","id":request_id,"result":{}}));
-    notify(
-        &session,
-        json!({"sessionUpdate":"state_update","state":"running"}),
-    );
-    let payload = prompt_payload(&text);
-    append_json(&fixture.join("prompts.jsonl"), &payload);
-    let message = payload
-        .get("message")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    if message == "fail now" || message == "cloud failing test" {
-        std::process::exit(9);
-    }
-    let answer = if message == "cloud held test" {
-        require(std::fs::File::create("/tmp/acpc-turn-ready").is_ok());
-        let started = std::time::Instant::now();
-        while !Path::new("/tmp/acpc-turn-release").exists() {
-            require(started.elapsed() < Duration::from_secs(50));
-            std::thread::sleep(Duration::from_millis(25));
-        }
-        "cloud held answer".to_owned()
-    } else if message == "cloud first test" {
-        require(!Path::new("durable-marker").exists());
-        require(std::fs::write("durable-marker", "chat-only").is_ok());
-        require(
-            payload.get("project_instructions").and_then(Value::as_str)
-                == Some("Prefer plain text"),
-        );
-        require(
-            payload
-                .get("history")
-                .and_then(Value::as_array)
-                .is_some_and(Vec::is_empty),
-        );
-        "cloud first answer".to_owned()
-    } else if message == "cloud follow-up test" {
-        require(std::fs::read_to_string("durable-marker").ok().as_deref() == Some("chat-only"));
-        require(
-            payload.get("history")
-                == Some(&json!([
-                    {"role":"user","text":"cloud first test"},
-                    {"role":"assistant","text":"cloud first answer"}
-                ])),
-        );
-        "cloud follow-up answer".to_owned()
-    } else if message == "cloud retry test" {
-        require(
-            payload.get("history")
-                == Some(&json!([
-                    {"role":"user","text":"cloud held test"},
-                    {"role":"assistant","text":"cloud held answer"}
-                ])),
-        );
-        "cloud retry answer".to_owned()
-    } else if message == "oversized input" {
-        "oversized".to_owned()
-    } else if message == "form please" {
-        write(&json!({
-            "jsonrpc":"2.0",
-            "id":"mock-form",
-            "method":"elicitation/create",
-            "params":{
-                "sessionId":session,
-                "mode":"form",
-                "message":"Pick a value",
-                "requestedSchema":{
-                    "type":"object",
-                    "properties":{
-                        "choice":{
-                            "type":"string",
-                            "oneOf":[{"const":"one","title":"One"}]
-                        }
-                    },
-                    "required":["choice"]
-                }
-            }
-        }));
-        let response = read_response(input);
-        if response
-            .get("result")
-            .and_then(|result| result.get("action"))
-            .and_then(Value::as_str)
-            == Some("accept")
-        {
-            "form accepted".to_owned()
-        } else {
-            "form unresolved".to_owned()
-        }
-    } else if message == "permission please" {
-        write(&json!({
-            "jsonrpc":"2.0",
-            "id":"mock-permission",
-            "method":"session/request_permission",
-            "params":{
-                "sessionId":session,
-                "toolCall":{"toolCallId":"mock-tool","title":"Use mock tool","kind":"execute","rawInput":{}},
-                "options":[
-                    {"optionId":"allow","name":"Allow","kind":"allow_once"},
-                    {"optionId":"deny","name":"Deny","kind":"reject_once"}
-                ]
-            }
-        }));
-        let response = read_response(input);
-        if response
-            .get("result")
-            .and_then(|result| result.get("outcome"))
-            .and_then(|outcome| outcome.get("optionId"))
-            .and_then(Value::as_str)
-            == Some("allow")
-        {
-            "permission accepted".to_owned()
-        } else {
-            "permission denied".to_owned()
-        }
-    } else if message == "slow answer" {
-        std::thread::sleep(Duration::from_millis(1200));
-        "slow complete".to_owned()
-    } else if message == "slow save" {
-        for index in 0..60 {
-            notify(
-                &session,
-                json!({
-                    "sessionUpdate":"tool_call",
-                    "toolCallId":format!("save-tool-{index}"),
-                    "title":format!("save tool {}", "x".repeat(16 * 1024)),
-                    "status":"completed"
-                }),
-            );
-        }
-        "slow save complete".to_owned()
-    } else if message == "fragmented answer" {
-        *message_id = "fragmented".to_owned();
-        notify(
-            &session,
-            json!({
-                "sessionUpdate":"agent_thought_chunk",
-                "content":{"type":"text","text":"hidden thought"}
-            }),
-        );
-        notify(
-            &session,
-            json!({
-                "sessionUpdate":"tool_call",
-                "toolCallId":"hidden-tool",
-                "title":"hidden tool",
-                "status":"completed"
-            }),
-        );
-        notify(
-            &session,
-            json!({
-                "sessionUpdate":"agent_message_chunk",
-                "messageId":"fragmented",
-                "content":{"type":"text","text":"part-one "}
-            }),
-        );
-        std::thread::sleep(Duration::from_millis(200));
-        notify(
-            &session,
-            json!({
-                "sessionUpdate":"agent_message_chunk",
-                "messageId":"fragmented",
-                "content":{"type":"text","text":"part-two "}
-            }),
-        );
-        "part-three".to_owned()
-    } else {
-        let history_len = payload
-            .get("history")
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len);
-        let answer = format!("answer:{target}:{model}:{message}:h{history_len}");
-        if message == "tool heavy" {
-            for index in 0..20 {
-                notify(
-                    &session,
-                    json!({
-                        "sessionUpdate":"tool_call",
-                        "toolCallId":format!("tool-{index}"),
-                        "title":"mock tool",
-                        "status":"completed"
-                    }),
-                );
-            }
-        }
-        answer
-    };
-    notify(
-        &session,
-        json!({
-            "sessionUpdate":"agent_message_chunk",
-            "messageId":message_id.as_str(),
-            "content":{"type":"text","text":answer}
-        }),
-    );
-    notify(
-        &session,
-        json!({"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}),
-    );
 }
 
 fn prompt_payload(text: &str) -> Value {

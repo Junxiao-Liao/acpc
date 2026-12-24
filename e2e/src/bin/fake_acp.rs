@@ -1,3 +1,8 @@
+#![expect(
+    clippy::print_stderr,
+    reason = "the fixture process reports an unusable scenario on stderr before it exits"
+)]
+
 use acpc_e2e::fake_acp_runtime;
 use acpc_e2e::fake_acp_spec::Scenario;
 

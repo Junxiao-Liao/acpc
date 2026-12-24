@@ -1,3 +1,10 @@
+#![expect(
+    clippy::exit,
+    clippy::print_stderr,
+    clippy::print_stdout,
+    reason = "the fixture stands in for the podman command, whose contract is its output streams and exit code"
+)]
+
 use std::process::exit;
 
 fn main() {

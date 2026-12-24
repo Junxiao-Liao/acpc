@@ -1,3 +1,9 @@
+#![expect(
+    clippy::exit,
+    clippy::print_stderr,
+    reason = "the fixture stands in for a harness command, whose failure contract is a diagnostic on stderr and an exit code"
+)]
+
 use std::process::exit;
 
 fn main() {
