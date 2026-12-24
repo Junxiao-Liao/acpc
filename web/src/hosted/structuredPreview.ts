@@ -1,6 +1,6 @@
 import { STRINGS } from '../strings'
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -9,42 +9,84 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;')
 }
 
-function parseCsvRow(line: string): string[] {
-  const cells: string[] = []
-  let current = ''
-  let inQuotes = false
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i]
-    if (inQuotes) {
-      if (ch === '"' && line[i + 1] === '"') {
-        current += '"'
-        i += 1
-      } else if (ch === '"') {
-        inQuotes = false
-      } else {
-        current += ch
-      }
-    } else if (ch === '"') {
-      inQuotes = true
-    } else if (ch === ',') {
-      cells.push(current.trim())
-      current = ''
-    } else {
-      current += ch
+type CsvField = {
+  value: string
+  index: number
+}
+
+type CsvRecord = {
+  cells: string[]
+  index: number
+}
+
+function newlineLength(source: string, index: number): number {
+  if (source[index] === '\r') return source[index + 1] === '\n' ? 2 : 1
+  return source[index] === '\n' ? 1 : 0
+}
+
+function parseUnquotedField(source: string, start: number): CsvField {
+  let index = start
+  while (index < source.length && source[index] !== ',' && newlineLength(source, index) === 0) index += 1
+  return { value: source.slice(start, index).trim(), index }
+}
+
+function parseQuotedField(source: string, start: number): CsvField {
+  let index = start + 1
+  let value = ''
+  while (index < source.length) {
+    if (source[index] !== '"') {
+      value += source[index]
+      index += 1
+      continue
     }
+    if (source[index + 1] === '"') {
+      value += '"'
+      index += 2
+      continue
+    }
+    index += 1
+    while (index < source.length && source[index] !== ',' && newlineLength(source, index) === 0) index += 1
+    return { value, index }
   }
-  cells.push(current.trim())
-  return cells
+  return { value, index }
+}
+
+function parseField(source: string, start: number): CsvField {
+  return source[start] === '"' ? parseQuotedField(source, start) : parseUnquotedField(source, start)
+}
+
+function parseRecord(source: string, start: number): CsvRecord {
+  const cells: string[] = []
+  let index = start
+  for (;;) {
+    const field = parseField(source, index)
+    cells.push(field.value)
+    index = field.index
+    if (source[index] === ',') {
+      index += 1
+      continue
+    }
+    index += newlineLength(source, index)
+    break
+  }
+  return { cells, index }
+}
+
+export function parseCsv(source: string, maxRows = 200): string[][] {
+  const rows: string[][] = []
+  let index = 0
+  while (index < source.length && rows.length < maxRows) {
+    const record = parseRecord(source, index)
+    if (record.cells.length !== 1 || record.cells[0] !== '') rows.push(record.cells)
+    if (record.index === index) break
+    index = record.index
+  }
+  return rows
 }
 
 export function renderCsvHtml(source: string): string {
-  const lines = source
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
-    .slice(0, 200)
-  if (lines.length === 0) return STRINGS.chat.artifacts.emptyCsvHtml
-  const rows = lines.map(parseCsvRow)
+  const rows = parseCsv(source)
+  if (rows.length === 0) return STRINGS.chat.artifacts.emptyCsvHtml
   const header = rows[0]
   const body = rows.slice(1)
   const headHtml = `<thead><tr>${header.map((cell) => `<th scope="col">${escapeHtml(cell)}</th>`).join('')}</tr></thead>`

@@ -1,10 +1,6 @@
-import MarkdownIt from 'markdown-it'
+import { createMarkdownIt } from '../features/conversation/markdownConfig'
 
-const markdown = new MarkdownIt({ html: false, linkify: false, maxNesting: 16 })
-markdown.renderer.rules.link_open = () => ''
-markdown.renderer.rules.link_close = () => ''
-markdown.renderer.rules.image = (tokens, index, options, env, renderer) =>
-  markdown.utils.escapeHtml(renderer.renderInlineAsText(tokens[index].children ?? [], options, env))
+const markdown = createMarkdownIt({ allowLinks: false })
 
 export function renderMarkdown(source: string): string {
   return markdown.render(source)
