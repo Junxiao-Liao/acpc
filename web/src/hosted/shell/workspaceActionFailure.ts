@@ -1,8 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
-
+import { STRINGS } from '../../strings'
 import { HostedError } from '../catalog/api'
 import type { Identity } from '../types'
-import { STRINGS } from '../../strings'
 
 export function workspaceActionFailure(
   error: unknown,
@@ -16,6 +15,7 @@ export function workspaceActionFailure(
     setIdentity(null)
     return
   }
-  if (error instanceof HostedError && error.status === 404) setCatalogNotice(STRINGS.works.hostedWorkspace.featureUnavailable)
+  if (error instanceof HostedError && error.status === 404)
+    setCatalogNotice(STRINGS.works.hostedWorkspace.featureUnavailable)
   else setCatalogNotice(fallback)
 }

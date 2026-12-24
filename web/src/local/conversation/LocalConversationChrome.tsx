@@ -1,19 +1,31 @@
 import { ModelSearchControl } from '../../hosted/controls/ModelSearchControl'
 import { UsageBadge } from '../../hosted/conversation/UsageBadge'
+import { STRINGS } from '../../strings'
 import type { Harness } from '../api'
 import type { useLocalConversationView } from './useLocalConversationView'
-import { STRINGS } from '../../strings'
 
 type LocalConversation = ReturnType<typeof useLocalConversationView>
 
-export function LocalConversationModelControl({ view, active, busy }: { view: LocalConversation; active: boolean; busy: boolean }) {
+export function LocalConversationModelControl({
+  view,
+  active,
+  busy,
+}: {
+  view: LocalConversation
+  active: boolean
+  busy: boolean
+}) {
   if (!active) return undefined
   return (
     <div className="inline-control">
       <select
         className="quiet-button mode-select"
         aria-label={STRINGS.works.localConversation.executionMode}
-        value={view.controlModeOptions.some((option) => option.value === view.currentMode) ? view.currentMode : (view.controlModeOptions[0]?.value ?? '')}
+        value={
+          view.controlModeOptions.some((option) => option.value === view.currentMode)
+            ? view.currentMode
+            : (view.controlModeOptions[0]?.value ?? '')
+        }
         disabled={view.actions.actionBusy || busy || view.controlsState.busy}
         onChange={(event) => void view.controlsState.selectMode(event.currentTarget.value)}
       >
@@ -25,7 +37,12 @@ export function LocalConversationModelControl({ view, active, busy }: { view: Lo
       </select>
       <ModelSearchControl
         currentModel={view.liveControls.model ?? view.controlsState.controls?.current_model}
-        currentEffort={view.liveControls.effort ?? (view.controlEffortOptions.length === 0 && view.liveControls.effortOptions !== undefined ? undefined : view.thoughtControl.current)}
+        currentEffort={
+          view.liveControls.effort ??
+          (view.controlEffortOptions.length === 0 && view.liveControls.effortOptions !== undefined
+            ? undefined
+            : view.thoughtControl.current)
+        }
         effortOptions={view.controlEffortOptions}
         disabled={view.actions.actionBusy || busy || view.controlsState.busy}
         search={view.controlsState.searchModels}
@@ -40,7 +57,9 @@ export function LocalConversationModelControl({ view, active, busy }: { view: Lo
 export function LocalConversationAttention({ view, id }: { view: LocalConversation; id: string }) {
   return (
     <>
-      {view.bridged && <span className="work-chip">{STRINGS.works.localConversation.bridgeLive}</span>}
+      {view.bridged && (
+        <span className="work-chip">{STRINGS.works.localConversation.bridgeLive}</span>
+      )}
       <UsageBadge events={view.liveEvents} logicalId={id} />
     </>
   )
@@ -55,7 +74,14 @@ type LocalConversationActionsProps = {
   onRelease: () => void
 }
 
-export function LocalConversationActions({ view, active, busy, harnesses, onResume, onRelease }: LocalConversationActionsProps) {
+export function LocalConversationActions({
+  view,
+  active,
+  busy,
+  harnesses,
+  onResume,
+  onRelease,
+}: LocalConversationActionsProps) {
   return (
     <>
       {active && harnesses.length > 1 && (
@@ -83,7 +109,11 @@ export function LocalConversationActions({ view, active, busy, harnesses, onResu
           </button>
         </>
       )}
-      <button type="button" className="quiet-button" onClick={() => view.setShowDetails((value) => !value)}>
+      <button
+        type="button"
+        className="quiet-button"
+        onClick={() => view.setShowDetails((value) => !value)}
+      >
         {STRINGS.works.localConversation.details}
       </button>
       {active &&

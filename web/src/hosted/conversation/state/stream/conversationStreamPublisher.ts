@@ -1,13 +1,30 @@
-import type { ConversationState } from '../useConversationState'
 import { projectionEvents } from '../../../../features/conversation/timeline'
+import type { ConversationState } from '../useConversationState'
 
 type StreamPublisherOptions = {
   alive: () => boolean
-  state: Pick<ConversationState, 'eventsRef' | 'timeline' | 'setEvents' | 'setControlEvents' | 'setWorkerEvents' | 'setRows' | 'setAtLatest'>
+  state: Pick<
+    ConversationState,
+    | 'eventsRef'
+    | 'timeline'
+    | 'setEvents'
+    | 'setControlEvents'
+    | 'setWorkerEvents'
+    | 'setRows'
+    | 'setAtLatest'
+  >
 }
 
 export function createConversationStreamPublisher({ alive, state }: StreamPublisherOptions) {
-  const { eventsRef, timeline, setEvents, setControlEvents, setWorkerEvents, setRows, setAtLatest } = state
+  const {
+    eventsRef,
+    timeline,
+    setEvents,
+    setControlEvents,
+    setWorkerEvents,
+    setRows,
+    setAtLatest,
+  } = state
   let frame: number | null = null
 
   const flush = () => {

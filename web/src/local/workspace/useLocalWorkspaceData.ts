@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-
-import type { Harness, LocalApi, LocalSettings, Summary } from '../api'
-import { errorMessage, requireData, requireSuccess } from '../api'
 import { rememberTheme } from '../../features/appearance/theme'
 import { STRINGS } from '../../strings'
+import type { Harness, LocalApi, LocalSettings, Summary } from '../api'
+import { errorMessage, requireData, requireSuccess } from '../api'
 
 export type ActivePanel = 'none' | 'harnesses' | 'tiers' | 'models'
 
@@ -34,15 +33,20 @@ export function useLocalWorkspaceData(api: LocalApi | undefined) {
       setActiveIds((current) => {
         const next = new Set<string>()
         for (const session of sessionList) {
-          if (session.active === true || (session.active === undefined && current.has(session.id))) next.add(session.id)
+          if (session.active === true || (session.active === undefined && current.has(session.id)))
+            next.add(session.id)
         }
         if (next.size === current.size && [...next].every((id) => current.has(id))) return current
         return next
       })
-      const preferred = loadedSettings.lead_harness && harnessList.some((item) => item.id === loadedSettings.lead_harness)
-        ? loadedSettings.lead_harness
-        : harnessList[0]?.id ?? ''
-      setHarness((current) => harnessList.some((item) => item.id === current) ? current : preferred)
+      const preferred =
+        loadedSettings.lead_harness &&
+        harnessList.some((item) => item.id === loadedSettings.lead_harness)
+          ? loadedSettings.lead_harness
+          : (harnessList[0]?.id ?? '')
+      setHarness((current) =>
+        harnessList.some((item) => item.id === current) ? current : preferred,
+      )
       if (harnessList.length === 0) setPanel('harnesses')
       setNotice('')
     } catch (error) {
@@ -54,16 +58,24 @@ export function useLocalWorkspaceData(api: LocalApi | undefined) {
     void refresh()
   }, [refresh])
 
-  const chooseTheme = useCallback((choice: 'auto' | 'light' | 'dark') => {
-    rememberTheme(choice)
-    if (api === undefined || settings === null || savingTheme) return
-    const next = { ...settings, theme: choice }
-    setSettings(next)
-    setSavingTheme(true)
-    void api.saveSettings(next).then((reply) => {
-      if (reply.status < 200 || reply.status >= 300) setNotice(reply.error ?? STRINGS.errors.local.saveThemePreference)
-    }).catch(() => setNotice(STRINGS.errors.local.saveThemePreference)).finally(() => setSavingTheme(false))
-  }, [api, settings, savingTheme])
+  const chooseTheme = useCallback(
+    (choice: 'auto' | 'light' | 'dark') => {
+      rememberTheme(choice)
+      if (api === undefined || settings === null || savingTheme) return
+      const next = { ...settings, theme: choice }
+      setSettings(next)
+      setSavingTheme(true)
+      void api
+        .saveSettings(next)
+        .then((reply) => {
+          if (reply.status < 200 || reply.status >= 300)
+            setNotice(reply.error ?? STRINGS.errors.local.saveThemePreference)
+        })
+        .catch(() => setNotice(STRINGS.errors.local.saveThemePreference))
+        .finally(() => setSavingTheme(false))
+    },
+    [api, settings, savingTheme],
+  )
 
   return {
     harnesses,

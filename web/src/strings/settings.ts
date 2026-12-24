@@ -38,9 +38,14 @@ export const SETTINGS_STRINGS = {
     searchModels: 'Search models',
     targetModels: 'Target models',
     triggerLabel: (model: string | null | undefined) => `Model: ${model ?? 'saved default'}`,
-    effectiveTarget: (harness: string | null | undefined, model: string | null | undefined, source: string) => `Effective ${harness ?? 'default'} / ${model ?? 'default'} · ${source}`,
+    effectiveTarget: (
+      harness: string | null | undefined,
+      model: string | null | undefined,
+      source: string,
+    ) => `Effective ${harness ?? 'default'} / ${model ?? 'default'} · ${source}`,
     chatPreference: 'chat preference',
-    pendingTargetSelection: (harness: string, model: string) => `Pending selection: ${harness || 'host default'} / ${model || 'target default'} — not saved yet.`,
+    pendingTargetSelection: (harness: string, model: string) =>
+      `Pending selection: ${harness || 'host default'} / ${model || 'target default'} — not saved yet.`,
     reviewTargetSwitch: 'Review target switch',
     switchingLossy: 'Switching is lossy for harness-private state.',
     confirmSwitch: 'Confirm switch',
@@ -49,7 +54,8 @@ export const SETTINGS_STRINGS = {
     hostDefaultOption: 'Host default',
     defaultModelOptional: 'Default model (optional)',
     harnessDefault: 'Harness default',
-    catalogTargetCount: (harness: string, count: number) => `Catalog target: ${harness} · ${count} model${count === 1 ? '' : 's'}`,
+    catalogTargetCount: (harness: string, count: number) =>
+      `Catalog target: ${harness} · ${count} model${count === 1 ? '' : 's'}`,
   },
   project: {
     ariaLabel: (title: string) => `Project settings for ${title}`,
@@ -69,7 +75,8 @@ export const SETTINGS_STRINGS = {
     stepTiers: 'Step 2 · Tiers',
     stepModels: 'Step 3 · Models',
     configureHarnessFirst: 'Configure at least one local harness in Step 1 first.',
-    defaultsIntro: 'Set a default model for each configured harness. Tier overrides below inherit these defaults when blank.',
+    defaultsIntro:
+      'Set a default model for each configured harness. Tier overrides below inherit these defaults when blank.',
     defaultModelAria: (harness: string) => `Default model for ${harness}`,
     cachedModelsPlaceholder: (count: number) => `Choose from ${count} cached model(s)...`,
     agentDefault: 'agent default',
@@ -78,12 +85,15 @@ export const SETTINGS_STRINGS = {
     tierMode: 'Tier mode',
     delegationPolicy: 'Delegation policy',
     delegationTimeout: 'Subagent timeout (seconds)',
-    delegationTimeoutDescription: 'Runtime limit applied to each delegated child unless a delegation overrides it. Use 1-86400 seconds.',
+    delegationTimeoutDescription:
+      'Runtime limit applied to each delegated child unless a delegation overrides it. Use 1-86400 seconds.',
     flexible: 'Flexible',
     coordinator: 'Coordinator',
-    delegationDescription: 'Flexible lets the lead implement directly when that is simpler and delegate otherwise. Coordinator keeps mutating implementation work with workers while the lead owns review and final answers.',
+    delegationDescription:
+      'Flexible lets the lead implement directly when that is simpler and delegate otherwise. Coordinator keeps mutating implementation work with workers while the lead owns review and final answers.',
     sessionBrief: 'Include parent session brief in worker prompts',
-    sessionBriefDescription: 'Workers receive read-only root objective and answered decisions; the delegated task remains authoritative.',
+    sessionBriefDescription:
+      'Workers receive read-only root objective and answered decisions; the delegated task remains authoritative.',
     leadHarness: 'Lead harness',
     middleHarness: 'Middle harness',
     workerHarness: 'Worker harness',
@@ -95,13 +105,17 @@ export const SETTINGS_STRINGS = {
     workerEffort: 'Worker effort',
     defaultEffort: 'default',
     inherits: (model: string) => `↳ inherits ${model}`,
-    defaultModelSaved: (harness: string, model: string) => `Default model for "${harness}" set to ${model}.`,
+    defaultModelSaved: (harness: string, model: string) =>
+      `Default model for "${harness}" set to ${model}.`,
     updateModelFailed: (harness: string) => `Could not update model for "${harness}".`,
     savedTierSettings: 'Saved tier settings.',
-    consumerSubscriptionNote: (harnesses: string) => `Note: [${harnesses}] marked consumer-subscription; check provider Terms of Service for automated workers.`,
+    consumerSubscriptionNote: (harnesses: string) =>
+      `Note: [${harnesses}] marked consumer-subscription; check provider Terms of Service for automated workers.`,
     probingModels: (harness: string) => `Probing models for "${harness}"...`,
-    discoveredModels: (count: number, harness: string) => `Discovered ${count} model(s) for "${harness}".`,
-    probeFailedWithError: (harness: string, error: string | undefined) => `Probe "${harness}" failed: ${error}`,
+    discoveredModels: (count: number, harness: string) =>
+      `Discovered ${count} model(s) for "${harness}".`,
+    probeFailedWithError: (harness: string, error: string | undefined) =>
+      `Probe "${harness}" failed: ${error}`,
     probeFailed: (harness: string) => `Probe "${harness}" failed.`,
     probeButton: (count: number) => `Probe (${count})`,
     tierModelLabel: (label: string, harness: string) => `${label} (${harness || 'none'})`,
@@ -124,16 +138,19 @@ export const SETTINGS_STRINGS = {
     command: 'Command',
     commandPlaceholder: 'e.g. lh, codex-acp (bare commands auto-probe `<cmd> acp`)',
     defaultModelOptional: 'Default model (optional)',
-    discoveredModelsPlaceholder: (count: number) => `Pick from ${count} discovered model(s) or type ID...`,
+    discoveredModelsPlaceholder: (count: number) =>
+      `Pick from ${count} discovered model(s) or type ID...`,
     defaultModelPlaceholder: 'Leave blank for agent default (or click Test & Discover)',
     advancedOptions: 'Advanced options (Harness ID, Env, Login, Consumer sub)',
     harnessIdOverride: 'Harness ID override (auto-derived when blank)',
     harnessIdPlaceholder: 'e.g. lh, codex, claude',
-    environmentLabel: 'Environment (KEY=VALUE per line or comma-separated — replaces inherited env when set)',
+    environmentLabel:
+      'Environment (KEY=VALUE per line or comma-separated — replaces inherited env when set)',
     environmentPlaceholder: 'Optional: API_KEY=...',
     loginCommand: 'Login command (optional)',
     loginCommandPlaceholder: 'e.g. claude login',
-    consumerSubscription: 'Consumer subscription (shows ToS notice when assigned to automated workers)',
+    consumerSubscription:
+      'Consumer subscription (shows ToS notice when assigned to automated workers)',
     saving: 'Saving...',
     updateHarness: 'Update harness',
     saveHarness: 'Save harness',
@@ -143,7 +160,8 @@ export const SETTINGS_STRINGS = {
     syncingRegistry: 'Syncing official ACP Registry...',
     syncedRegistry: (count: number) => `Synced ${count} agent(s) from the official ACP Registry.`,
     filterRegistry: 'Filter ACP Registry',
-    searchSyncedAgentsPlaceholder: (count: number) => `Search ${count} synced agents by name, ID, or description...`,
+    searchSyncedAgentsPlaceholder: (count: number) =>
+      `Search ${count} synced agents by name, ID, or description...`,
     runnerPathWarning: (runner: string) => ` Warning: ${runner} was not detected on PATH.`,
     confirmAndAdd: 'Confirm & Add',
     registryAgents: 'ACP Registry agents',
@@ -157,12 +175,16 @@ export const SETTINGS_STRINGS = {
     commandRequired: 'Command is required (e.g. `lh` or `codex-acp`).',
     invalidEnvEntry: (pair: string) => `Invalid env entry "${pair}". Use KEY=VALUE.`,
     editing: (harness: string) => `Editing "${harness}".`,
-    addedAgent: (agent: string) => `Added "${agent}". Use Test & Probe to discover its models, or proceed to Tiers/Models.`,
-    prefilledWithGuide: (agent: string, link: string) => `Prefilled "${agent}". Install guide: ${link}`,
+    addedAgent: (agent: string) =>
+      `Added "${agent}". Use Test & Probe to discover its models, or proceed to Tiers/Models.`,
+    prefilledWithGuide: (agent: string, link: string) =>
+      `Prefilled "${agent}". Install guide: ${link}`,
     prefilled: (agent: string) => `Prefilled "${agent}".`,
     probingHarness: (harness: string) => `Probing "${harness}" & discovering models...`,
-    probeConfiguredSuccess: (harness: string, summary: string | undefined, count: number) => `Probe "${harness}": OK · ${summary} (${count} model(s) cached)`,
-    probeFailedWithError: (harness: string, error: string | undefined) => `Probe "${harness}" failed: ${error}`,
+    probeConfiguredSuccess: (harness: string, summary: string | undefined, count: number) =>
+      `Probe "${harness}": OK · ${summary} (${count} model(s) cached)`,
+    probeFailedWithError: (harness: string, error: string | undefined) =>
+      `Probe "${harness}" failed: ${error}`,
     probeFailed: (harness: string) => `Probe "${harness}" failed.`,
     probeOk: (summary: string | undefined) => `OK · ${summary}`,
     probeStatusFailed: (error: string | undefined) => `Failed: ${error}`,
@@ -171,10 +193,12 @@ export const SETTINGS_STRINGS = {
     editHarnessTitle: (harness: string) => `Edit Harness "${harness}"`,
     derivedId: (id: string) => `→ id: ${id}`,
     modelCountSuffix: (count: number) => ` · ${count} models`,
-    registrySummarySynced: (count: number) => `Official ACP Registry (${count} cached · local PATH first)`,
+    registrySummarySynced: (count: number) =>
+      `Official ACP Registry (${count} cached · local PATH first)`,
     registrySummaryUnsynced: 'Official ACP Registry (not synced · zero automatic fetches)',
     runnerConsentTitle: (runner: string) => `Confirm ${runner} runner consent:`,
-    runnerConsentBody: (id: string, name: string) => `${id} (${name}) is not on local PATH and will run `,
+    runnerConsentBody: (id: string, name: string) =>
+      `${id} (${name}) is not on local PATH and will run `,
     runnerBadge: (runner: string) => `${runner} · consent`,
     versionSuffix: (version: string) => ` v${version}`,
     add: '+ Add',

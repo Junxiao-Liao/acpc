@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { controlsWithMode, controlsWithThoughtLevel } from '../../hosted/controls/modelEffort'
 import type { ModelSearchResult, SessionControls } from '../../hosted/types'
-import { replyError } from '../api'
 import { STRINGS } from '../../strings'
+import { replyError } from '../api'
 
 export function useLocalSessionControls(
   id: string,
@@ -21,10 +21,15 @@ export function useLocalSessionControls(
       return
     }
     try {
-      const [reply, settingsReply] = await Promise.all([api.controls(id), api.settings().catch(() => null)])
+      const [reply, settingsReply] = await Promise.all([
+        api.controls(id),
+        api.settings().catch(() => null),
+      ])
       if (reply.status === 200 && reply.data !== null) setControls(reply.data)
-      const savedMode = settingsReply?.status === 200 ? settingsReply.data?.approval_mode : undefined
-      if (typeof savedMode === 'string' && savedMode.trim() !== '') setSelectedMode(savedMode.trim())
+      const savedMode =
+        settingsReply?.status === 200 ? settingsReply.data?.approval_mode : undefined
+      if (typeof savedMode === 'string' && savedMode.trim() !== '')
+        setSelectedMode(savedMode.trim())
     } catch {
       setControls(undefined)
     }
@@ -38,7 +43,11 @@ export function useLocalSessionControls(
     async (query: string): Promise<ModelSearchResult> => {
       const api = window.acpcLocal
       if (api === undefined || !active) {
-        return { guidance: STRINGS.works.controls.resumeToSearchModels, matches: [], total_available: 0 }
+        return {
+          guidance: STRINGS.works.controls.resumeToSearchModels,
+          matches: [],
+          total_available: 0,
+        }
       }
       const reply = await api.searchModels(id, query)
       if (reply.status === 200 && reply.data !== null) return reply.data
@@ -61,7 +70,10 @@ export function useLocalSessionControls(
         if (reply.status === 200) {
           const refreshed = await api.controls(id)
           if (refreshed.status === 200 && refreshed.data !== null) setControls(refreshed.data)
-          else setControls((current) => current === undefined ? current : { ...current, current_model: modelId })
+          else
+            setControls((current) =>
+              current === undefined ? current : { ...current, current_model: modelId },
+            )
           setNotice(STRINGS.works.controls.modelChanged(modelId))
           return true
         } else {
@@ -85,7 +97,10 @@ export function useLocalSessionControls(
         if (reply.status === 200) {
           const refreshed = await api.controls(id)
           if (refreshed.status === 200 && refreshed.data !== null) setControls(refreshed.data)
-          else setControls((current) => current === undefined ? current : controlsWithThoughtLevel(current, thoughtLevel))
+          else
+            setControls((current) =>
+              current === undefined ? current : controlsWithThoughtLevel(current, thoughtLevel),
+            )
           setNotice(STRINGS.works.controls.effortChanged(thoughtLevel))
         } else {
           setNotice(replyError(reply, STRINGS.errors.local.changeEffort))
@@ -109,7 +124,10 @@ export function useLocalSessionControls(
           setSelectedMode(resolved)
           const refreshed = await api.controls(id)
           if (refreshed.status === 200 && refreshed.data !== null) setControls(refreshed.data)
-          else setControls((current) => current === undefined ? current : controlsWithMode(current, resolved))
+          else
+            setControls((current) =>
+              current === undefined ? current : controlsWithMode(current, resolved),
+            )
           setNotice(STRINGS.works.controls.modeChanged(resolved))
         } else {
           setNotice(replyError(reply, STRINGS.errors.local.changeMode))
@@ -121,5 +139,14 @@ export function useLocalSessionControls(
     [active, busy, id, setNotice],
   )
 
-  return { controls, selectedMode, busy, refreshControls, searchModels, selectModel, selectEffort, selectMode }
+  return {
+    controls,
+    selectedMode,
+    busy,
+    refreshControls,
+    searchModels,
+    selectModel,
+    selectEffort,
+    selectMode,
+  }
 }

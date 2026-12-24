@@ -2,7 +2,14 @@ import { record } from '../projection/activityProjection'
 import type { SessionEvent } from '../types'
 
 export type PermissionDecision = 'approve' | 'deny' | 'always_this_session' | 'cancel'
-export type PermissionCard = { id: string; title: string; canApprove: boolean; canDeny: boolean; canAlways: boolean; origin?: string }
+export type PermissionCard = {
+  id: string
+  title: string
+  canApprove: boolean
+  canDeny: boolean
+  canAlways: boolean
+  origin?: string
+}
 export type PermissionStatus = 'resolved' | 'already_resolved' | 'unknown' | 'invalid'
 
 export function pendingPermissions(events: SessionEvent[]): PermissionCard[] {

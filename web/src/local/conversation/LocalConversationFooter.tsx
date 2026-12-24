@@ -1,12 +1,12 @@
-import { PermissionPrompt } from '../../hosted/conversation/PermissionPrompt'
-import { SecretTurnControls } from '../../hosted/controls/SecretTurnControls'
+import type { ReactNode } from 'react'
+import { CrewStrip } from '../../features/conversation/CrewStrip'
 import { Composer } from '../../features/conversation/composer/Composer'
 import { DecisionDock } from '../../features/decisions/DecisionDock'
-import { CrewStrip } from '../../features/conversation/CrewStrip'
+import { SecretTurnControls } from '../../hosted/controls/SecretTurnControls'
+import { PermissionPrompt } from '../../hosted/conversation/PermissionPrompt'
+import { STRINGS } from '../../strings'
 import { LocalFormPrompt } from './LocalFormPrompt'
 import type { useLocalConversationView } from './useLocalConversationView'
-import { STRINGS } from '../../strings'
-import type { ReactNode } from 'react'
 
 type LocalConversation = ReturnType<typeof useLocalConversationView>
 
@@ -34,9 +34,17 @@ export function LocalConversationFooter({
   return (
     <>
       {view.showBridge && active && (
-        <section className="create-panel" aria-label={STRINGS.works.localConversation.connectRemoteBridge}>
-          <form className="create-form" onSubmit={(event) => void view.actions.connectBridge(event)}>
-            <label htmlFor="bridge-host">{STRINGS.works.localConversation.hostedServerOrigin}</label>
+        <section
+          className="create-panel"
+          aria-label={STRINGS.works.localConversation.connectRemoteBridge}
+        >
+          <form
+            className="create-form"
+            onSubmit={(event) => void view.actions.connectBridge(event)}
+          >
+            <label htmlFor="bridge-host">
+              {STRINGS.works.localConversation.hostedServerOrigin}
+            </label>
             <input
               id="bridge-host"
               type="url"
@@ -75,7 +83,9 @@ export function LocalConversationFooter({
             origin: card.origin ?? STRINGS.works.localConversation.localOnThisDevice,
             scope: title ?? id.slice(0, 8),
             details: STRINGS.works.localConversation.permissionRequest,
-            body: <PermissionPrompt key={card.id} card={card} decide={view.actions.decidePermission} />,
+            body: (
+              <PermissionPrompt key={card.id} card={card} decide={view.actions.decidePermission} />
+            ),
           })),
         ]}
         focusDecisionId={focusDecisionId}
@@ -104,7 +114,11 @@ export function LocalConversationFooter({
         searchFiles={active ? view.searchSessionFiles : undefined}
         sending={view.actions.sending}
         disabled={busy}
-        placeholder={active ? STRINGS.works.localConversation.messagePlaceholder : STRINGS.works.localConversation.resumePlaceholder}
+        placeholder={
+          active
+            ? STRINGS.works.localConversation.messagePlaceholder
+            : STRINGS.works.localConversation.resumePlaceholder
+        }
         onSend={(textOverride) => {
           view.stickRef.current = true
           return view.actions.send(textOverride)

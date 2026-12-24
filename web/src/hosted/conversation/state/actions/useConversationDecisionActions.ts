@@ -1,6 +1,9 @@
 import { useCallback } from 'react'
-
+import { STRINGS } from '../../../../strings'
+import type { PermissionDecision } from '../../../auth/permissions'
+import { useHosted } from '../../../auth/store'
 import {
+  HostedError,
   resolveSecretPermission,
   resolveWorkPermission,
   searchSecretModels,
@@ -11,13 +14,41 @@ import {
   setWorkEffort,
   setWorkMode,
   setWorkModel,
-  HostedError,
 } from '../../../catalog/api'
-import type { ConversationActionContext } from '../conversationActionTypes'
-import type { PermissionDecision } from '../../../auth/permissions'
-import { useHosted } from '../../../auth/store'
 import type { ModelSearchResult } from '../../../types'
-import { STRINGS } from '../../../../strings'
+import type { ConversationActionContext } from '../conversationActionTypes'
+
+function handlePermissionError(
+  error: unknown,
+  id: string,
+  setIdentity: (identity: null) => void,
+  onClosed: (id: string) => void,
+  setNotice: (message: string | null) => void,
+) {
+  if (error instanceof HostedError && error.status === 401) {
+    setIdentity(null)
+    return
+  }
+  if (
+    error instanceof HostedError &&
+    error.status === 404 &&
+    useHosted.getState().active?.id === id
+  ) {
+    onClosed(id)
+    return
+  }
+  setNotice(STRINGS.errors.hosted.sendApprovalDecision)
+}
+
+function isResolvableKind(kind: ConversationActionContext['kind']): kind is 'work' | 'secret' {
+  return kind === 'work' || kind === 'secret'
+}
+
+function decisionStatusNotice(status: string): string {
+  return status === 'unknown'
+    ? STRINGS.errors.hosted.approvalUnavailable
+    : STRINGS.errors.hosted.approvalOptionRejected
+}
 
 export function useConversationDecisionActions({
   kind,
@@ -31,21 +62,16 @@ export function useConversationDecisionActions({
   const decidePermission = useCallback(
     async (decisionId: string, decision: PermissionDecision): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || closed || (kind !== 'secret' && kind !== 'work')) return false
+      if (signal === undefined || signal.aborted || closed || !isResolvableKind(kind)) return false
       try {
-        const { status } =
-          kind === 'work'
-            ? await resolveWorkPermission(id, decisionId, decision, signal)
-            : await resolveSecretPermission(id, decisionId, decision, signal)
+        const resolve = kind === 'work' ? resolveWorkPermission : resolveSecretPermission
+        const { status } = await resolve(id, decisionId, decision, signal)
         if (signal.aborted) return false
         if (status === 'resolved' || status === 'already_resolved') return true
-        setNotice(status === 'unknown' ? STRINGS.errors.hosted.approvalUnavailable : STRINGS.errors.hosted.approvalOptionRejected)
+        setNotice(decisionStatusNotice(status))
         return false
       } catch (error) {
-        if (signal.aborted) return false
-        if (error instanceof HostedError && error.status === 401) setIdentity(null)
-        else if (error instanceof HostedError && error.status === 404 && useHosted.getState().active?.id === id) onClosed(id)
-        else setNotice(STRINGS.errors.hosted.sendApprovalDecision)
+        if (!signal.aborted) handlePermissionError(error, id, setIdentity, onClosed, setNotice)
         return false
       }
     },
@@ -69,7 +95,8 @@ export function useConversationDecisionActions({
   const selectModel = useCallback(
     async (modelId: string): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret')) return false
+      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret'))
+        return false
       try {
         if (kind === 'secret') await setSecretModel(id, modelId, signal)
         else await setWorkModel(id, modelId, signal)
@@ -86,7 +113,8 @@ export function useConversationDecisionActions({
   const selectEffort = useCallback(
     async (thoughtLevel: string): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret')) return false
+      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret'))
+        return false
       try {
         if (kind === 'secret') await setSecretEffort(id, thoughtLevel, signal)
         else await setWorkEffort(id, thoughtLevel, signal)
@@ -103,7 +131,8 @@ export function useConversationDecisionActions({
   const selectMode = useCallback(
     async (modeId: string): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
-      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret')) return false
+      if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret'))
+        return false
       try {
         if (kind === 'secret') await setSecretMode(id, modeId, signal)
         else await setWorkMode(id, modeId, signal)

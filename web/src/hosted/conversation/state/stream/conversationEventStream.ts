@@ -1,6 +1,6 @@
-import type { Ref } from '../conversationActionTypes'
-import type { SessionEvent } from '../../../types'
 import { STRINGS } from '../../../../strings'
+import type { SessionEvent } from '../../../types'
+import type { Ref } from '../conversationActionTypes'
 
 export type StreamApplyResult = 'applied' | 'stale' | 'gap'
 
@@ -57,7 +57,11 @@ export function openConversationEventStream({
   }
   stream.onerror = () => {
     if (!alive() || streamRef.current !== stream) return
-    setNotice((current) => (current === null || current === STRINGS.chat.conversation.reconnecting ? STRINGS.chat.conversation.reconnecting : current))
+    setNotice((current) =>
+      current === null || current === STRINGS.chat.conversation.reconnecting
+        ? STRINGS.chat.conversation.reconnecting
+        : current,
+    )
     probe()
     if (stream.readyState === EventSource.CLOSED) {
       if (streamRef.current === stream) streamRef.current = null
@@ -75,7 +79,14 @@ type PreviewStreamOptions = {
   acceptPreview: (value: unknown) => void
 }
 
-export function openConversationPreviewStream({ endpoint, enabled, streamRef, readyRef, alive, acceptPreview }: PreviewStreamOptions) {
+export function openConversationPreviewStream({
+  endpoint,
+  enabled,
+  streamRef,
+  readyRef,
+  alive,
+  acceptPreview,
+}: PreviewStreamOptions) {
   if (!alive() || !enabled) return
   streamRef.current?.close()
   const stream = new EventSource(`${endpoint}/preview`)
@@ -93,7 +104,14 @@ export function openConversationPreviewStream({ endpoint, enabled, streamRef, re
       streamRef.current = null
       window.setTimeout(() => {
         if (alive() && readyRef.current && streamRef.current === null) {
-          openConversationPreviewStream({ endpoint, enabled, streamRef, readyRef, alive, acceptPreview })
+          openConversationPreviewStream({
+            endpoint,
+            enabled,
+            streamRef,
+            readyRef,
+            alive,
+            acceptPreview,
+          })
         }
       }, 2000)
     }

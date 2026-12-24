@@ -1,6 +1,5 @@
-import type { FormDecision, FormView } from '../hosted/projection/formProjection'
 import type { PermissionDecision, PermissionStatus } from '../hosted/auth/permissions'
-import { STRINGS } from '../strings'
+import type { FormDecision, FormView } from '../hosted/projection/formProjection'
 import type {
   ModelSearchResult,
   SessionConfigChoice,
@@ -9,6 +8,7 @@ import type {
   SessionModel,
   WorkspaceFilesResult,
 } from '../hosted/types'
+import { STRINGS } from '../strings'
 
 export type Reply<T> = { status: number; data: T | null; error?: string | null }
 export type Summary = {
@@ -183,9 +183,15 @@ export type LocalApi = {
   release: (id: string) => Promise<Reply<null>>
   history: (id: string, before?: number) => Promise<Reply<HistoryPage>>
   events: (id: string, afterSeq: number) => Promise<Reply<SessionEvent[]>>
-  attention?: () => Promise<Reply<Array<{ type: string; kind?: string; id?: string; decision_id?: string }>>>
+  attention?: () => Promise<
+    Reply<Array<{ type: string; kind?: string; id?: string; decision_id?: string }>>
+  >
   form?: (id: string, decisionId: string) => Promise<Reply<FormView>>
-  decisions: (id: string) => Promise<Reply<Array<{ type: string; card?: { decision_id?: string; card?: { decision_id?: string } } }>>>
+  decisions: (
+    id: string,
+  ) => Promise<
+    Reply<Array<{ type: string; card?: { decision_id?: string; card?: { decision_id?: string } } }>>
+  >
   subscribeSession?: (
     id: string,
     afterSeq: number,
@@ -194,8 +200,16 @@ export type LocalApi = {
   ) => () => void
   prompt: (id: string, text: string) => Promise<Reply<PromptAccepted>>
   cancelTurn: (id: string, turnId: string) => Promise<Reply<{ requested: boolean }>>
-  resolvePermission: (id: string, decisionId: string, decision: PermissionDecision) => Promise<Reply<{ status: PermissionStatus }>>
-  resolveForm: (id: string, decisionId: string, decision: FormDecision) => Promise<Reply<{ status: PermissionStatus }>>
+  resolvePermission: (
+    id: string,
+    decisionId: string,
+    decision: PermissionDecision,
+  ) => Promise<Reply<{ status: PermissionStatus }>>
+  resolveForm: (
+    id: string,
+    decisionId: string,
+    decision: FormDecision,
+  ) => Promise<Reply<{ status: PermissionStatus }>>
   switchHarness: (id: string, harness: string) => Promise<Reply<unknown>>
   controls: (id: string) => Promise<Reply<SessionControls>>
   searchModels: (id: string, query: string) => Promise<Reply<ModelSearchResult>>
@@ -206,7 +220,12 @@ export type LocalApi = {
   startLogin: (harness: string) => Promise<Reply<LoginPoll>>
   pollLogin: (harness: string, attemptId: string) => Promise<Reply<LoginPoll>>
   notify: (title: string, body: string) => Promise<boolean>
-  bridgeConnect: (sessionId: string, harness: string, hostOrigin: string, token: string) => Promise<{ ok: boolean; error: string | null }>
+  bridgeConnect: (
+    sessionId: string,
+    harness: string,
+    hostOrigin: string,
+    token: string,
+  ) => Promise<{ ok: boolean; error: string | null }>
   bridgeDisconnect: (sessionId: string) => Promise<boolean>
   bridgeStatus: (sessionId: string) => Promise<boolean>
 }

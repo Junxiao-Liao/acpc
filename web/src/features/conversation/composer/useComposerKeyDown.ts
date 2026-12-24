@@ -1,5 +1,4 @@
-import type { KeyboardEvent } from 'react'
-import type { Dispatch, SetStateAction } from 'react'
+import type { Dispatch, KeyboardEvent, SetStateAction } from 'react'
 
 import { coarsePointer } from './composerCompletionUtils'
 
@@ -12,6 +11,37 @@ type ComposerKeyDownOptions = {
   dismissCompletion: () => void
 }
 
+function handleCompletionKeyDown(
+  event: KeyboardEvent<HTMLTextAreaElement>,
+  completionCount: number,
+  setSelected: Dispatch<SetStateAction<number>>,
+  activateCompletion: (send: boolean) => void,
+  dismissCompletion: () => void,
+): boolean {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    dismissCompletion()
+    return true
+  }
+  if (completionCount > 0 && event.key === 'ArrowUp') {
+    event.preventDefault()
+    setSelected((current) => Math.max(0, current - 1))
+    return true
+  }
+  if (completionCount > 0 && event.key === 'ArrowDown') {
+    event.preventDefault()
+    setSelected((current) => Math.min(completionCount - 1, current + 1))
+    return true
+  }
+  if ((event.key === 'Tab' || event.key === 'Enter') && !event.shiftKey) {
+    event.preventDefault()
+    activateCompletion(event.key === 'Enter')
+    return true
+  }
+  return false
+}
+
 export function useComposerKeyDown({
   completionKind,
   completionCount,
@@ -21,37 +51,21 @@ export function useComposerKeyDown({
   dismissCompletion,
 }: ComposerKeyDownOptions) {
   return (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (completionKind !== undefined && !composing && !event.nativeEvent.isComposing) {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        dismissCompletion()
-        return
-      }
-      if (completionCount > 0) {
-        if (event.key === 'ArrowUp') {
-          event.preventDefault()
-          setSelected((current) => Math.max(0, current - 1))
-          return
-        }
-        if (event.key === 'ArrowDown') {
-          event.preventDefault()
-          setSelected((current) => Math.min(completionCount - 1, current + 1))
-          return
-        }
-      }
-      if (event.key === 'Tab' && !event.shiftKey) {
-        event.preventDefault()
-        activateCompletion(false)
-        return
-      }
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault()
-        activateCompletion(true)
-        return
-      }
+    const activeComposition = composing || event.nativeEvent.isComposing
+    if (
+      completionKind !== undefined &&
+      !activeComposition &&
+      handleCompletionKeyDown(
+        event,
+        completionCount,
+        setSelected,
+        activateCompletion,
+        dismissCompletion,
+      )
+    ) {
+      return
     }
-    if (event.key !== 'Enter' || event.shiftKey || composing || event.nativeEvent.isComposing || coarsePointer()) return
+    if (event.key !== 'Enter' || event.shiftKey || activeComposition || coarsePointer()) return
     event.preventDefault()
     event.currentTarget.form?.requestSubmit()
   }

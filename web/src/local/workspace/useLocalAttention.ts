@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-
-import type { Summary } from '../api'
 import { STRINGS } from '../../strings'
+import type { Summary } from '../api'
 
 export type LocalAttentionItem = { type: string; kind?: string; id?: string; decision_id?: string }
 
@@ -27,7 +26,10 @@ export function useLocalAttention({
   const [attentionCount, setAttentionCount] = useState(0)
   const [attentionItems, setAttentionItems] = useState<LocalAttentionItem[]>([])
   const [attentionChooserOpen, setAttentionChooserOpen] = useState(false)
-  const [attentionFocus, setAttentionFocus] = useState<{ sessionId: string; decisionId: string } | null>(null)
+  const [attentionFocus, setAttentionFocus] = useState<{
+    sessionId: string
+    decisionId: string
+  } | null>(null)
 
   const refreshAttention = useCallback(async (): Promise<LocalAttentionItem[]> => {
     const attention = api?.attention
@@ -43,23 +45,33 @@ export function useLocalAttention({
     return []
   }, [api])
 
-  const openAttention = useCallback(async (decisionId?: string) => {
-    const items = await refreshAttention()
-    const reachable = items.filter((entry) => typeof entry.id === 'string' && sessions?.some((session) => session.id === entry.id))
-    const item = decisionId === undefined
-      ? reachable[0]
-      : reachable.find((entry) => entry.decision_id === decisionId)
-    if (item?.id !== undefined && typeof item.decision_id === 'string') {
-      setAttentionFocus({ sessionId: item.id, decisionId: item.decision_id })
-      selectSession(item.id)
-      setAttentionChooserOpen(false)
-      closeNavigation()
-    } else setNotice(STRINGS.works.localWorkspace.requestNoLongerPending)
-  }, [closeNavigation, refreshAttention, selectSession, sessions, setNotice])
+  const openAttention = useCallback(
+    async (decisionId?: string) => {
+      const items = await refreshAttention()
+      const reachable = items.filter(
+        (entry) =>
+          typeof entry.id === 'string' && sessions?.some((session) => session.id === entry.id),
+      )
+      const item =
+        decisionId === undefined
+          ? reachable[0]
+          : reachable.find((entry) => entry.decision_id === decisionId)
+      if (item?.id !== undefined && typeof item.decision_id === 'string') {
+        setAttentionFocus({ sessionId: item.id, decisionId: item.decision_id })
+        selectSession(item.id)
+        setAttentionChooserOpen(false)
+        closeNavigation()
+      } else setNotice(STRINGS.works.localWorkspace.requestNoLongerPending)
+    },
+    [closeNavigation, refreshAttention, selectSession, sessions, setNotice],
+  )
 
   const openAttentionList = useCallback(async () => {
     const items = await refreshAttention()
-    const reachable = items.filter((entry) => typeof entry.id === 'string' && sessions?.some((session) => session.id === entry.id))
+    const reachable = items.filter(
+      (entry) =>
+        typeof entry.id === 'string' && sessions?.some((session) => session.id === entry.id),
+    )
     if (reachable.length === 0) setNotice(STRINGS.works.localWorkspace.noPendingRequests)
     else if (reachable.length === 1) void openAttention(reachable[0].decision_id)
     else setAttentionChooserOpen(true)
@@ -89,17 +101,20 @@ export function useLocalAttention({
     const subscriptions: Array<() => void> = []
     for (const id of activeIds) {
       if (id === selectedId) continue
-      void api.history(id).then((reply) => {
-        if (dead || reply.status < 200 || reply.status >= 300 || reply.data === null) return
-        const unsubscribe = subscribeSession(
-          id,
-          reply.data.head,
-          () => void refreshAttention(),
-          () => {},
-        )
-        if (dead) unsubscribe()
-        else subscriptions.push(unsubscribe)
-      }).catch(() => {})
+      void api
+        .history(id)
+        .then((reply) => {
+          if (dead || reply.status < 200 || reply.status >= 300 || reply.data === null) return
+          const unsubscribe = subscribeSession(
+            id,
+            reply.data.head,
+            () => void refreshAttention(),
+            () => {},
+          )
+          if (dead) unsubscribe()
+          else subscriptions.push(unsubscribe)
+        })
+        .catch(() => {})
     }
     return () => {
       dead = true

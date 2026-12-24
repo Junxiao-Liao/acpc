@@ -1,11 +1,3 @@
-export type {
-  WorkerActivity,
-  WorkerMessage,
-  WorkerNode,
-  WorkerStatus,
-  WorkerTreeRow,
-  WorkerUsage,
-} from './types'
 export { createWorkerProjector } from './projection'
 export {
   latestWorkerActivity,
@@ -15,3 +7,11 @@ export {
   workerTreeRows,
   workerUsageLabel,
 } from './tree'
+export type {
+  WorkerActivity,
+  WorkerMessage,
+  WorkerNode,
+  WorkerStatus,
+  WorkerTreeRow,
+  WorkerUsage,
+} from './types'

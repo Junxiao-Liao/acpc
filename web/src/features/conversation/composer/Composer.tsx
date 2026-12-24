@@ -1,5 +1,5 @@
-import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
+import { useState } from 'react'
 
 import type { SessionCommand } from '../../../hosted/types'
 import { STRINGS } from '../../../strings'
@@ -109,9 +109,15 @@ export function Composer({
 
   return (
     <form className="composer" onSubmit={submit}>
-      <label className="composer-label" htmlFor="composer-message">{label}</label>
+      <label className="composer-label" htmlFor="composer-message">
+        {label}
+      </label>
       {control !== undefined && <div className="composer-control">{control}</div>}
-      {commandNotice !== '' && <p className="conversation-notice" role="status">{commandNotice}</p>}
+      {commandNotice !== '' && (
+        <p className="conversation-notice" role="status">
+          {commandNotice}
+        </p>
+      )}
       <div className="composer-row">
         <div className="composer-input-wrap">
           {completionKind === 'slash' && (
@@ -134,31 +140,62 @@ export function Composer({
               acceptFile={file.acceptFile}
             />
           )}
-          <textarea
-            ref={areaRef}
-            id="composer-message"
-            rows={2}
-            maxLength={3000}
-            value={draft}
-            placeholder={placeholder}
-            aria-autocomplete={completionKind === undefined ? undefined : 'list'}
-            aria-controls={completionKind === undefined ? undefined : listId}
-            aria-expanded={completionKind === undefined ? undefined : true}
-            aria-activedescendant={completionKind === undefined || completionCount === 0 ? undefined : `${listId}-${Math.min(selected, completionCount - 1)}`}
-            onChange={(event) => {
-              updateCursor(event.currentTarget)
-              setCommandNotice('')
-              setDraft(event.target.value)
-            }}
-            onSelect={(event) => updateCursor(event.currentTarget)}
-            onClick={(event) => updateCursor(event.currentTarget)}
-            onKeyDown={keyDown}
-            onCompositionStart={() => setComposing(true)}
-            onCompositionEnd={() => setComposing(false)}
-            disabled={disabled}
-          />
+          {completionKind === undefined ? (
+            <textarea
+              ref={areaRef}
+              id="composer-message"
+              rows={2}
+              maxLength={3000}
+              value={draft}
+              placeholder={placeholder}
+              onChange={(event) => {
+                updateCursor(event.currentTarget)
+                setCommandNotice('')
+                setDraft(event.target.value)
+              }}
+              onSelect={(event) => updateCursor(event.currentTarget)}
+              onClick={(event) => updateCursor(event.currentTarget)}
+              onKeyDown={keyDown}
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={() => setComposing(false)}
+              disabled={disabled}
+            />
+          ) : (
+            <textarea
+              ref={areaRef}
+              id="composer-message"
+              role="combobox"
+              rows={2}
+              maxLength={3000}
+              value={draft}
+              placeholder={placeholder}
+              aria-autocomplete="list"
+              aria-controls={listId}
+              aria-expanded={true}
+              aria-activedescendant={
+                completionCount === 0
+                  ? undefined
+                  : `${listId}-${Math.min(selected, completionCount - 1)}`
+              }
+              onChange={(event) => {
+                updateCursor(event.currentTarget)
+                setCommandNotice('')
+                setDraft(event.target.value)
+              }}
+              onSelect={(event) => updateCursor(event.currentTarget)}
+              onClick={(event) => updateCursor(event.currentTarget)}
+              onKeyDown={keyDown}
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={() => setComposing(false)}
+              disabled={disabled}
+            />
+          )}
         </div>
-        <button className="send-button" type="submit" disabled={disabled || sending || draft.trim() === ''}>
+        <button
+          className="send-button"
+          type="submit"
+          disabled={disabled || sending || draft.trim() === ''}
+        >
           {STRINGS.chat.composer.send}
         </button>
       </div>

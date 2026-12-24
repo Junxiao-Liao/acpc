@@ -1,9 +1,8 @@
 import type { Dispatch, FormEvent, RefObject, SetStateAction } from 'react'
-
+import { STRINGS } from '../../strings'
 import { createProject } from '../catalog/api'
 import type { Identity } from '../types'
 import { workspaceActionFailure } from './workspaceActionFailure'
-import { STRINGS } from '../../strings'
 
 type WorkspaceProjectActionsOptions = {
   lifetime: RefObject<AbortController | null>
@@ -56,7 +55,13 @@ export function useWorkspaceProjectActions({
       setProjectModel('')
       await reload()
     } catch (error) {
-      workspaceActionFailure(error, STRINGS.errors.hosted.createProject, signal, setIdentity, setCatalogNotice)
+      workspaceActionFailure(
+        error,
+        STRINGS.errors.hosted.createProject,
+        signal,
+        setIdentity,
+        setCatalogNotice,
+      )
     } finally {
       endPending()
     }

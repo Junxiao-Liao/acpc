@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-
+import { STRINGS } from '../../strings'
 import type { ModelSearchResult, SessionConfigChoice } from '../types'
 import { ModelSearchPopover } from './ModelSearchPopover'
-import { STRINGS } from '../../strings'
 
 type Props = {
   currentModel?: string
@@ -28,7 +27,16 @@ export function ModelSearchControl({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [result, setResult] = useState<ModelSearchResult | null>(null)
-  const [highlighted, setHighlighted] = useState(0)
+  const highlightKey = `${open}\0${query}\0${result?.matches.length ?? 0}`
+  const [highlightedState, setHighlightedState] = useState({ key: highlightKey, index: 0 })
+  const highlighted = highlightedState.key === highlightKey ? highlightedState.index : 0
+  const setHighlighted = (next: number | ((current: number) => number)) => {
+    setHighlightedState((current) => {
+      const base = current.key === highlightKey ? current.index : 0
+      const index = typeof next === 'function' ? next(base) : next
+      return { key: highlightKey, index }
+    })
+  }
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -50,7 +58,11 @@ export function ModelSearchControl({
         })
         .catch(() => {
           if (active) {
-            setResult({ guidance: STRINGS.errors.modelCatalogUnavailable, matches: [], total_available: 0 })
+            setResult({
+              guidance: STRINGS.errors.modelCatalogUnavailable,
+              matches: [],
+              total_available: 0,
+            })
           }
         })
         .finally(() => {
@@ -64,13 +76,10 @@ export function ModelSearchControl({
   }, [open, query, search])
 
   useEffect(() => {
-    setHighlighted(0)
-  }, [open, query, result?.matches.length])
-
-  useEffect(() => {
     if (!open) return
     const pointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && rootRef.current?.contains(event.target) !== true) setOpen(false)
+      if (event.target instanceof Node && rootRef.current?.contains(event.target) !== true)
+        setOpen(false)
     }
     document.addEventListener('pointerdown', pointerDown)
     return () => document.removeEventListener('pointerdown', pointerDown)
@@ -80,7 +89,9 @@ export function ModelSearchControl({
   const selectedIndex = Math.min(highlighted, Math.max(0, matches.length - 1))
   useEffect(() => {
     if (!open) return
-    rootRef.current?.querySelector('[data-highlighted="true"]')?.scrollIntoView({ block: 'nearest' })
+    rootRef.current
+      ?.querySelector(`#model-search-option-${selectedIndex}`)
+      ?.scrollIntoView({ block: 'nearest' })
   }, [open, selectedIndex])
   const currentEffortIndex = effortOptions.findIndex((option) => option.value === currentEffort)
 
@@ -110,9 +121,12 @@ export function ModelSearchControl({
 
   const cycleEffort = (direction: number) => {
     if (effortOptions.length === 0) return
-    const next = currentEffortIndex === -1
-      ? direction === 1 ? 0 : effortOptions.length - 1
-      : (currentEffortIndex + direction + effortOptions.length) % effortOptions.length
+    const next =
+      currentEffortIndex === -1
+        ? direction === 1
+          ? 0
+          : effortOptions.length - 1
+        : (currentEffortIndex + direction + effortOptions.length) % effortOptions.length
     void chooseEffort(effortOptions[next].value)
   }
 

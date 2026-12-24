@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-
+import { draftKey, useDraft } from '../../features/conversation/useDraft'
+import {
+  useProjectedWorkers,
+  useWorkerTreeRows,
+} from '../../features/conversation/useProjectedWorkers'
 import type { Artifact } from '../../hosted/artifacts/artifacts'
 import { projectSecretTurns } from '../../hosted/projection/turnProjection'
-import { draftKey, useDraft } from '../../features/conversation/useDraft'
-import { useProjectedWorkers, useWorkerTreeRows } from '../../features/conversation/useProjectedWorkers'
 import type { Harness } from '../api'
 import { useLocalConversationActions } from './useLocalConversationActions'
 import { useLocalConversationControlView } from './useLocalConversationControlView'
@@ -21,7 +23,14 @@ type LocalConversationViewOptions = {
   onResume: () => Promise<boolean>
 }
 
-export function useLocalConversationView({ id, active, busy, harnessSlug, harnesses, onResume }: LocalConversationViewOptions) {
+export function useLocalConversationView({
+  id,
+  active,
+  busy,
+  harnessSlug,
+  harnesses,
+  onResume,
+}: LocalConversationViewOptions) {
   const events = useLocalEvents(id)
   const draftId = draftKey('local', 'session', id)
   const [draft, setDraft] = useDraft(draftId)
@@ -31,37 +40,44 @@ export function useLocalConversationView({ id, active, busy, harnessSlug, harnes
   const [showBridge, setShowBridge] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [modelControlSignal, setModelControlSignal] = useState(0)
-  const [workerInspectorId, setWorkerInspectorId] = useState<string | null>(null)
+  const [workerInspectorState, setWorkerInspectorState] = useState<{
+    draftId: string
+    id: string | null
+  }>({ draftId, id: null })
+  const workerInspectorId =
+    workerInspectorState.draftId === draftId ? workerInspectorState.id : null
+  const setWorkerInspectorId = useCallback(
+    (nextId: string | null) => {
+      setWorkerInspectorState({ draftId, id: nextId })
+    },
+    [draftId],
+  )
   const [bridgeHost, setBridgeHost] = useState('')
   const [bridgeToken, setBridgeToken] = useState('')
   const [bridged, setBridged] = useState(false)
-  const {
-    showJump,
-    setShowJump,
-    scrollRef,
-    stickRef,
-    prependHeightRef,
-    saveScroll,
-  } = useLocalConversationScroll(draftId, events.ready, events.rows)
+  const { showJump, setShowJump, scrollRef, stickRef, prependHeightRef, saveScroll } =
+    useLocalConversationScroll(draftId, events.ready, events.rows)
   const { approvals, forms } = useLocalConversationDecisions(active, id, events.liveEvents)
   const turns = useMemo(() => projectSecretTurns(events.liveEvents), [events.liveEvents])
   const workers = useProjectedWorkers(events.workerEvents)
   const workerRows = useWorkerTreeRows(workers, id)
-  const inspectedWorker = workerInspectorId === null ? undefined : workers.find((worker) => worker.id === workerInspectorId)
-
-  useEffect(() => {
-    setWorkerInspectorId(null)
-  }, [draftId])
+  const inspectedWorker =
+    workerInspectorId === null
+      ? undefined
+      : workers.find((worker) => worker.id === workerInspectorId)
 
   const openArtifact = useCallback((artifact: Artifact) => {
     setShowDetails(false)
     setPreview(artifact)
   }, [])
 
-  const openWorker = useCallback((workerId: string) => {
-    setShowDetails(false)
-    setWorkerInspectorId(workerId)
-  }, [])
+  const openWorker = useCallback(
+    (workerId: string) => {
+      setShowDetails(false)
+      setWorkerInspectorId(workerId)
+    },
+    [setWorkerInspectorId],
+  )
 
   useEffect(() => {
     const api = window.acpcLocal
@@ -70,9 +86,12 @@ export function useLocalConversationView({ id, active, busy, harnessSlug, harnes
       return
     }
     let cancelled = false
-    void api.bridgeStatus(id).then((value) => {
-      if (!cancelled) setBridged(value === true)
-    }).catch(() => {})
+    void api
+      .bridgeStatus(id)
+      .then((value) => {
+        if (!cancelled) setBridged(value === true)
+      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-
+import { STRINGS } from '../../strings'
 import { useSheetDismiss } from '../useSheetDismiss'
 import type { WorkerNode } from './workers'
 import { workerElapsedLabel, workerUsageLabel } from './workers'
-import { STRINGS } from '../../strings'
 
 function tierLabel(tier: string): string {
   return STRINGS.chat.workerInspector.tierLabel(tier)
@@ -14,7 +13,19 @@ function statusLabel(worker: WorkerNode): string {
 }
 
 function activityText(text: string | undefined): string {
-  return text === undefined || text.trim() === '' ? STRINGS.chat.workerInspector.noDetailsRecorded : text
+  return text === undefined || text.trim() === ''
+    ? STRINGS.chat.workerInspector.noDetailsRecorded
+    : text
+}
+
+function keyWorkerMessages(messages: WorkerNode['messages']) {
+  const counts = new Map<string, number>()
+  return messages.map((message) => {
+    const base = `${message.direction}:${message.text.slice(0, 64)}`
+    const count = (counts.get(base) ?? 0) + 1
+    counts.set(base, count)
+    return { key: `${base}:${count}`, message }
+  })
 }
 
 export function WorkerInspectorSheet({
@@ -31,15 +42,32 @@ export function WorkerInspectorSheet({
   onClose: () => void
 }) {
   const closeRef = useRef<HTMLButtonElement>(null)
+  const layerRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   useSheetDismiss(onClose, closeRef)
+  useEffect(() => {
+    const layer = layerRef.current
+    if (layer === null) return
+    const handleClick = (event: MouseEvent) => {
+      if (event.target === layer) onCloseRef.current()
+    }
+    layer.addEventListener('click', handleClick)
+    return () => layer.removeEventListener('click', handleClick)
+  }, [])
   useEffect(() => {
     const sheet = sheetRef.current
     if (sheet === null) return
     const keydown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return
-      const focusable = [...sheet.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
-        .filter((element) => !element.hasAttribute('disabled') && element.getClientRects().length > 0)
+      const focusable = [
+        ...sheet.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter(
+        (element) => !element.hasAttribute('disabled') && element.getClientRects().length > 0,
+      )
       if (focusable.length === 0) {
         event.preventDefault()
         return
@@ -66,26 +94,42 @@ export function WorkerInspectorSheet({
     return () => window.clearInterval(timer)
   }, [worker.status])
   const parent = workers.find((candidate) => candidate.id === worker.parentId)
-  const parentTitle = parent?.title ?? (rootId !== undefined && worker.parentId === rootId ? STRINGS.common.roles.lead : undefined)
+  const parentTitle =
+    parent?.title ??
+    (rootId !== undefined && worker.parentId === rootId ? STRINGS.common.roles.lead : undefined)
   const usage = workerUsageLabel(worker)
-  const configuration = [worker.harness, worker.model, worker.effort].filter((part): part is string => part !== undefined && part !== '').join(STRINGS.common.separators.middleDot)
+  const configuration = [worker.harness, worker.model, worker.effort]
+    .filter((part): part is string => part !== undefined && part !== '')
+    .join(STRINGS.common.separators.middleDot)
   return (
-    <div className="worker-sheet-layer" role="presentation" onClick={(event) => {
-      if (event.target === event.currentTarget) onClose()
-    }}>
-      <aside ref={sheetRef} className="worker-sheet" role="dialog" aria-modal="true" aria-label={STRINGS.chat.workerInspector.ariaLabel(worker.title)}>
+    <div ref={layerRef} className="worker-sheet-layer">
+      <aside
+        ref={sheetRef}
+        className="worker-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={STRINGS.chat.workerInspector.ariaLabel(worker.title)}
+      >
         <header className="worker-sheet-header">
           <div>
             <span className="worker-tier-badge">{tierLabel(worker.tier)}</span>
             <h2>{worker.title}</h2>
             <p className="worker-sheet-meta">
               {statusLabel(worker)}
-              {worker.stopReason !== undefined ? STRINGS.chat.workerInspector.stopReason(worker.stopReason) : ''}
+              {worker.stopReason !== undefined
+                ? STRINGS.chat.workerInspector.stopReason(worker.stopReason)
+                : ''}
               {STRINGS.common.separators.middleDot}
               <span className="worker-elapsed">{workerElapsedLabel(worker, now)}</span>
             </p>
           </div>
-          <button ref={closeRef} type="button" className="quiet-button" aria-label={STRINGS.chat.workerInspector.closeAriaLabel} onClick={onClose}>
+          <button
+            ref={closeRef}
+            type="button"
+            className="quiet-button"
+            aria-label={STRINGS.chat.workerInspector.closeAriaLabel}
+            onClick={onClose}
+          >
             {STRINGS.common.actions.close}
           </button>
         </header>
@@ -93,7 +137,7 @@ export function WorkerInspectorSheet({
           <button
             type="button"
             className="quiet-button worker-parent-link"
-            onClick={() => parent !== undefined ? onOpenWorker(parent.id) : onClose()}
+            onClick={() => (parent !== undefined ? onOpenWorker(parent.id) : onClose())}
           >
             {STRINGS.chat.workerInspector.backToParent(parentTitle)}
           </button>
@@ -108,7 +152,9 @@ export function WorkerInspectorSheet({
           {worker.cwd !== undefined && (
             <>
               <dt>{STRINGS.chat.workerInspector.workingDirectory}</dt>
-              <dd><code>{worker.cwd}</code></dd>
+              <dd>
+                <code>{worker.cwd}</code>
+              </dd>
             </>
           )}
           {usage !== '' && (
@@ -120,24 +166,36 @@ export function WorkerInspectorSheet({
         </dl>
         <section className="worker-sheet-section" aria-label={STRINGS.chat.workerInspector.task}>
           <h3>{STRINGS.chat.workerInspector.task}</h3>
-          <p className="worker-copy">{worker.task !== '' ? worker.task : STRINGS.chat.workerInspector.noDispatchedTask}</p>
+          <p className="worker-copy">
+            {worker.task !== '' ? worker.task : STRINGS.chat.workerInspector.noDispatchedTask}
+          </p>
         </section>
-        <section className="worker-sheet-section" aria-label={STRINGS.chat.workerInspector.timeline}>
+        <section
+          className="worker-sheet-section"
+          aria-label={STRINGS.chat.workerInspector.timeline}
+        >
           <h3>{STRINGS.chat.workerInspector.timeline}</h3>
           {worker.messages.length === 0 ? (
             <p className="muted-block">{STRINGS.chat.workerInspector.noWorkerMessages}</p>
           ) : (
             <ol className="worker-timeline">
-              {worker.messages.map((message, index) => (
-                <li key={`${message.direction}-${index}`}>
-                  <span className="worker-message-direction">{message.direction === 'dispatch' ? STRINGS.chat.workerInspector.dispatched : STRINGS.chat.workerInspector.reported}</span>
+              {keyWorkerMessages(worker.messages).map(({ key, message }) => (
+                <li key={key}>
+                  <span className="worker-message-direction">
+                    {message.direction === 'dispatch'
+                      ? STRINGS.chat.workerInspector.dispatched
+                      : STRINGS.chat.workerInspector.reported}
+                  </span>
                   <p className="worker-copy">{message.text}</p>
                 </li>
               ))}
             </ol>
           )}
         </section>
-        <section className="worker-sheet-section" aria-label={STRINGS.chat.workerInspector.liveActivity}>
+        <section
+          className="worker-sheet-section"
+          aria-label={STRINGS.chat.workerInspector.liveActivity}
+        >
           <h3>{STRINGS.chat.workerInspector.liveActivity}</h3>
           {worker.activities.length === 0 ? (
             <p className="muted-block">{STRINGS.chat.workerInspector.noStreamedActivity}</p>
@@ -147,7 +205,9 @@ export function WorkerInspectorSheet({
                 <li key={activity.id}>
                   <div className="worker-activity-head">
                     <strong>{activity.title}</strong>
-                    {activity.status !== undefined && <span className="activity-status">{activity.status}</span>}
+                    {activity.status !== undefined && (
+                      <span className="activity-status">{activity.status}</span>
+                    )}
                   </div>
                   {activity.text !== undefined && activity.text.trim() !== '' && (
                     <pre className="worker-activity-text">{activityText(activity.text)}</pre>
@@ -159,7 +219,9 @@ export function WorkerInspectorSheet({
         </section>
         <section className="worker-sheet-section" aria-label={STRINGS.chat.workerInspector.report}>
           <h3>{STRINGS.chat.workerInspector.report}</h3>
-          <p className="worker-copy">{worker.report !== '' ? worker.report : STRINGS.chat.workerInspector.noReportYet}</p>
+          <p className="worker-copy">
+            {worker.report !== '' ? worker.report : STRINGS.chat.workerInspector.noReportYet}
+          </p>
         </section>
       </aside>
     </div>

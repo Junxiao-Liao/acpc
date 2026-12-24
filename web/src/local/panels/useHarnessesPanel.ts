@@ -1,15 +1,10 @@
 import { useEffect, useState } from 'react'
-
-import type {
-  Harness,
-  RegistryCatalogSnapshot,
-  SessionModel,
-} from '../api'
-import { deriveHarnessId, formatCommandLine } from './harnessFormHelpers'
-import { useHarnessRegistryActions } from './useHarnessRegistryActions'
-import { useHarnessProbeActions } from './useHarnessProbeActions'
-import { useHarnessFormActions } from './useHarnessFormActions'
 import { STRINGS } from '../../strings'
+import type { Harness, RegistryCatalogSnapshot, SessionModel } from '../api'
+import { deriveHarnessId, formatCommandLine } from './harnessFormHelpers'
+import { useHarnessFormActions } from './useHarnessFormActions'
+import { useHarnessProbeActions } from './useHarnessProbeActions'
+import { useHarnessRegistryActions } from './useHarnessRegistryActions'
 
 export type PendingConsent = {
   id: string
@@ -26,7 +21,11 @@ type HarnessesPanelOptions = {
   onChanged: () => Promise<void>
 }
 
-function visibleRegistryItems(catalog: RegistryCatalogSnapshot, harnesses: Harness[], filter: string) {
+function visibleRegistryItems(
+  catalog: RegistryCatalogSnapshot,
+  harnesses: Harness[],
+  filter: string,
+) {
   const query = filter.trim().toLowerCase()
   return catalog.agents
     .filter((agent) => !harnesses.some((existing) => existing.id === agent.id))
@@ -39,15 +38,22 @@ function visibleRegistryItems(catalog: RegistryCatalogSnapshot, harnesses: Harne
     )
 }
 
-function modelOptionsForForm(harnesses: Harness[], editingId: string | null, probedModels: SessionModel[]) {
+function modelOptionsForForm(
+  harnesses: Harness[],
+  editingId: string | null,
+  probedModels: SessionModel[],
+) {
   return probedModels.length > 0
     ? probedModels
-    : harnesses.find((item) => item.id === editingId)?.models ?? []
+    : (harnesses.find((item) => item.id === editingId)?.models ?? [])
 }
 
 export function useHarnessesPanel({ harnesses, onChanged }: HarnessesPanelOptions) {
   const api = window.acpcLocal
-  const [catalog, setCatalog] = useState<RegistryCatalogSnapshot>({ synced_at_ms: null, agents: [] })
+  const [catalog, setCatalog] = useState<RegistryCatalogSnapshot>({
+    synced_at_ms: null,
+    agents: [],
+  })
   const [filter, setFilter] = useState('')
   const [pendingConsent, setPendingConsent] = useState<PendingConsent | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -65,11 +71,12 @@ export function useHarnessesPanel({ harnesses, onChanged }: HarnessesPanelOption
   const busy = busyAction !== null
 
   useEffect(() => {
-    if (api === undefined) return
-    void api.registryCatalog().then((reply) => {
+    const localApi = window.acpcLocal
+    if (localApi === undefined) return
+    void localApi.registryCatalog().then((reply) => {
       if (reply.status === 200 && reply.data !== null) setCatalog(reply.data)
     })
-  }, [api])
+  }, [])
 
   const resetForm = () => {
     setEditingId(null)
@@ -90,32 +97,40 @@ export function useHarnessesPanel({ harnesses, onChanged }: HarnessesPanelOption
     setCommandLine(formatCommandLine(item.command, item.args))
     setDefaultModel(item.default_model ?? '')
     setProbedModels(item.models ?? [])
-    setEnvText(Object.entries(item.env).map(([key, value]) => `${key}=${value}`).join('\n'))
+    setEnvText(
+      Object.entries(item.env)
+        .map(([key, value]) => `${key}=${value}`)
+        .join('\n'),
+    )
     setLoginText(item.login ? formatCommandLine(item.login.command, item.login.args) : '')
     setConsumerSub(item.consumer_subscription)
-    setShowAdvanced(Object.keys(item.env).length > 0 || item.login !== null || item.consumer_subscription)
+    setShowAdvanced(
+      Object.keys(item.env).length > 0 || item.login !== null || item.consumer_subscription,
+    )
     setProbeStatus('')
     setStatus(STRINGS.settings.harnesses.editing(item.id))
   }
 
-  const { syncOfficialRegistry, saveResolvedAgent, handleRegistryPick } = useHarnessRegistryActions({
-    api,
-    busy,
-    onChanged,
-    setCatalog,
-    setPendingConsent,
-    setEditingId,
-    setIdOverride,
-    setCommandLine,
-    setDefaultModel,
-    setProbedModels,
-    setEnvText,
-    setLoginText,
-    setConsumerSub,
-    setShowAdvanced,
-    setStatus,
-    setBusyAction,
-  })
+  const { syncOfficialRegistry, saveResolvedAgent, handleRegistryPick } = useHarnessRegistryActions(
+    {
+      api,
+      busy,
+      onChanged,
+      setCatalog,
+      setPendingConsent,
+      setEditingId,
+      setIdOverride,
+      setCommandLine,
+      setDefaultModel,
+      setProbedModels,
+      setEnvText,
+      setLoginText,
+      setConsumerSub,
+      setShowAdvanced,
+      setStatus,
+      setBusyAction,
+    },
+  )
   const { probeConfigured, probeForm } = useHarnessProbeActions({
     api,
     busy,

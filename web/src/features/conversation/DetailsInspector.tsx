@@ -1,10 +1,9 @@
 import { useRef } from 'react'
-
-import { useSheetDismiss } from '../useSheetDismiss'
 import { UsageBadge } from '../../hosted/conversation/UsageBadge'
+import { STRINGS } from '../../strings'
+import { useSheetDismiss } from '../useSheetDismiss'
 import type { SessionEvent } from './types'
 import type { WorkerNode } from './workers'
-import { STRINGS } from '../../strings'
 
 export function DetailsInspector({
   events,
@@ -32,8 +31,13 @@ export function DetailsInspector({
         <ul className="nav-list">
           {workers.map((worker) => (
             <li key={worker.id} className="muted-block">
-              <strong>{worker.title}</strong>{STRINGS.chat.details.statusSummary(worker.status, worker.summary)}
-              {worker.effort !== undefined && <span className="muted-inline">{STRINGS.chat.details.effortSuffix(worker.effort)}</span>}
+              <strong>{worker.title}</strong>
+              {STRINGS.chat.details.statusSummary(worker.status, worker.summary)}
+              {worker.effort !== undefined && (
+                <span className="muted-inline">
+                  {STRINGS.chat.details.effortSuffix(worker.effort)}
+                </span>
+              )}
             </li>
           ))}
         </ul>

@@ -1,6 +1,6 @@
+import { STRINGS } from '../../strings'
 import type { Harness } from '../api'
 import { formatCommandLine } from './harnessFormHelpers'
-import { STRINGS } from '../../strings'
 
 type HarnessCardProps = {
   item: Harness
@@ -11,19 +11,31 @@ type HarnessCardProps = {
   removeHarness: (id: string) => Promise<void>
 }
 
-export function HarnessCard({ item, busy, busyAction, probeConfigured, loadForEdit, removeHarness }: HarnessCardProps) {
+export function HarnessCard({
+  item,
+  busy,
+  busyAction,
+  probeConfigured,
+  loadForEdit,
+  removeHarness,
+}: HarnessCardProps) {
   return (
     <li className="panel-header-row">
       <span>
-        <strong>{item.id}</strong>{' '}
-        <code>{formatCommandLine(item.command, item.args)}</code>{' '}
+        <strong>{item.id}</strong> <code>{formatCommandLine(item.command, item.args)}</code>{' '}
         <span className="badge-inline">
-          {item.default_model ? STRINGS.settings.harnesses.modelBadge(item.default_model) : STRINGS.settings.harnesses.agentDefault}
+          {item.default_model
+            ? STRINGS.settings.harnesses.modelBadge(item.default_model)
+            : STRINGS.settings.harnesses.agentDefault}
         </span>
         {item.models && item.models.length > 0 && (
-          <span className="muted-inline">{STRINGS.settings.harnesses.modelCountSuffix(item.models.length)}</span>
+          <span className="muted-inline">
+            {STRINGS.settings.harnesses.modelCountSuffix(item.models.length)}
+          </span>
         )}
-        {item.consumer_subscription && <span className="muted-inline">{STRINGS.settings.harnesses.consumerSub}</span>}
+        {item.consumer_subscription && (
+          <span className="muted-inline">{STRINGS.settings.harnesses.consumerSub}</span>
+        )}
       </span>
       <span className="secret-tools">
         <button
@@ -32,7 +44,9 @@ export function HarnessCard({ item, busy, busyAction, probeConfigured, loadForEd
           disabled={busy}
           onClick={() => void probeConfigured(item)}
         >
-          {busyAction === `probe:${item.id}` ? STRINGS.settings.harnesses.probing : STRINGS.settings.harnesses.testProbe}
+          {busyAction === `probe:${item.id}`
+            ? STRINGS.settings.harnesses.probing
+            : STRINGS.settings.harnesses.testProbe}
         </button>
         <button
           type="button"

@@ -9,12 +9,31 @@ test('secret chat forms render typed fields and post exact wire values', async (
     kind: 'elicitation_requested',
     card: { decision_id: decisionId, message: '<b>Ordinary details</b>' },
   }
-  const resolved = { logical_session_id: secret.id, seq: 2, kind: 'elicitation_resolved', decision_id: decisionId }
+  const resolved = {
+    logical_session_id: secret.id,
+    seq: 2,
+    kind: 'elicitation_resolved',
+    decision_id: decisionId,
+  }
   const view = {
     card: { decision_id: decisionId, message: '<b>Ordinary details</b>' },
     fields: [
-      { name: 'choice', kind: 'string', required: true, title: 'Approach', options: [], choices: [{ value: 'wire-value', label: 'Friendly label' }] },
-      { name: 'flag', kind: 'boolean', required: true, title: 'Enable flag', options: [], choices: [] },
+      {
+        name: 'choice',
+        kind: 'string',
+        required: true,
+        title: 'Approach',
+        options: [],
+        choices: [{ value: 'wire-value', label: 'Friendly label' }],
+      },
+      {
+        name: 'flag',
+        kind: 'boolean',
+        required: true,
+        title: 'Enable flag',
+        options: [],
+        choices: [],
+      },
       { name: 'count', kind: 'integer', required: true, title: 'Count', options: [], choices: [] },
       {
         name: 'tags',
@@ -27,7 +46,14 @@ test('secret chat forms render typed fields and post exact wire values', async (
           { value: 'wire-b', label: 'Beta' },
         ],
       },
-      { name: 'optional', kind: 'string', required: false, title: 'Extra detail', options: [], choices: [] },
+      {
+        name: 'optional',
+        kind: 'string',
+        required: false,
+        title: 'Extra detail',
+        options: [],
+        choices: [],
+      },
       { name: 'note', kind: 'string', required: true, title: 'Note', options: [], choices: [] },
     ],
   }
@@ -38,40 +64,58 @@ test('secret chat forms render typed fields and post exact wire values', async (
     releaseStream = resolve
   })
   let firstStream = true
+  const fulfillStream = async (route: import('@playwright/test').Route) => {
+    if (!firstStream)
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'retry: 60000\n: heartbeat\n\n',
+      })
+    firstStream = false
+    await streamReady
+    const body = `retry: 60000\nid: 2\nevent: session_event\ndata: ${JSON.stringify(resolved)}\n\n`
+    return route.fulfill({ contentType: 'text/event-stream', body })
+  }
+  const fulfillForm = (route: import('@playwright/test').Route) => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill(formOpen ? { json: view } : { status: 404 })
+    }
+    decisions.push(route.request().postDataJSON())
+    if (decisions.length === 1) return route.fulfill({ json: { status: 'invalid' } })
+    formOpen = false
+    return route.fulfill({ json: { status: 'resolved' } })
+  }
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'reader@example.test' } })
-    if (url.pathname === '/api/cloud/projects') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST') {
+    if (url.pathname === '/api/auth/session')
+      return route.fulfill({ json: { email: 'reader@example.test' } })
+    if (url.pathname === '/api/cloud/projects' || url.pathname === '/api/cloud/chats')
+      return route.fulfill({ json: [] })
+    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST')
       return route.fulfill({ json: { id: secret.id } })
-    }
     if (url.pathname === `/api/secret-chats/${secret.id}/events`) {
       const after = Number(url.searchParams.get('after_seq') ?? 0)
-      return route.fulfill({ json: [requested, resolved].filter((entry) => entry.seq > after && (entry.seq === 1 || !formOpen)) })
+      return route.fulfill({
+        json: [requested, resolved].filter(
+          (entry) => entry.seq > after && (entry.seq === 1 || !formOpen),
+        ),
+      })
     }
-    if (url.pathname === `/api/secret-chats/${secret.id}/stream`) {
-      if (firstStream) {
-        firstStream = false
-        await streamReady
-        const body = 'retry: 60000\n' + `id: 2\nevent: session_event\ndata: ${JSON.stringify(resolved)}\n\n`
-        return route.fulfill({ contentType: 'text/event-stream', body })
-      }
-      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
-    }
-    if (url.pathname === `/api/secret-chats/${secret.id}/forms/${decisionId}`) {
-      if (route.request().method() === 'GET') {
-        return formOpen ? route.fulfill({ json: view }) : route.fulfill({ status: 404 })
-      }
-      decisions.push(route.request().postDataJSON())
-      if (decisions.length === 1) return route.fulfill({ json: { status: 'invalid' } })
-      formOpen = false
-      return route.fulfill({ json: { status: 'resolved' } })
-    }
+    if (url.pathname === `/api/secret-chats/${secret.id}/stream`) return fulfillStream(route)
+    if (url.pathname === `/api/secret-chats/${secret.id}/forms/${decisionId}`)
+      return fulfillForm(route)
     return route.fulfill({ status: 404 })
   })
 
-  const expected = { action: 'accept', content: { choice: 'wire-value', flag: false, count: 0, tags: ['wire-a', 'wire-b'], note: 'browser-answer' } }
+  const expected = {
+    action: 'accept',
+    content: {
+      choice: 'wire-value',
+      flag: false,
+      count: 0,
+      tags: ['wire-a', 'wire-b'],
+      note: 'browser-answer',
+    },
+  }
   try {
     await page.goto('/')
     await page.getByText('More actions').click()

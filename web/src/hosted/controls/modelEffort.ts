@@ -1,6 +1,6 @@
+import { STRINGS } from '../../strings'
 import { record } from '../projection/activityProjection'
 import type { SessionConfigChoice, SessionControls, SessionEvent } from '../types'
-import { STRINGS } from '../../strings'
 
 export type ThoughtLevelControl = {
   current?: string
@@ -8,10 +8,26 @@ export type ThoughtLevelControl = {
 }
 
 export const CLIENT_MODE_OPTIONS: SessionConfigChoice[] = [
-  { value: 'manual', name: STRINGS.settings.executionModes.manual.name, description: STRINGS.settings.executionModes.manual.description },
-  { value: 'allow_edits', name: STRINGS.settings.executionModes.allowEdits.name, description: STRINGS.settings.executionModes.allowEdits.description },
-  { value: 'auto', name: STRINGS.settings.executionModes.auto.name, description: STRINGS.settings.executionModes.auto.description },
-  { value: 'bypass', name: STRINGS.settings.executionModes.bypass.name, description: STRINGS.settings.executionModes.bypass.description },
+  {
+    value: 'manual',
+    name: STRINGS.settings.executionModes.manual.name,
+    description: STRINGS.settings.executionModes.manual.description,
+  },
+  {
+    value: 'allow_edits',
+    name: STRINGS.settings.executionModes.allowEdits.name,
+    description: STRINGS.settings.executionModes.allowEdits.description,
+  },
+  {
+    value: 'auto',
+    name: STRINGS.settings.executionModes.auto.name,
+    description: STRINGS.settings.executionModes.auto.description,
+  },
+  {
+    value: 'bypass',
+    name: STRINGS.settings.executionModes.bypass.name,
+    description: STRINGS.settings.executionModes.bypass.description,
+  },
 ]
 
 type ModeChoiceCarrier = SessionControls & { mode_choices?: SessionConfigChoice[] }
@@ -19,11 +35,16 @@ type ModeChoiceCarrier = SessionControls & { mode_choices?: SessionConfigChoice[
 export function modeControl(controls: SessionControls | undefined): ThoughtLevelControl {
   const resolved = (controls as ModeChoiceCarrier | undefined)?.mode_choices
   if (Array.isArray(resolved) && resolved.length > 0) {
-    const option = (controls?.config_options ?? []).find((item) => item.category === 'mode' && item.kind.type === 'select')
-    const current = option !== undefined && option.kind.type === 'select' ? option.kind.current_value : undefined
+    const option = (controls?.config_options ?? []).find(
+      (item) => item.category === 'mode' && item.kind.type === 'select',
+    )
+    const current =
+      option !== undefined && option.kind.type === 'select' ? option.kind.current_value : undefined
     return { current, options: resolved }
   }
-  const option = (controls?.config_options ?? []).find((item) => item.category === 'mode' && item.kind.type === 'select')
+  const option = (controls?.config_options ?? []).find(
+    (item) => item.category === 'mode' && item.kind.type === 'select',
+  )
   if (option !== undefined && option.kind.type === 'select' && option.kind.options.length > 0) {
     return { current: option.kind.current_value, options: option.kind.options }
   }
@@ -44,12 +65,17 @@ export function controlsWithMode(controls: SessionControls, modeId: string): Ses
 }
 
 export function thoughtLevelControl(controls: SessionControls | undefined): ThoughtLevelControl {
-  const option = (controls?.config_options ?? []).find((item) => item.category === 'thought_level' && item.kind.type === 'select')
+  const option = (controls?.config_options ?? []).find(
+    (item) => item.category === 'thought_level' && item.kind.type === 'select',
+  )
   if (option === undefined || option.kind.type !== 'select') return { options: [] }
   return { current: option.kind.current_value, options: option.kind.options }
 }
 
-export function controlsWithThoughtLevel(controls: SessionControls, thoughtLevel: string): SessionControls {
+export function controlsWithThoughtLevel(
+  controls: SessionControls,
+  thoughtLevel: string,
+): SessionControls {
   return {
     ...controls,
     config_options: (controls.config_options ?? []).map((option) => {
@@ -60,54 +86,73 @@ export function controlsWithThoughtLevel(controls: SessionControls, thoughtLevel
 }
 
 function scopedRoot(event: SessionEvent, logicalId: string | undefined): boolean {
-  return typeof event.session_id !== 'string' || event.session_id === '' || event.session_id === logicalId
+  return (
+    typeof event.session_id !== 'string' ||
+    event.session_id === '' ||
+    event.session_id === logicalId
+  )
 }
 
-function collectConfigChoices(items: readonly unknown[], inheritedGroup?: string, out: SessionConfigChoice[] = []): SessionConfigChoice[] {
+function firstNonEmptyString(...values: unknown[]): string | undefined {
+  return values.find((value): value is string => typeof value === 'string' && value !== '')
+}
+
+function firstString(...values: unknown[]): string | undefined {
+  return values.find((value): value is string => typeof value === 'string')
+}
+
+function choiceFromItem(
+  item: Record<string, unknown>,
+  group: string | undefined,
+  out: SessionConfigChoice[],
+): SessionConfigChoice | null {
+  const choiceValue = firstNonEmptyString(item.value, item.modelId, item.id)
+  if (choiceValue === undefined || out.some((choice) => choice.value === choiceValue)) return null
+  const name = firstNonEmptyString(item.name) ?? choiceValue
+  const description = firstNonEmptyString(item.description)
+  return {
+    value: choiceValue,
+    name,
+    ...(description !== undefined ? { description } : {}),
+    ...(group !== undefined ? { group } : {}),
+  }
+}
+
+function collectConfigChoices(
+  items: readonly unknown[],
+  inheritedGroup?: string,
+  out: SessionConfigChoice[] = [],
+): SessionConfigChoice[] {
   for (const value of items) {
     const item = record(value)
     if (item === null) continue
     const nested = Array.isArray(item.options) ? item.options : undefined
-    const ownGroup = typeof item.groupId === 'string' && item.groupId !== ''
-      ? item.groupId
-      : typeof item.group === 'string' && item.group !== ''
-        ? item.group
-        : nested !== undefined && typeof item.name === 'string' && item.name !== ''
-          ? item.name
-          : undefined
-    const group = ownGroup ?? inheritedGroup
+    const group =
+      firstNonEmptyString(item.groupId, item.group, nested !== undefined ? item.name : undefined) ??
+      inheritedGroup
     if (nested !== undefined) {
       collectConfigChoices(nested, group, out)
       continue
     }
-    const choiceValue = typeof item.value === 'string'
-      ? item.value
-      : typeof item.modelId === 'string'
-        ? item.modelId
-        : typeof item.id === 'string'
-          ? item.id
-          : undefined
-    if (choiceValue === undefined || choiceValue === '' || out.some((choice) => choice.value === choiceValue)) continue
-    const name = typeof item.name === 'string' && item.name !== '' ? item.name : choiceValue
-    const description = typeof item.description === 'string' && item.description !== '' ? item.description : undefined
-    out.push({ value: choiceValue, name, ...(description !== undefined ? { description } : {}), ...(group !== undefined ? { group } : {}) })
+    const choice = choiceFromItem(item, group, out)
+    if (choice !== null) out.push(choice)
   }
   return out
 }
 
-function categoryOption(value: unknown, category: string): { current?: string; options?: SessionConfigChoice[] } | undefined {
+function categoryOption(
+  value: unknown,
+  category: string,
+): { current?: string; options?: SessionConfigChoice[] } | undefined {
   const option = record(value)
   if (option?.category !== category) return undefined
   const kind = record(option.kind)
-  const current = typeof option.currentValue === 'string'
-    ? option.currentValue
-    : typeof option.current_value === 'string'
-      ? option.current_value
-      : typeof kind?.current_value === 'string'
-        ? kind.current_value
-        : typeof kind?.currentValue === 'string'
-          ? kind.currentValue
-          : undefined
+  const current = firstString(
+    option.currentValue,
+    option.current_value,
+    kind?.current_value,
+    kind?.currentValue,
+  )
   const rawOptions = Array.isArray(option.options)
     ? option.options
     : Array.isArray(kind?.options)
@@ -122,73 +167,113 @@ function configOptions(update: Record<string, unknown>): unknown[] | undefined {
   return undefined
 }
 
-export function liveControlValues(events: readonly SessionEvent[], logicalId?: string): {
+type LiveControlsAccumulator = {
+  model?: string
+  effort?: string
+  effortOptions?: SessionConfigChoice[]
+  effortSeen: boolean
+  mode?: string
+  modeOptions?: SessionConfigChoice[]
+  modeSeen: boolean
+}
+
+function applyModelUpdate(state: LiveControlsAccumulator, update: Record<string, unknown>) {
+  if (update.sessionUpdate !== 'current_model_update' || state.model !== undefined) return
+  state.model = firstString(
+    update.currentModelId,
+    update.modelId,
+    update.current_model_id,
+    record(update.models)?.currentModelId,
+  )
+}
+
+function applyModeUpdate(state: LiveControlsAccumulator, update: Record<string, unknown>) {
+  if (update.sessionUpdate !== 'current_mode_update' || state.modeSeen) return
+  const nextMode = firstString(update.currentModeId, update.modeId, update.current_mode_id)
+  if (nextMode === undefined) return
+  state.mode ??= nextMode
+  state.modeSeen = true
+}
+
+function applyConfigOptionEntry(
+  state: LiveControlsAccumulator,
+  value: unknown,
+): { foundEffort: boolean; foundMode: boolean } {
+  let foundEffort = false
+  let foundMode = false
+  if (!state.effortSeen) {
+    const thought = categoryOption(value, 'thought_level')
+    if (thought !== undefined) {
+      foundEffort = true
+      state.effort ??= thought.current
+      state.effortOptions ??= thought.options
+    }
+  }
+  if (!state.modeSeen) {
+    const modeItem = categoryOption(value, 'mode')
+    if (modeItem !== undefined) {
+      foundMode = true
+      state.mode ??= modeItem.current
+      if (modeItem.options !== undefined && modeItem.options.length > 0)
+        state.modeOptions ??= modeItem.options
+    }
+  }
+  return { foundEffort, foundMode }
+}
+
+function applyConfigUpdate(state: LiveControlsAccumulator, update: Record<string, unknown>) {
+  if (
+    update.sessionUpdate !== 'config_options_update' &&
+    update.sessionUpdate !== 'config_option_update'
+  )
+    return
+  const fullOptions = configOptions(update)
+  const options = fullOptions ?? [update.configOption ?? update.config_option]
+  let foundEffort = false
+  let foundMode = false
+  for (const value of options) {
+    const found = applyConfigOptionEntry(state, value)
+    foundEffort = foundEffort || found.foundEffort
+    foundMode = foundMode || found.foundMode
+  }
+  if (!foundEffort && fullOptions !== undefined) state.effortOptions ??= []
+  if (foundEffort || fullOptions !== undefined) state.effortSeen = true
+  if (foundMode) state.modeSeen = true
+}
+
+export function liveControlValues(
+  events: readonly SessionEvent[],
+  logicalId?: string,
+): {
   model?: string
   effort?: string
   effortOptions?: SessionConfigChoice[]
   mode?: string
   modeOptions?: SessionConfigChoice[]
 } {
-  let model: string | undefined
-  let effort: string | undefined
-  let effortOptions: SessionConfigChoice[] | undefined
-  let effortSeen = false
-  let mode: string | undefined
-  let modeOptions: SessionConfigChoice[] | undefined
-  let modeSeen = false
-  for (let index = events.length - 1; index >= 0 && (model === undefined || !effortSeen || !modeSeen); index -= 1) {
+  const state: LiveControlsAccumulator = { effortSeen: false, modeSeen: false }
+  for (
+    let index = events.length - 1;
+    index >= 0 && (state.model === undefined || !state.effortSeen || !state.modeSeen);
+    index -= 1
+  ) {
     const event = events[index]
-    if ((event.kind !== 'agent_update' && event.kind !== 'orchestration_update') || !scopedRoot(event, logicalId)) continue
+    if (
+      (event.kind !== 'agent_update' && event.kind !== 'orchestration_update') ||
+      !scopedRoot(event, logicalId)
+    )
+      continue
     const update = record(event.update)
     if (update === null) continue
-    if (update.sessionUpdate === 'current_model_update') {
-      if (typeof update.currentModelId === 'string') model ??= update.currentModelId
-      else if (typeof update.modelId === 'string') model ??= update.modelId
-      else if (typeof update.current_model_id === 'string') model ??= update.current_model_id
-      else {
-        const models = record(update.models)
-        if (typeof models?.currentModelId === 'string') model ??= models.currentModelId
-      }
-    }
-    if (update.sessionUpdate === 'current_mode_update') {
-      const nextMode = typeof update.currentModeId === 'string'
-        ? update.currentModeId
-        : typeof update.modeId === 'string'
-          ? update.modeId
-          : typeof update.current_mode_id === 'string'
-            ? update.current_mode_id
-            : undefined
-      if (nextMode !== undefined) {
-        mode ??= nextMode
-        modeSeen = true
-      }
-    }
-    if (update.sessionUpdate !== 'config_options_update' && update.sessionUpdate !== 'config_option_update') continue
-    const fullOptions = configOptions(update)
-    const options = fullOptions ?? [update.configOption ?? update.config_option]
-    let foundEffort = false
-    let foundMode = false
-    for (const value of options) {
-      if (!effortSeen) {
-        const thought = categoryOption(value, 'thought_level')
-        if (thought !== undefined) {
-          foundEffort = true
-          effort ??= thought.current
-          effortOptions ??= thought.options
-        }
-      }
-      if (!modeSeen) {
-        const modeItem = categoryOption(value, 'mode')
-        if (modeItem !== undefined) {
-          foundMode = true
-          mode ??= modeItem.current
-          if (modeItem.options !== undefined && modeItem.options.length > 0) modeOptions ??= modeItem.options
-        }
-      }
-    }
-    if (!foundEffort && fullOptions !== undefined) effortOptions ??= []
-    if (foundEffort || fullOptions !== undefined) effortSeen = true
-    if (foundMode) modeSeen = true
+    applyModelUpdate(state, update)
+    applyModeUpdate(state, update)
+    applyConfigUpdate(state, update)
   }
-  return { model, effort, effortOptions, mode, modeOptions }
+  return {
+    model: state.model,
+    effort: state.effort,
+    effortOptions: state.effortOptions,
+    mode: state.mode,
+    modeOptions: state.modeOptions,
+  }
 }

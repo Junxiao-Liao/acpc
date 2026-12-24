@@ -1,12 +1,18 @@
-import { MoreMenu } from '../../features/conversation/ReadingPane'
 import { ThemeToggle } from '../../features/appearance/ThemeToggle'
 import { storedTheme, themeChoice } from '../../features/appearance/theme'
-import type { useLocalWorkspace } from './useLocalWorkspace'
+import { MoreMenu } from '../../features/conversation/ReadingPane'
 import { STRINGS } from '../../strings'
+import type { useLocalWorkspace } from './useLocalWorkspace'
 
 type LocalWorkspaceState = ReturnType<typeof useLocalWorkspace>
 
-export function LocalWorkspaceTopbar({ workspace, tierBadge }: { workspace: LocalWorkspaceState; tierBadge: string }) {
+export function LocalWorkspaceTopbar({
+  workspace,
+  tierBadge,
+}: {
+  workspace: LocalWorkspaceState
+  tierBadge: string
+}) {
   const { settings, savingTheme, harness, panel, busyLabel, attention } = workspace
   return (
     <header className="topbar">
@@ -17,7 +23,11 @@ export function LocalWorkspaceTopbar({ workspace, tierBadge }: { workspace: Loca
         {busyLabel && <span className="muted-inline">{busyLabel}</span>}
       </div>
       <div className="topbar-actions">
-        <ThemeToggle controlledChoice={settings === null ? storedTheme() : themeChoice(settings.theme)} onControlledChoice={workspace.chooseTheme} disabled={settings === null || savingTheme} />
+        <ThemeToggle
+          controlledChoice={settings === null ? storedTheme() : themeChoice(settings.theme)}
+          onControlledChoice={workspace.chooseTheme}
+          disabled={settings === null || savingTheme}
+        />
         <button
           type="button"
           className="quiet-button"
@@ -30,21 +40,27 @@ export function LocalWorkspaceTopbar({ workspace, tierBadge }: { workspace: Loca
           <button
             type="button"
             className={panel === 'harnesses' ? undefined : 'quiet-button'}
-            onClick={() => workspace.setPanel((current) => (current === 'harnesses' ? 'none' : 'harnesses'))}
+            onClick={() =>
+              workspace.setPanel((current) => (current === 'harnesses' ? 'none' : 'harnesses'))
+            }
           >
             {STRINGS.works.localWorkspace.harnesses}
           </button>
           <button
             type="button"
             className={panel === 'tiers' ? undefined : 'quiet-button'}
-            onClick={() => workspace.setPanel((current) => (current === 'tiers' ? 'none' : 'tiers'))}
+            onClick={() =>
+              workspace.setPanel((current) => (current === 'tiers' ? 'none' : 'tiers'))
+            }
           >
             {STRINGS.works.localWorkspace.tiers}
           </button>
           <button
             type="button"
             className={panel === 'models' ? undefined : 'quiet-button'}
-            onClick={() => workspace.setPanel((current) => (current === 'models' ? 'none' : 'models'))}
+            onClick={() =>
+              workspace.setPanel((current) => (current === 'models' ? 'none' : 'models'))
+            }
           >
             {STRINGS.works.localWorkspace.models}
           </button>

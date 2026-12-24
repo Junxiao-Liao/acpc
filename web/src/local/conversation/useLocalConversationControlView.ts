@@ -1,9 +1,13 @@
-import { useCallback, useMemo } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
+import { useCallback, useMemo } from 'react'
 
 import type { ComposerBuiltinCommand } from '../../features/conversation/composer/Composer'
 import { projectSlashState } from '../../features/conversation/slashCommands'
-import { liveControlValues, modeControl, thoughtLevelControl } from '../../hosted/controls/modelEffort'
+import {
+  liveControlValues,
+  modeControl,
+  thoughtLevelControl,
+} from '../../hosted/controls/modelEffort'
 import type { SessionEvent } from '../api'
 import type { useLocalSessionControls } from './useLocalSessionControls'
 
@@ -51,7 +55,12 @@ export function useLocalConversationControlView({
     },
     [active, id],
   )
-  const currentMode = liveControls.mode ?? activeModeControl.current ?? controlsState.selectedMode ?? controlModeOptions[0]?.value ?? 'manual'
+  const currentMode =
+    liveControls.mode ??
+    activeModeControl.current ??
+    controlsState.selectedMode ??
+    controlModeOptions[0]?.value ??
+    'manual'
   const openModelControl = useCallback(() => {
     setModelControlSignal((current) => current + 1)
   }, [setModelControlSignal])
@@ -59,11 +68,14 @@ export function useLocalConversationControlView({
     if (!active) return ['connect']
     return ['tiers', 'bridge']
   }, [active])
-  const handleBuiltinCommand = useCallback((command: ComposerBuiltinCommand) => {
-    if (command === 'connect') void onResume()
-    else if (command === 'tiers') openModelControl()
-    else if (command === 'bridge') openBridge()
-  }, [onResume, openModelControl, openBridge])
+  const handleBuiltinCommand = useCallback(
+    (command: ComposerBuiltinCommand) => {
+      if (command === 'connect') void onResume()
+      else if (command === 'tiers') openModelControl()
+      else if (command === 'bridge') openBridge()
+    },
+    [onResume, openModelControl, openBridge],
+  )
 
   return {
     thoughtControl,

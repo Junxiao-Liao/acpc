@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-
-import { fetchVapidKey } from '../catalog/api'
-import { pushCapable, subscribePush, unsubscribePush } from '../auth/push'
+import { useEffect, useState } from 'react'
 import { STRINGS } from '../../strings'
+import { pushCapable, subscribePush, unsubscribePush } from '../auth/push'
+import { fetchVapidKey } from '../catalog/api'
 
 type WorkspacePushOptions = {
   lifetime: RefObject<AbortController | null>
@@ -12,7 +11,12 @@ type WorkspacePushOptions = {
   setCatalogNotice: Dispatch<SetStateAction<string | null>>
 }
 
-export function useWorkspacePush({ lifetime, beginPending, endPending, setCatalogNotice }: WorkspacePushOptions) {
+export function useWorkspacePush({
+  lifetime,
+  beginPending,
+  endPending,
+  setCatalogNotice,
+}: WorkspacePushOptions) {
   const [pushAvailable, setPushAvailable] = useState(false)
   const [pushEnabled, setPushEnabled] = useState(false)
 
@@ -38,7 +42,11 @@ export function useWorkspacePush({ lifetime, beginPending, endPending, setCatalo
       } else {
         const subscribed = await subscribePush(signal)
         setPushEnabled(subscribed)
-        setCatalogNotice(subscribed ? STRINGS.works.hostedWorkspace.pushAlertsEnabled : STRINGS.works.hostedWorkspace.notificationPermissionDenied)
+        setCatalogNotice(
+          subscribed
+            ? STRINGS.works.hostedWorkspace.pushAlertsEnabled
+            : STRINGS.works.hostedWorkspace.notificationPermissionDenied,
+        )
       }
     } catch {
       setCatalogNotice(STRINGS.errors.hosted.updatePushNotifications)

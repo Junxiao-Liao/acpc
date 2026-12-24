@@ -1,8 +1,20 @@
 import { expect, test } from '@playwright/test'
 
-test('synchronizes catalog invalidations across tabs without stream metadata', async ({ context }) => {
-  const project = { id: '6cf13a75-b566-4af7-9e79-4ab6147fc6ca', title: 'Fixture project', instructions: '', created_at_ms: 1 }
-  const chat = { id: '3dce6441-f26e-49ec-a4f2-a492ef971ced', title: 'Fixture chat', project_id: null, created_at_ms: 2 }
+test('synchronizes catalog invalidations across tabs without stream metadata', async ({
+  context,
+}) => {
+  const project = {
+    id: '6cf13a75-b566-4af7-9e79-4ab6147fc6ca',
+    title: 'Fixture project',
+    instructions: '',
+    created_at_ms: 1,
+  }
+  const chat = {
+    id: '3dce6441-f26e-49ec-a4f2-a492ef971ced',
+    title: 'Fixture chat',
+    project_id: null,
+    created_at_ms: 2,
+  }
   const projects: Array<Record<string, unknown>> = [project]
   const chats: Array<Record<string, unknown>> = [chat]
   let streamRequests = 0
@@ -20,43 +32,67 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
     })
     release()
   }
-  await context.route('**/api/**', async (route) => {
-    const request = route.request()
-    const url = new URL(request.url())
-    const method = request.method()
-    expect(await request.headerValue('authorization')).toBeNull()
-    if (url.pathname === '/api/auth/session') {
-      if (!signedIn) return route.fulfill({ status: 401 })
-      return route.fulfill({ json: { email: 'reader@example.test' } })
+  const fulfillCatalogStream = async (route: import('@playwright/test').Route) => {
+    streamRequests += 1
+    if (!signedIn) return route.fulfill({ status: 401 })
+    await gate
+    if (!signedIn) return route.fulfill({ contentType: 'text/event-stream', body: '' })
+    const body = 'retry: 1000\nevent: catalog_changed\ndata: {}\n\n'
+    streamBodies.push(body)
+    return route.fulfill({ contentType: 'text/event-stream', body })
+  }
+  const fulfillProjectsPost = (
+    route: import('@playwright/test').Route,
+    request: import('@playwright/test').Request,
+  ) => {
+    const body = request.postDataJSON()
+    const record = {
+      id: 'aa14c3f2-0000-4000-8000-9c9f5c6c0001',
+      title: String(body.title).trim(),
+      instructions: String(body.instructions ?? ''),
+      created_at_ms: 10 + projects.length,
     }
+    projects.push(record)
+    releaseStreams()
+    return route.fulfill({ status: 201, json: record })
+  }
+  const handleCatalogRoute = (
+    url: URL,
+    method: string,
+    route: import('@playwright/test').Route,
+    request: import('@playwright/test').Request,
+  ) => {
     if (url.pathname === '/api/cloud/projects' && method === 'GET') {
       catalogReads += 1
       return route.fulfill({ json: projects })
     }
-    if (url.pathname === '/api/cloud/chats' && method === 'GET') return route.fulfill({ json: chats })
-    if (url.pathname === '/api/cloud/projects' && method === 'POST') {
-      const body = request.postDataJSON()
-      const record = { id: 'aa14c3f2-0000-4000-8000-9c9f5c6c0001', title: String(body.title).trim(), instructions: String(body.instructions ?? ''), created_at_ms: 10 + projects.length }
-      projects.push(record)
-      releaseStreams()
-      return route.fulfill({ status: 201, json: record })
-    }
-    if (url.pathname === '/api/cloud/catalog/changes' && method === 'GET') {
-      streamRequests += 1
-      if (!signedIn) return route.fulfill({ status: 401 })
-      const pending = gate
-      await pending
-      if (!signedIn) return route.fulfill({ contentType: 'text/event-stream', body: '' })
-      const body = 'retry: 1000\nevent: catalog_changed\ndata: {}\n\n'
-      streamBodies.push(body)
-      return route.fulfill({ contentType: 'text/event-stream', body })
-    }
+    if (url.pathname === '/api/cloud/chats' && method === 'GET')
+      return route.fulfill({ json: chats })
+    if (url.pathname === '/api/cloud/projects' && method === 'POST')
+      return fulfillProjectsPost(route, request)
+    if (url.pathname === '/api/cloud/catalog/changes' && method === 'GET')
+      return fulfillCatalogStream(route)
+    return route.fulfill({ status: 404 })
+  }
+  const handleRoute = (
+    url: URL,
+    method: string,
+    route: import('@playwright/test').Route,
+    request: import('@playwright/test').Request,
+  ) => {
+    if (url.pathname === '/api/auth/session')
+      return route.fulfill(signedIn ? { json: { email: 'reader@example.test' } } : { status: 401 })
     if (url.pathname === '/api/auth/logout' && method === 'POST') {
       signedIn = false
       releaseStreams()
       return route.fulfill({ status: 204 })
     }
-    return route.fulfill({ status: 404 })
+    return handleCatalogRoute(url, method, route, request)
+  }
+  await context.route('**/api/**', async (route) => {
+    const request = route.request()
+    expect(await request.headerValue('authorization')).toBeNull()
+    return handleRoute(new URL(request.url()), request.method(), route, request)
   })
 
   const pageA = await context.newPage()
@@ -83,7 +119,12 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
   }
 
   await expect.poll(() => streamRequests, { timeout: 10000 }).toBeGreaterThanOrEqual(4)
-  projects.push({ id: 'aa14c3f2-0000-4000-8000-9c9f5c6c0002', title: 'External project', instructions: '', created_at_ms: 99 })
+  projects.push({
+    id: 'aa14c3f2-0000-4000-8000-9c9f5c6c0002',
+    title: 'External project',
+    instructions: '',
+    created_at_ms: 99,
+  })
   releaseStreams()
   await expect(pageB.getByRole('heading', { name: 'External project' })).toBeVisible()
   await expect(pageA.getByRole('heading', { name: 'External project' })).toBeVisible()
@@ -91,6 +132,8 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
   await pageA.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expect(pageA.getByLabel('Email address')).toBeVisible()
   await expect(pageB.getByLabel('Email address')).toBeVisible()
-  const storageSize = await pageA.evaluate(() => window.localStorage.length + window.sessionStorage.length)
+  const storageSize = await pageA.evaluate(
+    () => window.localStorage.length + window.sessionStorage.length,
+  )
   expect(storageSize).toBe(0)
 })

@@ -3,40 +3,58 @@ import type { SessionEvent } from '../types'
 export type ActiveTurn = { id: string; stopping: boolean }
 export type SecretTurns = { active: ActiveTurn | null; waiting: number; cancelled: boolean }
 
-export function projectSecretTurns(events: SessionEvent[]): SecretTurns {
-  const queued = new Set<string>()
-  let activeId: string | null = null
-  let stopping = false
-  let cancelled = false
-  for (const event of events) {
-    const id = event.turn_id
-    if (typeof id !== 'string' || id === '') continue
-    switch (event.kind) {
-      case 'prompt_queued':
-        queued.add(id)
-        break
-      case 'prompt_submitted': {
-        const sourceId = typeof event.source_turn_id === 'string' && event.source_turn_id !== '' ? event.source_turn_id : id
-        queued.delete(sourceId)
-        activeId = id
-        stopping = false
-        break
-      }
-      case 'queued_prompt_discarded':
-        queued.delete(id)
-        break
-      case 'prompt_cancel_requested':
-        if (activeId === id) stopping = true
-        break
-      case 'prompt_finished':
-      case 'prompt_failed':
-      case 'prompt_cancelled':
-        if (activeId === id) {
-          activeId = null
-          cancelled = event.kind === 'prompt_cancelled'
-        }
-        break
+type TurnAccumulator = {
+  queued: Set<string>
+  activeId: string | null
+  stopping: boolean
+  cancelled: boolean
+}
+
+function applyTurnEvent(state: TurnAccumulator, event: SessionEvent, id: string) {
+  switch (event.kind) {
+    case 'prompt_queued':
+      state.queued.add(id)
+      return
+    case 'prompt_submitted': {
+      const sourceId =
+        typeof event.source_turn_id === 'string' && event.source_turn_id !== ''
+          ? event.source_turn_id
+          : id
+      state.queued.delete(sourceId)
+      state.activeId = id
+      state.stopping = false
+      return
     }
+    case 'queued_prompt_discarded':
+      state.queued.delete(id)
+      return
+    case 'prompt_cancel_requested':
+      if (state.activeId === id) state.stopping = true
+      return
+    case 'prompt_finished':
+    case 'prompt_failed':
+    case 'prompt_cancelled':
+      if (state.activeId !== id) return
+      state.activeId = null
+      state.cancelled = event.kind === 'prompt_cancelled'
+      return
   }
-  return { active: activeId === null ? null : { id: activeId, stopping }, waiting: queued.size, cancelled }
+}
+
+export function projectSecretTurns(events: SessionEvent[]): SecretTurns {
+  const state: TurnAccumulator = {
+    queued: new Set(),
+    activeId: null,
+    stopping: false,
+    cancelled: false,
+  }
+  for (const event of events) {
+    if (typeof event.turn_id !== 'string' || event.turn_id === '') continue
+    applyTurnEvent(state, event, event.turn_id)
+  }
+  return {
+    active: state.activeId === null ? null : { id: state.activeId, stopping: state.stopping },
+    waiting: state.queued.size,
+    cancelled: state.cancelled,
+  }
 }

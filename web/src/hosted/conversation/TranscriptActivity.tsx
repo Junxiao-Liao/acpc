@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
-
-import { formatActor } from '../projection/activityProjection'
-import type { Activity } from '../projection/activityProjection'
 import type { WorkerNode } from '../../features/conversation/workers'
 import { latestWorkerActivity, workerElapsedLabel } from '../../features/conversation/workers'
 import { STRINGS } from '../../strings'
+import type { Activity } from '../projection/activityProjection'
+import { formatActor } from '../projection/activityProjection'
 
 function glyph(status: string): string {
   const normalized = status.toLowerCase()
@@ -26,6 +25,82 @@ function useActiveClock(active: boolean): number {
   return now
 }
 
+function workerStatusLabel(worker: WorkerNode | undefined, fallback: string): string {
+  switch (worker?.status) {
+    case 'done':
+      return STRINGS.common.status.done
+    case 'failed':
+      return STRINGS.common.status.failed
+    case 'cancelled':
+      return STRINGS.common.status.cancelled
+    case 'waiting':
+      return STRINGS.common.status.waiting
+    case 'running':
+      return STRINGS.common.status.running
+    default:
+      return fallback
+  }
+}
+
+function WorkerAnchorRow({
+  activity,
+  worker,
+  now,
+  onOpenWorker,
+}: {
+  activity: Activity
+  worker?: WorkerNode
+  now: number
+  onOpenWorker?: (workerId: string) => void
+}) {
+  const title = worker?.title ?? activity.title ?? STRINGS.chat.usage.workerFallback
+  const tier = worker?.tier ?? 'worker'
+  const detail = worker !== undefined ? latestWorkerActivity(worker) : activity.name
+  const status = workerStatusLabel(worker, activity.status)
+  const actor = formatActor(worker?.harness, worker?.model)
+  const glyphTone =
+    worker?.status === 'cancelled' || (worker?.approvalIds.length ?? 0) > 0
+      ? 'cancelled'
+      : activity.tone
+  const content = (
+    <>
+      <span className="worker-anchor-glyph" data-tone={glyphTone}>
+        {glyph(status)}
+      </span>
+      <span className="worker-tier-badge">
+        {tier === 'middle' ? STRINGS.common.roles.middle : STRINGS.common.roles.worker}
+      </span>
+      <span className="activity-title">{title}</span>
+      {actor !== undefined && <span className="activity-actor">{actor}</span>}
+      {detail !== undefined && detail !== '' && (
+        <span className="worker-anchor-detail">{detail}</span>
+      )}
+      {worker !== undefined && (
+        <span className="worker-elapsed">{workerElapsedLabel(worker, now)}</span>
+      )}
+      <span className="activity-status" data-tone={activity.tone}>
+        {status}
+      </span>
+    </>
+  )
+  const workerId = activity.workerId
+  return (
+    <li className="transcript-activity worker-anchor">
+      {onOpenWorker !== undefined && workerId !== undefined && worker !== undefined ? (
+        <button
+          type="button"
+          className="worker-anchor-button"
+          onClick={() => onOpenWorker(workerId)}
+        >
+          {content}
+        </button>
+      ) : (
+        content
+      )}
+    </li>
+  )
+}
+
 export function TranscriptActivity({
   activity,
   worker,
@@ -35,33 +110,12 @@ export function TranscriptActivity({
   worker?: WorkerNode
   onOpenWorker?: (workerId: string) => void
 }) {
-  const active = worker !== undefined && (worker.status === 'running' || worker.status === 'waiting')
+  const active =
+    worker !== undefined && (worker.status === 'running' || worker.status === 'waiting')
   const now = useActiveClock(active)
   if (activity.kind === 'worker') {
-    const title = worker?.title ?? activity.title ?? STRINGS.chat.usage.workerFallback
-    const tier = worker?.tier ?? 'worker'
-    const detail = worker !== undefined ? latestWorkerActivity(worker) : activity.name
-    const status = worker?.status === 'done' ? STRINGS.common.status.done : worker?.status === 'failed' ? STRINGS.common.status.failed : worker?.status === 'cancelled' ? STRINGS.common.status.cancelled : worker?.status === 'waiting' ? STRINGS.common.status.waiting : worker?.status === 'running' ? STRINGS.common.status.running : activity.status
-    const actor = formatActor(worker?.harness, worker?.model)
-    const content = (
-      <>
-        <span className="worker-anchor-glyph" data-tone={worker?.status === 'cancelled' || (worker?.approvalIds.length ?? 0) > 0 ? 'cancelled' : activity.tone}>{glyph(status)}</span>
-        <span className="worker-tier-badge">{tier === 'middle' ? STRINGS.common.roles.middle : STRINGS.common.roles.worker}</span>
-        <span className="activity-title">{title}</span>
-        {actor !== undefined && <span className="activity-actor">{actor}</span>}
-        {detail !== undefined && detail !== '' && <span className="worker-anchor-detail">{detail}</span>}
-        {worker !== undefined && <span className="worker-elapsed">{workerElapsedLabel(worker, now)}</span>}
-        <span className="activity-status" data-tone={activity.tone}>{status}</span>
-      </>
-    )
     return (
-      <li className="transcript-activity worker-anchor">
-        {onOpenWorker !== undefined && activity.workerId !== undefined && worker !== undefined ? (
-          <button type="button" className="worker-anchor-button" onClick={() => onOpenWorker(activity.workerId ?? '')}>
-            {content}
-          </button>
-        ) : content}
-      </li>
+      <WorkerAnchorRow activity={activity} worker={worker} now={now} onOpenWorker={onOpenWorker} />
     )
   }
   const category = STRINGS.chat.usage.tool

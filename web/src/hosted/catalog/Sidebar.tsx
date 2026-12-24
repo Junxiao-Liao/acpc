@@ -1,11 +1,10 @@
-import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-
-import type { Chat, Conversation, Project, RemoteWorkSummary } from '../types'
+import { useMemo, useState } from 'react'
 import { ThemeToggle } from '../../features/appearance/ThemeToggle'
+import { STRINGS } from '../../strings'
+import type { Chat, Conversation, Project, RemoteWorkSummary } from '../types'
 import { SidebarProjectGroup } from './SidebarProjectGroup'
 import { SidebarWorksSection } from './SidebarWorksSection'
-import { STRINGS } from '../../strings'
 
 type SidebarProps = {
   projects: Project[]
@@ -74,8 +73,13 @@ export function Sidebar({
       <button
         type="button"
         className="nav-chat"
-        aria-current={active !== null && active.id === chat.id && active.kind === chat.kind ? 'true' : undefined}
-        onClick={() => { onSelect(chat); closeOnPhone() }}
+        aria-current={
+          active !== null && active.id === chat.id && active.kind === chat.kind ? 'true' : undefined
+        }
+        onClick={() => {
+          onSelect(chat)
+          closeOnPhone()
+        }}
       >
         <span>{chat.title}</span>
         {badge !== undefined && <span className="nav-badge">{badge}</span>}
@@ -100,19 +104,48 @@ export function Sidebar({
 
   return (
     <>
-      <button type="button" className="nav-toggle" aria-label={STRINGS.works.sidebar.conversations} aria-expanded={!collapsed} onClick={onToggle}>
+      <button
+        type="button"
+        className="nav-toggle"
+        aria-label={STRINGS.works.sidebar.conversations}
+        aria-expanded={!collapsed}
+        onClick={onToggle}
+      >
         <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
-          <path d="M4 6h14M4 11h14M4 16h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          <path
+            d="M4 6h14M4 11h14M4 16h14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
         </svg>
       </button>
-      <nav className={collapsed ? 'sidebar sidebar-collapsed' : 'sidebar'} aria-label={STRINGS.works.sidebar.conversations}>
+      <nav
+        className={collapsed ? 'sidebar sidebar-collapsed' : 'sidebar'}
+        aria-label={STRINGS.works.sidebar.conversations}
+      >
         <div className="sidebar-head">
           <span className="brand-mark">{STRINGS.common.brand}</span>
-          <button type="button" className="new-chat-button" onClick={() => { onNewChat(); closeOnPhone() }}>
+          <button
+            type="button"
+            className="new-chat-button"
+            onClick={() => {
+              onNewChat()
+              closeOnPhone()
+            }}
+          >
             {STRINGS.works.sidebar.newChat}
           </button>
           {attentionCount > 0 && (
-            <button type="button" className="quiet-button" onClick={() => { onOpenAttention(); closeOnPhone() }}>
+            <button
+              type="button"
+              className="quiet-button"
+              onClick={() => {
+                onOpenAttention()
+                closeOnPhone()
+              }}
+            >
               {STRINGS.works.sidebar.needsAttentionCount(attentionCount)}
             </button>
           )}
@@ -135,7 +168,9 @@ export function Sidebar({
           <section className="nav-group">
             <h3 className="nav-project">{STRINGS.works.sidebar.unfiled}</h3>
             <ul className="nav-list">
-              {standalone.map((chat) => chatButton({ kind: 'cloud', id: chat.id, title: chat.title }))}
+              {standalone.map((chat) =>
+                chatButton({ kind: 'cloud', id: chat.id, title: chat.title }),
+              )}
             </ul>
           </section>
         )}
@@ -146,7 +181,9 @@ export function Sidebar({
         )}
         {hasMoreChats && (
           <button type="button" className="quiet-button nav-load-more" onClick={onLoadMoreChats}>
-            {staleOlder ? STRINGS.works.sidebar.loadOlderChatsStale : STRINGS.works.sidebar.loadOlderChats}
+            {staleOlder
+              ? STRINGS.works.sidebar.loadOlderChatsStale
+              : STRINGS.works.sidebar.loadOlderChats}
           </button>
         )}
         <SidebarWorksSection works={works} chatButton={chatButton} />

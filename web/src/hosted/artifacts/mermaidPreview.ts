@@ -1,11 +1,16 @@
-type Mermaid = (typeof import('mermaid'))['default']
+type Mermaid = typeof import('mermaid')['default']
 
 let mermaidPromise: Promise<Mermaid> | null = null
 let renderOrdinal = 0
 
 function loadMermaid(): Promise<Mermaid> {
   mermaidPromise ??= import('mermaid').then((module) => {
-    module.default.initialize({ startOnLoad: false, securityLevel: 'strict' })
+    module.default.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      htmlLabels: false,
+      flowchart: { htmlLabels: false },
+    })
     return module.default
   })
   return mermaidPromise

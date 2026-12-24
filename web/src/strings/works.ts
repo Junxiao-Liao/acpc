@@ -60,13 +60,26 @@ export const WORK_STRINGS = {
     unsavedPreview: 'Unsaved first reply preview',
     unsavedPrefix: 'Unsaved ·',
     placeholder: 'Start a saved chat…',
-    firstTurnFailed: 'The first turn failed before it was saved. Edit or send the preserved draft again.',
-    firstSendUnknown: 'The first send outcome is unknown. Open the created chat and verify it before trying again; no automatic replay was attempted.',
-    firstSendUncertain: 'The first send outcome is uncertain. Open the created chat and verify it before trying again; the draft is preserved.',
-    firstMessageTooLarge: 'The first message exceeds the configured model capacity. Shorten it, then try again.',
-    firstReplySaving: 'The first reply is already being saved. Open the chat to verify it before retrying.',
-    firstAttemptStatus: (status: string) => status === 'starting' ? 'Starting' : status === 'compacting' ? 'Compacting' : status === 'saving' ? 'Saving' : 'Generating',
-    creationOutcomeUncertain: 'The outcome is uncertain. Retry only after checking whether the chat was created; the draft is preserved.',
+    firstTurnFailed:
+      'The first turn failed before it was saved. Edit or send the preserved draft again.',
+    firstSendUnknown:
+      'The first send outcome is unknown. Open the created chat and verify it before trying again; no automatic replay was attempted.',
+    firstSendUncertain:
+      'The first send outcome is uncertain. Open the created chat and verify it before trying again; the draft is preserved.',
+    firstMessageTooLarge:
+      'The first message exceeds the configured model capacity. Shorten it, then try again.',
+    firstReplySaving:
+      'The first reply is already being saved. Open the chat to verify it before retrying.',
+    firstAttemptStatus: (status: string) =>
+      status === 'starting'
+        ? 'Starting'
+        : status === 'compacting'
+          ? 'Compacting'
+          : status === 'saving'
+            ? 'Saving'
+            : 'Generating',
+    creationOutcomeUncertain:
+      'The outcome is uncertain. Retry only after checking whether the chat was created; the draft is preserved.',
   },
   localWorkspace: {
     unavailable: 'Local mode is unavailable in this window.',
@@ -93,7 +106,8 @@ export const WORK_STRINGS = {
     harness: 'Harness',
     newChat: 'New chat',
     refreshSessions: 'Refresh sessions',
-    needsAttentionCount: (count: number) => count > 0 ? `Needs attention (${count})` : 'Needs attention',
+    needsAttentionCount: (count: number) =>
+      count > 0 ? `Needs attention (${count})` : 'Needs attention',
     searchSessions: 'Search sessions',
     searchPlaceholder: 'Title, folder, or harness',
     savedSessionAria: (title: string) => `Saved session ${title}`,
@@ -106,7 +120,8 @@ export const WORK_STRINGS = {
     stoppingSession: (id: string) => `Stopping session ${id}...`,
     attentionChoice: (title: string, type: string) => `${title} · local · ${type}`,
     harnessModelSuffix: (model: string) => ` (${model})`,
-    sessionLabel: (title: string, cwd: string, harness?: string) => `${title} ${cwd}${harness ? ` · ${harness}` : ''}`,
+    sessionLabel: (title: string, cwd: string, harness?: string) =>
+      `${title} ${cwd}${harness ? ` · ${harness}` : ''}`,
   },
   localConversation: {
     approvalNotificationTitle: 'Approval needed in acpc',
@@ -143,10 +158,13 @@ export const WORK_STRINGS = {
     ariaLabel: 'New local session',
     title: 'New local session',
     origin: (harness: string) => `Local on this device · ${harness}`,
-    explanation: 'Type the first message. The harness starts only when you send it, or use Connect on a saved session.',
+    explanation:
+      'Type the first message. The harness starts only when you send it, or use Connect on a saved session.',
     placeholder: 'Start a local session…',
-    firstMessageRejected: 'The session started, but the first message was not accepted. It is preserved in that session.',
-    firstMessageUncertain: 'The session started, but the first message outcome is uncertain. Verify it before retrying.',
+    firstMessageRejected:
+      'The session started, but the first message was not accepted. It is preserved in that session.',
+    firstMessageUncertain:
+      'The session started, but the first message outcome is uncertain. Verify it before retrying.',
   },
   controls: {
     resumeToSearchModels: 'Resume the session to search models.',

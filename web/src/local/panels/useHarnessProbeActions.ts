@@ -1,9 +1,8 @@
 import type { Dispatch, SetStateAction } from 'react'
-
+import { STRINGS } from '../../strings'
 import type { Harness, LocalApi, SessionModel } from '../api'
 import { errorMessage, requireData, requireSuccess } from '../api'
 import { buildHarnessFromForm, formatCommandLine } from './harnessFormHelpers'
-import { STRINGS } from '../../strings'
 
 type HarnessProbeActionsOptions = {
   api: LocalApi | undefined
@@ -22,6 +21,35 @@ type HarnessProbeActionsOptions = {
   setProbeStatus: Dispatch<SetStateAction<string>>
   setStatus: Dispatch<SetStateAction<string>>
   setBusyAction: Dispatch<SetStateAction<string | null>>
+}
+
+type ProbeSuccessReply = {
+  resolved_command?: string | null
+  resolved_args?: string[] | null
+  models?: SessionModel[] | null
+  current_model?: string | null
+  summary: string
+}
+
+async function applySuccessfulFormProbe(
+  reply: ProbeSuccessReply,
+  targetId: string | undefined,
+  defaultModel: string,
+  onChanged: () => Promise<void>,
+  setCommandLine: Dispatch<SetStateAction<string>>,
+  setDefaultModel: Dispatch<SetStateAction<string>>,
+  setProbedModels: Dispatch<SetStateAction<SessionModel[]>>,
+  setProbeStatus: Dispatch<SetStateAction<string>>,
+) {
+  if (reply.resolved_command && reply.resolved_args) {
+    setCommandLine(formatCommandLine(reply.resolved_command, reply.resolved_args))
+  }
+  if (reply.models && reply.models.length > 0) {
+    setProbedModels(reply.models)
+    if (defaultModel.trim() === '' && reply.current_model) setDefaultModel(reply.current_model)
+  }
+  if (targetId) await onChanged()
+  setProbeStatus(STRINGS.settings.harnesses.probeOk(reply.summary))
 }
 
 export function useHarnessProbeActions({
@@ -65,7 +93,9 @@ export function useHarnessProbeActions({
       if (reply.ok) {
         await onChanged()
         const modelCount = reply.models?.length ?? 0
-        setStatus(STRINGS.settings.harnesses.probeConfiguredSuccess(item.id, reply.summary, modelCount))
+        setStatus(
+          STRINGS.settings.harnesses.probeConfiguredSuccess(item.id, reply.summary, modelCount),
+        )
       } else {
         setStatus(STRINGS.settings.harnesses.probeFailedWithError(item.id, reply.error))
       }
@@ -78,7 +108,14 @@ export function useHarnessProbeActions({
 
   const probeForm = async () => {
     if (api === undefined || busy) return
-    const built = buildHarnessFromForm({ idOverride, commandLine, defaultModel, envText, loginText, consumerSub })
+    const built = buildHarnessFromForm({
+      idOverride,
+      commandLine,
+      defaultModel,
+      envText,
+      loginText,
+      consumerSub,
+    })
     if (!built.ok) {
       setProbeStatus(built.error)
       return
@@ -89,13 +126,16 @@ export function useHarnessProbeActions({
       const targetId = editingId ?? undefined
       const reply = requireData(requireSuccess(await api.probeHarness(built.input, targetId)))
       if (reply.ok) {
-        if (reply.resolved_command && reply.resolved_args) setCommandLine(formatCommandLine(reply.resolved_command, reply.resolved_args))
-        if (reply.models && reply.models.length > 0) {
-          setProbedModels(reply.models)
-          if (defaultModel.trim() === '' && reply.current_model) setDefaultModel(reply.current_model)
-        }
-        if (targetId) await onChanged()
-        setProbeStatus(STRINGS.settings.harnesses.probeOk(reply.summary))
+        await applySuccessfulFormProbe(
+          reply,
+          targetId,
+          defaultModel,
+          onChanged,
+          setCommandLine,
+          setDefaultModel,
+          setProbedModels,
+          setProbeStatus,
+        )
       } else {
         setProbeStatus(STRINGS.settings.harnesses.probeStatusFailed(reply.error))
       }

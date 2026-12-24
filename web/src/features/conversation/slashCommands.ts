@@ -1,4 +1,6 @@
-import type { SessionCommand, SessionEvent } from '../../hosted/types'
+import type { SessionCommand } from '../../hosted/types'
+
+export { projectSlashState } from './slashState'
 
 export type SlashCommandSpec = {
   name: string
@@ -8,8 +10,7 @@ export type SlashCommandSpec = {
 }
 
 export type SlashCommandSource =
-  | { kind: 'builtin'; index: number }
-  | { kind: 'harness'; index: number; harness: string }
+  { kind: 'builtin'; index: number } | { kind: 'harness'; index: number; harness: string }
 
 export type SlashCommandMatch = {
   source: SlashCommandSource
@@ -47,53 +48,69 @@ function isBoundary(chars: string[], index: number): boolean {
   if (index === 0) return true
   const previous = chars[index - 1]
   const current = chars[index]
-  return previous === '/' || previous === '_' || previous === '-' || previous === '.' || previous === ':' || previous === ' '
-    || (previous >= 'a' && previous <= 'z' && current >= 'A' && current <= 'Z')
+  return (
+    previous === '/' ||
+    previous === '_' ||
+    previous === '-' ||
+    previous === '.' ||
+    previous === ':' ||
+    previous === ' ' ||
+    (previous >= 'a' && previous <= 'z' && current >= 'A' && current <= 'Z')
+  )
 }
 
-function fuzzyScore(query: string, key: string): number | undefined {
-  if (query === '') return 0
-  const queryChars = Array.from(query)
-  const keyLower = Array.from(key.toLowerCase())
-  const keyChars = Array.from(key)
+function matchPositions(queryChars: string[], keyLower: string[]): number[] | undefined {
   const positions: number[] = []
   let cursor = 0
   for (const wanted of queryChars) {
-    let found: number | undefined
-    while (cursor < keyLower.length) {
-      if (keyLower[cursor] === wanted) {
-        found = cursor
-        cursor += 1
-        break
-      }
-      cursor += 1
-    }
-    if (found === undefined) return undefined
+    const found = keyLower.indexOf(wanted, cursor)
+    if (found === -1) return undefined
     positions.push(found)
+    cursor = found + 1
   }
+  return positions
+}
+
+function positionPenalties(
+  keyChars: string[],
+  positions: number[],
+): { gaps: number; consecutive: number; boundaries: number } {
   let gaps = 0
   let consecutive = 0
   let boundaries = 0
   for (const [index, position] of positions.entries()) {
     if (isBoundary(keyChars, position)) boundaries += 1
-    if (index > 0) {
-      const distance = position - positions[index - 1]
-      if (distance === 1) consecutive += 1
-      else gaps += distance - 1
-    }
+    if (index === 0) continue
+    const distance = position - positions[index - 1]
+    if (distance === 1) consecutive += 1
+    else gaps += distance - 1
   }
+  return { gaps, consecutive, boundaries }
+}
+
+function fuzzyScore(query: string, key: string): number | undefined {
+  if (query === '') return 0
+  const keyLower = Array.from(key.toLowerCase())
+  const positions = matchPositions(Array.from(query), keyLower)
+  if (positions === undefined) return undefined
+  const keyChars = Array.from(key)
+  const { gaps, consecutive, boundaries } = positionPenalties(keyChars, positions)
   const contiguous = key.toLowerCase().includes(query)
-  let score = 100
-    + (positions[0] ?? 0) * 4
-    + gaps * 3
-    + Math.floor(keyChars.length / 12)
-    - consecutive * 8
-    - boundaries * 10
-  if (contiguous) score -= 35
+  const score =
+    100 +
+    (positions[0] ?? 0) * 4 +
+    gaps * 3 +
+    Math.floor(keyChars.length / 12) -
+    consecutive * 8 -
+    boundaries * 10 -
+    (contiguous ? 35 : 0)
   return Math.max(1, score)
 }
 
-function keyRank(query: string, keys: string[]): { prefix: boolean; score: number; keyIndex: number } | undefined {
+function keyRank(
+  query: string,
+  keys: string[],
+): { prefix: boolean; score: number; keyIndex: number } | undefined {
   let best: { prefix: boolean; score: number; keyIndex: number } | undefined
   for (const [keyIndex, key] of keys.entries()) {
     const candidate = key.startsWith(query)
@@ -103,9 +120,12 @@ function keyRank(query: string, keys: string[]): { prefix: boolean; score: numbe
           return score === undefined ? undefined : { prefix: false, score, keyIndex }
         })()
     if (candidate === undefined) continue
-    if (best === undefined
-      || (candidate.prefix && !best.prefix)
-      || (candidate.prefix === best.prefix && (candidate.score < best.score || (candidate.score === best.score && candidate.keyIndex < best.keyIndex)))
+    if (
+      best === undefined ||
+      (candidate.prefix && !best.prefix) ||
+      (candidate.prefix === best.prefix &&
+        (candidate.score < best.score ||
+          (candidate.score === best.score && candidate.keyIndex < best.keyIndex)))
     ) {
       best = candidate
     }
@@ -119,37 +139,32 @@ function candidateOutput(candidate: Candidate, keyIndex: number): SlashCommandMa
     name: candidate.name,
     displayToken: candidate.displayToken,
     dispatchText: candidate.dispatchText,
-    ...(keyIndex > 0 && candidate.keys[keyIndex] !== undefined ? { matchedAlias: `/${candidate.keys[keyIndex]}` } : {}),
+    ...(keyIndex > 0 && candidate.keys[keyIndex] !== undefined
+      ? { matchedAlias: `/${candidate.keys[keyIndex]}` }
+      : {}),
     aliases: candidate.aliases,
     ...(candidate.description !== undefined ? { description: candidate.description } : {}),
     ...(candidate.inputHint !== undefined ? { inputHint: candidate.inputHint } : {}),
   }
 }
 
-export function matchSlashCommands(
-  input: string,
-  builtins: readonly SlashCommandSpec[],
-  harnessCommands: readonly SessionCommand[],
-  harnessSlug: string,
-): SlashCommandMatch[] {
-  if (!input.startsWith('/') || Array.from(input).some((char) => /\s/u.test(char))) return []
-  const query = input.replace(/^\/+/, '').toLowerCase()
-  const harness = harnessSlug.trim().replace(/^\/+/, '')
-  const builtinNames: string[] = []
-  for (const spec of builtins) {
-    builtinNames.push(bareName(spec.name))
-    for (const alias of spec.aliases ?? []) builtinNames.push(bareName(alias))
-  }
+function buildBuiltinCandidates(builtins: readonly SlashCommandSpec[]): {
+  candidates: Candidate[]
+  builtinNames: Set<string>
+} {
+  const builtinNames = new Set<string>()
   const candidates: Candidate[] = []
   for (const [index, spec] of builtins.entries()) {
-    const name = tokenName(spec.name)
-    if (name === '') continue
     const normalized = bareName(spec.name)
+    builtinNames.add(normalized)
     const keys = [normalized]
     for (const alias of spec.aliases ?? []) {
       const key = bareName(alias)
+      builtinNames.add(key)
       if (key !== '' && !keys.includes(key)) keys.push(key)
     }
+    const name = tokenName(spec.name)
+    if (name === '') continue
     candidates.push({
       source: { kind: 'builtin', index },
       displayToken: `/${name}`,
@@ -163,20 +178,28 @@ export function matchSlashCommands(
       builtin: true,
     })
   }
-  const seenHarness: string[] = []
+  return { candidates, builtinNames }
+}
+
+function buildHarnessCandidates(
+  harnessCommands: readonly SessionCommand[],
+  harness: string,
+  builtinNames: ReadonlySet<string>,
+): Candidate[] {
+  const seen = new Set<string>()
+  const candidates: Candidate[] = []
   for (const [index, command] of harnessCommands.entries()) {
     const name = tokenName(command.name)
-    if (name === '') continue
     const normalized = bareName(command.name)
-    if (normalized === '' || seenHarness.includes(normalized)) continue
-    seenHarness.push(normalized)
-    const collides = builtinNames.includes(normalized)
-    const keys = [normalized]
-    if (harness !== '') {
-      const qualified = `${harness.toLowerCase()}:${normalized}`
-      if (!keys.includes(qualified)) keys.push(qualified)
-    }
-    const displayName = collides && harness !== '' ? `${harness}:${name}` : name
+    if (name === '' || normalized === '' || seen.has(normalized)) continue
+    seen.add(normalized)
+    const keys =
+      harness === ''
+        ? [normalized]
+        : [normalized, `${harness.toLowerCase()}:${normalized}`].filter(
+            (key, idx, list) => list.indexOf(key) === idx,
+          )
+    const displayName = builtinNames.has(normalized) && harness !== '' ? `${harness}:${name}` : name
     candidates.push({
       source: { kind: 'harness', index, harness },
       displayToken: `/${displayName}`,
@@ -190,14 +213,23 @@ export function matchSlashCommands(
       builtin: false,
     })
   }
-  if (query === '') return candidates.map((candidate) => candidateOutput(candidate, 0))
-  const ranked: Array<{ category: number; score: number; harnessAfter: boolean; order: number; keyIndex: number; candidate: Candidate }> = []
+  return candidates
+}
+
+function rankCandidates(query: string, candidates: readonly Candidate[]): SlashCommandMatch[] {
+  const ranked: Array<{
+    category: number
+    score: number
+    harnessAfter: boolean
+    order: number
+    keyIndex: number
+    candidate: Candidate
+  }> = []
   for (const candidate of candidates) {
     const rank = keyRank(query, candidate.keys)
     if (rank === undefined) continue
-    const category = rank.prefix && candidate.builtin ? 0 : rank.prefix ? 1 : 2
     ranked.push({
-      category,
+      category: rank.prefix && candidate.builtin ? 0 : rank.prefix ? 1 : 2,
       score: rank.score,
       harnessAfter: !candidate.builtin,
       order: candidate.order,
@@ -205,14 +237,33 @@ export function matchSlashCommands(
       candidate,
     })
   }
-  ranked.sort((left, right) =>
-    left.category - right.category
-    || left.score - right.score
-    || Number(left.harnessAfter) - Number(right.harnessAfter)
-    || left.keyIndex - right.keyIndex
-    || left.order - right.order
+  ranked.sort(
+    (left, right) =>
+      left.category - right.category ||
+      left.score - right.score ||
+      Number(left.harnessAfter) - Number(right.harnessAfter) ||
+      left.keyIndex - right.keyIndex ||
+      left.order - right.order,
   )
   return ranked.map(({ candidate, keyIndex }) => candidateOutput(candidate, keyIndex))
+}
+
+export function matchSlashCommands(
+  input: string,
+  builtins: readonly SlashCommandSpec[],
+  harnessCommands: readonly SessionCommand[],
+  harnessSlug: string,
+): SlashCommandMatch[] {
+  if (!input.startsWith('/') || Array.from(input).some((char) => /\s/u.test(char))) return []
+  const query = input.replace(/^\/+/, '').toLowerCase()
+  const harness = harnessSlug.trim().replace(/^\/+/, '')
+  const { candidates: builtinCandidates, builtinNames } = buildBuiltinCandidates(builtins)
+  const candidates = [
+    ...builtinCandidates,
+    ...buildHarnessCandidates(harnessCommands, harness, builtinNames),
+  ]
+  if (query === '') return candidates.map((candidate) => candidateOutput(candidate, 0))
+  return rankCandidates(query, candidates)
 }
 
 export function harnessQualifiedCommand(input: string, harnessSlug: string): string | undefined {
@@ -230,66 +281,4 @@ export function harnessQualifiedCommand(input: string, harnessSlug: string): str
   const command = bare.slice(prefix.length).replace(/^\/+/, '')
   if (command === '') return undefined
   return `/${command}${args === '' ? '' : ` ${args}`}`
-}
-
-function objectRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined
-}
-
-function parseCommands(value: unknown): SessionCommand[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const commands: SessionCommand[] = []
-  for (const item of value) {
-    const record = objectRecord(item)
-    if (record === undefined || typeof record.name !== 'string' || record.name === '') continue
-    const description = typeof record.description === 'string' && record.description !== '' ? record.description : undefined
-    const input = objectRecord(record.input)
-    const nestedInputHint = input?.hint
-    const inputHint = typeof record.inputHint === 'string' && record.inputHint !== ''
-      ? record.inputHint
-      : typeof record.input_hint === 'string' && record.input_hint !== ''
-        ? record.input_hint
-        : typeof nestedInputHint === 'string' && nestedInputHint !== ''
-          ? nestedInputHint
-          : undefined
-    commands.push({
-      name: record.name,
-      ...(description !== undefined ? { description } : {}),
-      ...(inputHint !== undefined ? { input_hint: inputHint } : {}),
-    })
-  }
-  return commands
-}
-
-function scopedRoot(event: SessionEvent, logicalId: string | undefined): boolean {
-  return typeof event.session_id !== 'string' || event.session_id === '' || event.session_id === logicalId
-}
-
-export function projectSlashState(
-  events: readonly SessionEvent[],
-  initialCommands: readonly SessionCommand[] | undefined,
-  initialHarness: string | undefined,
-  logicalId: string | undefined,
-): { commands: SessionCommand[]; harness?: string } {
-  let commands = [...(initialCommands ?? [])]
-  let harness = initialHarness
-  let lastBindingIndex = -1
-  for (const [index, event] of events.entries()) {
-    if (event.kind !== 'harness_bound') continue
-    const next = typeof event.harness_id === 'string' && event.harness_id !== '' ? event.harness_id : undefined
-    if (next !== undefined) {
-      harness = next
-      lastBindingIndex = index
-    }
-  }
-  if (harness !== initialHarness) commands = []
-  for (const [index, event] of events.entries()) {
-    if (index <= lastBindingIndex) continue
-    if ((event.kind !== 'agent_update' && event.kind !== 'orchestration_update') || !scopedRoot(event, logicalId)) continue
-    const update = objectRecord(event.update)
-    if (update?.sessionUpdate !== 'available_commands_update') continue
-    const parsed = parseCommands(update.availableCommands ?? update.available_commands)
-    if (parsed !== undefined) commands = parsed
-  }
-  return { commands, ...(harness !== undefined ? { harness } : {}) }
 }

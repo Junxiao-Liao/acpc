@@ -10,11 +10,23 @@ type FileMentionPopupProps = {
   acceptFile: (path: string) => void
 }
 
-export function FileMentionPopup({ listId, matches, loading, selected, setSelected, acceptFile }: FileMentionPopupProps) {
+export function FileMentionPopup({
+  listId,
+  matches,
+  loading,
+  selected,
+  setSelected,
+  acceptFile,
+}: FileMentionPopupProps) {
   const selectedFile = matches[Math.min(selected, matches.length - 1)]
 
   return (
-    <div className="composer-completion" role="listbox" id={listId} aria-label={STRINGS.chat.composer.filesLabel}>
+    <div
+      className="composer-completion"
+      role="listbox"
+      id={listId}
+      aria-label={STRINGS.chat.composer.filesLabel}
+    >
       {loading && matches.length === 0 && (
         <div className="completion-status">{STRINGS.chat.composer.loadingFiles}</div>
       )}
@@ -29,7 +41,11 @@ export function FileMentionPopup({ listId, matches, loading, selected, setSelect
           role="option"
           aria-selected={selected === index}
           data-highlighted={selected === index}
-          className={item.deprioritized === true ? 'completion-row completion-file completion-deprioritized' : 'completion-row completion-file'}
+          className={
+            item.deprioritized === true
+              ? 'completion-row completion-file completion-deprioritized'
+              : 'completion-row completion-file'
+          }
           onMouseEnter={() => setSelected(index)}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => acceptFile(item.path)}

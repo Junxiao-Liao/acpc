@@ -1,9 +1,9 @@
+import { STRINGS } from '../strings'
 import type { Harness } from './api'
 import { HarnessCard } from './panels/HarnessCard'
 import { HarnessFormModal } from './panels/HarnessFormModal'
 import { RegistrySyncSection } from './panels/RegistrySyncSection'
 import { useHarnessesPanel } from './panels/useHarnessesPanel'
-import { STRINGS } from '../strings'
 
 type Props = {
   harnesses: Harness[]

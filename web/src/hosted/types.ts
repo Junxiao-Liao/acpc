@@ -15,7 +15,12 @@ export type ProjectFile = {
 export type Chat = Metadata & { project_id: string | null }
 export type SessionModel = { id: string; name: string; description?: string }
 export type SessionCommand = { name: string; description?: string; input_hint?: string }
-export type SessionConfigChoice = { value: string; name: string; description?: string; group?: string }
+export type SessionConfigChoice = {
+  value: string
+  name: string
+  description?: string
+  group?: string
+}
 export type SessionConfigOption = {
   id: string
   name: string
@@ -33,7 +38,11 @@ export type SessionControls = {
   commands: SessionCommand[]
 }
 export type WorkspaceFileMatch = { path: string; deprioritized?: boolean }
-export type WorkspaceFilesResult = { files: WorkspaceFileMatch[]; truncated?: boolean; visited?: number }
+export type WorkspaceFilesResult = {
+  files: WorkspaceFileMatch[]
+  truncated?: boolean
+  visited?: number
+}
 
 export type ModelSearchResult = {
   guidance?: string
@@ -79,7 +88,15 @@ export type SessionEvent = {
 }
 
 export type AttemptPreview = {
-  status: 'idle' | 'starting' | 'compacting' | 'generating' | 'saving' | 'saved' | 'failed' | 'unknown'
+  status:
+    | 'idle'
+    | 'starting'
+    | 'compacting'
+    | 'generating'
+    | 'saving'
+    | 'saved'
+    | 'failed'
+    | 'unknown'
   request_id?: string | null
   turn_id?: string | null
   text?: string | null

@@ -1,10 +1,10 @@
+import { STRINGS } from '../strings'
 import { LocalConversation } from './LocalConversation'
 import { LocalNewSession } from './LocalNewSession'
 import { LocalSidebar } from './workspace/LocalSidebar'
 import { LocalWorkspaceSetup } from './workspace/LocalWorkspaceSetup'
 import { LocalWorkspaceTopbar } from './workspace/LocalWorkspaceTopbar'
 import { useLocalWorkspace } from './workspace/useLocalWorkspace'
-import { STRINGS } from '../strings'
 
 export function LocalWorkspace() {
   const workspace = useLocalWorkspace()
@@ -25,11 +25,12 @@ export function LocalWorkspace() {
     return <p className="empty-state">{STRINGS.works.localWorkspace.unavailable}</p>
   }
 
-  const tierBadge = settings?.tier_mode === 'three_tier'
-    ? STRINGS.common.tiers.three
-    : settings?.tier_mode === 'two_tier'
-      ? STRINGS.common.tiers.two
-      : STRINGS.common.tiers.solo
+  const tierBadge =
+    settings?.tier_mode === 'three_tier'
+      ? STRINGS.common.tiers.three
+      : settings?.tier_mode === 'two_tier'
+        ? STRINGS.common.tiers.two
+        : STRINGS.common.tiers.solo
   const selectedSession = sessions?.find((item) => item.id === selectedId)
   const openNewChat = () => {
     attention.clearAttentionFocus()
@@ -53,7 +54,13 @@ export function LocalWorkspace() {
         onClick={() => workspace.setNavCollapsed((current) => !current)}
       >
         <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
-          <path d="M4 6h14M4 11h14M4 16h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          <path
+            d="M4 6h14M4 11h14M4 16h14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
         </svg>
       </button>
       <LocalWorkspaceTopbar workspace={workspace} tierBadge={tierBadge} />
@@ -88,9 +95,7 @@ export function LocalWorkspace() {
                 onNotice={workspace.setNotice}
               />
             ) : (
-              <p className="empty-state">
-                {STRINGS.works.localWorkspace.emptyHarnesses}
-              </p>
+              <p className="empty-state">{STRINGS.works.localWorkspace.emptyHarnesses}</p>
             )
           ) : (
             <LocalConversation
@@ -103,7 +108,11 @@ export function LocalWorkspace() {
               harnesses={harnesses ?? []}
               onResume={() => workspace.resume(selectedId)}
               onRelease={() => void workspace.release(selectedId)}
-              focusDecisionId={attention.attentionFocus?.sessionId === selectedId ? attention.attentionFocus.decisionId : null}
+              focusDecisionId={
+                attention.attentionFocus?.sessionId === selectedId
+                  ? attention.attentionFocus.decisionId
+                  : null
+              }
               onDecisionFocusConsumed={attention.clearAttentionFocus}
             />
           )}

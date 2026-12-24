@@ -1,7 +1,6 @@
 import type { FormEvent } from 'react'
-
-import type { SessionModel } from '../api'
 import { STRINGS } from '../../strings'
+import type { SessionModel } from '../api'
 
 type HarnessFormModalProps = {
   editingId: string | null
@@ -57,7 +56,11 @@ export function HarnessFormModal({
   return (
     <form className="create-form" onSubmit={(event) => void saveForm(event)}>
       <div className="panel-header-row">
-        <strong>{editingId ? STRINGS.settings.harnesses.editHarnessTitle(editingId) : STRINGS.settings.harnesses.addCustom}</strong>
+        <strong>
+          {editingId
+            ? STRINGS.settings.harnesses.editHarnessTitle(editingId)
+            : STRINGS.settings.harnesses.addCustom}
+        </strong>
         {editingId && (
           <button type="button" className="quiet-button" disabled={busy} onClick={resetForm}>
             {STRINGS.settings.harnesses.cancelEdit}
@@ -65,7 +68,10 @@ export function HarnessFormModal({
         )}
       </div>
       <label htmlFor="harness-cmd">
-        {STRINGS.settings.harnesses.command} {derivedId !== '' && <span className="muted-inline">{STRINGS.settings.harnesses.derivedId(derivedId)}</span>}
+        {STRINGS.settings.harnesses.command}{' '}
+        {derivedId !== '' && (
+          <span className="muted-inline">{STRINGS.settings.harnesses.derivedId(derivedId)}</span>
+        )}
       </label>
       <input
         id="harness-cmd"
@@ -80,20 +86,31 @@ export function HarnessFormModal({
           id="harness-model"
           list="harness-form-models"
           value={defaultModel}
-          placeholder={formModelOptions.length > 0
-            ? STRINGS.settings.harnesses.discoveredModelsPlaceholder(formModelOptions.length)
-            : STRINGS.settings.harnesses.defaultModelPlaceholder}
+          placeholder={
+            formModelOptions.length > 0
+              ? STRINGS.settings.harnesses.discoveredModelsPlaceholder(formModelOptions.length)
+              : STRINGS.settings.harnesses.defaultModelPlaceholder
+          }
           onChange={(event) => setDefaultModel(event.currentTarget.value)}
         />
         <datalist id="harness-form-models">
           {formModelOptions.map((model) => (
             <option key={model.id} value={model.id}>
-              {model.name !== model.id ? STRINGS.settings.fusion.modelDisplayName(model.name, model.id) : model.id}
+              {model.name !== model.id
+                ? STRINGS.settings.fusion.modelDisplayName(model.name, model.id)
+                : model.id}
             </option>
           ))}
         </datalist>
-        <button type="button" className="quiet-button" disabled={busy} onClick={() => void probeForm()}>
-          {busyAction === 'probe-form' ? STRINGS.settings.harnesses.probing : STRINGS.settings.harnesses.testDiscover}
+        <button
+          type="button"
+          className="quiet-button"
+          disabled={busy}
+          onClick={() => void probeForm()}
+        >
+          {busyAction === 'probe-form'
+            ? STRINGS.settings.harnesses.probing
+            : STRINGS.settings.harnesses.testDiscover}
         </button>
       </div>
 

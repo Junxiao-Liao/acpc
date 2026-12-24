@@ -1,12 +1,16 @@
-import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
+import { useEffect, useRef } from 'react'
 
-export function useSheetDismiss(onClose: () => void, initialFocus?: RefObject<HTMLElement | null>): void {
+export function useSheetDismiss(
+  onClose: () => void,
+  initialFocus?: RefObject<HTMLElement | null>,
+): void {
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    initialFocus?.current?.focus()
+    const target = initialFocus?.current
+    target?.focus()
     const marker = `acpc-sheet-${Date.now()}-${Math.random()}`
     let pushed = false
     try {
@@ -32,5 +36,5 @@ export function useSheetDismiss(onClose: () => void, initialFocus?: RefObject<HT
       const state = window.history.state as { acpcSheet?: string } | null
       if (pushed && !popped && state?.acpcSheet === marker) window.history.back()
     }
-  }, [])
+  }, [initialFocus])
 }

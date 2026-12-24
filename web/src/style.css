@@ -1,4 +1,4 @@
-@import 'tailwindcss';
-@import './styles/tokens.css';
-@import './styles/desk.css';
-@import './styles/features.css';
+@import "tailwindcss";
+@import "./styles/tokens.css";
+@import "./styles/desk.css";
+@import "./styles/features.css";

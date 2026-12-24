@@ -1,5 +1,5 @@
-import type { Harness, Summary } from '../api'
 import { STRINGS } from '../../strings'
+import type { Harness, Summary } from '../api'
 
 type LocalSidebarProps = {
   collapsed: boolean
@@ -49,7 +49,9 @@ export function LocalSidebar({
           {(harnesses ?? []).map((item) => (
             <option key={item.id} value={item.id}>
               {item.id}
-              {item.default_model ? STRINGS.works.localWorkspace.harnessModelSuffix(item.default_model) : ''}
+              {item.default_model
+                ? STRINGS.works.localWorkspace.harnessModelSuffix(item.default_model)
+                : ''}
             </option>
           ))}
         </select>
@@ -64,7 +66,12 @@ export function LocalSidebar({
         >
           {STRINGS.works.localWorkspace.refreshSessions}
         </button>
-        <button type="button" className="quiet-button" disabled={attentionCount === 0} onClick={() => void openAttentionList()}>
+        <button
+          type="button"
+          className="quiet-button"
+          disabled={attentionCount === 0}
+          onClick={() => void openAttentionList()}
+        >
           {STRINGS.works.localWorkspace.needsAttentionCount(attentionCount)}
         </button>
       </div>
@@ -77,27 +84,37 @@ export function LocalSidebar({
         onChange={(event) => setSessionQuery(event.currentTarget.value)}
       />
       <ul className="nav-list">
-        {(sessions ?? []).filter((item) => {
-          const query = sessionQuery.trim().toLowerCase()
-          if (query === '') return true
-          return [item.title, item.cwd, item.harness, item.id].some((value) => value?.toLowerCase().includes(query))
-        }).map((item) => {
-          const live = activeIds.has(item.id)
-          return (
-            <li key={item.id}>
-              <button
-                type="button"
-                className="nav-chat"
-                aria-label={STRINGS.works.localWorkspace.savedSessionAria(item.id)}
-                aria-current={selectedId === item.id ? 'true' : undefined}
-                onClick={() => selectSession(item.id)}
-              >
-                {live && <span className="session-dot" aria-label={STRINGS.works.localWorkspace.active} />}
-                {STRINGS.works.localWorkspace.sessionLabel(item.title ?? item.id.slice(0, 8), item.cwd, item.harness)}
-              </button>
-            </li>
-          )
-        })}
+        {(sessions ?? [])
+          .filter((item) => {
+            const query = sessionQuery.trim().toLowerCase()
+            if (query === '') return true
+            return [item.title, item.cwd, item.harness, item.id].some((value) =>
+              value?.toLowerCase().includes(query),
+            )
+          })
+          .map((item) => {
+            const live = activeIds.has(item.id)
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  className="nav-chat"
+                  aria-label={STRINGS.works.localWorkspace.savedSessionAria(item.id)}
+                  aria-current={selectedId === item.id ? 'true' : undefined}
+                  onClick={() => selectSession(item.id)}
+                >
+                  {live && (
+                    <span className="session-dot" title={STRINGS.works.localWorkspace.active} />
+                  )}
+                  {STRINGS.works.localWorkspace.sessionLabel(
+                    item.title ?? item.id.slice(0, 8),
+                    item.cwd,
+                    item.harness,
+                  )}
+                </button>
+              </li>
+            )
+          })}
       </ul>
     </aside>
   )

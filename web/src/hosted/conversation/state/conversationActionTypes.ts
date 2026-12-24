@@ -1,7 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react'
-
-import type { AttemptPreview, Conversation, SessionEvent } from '../../types'
 import type { createTimeline } from '../../../features/conversation/timeline'
+import type { AttemptPreview, Conversation, SessionEvent } from '../../types'
 
 export type Ref<T> = { current: T }
 

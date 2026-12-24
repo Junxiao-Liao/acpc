@@ -1,9 +1,8 @@
-import { useState } from 'react'
 import type { FormEvent } from 'react'
-
-import { requestCode, verifyCode, HostedError } from '../catalog/api'
-import { useHosted } from './store'
+import { useState } from 'react'
 import { STRINGS } from '../../strings'
+import { HostedError, requestCode, verifyCode } from '../catalog/api'
+import { useHosted } from './store'
 
 export function SignIn() {
   const setIdentity = useHosted((state) => state.setIdentity)
@@ -40,7 +39,8 @@ export function SignIn() {
       setIdentity(identity)
     } catch (failure) {
       setCode('')
-      if (failure instanceof HostedError && failure.status === 401) setError(STRINGS.auth.errors.invalidOrExpiredCode)
+      if (failure instanceof HostedError && failure.status === 401)
+        setError(STRINGS.auth.errors.invalidOrExpiredCode)
       else setError(STRINGS.auth.errors.verifyCode)
     } finally {
       setPending(false)
@@ -90,7 +90,12 @@ export function SignIn() {
               <button type="submit" disabled={pending}>
                 {STRINGS.auth.verifyCode}
               </button>
-              <button type="button" className="quiet-button" onClick={(event) => void sendCode(event)} disabled={pending}>
+              <button
+                type="button"
+                className="quiet-button"
+                onClick={(event) => void sendCode(event)}
+                disabled={pending}
+              >
                 {STRINGS.auth.resendCode}
               </button>
               <button type="button" className="quiet-button" onClick={startOver} disabled={pending}>

@@ -28,7 +28,8 @@ export function validBridgeSnapshot(value: BridgeSnapshot, id: string): boolean 
   }
   let previous = 0
   for (const event of value.state) {
-    if (!validSessionEvent(id, event) || event.seq <= previous || event.seq > value.floor) return false
+    if (!validSessionEvent(id, event) || event.seq <= previous || event.seq > value.floor)
+      return false
     previous = event.seq
   }
   if (value.events.length !== value.head - value.floor + 1) return false
@@ -39,10 +40,17 @@ export function validBridgeSnapshot(value: BridgeSnapshot, id: string): boolean 
 }
 
 export function validHistoryPage(page: HistoryPage, id: string): boolean {
-  if (page.version !== 1 || page.logical_session_id !== id || page.floor < 1 || page.head < page.floor - 1) return false
+  if (
+    page.version !== 1 ||
+    page.logical_session_id !== id ||
+    page.floor < 1 ||
+    page.head < page.floor - 1
+  )
+    return false
   let previous = 0
   for (const event of page.state) {
-    if (!validSessionEvent(id, event) || event.seq <= previous || event.seq > page.floor) return false
+    if (!validSessionEvent(id, event) || event.seq <= previous || event.seq > page.floor)
+      return false
     previous = event.seq
   }
   for (const [index, event] of page.events.entries()) {

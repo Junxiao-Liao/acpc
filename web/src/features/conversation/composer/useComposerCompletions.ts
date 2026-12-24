@@ -1,9 +1,10 @@
+import type { Dispatch, SetStateAction } from 'react'
 import { useEffect, useId, useState } from 'react'
 
 import type { SessionCommand } from '../../../hosted/types'
+import type { ComposerBuiltinCommand, ComposerFileMatch } from './Composer'
 import { useFileCompletions } from './useFileCompletions'
 import { useSlashCompletions } from './useSlashCompletions'
-import type { ComposerBuiltinCommand, ComposerFileMatch } from './Composer'
 
 type ComposerCompletionParams = {
   draft: string
@@ -20,7 +21,6 @@ type ComposerCompletionParams = {
 
 export function useComposerCompletions(params: ComposerCompletionParams) {
   const listId = useId()
-  const [selected, setSelected] = useState(0)
   const slash = useSlashCompletions(params)
   const file = useFileCompletions({
     draft: params.draft,
@@ -29,35 +29,37 @@ export function useComposerCompletions(params: ComposerCompletionParams) {
     searchFiles: params.searchFiles,
     setDraftAtCursor: params.setDraftAtCursor,
   })
-  const completionKind: 'slash' | 'file' | undefined = slash.slashMatches.length > 0
-    ? 'slash'
-    : file.fileQueryActive
-      ? 'file'
-      : undefined
-  const completionCount = completionKind === 'slash'
-    ? slash.slashMatches.length
-    : completionKind === 'file'
-      ? file.visibleFileMatches.length
-      : 0
-  const completionKey = completionKind === undefined
-    ? 'none'
-    : completionKind === 'slash'
-      ? `slash:${params.draft}`
-      : `file:${file.atToken?.start ?? 0}:${file.atToken?.query ?? ''}`
+  const completionKind: 'slash' | 'file' | undefined =
+    slash.slashMatches.length > 0 ? 'slash' : file.fileQueryActive ? 'file' : undefined
+  const completionCount =
+    completionKind === 'slash'
+      ? slash.slashMatches.length
+      : completionKind === 'file'
+        ? file.visibleFileMatches.length
+        : 0
+  const completionKey =
+    completionKind === undefined
+      ? 'none'
+      : completionKind === 'slash'
+        ? `slash:${params.draft}`
+        : `file:${file.atToken?.start ?? 0}:${file.atToken?.query ?? ''}`
+  const [selectedState, setSelectedState] = useState({ key: completionKey, index: 0 })
+  const rawSelected = selectedState.key === completionKey ? selectedState.index : 0
+  const selected = completionCount === 0 ? 0 : Math.min(rawSelected, completionCount - 1)
+  const setSelected: Dispatch<SetStateAction<number>> = (next) => {
+    setSelectedState((current) => {
+      const base = current.key === completionKey ? current.index : 0
+      const clamped = completionCount === 0 ? 0 : Math.min(base, completionCount - 1)
+      const index = typeof next === 'function' ? next(clamped) : next
+      return { key: completionKey, index }
+    })
+  }
 
   useEffect(() => {
-    setSelected(0)
-  }, [completionKey])
-
-  useEffect(() => {
-    setSelected((current) => completionCount === 0 ? 0 : Math.min(current, completionCount - 1))
-  }, [completionCount])
-
-  useEffect(() => {
-    if (completionKind === undefined) return
+    if (completionKey === 'none') return
     const element = document.getElementById(`${listId}-${selected}`)
     element?.scrollIntoView({ block: 'nearest' })
-  }, [completionKey, completionKind, listId, selected])
+  }, [completionKey, listId, selected])
 
   const activateCompletion = (execute: boolean) => {
     if (completionKind === 'slash') {

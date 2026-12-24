@@ -29,28 +29,31 @@ test('secret chat approvals post decisions and dismiss across tabs', async ({ pa
     releaseStream = resolve
   })
   let gatedStreams = 0
+  const fulfillSecretStream = async (route: import('@playwright/test').Route) => {
+    if (gatedStreams >= 2)
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'retry: 60000\n: heartbeat\n\n',
+      })
+    gatedStreams += 1
+    await streamReady
+    if (!replay.some((entry) => entry.seq === resolved.seq)) replay.push(resolved)
+    const body = `retry: 60000\nid: 2\nevent: session_event\ndata: ${JSON.stringify(resolved)}\n\n`
+    return route.fulfill({ contentType: 'text/event-stream', body })
+  }
   await context.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'reader@example.test' } })
-    if (url.pathname === '/api/cloud/projects') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST') {
+    if (url.pathname === '/api/auth/session')
+      return route.fulfill({ json: { email: 'reader@example.test' } })
+    if (url.pathname === '/api/cloud/projects' || url.pathname === '/api/cloud/chats')
+      return route.fulfill({ json: [] })
+    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST')
       return route.fulfill({ json: { id: secret.id } })
-    }
     if (url.pathname === `/api/secret-chats/${secret.id}/events`) {
       const after = Number(url.searchParams.get('after_seq') ?? 0)
       return route.fulfill({ json: replay.filter((entry) => entry.seq > after) })
     }
-    if (url.pathname === `/api/secret-chats/${secret.id}/stream`) {
-      if (gatedStreams < 2) {
-        gatedStreams += 1
-        await streamReady
-        if (!replay.some((entry) => entry.seq === resolved.seq)) replay.push(resolved)
-        const body = 'retry: 60000\n' + `id: 2\nevent: session_event\ndata: ${JSON.stringify(resolved)}\n\n`
-        return route.fulfill({ contentType: 'text/event-stream', body })
-      }
-      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
-    }
+    if (url.pathname === `/api/secret-chats/${secret.id}/stream`) return fulfillSecretStream(route)
     if (url.pathname === `/api/secret-chats/${secret.id}/permissions/${decisionId}`) {
       decisions.push(route.request().postDataJSON())
       return route.fulfill({ json: { status: 'resolved' } })

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-
-import { artifactDocument } from './artifactDocument'
-import type { Artifact } from './artifacts'
 import { useSheetDismiss } from '../../features/useSheetDismiss'
 import { STRINGS } from '../../strings'
+import { artifactDocument } from './artifactDocument'
+import type { Artifact } from './artifacts'
 
 export function ArtifactPane({ artifact, onClose }: { artifact: Artifact; onClose: () => void }) {
   const closeRef = useRef<HTMLButtonElement>(null)

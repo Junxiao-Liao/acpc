@@ -1,9 +1,9 @@
+import { STRINGS } from '../strings'
 import type { Harness, LocalSettings } from './api'
 import { HarnessDefaultsSection } from './panels/HarnessDefaultsSection'
 import { TierRow } from './panels/TierRow'
 import { TopologySelector } from './panels/TopologySelector'
 import { useFusionDraft } from './panels/useFusionDraft'
-import { STRINGS } from '../strings'
 
 type Props = {
   harnesses: Harness[]
@@ -132,13 +132,17 @@ export function FusionPanel({
               />
               {draft.consumerFlagged.length > 0 && (
                 <p className="catalog-notice" role="status">
-                  {STRINGS.settings.fusion.consumerSubscriptionNote(draft.consumerFlagged.join(', '))}
+                  {STRINGS.settings.fusion.consumerSubscriptionNote(
+                    draft.consumerFlagged.join(', '),
+                  )}
                 </p>
               )}
             </>
           )}
           <button type="submit" disabled={draft.busy}>
-            {draft.busyAction === 'save-tiers' ? STRINGS.settings.fusion.saving : STRINGS.common.actions.save}
+            {draft.busyAction === 'save-tiers'
+              ? STRINGS.settings.fusion.saving
+              : STRINGS.common.actions.save}
           </button>
         </form>
       )}

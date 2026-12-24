@@ -1,24 +1,27 @@
 import { useCallback, useState } from 'react'
-
-import type {
-  DelegationPolicy,
-  Harness,
-  LocalSettings,
-  TierMode,
-  TierTarget,
-} from '../api'
+import { STRINGS } from '../../strings'
+import type { DelegationPolicy, Harness, LocalSettings, TierMode, TierTarget } from '../api'
 import { requireData, requireSuccess } from '../api'
 import { useFusionDraftSync } from './useFusionDraftSync'
-import { STRINGS } from '../../strings'
 
-export function useFusionDraftState(harnesses: Harness[], settings: LocalSettings, initialTab: 'tiers' | 'models') {
+export function useFusionDraftState(
+  harnesses: Harness[],
+  settings: LocalSettings,
+  initialTab: 'tiers' | 'models',
+) {
   const api = window.acpcLocal
   const fallback = harnesses[0]?.id ?? ''
   const [tab, setTab] = useState<'tiers' | 'models'>(initialTab)
   const [tierMode, setTierMode] = useState<TierMode>(settings.tier_mode)
-  const [delegationPolicy, setDelegationPolicy] = useState<DelegationPolicy>(settings.delegation_policy ?? 'flexible')
-  const [delegationTimeoutSecs, setDelegationTimeoutSecs] = useState(String(settings.delegation_timeout_secs ?? 600))
-  const [includeSessionBrief, setIncludeSessionBrief] = useState(settings.delegation_include_session_brief ?? true)
+  const [delegationPolicy, setDelegationPolicy] = useState<DelegationPolicy>(
+    settings.delegation_policy ?? 'flexible',
+  )
+  const [delegationTimeoutSecs, setDelegationTimeoutSecs] = useState(
+    String(settings.delegation_timeout_secs ?? 600),
+  )
+  const [includeSessionBrief, setIncludeSessionBrief] = useState(
+    settings.delegation_include_session_brief ?? true,
+  )
   const [leadHarness, setLeadHarness] = useState(settings.lead_harness ?? fallback)
   const [leadModel, setLeadModel] = useState(settings.lead_model ?? '')
   const [leadEffort, setLeadEffort] = useState('')
@@ -35,13 +38,14 @@ export function useFusionDraftState(harnesses: Harness[], settings: LocalSetting
   const busy = busyAction !== null
 
   const loadTierTargets = useCallback(async (): Promise<TierTarget[]> => {
-    if (api === undefined) return []
+    const localApi = window.acpcLocal
+    if (localApi === undefined) return []
     try {
-      return requireData(requireSuccess(await api.tierTargets())).targets
+      return requireData(requireSuccess(await localApi.tierTargets())).targets
     } catch {
       return []
     }
-  }, [api])
+  }, [])
 
   useFusionDraftSync({
     harnesses,
@@ -71,14 +75,19 @@ export function useFusionDraftState(harnesses: Harness[], settings: LocalSetting
   const harnessById = (id: string) => harnesses.find((h) => h.id === id)
   const inheritedPlaceholder = (id: string) => {
     const defaultModel = harnessById(id)?.default_model
-    return defaultModel ? STRINGS.settings.fusion.inherits(defaultModel) : STRINGS.settings.fusion.agentDefault
+    return defaultModel
+      ? STRINGS.settings.fusion.inherits(defaultModel)
+      : STRINGS.settings.fusion.agentDefault
   }
   const effortOptionsFor = (harnessId: string, modelId: string) => {
     const harness = harnessById(harnessId)
     const explicit = modelId.trim()
     const effectiveModel = explicit !== '' ? explicit : (harness?.default_model ?? '')
-    const modelOptions = effectiveModel !== '' ? harness?.model_effort_options?.[effectiveModel] : undefined
-    return modelOptions !== undefined && modelOptions.length > 0 ? modelOptions : (harness?.effort_options ?? [])
+    const modelOptions =
+      effectiveModel !== '' ? harness?.model_effort_options?.[effectiveModel] : undefined
+    return modelOptions !== undefined && modelOptions.length > 0
+      ? modelOptions
+      : (harness?.effort_options ?? [])
   }
   const changeLeadHarness = (value: string) => {
     setLeadHarness(value)
@@ -99,7 +108,8 @@ export function useFusionDraftState(harnesses: Harness[], settings: LocalSetting
     .filter(
       (h) =>
         h.consumer_subscription &&
-        ((tierMode === 'three_tier' && h.id === middleHarness) || (tierMode !== 'solo' && h.id === workerHarness)),
+        ((tierMode === 'three_tier' && h.id === middleHarness) ||
+          (tierMode !== 'solo' && h.id === workerHarness)),
     )
     .map((h) => h.id)
 

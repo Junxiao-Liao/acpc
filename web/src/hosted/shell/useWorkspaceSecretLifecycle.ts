@@ -1,9 +1,8 @@
+import type { Dispatch, SetStateAction } from 'react'
 import { useCallback, useEffect, useState } from 'react'
-
+import { draftKey, purgeDrafts } from '../../features/conversation/useDraft'
 import { useHosted } from '../auth/store'
 import type { Conversation, RemoteWorkSummary } from '../types'
-import type { Dispatch, SetStateAction } from 'react'
-import { draftKey, purgeDrafts } from '../../features/conversation/useDraft'
 
 type WorkspaceSecretLifecycleOptions = {
   email: string | undefined
@@ -11,7 +10,11 @@ type WorkspaceSecretLifecycleOptions = {
   setWorks: Dispatch<SetStateAction<RemoteWorkSummary[]>>
 }
 
-export function useWorkspaceSecretLifecycle({ email, select, setWorks }: WorkspaceSecretLifecycleOptions) {
+export function useWorkspaceSecretLifecycle({
+  email,
+  select,
+  setWorks,
+}: WorkspaceSecretLifecycleOptions) {
   const [secret, setSecret] = useState<Conversation | null>(null)
   const conversationClosed = useCallback(
     (id: string) => {

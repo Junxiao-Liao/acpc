@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
-
-import type { Chat, Conversation, Project } from '../types'
 import { STRINGS } from '../../strings'
+import type { Chat, Conversation, Project } from '../types'
 
 type SidebarProjectGroupProps = {
   project: Project
@@ -42,7 +41,10 @@ export function SidebarProjectGroup({
           type="button"
           className="nav-project-edit"
           aria-label={STRINGS.works.sidebar.projectSettings(project.title)}
-          onClick={() => { onInspectProject(project); closeOnPhone() }}
+          onClick={() => {
+            onInspectProject(project)
+            closeOnPhone()
+          }}
         >
           {STRINGS.works.sidebar.notes}
         </button>
@@ -53,7 +55,11 @@ export function SidebarProjectGroup({
         </ul>
       )}
       {expanded && hasMore && (
-        <button type="button" className="quiet-button" onClick={() => onLoadProjectChats(project.id)}>
+        <button
+          type="button"
+          className="quiet-button"
+          onClick={() => onLoadProjectChats(project.id)}
+        >
           {STRINGS.works.sidebar.loadProjectChats}
         </button>
       )}

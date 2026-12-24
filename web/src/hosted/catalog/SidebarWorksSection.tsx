@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
-
-import type { Conversation, RemoteWorkSummary } from '../types'
 import { STRINGS } from '../../strings'
+import type { Conversation, RemoteWorkSummary } from '../types'
 
 type SidebarWorksSectionProps = {
   works: RemoteWorkSummary[]

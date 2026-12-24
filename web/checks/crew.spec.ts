@@ -1,23 +1,37 @@
 import { expect, test } from '@playwright/test'
 
-test('shows root replies, tree crew details, scoped cost, worker origin, and dark mode', async ({ page }) => {
+test('shows root replies, tree crew details, scoped cost, worker origin, and dark mode', async ({
+  page,
+}) => {
   const secret = { id: '8f51986f-3f7d-4d94-b474-1f6d8b3e4a11' }
   const root = secret.id
   const middle = 'middle-projection-1'
   const worker = 'worker-projection-1'
   const decisionId = '9f51986f-3f7d-4d94-b474-1f6d8b3e4a11'
-  const event = (seq: number, value: Record<string, unknown>) => ({ logical_session_id: root, seq, ...value })
+  const event = (seq: number, value: Record<string, unknown>) => ({
+    logical_session_id: root,
+    seq,
+    ...value,
+  })
   const events = [
     event(1, { kind: 'prompt_submitted', text: 'Inspect the branch.' }),
     event(2, {
       kind: 'orchestration_update',
       session_id: root,
-      update: { sessionUpdate: 'agent_message_chunk', messageId: 'lead-message', content: { type: 'text', text: 'Lead root ' } },
+      update: {
+        sessionUpdate: 'agent_message_chunk',
+        messageId: 'lead-message',
+        content: { type: 'text', text: 'Lead root ' },
+      },
     }),
     event(3, {
       kind: 'orchestration_update',
       session_id: root,
-      update: { sessionUpdate: 'agent_message_chunk', messageId: 'lead-message', content: { type: 'text', text: 'reply' } },
+      update: {
+        sessionUpdate: 'agent_message_chunk',
+        messageId: 'lead-message',
+        content: { type: 'text', text: 'reply' },
+      },
     }),
     event(4, {
       kind: 'orchestration_update',
@@ -78,22 +92,46 @@ test('shows root replies, tree crew details, scoped cost, worker origin, and dar
     event(8, {
       kind: 'orchestration_update',
       session_id: worker,
-      update: { sessionUpdate: 'agent_message_chunk', messageId: 'worker-message', content: { type: 'text', text: 'worker hidden stream' } },
+      update: {
+        sessionUpdate: 'agent_message_chunk',
+        messageId: 'worker-message',
+        content: { type: 'text', text: 'worker hidden stream' },
+      },
     }),
     event(9, {
       kind: 'orchestration_update',
       session_id: worker,
-      update: { sessionUpdate: 'tool_call', toolCallId: 'read-1', title: 'Read crew files', status: 'in_progress' },
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'read-1',
+        title: 'Read crew files',
+        status: 'in_progress',
+      },
     }),
     event(10, {
       kind: 'orchestration_update',
       session_id: worker,
-      update: { sessionUpdate: 'usage_update', used: 40, size: 1000, cost: { amount: 0.2, currency: 'USD' }, tier: 'worker', worker_name: 'helper', parent_session_id: middle, spawn_seq: 2 },
+      update: {
+        sessionUpdate: 'usage_update',
+        used: 40,
+        size: 1000,
+        cost: { amount: 0.2, currency: 'USD' },
+        tier: 'worker',
+        worker_name: 'helper',
+        parent_session_id: middle,
+        spawn_seq: 2,
+      },
     }),
     event(11, {
       kind: 'orchestration_update',
       session_id: root,
-      update: { sessionUpdate: 'usage_update', used: 100, size: 1000, cost: { amount: 0.3, currency: 'USD' }, tier: 'lead' },
+      update: {
+        sessionUpdate: 'usage_update',
+        used: 100,
+        size: 1000,
+        cost: { amount: 0.3, currency: 'USD' },
+        tier: 'lead',
+      },
     }),
     event(12, {
       kind: 'permission_requested',
@@ -120,27 +158,41 @@ test('shows root replies, tree crew details, scoped cost, worker origin, and dar
     event(14, {
       kind: 'orchestration_update',
       session_id: root,
-      update: { sessionUpdate: 'tool_call', toolCallId: 'lead-tool', title: 'Lead review', status: 'in_progress' },
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'lead-tool',
+        title: 'Lead review',
+        status: 'in_progress',
+      },
     }),
   ]
 
+  const emptyPaths = new Set([
+    '/api/cloud/projects',
+    '/api/cloud/chats',
+    '/api/works',
+    '/api/attention',
+  ])
+  const streamPaths = new Set([
+    '/api/cloud/catalog/changes',
+    '/api/live/changes',
+    `/api/secret-chats/${secret.id}/stream`,
+  ])
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'reader@example.test' } })
-    if (url.pathname === '/api/cloud/projects') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/works') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/attention') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/cloud/catalog/changes' || url.pathname === '/api/live/changes') {
-      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
-    }
-    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST') return route.fulfill({ json: { id: secret.id } })
+    if (url.pathname === '/api/auth/session')
+      return route.fulfill({ json: { email: 'reader@example.test' } })
+    if (emptyPaths.has(url.pathname)) return route.fulfill({ json: [] })
+    if (streamPaths.has(url.pathname))
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'retry: 60000\n: heartbeat\n\n',
+      })
+    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST')
+      return route.fulfill({ json: { id: secret.id } })
     if (url.pathname === `/api/secret-chats/${secret.id}/events`) {
       const after = Number(url.searchParams.get('after_seq') ?? 0)
       return route.fulfill({ json: events.filter((entry) => entry.seq > after) })
-    }
-    if (url.pathname === `/api/secret-chats/${secret.id}/stream`) {
-      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
     }
     return route.fulfill({ status: 404 })
   })
@@ -172,14 +224,20 @@ test('shows root replies, tree crew details, scoped cost, worker origin, and dar
   await expect(usage.getByText('Worker · helper')).toBeVisible()
   await expect(usage.getByText('0.2000 USD')).toBeVisible()
 
-  await expect(page.getByRole('region', { name: 'Pending decisions' })).toContainText('Worker · helper')
+  await expect(page.getByRole('region', { name: 'Pending decisions' })).toContainText(
+    'Worker · helper',
+  )
 
   await page.locator('.worker-anchor-button', { hasText: 'helper' }).first().click()
   const inspector = page.getByRole('dialog', { name: /Worker inspector helper/ })
   await expect(inspector).toBeVisible()
-  await expect(inspector.getByRole('region', { name: 'Task' }).getByText('Inspect the worker tree.')).toBeVisible()
+  await expect(
+    inspector.getByRole('region', { name: 'Task' }).getByText('Inspect the worker tree.'),
+  ).toBeVisible()
   await expect(inspector.getByText('worker hidden stream')).toBeVisible()
-  await expect(inspector.getByRole('region', { name: 'Report' }).getByText('worker report complete')).toBeVisible()
+  await expect(
+    inspector.getByRole('region', { name: 'Report' }).getByText('worker report complete'),
+  ).toBeVisible()
   await expect(inspector.getByText('Read crew files')).toBeVisible()
   await expect(inspector.getByText(/model-alpha · medium/)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -187,50 +245,71 @@ test('shows root replies, tree crew details, scoped cost, worker origin, and dar
   await expect(page.locator('.worker-anchor-button', { hasText: 'helper' }).first()).toBeFocused()
   await page.locator('.worker-anchor-button', { hasText: 'helper' }).first().click()
   await expect(page.getByRole('dialog', { name: /Worker inspector helper/ })).toBeVisible()
-  await page.getByRole('dialog', { name: /Worker inspector helper/ }).getByRole('button', { name: /← Back to parent · planner/ }).click()
+  await page
+    .getByRole('dialog', { name: /Worker inspector helper/ })
+    .getByRole('button', { name: /← Back to parent · planner/ })
+    .click()
   const parentInspector = page.getByRole('dialog', { name: /Worker inspector planner/ })
   await expect(parentInspector).toBeVisible()
-  await expect(parentInspector.getByRole('region', { name: 'Task' }).getByText('Coordinate the worker tree.')).toBeVisible()
+  await expect(
+    parentInspector.getByRole('region', { name: 'Task' }).getByText('Coordinate the worker tree.'),
+  ).toBeVisible()
   await parentInspector.getByRole('button', { name: '← Back to parent · Lead' }).click()
   await expect(parentInspector).toHaveCount(0)
 
   const theme = page.getByLabel('Theme')
   await theme.selectOption('dark')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(20, 27, 25)')
+  await expect
+    .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+    .toBe('rgb(20, 27, 25)')
   await theme.selectOption('light')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 })
 
-test('classifies terminal worker stop reasons and keeps failure details visible', async ({ page }) => {
+test('classifies terminal worker stop reasons and keeps failure details visible', async ({
+  page,
+}) => {
   const secret = { id: '7f51986f-3f7d-4d94-b474-1f6d8b3e4a11' }
   const root = secret.id
-  const event = (seq: number, value: Record<string, unknown>) => ({ logical_session_id: root, seq, ...value })
-  const subagent = (seq: number, id: string, name: string, spawnSeq: number, state: Record<string, unknown>) => event(seq, {
-    kind: 'orchestration_update',
-    session_id: root,
-    update: {
-      sessionUpdate: 'subagent_update',
-      sessionId: id,
-      title: name,
-      state,
-      parent_session_id: root,
-      tier: 'worker',
-      worker_name: name,
-      spawn_seq: spawnSeq,
-    },
+  const event = (seq: number, value: Record<string, unknown>) => ({
+    logical_session_id: root,
+    seq,
+    ...value,
   })
-  const message = (seq: number, scope: string, sender: string, recipient: string, text: string) => event(seq, {
-    kind: 'orchestration_update',
-    session_id: scope,
-    update: {
-      sessionUpdate: 'session_message',
-      parent_session_id: root,
-      senderSessionId: sender,
-      recipientSessionId: recipient,
-      content: [{ type: 'text', text }],
-    },
-  })
+  const subagent = (
+    seq: number,
+    id: string,
+    name: string,
+    spawnSeq: number,
+    state: Record<string, unknown>,
+  ) =>
+    event(seq, {
+      kind: 'orchestration_update',
+      session_id: root,
+      update: {
+        sessionUpdate: 'subagent_update',
+        sessionId: id,
+        title: name,
+        state,
+        parent_session_id: root,
+        tier: 'worker',
+        worker_name: name,
+        spawn_seq: spawnSeq,
+      },
+    })
+  const message = (seq: number, scope: string, sender: string, recipient: string, text: string) =>
+    event(seq, {
+      kind: 'orchestration_update',
+      session_id: scope,
+      update: {
+        sessionUpdate: 'session_message',
+        parent_session_id: root,
+        senderSessionId: sender,
+        recipientSessionId: recipient,
+        content: [{ type: 'text', text }],
+      },
+    })
   const initial = [
     event(1, { kind: 'prompt_submitted', text: 'Run worker status fixture.' }),
     subagent(2, 'alpha-worker', 'alpha', 1, { state: 'running' }),
@@ -243,7 +322,12 @@ test('classifies terminal worker stop reasons and keeps failure details visible'
     event(7, {
       kind: 'orchestration_update',
       session_id: 'gamma-worker',
-      update: { sessionUpdate: 'tool_call', toolCallId: 'gamma-tool', title: 'Read gamma files', status: 'in_progress' },
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'gamma-tool',
+        title: 'Read gamma files',
+        status: 'in_progress',
+      },
     }),
     message(8, root, 'alpha-worker', root, 'alpha failure details'),
     subagent(9, 'alpha-worker', 'alpha', 1, { state: 'idle', stopReason: 'error' }),
@@ -261,23 +345,43 @@ test('classifies terminal worker stop reasons and keeps failure details visible'
   const streamReady = new Promise<void>((resolve) => {
     releaseStream = resolve
   })
-  const frame = (entry: { seq: number }) => `id: ${entry.seq}\nevent: session_event\ndata: ${JSON.stringify(entry)}\n\n`
+  const frame = (entry: { seq: number }) =>
+    `id: ${entry.seq}\nevent: session_event\ndata: ${JSON.stringify(entry)}\n\n`
 
+  const emptyPaths = new Set([
+    '/api/cloud/projects',
+    '/api/cloud/chats',
+    '/api/works',
+    '/api/attention',
+  ])
+  const heartbeatPaths = new Set(['/api/cloud/catalog/changes', '/api/live/changes'])
+  const fulfillFollowupStream = async (route: import('@playwright/test').Route) => {
+    if (!firstSecretStream)
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'retry: 60000\n: heartbeat\n\n',
+      })
+    firstSecretStream = false
+    await streamReady
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body: `retry: 60000\n${followup.map((entry) => frame(entry)).join('')}`,
+    })
+  }
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'reader@example.test' } })
-    if (url.pathname === '/api/cloud/projects' || url.pathname === '/api/cloud/chats' || url.pathname === '/api/works' || url.pathname === '/api/attention') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/cloud/catalog/changes' || url.pathname === '/api/live/changes') {
-      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
-    }
-    if (url.pathname === `/api/secret-chats/${secret.id}/stream`) {
-      if (!firstSecretStream) return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
-      firstSecretStream = false
-      await streamReady
-      const body = 'retry: 60000\n' + followup.map((entry) => frame(entry)).join('')
-      return route.fulfill({ contentType: 'text/event-stream', body })
-    }
-    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST') return route.fulfill({ json: { id: secret.id } })
+    if (url.pathname === '/api/auth/session')
+      return route.fulfill({ json: { email: 'reader@example.test' } })
+    if (emptyPaths.has(url.pathname)) return route.fulfill({ json: [] })
+    if (heartbeatPaths.has(url.pathname))
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'retry: 60000\n: heartbeat\n\n',
+      })
+    if (url.pathname === `/api/secret-chats/${secret.id}/stream`)
+      return fulfillFollowupStream(route)
+    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST')
+      return route.fulfill({ json: { id: secret.id } })
     if (url.pathname === `/api/secret-chats/${secret.id}/events`) {
       const after = Number(url.searchParams.get('after_seq') ?? 0)
       return route.fulfill({ json: events.filter((entry) => entry.seq > after) })
@@ -311,37 +415,73 @@ test('classifies terminal worker stop reasons and keeps failure details visible'
   await anchors.first().click()
   const inspector = page.getByRole('dialog', { name: /Worker inspector alpha/ })
   await expect(inspector).toContainText('Failed · error')
-  await expect(inspector.getByRole('region', { name: 'Report' })).toContainText('alpha failure details')
+  await expect(inspector.getByRole('region', { name: 'Report' })).toContainText(
+    'alpha failure details',
+  )
   await inspector.getByRole('button', { name: 'Close worker inspector' }).click()
   await anchors.nth(2).click()
-  await expect(page.getByRole('dialog', { name: /Worker inspector gamma/ })).toContainText('Read gamma files')
+  await expect(page.getByRole('dialog', { name: /Worker inspector gamma/ })).toContainText(
+    'Read gamma files',
+  )
 })
 
-test('clears a stale root cost only on an explicit null without double-counting workers', async ({ page }) => {
+test('clears a stale root cost only on an explicit null without double-counting workers', async ({
+  page,
+}) => {
   const secret = { id: '8f51986f-3f7d-4d94-b474-1f6d8b3e4a11' }
   const root = secret.id
-  const event = (seq: number, value: Record<string, unknown>) => ({ logical_session_id: root, seq, ...value })
-  const usage = (seq: number, scope: string, cost: unknown, extra: Record<string, unknown> = {}) => event(seq, {
-    kind: 'orchestration_update',
-    session_id: scope,
-    update: { sessionUpdate: 'usage_update', used: 100 + seq, size: 1000, cost, ...extra },
+  const event = (seq: number, value: Record<string, unknown>) => ({
+    logical_session_id: root,
+    seq,
+    ...value,
   })
+  const usage = (seq: number, scope: string, cost: unknown, extra: Record<string, unknown> = {}) =>
+    event(seq, {
+      kind: 'orchestration_update',
+      session_id: scope,
+      update: { sessionUpdate: 'usage_update', used: 100 + seq, size: 1000, cost, ...extra },
+    })
   const events = [
     event(1, { kind: 'prompt_submitted', text: 'Check usage rollup.' }),
     usage(2, root, { amount: 0.3, currency: 'USD' }, { tier: 'lead' }),
-    usage(3, 'middle-worker', { amount: 0.1, currency: 'USD' }, { tier: 'middle', worker_name: 'planner', spawn_seq: 1 }),
-    usage(4, 'leaf-worker', { amount: 0.2, currency: 'USD' }, { tier: 'worker', worker_name: 'helper', spawn_seq: 2 }),
+    usage(
+      3,
+      'middle-worker',
+      { amount: 0.1, currency: 'USD' },
+      { tier: 'middle', worker_name: 'planner', spawn_seq: 1 },
+    ),
+    usage(
+      4,
+      'leaf-worker',
+      { amount: 0.2, currency: 'USD' },
+      { tier: 'worker', worker_name: 'helper', spawn_seq: 2 },
+    ),
     usage(5, root, null, { tier: 'lead' }),
   ]
 
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'reader@example.test' } })
-    if (url.pathname === '/api/cloud/projects' || url.pathname === '/api/cloud/chats' || url.pathname === '/api/works' || url.pathname === '/api/attention') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/cloud/catalog/changes' || url.pathname === '/api/live/changes' || url.pathname === `/api/secret-chats/${secret.id}/stream`) {
-      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
+    if (url.pathname === '/api/auth/session')
+      return route.fulfill({ json: { email: 'reader@example.test' } })
+    if (
+      url.pathname === '/api/cloud/projects' ||
+      url.pathname === '/api/cloud/chats' ||
+      url.pathname === '/api/works' ||
+      url.pathname === '/api/attention'
+    )
+      return route.fulfill({ json: [] })
+    if (
+      url.pathname === '/api/cloud/catalog/changes' ||
+      url.pathname === '/api/live/changes' ||
+      url.pathname === `/api/secret-chats/${secret.id}/stream`
+    ) {
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'retry: 60000\n: heartbeat\n\n',
+      })
     }
-    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST') return route.fulfill({ json: { id: secret.id } })
+    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST')
+      return route.fulfill({ json: { id: secret.id } })
     if (url.pathname === `/api/secret-chats/${secret.id}/events`) {
       const after = Number(url.searchParams.get('after_seq') ?? 0)
       return route.fulfill({ json: events.filter((entry) => entry.seq > after) })

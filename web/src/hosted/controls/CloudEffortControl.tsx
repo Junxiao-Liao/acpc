@@ -1,14 +1,22 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { fetchChatTargets, setCloudEffort } from '../catalog/api'
 import { STRINGS } from '../../strings'
+import { fetchChatTargets, setCloudEffort } from '../catalog/api'
 
-export function CloudEffortControl({ chatId, refreshKey }: { chatId: string; refreshKey?: unknown }) {
+export function CloudEffortControl({
+  chatId,
+  refreshKey,
+}: {
+  chatId: string
+  refreshKey?: unknown
+}) {
   const [options, setOptions] = useState<Array<{ value: string; name: string }>>([])
   const [current, setCurrent] = useState<string>('')
   const [busy, setBusy] = useState(false)
+  const refreshKeyRef = useRef<unknown>(refreshKey)
 
   useEffect(() => {
+    refreshKeyRef.current = refreshKey
     const controller = new AbortController()
     void fetchChatTargets(chatId, controller.signal).then(
       (value) => {
@@ -42,7 +50,11 @@ export function CloudEffortControl({ chatId, refreshKey }: { chatId: string; ref
         )
       }}
     >
-      {current === '' && <option value="" disabled>{STRINGS.settings.effort.defaultLabel}</option>}
+      {current === '' && (
+        <option value="" disabled>
+          {STRINGS.settings.effort.defaultLabel}
+        </option>
+      )}
       {options.map((option) => (
         <option key={option.value} value={option.value}>
           {STRINGS.settings.effort.label(option.name)}

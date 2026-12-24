@@ -1,10 +1,9 @@
-import { useCallback } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
-
-import type { ActivePanel } from './useLocalWorkspaceData'
+import { useCallback } from 'react'
+import { STRINGS } from '../../strings'
 import type { LocalApi } from '../api'
 import { errorMessage, requireData, requireSuccess } from '../api'
-import { STRINGS } from '../../strings'
+import type { ActivePanel } from './useLocalWorkspaceData'
 
 type LocalSessionActionsOptions = {
   api: LocalApi | undefined
@@ -80,11 +79,14 @@ export function useLocalSessionActions({
       }
     })
 
-  const markSessionActive = useCallback((id: string) => {
-    setActiveIds((current) => new Set(current).add(id))
-    setSelectedId(id)
-    setNavCollapsed(true)
-  }, [setActiveIds, setNavCollapsed, setSelectedId])
+  const markSessionActive = useCallback(
+    (id: string) => {
+      setActiveIds((current) => new Set(current).add(id))
+      setSelectedId(id)
+      setNavCollapsed(true)
+    },
+    [setActiveIds, setNavCollapsed, setSelectedId],
+  )
 
   return { create, resume, release, markSessionActive }
 }

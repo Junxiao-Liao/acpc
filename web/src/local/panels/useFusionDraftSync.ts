@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
+import { useEffect } from 'react'
 
 import type { DelegationPolicy, Harness, LocalSettings, TierMode, TierTarget } from '../api'
 
@@ -75,8 +75,7 @@ export function useFusionDraftSync({
   }, [tierTargets, setLeadEffort, setMiddleEffort, setWorkerEffort])
 
   useEffect(() => {
-    const valid = (id: string | null) =>
-      id && harnesses.some((h) => h.id === id) ? id : fallback
+    const valid = (id: string | null) => (id && harnesses.some((h) => h.id === id) ? id : fallback)
     setTierMode(settings.tier_mode)
     setDelegationPolicy(settings.delegation_policy ?? 'flexible')
     setDelegationTimeoutSecs(String(settings.delegation_timeout_secs ?? 600))
@@ -87,7 +86,21 @@ export function useFusionDraftSync({
     setMiddleModel(settings.middle_model ?? '')
     setWorkerHarness((prev) => valid(settings.worker_harness ?? prev))
     setWorkerModel(settings.worker_model ?? '')
-  }, [settings, harnesses, fallback, setTierMode, setDelegationPolicy, setDelegationTimeoutSecs, setIncludeSessionBrief, setLeadHarness, setLeadModel, setMiddleHarness, setMiddleModel, setWorkerHarness, setWorkerModel])
+  }, [
+    settings,
+    harnesses,
+    fallback,
+    setTierMode,
+    setDelegationPolicy,
+    setDelegationTimeoutSecs,
+    setIncludeSessionBrief,
+    setLeadHarness,
+    setLeadModel,
+    setMiddleHarness,
+    setMiddleModel,
+    setWorkerHarness,
+    setWorkerModel,
+  ])
 
   useEffect(() => {
     const drafts: Record<string, string> = {}

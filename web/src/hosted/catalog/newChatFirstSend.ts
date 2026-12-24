@@ -1,10 +1,32 @@
 import type { Dispatch, SetStateAction } from 'react'
-
-import { fetchAttempt, HostedError } from './api'
 import { draftKey, getDraft, moveDraft } from '../../features/conversation/useDraft'
 import type { AttemptPreview } from '../types'
+import { fetchAttempt, HostedError } from './api'
 
 type PreviewStreamRef = { current: EventSource | null }
+
+function matchPreviewTurn(
+  value: AttemptPreview,
+  requestId: string,
+  expectedTurn: string | null,
+): { matched: boolean; expectedTurn: string | null } {
+  if (typeof value.request_id === 'string') {
+    if (value.request_id !== requestId) return { matched: false, expectedTurn }
+    return {
+      matched: true,
+      expectedTurn: typeof value.turn_id === 'string' ? value.turn_id : expectedTurn,
+    }
+  }
+  return { matched: expectedTurn !== null && value.turn_id === expectedTurn, expectedTurn }
+}
+
+function parsePreviewFrame(frame: Event): AttemptPreview | null {
+  try {
+    return JSON.parse((frame as MessageEvent).data as string) as AttemptPreview
+  } catch {
+    return null
+  }
+}
 
 export function watchNewChatFirstPreview(
   previewStreamRef: PreviewStreamRef,
@@ -19,27 +41,28 @@ export function watchNewChatFirstPreview(
   previewStreamRef.current = stream
   stream.addEventListener('preview', (frame) => {
     if (signal.aborted) return
-    try {
-      const value = JSON.parse((frame as MessageEvent).data as string) as AttemptPreview
-      if (typeof value.request_id === 'string') {
-        if (value.request_id !== requestId) return
-        if (typeof value.turn_id === 'string') expectedTurn = value.turn_id
-      } else if (expectedTurn === null || value.turn_id !== expectedTurn) return
-      if (typeof value.status === 'string' && value.status !== 'idle') setFirstPreview(value)
-      if (value.status === 'saved' || value.status === 'failed') {
-        stream.close()
-        if (previewStreamRef.current === stream) previewStreamRef.current = null
-      }
-    } catch {
-      return
+    const value = parsePreviewFrame(frame)
+    if (value === null) return
+    const match = matchPreviewTurn(value, requestId, expectedTurn)
+    expectedTurn = match.expectedTurn
+    if (!match.matched) return
+    if (typeof value.status === 'string' && value.status !== 'idle') setFirstPreview(value)
+    if (value.status === 'saved' || value.status === 'failed') {
+      stream.close()
+      if (previewStreamRef.current === stream) previewStreamRef.current = null
     }
   })
   stream.onerror = () => {
-    if (stream.readyState === EventSource.CLOSED && previewStreamRef.current === stream) previewStreamRef.current = null
+    if (stream.readyState === EventSource.CLOSED && previewStreamRef.current === stream)
+      previewStreamRef.current = null
   }
 }
 
-export async function reconcileNewChatFirstSend(chatId: string, requestId: string, signal: AbortSignal): Promise<'saved' | 'failed' | 'unknown' | 'uncertain'> {
+export async function reconcileNewChatFirstSend(
+  chatId: string,
+  requestId: string,
+  signal: AbortSignal,
+): Promise<'saved' | 'failed' | 'unknown' | 'uncertain'> {
   for (let attempt = 0; attempt < 12; attempt += 1) {
     try {
       if (signal.aborted) return 'uncertain'
@@ -66,7 +89,8 @@ export function finishNewChatCreation(
 ) {
   const targetKey = draftKey(identity, 'cloud', chatId)
   const current = getDraft(draftId)
-  if (current !== original && current.trim() !== '' && getDraft(targetKey) === '') moveDraft(draftId, targetKey)
+  if (current !== original && current.trim() !== '' && getDraft(targetKey) === '')
+    moveDraft(draftId, targetKey)
   setDraft('')
   onCreated({ kind: 'cloud', id: chatId, title })
 }

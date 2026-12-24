@@ -15,8 +15,10 @@ const MAX_ARTIFACTS = 12
 function languageLabel(language: string): string {
   if (language === 'html') return STRINGS.chat.artifacts.languages.html
   if (language === 'svg') return STRINGS.chat.artifacts.languages.svg
-  if (language === 'javascript' || language === 'js') return STRINGS.chat.artifacts.languages.javascript
-  if (language === 'ts' || language === 'typescript') return STRINGS.chat.artifacts.languages.typescript
+  if (language === 'javascript' || language === 'js')
+    return STRINGS.chat.artifacts.languages.javascript
+  if (language === 'ts' || language === 'typescript')
+    return STRINGS.chat.artifacts.languages.typescript
   if (language === 'mermaid') return STRINGS.chat.artifacts.languages.mermaid
   if (language === 'csv') return STRINGS.chat.artifacts.languages.csv
   if (language === 'json') return STRINGS.chat.artifacts.languages.json
@@ -35,6 +37,14 @@ function kindOf(language: string): Artifact['kind'] {
   return 'text'
 }
 
+function findFenceEnd(lines: readonly string[], startIndex: number, width: number): number | null {
+  for (let cursor = startIndex; cursor < lines.length; cursor += 1) {
+    const closing = CLOSING.exec(lines[cursor])
+    if (closing !== null && closing[1].length >= width) return cursor
+  }
+  return null
+}
+
 export function extractArtifacts(bubbleId: number, text: string): Artifact[] {
   const artifacts: Artifact[] = []
   const lines = text.split(/\r?\n/)
@@ -46,28 +56,12 @@ export function extractArtifacts(bubbleId: number, text: string): Artifact[] {
       index += 1
       continue
     }
-    const width = opening[1].length
+    const closingIndex = findFenceEnd(lines, index + 1, opening[1].length)
+    if (closingIndex === null) break
+    const body = lines.slice(index + 1, closingIndex).join('\n')
+    index = closingIndex + 1
+    if (body === '' || encoder.encode(body).byteLength > MAX_BODY_BYTES) continue
     const language = opening[2].toLowerCase()
-    const bodyLines: string[] = []
-    let cursor = index + 1
-    let closed = false
-    while (cursor < lines.length) {
-      const closing = CLOSING.exec(lines[cursor])
-      if (closing !== null && closing[1].length >= width) {
-        closed = true
-        break
-      }
-      bodyLines.push(lines[cursor])
-      cursor += 1
-    }
-    if (!closed) {
-      index = cursor + 1
-      continue
-    }
-    index = cursor + 1
-    const body = bodyLines.join('\n')
-    if (body === '') continue
-    if (encoder.encode(body).byteLength > MAX_BODY_BYTES) continue
     const ordinal = artifacts.length + 1
     artifacts.push({
       id: `${bubbleId}-${ordinal}`,

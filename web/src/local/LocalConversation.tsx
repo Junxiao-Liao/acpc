@@ -1,7 +1,8 @@
-import { ArtifactPane } from '../hosted/artifacts/ArtifactPane'
 import { ConversationShell } from '../features/conversation/ConversationShell'
 import { DetailsInspector } from '../features/conversation/DetailsInspector'
 import { WorkerInspectorSheet } from '../features/conversation/WorkerInspectorSheet'
+import { ArtifactPane } from '../hosted/artifacts/ArtifactPane'
+import { STRINGS } from '../strings'
 import type { Harness } from './api'
 import {
   LocalConversationActions,
@@ -10,7 +11,6 @@ import {
 } from './conversation/LocalConversationChrome'
 import { LocalConversationFooter } from './conversation/LocalConversationFooter'
 import { useLocalConversationView } from './conversation/useLocalConversationView'
-import { STRINGS } from '../strings'
 
 type Props = {
   id: string
@@ -25,7 +25,18 @@ type Props = {
   onDecisionFocusConsumed?: () => void
 }
 
-export function LocalConversation({ id, title, harnessSlug, active, busy, harnesses, onResume, onRelease, focusDecisionId = null, onDecisionFocusConsumed }: Props) {
+export function LocalConversation({
+  id,
+  title,
+  harnessSlug,
+  active,
+  busy,
+  harnesses,
+  onResume,
+  onRelease,
+  focusDecisionId = null,
+  onDecisionFocusConsumed,
+}: Props) {
   const view = useLocalConversationView({ id, active, busy, harnessSlug, harnesses, onResume })
   const modelControl = active ? (
     <LocalConversationModelControl view={view} active={active} busy={busy} />
@@ -67,20 +78,33 @@ export function LocalConversation({ id, title, harnessSlug, active, busy, harnes
           view.preview !== null ? (
             <ArtifactPane artifact={view.preview} onClose={() => view.setPreview(null)} />
           ) : view.showDetails ? (
-            <DetailsInspector events={view.liveEvents} workers={view.workers} onClose={() => view.setShowDetails(false)} />
+            <DetailsInspector
+              events={view.liveEvents}
+              workers={view.workers}
+              onClose={() => view.setShowDetails(false)}
+            />
           ) : undefined
         }
         footer={footer}
-        history={view.canLoadOlder && (
-          <p className="conversation-notice">
-            <button type="button" className="quiet-button" disabled={view.loadingOlder} onClick={() => {
-              view.prependHeightRef.current = view.scrollRef.current?.scrollHeight ?? null
-              view.loadOlder()
-            }}>
-              {view.loadingOlder ? STRINGS.chat.history.loadingOlder : STRINGS.chat.history.loadOlder}
-            </button>
-          </p>
-        )}
+        history={
+          view.canLoadOlder && (
+            <p className="conversation-notice">
+              <button
+                type="button"
+                className="quiet-button"
+                disabled={view.loadingOlder}
+                onClick={() => {
+                  view.prependHeightRef.current = view.scrollRef.current?.scrollHeight ?? null
+                  view.loadOlder()
+                }}
+              >
+                {view.loadingOlder
+                  ? STRINGS.chat.history.loadingOlder
+                  : STRINGS.chat.history.loadOlder}
+              </button>
+            </p>
+          )
+        }
         events={view.events}
         rows={view.rows}
         workers={view.workers}
@@ -91,7 +115,8 @@ export function LocalConversation({ id, title, harnessSlug, active, busy, harnes
         onJump={() => {
           view.returnToLatest()
           view.stickRef.current = true
-          if (view.scrollRef.current !== null) view.scrollRef.current.scrollTop = view.scrollRef.current.scrollHeight
+          if (view.scrollRef.current !== null)
+            view.scrollRef.current.scrollTop = view.scrollRef.current.scrollHeight
           view.setShowJump(false)
         }}
       />

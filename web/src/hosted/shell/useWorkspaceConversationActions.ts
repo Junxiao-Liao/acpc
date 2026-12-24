@@ -1,11 +1,10 @@
-import { useState } from 'react'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-
-import { createHostedWork, createSecret, logout, HostedError } from '../catalog/api'
-import type { Conversation, Identity, RemoteWorkSummary } from '../types'
-import { workspaceActionFailure } from './workspaceActionFailure'
+import { useState } from 'react'
 import { purgeDrafts } from '../../features/conversation/useDraft'
 import { STRINGS } from '../../strings'
+import { createHostedWork, createSecret, HostedError, logout } from '../catalog/api'
+import type { Conversation, Identity, RemoteWorkSummary } from '../types'
+import { workspaceActionFailure } from './workspaceActionFailure'
 
 type WorkspaceConversationActionsOptions = {
   identity: Identity | null
@@ -34,21 +33,25 @@ export function useWorkspaceConversationActions({
 }: WorkspaceConversationActionsOptions) {
   const [signingOut, setSigningOut] = useState(false)
 
+  const clearIdentity = () => {
+    purgeDrafts(`${identity?.email ?? 'hosted'}\n`)
+    setIdentity(null)
+  }
+
+  const handleSignOutError = (error: unknown) => {
+    if (error instanceof HostedError && error.status === 401) clearIdentity()
+    else setCatalogNotice(STRINGS.errors.hosted.signOut)
+  }
+
   const signOut = async () => {
     if (signingOut) return
     setSigningOut(true)
     const signal = lifetime.current?.signal
     try {
       await logout(signal)
-      if (signal?.aborted) return
-      purgeDrafts(`${identity?.email ?? 'hosted'}\n`)
-      setIdentity(null)
+      if (!signal?.aborted) clearIdentity()
     } catch (error) {
-      if (signal?.aborted) return
-      if (error instanceof HostedError && error.status === 401) {
-        purgeDrafts(`${identity?.email ?? 'hosted'}\n`)
-        setIdentity(null)
-      } else setCatalogNotice(STRINGS.errors.hosted.signOut)
+      if (!signal?.aborted) handleSignOutError(error)
     } finally {
       if (!signal?.aborted) setSigningOut(false)
     }
@@ -60,11 +63,22 @@ export function useWorkspaceConversationActions({
     try {
       const created = await createSecret(signal)
       if (signal.aborted) return
-      const conversation = { kind: 'secret' as const, id: created.id, title: STRINGS.works.hostedWorkspace.secretChat, expires_at_ms: created.expires_at_ms }
+      const conversation = {
+        kind: 'secret' as const,
+        id: created.id,
+        title: STRINGS.works.hostedWorkspace.secretChat,
+        expires_at_ms: created.expires_at_ms,
+      }
       setSecret(conversation)
       select(conversation)
     } catch (error) {
-      workspaceActionFailure(error, STRINGS.errors.hosted.createSecretChat, signal, setIdentity, setCatalogNotice)
+      workspaceActionFailure(
+        error,
+        STRINGS.errors.hosted.createSecretChat,
+        signal,
+        setIdentity,
+        setCatalogNotice,
+      )
     } finally {
       endPending()
     }
@@ -74,7 +88,10 @@ export function useWorkspaceConversationActions({
     const signal = lifetime.current?.signal
     if (signal === undefined || signal.aborted || !beginPending()) return
     try {
-      const created = await createHostedWork(STRINGS.works.hostedWorkspace.hostedAgenticWork, signal)
+      const created = await createHostedWork(
+        STRINGS.works.hostedWorkspace.hostedAgenticWork,
+        signal,
+      )
       if (signal.aborted) return
       await refreshWorks()
       select({
@@ -88,7 +105,13 @@ export function useWorkspaceConversationActions({
         bridge_capabilities: created.bridge_capabilities,
       })
     } catch (error) {
-      workspaceActionFailure(error, STRINGS.errors.hosted.startHostedWork, signal, setIdentity, setCatalogNotice)
+      workspaceActionFailure(
+        error,
+        STRINGS.errors.hosted.startHostedWork,
+        signal,
+        setIdentity,
+        setCatalogNotice,
+      )
     } finally {
       endPending()
     }

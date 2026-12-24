@@ -1,18 +1,38 @@
 import DOMPurify from 'dompurify'
-import { useEffect, useMemo, useRef } from 'react'
-import type { MouseEvent } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 
-import { createMarkdownIt } from './markdownConfig'
 import { STRINGS } from '../../strings'
+import { createMarkdownIt } from './markdownConfig'
 
 const markdown = createMarkdownIt({ allowLinks: true })
 
-function rendered(source: string): string {
+function renderFragment(source: string): DocumentFragment | null {
   return DOMPurify.sanitize(markdown.render(source), {
     USE_PROFILES: { html: true },
-    FORBID_TAGS: ['script', 'style', 'img', 'video', 'audio', 'iframe', 'object', 'embed', 'form', 'input'],
+    FORBID_TAGS: [
+      'script',
+      'style',
+      'img',
+      'video',
+      'audio',
+      'iframe',
+      'object',
+      'embed',
+      'form',
+      'input',
+    ],
     FORBID_ATTR: ['srcset'],
+    RETURN_DOM_FRAGMENT: true,
   })
+}
+
+function copyCode(button: HTMLButtonElement) {
+  const code = button.parentElement?.querySelector('code')?.textContent ?? ''
+  void navigator.clipboard?.writeText(code)
+  button.textContent = STRINGS.chat.markdown.copied
+  window.setTimeout(() => {
+    if (button.isConnected) button.textContent = STRINGS.chat.markdown.copy
+  }, 1200)
 }
 
 function attachCopyButtons(root: HTMLDivElement) {
@@ -22,25 +42,23 @@ function attachCopyButtons(root: HTMLDivElement) {
     button.type = 'button'
     button.className = 'copy-code'
     button.textContent = STRINGS.chat.markdown.copy
+    button.addEventListener('click', () => copyCode(button))
     pre.prepend(button)
   }
 }
 
 export function Markdown({ source }: { source: string }) {
-  const html = useMemo(() => rendered(source), [source])
   const rootRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (rootRef.current !== null) attachCopyButtons(rootRef.current)
-  }, [html])
-  const copy = (event: MouseEvent<HTMLDivElement>) => {
-    const target = event.target
-    if (!(target instanceof HTMLButtonElement) || !target.classList.contains('copy-code')) return
-    const code = target.parentElement?.querySelector('code')?.textContent ?? ''
-    void navigator.clipboard?.writeText(code)
-    target.textContent = STRINGS.chat.markdown.copied
-    window.setTimeout(() => {
-      if (target.isConnected) target.textContent = STRINGS.chat.markdown.copy
-    }, 1200)
-  }
-  return <div ref={rootRef} className="markdown-body" onClick={copy} dangerouslySetInnerHTML={{ __html: html }} />
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    if (root === null) return
+    const fragment = renderFragment(source)
+    if (fragment === null) {
+      root.replaceChildren()
+      return
+    }
+    root.replaceChildren(fragment)
+    attachCopyButtons(root)
+  }, [source])
+  return <div ref={rootRef} className="markdown-body" />
 }

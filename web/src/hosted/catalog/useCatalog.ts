@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-
-import { catalogCursor, catalogPage, session, HostedError } from './api'
-import type { Chat, Identity, Project } from '../types'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { STRINGS } from '../../strings'
+import type { Chat, Identity, Project } from '../types'
+import { catalogCursor, catalogPage, HostedError, session } from './api'
 
 function mergeById<T extends { id: string }>(current: T[] | null, page: T[]): T[] {
   const merged = new Map<string, T>()
@@ -39,22 +38,59 @@ type CatalogSyncOptions = {
   olderLoaded: RefObject<boolean>
 }
 
-function useCatalogSync({
-  setIdentity,
-  setProjects,
-  setChats,
-  setCatalogNotice,
-  setStaleOlder,
-  setHasMoreChats,
-  setHasMoreProjects,
-  lifetime,
-  trigger,
-  projectCursor,
-  chatCursor,
-  projectMore,
-  chatMore,
-  olderLoaded,
-}: CatalogSyncOptions) {
+function lastCursor<T extends Parameters<typeof catalogCursor>[0]>(
+  items: readonly T[],
+): string | null {
+  return items.length === 0 ? null : catalogCursor(items[items.length - 1])
+}
+
+function catalogErrorMessage(error: unknown): string {
+  return error instanceof HostedError && error.status === 404
+    ? STRINGS.errors.hosted.catalogUnavailable
+    : STRINGS.errors.hosted.catalogLoadFailed
+}
+
+async function fetchCatalogSnapshot(
+  options: CatalogSyncOptions,
+  signal: AbortSignal,
+  initialLoad: boolean,
+): Promise<boolean> {
+  try {
+    const [newProjects, newChats] = await Promise.all([
+      catalogPage<Project>('/api/cloud/projects', { signal }),
+      catalogPage<Chat>('/api/cloud/chats', { signal }),
+    ])
+    if (signal.aborted) return false
+    options.setProjects((current) => mergeById(current, newProjects))
+    options.setChats((current) => mergeById(current, newChats))
+    options.projectCursor.current = lastCursor(newProjects)
+    options.chatCursor.current = lastCursor(newChats)
+    options.projectMore.current = newProjects.length === 50
+    options.chatMore.current = newChats.length === 50
+    options.setHasMoreProjects(options.projectMore.current)
+    options.setHasMoreChats(options.chatMore.current)
+    const stale =
+      !initialLoad &&
+      options.olderLoaded.current &&
+      (options.projectMore.current || options.chatMore.current)
+    options.setStaleOlder((current) => current || stale)
+    options.setCatalogNotice(null)
+    return true
+  } catch (error) {
+    if (signal.aborted) return false
+    if (error instanceof HostedError && error.status === 401) {
+      options.setIdentity(null)
+      return false
+    }
+    options.setCatalogNotice(catalogErrorMessage(error))
+    return true
+  }
+}
+
+function useCatalogSync(options: CatalogSyncOptions) {
+  const { setIdentity, lifetime, trigger } = options
+  const optionsRef = useRef(options)
+  optionsRef.current = options
   useEffect(() => {
     const controller = new AbortController()
     lifetime.current = controller
@@ -68,31 +104,9 @@ function useCatalogSync({
     const load = async () => {
       while (dirty && !signal.aborted) {
         dirty = false
-        try {
-          const [newProjects, newChats] = await Promise.all([
-            catalogPage<Project>('/api/cloud/projects', { signal }),
-            catalogPage<Chat>('/api/cloud/chats', { signal }),
-          ])
-          if (signal.aborted) return
-          setProjects((current) => mergeById(current, newProjects))
-          setChats((current) => mergeById(current, newChats))
-          projectCursor.current = newProjects.length === 0 ? null : catalogCursor(newProjects[newProjects.length - 1])
-          chatCursor.current = newChats.length === 0 ? null : catalogCursor(newChats[newChats.length - 1])
-          projectMore.current = newProjects.length === 50
-          chatMore.current = newChats.length === 50
-          setHasMoreProjects(projectMore.current)
-          setHasMoreChats(chatMore.current)
-          setStaleOlder((current) => current || (!initialLoad && olderLoaded.current && (projectMore.current || chatMore.current)))
-          initialLoad = false
-          setCatalogNotice(null)
-        } catch (error) {
-          if (signal.aborted) return
-          if (error instanceof HostedError && error.status === 401) {
-            setIdentity(null)
-            return
-          }
-          setCatalogNotice(error instanceof HostedError && error.status === 404 ? STRINGS.errors.hosted.catalogUnavailable : STRINGS.errors.hosted.catalogLoadFailed)
-        }
+        const keepRunning = await fetchCatalogSnapshot(optionsRef.current, signal, initialLoad)
+        if (!keepRunning) return
+        initialLoad = false
       }
     }
 
@@ -122,7 +136,8 @@ function useCatalogSync({
       probing = true
       void session(signal)
         .catch((error: unknown) => {
-          if (!signal.aborted && error instanceof HostedError && error.status === 401) setIdentity(null)
+          if (!signal.aborted && error instanceof HostedError && error.status === 401)
+            setIdentity(null)
         })
         .finally(() => {
           probing = false
@@ -137,22 +152,7 @@ function useCatalogSync({
       if (lifetime.current === controller) lifetime.current = null
       if (trigger.current === invalidate) trigger.current = null
     }
-  }, [
-    setIdentity,
-    setProjects,
-    setChats,
-    setCatalogNotice,
-    setStaleOlder,
-    setHasMoreChats,
-    setHasMoreProjects,
-    lifetime,
-    trigger,
-    projectCursor,
-    chatCursor,
-    projectMore,
-    chatMore,
-    olderLoaded,
-  ])
+  }, [setIdentity, lifetime, trigger])
 }
 
 export function useCatalog(setIdentity: (identity: Identity | null) => void) {
@@ -172,13 +172,16 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
   const projectChatCursors = useRef(new Map<string, string | null>())
   const olderLoaded = useRef(false)
 
-  const authFailure = useCallback((error: unknown): boolean => {
-    if (error instanceof HostedError && error.status === 401) {
-      setIdentity(null)
-      return true
-    }
-    return false
-  }, [setIdentity])
+  const authFailure = useCallback(
+    (error: unknown): boolean => {
+      if (error instanceof HostedError && error.status === 401) {
+        setIdentity(null)
+        return true
+      }
+      return false
+    },
+    [setIdentity],
+  )
 
   const reload = useCallback(() => trigger.current?.() ?? Promise.resolve(), [])
 
@@ -203,7 +206,10 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     const signal = lifetime.current?.signal
     if (!projectMore.current || signal === undefined || signal.aborted) return
     try {
-      const page = await catalogPage<Project>('/api/cloud/projects', { before: projectCursor.current, signal })
+      const page = await catalogPage<Project>('/api/cloud/projects', {
+        before: projectCursor.current,
+        signal,
+      })
       if (signal.aborted) return
       setProjects((current) => appendPage(current, page))
       olderLoaded.current = true
@@ -219,7 +225,10 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     const signal = lifetime.current?.signal
     if (!chatMore.current || signal === undefined || signal.aborted) return
     try {
-      const page = await catalogPage<Chat>('/api/cloud/chats', { before: chatCursor.current, signal })
+      const page = await catalogPage<Chat>('/api/cloud/chats', {
+        before: chatCursor.current,
+        signal,
+      })
       if (signal.aborted) return
       setChats((current) => appendPage(current, page))
       olderLoaded.current = true
@@ -231,21 +240,24 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     }
   }, [authFailure])
 
-  const loadProjectChats = useCallback(async (projectId: string, reset = false) => {
-    const signal = lifetime.current?.signal
-    if (signal === undefined || signal.aborted) return
-    try {
-      const before = reset ? null : projectChatCursors.current.get(projectId)
-      const page = await catalogPage<Chat>('/api/cloud/chats', { before, projectId, signal })
-      if (signal.aborted) return
-      setChats((current) => reset ? mergeById(current, page) : appendPage(current, page))
-      if (!reset) olderLoaded.current = true
-      projectChatCursors.current.set(projectId, page.length === 0 ? null : catalogCursor(page[page.length - 1]))
-      setProjectChatMore((current) => ({ ...current, [projectId]: page.length === 50 }))
-    } catch (error) {
-      if (!authFailure(error)) setCatalogNotice(STRINGS.errors.hosted.loadProjectChats)
-    }
-  }, [authFailure])
+  const loadProjectChats = useCallback(
+    async (projectId: string, reset = false) => {
+      const signal = lifetime.current?.signal
+      if (signal === undefined || signal.aborted) return
+      try {
+        const before = reset ? null : projectChatCursors.current.get(projectId)
+        const page = await catalogPage<Chat>('/api/cloud/chats', { before, projectId, signal })
+        if (signal.aborted) return
+        setChats((current) => (reset ? mergeById(current, page) : appendPage(current, page)))
+        if (!reset) olderLoaded.current = true
+        projectChatCursors.current.set(projectId, lastCursor(page))
+        setProjectChatMore((current) => ({ ...current, [projectId]: page.length === 50 }))
+      } catch (error) {
+        if (!authFailure(error)) setCatalogNotice(STRINGS.errors.hosted.loadProjectChats)
+      }
+    },
+    [authFailure],
+  )
 
   return {
     projects,

@@ -1,10 +1,9 @@
-import { useEffect } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
+import { useEffect } from 'react'
 
 import type { AttemptPreview } from '../types'
 
 type NewChatCreationLifetimeOptions = {
-  identity: string
   createdRef: { current: { id: string; requestId: string; text: string; title: string } | null }
   createIdRef: { current: string | null }
   creatingRef: { current: boolean }
@@ -14,7 +13,6 @@ type NewChatCreationLifetimeOptions = {
 }
 
 export function useNewChatCreationLifetime({
-  identity,
   createdRef,
   createIdRef,
   creatingRef,
@@ -37,5 +35,5 @@ export function useNewChatCreationLifetime({
       previewStreamRef.current?.close()
       previewStreamRef.current = null
     }
-  }, [identity, createdRef, createIdRef, creatingRef, lifetimeRef, previewStreamRef, setFirstPreview])
+  }, [createdRef, createIdRef, creatingRef, lifetimeRef, previewStreamRef, setFirstPreview])
 }

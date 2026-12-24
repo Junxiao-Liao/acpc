@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
-
+import { useCallback, useMemo, useState } from 'react'
+import type { ComposerBuiltinCommand } from '../../features/conversation/composer/Composer'
+import { projectSlashState } from '../../features/conversation/slashCommands'
 import { fetchWorkFiles } from '../catalog/api'
 import { liveControlValues, modeControl, thoughtLevelControl } from '../controls/modelEffort'
 import type { Conversation as Selection, SessionControls, SessionEvent } from '../types'
-import type { ComposerBuiltinCommand } from '../../features/conversation/composer/Composer'
-import { projectSlashState } from '../../features/conversation/slashCommands'
 
 type HostedControlViewOptions = {
   selection: Selection
@@ -15,6 +14,41 @@ type HostedControlViewOptions = {
   setModelControlSignal: Dispatch<SetStateAction<number>>
 }
 
+function useKeyedOptimisticValue(key: string) {
+  const [state, setState] = useState<{ key: string; value: string } | undefined>(undefined)
+  const value = state?.key === key ? state.value : undefined
+  const setValue = useCallback(
+    (next: string | undefined) => {
+      setState(next === undefined ? undefined : { key, value: next })
+    },
+    [key],
+  )
+  return [value, setValue] as const
+}
+
+function supportsModeSelection(selection: Selection): boolean {
+  if (selection.kind === 'secret') return true
+  if (selection.kind !== 'work') return false
+  return selection.origin === 'hosted' || (selection.bridge_capabilities ?? []).includes('set_mode')
+}
+
+function canControlSelection(
+  selection: Selection,
+  controls: SessionControls | undefined,
+  effortCount: number,
+): boolean {
+  if (selection.kind !== 'work' && selection.kind !== 'secret') return false
+  return (controls?.models.length ?? 0) > 0 || effortCount > 0
+}
+
+function canSearchSelectionFiles(selection: Selection): boolean {
+  return (
+    selection.kind === 'work' &&
+    selection.origin === 'local' &&
+    (selection.bridge_capabilities ?? []).includes('file_search')
+  )
+}
+
 export function useHostedControlView({
   selection,
   closed,
@@ -22,46 +56,52 @@ export function useHostedControlView({
   secretControls,
   setModelControlSignal,
 }: HostedControlViewOptions) {
-  const effectiveControls = selection.kind === 'secret' ? (secretControls ?? undefined) : selection.controls
+  const effectiveControls =
+    selection.kind === 'secret' ? (secretControls ?? undefined) : selection.controls
   const thoughtControl = thoughtLevelControl(effectiveControls)
-  const liveControls = useMemo(() => liveControlValues(liveEvents, selection.id), [liveEvents, selection.id])
-  const [optimisticEffort, setOptimisticEffort] = useState<string | undefined>(undefined)
-  const [optimisticModel, setOptimisticModel] = useState<string | undefined>(undefined)
-  useEffect(() => {
-    setOptimisticEffort(undefined)
-  }, [selection.id, liveControls.effort, thoughtControl.current])
-  useEffect(() => {
-    setOptimisticModel(undefined)
-  }, [selection.id, liveControls.model, effectiveControls?.current_model])
+  const liveControls = useMemo(
+    () => liveControlValues(liveEvents, selection.id),
+    [liveEvents, selection.id],
+  )
+  const effortKey = `${selection.id}\0${liveControls.effort ?? ''}\0${thoughtControl.current ?? ''}`
+  const modelKey = `${selection.id}\0${liveControls.model ?? ''}\0${effectiveControls?.current_model ?? ''}`
+  const [optimisticEffort, setOptimisticEffort] = useKeyedOptimisticValue(effortKey)
+  const [optimisticModel, setOptimisticModel] = useKeyedOptimisticValue(modelKey)
   const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
   const slashState = useMemo(
-    () => projectSlashState(liveEvents, effectiveControls?.commands, selection.harness, selection.id),
+    () =>
+      projectSlashState(liveEvents, effectiveControls?.commands, selection.harness, selection.id),
     [effectiveControls?.commands, selection.harness, selection.id, liveEvents],
   )
-  const canControlSession = (selection.kind === 'work' || selection.kind === 'secret') && ((effectiveControls?.models.length ?? 0) > 0 || controlEffortOptions.length > 0)
+  const canControlSession = canControlSelection(
+    selection,
+    effectiveControls,
+    controlEffortOptions.length,
+  )
   const modeControlOptions = modeControl(effectiveControls)
   const controlModeOptions = liveControls.modeOptions ?? modeControlOptions.options
-  const supportsMode = (selection.kind === 'work'
-    && (selection.origin === 'hosted' || (selection.bridge_capabilities ?? []).includes('set_mode')))
-    || selection.kind === 'secret'
-  const [optimisticMode, setOptimisticMode] = useState<string | undefined>(undefined)
-  useEffect(() => {
-    setOptimisticMode(undefined)
-  }, [selection.id, liveControls.mode, modeControlOptions.current])
-  const currentMode = optimisticMode ?? liveControls.mode ?? modeControlOptions.current ?? controlModeOptions[0]?.value
+  const supportsMode = supportsModeSelection(selection)
+  const modeKey = `${selection.id}\0${liveControls.mode ?? ''}\0${modeControlOptions.current ?? ''}`
+  const [optimisticMode, setOptimisticMode] = useKeyedOptimisticValue(modeKey)
+  const currentMode =
+    optimisticMode ??
+    liveControls.mode ??
+    modeControlOptions.current ??
+    controlModeOptions[0]?.value
   const openModelControl = useCallback(() => {
     setModelControlSignal((current) => current + 1)
   }, [setModelControlSignal])
   const builtinCommands = useMemo<readonly ComposerBuiltinCommand[]>(
-    () => canControlSession && !closed ? ['tiers'] : [],
+    () => (canControlSession && !closed ? ['tiers'] : []),
     [canControlSession, closed],
   )
-  const handleBuiltinCommand = useCallback((command: ComposerBuiltinCommand) => {
-    if (command === 'tiers') openModelControl()
-  }, [openModelControl])
-  const canSearchFiles = selection.kind === 'work'
-    && selection.origin === 'local'
-    && (selection.bridge_capabilities ?? []).includes('file_search')
+  const handleBuiltinCommand = useCallback(
+    (command: ComposerBuiltinCommand) => {
+      if (command === 'tiers') openModelControl()
+    },
+    [openModelControl],
+  )
+  const canSearchFiles = canSearchSelectionFiles(selection)
   const searchSessionFiles = useCallback(
     async (query: string) => {
       if (!canSearchFiles) return []

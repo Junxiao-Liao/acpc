@@ -1,10 +1,17 @@
-import { useEffect, useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
+import { useEffect, useRef } from 'react'
 
 import { STRINGS } from '../../strings'
 
-export function MoreMenu({ children, label = STRINGS.common.actions.more }: { children: ReactNode; label?: string }) {
+export function MoreMenu({
+  children,
+  label = STRINGS.common.actions.more,
+}: {
+  children: ReactNode
+  label?: string
+}) {
   const ref = useRef<HTMLDetailsElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       const details = ref.current
@@ -15,26 +22,33 @@ export function MoreMenu({ children, label = STRINGS.common.actions.more }: { ch
     }
     const pointer = (event: PointerEvent) => {
       const details = ref.current
-      if (details?.open === true && event.target instanceof Node && !details.contains(event.target)) details.open = false
+      if (details?.open === true && event.target instanceof Node && !details.contains(event.target))
+        details.open = false
+    }
+    const panel = panelRef.current
+    const click = (event: MouseEvent) => {
+      if (!(event.target instanceof HTMLElement)) return
+      const button = event.target.closest('button')
+      if (
+        button !== null &&
+        event.target.closest('[data-menu-keep]') === null &&
+        ref.current !== null
+      )
+        ref.current.open = false
     }
     document.addEventListener('keydown', keydown)
     document.addEventListener('pointerdown', pointer)
+    panel?.addEventListener('click', click)
     return () => {
       document.removeEventListener('keydown', keydown)
       document.removeEventListener('pointerdown', pointer)
+      panel?.removeEventListener('click', click)
     }
   }, [])
   return (
     <details ref={ref} className="desk-more">
       <summary>{label}</summary>
-      <div
-        className="desk-more-panel"
-        onClick={(event) => {
-          if (!(event.target instanceof HTMLElement)) return
-          const button = event.target.closest('button')
-          if (button !== null && event.target.closest('[data-menu-keep]') === null && ref.current !== null) ref.current.open = false
-        }}
-      >
+      <div ref={panelRef} className="desk-more-panel">
         {children}
       </div>
     </details>
@@ -70,7 +84,9 @@ export function ReadingPane({
           <span className="destination-label">{label}</span>
           {attention}
         </div>
-        <div className="desk-actions">{actions !== undefined && <MoreMenu>{actions}</MoreMenu>}</div>
+        <div className="desk-actions">
+          {actions !== undefined && <MoreMenu>{actions}</MoreMenu>}
+        </div>
       </header>
       <div className="desk-body">
         <div className="transcript-scroll" ref={scrollRef} onScroll={onScroll}>

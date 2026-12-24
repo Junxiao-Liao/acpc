@@ -1,11 +1,10 @@
 import { useCallback, useState } from 'react'
-
-import type { Harness } from '../api'
-import { useLocalBridgeActions } from './useLocalBridgeActions'
-import { replyError } from '../api'
 import { getDraft } from '../../features/conversation/useDraft'
 import type { PermissionDecision } from '../../hosted/auth/permissions'
 import { STRINGS } from '../../strings'
+import type { Harness } from '../api'
+import { replyError } from '../api'
+import { useLocalBridgeActions } from './useLocalBridgeActions'
 
 type LocalConversationActionsOptions = {
   id: string
@@ -25,6 +24,27 @@ type LocalConversationActionsOptions = {
   setBridgeToken: (value: string) => void
   setShowBridge: (value: boolean) => void
   setBridged: (value: boolean) => void
+}
+
+async function ensureSessionActive(
+  active: boolean,
+  onResume: () => Promise<boolean>,
+  setNotice: (value: string) => void,
+): Promise<boolean> {
+  if (active) return true
+  setNotice(STRINGS.works.localConversation.resumingBeforeSend)
+  const resumed = await onResume()
+  if (!resumed) setNotice(STRINGS.errors.local.resumeSavedSessionDraftPreserved)
+  return resumed
+}
+
+function canSendLocalMessage(
+  api: typeof window.acpcLocal,
+  sending: boolean,
+  busy: boolean,
+  original: string,
+): api is NonNullable<typeof window.acpcLocal> {
+  return api !== undefined && !sending && !busy && original.trim() !== '' && original.length <= 3000
 }
 
 export function useLocalConversationActions({
@@ -52,17 +72,10 @@ export function useLocalConversationActions({
   const send = async (textOverride?: string): Promise<boolean> => {
     const api = window.acpcLocal
     const original = textOverride ?? draft
-    if (api === undefined || sending || busy || original.trim() === '' || original.length > 3000) return false
+    if (!canSendLocalMessage(api, sending, busy, original)) return false
     setSending(true)
     try {
-      if (!active) {
-        setNotice(STRINGS.works.localConversation.resumingBeforeSend)
-        const resumed = await onResume()
-        if (!resumed) {
-          setNotice(STRINGS.errors.local.resumeSavedSessionDraftPreserved)
-          return false
-        }
-      }
+      if (!(await ensureSessionActive(active, onResume, setNotice))) return false
       const reply = await api.prompt(id, original)
       if (reply.status === 202) {
         if (getDraft(draftId) === original) setDraft('')

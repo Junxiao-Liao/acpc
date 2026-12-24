@@ -1,5 +1,5 @@
-import type { Harness } from '../api'
 import { STRINGS } from '../../strings'
+import type { Harness } from '../api'
 
 type TierRowProps = {
   inputPrefix: string
@@ -47,7 +47,11 @@ export function TierRow({
   return (
     <>
       <label htmlFor={inputPrefix}>{harnessLabel}</label>
-      <select id={inputPrefix} value={harnessId} onChange={(event) => onHarnessChange(event.currentTarget.value)}>
+      <select
+        id={inputPrefix}
+        value={harnessId}
+        onChange={(event) => onHarnessChange(event.currentTarget.value)}
+      >
         {harnesses.map((item) => (
           <option key={item.id} value={item.id}>
             {item.id}
@@ -68,7 +72,9 @@ export function TierRow({
         <datalist id={modelListId}>
           {models.map((item) => (
             <option key={item.id} value={item.id}>
-              {item.name !== item.id ? STRINGS.settings.fusion.modelDisplayName(item.name, item.id) : item.id}
+              {item.name !== item.id
+                ? STRINGS.settings.fusion.modelDisplayName(item.name, item.id)
+                : item.id}
             </option>
           ))}
         </datalist>
@@ -79,7 +85,9 @@ export function TierRow({
             disabled={busy}
             onClick={() => void probeHarnessModels(harness)}
           >
-            {busyAction === `probe:${harness.id}` ? STRINGS.settings.fusion.probing : STRINGS.settings.fusion.probeButton(models.length)}
+            {busyAction === `probe:${harness.id}`
+              ? STRINGS.settings.fusion.probing
+              : STRINGS.settings.fusion.probeButton(models.length)}
           </button>
         )}
       </div>

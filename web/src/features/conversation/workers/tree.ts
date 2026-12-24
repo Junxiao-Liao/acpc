@@ -1,6 +1,6 @@
+import { joinParts, STRINGS } from '../../../strings'
 import { firstLine } from './text'
 import type { WorkerNode, WorkerTreeRow } from './types'
-import { joinParts, STRINGS } from '../../../strings'
 
 export function workerTreeRows(workers: readonly WorkerNode[], rootId: string): WorkerTreeRow[] {
   const byId = new Map(workers.map((worker) => [worker.id, worker]))
@@ -11,7 +11,10 @@ export function workerTreeRows(workers: readonly WorkerNode[], rootId: string): 
     list.push(worker)
     children.set(parent, list)
   }
-  const sort = (items: WorkerNode[]) => items.sort((a, b) => a.spawnSeq - b.spawnSeq || a.firstSeq - b.firstSeq || a.id.localeCompare(b.id))
+  const sort = (items: WorkerNode[]) =>
+    items.sort(
+      (a, b) => a.spawnSeq - b.spawnSeq || a.firstSeq - b.firstSeq || a.id.localeCompare(b.id),
+    )
   const rows: WorkerTreeRow[] = []
   const visited = new Set<string>()
   const visit = (worker: WorkerNode, depth: number) => {
@@ -21,13 +24,18 @@ export function workerTreeRows(workers: readonly WorkerNode[], rootId: string): 
     for (const child of sort(children.get(worker.id) ?? [])) visit(child, depth + 1)
   }
   for (const worker of sort(children.get(rootId) ?? [])) visit(worker, 0)
-  for (const worker of sort(workers.filter((item) => !visited.has(item.id) && !byId.has(item.parentId)))) visit(worker, 0)
+  for (const worker of sort(
+    workers.filter((item) => !visited.has(item.id) && !byId.has(item.parentId)),
+  ))
+    visit(worker, 0)
   for (const worker of sort(workers.filter((item) => !visited.has(item.id)))) visit(worker, 0)
   return rows
 }
 
 export function workerAttention(worker: WorkerNode): boolean {
-  return worker.status === 'failed' || worker.status === 'cancelled' || worker.approvalIds.length > 0
+  return (
+    worker.status === 'failed' || worker.status === 'cancelled' || worker.approvalIds.length > 0
+  )
 }
 
 export function workerActive(worker: WorkerNode): boolean {
@@ -36,7 +44,8 @@ export function workerActive(worker: WorkerNode): boolean {
 
 export function latestWorkerActivity(worker: WorkerNode): string {
   if (worker.approvalIds.length > 0) return STRINGS.chat.workers.approvalRequired
-  if ((worker.status === 'failed' || worker.status === 'cancelled') && worker.summary !== '') return firstLine(worker.summary, 120)
+  if ((worker.status === 'failed' || worker.status === 'cancelled') && worker.summary !== '')
+    return firstLine(worker.summary, 120)
   if (worker.currentTool !== undefined) return worker.currentTool
   for (let index = worker.activities.length - 1; index >= 0; index -= 1) {
     const text = worker.activities[index].text
@@ -44,7 +53,6 @@ export function latestWorkerActivity(worker: WorkerNode): string {
   }
   return worker.summary !== '' ? worker.summary : firstLine(worker.task, 120)
 }
-
 
 export function workerElapsedLabel(worker: WorkerNode, now: number): string {
   const end = worker.endedAtMs ?? now
@@ -58,7 +66,13 @@ export function workerUsageLabel(worker: WorkerNode): string {
     parts.push(STRINGS.common.workers.contextUsageLabel(worker.usage.used, worker.usage.size))
   }
   if (worker.usage.costAmount !== undefined) {
-    parts.push(STRINGS.common.workers.costUsageLabel(worker.usage.partialCost, worker.usage.costAmount.toFixed(4), worker.usage.costCurrency))
+    parts.push(
+      STRINGS.common.workers.costUsageLabel(
+        worker.usage.partialCost,
+        worker.usage.costAmount.toFixed(4),
+        worker.usage.costCurrency,
+      ),
+    )
   }
   return joinParts(parts)
 }

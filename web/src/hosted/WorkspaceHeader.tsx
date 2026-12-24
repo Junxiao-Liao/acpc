@@ -1,8 +1,7 @@
 import type { FormEvent } from 'react'
-
+import { STRINGS } from '../strings'
 import { TargetCatalogFields } from './controls/TargetCatalogFields'
 import type { AttentionItem } from './types'
-import { STRINGS } from '../strings'
 
 type WorkspaceHeaderProps = {
   projectPanelOpen: boolean
@@ -42,7 +41,9 @@ export function WorkspaceHeader({
           <form onSubmit={submitProject} className="create-form">
             <label htmlFor="project-title">{STRINGS.works.hostedWorkspace.projectTitle}</label>
             <input id="project-title" name="title" type="text" maxLength={200} required />
-            <label htmlFor="project-instructions">{STRINGS.works.hostedWorkspace.instructions}</label>
+            <label htmlFor="project-instructions">
+              {STRINGS.works.hostedWorkspace.instructions}
+            </label>
             <textarea id="project-instructions" name="instructions" rows={3} maxLength={3000} />
             <TargetCatalogFields
               idPrefix="project-default"
@@ -54,7 +55,9 @@ export function WorkspaceHeader({
                 setProjectModel(model)
               }}
             />
-            <button type="submit" disabled={pending}>{STRINGS.works.hostedWorkspace.createProject}</button>
+            <button type="submit" disabled={pending}>
+              {STRINGS.works.hostedWorkspace.createProject}
+            </button>
           </form>
         </section>
       )}
@@ -64,10 +67,19 @@ export function WorkspaceHeader({
         </p>
       )}
       {attentionChooserOpen && attentionItems.length > 1 && (
-        <section className="attention-chooser" aria-label={STRINGS.works.hostedWorkspace.pendingRequests}>
+        <section
+          className="attention-chooser"
+          aria-label={STRINGS.works.hostedWorkspace.pendingRequests}
+        >
           <div className="panel-header-row">
             <strong>{STRINGS.works.hostedWorkspace.chooseRequest}</strong>
-            <button type="button" className="quiet-button" onClick={() => setAttentionChooserOpen(false)}>{STRINGS.common.actions.close}</button>
+            <button
+              type="button"
+              className="quiet-button"
+              onClick={() => setAttentionChooserOpen(false)}
+            >
+              {STRINGS.common.actions.close}
+            </button>
           </div>
           {attentionItems.map((item) => (
             <button

@@ -173,7 +173,6 @@
   text-underline-offset: 0.18em;
 }
 
-
 .collapsed-tools {
   list-style: none;
   margin: 0.35rem 0;
@@ -217,15 +216,15 @@
   white-space: nowrap;
 }
 
-.activity-status[data-tone='failed'] {
+.activity-status[data-tone="failed"] {
   color: var(--error);
 }
 
-.activity-status[data-tone='cancelled'] {
+.activity-status[data-tone="cancelled"] {
   color: var(--clay);
 }
 
-.activity-status[data-tone='active'] {
+.activity-status[data-tone="active"] {
   color: var(--pine);
 }
 
@@ -318,7 +317,6 @@
   box-shadow: 0 0 0 2px var(--pine-wash);
 }
 
-
 .composer-input-wrap {
   position: relative;
   min-width: 0;
@@ -371,7 +369,7 @@
   text-align: left;
 }
 
-.completion-row[data-highlighted='true'] {
+.completion-row[data-highlighted="true"] {
   background: var(--pine-wash);
 }
 
@@ -557,7 +555,6 @@
   padding-left: 0.7rem;
 }
 
-
 .menu-note {
   display: block;
   color: var(--ink-muted);
@@ -595,7 +592,7 @@
   text-align: left;
 }
 
-.target-model-list button[aria-selected='true'] {
+.target-model-list button[aria-selected="true"] {
   border-color: var(--pine);
   background: var(--pine-wash);
 }
@@ -709,7 +706,6 @@
   margin-bottom: 0.3rem;
 }
 
-
 .desk-inspector .artifact-pane {
   width: 100%;
   border-left: 0;
@@ -786,7 +782,7 @@
 }
 
 .usage-details summary::after {
-  content: '▾';
+  content: "▾";
   margin-left: 0.15rem;
 }
 
@@ -844,15 +840,15 @@
   text-align: center;
 }
 
-.worker-anchor-glyph[data-tone='failed'] {
+.worker-anchor-glyph[data-tone="failed"] {
   color: var(--error);
 }
 
-.worker-anchor-glyph[data-tone='cancelled'] {
+.worker-anchor-glyph[data-tone="cancelled"] {
   color: var(--clay);
 }
 
-.worker-anchor-glyph[data-tone='active'] {
+.worker-anchor-glyph[data-tone="active"] {
   color: var(--pine);
 }
 
@@ -950,7 +946,7 @@
   background: var(--pine-wash);
 }
 
-.crew-row[data-attention='true'] {
+.crew-row[data-attention="true"] {
   background: var(--clay-soft);
 }
 
@@ -1143,7 +1139,7 @@
   list-style: none;
 }
 
-.popover-list [data-highlighted='true'] {
+.popover-list [data-highlighted="true"] {
   background: var(--pine-wash);
 }
 
@@ -1152,7 +1148,7 @@
   color: var(--ink-muted);
 }
 
-[role='alert'] {
+[role="alert"] {
   color: var(--error);
 }
 

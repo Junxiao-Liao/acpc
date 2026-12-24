@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-
-import { createTimeline, liveControlEvents, projectionEvents } from '../../features/conversation/timeline'
 import type { TimelineRow } from '../../features/conversation/timeline'
+import {
+  createTimeline,
+  liveControlEvents,
+  projectionEvents,
+} from '../../features/conversation/timeline'
 import type { SessionEvent } from '../api'
 import { openLocalEventStream } from './localEventStream'
 
@@ -65,34 +68,51 @@ export function useLocalEvents(id: string): LocalEventsState {
   const statusStore = useMemo(() => createStatusStore(), [])
   const status = useSyncExternalStore(statusStore.subscribe, statusStore.snapshot)
 
-  const setStatus = useCallback((next: Partial<LocalStatus>) => {
-    if (next.failed !== undefined) failedRef.current = next.failed
-    if (next.loadingOlder !== undefined) loadingRef.current = next.loadingOlder
-    if (next.ready !== undefined) readyRef.current = next.ready
-    statusStore.set(next)
-  }, [statusStore])
+  const setStatus = useCallback(
+    (next: Partial<LocalStatus>) => {
+      if (next.failed !== undefined) failedRef.current = next.failed
+      if (next.loadingOlder !== undefined) loadingRef.current = next.loadingOlder
+      if (next.ready !== undefined) readyRef.current = next.ready
+      statusStore.set(next)
+    },
+    [statusStore],
+  )
 
-  useEffect(() => openLocalEventStream({
-    id,
-    timeline,
-    setStatus,
-    failedRef,
-    loadingRef,
-    readyRef,
-    queuedRef,
-    frameRef,
-  }), [id, setStatus, timeline, failedRef, loadingRef, readyRef, queuedRef, frameRef])
+  useEffect(
+    () =>
+      openLocalEventStream({
+        id,
+        timeline,
+        setStatus,
+        failedRef,
+        loadingRef,
+        readyRef,
+        queuedRef,
+        frameRef,
+      }),
+    [id, setStatus, timeline],
+  )
 
   const loadOlder = useCallback(() => {
     const api = window.acpcLocal
     const before = timeline.snapshot().floor
     if (api === undefined || before <= 1 || loadingRef.current) return
     loadingRef.current = true
-    setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
+    setStatus({
+      failed: failedRef.current,
+      loadingOlder: loadingRef.current,
+      ready: readyRef.current,
+    })
     void (async () => {
       try {
         const reply = await api.history(id, before)
-        if (reply.status >= 200 && reply.status < 300 && reply.data !== null && reply.data.before === before && timeline.prepend(reply.data)) {
+        if (
+          reply.status >= 200 &&
+          reply.status < 300 &&
+          reply.data !== null &&
+          reply.data.before === before &&
+          timeline.prepend(reply.data)
+        ) {
           failedRef.current = false
         } else {
           failedRef.current = true
@@ -101,7 +121,11 @@ export function useLocalEvents(id: string): LocalEventsState {
         failedRef.current = true
       } finally {
         loadingRef.current = false
-        setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
+        setStatus({
+          failed: failedRef.current,
+          loadingOlder: loadingRef.current,
+          ready: readyRef.current,
+        })
       }
     })()
   }, [id, setStatus, timeline])

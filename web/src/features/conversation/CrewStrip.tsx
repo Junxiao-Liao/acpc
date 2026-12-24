@@ -1,9 +1,15 @@
 import { memo, useEffect, useState } from 'react'
 
 import { formatActor } from '../../hosted/projection/activityProjection'
-import type { WorkerTreeRow } from './workers'
-import { latestWorkerActivity, workerActive, workerAttention, workerElapsedLabel, workerUsageLabel } from './workers'
 import { STRINGS } from '../../strings'
+import type { WorkerTreeRow } from './workers'
+import {
+  latestWorkerActivity,
+  workerActive,
+  workerAttention,
+  workerElapsedLabel,
+  workerUsageLabel,
+} from './workers'
 
 function glyph(status: string): string {
   if (status === 'running') return '●'
@@ -28,7 +34,8 @@ export const CrewStrip = memo(function CrewStrip({
   rows: readonly WorkerTreeRow[]
   onOpenWorker: (workerId: string) => void
 }) {
-  const visible = rows.length > 0 && rows.some((row) => workerActive(row.worker) || workerAttention(row.worker))
+  const visible =
+    rows.length > 0 && rows.some((row) => workerActive(row.worker) || workerAttention(row.worker))
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!visible) return
@@ -61,9 +68,25 @@ export const CrewStrip = memo(function CrewStrip({
                 data-attention={workerAttention(worker) || undefined}
                 onClick={() => onOpenWorker(worker.id)}
               >
-                <span className="crew-tree-indent" style={{ paddingInlineStart: `${row.depth * 1.1}rem` }}>
-                  {row.depth > 0 && <span className="crew-tree-branch">{STRINGS.common.workers.treeBranch}</span>}
-                  <span className="worker-anchor-glyph" data-tone={worker.status === 'cancelled' || worker.approvalIds.length > 0 ? 'cancelled' : workerAttention(worker) ? 'failed' : workerActive(worker) ? 'active' : 'neutral'}>
+                <span
+                  className="crew-tree-indent"
+                  style={{ paddingInlineStart: `${row.depth * 1.1}rem` }}
+                >
+                  {row.depth > 0 && (
+                    <span className="crew-tree-branch">{STRINGS.common.workers.treeBranch}</span>
+                  )}
+                  <span
+                    className="worker-anchor-glyph"
+                    data-tone={
+                      worker.status === 'cancelled' || worker.approvalIds.length > 0
+                        ? 'cancelled'
+                        : workerAttention(worker)
+                          ? 'failed'
+                          : workerActive(worker)
+                            ? 'active'
+                            : 'neutral'
+                    }
+                  >
                     {glyph(worker.status)}
                   </span>
                 </span>

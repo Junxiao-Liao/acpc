@@ -14,7 +14,8 @@ export function statusFrom(state: unknown, stopReason: unknown): WorkerStatus {
   if (state === 'running') return 'running'
   if (state === 'waiting' || state === 'pending' || state === 'queued') return 'waiting'
   if (stopReason === 'cancelled') return 'cancelled'
-  if (stopReason === 'end_turn' || stopReason === 'completed' || stopReason === 'done') return 'done'
+  if (stopReason === 'end_turn' || stopReason === 'completed' || stopReason === 'done')
+    return 'done'
   if (typeof stopReason === 'string' && stopReason !== '') return 'failed'
   return state === 'idle' ? 'done' : 'waiting'
 }
@@ -42,7 +43,6 @@ export function observeEnd(id: string): number {
   observedEnds.set(id, now)
   return now
 }
-
 
 export function restartObservation(id: string): number {
   observedEnds.delete(id)
@@ -74,24 +74,31 @@ export function emptyWorker(id: string, seq: number): WorkerNode {
   }
 }
 
+function firstString(...values: unknown[]): string | undefined {
+  return values.find((value): value is string => typeof value === 'string')
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined
+}
+
 export function metadata(worker: WorkerNode, update: Record<string, unknown>) {
-  const parent = typeof update.parent_session_id === 'string' ? update.parent_session_id : undefined
+  const parent = firstString(update.parent_session_id)
   if (parent !== undefined) worker.parentId = parent
-  const spawnSeq = typeof update.spawn_seq === 'number' ? update.spawn_seq : undefined
-  if (spawnSeq !== undefined) worker.spawnSeq = spawnSeq
-  const tier = typeof update.tier === 'string' ? update.tier : undefined
-  if (tier !== undefined && tier !== '') worker.tier = tier
-  const name = typeof update.worker_name === 'string' && update.worker_name !== '' ? update.worker_name : undefined
-  if (name !== undefined && name !== '') {
+  if (typeof update.spawn_seq === 'number') worker.spawnSeq = update.spawn_seq
+  const tier = nonEmptyString(update.tier)
+  if (tier !== undefined) worker.tier = tier
+  const name = nonEmptyString(update.worker_name)
+  if (name !== undefined) {
     worker.name = name
     worker.title = name
   }
   if (typeof update.cwd === 'string') worker.cwd = update.cwd
-  const harness = typeof update.harness_id === 'string' ? update.harness_id : typeof update.harness === 'string' ? update.harness : undefined
+  const harness = firstString(update.harness_id, update.harness)
   if (harness !== undefined) worker.harness = harness
-  const model = typeof update.model_id === 'string' ? update.model_id : typeof update.model === 'string' ? update.model : undefined
+  const model = firstString(update.model_id, update.model)
   if (model !== undefined) worker.model = model
-  const effort = typeof update.effort === 'string' ? update.effort : typeof update.thought_level === 'string' ? update.thought_level : undefined
+  const effort = firstString(update.effort, update.thought_level)
   if (effort !== undefined) worker.effort = effort
 }
 
@@ -102,13 +109,17 @@ type WorkerActivityInput = Omit<WorkerActivity, 'title' | 'status' | 'text'> & {
 }
 
 function logChars(worker: WorkerNode): number {
-  return worker.messages.reduce((total, message) => total + message.text.length, 0)
-    + worker.activities.reduce((total, activity) => total + (activity.text?.length ?? 0), 0)
+  return (
+    worker.messages.reduce((total, message) => total + message.text.length, 0) +
+    worker.activities.reduce((total, activity) => total + (activity.text?.length ?? 0), 0)
+  )
 }
 
 function enforceLogBudget(worker: WorkerNode) {
   while (logChars(worker) > MAX_WORKER_LOG_CHARS) {
-    const activityIndex = worker.activities.findIndex((activity) => activity.text !== undefined && activity.text !== '')
+    const activityIndex = worker.activities.findIndex(
+      (activity) => activity.text !== undefined && activity.text !== '',
+    )
     if (activityIndex !== -1) {
       const removed = worker.activities.splice(activityIndex, 1)[0]
       if (removed?.kind === 'tool') worker.toolCount = Math.max(0, worker.toolCount - 1)
@@ -123,7 +134,8 @@ function pushMessage(worker: WorkerNode, direction: WorkerMessage['direction'], 
   const clean = bounded(text)
   if (clean === '') return
   worker.messages.push({ direction, text: clean })
-  if (worker.messages.length > MAX_WORKER_MESSAGES) worker.messages.splice(0, worker.messages.length - MAX_WORKER_MESSAGES)
+  if (worker.messages.length > MAX_WORKER_MESSAGES)
+    worker.messages.splice(0, worker.messages.length - MAX_WORKER_MESSAGES)
   enforceLogBudget(worker)
 }
 
@@ -136,7 +148,12 @@ function upsertActivity(worker: WorkerNode, activity: WorkerActivityInput, repla
     })
   } else {
     const previous = worker.activities[index]
-    const text = activity.text === undefined ? undefined : replace ? activity.text : bounded(`${previous.text ?? ''}${activity.text}`)
+    const text =
+      activity.text === undefined
+        ? undefined
+        : replace
+          ? activity.text
+          : bounded(`${previous.text ?? ''}${activity.text}`)
     worker.activities[index] = {
       ...previous,
       id: activity.id,
@@ -148,58 +165,102 @@ function upsertActivity(worker: WorkerNode, activity: WorkerActivityInput, repla
   }
   if (worker.activities.length > MAX_WORKER_ACTIVITIES) {
     const removed = worker.activities.splice(0, worker.activities.length - MAX_WORKER_ACTIVITIES)
-    worker.toolCount = Math.max(0, worker.toolCount - removed.filter((activity) => activity.kind === 'tool').length)
+    worker.toolCount = Math.max(
+      0,
+      worker.toolCount - removed.filter((activity) => activity.kind === 'tool').length,
+    )
   }
   enforceLogBudget(worker)
 }
 
-
 function refreshCurrentTool(worker: WorkerNode) {
-  const active = [...worker.activities].reverse().find((item) => item.kind === 'tool' && (item.status === undefined || item.status === 'in_progress' || item.status === 'paused'))
+  const active = [...worker.activities]
+    .reverse()
+    .find(
+      (item) =>
+        item.kind === 'tool' &&
+        (item.status === undefined || item.status === 'in_progress' || item.status === 'paused'),
+    )
   worker.currentTool = active?.title
   worker.currentToolId = active?.id.slice('tool:'.length)
 }
 
+function matchesCurrentTool(worker: WorkerNode, callId: string, displayTitle: string): boolean {
+  return (
+    worker.currentToolId === callId ||
+    (worker.currentToolId === undefined && worker.currentTool === displayTitle)
+  )
+}
+
+function removeToolActivity(
+  worker: WorkerNode,
+  callId: string,
+  displayTitle: string,
+  existingActivity: WorkerActivity | undefined,
+) {
+  if (existingActivity !== undefined) {
+    worker.activities = worker.activities.filter((item) => item.id !== `tool:${callId}`)
+    worker.toolCount = Math.max(0, worker.toolCount - 1)
+  }
+  if (matchesCurrentTool(worker, callId, displayTitle)) refreshCurrentTool(worker)
+}
+
 export function applyTool(worker: WorkerNode, update: Record<string, unknown>) {
-  const callId = typeof update.toolCallId === 'string' ? update.toolCallId : typeof update.id === 'string' ? update.id : undefined
+  const callId = firstString(update.toolCallId, update.id)
   if (callId === undefined) return
   const existingActivity = worker.activities.find((item) => item.id === `tool:${callId}`)
-  const title = typeof update.title === 'string' && update.title.trim() !== '' ? update.title : typeof update.name === 'string' ? update.name : undefined
+  const title =
+    (typeof update.title === 'string' && update.title.trim() !== '' ? update.title : undefined) ??
+    firstString(update.name)
   const displayTitle = title ?? existingActivity?.title ?? STRINGS.chat.workers.toolCall
-  const status = typeof update.status === 'string' ? update.status : undefined
+  const status = firstString(update.status)
   if (status === 'deleted' || update.deleted === true) {
-    if (existingActivity !== undefined) {
-      worker.activities = worker.activities.filter((item) => item.id !== `tool:${callId}`)
-      worker.toolCount = Math.max(0, worker.toolCount - 1)
-    }
-    if (worker.currentToolId === callId || (worker.currentToolId === undefined && worker.currentTool === displayTitle)) refreshCurrentTool(worker)
+    removeToolActivity(worker, callId, displayTitle, existingActivity)
     return
   }
-  upsertActivity(worker, {
-    id: `tool:${callId}`,
-    kind: 'tool',
-    ...(title !== undefined ? { title } : {}),
-    ...(status !== undefined ? { status } : {}),
-  }, true)
+  upsertActivity(
+    worker,
+    {
+      id: `tool:${callId}`,
+      kind: 'tool',
+      ...(title !== undefined ? { title } : {}),
+      ...(status !== undefined ? { status } : {}),
+    },
+    true,
+  )
   if (existingActivity === undefined) worker.toolCount += 1
   if (status === 'in_progress' || status === 'paused' || status === undefined) {
     worker.currentTool = displayTitle
     worker.currentToolId = callId
-  } else if (worker.currentToolId === callId || (worker.currentToolId === undefined && worker.currentTool === displayTitle)) {
+  } else if (matchesCurrentTool(worker, callId, displayTitle)) {
     refreshCurrentTool(worker)
   }
 }
 
-export function applyText(worker: WorkerNode, kind: 'output' | 'thought', update: Record<string, unknown>) {
+export function applyText(
+  worker: WorkerNode,
+  kind: 'output' | 'thought',
+  update: Record<string, unknown>,
+) {
   const full = update.sessionUpdate === 'agent_message' || update.sessionUpdate === 'agent_thought'
   const text = bounded(textValue(update.content))
-  const messageId = typeof update.messageId === 'string' && update.messageId !== '' ? update.messageId : 'anonymous'
+  const messageId =
+    typeof update.messageId === 'string' && update.messageId !== '' ? update.messageId : 'anonymous'
   if (update.content === null) {
     worker.activities = worker.activities.filter((item) => item.id !== `${kind}:${messageId}`)
     return
   }
   if (text === '') return
-  upsertActivity(worker, { id: `${kind}:${messageId}`, kind, title: kind === 'thought' ? STRINGS.chat.workers.thinking : STRINGS.chat.workers.output, text }, full)
+  upsertActivity(
+    worker,
+    {
+      id: `${kind}:${messageId}`,
+      kind,
+      title: kind === 'thought' ? STRINGS.chat.workers.thinking : STRINGS.chat.workers.output,
+      text,
+    },
+    full,
+  )
 }
 
 export function applyPlan(worker: WorkerNode, update: Record<string, unknown>) {
@@ -207,20 +268,28 @@ export function applyPlan(worker: WorkerNode, update: Record<string, unknown>) {
   if (plan === null) return
   let text = typeof plan.content === 'string' ? plan.content : ''
   if (text === '' && Array.isArray(plan.entries)) {
-    text = plan.entries.map((entry) => {
-      const item = record(entry)
-      const content = typeof item?.content === 'string' ? item.content : ''
-      const status = typeof item?.status === 'string' ? item.status : 'pending'
-      return content === '' ? '' : STRINGS.chat.workers.statusContent(status, content)
-    }).filter((line) => line !== '').join('\n')
+    text = plan.entries
+      .map((entry) => {
+        const item = record(entry)
+        const content = typeof item?.content === 'string' ? item.content : ''
+        const status = typeof item?.status === 'string' ? item.status : 'pending'
+        return content === '' ? '' : STRINGS.chat.workers.statusContent(status, content)
+      })
+      .filter((line) => line !== '')
+      .join('\n')
   }
-  if (text !== '') upsertActivity(worker, { id: 'plan', kind: 'plan', title: STRINGS.chat.workers.plan, text: bounded(text) }, true)
+  if (text !== '')
+    upsertActivity(
+      worker,
+      { id: 'plan', kind: 'plan', title: STRINGS.chat.workers.plan, text: bounded(text) },
+      true,
+    )
 }
 
 export function applyUsage(worker: WorkerNode, update: Record<string, unknown>) {
   if (typeof update.used === 'number') worker.usage.used = update.used
   if (typeof update.size === 'number') worker.usage.size = update.size
-  if (Object.prototype.hasOwnProperty.call(update, 'cost')) {
+  if (Object.hasOwn(update, 'cost')) {
     if (update.cost === null) {
       worker.usage.costAmount = undefined
     } else {
@@ -234,35 +303,27 @@ export function applyUsage(worker: WorkerNode, update: Record<string, unknown>) 
   worker.usage.partialCost = update.partial_cost === true
 }
 
+function readConfigOptions(update: Record<string, unknown>): unknown[] {
+  if (Array.isArray(update.configOptions)) return update.configOptions
+  if (Array.isArray(update.config_options)) return update.config_options
+  return [update.configOption ?? update.config_option]
+}
+
 export function applyControls(worker: WorkerNode, update: Record<string, unknown>) {
-  const direct = typeof update.currentModelId === 'string'
-    ? update.currentModelId
-    : typeof update.current_model_id === 'string'
-      ? update.current_model_id
-      : typeof update.modelId === 'string'
-        ? update.modelId
-        : undefined
+  const direct = firstString(update.currentModelId, update.current_model_id, update.modelId)
   if (direct !== undefined) worker.model = direct
   const models = record(update.models)
   if (typeof models?.currentModelId === 'string') worker.model = models.currentModelId
-  const options = Array.isArray(update.configOptions)
-    ? update.configOptions
-    : Array.isArray(update.config_options)
-      ? update.config_options
-      : [update.configOption ?? update.config_option]
-  for (const value of options) {
+  for (const value of readConfigOptions(update)) {
     const option = record(value)
     if (option?.category !== 'thought_level') continue
     const kind = record(option.kind)
-    const current = typeof option.currentValue === 'string'
-      ? option.currentValue
-      : typeof option.current_value === 'string'
-        ? option.current_value
-        : typeof kind?.current_value === 'string'
-          ? kind.current_value
-          : typeof kind?.currentValue === 'string'
-            ? kind.currentValue
-            : undefined
+    const current = firstString(
+      option.currentValue,
+      option.current_value,
+      kind?.current_value,
+      kind?.currentValue,
+    )
     if (current !== undefined) worker.effort = current
   }
 }
@@ -272,7 +333,8 @@ export function applySessionMessage(worker: WorkerNode, update: Record<string, u
   if (text === '') return
   const sender = typeof update.senderSessionId === 'string' ? update.senderSessionId : ''
   const recipient = typeof update.recipientSessionId === 'string' ? update.recipientSessionId : ''
-  const dispatched = recipient === worker.id && (worker.parentId === '' || sender === worker.parentId)
+  const dispatched =
+    recipient === worker.id && (worker.parentId === '' || sender === worker.parentId)
   if (dispatched) {
     worker.task = text
     worker.report = ''

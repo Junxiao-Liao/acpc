@@ -1,8 +1,7 @@
 import { useEffect } from 'react'
-
-import { startConversationStreamRuntime } from './conversationStreamRuntime'
-import type { ConversationState } from '../useConversationState'
 import type { Conversation } from '../../../types'
+import type { ConversationState } from '../useConversationState'
+import { startConversationStreamRuntime } from './conversationStreamRuntime'
 
 type ConversationStreamOptions = {
   kind: Conversation['kind']

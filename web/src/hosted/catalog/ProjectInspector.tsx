@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-
-import { addProjectFile, deleteProjectFile, listProjectFiles, updateProject } from './api'
-import { TargetCatalogFields } from '../controls/TargetCatalogFields'
-import type { Project, ProjectFile } from '../types'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSheetDismiss } from '../../features/useSheetDismiss'
 import { STRINGS } from '../../strings'
+import { TargetCatalogFields } from '../controls/TargetCatalogFields'
+import type { Project, ProjectFile } from '../types'
+import { addProjectFile, deleteProjectFile, listProjectFiles, updateProject } from './api'
 
 type Props = {
   project: Project
@@ -90,14 +89,21 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
   }
 
   return (
-    <section className="create-panel project-inspector" aria-label={STRINGS.settings.project.ariaLabel(project.title)}>
+    <section
+      className="create-panel project-inspector"
+      aria-label={STRINGS.settings.project.ariaLabel(project.title)}
+    >
       <div className="panel-header-row">
         <strong>{STRINGS.settings.project.projectTitle(project.title)}</strong>
         <button ref={closeRef} type="button" className="quiet-button" onClick={onClose}>
           {STRINGS.common.actions.close}
         </button>
       </div>
-      {notice !== '' && <p role="status" className="catalog-notice">{notice}</p>}
+      {notice !== '' && (
+        <p role="status" className="catalog-notice">
+          {notice}
+        </p>
+      )}
       <form className="create-form" onSubmit={(event) => void saveDefaults(event)}>
         <label htmlFor="edit-project-instructions">{STRINGS.settings.project.instructions}</label>
         <textarea
@@ -117,7 +123,9 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
             setDefaultModel(nextModel)
           }}
         />
-        <button type="submit" disabled={busy}>{STRINGS.settings.project.saveSettings}</button>
+        <button type="submit" disabled={busy}>
+          {STRINGS.settings.project.saveSettings}
+        </button>
       </form>
       <div className="project-files-section">
         <h4>{STRINGS.settings.project.referenceFilesAndNotes}</h4>
@@ -126,7 +134,12 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
             {files.map((file) => (
               <li key={file.id} className="project-file-row">
                 <span>{file.name}</span>
-                <button type="button" className="quiet-button" disabled={busy} onClick={() => void removeFile(file.id)}>
+                <button
+                  type="button"
+                  className="quiet-button"
+                  disabled={busy}
+                  onClick={() => void removeFile(file.id)}
+                >
                   {STRINGS.common.actions.remove}
                 </button>
               </li>
@@ -151,7 +164,10 @@ export function ProjectInspector({ project, onUpdated, onClose }: Props) {
             value={fileContent}
             onChange={(event) => setFileContent(event.currentTarget.value)}
           />
-          <button type="submit" disabled={busy || fileName.trim() === '' || fileContent.trim() === ''}>
+          <button
+            type="submit"
+            disabled={busy || fileName.trim() === '' || fileContent.trim() === ''}
+          >
             {STRINGS.settings.project.addReferenceNote}
           </button>
         </form>

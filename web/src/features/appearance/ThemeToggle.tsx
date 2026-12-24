@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-
+import { STRINGS } from '../../strings'
 import type { ThemeChoice } from './theme'
 import { applyTheme, rememberTheme, storedTheme } from './theme'
-import { STRINGS } from '../../strings'
 
 export function ThemeToggle({
   controlledChoice,
@@ -32,7 +31,10 @@ export function ThemeToggle({
         value={choice}
         disabled={disabled}
         onChange={(event) => {
-          const next = event.currentTarget.value === 'light' || event.currentTarget.value === 'dark' ? event.currentTarget.value : 'auto'
+          const next =
+            event.currentTarget.value === 'light' || event.currentTarget.value === 'dark'
+              ? event.currentTarget.value
+              : 'auto'
           if (controlled) onControlledChoice(next)
           else {
             setLocalChoice(next)

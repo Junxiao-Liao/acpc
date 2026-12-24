@@ -1,13 +1,18 @@
 import { useMemo } from 'react'
-
+import type { TimelineRow } from '../../../features/conversation/timeline'
 import type { PermissionDecision } from '../../auth/permissions'
 import { useHosted } from '../../auth/store'
+import type {
+  AttemptPreview,
+  Conversation,
+  ModelSearchResult,
+  SessionControls,
+  SessionEvent,
+} from '../../types'
 import { useConversationActions } from './actions/useConversationActions'
+import { useConversationStream } from './stream/useConversationStream'
 import { useConversationControls } from './useConversationControls'
 import { useConversationState } from './useConversationState'
-import { useConversationStream } from './stream/useConversationStream'
-import type { TimelineRow } from '../../../features/conversation/timeline'
-import type { AttemptPreview, Conversation, ModelSearchResult, SessionControls, SessionEvent } from '../../types'
 
 export type ConversationView = {
   events: SessionEvent[]
@@ -39,14 +44,22 @@ export type ConversationView = {
   secretControls: SessionControls | null
 }
 
-export function useConversation(selection: Conversation, onClosed: (id: string) => void): ConversationView {
+export function useConversation(
+  selection: Conversation,
+  onClosed: (id: string) => void,
+): ConversationView {
   const setIdentity = useHosted((state) => state.setIdentity)
   const kind = selection.kind
   const id = selection.id
   const state = useConversationState(id)
 
   useConversationStream({ kind, id, state, setIdentity })
-  const { loadOlder, returnToLatest, secretControls } = useConversationControls({ kind, id, state, setIdentity })
+  const { loadOlder, returnToLatest, secretControls } = useConversationControls({
+    kind,
+    id,
+    state,
+    setIdentity,
+  })
   const {
     send,
     closeChat,
@@ -80,7 +93,10 @@ export function useConversation(selection: Conversation, onClosed: (id: string) 
     onClosed,
   })
 
-  const liveEvents = useMemo(() => [...state.controlEvents, ...state.events], [state.controlEvents, state.events])
+  const liveEvents = useMemo(
+    () => [...state.controlEvents, ...state.events],
+    [state.controlEvents, state.events],
+  )
 
   return {
     events: state.events,

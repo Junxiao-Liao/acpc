@@ -1,12 +1,12 @@
 import type { ReactNode, RefObject } from 'react'
 
 import type { Artifact } from '../../hosted/artifacts/artifacts'
-import type { SessionEvent } from './types'
-import type { TimelineRow } from './timeline'
-import type { WorkerNode } from './workers'
+import { STRINGS } from '../../strings'
 import { ReadingPane } from './ReadingPane'
 import { Transcript } from './Transcript'
-import { STRINGS } from '../../strings'
+import type { TimelineRow } from './timeline'
+import type { SessionEvent } from './types'
+import type { WorkerNode } from './workers'
 
 type ConversationShellProps = {
   title: string
@@ -61,7 +61,13 @@ export function ConversationShell({
       footer={footer}
     >
       {history}
-      <Transcript events={events} rows={rows} workers={workers} onOpenWorker={onOpenWorker} onPreview={onPreview} />
+      <Transcript
+        events={events}
+        rows={rows}
+        workers={workers}
+        onOpenWorker={onOpenWorker}
+        onPreview={onPreview}
+      />
       {afterTranscript}
       {(showJump || !atLatest) && (
         <button type="button" className="jump-latest" onClick={onJump}>

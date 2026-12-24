@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-
-import { atTokenAtCursor } from './composerCompletionUtils'
 import type { ComposerFileMatch } from './Composer'
+import { atTokenAtCursor } from './composerCompletionUtils'
 
 type FileCompletionParams = {
   draft: string
@@ -11,21 +10,36 @@ type FileCompletionParams = {
   setDraftAtCursor: (value: string, position: number) => void
 }
 
-export function useFileCompletions({ draft, cursor, slashActive, searchFiles, setDraftAtCursor }: FileCompletionParams) {
-  const [fileDismissed, setFileDismissed] = useState<{ start: number; query: string } | undefined>(undefined)
+export function useFileCompletions({
+  draft,
+  cursor,
+  slashActive,
+  searchFiles,
+  setDraftAtCursor,
+}: FileCompletionParams) {
+  const [fileDismissed, setFileDismissed] = useState<{ start: number; query: string } | undefined>(
+    undefined,
+  )
   const [fileMatches, setFileMatches] = useState<ComposerFileMatch[]>([])
   const [filesLoading, setFilesLoading] = useState(false)
   const atToken = useMemo(() => atTokenAtCursor(draft, cursor), [cursor, draft])
-  const fileDismissedCurrent = atToken !== undefined
-    && fileDismissed?.start === atToken.start
-    && fileDismissed?.query === atToken.query
-  const fileQueryActive = !slashActive
-    && atToken !== undefined
-    && searchFiles !== undefined
-    && !fileDismissedCurrent
+  const fileDismissedCurrent =
+    atToken !== undefined &&
+    fileDismissed?.start === atToken.start &&
+    fileDismissed?.query === atToken.query
+  const fileQueryActive =
+    !slashActive && atToken !== undefined && searchFiles !== undefined && !fileDismissedCurrent
+
+  const atStart = atToken?.start
+  const atQuery = atToken?.query
 
   useEffect(() => {
-    if (!fileQueryActive || atToken === undefined || searchFiles === undefined) {
+    if (
+      !fileQueryActive ||
+      atStart === undefined ||
+      atQuery === undefined ||
+      searchFiles === undefined
+    ) {
       setFileMatches([])
       setFilesLoading(false)
       return
@@ -34,21 +48,23 @@ export function useFileCompletions({ draft, cursor, slashActive, searchFiles, se
     setFileMatches([])
     setFilesLoading(true)
     const timer = window.setTimeout(() => {
-      void searchFiles(atToken.query).then((matches) => {
-        if (cancelled) return
-        setFileMatches(matches)
-        setFilesLoading(false)
-      }).catch(() => {
-        if (cancelled) return
-        setFileMatches([])
-        setFilesLoading(false)
-      })
+      void searchFiles(atQuery)
+        .then((matches) => {
+          if (cancelled) return
+          setFileMatches(matches)
+          setFilesLoading(false)
+        })
+        .catch(() => {
+          if (cancelled) return
+          setFileMatches([])
+          setFilesLoading(false)
+        })
     }, 120)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [atToken?.start, atToken?.query, fileQueryActive, searchFiles])
+  }, [atStart, atQuery, fileQueryActive, searchFiles])
 
   const acceptFile = (path: string) => {
     if (atToken === undefined) return

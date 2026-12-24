@@ -1,7 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react'
-
-import type { AttemptPreview, Project } from '../types'
 import { STRINGS } from '../../strings'
+import type { AttemptPreview, Project } from '../types'
 
 type NewChatMetadataFieldsProps = {
   title: string
@@ -33,10 +32,16 @@ export function NewChatMetadataFields({
         }}
       />
       <label htmlFor="new-chat-project">{STRINGS.works.newChat.projectLabel}</label>
-      <select id="new-chat-project" value={projectId} onChange={(event) => setProjectId(event.currentTarget.value)}>
+      <select
+        id="new-chat-project"
+        value={projectId}
+        onChange={(event) => setProjectId(event.currentTarget.value)}
+      >
         <option value="">{STRINGS.works.newChat.noProject}</option>
         {projects.map((project) => (
-          <option key={project.id} value={project.id}>{project.title}</option>
+          <option key={project.id} value={project.id}>
+            {project.title}
+          </option>
         ))}
       </select>
     </div>
@@ -49,7 +54,10 @@ export function NewChatPreview({ firstPreview }: { firstPreview: AttemptPreview 
   }
   return (
     <section className="provisional-preview" aria-label={STRINGS.works.newChat.unsavedPreview}>
-      <p className="provisional-label">{STRINGS.works.newChat.unsavedPrefix} {STRINGS.works.newChat.firstAttemptStatus(firstPreview.status)}</p>
+      <p className="provisional-label">
+        {STRINGS.works.newChat.unsavedPrefix}{' '}
+        {STRINGS.works.newChat.firstAttemptStatus(firstPreview.status)}
+      </p>
       <p>{firstPreview.text}</p>
     </section>
   )

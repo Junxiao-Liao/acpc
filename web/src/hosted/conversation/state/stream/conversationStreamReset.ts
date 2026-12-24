@@ -1,6 +1,28 @@
 import type { ConversationState } from '../useConversationState'
 
-type StreamResetState = Pick<ConversationState, 'lifetimeRef' | 'eventsRef' | 'cursorRef' | 'floorRef' | 'readyRef' | 'closedRef' | 'probeRef' | 'previewReconcileRef' | 'promptRequestRef' | 'setEvents' | 'setControlEvents' | 'setWorkerEvents' | 'setRows' | 'setReady' | 'setNotice' | 'setClosed' | 'setPreview' | 'setEarlierHistoryUnavailable' | 'setCanLoadOlder' | 'setLoadingOlder'>
+type StreamResetState = Pick<
+  ConversationState,
+  | 'lifetimeRef'
+  | 'eventsRef'
+  | 'cursorRef'
+  | 'floorRef'
+  | 'readyRef'
+  | 'closedRef'
+  | 'probeRef'
+  | 'previewReconcileRef'
+  | 'promptRequestRef'
+  | 'setEvents'
+  | 'setControlEvents'
+  | 'setWorkerEvents'
+  | 'setRows'
+  | 'setReady'
+  | 'setNotice'
+  | 'setClosed'
+  | 'setPreview'
+  | 'setEarlierHistoryUnavailable'
+  | 'setCanLoadOlder'
+  | 'setLoadingOlder'
+>
 
 export function resetConversationStreamState(state: StreamResetState, controller: AbortController) {
   state.lifetimeRef.current = controller

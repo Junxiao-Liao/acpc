@@ -1,7 +1,6 @@
 import { create } from 'zustand'
-
-import type { Conversation, Identity } from '../types'
 import { purgeDrafts } from '../../features/conversation/useDraft'
+import type { Conversation, Identity } from '../types'
 
 type HostedState = {
   identity: Identity | null

@@ -1,9 +1,9 @@
-import { recoverConversationSnapshot } from './conversationSnapshotRecovery'
-import { probeConversation } from './conversationProbe'
+import { STRINGS } from '../../../../strings'
+import type { Conversation } from '../../../types'
 import type { Ref } from '../conversationActionTypes'
 import type { ConversationState } from '../useConversationState'
-import type { Conversation } from '../../../types'
-import { STRINGS } from '../../../../strings'
+import { probeConversation } from './conversationProbe'
+import { recoverConversationSnapshot } from './conversationSnapshotRecovery'
 
 type StreamRecoveryOptions = {
   kind: Conversation['kind']
@@ -56,7 +56,11 @@ export function createConversationStreamRecovery({
     setClosed(true)
     setReady(false)
     readyRef.current = false
-    setNotice(kind === 'work' ? STRINGS.errors.hosted.remoteWorkDisconnected : STRINGS.chat.conversation.secretChatClosed)
+    setNotice(
+      kind === 'work'
+        ? STRINGS.errors.hosted.remoteWorkDisconnected
+        : STRINGS.chat.conversation.secretChatClosed,
+    )
   }
   const failHistory = (message: string) => {
     if (!alive()) return
@@ -64,28 +68,30 @@ export function createConversationStreamRecovery({
     setReady(false)
     setNotice(message)
   }
-  const recoverSnapshot = () => recoverConversationSnapshot({
-    kind,
-    id,
-    attempted: snapshotAttempted,
-    signal,
-    alive,
-    state,
-    publish,
-    markClosed,
-    failHistory,
-    catchingUp: () => catchingUp.current,
-  })
-  const probe = () => probeConversation({
-    kind,
-    id,
-    cursor: cursorRef.current,
-    signal,
-    alive,
-    probeRef,
-    setIdentity,
-    markClosed,
-  })
+  const recoverSnapshot = () =>
+    recoverConversationSnapshot({
+      kind,
+      id,
+      attempted: snapshotAttempted,
+      signal,
+      alive,
+      state,
+      publish,
+      markClosed,
+      failHistory,
+      catchingUp: () => catchingUp.current,
+    })
+  const probe = () =>
+    probeConversation({
+      kind,
+      id,
+      cursor: cursorRef.current,
+      signal,
+      alive,
+      probeRef,
+      setIdentity,
+      markClosed,
+    })
 
   return { markClosed, failHistory, recoverSnapshot, probe }
 }

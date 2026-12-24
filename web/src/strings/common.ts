@@ -2,8 +2,13 @@ export function pluralize(count: number, singular: string, plural = `${singular}
   return count === 1 ? singular : plural
 }
 
-export function joinParts(parts: readonly (string | null | undefined | false)[], separator = ' · '): string {
-  return parts.filter((part): part is string => typeof part === 'string' && part !== '').join(separator)
+export function joinParts(
+  parts: readonly (string | null | undefined | false)[],
+  separator = ' · ',
+): string {
+  return parts
+    .filter((part): part is string => typeof part === 'string' && part !== '')
+    .join(separator)
 }
 
 export const COMMON_STRINGS = {
@@ -44,13 +49,16 @@ export const COMMON_STRINGS = {
   workers: {
     treeBranch: '↳',
     defaultCostCurrency: 'USD',
-    elapsedLabel: (seconds: number) => seconds < 60
-      ? `${seconds}s`
-      : seconds < 3600
-        ? `${Math.floor(seconds / 60)}m`
-        : `${Math.floor(seconds / 3600)}h`,
-    contextUsageLabel: (used: number, size?: number) => size === undefined ? `ctx ${used}` : `ctx ${used}/${size}`,
-    costUsageLabel: (partial: boolean, amount: string, currency: string) => `${partial ? '~' : ''}${amount} ${currency}`,
+    elapsedLabel: (seconds: number) =>
+      seconds < 60
+        ? `${seconds}s`
+        : seconds < 3600
+          ? `${Math.floor(seconds / 60)}m`
+          : `${Math.floor(seconds / 3600)}h`,
+    contextUsageLabel: (used: number, size?: number) =>
+      size === undefined ? `ctx ${used}` : `ctx ${used}/${size}`,
+    costUsageLabel: (partial: boolean, amount: string, currency: string) =>
+      `${partial ? '~' : ''}${amount} ${currency}`,
   },
   separators: {
     middleDot: ' · ',

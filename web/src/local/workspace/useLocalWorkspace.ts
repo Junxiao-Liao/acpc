@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react'
 
 import { useLocalAttention } from './useLocalAttention'
-import { useLocalWorkspaceData } from './useLocalWorkspaceData'
 import { useLocalLogin } from './useLocalLogin'
 import { useLocalSessionActions } from './useLocalSessionActions'
+import { useLocalWorkspaceData } from './useLocalWorkspaceData'
 
 export type { ActivePanel } from './useLocalWorkspaceData'
 
@@ -41,18 +41,13 @@ export function useLocalWorkspace() {
     }
   }
 
-  const {
-    loginStatus,
-    setLoginStatus,
-    startLogin,
-    stopLoginPoll,
-  } = useLocalLogin({ api, harness, mutate, setNotice })
-  const {
-    create,
-    resume,
-    release,
-    markSessionActive,
-  } = useLocalSessionActions({
+  const { loginStatus, setLoginStatus, startLogin, stopLoginPoll } = useLocalLogin({
+    api,
+    harness,
+    mutate,
+    setNotice,
+  })
+  const { create, resume, release, markSessionActive } = useLocalSessionActions({
     api,
     harness,
     busy,

@@ -1,7 +1,12 @@
 import { expect, test } from '@playwright/test'
 
 test('previews transcript artifacts without active content or network access', async ({ page }) => {
-  const chat = { id: '3dce6441-f26e-49ec-a4f2-a492ef971ced', title: 'Preview samples', project_id: null, created_at_ms: 1 }
+  const chat = {
+    id: '3dce6441-f26e-49ec-a4f2-a492ef971ced',
+    title: 'Preview samples',
+    project_id: null,
+    created_at_ms: 1,
+  }
   const code = [
     'Here are the samples.',
     '```html',
@@ -38,7 +43,11 @@ test('previews transcript artifacts without active content or network access', a
   ].join('\n')
   const events = [
     { kind: 'prompt_submitted', seq: 1, text: 'Show the station samples.' },
-    { kind: 'agent_update', seq: 2, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: code } } },
+    {
+      kind: 'agent_update',
+      seq: 2,
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: code } },
+    },
     { kind: 'prompt_finished', seq: 3 },
   ].map((event) => ({ ...event, logical_session_id: chat.id }))
   const attempted: string[] = []
@@ -46,19 +55,24 @@ test('previews transcript artifacts without active content or network access', a
     attempted.push(route.request().url())
     await route.abort()
   })
-  await page.route((url) => url.pathname === '/', async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({
-      response,
-      headers: {
-        ...response.headers(),
-        'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-      },
-    })
-  })
+  await page.route(
+    (url) => url.pathname === '/',
+    async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({
+        response,
+        headers: {
+          ...response.headers(),
+          'content-security-policy':
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        },
+      })
+    },
+  )
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'reader@example.test' } })
+    if (url.pathname === '/api/auth/session')
+      return route.fulfill({ json: { email: 'reader@example.test' } })
     if (url.pathname === '/api/cloud/projects') return route.fulfill({ json: [] })
     if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: [chat] })
     if (url.pathname.endsWith('/events')) {
@@ -99,7 +113,9 @@ test('previews transcript artifacts without active content or network access', a
   await expect(frame.getByText('Station icon')).toBeVisible()
   await expect(frame.getByRole('cell', { name: 'Open' })).toBeVisible()
   await expect(frame.locator('pre code')).toHaveText('echo ready')
-  await expect(frame.getByText('<img src="/preview-markdown-raw" alt="not rendered">', { exact: true })).toBeVisible()
+  await expect(
+    frame.getByText('<img src="/preview-markdown-raw" alt="not rendered">', { exact: true }),
+  ).toBeVisible()
   await expect(frame.locator('img, a, script')).toHaveCount(0)
   expect(await iframe.evaluate((node) => (node as HTMLIFrameElement).contentDocument)).toBeNull()
   await page.getByRole('button', { name: 'Close preview' }).click()

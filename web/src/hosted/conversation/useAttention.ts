@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-
-import { fetchAttention, HostedError } from '../catalog/api'
-import type { AttentionItem } from '../types'
 import { useHosted } from '../auth/store'
+import { fetchAttention, HostedError } from '../catalog/api'
 import { subscribeLiveChanges } from '../liveChanges'
+import type { AttentionItem } from '../types'
 
 export function useAttention(): {
   items: AttentionItem[]
@@ -30,7 +29,9 @@ export function useAttention(): {
       const next = await fetchAttention(signal)
       if (generation !== generationRef.current || signal?.aborted) return []
       if (!Array.isArray(next)) throw new Error('invalid attention')
-      const valid = next.filter((item) => typeof item?.id === 'string' && typeof item.decision_id === 'string')
+      const valid = next.filter(
+        (item) => typeof item?.id === 'string' && typeof item.decision_id === 'string',
+      )
       setItems(valid)
       setStale(false)
       unhealthyRef.current = false
@@ -49,6 +50,7 @@ export function useAttention(): {
   }, [setIdentity])
 
   useEffect(() => {
+    if (identityEmail === null) return
     generationRef.current += 1
     controllerRef.current?.abort()
     const controller = new AbortController()
@@ -82,9 +84,11 @@ export function useAttention(): {
       }
     }
     void refresh()
-    void navigator.serviceWorker?.ready.then((registration) => {
-      registration.active?.postMessage({ type: 'acpc-decision-request' })
-    }).catch(() => {})
+    void navigator.serviceWorker?.ready
+      .then((registration) => {
+        registration.active?.postMessage({ type: 'acpc-decision-request' })
+      })
+      .catch(() => {})
     document.addEventListener('visibilitychange', visible)
     navigator.serviceWorker?.addEventListener('message', message)
     return () => {

@@ -1,51 +1,57 @@
-import type { HarnessInput } from '../api'
 import { STRINGS } from '../../strings'
+import type { HarnessInput } from '../api'
+
+type SplitState = {
+  out: string[]
+  current: string
+  quote: '"' | "'" | null
+  escaped: boolean
+}
+
+function advanceSplitState(state: SplitState, ch: string) {
+  if (state.escaped) {
+    state.current += ch
+    state.escaped = false
+    return
+  }
+  if (ch === '\\' && state.quote !== "'") {
+    state.escaped = true
+    return
+  }
+  if (state.quote !== null) {
+    if (ch === state.quote) state.quote = null
+    else state.current += ch
+    return
+  }
+  if (ch === '"' || ch === "'") {
+    state.quote = ch
+    return
+  }
+  if (!/\s/.test(ch)) {
+    state.current += ch
+    return
+  }
+  if (state.current.length > 0) {
+    state.out.push(state.current)
+    state.current = ''
+  }
+}
 
 export function splitCommandLine(text: string): string[] {
-  const out: string[] = []
-  let current = ''
-  let quote: '"' | "'" | null = null
-  let escaped = false
-  for (const ch of text) {
-    if (escaped) {
-      current += ch
-      escaped = false
-      continue
-    }
-    if (ch === '\\' && quote !== "'") {
-      escaped = true
-      continue
-    }
-    if (quote !== null) {
-      if (ch === quote) {
-        quote = null
-      } else {
-        current += ch
-      }
-      continue
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch
-      continue
-    }
-    if (/\s/.test(ch)) {
-      if (current.length > 0) {
-        out.push(current)
-        current = ''
-      }
-    } else {
-      current += ch
-    }
-  }
-  if (escaped) current += '\\'
-  if (current.length > 0) out.push(current)
-  return out
+  const state: SplitState = { out: [], current: '', quote: null, escaped: false }
+  for (const ch of text) advanceSplitState(state, ch)
+  if (state.escaped) state.current += '\\'
+  if (state.current.length > 0) state.out.push(state.current)
+  return state.out
 }
 
 export function formatCommandLine(command: string, args: string[]): string {
   const quoteArg = (token: string) =>
     /[\s"'\\]/.test(token) ? `"${token.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : token
-  return [command, ...args].filter((t) => t.length > 0).map(quoteArg).join(' ')
+  return [command, ...args]
+    .filter((t) => t.length > 0)
+    .map(quoteArg)
+    .join(' ')
 }
 
 export function deriveHarnessId(commandLine: string): string {

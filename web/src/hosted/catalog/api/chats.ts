@@ -1,4 +1,3 @@
-import { conversationPath, request } from './client'
 import type {
   BridgeSnapshot,
   HistoryPage,
@@ -8,18 +7,27 @@ import type {
   SessionEvent,
   TargetsResponse,
 } from '../../types'
+import { conversationPath, request } from './client'
 
 export function fetchEvents(
   selection: { kind: 'cloud' | 'secret' | 'work'; id: string },
   afterSeq: number,
   signal?: AbortSignal,
 ): Promise<SessionEvent[]> {
-  return request<SessionEvent[]>(`${conversationPath(selection)}/events?after_seq=${afterSeq}`, { signal })
+  return request<SessionEvent[]>(`${conversationPath(selection)}/events?after_seq=${afterSeq}`, {
+    signal,
+  })
 }
 
-export function fetchCloudHistory(id: string, before?: number, signal?: AbortSignal): Promise<HistoryPage> {
+export function fetchCloudHistory(
+  id: string,
+  before?: number,
+  signal?: AbortSignal,
+): Promise<HistoryPage> {
   const suffix = before === undefined ? '' : `?before=${before}`
-  return request<HistoryPage>(`/api/cloud/chats/${encodeURIComponent(id)}/history${suffix}`, { signal })
+  return request<HistoryPage>(`/api/cloud/chats/${encodeURIComponent(id)}/history${suffix}`, {
+    signal,
+  })
 }
 
 export function fetchWorkSnapshot(id: string, signal?: AbortSignal): Promise<BridgeSnapshot> {
@@ -34,7 +42,12 @@ export function fetchCloudTargets(signal?: AbortSignal): Promise<TargetsResponse
   return request<TargetsResponse>('/api/cloud/targets', { signal })
 }
 
-export function switchCloudChat(id: string, harness: string, model?: string, signal?: AbortSignal): Promise<SessionEvent[]> {
+export function switchCloudChat(
+  id: string,
+  harness: string,
+  model?: string,
+  signal?: AbortSignal,
+): Promise<SessionEvent[]> {
   return request<SessionEvent[]>(`/api/cloud/chats/${encodeURIComponent(id)}/switch`, {
     method: 'POST',
     body: model ? { harness, model } : { harness },
@@ -63,14 +76,23 @@ export function updateProject(
   patch: { instructions?: string; default_harness?: string; default_model?: string },
   signal?: AbortSignal,
 ): Promise<Project> {
-  return request<Project>(`/api/cloud/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch, signal })
+  return request<Project>(`/api/cloud/projects/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: patch,
+    signal,
+  })
 }
 
 export function listProjectFiles(id: string, signal?: AbortSignal): Promise<ProjectFile[]> {
   return request<ProjectFile[]>(`/api/cloud/projects/${encodeURIComponent(id)}/files`, { signal })
 }
 
-export function addProjectFile(id: string, name: string, content: string, signal?: AbortSignal): Promise<ProjectFile> {
+export function addProjectFile(
+  id: string,
+  name: string,
+  content: string,
+  signal?: AbortSignal,
+): Promise<ProjectFile> {
   return request<ProjectFile>(`/api/cloud/projects/${encodeURIComponent(id)}/files`, {
     method: 'POST',
     body: { name, content },
@@ -78,14 +100,26 @@ export function addProjectFile(id: string, name: string, content: string, signal
   })
 }
 
-export function deleteProjectFile(projectId: string, fileId: string, signal?: AbortSignal): Promise<void> {
-  return request<void>(`/api/cloud/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`, {
-    method: 'DELETE',
-    signal,
-  })
+export function deleteProjectFile(
+  projectId: string,
+  fileId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  return request<void>(
+    `/api/cloud/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`,
+    {
+      method: 'DELETE',
+      signal,
+    },
+  )
 }
 
-export function createChat(title: string, projectId: string | null, id: string, signal?: AbortSignal): Promise<{ id: string; title?: string }> {
+export function createChat(
+  title: string,
+  projectId: string | null,
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ id: string; title?: string }> {
   return request<{ id: string; title?: string }>('/api/cloud/chats', {
     method: 'POST',
     body: projectId === null ? { title, id } : { title, project_id: projectId, id },
@@ -94,11 +128,20 @@ export function createChat(title: string, projectId: string | null, id: string, 
 }
 
 export function createSecret(signal?: AbortSignal): Promise<{ id: string; expires_at_ms: number }> {
-  return request<{ id: string; expires_at_ms: number }>('/api/secret-chats', { method: 'POST', signal })
+  return request<{ id: string; expires_at_ms: number }>('/api/secret-chats', {
+    method: 'POST',
+    signal,
+  })
 }
 
-export function fetchSecretStatus(id: string, signal?: AbortSignal): Promise<{ id: string; expires_at_ms: number }> {
-  return request<{ id: string; expires_at_ms: number }>(`/api/secret-chats/${encodeURIComponent(id)}/status`, { signal })
+export function fetchSecretStatus(
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ id: string; expires_at_ms: number }> {
+  return request<{ id: string; expires_at_ms: number }>(
+    `/api/secret-chats/${encodeURIComponent(id)}/status`,
+    { signal },
+  )
 }
 
 export function listWorks(signal?: AbortSignal): Promise<RemoteWorkSummary[]> {
@@ -113,6 +156,14 @@ export function closeWork(id: string, signal?: AbortSignal): Promise<void> {
   return request<void>(`/api/works/${encodeURIComponent(id)}`, { method: 'DELETE', signal })
 }
 
-export function switchWorkHarness(id: string, harness: string, signal?: AbortSignal): Promise<unknown> {
-  return request(`/api/works/${encodeURIComponent(id)}/switch`, { method: 'POST', body: { harness }, signal })
+export function switchWorkHarness(
+  id: string,
+  harness: string,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  return request(`/api/works/${encodeURIComponent(id)}/switch`, {
+    method: 'POST',
+    body: { harness },
+    signal,
+  })
 }

@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 
-test('composer slash commands and file completion are fuzzy accessible and dispatch cleanly', async ({ page }) => {
+test('composer slash commands and file completion are fuzzy accessible and dispatch cleanly', async ({
+  page,
+}) => {
   const work = {
     id: '55555555-5555-4555-8555-555555555555',
     title: 'Composer fixture work',
@@ -9,8 +11,10 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
     origin: 'local',
     active: true,
     created_at_ms: 30,
+    bridge_capabilities: ['file_search'],
     controls: {
-      models: [],
+      models: [{ id: 'fixture-model', name: 'Fixture Model' }],
+      current_model: 'fixture-model',
       config_options: [],
       commands: [
         { name: 'models', description: 'Search the harness model catalog', input_hint: '<query>' },
@@ -31,35 +35,56 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
       ]
     }
     if (query === 'long') {
-      return ['deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs']
+      return [
+        'deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs',
+      ]
     }
     return []
   }
-  await page.route('**/api/**', async (route) => {
-    const url = new URL(route.request().url())
-    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'reader@example.test' } })
-    if (url.pathname === '/api/cloud/projects') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/attention') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/works' && route.request().method() === 'GET') return route.fulfill({ json: [work] })
-    if (url.pathname === `/api/works/${work.id}/events`) return route.fulfill({ json: [] })
-    if (url.pathname === `/api/works/${work.id}/stream`) {
-      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
-    }
+  const staticResponses = new Map<string, unknown>([
+    ['/api/auth/session', { email: 'reader@example.test' }],
+    ['/api/cloud/projects', []],
+    ['/api/cloud/chats', []],
+    ['/api/attention', []],
+    [`/api/works/${work.id}/events`, []],
+  ])
+  const streamPaths = new Set([
+    `/api/works/${work.id}/stream`,
+    '/api/cloud/catalog/changes',
+    '/api/live/changes',
+  ])
+  const handleDynamicRoute = (url: URL, route: import('@playwright/test').Route) => {
     if (/^\/api\/(?:sessions|works|cloud\/chats|secret-chats)\/[^/]+\/files$/.test(url.pathname)) {
       const query = url.searchParams.get('q') ?? ''
       fileQueries.push(query)
-      return route.fulfill({ json: files(query) })
+      return route.fulfill({
+        json: {
+          files: files(query).map((path) => ({
+            path,
+            deprioritized: path.startsWith('target/') || path.startsWith('ignored/'),
+          })),
+        },
+      })
     }
     if (url.pathname === `/api/works/${work.id}/prompts` && route.request().method() === 'POST') {
       const body = route.request().postDataJSON() as { text?: unknown }
       if (typeof body.text === 'string') promptTexts.push(body.text)
       return route.fulfill({ json: { accepted: true } })
     }
-    if (url.pathname === '/api/cloud/catalog/changes' || url.pathname === '/api/live/changes') {
-      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
-    }
     return route.fulfill({ status: 404 })
+  }
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (staticResponses.has(url.pathname))
+      return route.fulfill({ json: staticResponses.get(url.pathname) })
+    if (streamPaths.has(url.pathname))
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'retry: 60000\n: heartbeat\n\n',
+      })
+    if (url.pathname === '/api/works' && route.request().method() === 'GET')
+      return route.fulfill({ json: [work] })
+    return handleDynamicRoute(url, route)
   })
 
   await page.goto('/')
@@ -74,10 +99,14 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
   await typeComposer('/')
   const commands = page.getByRole('listbox')
   await expect(commands).toBeVisible()
-  await expect(commands.getByRole('option', { name: /\/tiers \(\/model, \/effort\)/ })).toBeVisible()
+  await expect(
+    commands.getByRole('option', { name: /\/tiers \(\/tier, \/fusion, \/model, \/effort\)/ }),
+  ).toBeVisible()
   await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('fixture')
   await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('<query>')
-  await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('Search the harness model catalog')
+  await expect(commands.getByRole('option', { name: /\/models/ })).toContainText(
+    'Search the harness model catalog',
+  )
   await expect(commands).not.toContainText('(alias')
   await expect(commands).not.toContainText('…')
 
@@ -85,7 +114,7 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
   await expect(commands.getByRole('option', { name: /\/tiers/ })).toBeVisible()
   await expect(commands.getByRole('option', { name: /\/models/ })).toBeVisible()
   await typeComposer('/help')
-  await commands.getByRole('option', { name: /\/fixture:help/ }).click()
+  await commands.getByRole('option', { name: /\/help/ }).click()
   await expect.poll(() => promptTexts.at(-1)).toBe('/help')
   await expect(composer).toHaveValue('')
 
@@ -116,7 +145,8 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
   await expect(composer).toHaveValue('@core/src/alpha_rank.rs ')
 
   await typeComposer('@long')
-  const longPath = 'deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs'
+  const longPath =
+    'deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs'
   await expect(fileMenu.getByRole('option', { name: new RegExp(longPath) })).toBeVisible()
   await expect(fileMenu).not.toContainText('…')
   await page.keyboard.press('Escape')

@@ -1,6 +1,5 @@
-import type { FormEvent } from 'react'
-import type { Dispatch, SetStateAction } from 'react'
-
+import type { Dispatch, FormEvent, SetStateAction } from 'react'
+import { STRINGS } from '../../strings'
 import type {
   DelegationPolicy,
   LocalApi,
@@ -10,7 +9,6 @@ import type {
   TierTarget,
 } from '../api'
 import { errorMessage, requireSuccess } from '../api'
-import { STRINGS } from '../../strings'
 
 type FusionTierSaveOptions = {
   api: LocalApi | undefined
@@ -42,24 +40,56 @@ function emptyToNull(value: string): string | null {
   return trimmed === '' ? null : trimmed
 }
 
+function buildTierPreferenceBody(
+  tier: TierPreferencesInput['tier'],
+  harnessId: string,
+  model: string,
+  effort: string,
+  tierTargets: TierTarget[],
+): TierPreferencesInput | null {
+  const modelId = emptyToNull(model)
+  const thoughtLevel = emptyToNull(effort)
+  const target = tierTargets.find(
+    (candidate) => candidate.tier === tier && candidate.harness_id === harnessId,
+  )
+  const savedModel = target?.model_id ?? null
+  const savedEffort = target?.effort ?? null
+  if (modelId === null && thoughtLevel === null && savedModel === null && savedEffort === null)
+    return null
+  const body: TierPreferencesInput = { tier, harness_id: harnessId }
+  if (target?.revision !== undefined) body.expected_revision = target.revision
+  if (modelId !== null) body.model_id = modelId
+  if (thoughtLevel !== null) body.thought_level = thoughtLevel
+  else if (savedEffort !== null) body.thought_level = ''
+  return body
+}
+
+function buildNextFusionSettings(options: FusionTierSaveOptions): LocalSettings {
+  const parsedTimeout = Number.parseInt(options.delegationTimeoutSecs, 10)
+  const isThreeTier = options.tierMode === 'three_tier'
+  const hasWorkers = options.tierMode !== 'solo'
+  return {
+    ...options.settings,
+    tier_mode: options.tierMode,
+    delegation_policy: options.delegationPolicy,
+    delegation_timeout_secs: Number.isFinite(parsedTimeout)
+      ? Math.min(Math.max(parsedTimeout, 1), 86400)
+      : 600,
+    delegation_include_session_brief: options.includeSessionBrief,
+    lead_harness: emptyToNull(options.leadHarness),
+    lead_model: emptyToNull(options.leadModel),
+    middle_harness: isThreeTier ? emptyToNull(options.middleHarness) : null,
+    middle_model: isThreeTier ? emptyToNull(options.middleModel) : null,
+    worker_harness: hasWorkers ? emptyToNull(options.workerHarness) : null,
+    worker_model: hasWorkers ? emptyToNull(options.workerModel) : null,
+    allow_automated_workers: hasWorkers,
+  }
+}
+
 export function useFusionTierSave(options: FusionTierSaveOptions) {
   const {
     api,
     busy,
-    settings,
-    tierMode,
-    delegationPolicy,
-    delegationTimeoutSecs,
-    includeSessionBrief,
-    leadHarness,
-    leadModel,
-    leadEffort,
-    middleHarness,
-    middleModel,
-    middleEffort,
-    workerHarness,
-    workerModel,
-    workerEffort,
     tierTargets,
     loadTierTargets,
     setTierTargets,
@@ -75,17 +105,8 @@ export function useFusionTierSave(options: FusionTierSaveOptions) {
     effort: string,
   ) => {
     if (api === undefined || harnessId.trim() === '') return
-    const modelId = emptyToNull(model)
-    const thoughtLevel = emptyToNull(effort)
-    const target = tierTargets.find((candidate) => candidate.tier === tier && candidate.harness_id === harnessId)
-    const hasSavedValues = target !== undefined && ((target.model_id ?? null) !== null || (target.effort ?? null) !== null)
-    if (modelId === null && thoughtLevel === null && !hasSavedValues) return
-    const body: TierPreferencesInput = { tier, harness_id: harnessId }
-    if (target?.revision !== undefined) body.expected_revision = target.revision
-    if (modelId !== null) body.model_id = modelId
-    if (thoughtLevel !== null) body.thought_level = thoughtLevel
-    else if ((target?.effort ?? null) !== null) body.thought_level = ''
-    requireSuccess(await api.setTierPreferences(body))
+    const body = buildTierPreferenceBody(tier, harnessId, model, effort, tierTargets)
+    if (body !== null) requireSuccess(await api.setTierPreferences(body))
   }
 
   const save = async (event: FormEvent) => {
@@ -93,27 +114,23 @@ export function useFusionTierSave(options: FusionTierSaveOptions) {
     if (api === undefined || busy) return
     setBusyAction('save-tiers')
     try {
-      const parsedTimeout = Number.parseInt(delegationTimeoutSecs, 10)
-      const next: LocalSettings = {
-        ...settings,
-        tier_mode: tierMode,
-        delegation_policy: delegationPolicy,
-        delegation_timeout_secs: Number.isFinite(parsedTimeout) ? Math.min(Math.max(parsedTimeout, 1), 86400) : 600,
-        delegation_include_session_brief: includeSessionBrief,
-        lead_harness: emptyToNull(leadHarness),
-        lead_model: emptyToNull(leadModel),
-        middle_harness: tierMode === 'three_tier' ? emptyToNull(middleHarness) : null,
-        middle_model: tierMode === 'three_tier' ? emptyToNull(middleModel) : null,
-        worker_harness: tierMode !== 'solo' ? emptyToNull(workerHarness) : null,
-        worker_model: tierMode !== 'solo' ? emptyToNull(workerModel) : null,
-        allow_automated_workers: tierMode !== 'solo',
-      }
-      requireSuccess(await api.saveSettings(next))
-      await saveTierPreference('lead', leadHarness, leadModel, leadEffort)
-      if (tierMode === 'three_tier') await saveTierPreference('middle', middleHarness, middleModel, middleEffort)
-      if (tierMode !== 'solo') await saveTierPreference('worker', workerHarness, workerModel, workerEffort)
-      const targets = await loadTierTargets()
-      setTierTargets(targets)
+      requireSuccess(await api.saveSettings(buildNextFusionSettings(options)))
+      await saveTierPreference('lead', options.leadHarness, options.leadModel, options.leadEffort)
+      if (options.tierMode === 'three_tier')
+        await saveTierPreference(
+          'middle',
+          options.middleHarness,
+          options.middleModel,
+          options.middleEffort,
+        )
+      if (options.tierMode !== 'solo')
+        await saveTierPreference(
+          'worker',
+          options.workerHarness,
+          options.workerModel,
+          options.workerEffort,
+        )
+      setTierTargets(await loadTierTargets())
       await onSaved()
       setStatus(STRINGS.settings.fusion.savedTierSettings)
     } catch (error) {

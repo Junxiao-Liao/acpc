@@ -9,13 +9,24 @@ export function textValue(value: unknown): string {
   return typeof item?.text === 'string' ? item.text : ''
 }
 
+function isDisallowedControlChar(char: string): boolean {
+  const code = char.codePointAt(0)
+  if (code === undefined) return false
+  return (code <= 0x1f && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f
+}
+
 export function bounded(text: string): string {
-  return [...text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')]
+  return [...text]
+    .filter((char) => !isDisallowedControlChar(char))
     .slice(0, MAX_WORKER_TEXT_CHARS)
     .join('')
 }
 
 export function firstLine(text: string, length = 160): string {
-  const line = text.split('\n').map((part) => part.trim()).find((part) => part !== '') ?? ''
+  const line =
+    text
+      .split('\n')
+      .map((part) => part.trim())
+      .find((part) => part !== '') ?? ''
   return [...line].slice(0, length).join('')
 }

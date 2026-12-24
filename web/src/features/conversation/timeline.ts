@@ -1,49 +1,17 @@
-import { activityKey, formatActor, identifier, modelFromUpdate, record, rootOrchestrationUpdate, updateActivity } from '../../hosted/projection/activityProjection'
-import type { Activity } from '../../hosted/projection/activityProjection'
+import {
+  activityKey,
+  formatActor,
+  identifier,
+  record,
+  rootOrchestrationUpdate,
+  updateActivity,
+} from '../../hosted/projection/activityProjection'
+import type { TimelineRow, TimelineSnapshot } from './timelineHelpers'
+import { messageFragment, nextActorState, validEvent, validPage } from './timelineHelpers'
 import type { HistoryPage, SessionEvent } from './types'
 
-export type TimelineRow =
-  | { key: string; firstSeq: number; revision: number; kind: 'prompt'; text: string }
-  | { key: string; firstSeq: number; revision: number; kind: 'message'; text: string; actor?: string }
-  | { key: string; firstSeq: number; revision: number; kind: 'activity'; activity: Activity }
-
-export type TimelineSnapshot = {
-  id: string
-  cursor: number
-  floor: number
-  liveFloor: number
-  controlSeqs: readonly number[]
-  controlEvents: readonly SessionEvent[]
-  events: SessionEvent[]
-  displayEvents: SessionEvent[]
-  allEvents: SessionEvent[]
-  rows: readonly TimelineRow[]
-  olderPages: number
-  atLatest: boolean
-}
-
-function validEvent(id: string, event: SessionEvent): boolean {
-  return event.logical_session_id === id && Number.isSafeInteger(event.seq) && event.seq > 0
-}
-
-function textBlock(value: unknown): string | null {
-  const block = record(value)
-  return block?.type === 'text' && typeof block.text === 'string' ? block.text : null
-}
-
-function validPage(page: HistoryPage, id: string): boolean {
-  if (page.version !== 1 || page.logical_session_id !== id || page.floor < 1 || page.head < page.floor - 1) return false
-  let previous = 0
-  for (const event of page.state) {
-    if (!validEvent(id, event) || event.seq <= previous || event.seq > page.floor) return false
-    previous = event.seq
-  }
-  for (const [index, event] of page.events.entries()) {
-    if (!validEvent(id, event) || event.seq !== page.floor + index) return false
-  }
-  if (page.events.length === 0) return page.head === page.floor - 1
-  return page.events[page.events.length - 1].seq === page.head
-}
+export type { TimelineRow, TimelineSnapshot } from './timelineHelpers'
+export { liveControlEvents, projectionEvents } from './timelineHelpers'
 
 class Timeline {
   private latestEvents: SessionEvent[] = []
@@ -78,7 +46,9 @@ class Timeline {
   open(page: HistoryPage): boolean {
     if (!validPage(page, this.id)) return false
     const canonicalSeqs = new Set(page.events.map((event) => event.seq))
-    const controlEvents = page.state.filter((event) => event.seq <= page.floor && !canonicalSeqs.has(event.seq))
+    const controlEvents = page.state.filter(
+      (event) => event.seq <= page.floor && !canonicalSeqs.has(event.seq),
+    )
     this.controlEventsValue = controlEvents
     this.controlSeqsValue = controlEvents.map((event) => event.seq)
     this.latestEvents = [...page.events]
@@ -183,96 +153,104 @@ class Timeline {
   private remove(index: number) {
     this.mutableRows().splice(index, 1)
     this.rowIndexes.clear()
-    this.rows.forEach((item, itemIndex) => this.rowIndexes.set(item.key, itemIndex))
+    for (const [itemIndex, item] of this.rows.entries()) this.rowIndexes.set(item.key, itemIndex)
   }
 
   private applyActorEvent(event: SessionEvent) {
-    if (event.kind === 'harness_bound') {
-      this.currentHarness = identifier(event.harness_id) ?? undefined
-      this.currentModel = identifier(event.model_id) ?? undefined
-      return
-    }
-    if (event.kind !== 'agent_update' && !rootOrchestrationUpdate(event)) return
-    const update = record(event.update)
-    if (update === null) return
-    const model = modelFromUpdate(update)
-    if (model !== undefined) this.currentModel = model
+    const next = nextActorState(event, this.currentHarness, this.currentModel)
+    this.currentHarness = next.harness
+    this.currentModel = next.model
   }
 
   private currentActor(): string | undefined {
     return formatActor(this.currentHarness, this.currentModel)
   }
 
-  private applyRow(event: SessionEvent) {
-    this.applyActorEvent(event)
-    if (event.kind === 'harness_bound') {
-      this.bindingEpoch += 1
-      this.anonymousKey = null
-      this.rowIndexes.clear()
-      this.rows.forEach((row, index) => {
-        if (row.kind === 'prompt') this.rowIndexes.set(row.key, index)
-      })
-      return
+  private applyHarnessBound() {
+    this.bindingEpoch += 1
+    this.anonymousKey = null
+    this.rowIndexes.clear()
+    for (const [index, row] of this.rows.entries()) {
+      if (row.kind === 'prompt') this.rowIndexes.set(row.key, index)
     }
-    if (event.kind === 'prompt_submitted') {
-      this.anonymousKey = null
-      if (typeof event.text !== 'string') return
-      const key = `prompt:${event.seq}`
+  }
+
+  private applyPromptSubmitted(event: SessionEvent) {
+    this.anonymousKey = null
+    if (typeof event.text !== 'string') return
+    const key = `prompt:${event.seq}`
+    this.rowIndexes.set(key, this.rows.length)
+    this.appendRow({
+      key,
+      firstSeq: event.seq,
+      revision: this.revision,
+      kind: 'prompt',
+      text: event.text,
+    })
+  }
+
+  private applyScopedActivity(
+    event: SessionEvent,
+    update: Record<string, unknown>,
+    scoped: string,
+  ) {
+    const key = `activity:${this.bindingEpoch}:${scoped}`
+    const index = this.rowIndexes.get(key)
+    const previous =
+      index === undefined
+        ? undefined
+        : (this.rows[index] as Extract<TimelineRow, { kind: 'activity' }>).activity
+    const activity = updateActivity(event.seq, update, previous, this.currentActor())
+    if (index === undefined) {
       this.rowIndexes.set(key, this.rows.length)
-      this.appendRow({ key, firstSeq: event.seq, revision: this.revision, kind: 'prompt', text: event.text })
-      return
+      this.appendRow({
+        key,
+        firstSeq: event.seq,
+        revision: this.revision,
+        kind: 'activity',
+        activity,
+      })
+    } else {
+      const row = this.rows[index]
+      if (row.kind === 'activity')
+        this.replace(index, {
+          key: row.key,
+          firstSeq: row.firstSeq,
+          revision: this.revision,
+          kind: 'activity',
+          activity,
+        })
     }
-    if (event.kind === 'prompt_finished' || event.kind === 'prompt_failed' || event.kind === 'prompt_cancelled') {
-      this.anonymousKey = null
-      return
-    }
-    if (event.kind !== 'agent_update' && event.kind !== 'orchestration_update') return
-    const update = record(event.update)
-    if (update === null) return
-    if (event.kind === 'orchestration_update' && event.session_id !== event.logical_session_id && update.sessionUpdate !== 'subagent_update') return
-    const scoped = activityKey(update, event.kind === 'orchestration_update' ? event.session_id : null)
-    if (scoped !== null) {
-      const key = `activity:${this.bindingEpoch}:${scoped}`
-      const index = this.rowIndexes.get(key)
-      const activity = updateActivity(
-        event.seq,
-        update,
-        index === undefined ? undefined : (this.rows[index] as Extract<TimelineRow, { kind: 'activity' }>).activity,
-        this.currentActor(),
-      )
-      if (index === undefined) {
-        this.rowIndexes.set(key, this.rows.length)
-        this.appendRow({ key, firstSeq: event.seq, revision: this.revision, kind: 'activity', activity })
-      } else {
-        const row = this.rows[index]
-        if (row.kind === 'activity') this.replace(index, { key: row.key, firstSeq: row.firstSeq, revision: this.revision, kind: 'activity', activity })
-      }
-      this.anonymousKey = null
-      return
-    }
-    if (event.kind !== 'agent_update' && !rootOrchestrationUpdate(event)) return
-    const full = update.sessionUpdate === 'agent_message'
-    if (!full && update.sessionUpdate !== 'agent_message_chunk') return
-    const messageId = identifier(update.messageId)
-    if (full && messageId === null) return
-    const fragment = full
-      ? update.content === null
-        ? null
-        : Array.isArray(update.content)
-          ? update.content.map(textBlock).join('')
-          : textBlock(update.content)
-      : textBlock(update.content)
-    if (fragment === null && update.content !== null) return
-    const key = messageId === null
-      ? (this.anonymousKey ?? `message:${this.bindingEpoch}:anonymous:${event.seq}`)
+    this.anonymousKey = null
+  }
+
+  private resolveMessageKey(messageId: string | null, seq: number): string {
+    return messageId === null
+      ? (this.anonymousKey ?? `message:${this.bindingEpoch}:anonymous:${seq}`)
       : `message:${this.bindingEpoch}:${messageId}`
-    let index = this.rowIndexes.get(key)
+  }
+
+  private upsertMessageRow(
+    event: SessionEvent,
+    full: boolean,
+    messageId: string | null,
+    fragment: string | null,
+  ) {
+    const key = this.resolveMessageKey(messageId, event.seq)
+    const index = this.rowIndexes.get(key)
     if (index === undefined) {
       if (full && fragment === null) return
       this.anonymousKey = messageId === null ? key : null
       this.rowIndexes.set(key, this.rows.length)
       const actor = this.currentActor()
-      this.appendRow({ key, firstSeq: event.seq, revision: this.revision, kind: 'message', text: fragment ?? '', ...(actor !== undefined ? { actor } : {}) })
+      this.appendRow({
+        key,
+        firstSeq: event.seq,
+        revision: this.revision,
+        kind: 'message',
+        text: fragment ?? '',
+        ...(actor !== undefined ? { actor } : {}),
+      })
       return
     }
     if (full && fragment === null) {
@@ -281,7 +259,60 @@ class Timeline {
     }
     const row = this.rows[index]
     if (row.kind !== 'message') return
-    this.replace(index, { ...row, revision: this.revision, text: full ? fragment ?? '' : row.text + (fragment ?? '') })
+    this.replace(index, {
+      ...row,
+      revision: this.revision,
+      text: full ? (fragment ?? '') : row.text + (fragment ?? ''),
+    })
+  }
+
+  private applyMessageUpdate(event: SessionEvent, update: Record<string, unknown>) {
+    const full = update.sessionUpdate === 'agent_message'
+    if (!full && update.sessionUpdate !== 'agent_message_chunk') return
+    const messageId = identifier(update.messageId)
+    if (full && messageId === null) return
+    const fragment = messageFragment(full, update.content)
+    if (fragment === null && update.content !== null) return
+    this.upsertMessageRow(event, full, messageId, fragment)
+  }
+
+  private applyRow(event: SessionEvent) {
+    this.applyActorEvent(event)
+    if (event.kind === 'harness_bound') {
+      this.applyHarnessBound()
+      return
+    }
+    if (event.kind === 'prompt_submitted') {
+      this.applyPromptSubmitted(event)
+      return
+    }
+    if (
+      event.kind === 'prompt_finished' ||
+      event.kind === 'prompt_failed' ||
+      event.kind === 'prompt_cancelled'
+    ) {
+      this.anonymousKey = null
+      return
+    }
+    if (event.kind !== 'agent_update' && event.kind !== 'orchestration_update') return
+    const update = record(event.update)
+    if (update === null) return
+    if (
+      event.kind === 'orchestration_update' &&
+      event.session_id !== event.logical_session_id &&
+      update.sessionUpdate !== 'subagent_update'
+    )
+      return
+    const scoped = activityKey(
+      update,
+      event.kind === 'orchestration_update' ? event.session_id : null,
+    )
+    if (scoped !== null) {
+      this.applyScopedActivity(event, update, scoped)
+      return
+    }
+    if (event.kind !== 'agent_update' && !rootOrchestrationUpdate(event)) return
+    this.applyMessageUpdate(event, update)
   }
 
   private rebuildRows() {
@@ -301,35 +332,4 @@ class Timeline {
 
 export function createTimeline(id: string): Timeline {
   return new Timeline(id)
-}
-
-export function liveControlEvents(snapshot: TimelineSnapshot): SessionEvent[] {
-  return [...snapshot.controlEvents, ...snapshot.events]
-}
-
-export function projectionEvents(snapshot: TimelineSnapshot): SessionEvent[] {
-  const merged: SessionEvent[] = []
-  let controlIndex = 0
-  let eventIndex = 0
-  const controls = snapshot.controlEvents
-  const events = snapshot.allEvents
-  while (controlIndex < controls.length || eventIndex < events.length) {
-    const control = controls[controlIndex]
-    const event = events[eventIndex]
-    if (control === undefined) {
-      merged.push(event)
-      eventIndex += 1
-    } else if (event === undefined || control.seq < event.seq) {
-      merged.push(control)
-      controlIndex += 1
-    } else if (control.seq === event.seq) {
-      merged.push(control)
-      controlIndex += 1
-      eventIndex += 1
-    } else {
-      merged.push(event)
-      eventIndex += 1
-    }
-  }
-  return merged
 }

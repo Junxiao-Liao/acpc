@@ -28,12 +28,13 @@ export function createWorkerProjector(): (events: ReadonlyArray<SessionEvent>) =
   let cache: WorkerProjectionCache | undefined
   return (events) => {
     const logicalId = events[0]?.logical_session_id ?? ''
-    const append = cache !== undefined
-      && cache.logicalId === logicalId
-      && cache.count > 0
-      && cache.count <= events.length
-      && events[0] === cache.firstEvent
-      && events[cache.count - 1] === cache.lastEvent
+    const append =
+      cache !== undefined &&
+      cache.logicalId === logicalId &&
+      cache.count > 0 &&
+      cache.count <= events.length &&
+      events[0] === cache.firstEvent &&
+      events[cache.count - 1] === cache.lastEvent
     if (cache === undefined || !append) {
       cache = {
         logicalId,
@@ -57,7 +58,9 @@ export function createWorkerProjector(): (events: ReadonlyArray<SessionEvent>) =
       if (worker !== undefined) current.copies.set(id, copyWorker(worker))
     }
     current.dirty.clear()
-    current.materialized = [...current.workers.values()].map((worker) => current.copies.get(worker.id) ?? copyWorker(worker))
+    current.materialized = [...current.workers.values()].map(
+      (worker) => current.copies.get(worker.id) ?? copyWorker(worker),
+    )
     return current.materialized
   }
 }

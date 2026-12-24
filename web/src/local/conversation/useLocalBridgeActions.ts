@@ -1,8 +1,6 @@
-import type { FormEvent } from 'react'
-import type { Dispatch, SetStateAction } from 'react'
-
-import type { Harness } from '../api'
+import type { Dispatch, FormEvent, SetStateAction } from 'react'
 import { STRINGS } from '../../strings'
+import type { Harness } from '../api'
 
 type LocalBridgeActionsOptions = {
   id: string

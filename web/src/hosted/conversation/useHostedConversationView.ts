@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { draftKey, useDraft } from '../../features/conversation/useDraft'
+import {
+  useProjectedWorkers,
+  useWorkerTreeRows,
+} from '../../features/conversation/useProjectedWorkers'
 import type { Artifact } from '../artifacts/artifacts'
+import { useHosted } from '../auth/store'
 import type { Conversation as Selection } from '../types'
 import { useConversation } from './state/useConversation'
-import { useHosted } from '../auth/store'
-import { draftKey, useDraft } from '../../features/conversation/useDraft'
-import { useProjectedWorkers, useWorkerTreeRows } from '../../features/conversation/useProjectedWorkers'
+import { useHostedControlView } from './useHostedControlView'
+import { useHostedConversationDecisions } from './useHostedConversationDecisions'
 import { useHostedConversationScroll } from './useHostedConversationScroll'
 import { useHostedSecretExpiry } from './useHostedSecretExpiry'
-import { useHostedConversationDecisions } from './useHostedConversationDecisions'
-import { useHostedControlView } from './useHostedControlView'
 
 export function useHostedConversationView(selection: Selection, onClosed: (id: string) => void) {
   const view = useConversation(selection, onClosed)
@@ -26,13 +28,16 @@ export function useHostedConversationView(selection: Selection, onClosed: (id: s
   const scroll = useHostedConversationScroll(draftId, view.ready, view.rows, view.preview)
   const expiresAt = useHostedSecretExpiry({ selection, identityEmail: identity?.email, onClosed })
 
+  const lastResetKeyRef = useRef(draftId)
   useEffect(() => {
+    if (lastResetKeyRef.current === draftId) return
+    lastResetKeyRef.current = draftId
     setPreview(null)
     setShowSwitch(false)
     setShowDetails(false)
     setWorkerInspectorId(null)
     setTargetHarness('')
-  }, [selection.id, selection.kind, draftId])
+  }, [draftId])
 
   useEffect(() => {
     if (view.closed) setPreview(null)
@@ -52,7 +57,10 @@ export function useHostedConversationView(selection: Selection, onClosed: (id: s
   const decisions = useHostedConversationDecisions(interactive, view.liveEvents)
   const workers = useProjectedWorkers(view.workerEvents)
   const workerRows = useWorkerTreeRows(workers, selection.id)
-  const inspectedWorker = workerInspectorId === null ? undefined : workers.find((worker) => worker.id === workerInspectorId)
+  const inspectedWorker =
+    workerInspectorId === null
+      ? undefined
+      : workers.find((worker) => worker.id === workerInspectorId)
   const canSwitch = selection.kind === 'work' && selection.origin === 'local'
   const controls = useHostedControlView({
     selection,

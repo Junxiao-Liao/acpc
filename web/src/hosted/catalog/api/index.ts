@@ -1,18 +1,4 @@
 export {
-  HostedError,
-  catalogCursor,
-  catalogPage,
-  conversationPath,
-  fetchAttention,
-  fetchVapidKey,
-  logout,
-  registerPushSubscription,
-  requestCode,
-  session,
-  unregisterPushSubscription,
-  verifyCode,
-} from './client'
-export {
   addProjectFile,
   closeSecret,
   closeWork,
@@ -33,6 +19,20 @@ export {
   switchWorkHarness,
   updateProject,
 } from './chats'
+export {
+  catalogCursor,
+  catalogPage,
+  conversationPath,
+  fetchAttention,
+  fetchVapidKey,
+  HostedError,
+  logout,
+  registerPushSubscription,
+  requestCode,
+  session,
+  unregisterPushSubscription,
+  verifyCode,
+} from './client'
 export {
   cancelSecretTurn,
   cancelWorkTurn,

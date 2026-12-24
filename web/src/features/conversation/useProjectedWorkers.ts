@@ -1,8 +1,8 @@
 import { useMemo, useRef } from 'react'
 
 import type { SessionEvent } from './types'
-import { createWorkerProjector, workerTreeRows } from './workers'
 import type { WorkerNode, WorkerTreeRow } from './workers'
+import { createWorkerProjector, workerTreeRows } from './workers'
 
 export function useProjectedWorkers(events: readonly SessionEvent[]) {
   const projectorRef = useRef<ReturnType<typeof createWorkerProjector> | null>(null)
@@ -12,17 +12,27 @@ export function useProjectedWorkers(events: readonly SessionEvent[]) {
 }
 
 export function useWorkerTreeRows(workers: readonly WorkerNode[], rootId: string): WorkerTreeRow[] {
-  const cacheRef = useRef<{ rootId: string; rows: WorkerTreeRow[]; shape: Map<string, { parentId: string; spawnSeq: number }> } | null>(null)
+  const cacheRef = useRef<{
+    rootId: string
+    rows: WorkerTreeRow[]
+    shape: Map<string, { parentId: string; spawnSeq: number }>
+  } | null>(null)
   return useMemo(() => {
     const cached = cacheRef.current
     const byId = new Map(workers.map((worker) => [worker.id, worker]))
-    const reusable = cached !== null
-      && cached.rootId === rootId
-      && cached.rows.length === workers.length
-      && cached.rows.every((row) => {
+    const reusable =
+      cached !== null &&
+      cached.rootId === rootId &&
+      cached.rows.length === workers.length &&
+      cached.rows.every((row) => {
         const worker = byId.get(row.id)
         const shape = cached.shape.get(row.id)
-        return worker !== undefined && shape !== undefined && worker.parentId === shape.parentId && worker.spawnSeq === shape.spawnSeq
+        return (
+          worker !== undefined &&
+          shape !== undefined &&
+          worker.parentId === shape.parentId &&
+          worker.spawnSeq === shape.spawnSeq
+        )
       })
     if (reusable && cached !== null) {
       const rows: WorkerTreeRow[] = []
@@ -38,7 +48,12 @@ export function useWorkerTreeRows(workers: readonly WorkerNode[], rootId: string
     cacheRef.current = {
       rootId,
       rows,
-      shape: new Map(workers.map((worker) => [worker.id, { parentId: worker.parentId, spawnSeq: worker.spawnSeq }])),
+      shape: new Map(
+        workers.map((worker) => [
+          worker.id,
+          { parentId: worker.parentId, spawnSeq: worker.spawnSeq },
+        ]),
+      ),
     }
     return rows
   }, [workers, rootId])

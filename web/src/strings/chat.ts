@@ -4,8 +4,14 @@ export const CHAT_STRINGS = {
   crew: {
     label: 'Worker crew',
     title: 'Crew',
-    activeSummary: (active: number, attention: number) => `${active} active${attention > 0 ? ` · ${attention} need${attention === 1 ? 's' : ''} attention` : ''}`,
-    tierLabel: (tier: string) => tier === 'middle' ? 'Middle' : tier === 'worker' ? 'Worker' : tier.charAt(0).toUpperCase() + tier.slice(1),
+    activeSummary: (active: number, attention: number) =>
+      `${active} active${attention > 0 ? ` · ${attention} need${attention === 1 ? 's' : ''} attention` : ''}`,
+    tierLabel: (tier: string) =>
+      tier === 'middle'
+        ? 'Middle'
+        : tier === 'worker'
+          ? 'Worker'
+          : tier.charAt(0).toUpperCase() + tier.slice(1),
   },
   details: {
     conversationDetails: 'Conversation details',
@@ -25,12 +31,14 @@ export const CHAT_STRINGS = {
     you: 'You',
     agent: 'Agent',
     hiddenWorkers: (count: number) => `${count} more ${pluralize(count, 'worker')}`,
-    collapsedTools: (count: number, researchOnly: boolean) => `${count} completed ${researchOnly ? 'read/search/thought step' : 'tool'}${count === 1 ? '' : 's'}`,
+    collapsedTools: (count: number, researchOnly: boolean) =>
+      `${count} completed ${researchOnly ? 'read/search/thought step' : 'tool'}${count === 1 ? '' : 's'}`,
   },
   workerInspector: {
     ariaLabel: (title: string) => `Worker inspector ${title}`,
     closeAriaLabel: 'Close worker inspector',
-    backToParent: (parentTitle: string | undefined) => `← Back to parent${parentTitle === undefined ? '' : ` · ${parentTitle}`}`,
+    backToParent: (parentTitle: string | undefined) =>
+      `← Back to parent${parentTitle === undefined ? '' : ` · ${parentTitle}`}`,
     stopReason: (reason: string) => ` · ${reason}`,
     configuration: 'Configuration',
     workingDirectory: 'Working directory',
@@ -46,8 +54,14 @@ export const CHAT_STRINGS = {
     noReportYet: 'No report yet.',
     dispatched: '→ Dispatched',
     reported: '← Reported',
-    statusLabel: (status: string) => status === 'done' ? 'Done' : status.charAt(0).toUpperCase() + status.slice(1),
-    tierLabel: (tier: string) => tier === 'middle' ? 'Middle' : tier === 'worker' ? 'Worker' : tier.charAt(0).toUpperCase() + tier.slice(1),
+    statusLabel: (status: string) =>
+      status === 'done' ? 'Done' : status.charAt(0).toUpperCase() + status.slice(1),
+    tierLabel: (tier: string) =>
+      tier === 'middle'
+        ? 'Middle'
+        : tier === 'worker'
+          ? 'Worker'
+          : tier.charAt(0).toUpperCase() + tier.slice(1),
   },
   workers: {
     approvalRequired: 'approval required',
@@ -58,7 +72,8 @@ export const CHAT_STRINGS = {
     plan: 'Plan',
     actor: (harness: string, model: string) => `${harness}/${model}`,
     statusContent: (status: string, content: string) => `${status}: ${content}`,
-    permissionTier: (tier: string) => tier === 'middle' ? 'Middle' : tier === 'worker' ? 'Worker' : '',
+    permissionTier: (tier: string) =>
+      tier === 'middle' ? 'Middle' : tier === 'worker' ? 'Worker' : '',
     permissionOriginSuffix: (part: string) => ` · ${part}`,
     permissionTierPrefix: (tier: string) => `${tier} ·`,
   },
@@ -137,7 +152,8 @@ export const CHAT_STRINGS = {
     loadingModels: 'Loading models...',
     noMatchingModels: 'No matching models.',
     matchingModels: 'Matching models',
-    triggerLabel: (model: string | undefined, effort: string | undefined) => `Model: ${model ?? 'default'}${effort !== undefined ? ` · ${effort}` : ''}`,
+    triggerLabel: (model: string | undefined, effort: string | undefined) =>
+      `Model: ${model ?? 'default'}${effort !== undefined ? ` · ${effort}` : ''}`,
   },
   history: {
     loadOlder: 'Load older history',
@@ -170,19 +186,21 @@ export const CHAT_STRINGS = {
     earlierHistoryUnavailable: 'Earlier history unavailable.',
     unsavedReplyPreview: 'Unsaved reply preview',
     unsavedPrefix: 'Unsaved ·',
-    attemptStatus: (status: string) => status === 'starting'
-      ? 'Starting'
-      : status === 'compacting'
-        ? 'Compacting'
-        : status === 'saving'
-          ? 'Saving'
-          : status === 'failed'
-            ? 'Failed'
-            : status === 'unknown'
-              ? 'Unknown outcome'
-              : 'Generating',
+    attemptStatus: (status: string) =>
+      status === 'starting'
+        ? 'Starting'
+        : status === 'compacting'
+          ? 'Compacting'
+          : status === 'saving'
+            ? 'Saving'
+            : status === 'failed'
+              ? 'Failed'
+              : status === 'unknown'
+                ? 'Unknown outcome'
+                : 'Generating',
     switchedHarness: (harness: string) => `Switched harness to ${harness}.`,
-    savedTargetSwitched: (harness: string, model: string) => `Saved chat target switched to ${harness} / ${model}.`,
+    savedTargetSwitched: (harness: string, model: string) =>
+      `Saved chat target switched to ${harness} / ${model}.`,
     modelSwitched: (model: string) => `Model switched to ${model}.`,
     effortSwitched: (effort: string) => `Effort switched to ${effort}.`,
     executionModeSwitched: (mode: string) => `Execution mode switched to ${mode}.`,
@@ -221,7 +239,8 @@ export const CHAT_STRINGS = {
     usageByTier: 'Usage by tier',
     workerFallback: 'Worker',
     tool: 'Tool',
-    tierLabel: (tier: string) => tier === 'lead' ? 'Lead' : tier === 'middle' ? 'Middle' : tier === 'worker' ? 'Worker' : tier,
+    tierLabel: (tier: string) =>
+      tier === 'lead' ? 'Lead' : tier === 'middle' ? 'Middle' : tier === 'worker' ? 'Worker' : tier,
     workerScopeLabel: (tier: string, workerName: string) => `${tier} · ${workerName}`,
   },
 } as const

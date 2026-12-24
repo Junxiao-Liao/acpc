@@ -19,8 +19,12 @@ export function applyTheme(choice: ThemeChoice) {
   const root = document.documentElement
   if (choice === 'auto') delete root.dataset.theme
   else root.dataset.theme = choice
-  const dark = choice === 'dark' || (choice === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#141b19' : '#f8f6ef')
+  const dark =
+    choice === 'dark' ||
+    (choice === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', dark ? '#141b19' : '#f8f6ef')
 }
 
 export function rememberTheme(choice: ThemeChoice) {

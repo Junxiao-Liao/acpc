@@ -1,5 +1,5 @@
-import type { DelegationPolicy, TierMode } from '../api'
 import { STRINGS } from '../../strings'
+import type { DelegationPolicy, TierMode } from '../api'
 
 type TopologySelectorProps = {
   tierMode: TierMode
@@ -24,7 +24,7 @@ export function TopologySelector({
 }: TopologySelectorProps) {
   return (
     <>
-      <div className="secret-tools" role="group" aria-label={STRINGS.settings.fusion.tierMode}>
+      <fieldset className="secret-tools" aria-label={STRINGS.settings.fusion.tierMode}>
         {(['solo', 'two_tier', 'three_tier'] as const).map((mode) => (
           <button
             key={mode}
@@ -39,9 +39,12 @@ export function TopologySelector({
                 : STRINGS.common.tiers.three}
           </button>
         ))}
-      </div>
+      </fieldset>
 
-      <div className="delegation-policy-field" role="group" aria-label={STRINGS.settings.fusion.delegationPolicy}>
+      <fieldset
+        className="delegation-policy-field"
+        aria-label={STRINGS.settings.fusion.delegationPolicy}
+      >
         <span className="effort-label">{STRINGS.settings.fusion.delegationPolicy}</span>
         <button
           type="button"
@@ -59,7 +62,7 @@ export function TopologySelector({
         >
           {STRINGS.settings.fusion.coordinator}
         </button>
-      </div>
+      </fieldset>
       <p className="muted-block">{STRINGS.settings.fusion.delegationDescription}</p>
 
       <label htmlFor="fusion-delegation-timeout">{STRINGS.settings.fusion.delegationTimeout}</label>

@@ -1,6 +1,6 @@
+import { STRINGS } from '../../strings'
 import { ModelSearchControl } from '../controls/ModelSearchControl'
 import type { useHostedConversationView } from './useHostedConversationView'
-import { STRINGS } from '../../strings'
 
 type HostedConversation = ReturnType<typeof useHostedConversationView>
 
@@ -17,7 +17,11 @@ export function ConversationModelControl({ hosted, view }: ConversationModelCont
         <select
           className="quiet-button mode-select"
           aria-label={STRINGS.works.localConversation.executionMode}
-          value={hosted.controlModeOptions.some((option) => option.value === hosted.currentMode) ? hosted.currentMode : (hosted.controlModeOptions[0]?.value ?? '')}
+          value={
+            hosted.controlModeOptions.some((option) => option.value === hosted.currentMode)
+              ? hosted.currentMode
+              : (hosted.controlModeOptions[0]?.value ?? '')
+          }
           disabled={!view.ready}
           onChange={(event) => {
             const modeId = event.currentTarget.value
@@ -34,8 +38,19 @@ export function ConversationModelControl({ hosted, view }: ConversationModelCont
         </select>
       )}
       <ModelSearchControl
-        currentModel={hosted.optimisticModel ?? hosted.liveControls.model ?? hosted.effectiveControls?.current_model}
-        currentEffort={hosted.optimisticEffort ?? hosted.liveControls.effort ?? (hosted.controlEffortOptions.length === 0 && hosted.liveControls.effortOptions !== undefined ? undefined : hosted.thoughtControl.current)}
+        currentModel={
+          hosted.optimisticModel ??
+          hosted.liveControls.model ??
+          hosted.effectiveControls?.current_model
+        }
+        currentEffort={
+          hosted.optimisticEffort ??
+          hosted.liveControls.effort ??
+          (hosted.controlEffortOptions.length === 0 &&
+          hosted.liveControls.effortOptions !== undefined
+            ? undefined
+            : hosted.thoughtControl.current)
+        }
         effortOptions={hosted.controlEffortOptions}
         disabled={!view.ready}
         search={view.searchModels}

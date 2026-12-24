@@ -1,8 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
-
+import { STRINGS } from '../../strings'
 import type { Harness, LocalApi } from '../api'
 import { errorMessage, requireData, requireSuccess } from '../api'
-import { STRINGS } from '../../strings'
 
 type FusionHarnessActionsOptions = {
   api: LocalApi | undefined
@@ -75,7 +74,12 @@ export function useFusionHarnessActions({
         }),
       )
       await onSaved()
-      setStatus(STRINGS.settings.fusion.defaultModelSaved(item.id, nextModel ?? STRINGS.settings.fusion.agentDefault))
+      setStatus(
+        STRINGS.settings.fusion.defaultModelSaved(
+          item.id,
+          nextModel ?? STRINGS.settings.fusion.agentDefault,
+        ),
+      )
     } catch (error) {
       setStatus(errorMessage(error, STRINGS.settings.fusion.updateModelFailed(item.id)))
     } finally {

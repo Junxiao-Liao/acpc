@@ -1,10 +1,15 @@
 import type { Dispatch, SetStateAction } from 'react'
-
-import type { HarnessInput, LocalApi, RegistryAgentCandidate, RegistryCatalogSnapshot, SessionModel } from '../api'
-import type { PendingConsent } from './useHarnessesPanel'
+import { STRINGS } from '../../strings'
+import type {
+  HarnessInput,
+  LocalApi,
+  RegistryAgentCandidate,
+  RegistryCatalogSnapshot,
+  SessionModel,
+} from '../api'
 import { errorMessage, requireData, requireSuccess } from '../api'
 import { formatCommandLine } from './harnessFormHelpers'
-import { STRINGS } from '../../strings'
+import type { PendingConsent } from './useHarnessesPanel'
 
 type HarnessRegistryActionsOptions = {
   api: LocalApi | undefined
@@ -109,7 +114,11 @@ export function useHarnessRegistryActions({
     setConsumerSub(false)
     setShowAdvanced(true)
     const link = agent.website ?? agent.repository
-    setStatus(link ? STRINGS.settings.harnesses.prefilledWithGuide(agent.id, link) : STRINGS.settings.harnesses.prefilled(agent.id))
+    setStatus(
+      link
+        ? STRINGS.settings.harnesses.prefilledWithGuide(agent.id, link)
+        : STRINGS.settings.harnesses.prefilled(agent.id),
+    )
   }
 
   return { syncOfficialRegistry, saveResolvedAgent, handleRegistryPick }

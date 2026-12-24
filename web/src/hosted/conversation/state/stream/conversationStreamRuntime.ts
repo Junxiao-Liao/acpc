@@ -1,12 +1,15 @@
 import { conversationPath } from '../../../catalog/api'
-import { openConversationEventStream, openConversationPreviewStream } from './conversationEventStream'
-import { resetConversationStreamState } from './conversationStreamReset'
+import type { Conversation } from '../../../types'
+import type { ConversationState } from '../useConversationState'
+import { createConversationAttach } from './conversationAttach'
+import {
+  openConversationEventStream,
+  openConversationPreviewStream,
+} from './conversationEventStream'
 import { createConversationStreamProjection } from './conversationStreamProjection'
 import { createConversationStreamPublisher } from './conversationStreamPublisher'
-import { createConversationAttach } from './conversationAttach'
 import { createConversationStreamRecovery } from './conversationStreamRecovery'
-import type { ConversationState } from '../useConversationState'
-import type { Conversation } from '../../../types'
+import { resetConversationStreamState } from './conversationStreamReset'
 
 type ConversationStreamRuntimeOptions = {
   kind: Conversation['kind']
@@ -16,7 +19,13 @@ type ConversationStreamRuntimeOptions = {
   controller: AbortController
 }
 
-export function startConversationStreamRuntime({ kind, id, state, setIdentity, controller }: ConversationStreamRuntimeOptions): () => void {
+export function startConversationStreamRuntime({
+  kind,
+  id,
+  state,
+  setIdentity,
+  controller,
+}: ConversationStreamRuntimeOptions): () => void {
   const {
     cursorRef,
     readyRef,
@@ -84,27 +93,29 @@ export function startConversationStreamRuntime({ kind, id, state, setIdentity, c
     }, 2000)
   }
   const endpoint = conversationPath({ kind, id })
-  const openStream = () => openConversationEventStream({
-    endpoint,
-    afterSeq: cursorRef.current,
-    streamRef,
-    alive,
-    apply,
-    setReady,
-    readyRef,
-    setNotice,
-    probe,
-    reattach: () => void attach(),
-    scheduleReattach,
-  })
-  const openPreviewStream = () => openConversationPreviewStream({
-    endpoint,
-    enabled: kind === 'cloud',
-    streamRef: previewStreamRef,
-    readyRef,
-    alive,
-    acceptPreview,
-  })
+  const openStream = () =>
+    openConversationEventStream({
+      endpoint,
+      afterSeq: cursorRef.current,
+      streamRef,
+      alive,
+      apply,
+      setReady,
+      readyRef,
+      setNotice,
+      probe,
+      reattach: () => void attach(),
+      scheduleReattach,
+    })
+  const openPreviewStream = () =>
+    openConversationPreviewStream({
+      endpoint,
+      enabled: kind === 'cloud',
+      streamRef: previewStreamRef,
+      readyRef,
+      alive,
+      acceptPreview,
+    })
   const attachImpl = createConversationAttach({
     kind,
     id,

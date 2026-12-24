@@ -55,7 +55,8 @@ export function slashLabel(item: SlashCommandMatch): string {
     if (index >= 0) aliases.splice(index, 1)
     aliases.unshift(item.matchedAlias)
   }
-  const base = aliases.length === 0 ? item.displayToken : `${item.displayToken} (${aliases.join(', ')})`
+  const base =
+    aliases.length === 0 ? item.displayToken : `${item.displayToken} (${aliases.join(', ')})`
   return item.inputHint === undefined ? base : `${base} ${item.inputHint}`
 }
 

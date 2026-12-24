@@ -1,10 +1,10 @@
-import { Conversation } from './conversation/Conversation'
+import { STRINGS } from '../strings'
 import { NewChatComposer } from './catalog/NewChatComposer'
 import { ProjectInspector } from './catalog/ProjectInspector'
 import { Sidebar } from './catalog/Sidebar'
-import { WorkspaceHeader } from './WorkspaceHeader'
+import { Conversation } from './conversation/Conversation'
 import { useWorkspaceShell } from './useWorkspaceShell'
-import { STRINGS } from '../strings'
+import { WorkspaceHeader } from './WorkspaceHeader'
 
 export function Workspace() {
   const workspace = useWorkspaceShell()
@@ -42,18 +42,40 @@ export function Workspace() {
   const moreActions = (
     <details className="more-actions">
       <summary>{STRINGS.works.hostedWorkspace.moreActions}</summary>
-      <button type="button" className="quiet-button" disabled={pending} onClick={() => workspace.setPanel(panel === 'project' ? null : 'project')}>
+      <button
+        type="button"
+        className="quiet-button"
+        disabled={pending}
+        onClick={() => workspace.setPanel(panel === 'project' ? null : 'project')}
+      >
         {STRINGS.works.hostedWorkspace.newProject}
       </button>
-      <button type="button" className="quiet-button" disabled={pending} onClick={() => void workspace.startHostedWork()}>
+      <button
+        type="button"
+        className="quiet-button"
+        disabled={pending}
+        onClick={() => void workspace.startHostedWork()}
+      >
         {STRINGS.works.hostedWorkspace.newHostedWork}
       </button>
-      <button type="button" className="quiet-button" disabled={pending || secret !== null} onClick={() => void workspace.startSecret()}>
+      <button
+        type="button"
+        className="quiet-button"
+        disabled={pending || secret !== null}
+        onClick={() => void workspace.startSecret()}
+      >
         {STRINGS.works.hostedWorkspace.newSecretChat}
       </button>
       {pushAvailable && (
-        <button type="button" className="quiet-button" disabled={pending} onClick={() => void workspace.togglePush()}>
-          {pushEnabled ? STRINGS.works.hostedWorkspace.disableAlerts : STRINGS.works.hostedWorkspace.enableAlerts}
+        <button
+          type="button"
+          className="quiet-button"
+          disabled={pending}
+          onClick={() => void workspace.togglePush()}
+        >
+          {pushEnabled
+            ? STRINGS.works.hostedWorkspace.disableAlerts
+            : STRINGS.works.hostedWorkspace.enableAlerts}
         </button>
       )}
       <button type="button" className="quiet-button" onClick={() => void reload()}>
@@ -120,7 +142,11 @@ export function Workspace() {
               selection={active}
               onClosed={workspace.conversationClosed}
               attentionCount={attentionApi.items.length}
-              focusDecisionId={attention.attentionFocus?.conversationId === active.id ? attention.attentionFocus.decisionId : null}
+              focusDecisionId={
+                attention.attentionFocus?.conversationId === active.id
+                  ? attention.attentionFocus.decisionId
+                  : null
+              }
               onDecisionFocusConsumed={attention.clearAttentionFocus}
             />
           )}

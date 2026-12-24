@@ -1,7 +1,7 @@
+import { STRINGS } from '../../strings'
 import type { RegistryAgentCandidate, RegistryCatalogSnapshot } from '../api'
 import { formatCommandLine } from './harnessFormHelpers'
 import type { PendingConsent } from './useHarnessesPanel'
-import { STRINGS } from '../../strings'
 
 type RegistrySyncSectionProps = {
   catalog: RegistryCatalogSnapshot
@@ -55,22 +55,32 @@ export function RegistrySyncSection({
         <input
           aria-label={STRINGS.settings.harnesses.filterRegistry}
           value={filter}
-          placeholder={STRINGS.settings.harnesses.searchSyncedAgentsPlaceholder(catalog.agents.length)}
+          placeholder={STRINGS.settings.harnesses.searchSyncedAgentsPlaceholder(
+            catalog.agents.length,
+          )}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />
       )}
       {pendingConsent !== null && (
         <div className="nav-group" role="alert">
           <p className="muted-block">
-            <strong>{STRINGS.settings.harnesses.runnerConsentTitle(pendingConsent.runner)}</strong> {STRINGS.settings.harnesses.runnerConsentBody(pendingConsent.id, pendingConsent.name)}
+            <strong>{STRINGS.settings.harnesses.runnerConsentTitle(pendingConsent.runner)}</strong>{' '}
+            {STRINGS.settings.harnesses.runnerConsentBody(pendingConsent.id, pendingConsent.name)}
             <code>{formatCommandLine(pendingConsent.command, pendingConsent.args)}</code>.
-            {!pendingConsent.runnerAvailable && STRINGS.settings.harnesses.runnerPathWarning(pendingConsent.runner)}
+            {!pendingConsent.runnerAvailable &&
+              STRINGS.settings.harnesses.runnerPathWarning(pendingConsent.runner)}
           </p>
           <div className="secret-tools">
             <button
               type="button"
               disabled={busy}
-              onClick={() => void saveResolvedAgent(pendingConsent.id, pendingConsent.command, pendingConsent.args)}
+              onClick={() =>
+                void saveResolvedAgent(
+                  pendingConsent.id,
+                  pendingConsent.command,
+                  pendingConsent.args,
+                )
+              }
             >
               {STRINGS.settings.harnesses.confirmAndAdd}
             </button>
@@ -86,20 +96,24 @@ export function RegistrySyncSection({
         </div>
       )}
       {registryItems.length > 0 && (
-        <div className="registry-list" role="list" aria-label={STRINGS.settings.harnesses.registryAgents}>
+        <ul className="registry-list" aria-label={STRINGS.settings.harnesses.registryAgents}>
           {registryItems.map((agent) => {
-            const badge = agent.resolution.kind === 'local_binary'
-              ? STRINGS.settings.harnesses.pathBadge
-              : agent.resolution.kind === 'package_runner'
-                ? STRINGS.settings.harnesses.runnerBadge(agent.resolution.runner)
-                : STRINGS.settings.harnesses.manualBadge
+            const badge =
+              agent.resolution.kind === 'local_binary'
+                ? STRINGS.settings.harnesses.pathBadge
+                : agent.resolution.kind === 'package_runner'
+                  ? STRINGS.settings.harnesses.runnerBadge(agent.resolution.runner)
+                  : STRINGS.settings.harnesses.manualBadge
             return (
-              <div key={agent.id} className="registry-card" role="listitem">
+              <li key={agent.id} className="registry-card">
                 <div>
-                  <strong>{agent.name}</strong>{' '}
-                  <code className="muted-inline">{agent.id}</code>{' '}
+                  <strong>{agent.name}</strong> <code className="muted-inline">{agent.id}</code>{' '}
                   <span className="badge-inline">{badge}</span>
-                  {agent.version && <span className="muted-inline">{STRINGS.settings.harnesses.versionSuffix(agent.version)}</span>}
+                  {agent.version && (
+                    <span className="muted-inline">
+                      {STRINGS.settings.harnesses.versionSuffix(agent.version)}
+                    </span>
+                  )}
                   {agent.description && <p className="muted-block">{agent.description}</p>}
                 </div>
                 <button
@@ -108,12 +122,14 @@ export function RegistrySyncSection({
                   disabled={busy}
                   onClick={() => handleRegistryPick(agent)}
                 >
-                  {agent.resolution.kind === 'unavailable' ? STRINGS.settings.harnesses.prefill : STRINGS.settings.harnesses.add}
+                  {agent.resolution.kind === 'unavailable'
+                    ? STRINGS.settings.harnesses.prefill
+                    : STRINGS.settings.harnesses.add}
                 </button>
-              </div>
+              </li>
             )
           })}
-        </div>
+        </ul>
       )}
     </div>
   )

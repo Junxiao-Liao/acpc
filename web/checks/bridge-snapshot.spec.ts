@@ -27,23 +27,32 @@ test('recovers an expired work cursor once from a verified bridge snapshot', asy
     },
   ]
   const tail = [
-    { logical_session_id: work.id, seq: 4095, kind: 'prompt_submitted', text: 'continue the long task' },
+    {
+      logical_session_id: work.id,
+      seq: 4095,
+      kind: 'prompt_submitted',
+      text: 'continue the long task',
+    },
     {
       logical_session_id: work.id,
       seq: 4096,
       kind: 'agent_update',
-      update: { sessionUpdate: 'agent_message', messageId: 'snapshot-answer', content: [{ type: 'text', text: 'Snapshot tail answer' }] },
+      update: {
+        sessionUpdate: 'agent_message',
+        messageId: 'snapshot-answer',
+        content: [{ type: 'text', text: 'Snapshot tail answer' }],
+      },
     },
     { logical_session_id: work.id, seq: 4097, kind: 'prompt_finished' },
   ]
   let snapshotRequests = 0
   const streamCursors: number[] = []
-  await page.route('**/api/**', async (route) => {
-    const url = new URL(route.request().url())
-    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'ops@example.test' } })
-    if (url.pathname === '/api/cloud/projects') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/works' && route.request().method() === 'GET') return route.fulfill({ json: [work] })
+  const staticRoutes = new Map<string, unknown>([
+    ['/api/auth/session', { email: 'ops@example.test' }],
+    ['/api/cloud/projects', []],
+    ['/api/cloud/chats', []],
+  ])
+  const fulfillWorkData = (url: URL, route: import('@playwright/test').Route) => {
     if (url.pathname === `/api/works/${work.id}/events`) {
       const after = Number(url.searchParams.get('after_seq') ?? 0)
       return route.fulfill({ json: tail.filter((entry) => entry.seq > after) })
@@ -61,15 +70,28 @@ test('recovers an expired work cursor once from a verified bridge snapshot', asy
         },
       })
     }
+    return undefined
+  }
+  const handleRoute = async (route: import('@playwright/test').Route) => {
+    const url = new URL(route.request().url())
+    if (staticRoutes.has(url.pathname))
+      return route.fulfill({ json: staticRoutes.get(url.pathname) })
+    if (url.pathname === '/api/works' && route.request().method() === 'GET')
+      return route.fulfill({ json: [work] })
+    const dataReply = fulfillWorkData(url, route)
+    if (dataReply !== undefined) return dataReply
     if (url.pathname === `/api/works/${work.id}/stream`) {
       streamCursors.push(Number(url.searchParams.get('after_seq') ?? 0))
-      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'retry: 60000\n: heartbeat\n\n',
+      })
     }
-    if (url.pathname === '/api/cloud/catalog/changes') {
+    if (url.pathname === '/api/cloud/catalog/changes')
       return route.fulfill({ contentType: 'text/event-stream', body: ': fixture\n\n' })
-    }
     return route.fulfill({ status: 404 })
-  })
+  }
+  await page.route('**/api/**', handleRoute)
 
   await page.goto('/')
   await page.getByRole('button', { name: /Long local work/ }).click()

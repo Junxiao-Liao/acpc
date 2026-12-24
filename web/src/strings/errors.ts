@@ -10,7 +10,8 @@ export const ERROR_STRINGS = {
     hostedTargetsLoadFailed: 'Could not load hosted targets.',
     targetCatalogUnavailable: 'Hosted target catalog unavailable.',
     runtimeUnavailable: 'Hosted runtime unavailable. Check the host capacity configuration.',
-    createOrSendSavedChat: 'Could not create or send the saved chat. The draft is preserved; retry will reuse the created chat when available.',
+    createOrSendSavedChat:
+      'Could not create or send the saved chat. The draft is preserved; retry will reuse the created chat when available.',
     signOut: 'Could not sign out. Try again.',
     createProject: 'Could not create the project.',
     createSecretChat: 'Could not create the secret chat.',
@@ -28,19 +29,27 @@ export const ERROR_STRINGS = {
     noStopRecorded: 'No stop was recorded for this reply.',
     stopReply: 'Could not stop the reply.',
     switchHarnessNow: 'Could not switch harness right now.',
-    switchHarnessTurnOrTarget: 'Could not switch while another turn is running or the requested target is unavailable.',
+    switchHarnessTurnOrTarget:
+      'Could not switch while another turn is running or the requested target is unavailable.',
     switchTargetCapacity: 'Hosted chat capacity is not configured for that target.',
-    switchSavedChatTarget: 'Could not switch the saved chat target. The previous target remains selected.',
+    switchSavedChatTarget:
+      'Could not switch the saved chat target. The previous target remains selected.',
     noModelsReported: 'No models reported for this session.',
     changeModelNow: 'Could not change model right now.',
     changeEffortNow: 'Could not change effort right now.',
     changeExecutionModeNow: 'Could not change execution mode right now.',
-    verifySavedReply: 'The reply was saved, but the latest history could not be verified. Reload the conversation before retrying.',
-    turnFailedBeforeSaved: 'The turn failed before it was saved. Edit or send the preserved draft again.',
-    sendOutcomeUnknown: 'The send outcome is unknown. Reload the conversation and verify the latest reply before trying again.',
-    sendOutcomeUncertain: 'The send outcome is uncertain. Reload the conversation and verify the latest reply before trying again.',
-    turnRunningOrChanged: 'Another turn is running or the conversation changed. Wait for the latest reply, then try again.',
-    messageExceedsCapacity: 'The message or saved context exceeds the configured model capacity. Shorten it, then try again.',
+    verifySavedReply:
+      'The reply was saved, but the latest history could not be verified. Reload the conversation before retrying.',
+    turnFailedBeforeSaved:
+      'The turn failed before it was saved. Edit or send the preserved draft again.',
+    sendOutcomeUnknown:
+      'The send outcome is unknown. Reload the conversation and verify the latest reply before trying again.',
+    sendOutcomeUncertain:
+      'The send outcome is uncertain. Reload the conversation and verify the latest reply before trying again.',
+    turnRunningOrChanged:
+      'Another turn is running or the conversation changed. Wait for the latest reply, then try again.',
+    messageExceedsCapacity:
+      'The message or saved context exceeds the configured model capacity. Shorten it, then try again.',
     sendFailedDraftPreserved: 'Send failed. The draft is preserved.',
     closeFailed: 'Close failed.',
     cloudHarnessSwitchingUnavailable: 'Cloud harness switching is unavailable.',
@@ -61,10 +70,12 @@ export const ERROR_STRINGS = {
     startHarnessLogin: 'Could not start harness login.',
     resumeSession: 'Could not resume the session.',
     stopSession: 'Could not stop the session.',
-    resumeSavedSessionDraftPreserved: 'Could not resume the saved session. A new session was not substituted; the draft is preserved.',
+    resumeSavedSessionDraftPreserved:
+      'Could not resume the saved session. A new session was not substituted; the draft is preserved.',
     sendMessage: 'Could not send the message. Try again.',
     recordApprovalDecision: 'Could not record the approval decision.',
-    switchHarnessTurnOrTarget: 'Could not switch harness while turns are running or target is invalid.',
+    switchHarnessTurnOrTarget:
+      'Could not switch harness while turns are running or target is invalid.',
     switchHarness: 'Could not switch harness.',
     connectRemoteBridge: 'Could not connect remote bridge.',
     saveTierSettings: 'Could not save tier settings.',

@@ -2,7 +2,10 @@ import { useEffect } from 'react'
 
 import { subscribeLiveChanges } from '../liveChanges'
 
-export function useWorkspaceLiveUpdates(refreshWorks: () => Promise<unknown>, refreshAttention: () => Promise<unknown>) {
+export function useWorkspaceLiveUpdates(
+  refreshWorks: () => Promise<unknown>,
+  refreshAttention: () => Promise<unknown>,
+) {
   useEffect(() => {
     const unsubscribe = subscribeLiveChanges((event) => {
       if (event === 'error') return

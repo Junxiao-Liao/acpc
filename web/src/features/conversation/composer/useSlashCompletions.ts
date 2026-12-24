@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 
 import type { SessionCommand } from '../../../hosted/types'
-import { matchSlashCommands } from '../slashCommands'
 import type { SlashCommandMatch } from '../slashCommands'
-import { BUILTIN_COMMANDS } from './composerCompletionUtils'
+import { matchSlashCommands } from '../slashCommands'
 import type { ComposerBuiltinCommand } from './Composer'
+import { BUILTIN_COMMANDS } from './composerCompletionUtils'
 
 type SlashCompletionParams = {
   draft: string

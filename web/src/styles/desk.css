@@ -19,7 +19,6 @@ body {
   box-sizing: border-box;
 }
 
-
 ::selection {
   background: var(--pine);
   color: var(--paper);
@@ -67,6 +66,23 @@ select {
   font: inherit;
 }
 
+fieldset.secret-tools,
+fieldset.delegation-policy-field,
+fieldset.effort-control,
+fieldset.target-model-list,
+fieldset.usage-chip {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+ul.registry-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 button {
   min-height: 44px;
   border: 1px solid transparent;
@@ -75,7 +91,10 @@ button {
   color: var(--paper);
   padding: 0.48rem 0.9rem;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    opacity 140ms ease;
 }
 
 button:hover:not(:disabled) {
@@ -247,11 +266,11 @@ label,
 }
 
 .nav-chat:hover:not(:disabled),
-.nav-chat[aria-current='true'] {
+.nav-chat[aria-current="true"] {
   background: var(--panel);
 }
 
-.nav-chat[aria-current='true'] {
+.nav-chat[aria-current="true"] {
   box-shadow: inset 3px 0 0 var(--pine);
 }
 
@@ -385,7 +404,6 @@ label,
   padding: 1.1rem 0 1.4rem;
   list-style: none;
 }
-
 
 .reading-column .transcript,
 .reading-column .transcript-empty {

@@ -1,15 +1,14 @@
+import type { ReactNode } from 'react'
+import { CrewStrip } from '../../features/conversation/CrewStrip'
+import { Composer } from '../../features/conversation/composer/Composer'
+import { getDraft } from '../../features/conversation/useDraft'
+import { DecisionDock } from '../../features/decisions/DecisionDock'
+import { STRINGS } from '../../strings'
+import { SecretTurnControls } from '../controls/SecretTurnControls'
+import type { Conversation as Selection } from '../types'
 import { PermissionPrompt } from './PermissionPrompt'
 import { SecretFormPrompt } from './SecretFormPrompt'
-import { SecretTurnControls } from '../controls/SecretTurnControls'
-import type { ReactNode } from 'react'
-
-import type { Conversation as Selection } from '../types'
 import type { useHostedConversationView } from './useHostedConversationView'
-import { Composer } from '../../features/conversation/composer/Composer'
-import { DecisionDock } from '../../features/decisions/DecisionDock'
-import { getDraft } from '../../features/conversation/useDraft'
-import { CrewStrip } from '../../features/conversation/CrewStrip'
-import { STRINGS } from '../../strings'
 
 type HostedConversation = ReturnType<typeof useHostedConversationView>
 
@@ -33,7 +32,10 @@ export function ConversationFooter({
   return (
     <>
       {hosted.showSwitch && hosted.canSwitch && !view.closed && (
-        <section className="create-panel" aria-label={STRINGS.works.localConversation.switchHarness}>
+        <section
+          className="create-panel"
+          aria-label={STRINGS.works.localConversation.switchHarness}
+        >
           <form className="create-form" onSubmit={(event) => void hosted.submitSwitch(event)}>
             <label htmlFor="switch-harness-name">{STRINGS.chat.conversation.targetHarness}</label>
             <input
@@ -54,15 +56,31 @@ export function ConversationFooter({
           ...hosted.forms.map((form) => ({
             id: form.id,
             title: form.message,
-            origin: selection.kind === 'secret' ? STRINGS.chat.conversation.secretChat : STRINGS.chat.conversation.work,
+            origin:
+              selection.kind === 'secret'
+                ? STRINGS.chat.conversation.secretChat
+                : STRINGS.chat.conversation.work,
             scope: selection.title,
             details: STRINGS.chat.forms.typedFormInput,
-            body: <SecretFormPrompt chatId={selection.id} pending={form} kind={selection.kind === 'work' ? 'work' : 'secret'} key={form.id} />,
+            body: (
+              <SecretFormPrompt
+                chatId={selection.id}
+                pending={form}
+                kind={selection.kind === 'work' ? 'work' : 'secret'}
+                key={form.id}
+              />
+            ),
           })),
           ...hosted.approvals.map((card) => ({
             id: card.id,
             title: card.title,
-            origin: card.origin ?? (selection.kind === 'work' ? (selection.origin === 'local' ? STRINGS.chat.conversation.localWork : STRINGS.chat.conversation.hostedWork) : STRINGS.chat.conversation.secretChat),
+            origin:
+              card.origin ??
+              (selection.kind === 'work'
+                ? selection.origin === 'local'
+                  ? STRINGS.chat.conversation.localWork
+                  : STRINGS.chat.conversation.hostedWork
+                : STRINGS.chat.conversation.secretChat),
             scope: selection.title,
             details: STRINGS.chat.permission.permissionRequest,
             body: <PermissionPrompt key={card.id} card={card} decide={view.decidePermission} />,
@@ -71,11 +89,15 @@ export function ConversationFooter({
         focusDecisionId={focusDecisionId}
         onFocusConsumed={onDecisionFocusConsumed}
       />
-      {hosted.interactive && (
-        <SecretTurnControls turns={hosted.turns} stop={view.stopTurn} />
+      {hosted.interactive && <SecretTurnControls turns={hosted.turns} stop={view.stopTurn} />}
+      {view.earlierHistoryUnavailable && (
+        <p className="conversation-notice">{STRINGS.chat.conversation.earlierHistoryUnavailable}</p>
       )}
-      {view.earlierHistoryUnavailable && <p className="conversation-notice">{STRINGS.chat.conversation.earlierHistoryUnavailable}</p>}
-      {view.notice !== null && <p role="status" className="conversation-notice">{view.notice}</p>}
+      {view.notice !== null && (
+        <p role="status" className="conversation-notice">
+          {view.notice}
+        </p>
+      )}
       <CrewStrip rows={hosted.workerRows} onOpenWorker={hosted.openWorker} />
       <Composer
         draft={hosted.draft}

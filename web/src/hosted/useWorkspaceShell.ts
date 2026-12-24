@@ -1,16 +1,15 @@
 import { useRef, useState } from 'react'
-
-import { useAttention } from './conversation/useAttention'
 import { useHosted } from './auth/store'
-import type { Project } from './types'
 import { useCatalog } from './catalog/useCatalog'
-import { useWorkspaceAttention } from './useWorkspaceAttention'
-import { useWorkspaceWorks } from './shell/useWorkspaceWorks'
+import { useAttention } from './conversation/useAttention'
+import { useWorkspaceConversationActions } from './shell/useWorkspaceConversationActions'
 import { useWorkspaceLiveUpdates } from './shell/useWorkspaceLiveUpdates'
+import { useWorkspaceProjectActions } from './shell/useWorkspaceProjectActions'
 import { useWorkspacePush } from './shell/useWorkspacePush'
 import { useWorkspaceSecretLifecycle } from './shell/useWorkspaceSecretLifecycle'
-import { useWorkspaceProjectActions } from './shell/useWorkspaceProjectActions'
-import { useWorkspaceConversationActions } from './shell/useWorkspaceConversationActions'
+import { useWorkspaceWorks } from './shell/useWorkspaceWorks'
+import type { Project } from './types'
+import { useWorkspaceAttention } from './useWorkspaceAttention'
 
 function initiallyCollapsed(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 850px)').matches
@@ -22,12 +21,7 @@ export function useWorkspaceShell() {
   const select = useHosted((state) => state.select)
   const setIdentity = useHosted((state) => state.setIdentity)
   const catalog = useCatalog(setIdentity)
-  const {
-    chats,
-    setCatalogNotice,
-    reload,
-    lifetime,
-  } = catalog
+  const { chats, setCatalogNotice, reload, lifetime } = catalog
   const attentionApi = useAttention()
   const [panel, setPanel] = useState<'project' | null>(null)
   const [projectHarness, setProjectHarness] = useState('')
@@ -48,7 +42,11 @@ export function useWorkspaceShell() {
     setPending(false)
   }
 
-  const { works, setWorks, refreshWorks } = useWorkspaceWorks({ lifetime, select, setCatalogNotice })
+  const { works, setWorks, refreshWorks } = useWorkspaceWorks({
+    lifetime,
+    select,
+    setCatalogNotice,
+  })
   useWorkspaceLiveUpdates(refreshWorks, attentionApi.refresh)
   const { pushAvailable, pushEnabled, togglePush } = useWorkspacePush({
     lifetime,

@@ -1,11 +1,9 @@
 import DOMPurify from 'dompurify'
-
+import { STRINGS } from '../../strings'
+import type { Artifact } from './artifacts'
 import { renderMarkdown } from './markdownPreview'
 import { renderMermaidSvg } from './mermaidPreview'
 import { escapeHtml, renderCsvHtml, renderJsonHtml } from './structuredPreview'
-import { STRINGS } from '../../strings'
-
-import type { Artifact } from './artifacts'
 
 const FORBIDDEN = [
   'script',
@@ -24,20 +22,89 @@ const FORBIDDEN = [
 ]
 
 const HTML_TAGS = [
-  'h1', 'h2', 'h3', 'h4', 'p', 'div', 'span', 'strong', 'em', 'b', 'i', 'u', 's', 'small', 'sub', 'sup',
-  'br', 'hr', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'pre', 'code', 'blockquote', 'table', 'thead', 'tbody',
-  'tfoot', 'tr', 'th', 'td', 'caption', 'details', 'summary', 'a',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'p',
+  'div',
+  'span',
+  'strong',
+  'em',
+  'b',
+  'i',
+  'u',
+  's',
+  'small',
+  'sub',
+  'sup',
+  'br',
+  'hr',
+  'ul',
+  'ol',
+  'li',
+  'dl',
+  'dt',
+  'dd',
+  'pre',
+  'code',
+  'blockquote',
+  'table',
+  'thead',
+  'tbody',
+  'tfoot',
+  'tr',
+  'th',
+  'td',
+  'caption',
+  'details',
+  'summary',
+  'a',
 ]
 
 const HTML_ATTRS = ['open', 'colspan', 'rowspan', 'scope']
 
 const SVG_TAGS = [
-  'svg', 'g', 'title', 'desc', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text', 'tspan',
+  'svg',
+  'g',
+  'title',
+  'desc',
+  'rect',
+  'circle',
+  'ellipse',
+  'line',
+  'polyline',
+  'polygon',
+  'path',
+  'text',
+  'tspan',
 ]
 
 const SVG_ATTRS = [
-  'xmlns', 'viewBox', 'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry',
-  'points', 'd', 'fill', 'stroke', 'stroke-width', 'opacity', 'transform', 'font-size', 'text-anchor',
+  'xmlns',
+  'viewBox',
+  'width',
+  'height',
+  'x',
+  'y',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'cx',
+  'cy',
+  'r',
+  'rx',
+  'ry',
+  'points',
+  'd',
+  'fill',
+  'stroke',
+  'stroke-width',
+  'opacity',
+  'transform',
+  'font-size',
+  'text-anchor',
 ]
 
 function sanitize(source: string, svg: boolean): string {
@@ -55,7 +122,11 @@ function sanitize(source: string, svg: boolean): string {
   template.content.append(fragment)
   if (!svg) return template.innerHTML
   const root = template.content.childElementCount === 1 ? template.content.firstElementChild : null
-  if (root !== null && root.localName === 'svg' && root.namespaceURI === 'http://www.w3.org/2000/svg') {
+  if (
+    root !== null &&
+    root.localName === 'svg' &&
+    root.namespaceURI === 'http://www.w3.org/2000/svg'
+  ) {
     return template.innerHTML
   }
   return STRINGS.chat.artifacts.svgUnavailableHtml
@@ -66,7 +137,8 @@ export async function artifactDocument(artifact: Artifact): Promise<string> {
   try {
     if (artifact.kind === 'mermaid') {
       const svg = await renderMermaidSvg(artifact.body)
-      body = svg !== null ? sanitize(svg, true) : `<pre><code>${escapeHtml(artifact.body)}</code></pre>`
+      body =
+        svg !== null ? sanitize(svg, true) : `<pre><code>${escapeHtml(artifact.body)}</code></pre>`
     } else if (artifact.kind === 'csv') {
       body = sanitize(renderCsvHtml(artifact.body), false)
     } else if (artifact.kind === 'json') {

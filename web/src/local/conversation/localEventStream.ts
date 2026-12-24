@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 
-import { createTimeline } from '../../features/conversation/timeline'
+import type { createTimeline } from '../../features/conversation/timeline'
 import type { SessionEvent } from '../api'
 
 type Timeline = ReturnType<typeof createTimeline>
@@ -40,7 +40,11 @@ export function openLocalEventStream({
   loadingRef.current = false
   readyRef.current = false
   queuedRef.current = []
-  setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
+  setStatus({
+    failed: failedRef.current,
+    loadingOlder: loadingRef.current,
+    ready: readyRef.current,
+  })
 
   const flushQueued = () => {
     frameRef.current = null
@@ -49,7 +53,11 @@ export function openLocalEventStream({
     if (batch.length === 0) return
     if (!timeline.apply(batch)) {
       failedRef.current = true
-      setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
+      setStatus({
+        failed: failedRef.current,
+        loadingOlder: loadingRef.current,
+        ready: readyRef.current,
+      })
       closeStream()
       scheduleReconnect(1000)
     }
@@ -83,7 +91,11 @@ export function openLocalEventStream({
     const api = window.acpcLocal
     if (api === undefined || typeof api.subscribeSession !== 'function') {
       failedRef.current = true
-      setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
+      setStatus({
+        failed: failedRef.current,
+        loadingOlder: loadingRef.current,
+        ready: readyRef.current,
+      })
       return
     }
     closeStream()
@@ -114,15 +126,28 @@ export function openLocalEventStream({
     const api = window.acpcLocal
     if (api === undefined) {
       failedRef.current = true
-      setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
+      setStatus({
+        failed: failedRef.current,
+        loadingOlder: loadingRef.current,
+        ready: readyRef.current,
+      })
       return
     }
     try {
       const reply = await api.history(id)
       if (dead) return
-      if (reply.status < 200 || reply.status >= 300 || reply.data === null || !timeline.open(reply.data)) {
+      if (
+        reply.status < 200 ||
+        reply.status >= 300 ||
+        reply.data === null ||
+        !timeline.open(reply.data)
+      ) {
         failedRef.current = true
-        setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
+        setStatus({
+          failed: failedRef.current,
+          loadingOlder: loadingRef.current,
+          ready: readyRef.current,
+        })
         timer = setTimeout(() => void open(), 1000)
         return
       }
@@ -133,7 +158,11 @@ export function openLocalEventStream({
     } catch {
       if (!dead) {
         failedRef.current = true
-        setStatus({ failed: failedRef.current, loadingOlder: loadingRef.current, ready: readyRef.current })
+        setStatus({
+          failed: failedRef.current,
+          loadingOlder: loadingRef.current,
+          ready: readyRef.current,
+        })
         timer = setTimeout(() => void open(), 1000)
       }
     }

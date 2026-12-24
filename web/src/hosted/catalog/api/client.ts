@@ -9,7 +9,11 @@ export class HostedError extends Error {
 
 export async function request<T>(
   path: string,
-  { method = 'GET', body, signal }: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {},
+  {
+    method = 'GET',
+    body,
+    signal,
+  }: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   const response = await fetch(path, {
     method,
@@ -35,7 +39,11 @@ export function requestCode(email: string, signal?: AbortSignal): Promise<unknow
 }
 
 export function verifyCode(email: string, code: string, signal?: AbortSignal): Promise<Identity> {
-  return request<Identity>('/api/auth/otp/verify', { method: 'POST', body: { email, code }, signal })
+  return request<Identity>('/api/auth/otp/verify', {
+    method: 'POST',
+    body: { email, code },
+    signal,
+  })
 }
 
 export function logout(signal?: AbortSignal): Promise<unknown> {
@@ -44,7 +52,12 @@ export function logout(signal?: AbortSignal): Promise<unknown> {
 
 export function catalogPage<T extends Metadata>(
   path: '/api/cloud/projects' | '/api/cloud/chats',
-  options: { before?: string | null; projectId?: string; limit?: number; signal?: AbortSignal } = {},
+  options: {
+    before?: string | null
+    projectId?: string
+    limit?: number
+    signal?: AbortSignal
+  } = {},
 ): Promise<T[]> {
   const params = new URLSearchParams()
   params.set('limit', String(options.limit ?? 50))
@@ -57,7 +70,10 @@ export function catalogCursor(item: Metadata): string {
   return `${item.created_at_ms}:${item.id}`
 }
 
-export function conversationPath(selection: { kind: 'cloud' | 'secret' | 'work'; id: string }): string {
+export function conversationPath(selection: {
+  kind: 'cloud' | 'secret' | 'work'
+  id: string
+}): string {
   if (selection.kind === 'cloud') return `/api/cloud/chats/${encodeURIComponent(selection.id)}`
   if (selection.kind === 'work') return `/api/works/${encodeURIComponent(selection.id)}`
   return `/api/secret-chats/${encodeURIComponent(selection.id)}`

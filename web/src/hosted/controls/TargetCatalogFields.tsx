@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-
+import { STRINGS } from '../../strings'
 import { fetchCloudTargets } from '../catalog/api'
 import type { TargetsResponse } from '../types'
-import { STRINGS } from '../../strings'
 
 type Props = {
   idPrefix: string
@@ -12,7 +11,13 @@ type Props = {
   onChange: (harness: string, model: string) => void
 }
 
-export function TargetCatalogFields({ idPrefix, harness, model, disabled = false, onChange }: Props) {
+export function TargetCatalogFields({
+  idPrefix,
+  harness,
+  model,
+  disabled = false,
+  onChange,
+}: Props) {
   const [targets, setTargets] = useState<TargetsResponse | null>(null)
   const [notice, setNotice] = useState('')
 
@@ -37,8 +42,14 @@ export function TargetCatalogFields({ idPrefix, harness, model, disabled = false
 
   return (
     <>
-      {notice !== '' && <p role="status" className="muted-block">{notice}</p>}
-      <label htmlFor={`${idPrefix}-harness`}>{STRINGS.settings.targets.defaultHarnessOptional}</label>
+      {notice !== '' && (
+        <p role="status" className="muted-block">
+          {notice}
+        </p>
+      )}
+      <label htmlFor={`${idPrefix}-harness`}>
+        {STRINGS.settings.targets.defaultHarnessOptional}
+      </label>
       <select
         id={`${idPrefix}-harness`}
         value={harness}
@@ -46,12 +57,17 @@ export function TargetCatalogFields({ idPrefix, harness, model, disabled = false
         onChange={(event) => {
           const nextHarness = event.currentTarget.value
           const next = targets?.targets.find((target) => target.harness === nextHarness)
-          onChange(nextHarness, nextHarness === '' ? '' : next?.default_model ?? next?.models[0] ?? '')
+          onChange(
+            nextHarness,
+            nextHarness === '' ? '' : (next?.default_model ?? next?.models[0] ?? ''),
+          )
         }}
       >
         <option value="">{STRINGS.settings.targets.hostDefaultOption}</option>
         {harnessOptions.map((item) => (
-          <option key={item} value={item}>{item}</option>
+          <option key={item} value={item}>
+            {item}
+          </option>
         ))}
       </select>
       <label htmlFor={`${idPrefix}-model`}>{STRINGS.settings.targets.defaultModelOptional}</label>
@@ -63,11 +79,15 @@ export function TargetCatalogFields({ idPrefix, harness, model, disabled = false
       >
         <option value="">{STRINGS.settings.targets.harnessDefault}</option>
         {modelOptions.map((item) => (
-          <option key={item} value={item}>{item}</option>
+          <option key={item} value={item}>
+            {item}
+          </option>
         ))}
       </select>
       {harness !== '' && selected !== undefined && (
-        <p className="muted-block">{STRINGS.settings.targets.catalogTargetCount(selected.harness, selected.models.length)}</p>
+        <p className="muted-block">
+          {STRINGS.settings.targets.catalogTargetCount(selected.harness, selected.models.length)}
+        </p>
       )}
     </>
   )

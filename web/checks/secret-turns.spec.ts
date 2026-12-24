@@ -2,11 +2,21 @@ import { expect, test } from '@playwright/test'
 
 test('secret chat shows queued prompts and stops the active reply', async ({ page }) => {
   const secret = { id: '7b2e0c3f-3c21-4e9f-9a56-2e6f1c5a8b44' }
-  const chat = { id: '3dce6441-f26e-49ec-a4f2-a492ef971ced', title: 'Fixture cloud chat', project_id: null, created_at_ms: 1 }
+  const chat = {
+    id: '3dce6441-f26e-49ec-a4f2-a492ef971ced',
+    title: 'Fixture cloud chat',
+    project_id: null,
+    created_at_ms: 1,
+  }
   const turnA = 'aa11b2c3-1111-4a11-9a11-aa1111111111'
   const turnB = 'bb22c3d4-2222-4b22-8b22-bb2222222222'
   const steeredSource = 'cc33d4e5-3333-4c33-9c33-cc3333333333'
-  const event = (seq: number, kind: string, turn: string) => ({ logical_session_id: secret.id, seq, kind, turn_id: turn })
+  const event = (seq: number, kind: string, turn: string) => ({
+    logical_session_id: secret.id,
+    seq,
+    kind,
+    turn_id: turn,
+  })
   const steeredSubmission = {
     logical_session_id: secret.id,
     seq: 4,
@@ -30,37 +40,48 @@ test('secret chat shows queued prompts and stops the active reply', async ({ pag
   const streamReady = new Promise<void>((resolve) => {
     releaseStream = resolve
   })
-  const frame = (entry: { seq: number }) => `id: ${entry.seq}\nevent: session_event\ndata: ${JSON.stringify(entry)}\n\n`
+  const frame = (entry: { seq: number }) =>
+    `id: ${entry.seq}\nevent: session_event\ndata: ${JSON.stringify(entry)}\n\n`
   let firstStream = true
+  const cancelPaths = new Set([
+    `/api/secret-chats/${secret.id}/turns/${turnA}/cancel`,
+    `/api/secret-chats/${secret.id}/turns/${turnB}/cancel`,
+  ])
+  const staticJson = new Map<string, unknown>([
+    ['/api/auth/session', { email: 'reader@example.test' }],
+    ['/api/cloud/projects', []],
+    ['/api/cloud/chats', [chat]],
+    [`/api/cloud/chats/${chat.id}/events`, []],
+  ])
+  const fulfillSecretStream = async (route: import('@playwright/test').Route) => {
+    if (!firstStream)
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'retry: 60000\n: heartbeat\n\n',
+      })
+    firstStream = false
+    await streamReady
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body: `retry: 60000\n${frame(stopping)}`,
+    })
+  }
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email: 'reader@example.test' } })
-    if (url.pathname === '/api/cloud/projects') return route.fulfill({ json: [] })
-    if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: [chat] })
-    if (url.pathname === `/api/cloud/chats/${chat.id}/events`) return route.fulfill({ json: [] })
-    if (url.pathname === `/api/cloud/chats/${chat.id}/stream`) {
-      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
-    }
-    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST') {
+    if (staticJson.has(url.pathname)) return route.fulfill({ json: staticJson.get(url.pathname) })
+    if (url.pathname === `/api/cloud/chats/${chat.id}/stream`)
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'retry: 60000\n: heartbeat\n\n',
+      })
+    if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST')
       return route.fulfill({ json: { id: secret.id } })
-    }
     if (url.pathname === `/api/secret-chats/${secret.id}/events`) {
       const after = Number(url.searchParams.get('after_seq') ?? 0)
       return route.fulfill({ json: replay.filter((entry) => entry.seq > after) })
     }
-    if (url.pathname === `/api/secret-chats/${secret.id}/stream`) {
-      if (firstStream) {
-        firstStream = false
-        await streamReady
-        return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n' + frame(stopping) })
-      }
-      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n: heartbeat\n\n' })
-    }
-    if (
-      (url.pathname === `/api/secret-chats/${secret.id}/turns/${turnA}/cancel` ||
-        url.pathname === `/api/secret-chats/${secret.id}/turns/${turnB}/cancel`) &&
-      route.request().method() === 'POST'
-    ) {
+    if (url.pathname === `/api/secret-chats/${secret.id}/stream`) return fulfillSecretStream(route)
+    if (cancelPaths.has(url.pathname) && route.request().method() === 'POST') {
       cancels.push({ url: url.pathname, body: route.request().postData() })
       return route.fulfill({ json: { requested: true } })
     }

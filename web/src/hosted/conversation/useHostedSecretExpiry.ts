@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-
+import { draftKey, purgeDrafts } from '../../features/conversation/useDraft'
 import { fetchSecretStatus } from '../catalog/api'
 import type { Conversation as Selection } from '../types'
-import { draftKey, purgeDrafts } from '../../features/conversation/useDraft'
 
 type HostedSecretExpiryOptions = {
   selection: Selection
@@ -10,15 +9,21 @@ type HostedSecretExpiryOptions = {
   onClosed: (id: string) => void
 }
 
-export function useHostedSecretExpiry({ selection, identityEmail, onClosed }: HostedSecretExpiryOptions) {
+export function useHostedSecretExpiry({
+  selection,
+  identityEmail,
+  onClosed,
+}: HostedSecretExpiryOptions) {
   const [expiresAt, setExpiresAt] = useState<number | null>(selection.expires_at_ms ?? null)
 
   useEffect(() => {
     if (selection.kind !== 'secret') return
     const controller = new AbortController()
-    void fetchSecretStatus(selection.id, controller.signal).then((status) => {
-      if (!controller.signal.aborted) setExpiresAt(status.expires_at_ms)
-    }).catch(() => {})
+    void fetchSecretStatus(selection.id, controller.signal)
+      .then((status) => {
+        if (!controller.signal.aborted) setExpiresAt(status.expires_at_ms)
+      })
+      .catch(() => {})
     return () => controller.abort()
   }, [selection.id, selection.kind])
 
