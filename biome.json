@@ -80,6 +80,10 @@
   "overrides": [
     {
       "includes": [
+        "desktop/main.cjs",
+        "desktop/src/main.ts",
+        "desktop/src/main.tsx",
+        "desktop/src/logger.ts",
         "desktop/package.cjs",
         "desktop/build_installer.cjs",
         "web/checks/desk_trace.mjs"
