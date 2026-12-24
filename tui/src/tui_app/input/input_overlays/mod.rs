@@ -1,0 +1,106 @@
+mod bridge_keys;
+mod overlay_escape;
+mod picker_keys;
+mod scroll_keys;
+
+use crossterm::event::{KeyCode, KeyEvent};
+
+use crate::tui_app::connect_input::handle_connect_key;
+use crate::tui_app::form_input::handle_form_key;
+use crate::tui_app::input::UiAction;
+use crate::tui_app::model_picker_input::handle_model_picker_key;
+use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
+use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::tiers_input::handle_tiers_key;
+use crate::tui_app::tree_overlay::handle_tree_key;
+use bridge_keys::handle_bridge_key;
+use overlay_escape::handle_overlay_escape;
+use picker_keys::{SessionPicker, handle_mode_picker_key, handle_sessions_key};
+use scroll_keys::{handle_help_key, handle_worker_inspector_key, page_question_form};
+
+pub(crate) fn handle_overlay_key(
+    state: &mut TuiState,
+    key: KeyEvent,
+    metrics: &RenderMetrics,
+) -> UiAction {
+    if matches!(state.overlay.overlay, Some(Overlay::Tiers(_))) {
+        return handle_tiers_key(state, key);
+    }
+    if matches!(state.overlay.overlay, Some(Overlay::Connect(_))) {
+        return handle_connect_key(state, key);
+    }
+    if page_question_form(state, key.code, metrics) {
+        return UiAction::None;
+    }
+    if key.code == KeyCode::Esc {
+        return handle_overlay_escape(state);
+    }
+    let Some(mut overlay) = state.overlay.overlay.take() else {
+        return UiAction::None;
+    };
+    let mut keep_overlay = true;
+    let action = handle_open_overlay_key(state, &mut overlay, key, metrics, &mut keep_overlay);
+    if keep_overlay {
+        state.overlay.overlay = Some(overlay);
+    }
+    action
+}
+
+fn handle_open_overlay_key(
+    state: &mut TuiState,
+    overlay: &mut Overlay,
+    key: KeyEvent,
+    metrics: &RenderMetrics,
+    keep_overlay: &mut bool,
+) -> UiAction {
+    match overlay {
+        Overlay::Help { scroll } => {
+            handle_help_key(scroll, key.code, metrics, keep_overlay);
+            UiAction::None
+        }
+        Overlay::ModelPicker(picker) => {
+            handle_model_picker_overlay_key(state, picker, key, keep_overlay)
+        }
+        Overlay::ModePicker {
+            modes,
+            selected,
+            scroll,
+            ..
+        } => handle_mode_picker_key(modes, selected, scroll, key, keep_overlay),
+        Overlay::Sessions {
+            sessions,
+            selected,
+            scroll,
+            query,
+        } => {
+            let mut picker = SessionPicker {
+                sessions,
+                selected,
+                scroll,
+                query,
+            };
+            handle_sessions_key(&mut picker, key, keep_overlay)
+        }
+        Overlay::Tree(tree) => handle_tree_key(tree, key, keep_overlay),
+        Overlay::WorkerInspector { worker, scroll } => {
+            handle_worker_inspector_key(state, worker, scroll, key.code, metrics);
+            UiAction::None
+        }
+        Overlay::Bridge(bridge) => handle_bridge_key(bridge, key, keep_overlay),
+        Overlay::Form(form) => handle_form_key(form, state, key, keep_overlay),
+        Overlay::Connect(_) | Overlay::Tiers(_) => UiAction::None,
+    }
+}
+
+fn handle_model_picker_overlay_key(
+    state: &mut TuiState,
+    picker: &mut ModelPickerState,
+    key: KeyEvent,
+    keep_overlay: &mut bool,
+) -> UiAction {
+    let action = handle_model_picker_key(picker, key, keep_overlay);
+    if !*keep_overlay && let Some(return_overlay) = picker.return_overlay.take() {
+        state.overlay.overlay = Some(*return_overlay);
+    }
+    action
+}

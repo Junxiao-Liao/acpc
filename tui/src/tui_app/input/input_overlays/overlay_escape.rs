@@ -1,0 +1,57 @@
+use acpc_protocol::elicitation::FormDecision;
+
+use crate::tui_app::form_input::handle_form_esc;
+use crate::tui_app::input::UiAction;
+use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
+use crate::tui_app::state::TuiState;
+
+pub(super) fn handle_overlay_escape(state: &mut TuiState) -> UiAction {
+    if state.cancel_pending_op() {
+        return UiAction::None;
+    }
+    match state.overlay.overlay.take() {
+        Some(Overlay::ModelPicker(picker)) => {
+            state.overlay.overlay = overlay_after_model_picker_escape(picker);
+            UiAction::None
+        }
+        Some(Overlay::Sessions {
+            sessions,
+            mut query,
+            ..
+        }) => {
+            if !query.is_empty() {
+                query.clear();
+                state.overlay.overlay = Some(Overlay::Sessions {
+                    sessions,
+                    selected: 0,
+                    scroll: 0,
+                    query,
+                });
+            }
+            UiAction::None
+        }
+        Some(Overlay::Form(mut form)) => {
+            if let Some(action) = handle_form_esc(&mut form) {
+                state.overlay.overlay = Some(Overlay::Form(form));
+                action
+            } else {
+                UiAction::ResolveForm(form.decision_id, FormDecision::Cancel)
+            }
+        }
+        Some(Overlay::WorkerInspector { .. }) => {
+            state.focus_workers_list();
+            UiAction::None
+        }
+        _ => UiAction::None,
+    }
+}
+
+fn overlay_after_model_picker_escape(mut picker: Box<ModelPickerState>) -> Option<Overlay> {
+    if picker.query.is_empty() {
+        return picker.return_overlay.take().map(|overlay| *overlay);
+    }
+    picker.query.clear();
+    picker.selected = 0;
+    picker.scroll = 0;
+    Some(Overlay::ModelPicker(picker))
+}
