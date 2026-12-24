@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use rust_i18n::t;
 
 use crate::bridge::controller::bridge_tier;
+pub(crate) use crate::remote_bridge::recv_bridge;
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
     workspace_files_payload,
@@ -36,13 +37,6 @@ pub(crate) async fn open_bridge(
         controls: active.live.controls().await,
     };
     start_bridge(registration, store.clone()).await
-}
-
-pub(crate) async fn recv_bridge(bridge: &mut Option<LiveBridge>) -> Option<BridgeCommand> {
-    match bridge {
-        Some(active) => active.commands.recv().await,
-        None => std::future::pending().await,
-    }
 }
 
 pub(crate) async fn handle_idle_command(

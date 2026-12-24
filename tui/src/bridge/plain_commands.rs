@@ -7,6 +7,7 @@ use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
 use serde_json::json;
 use uuid::Uuid;
 
+pub(crate) use crate::remote_bridge::recv_bridge;
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, LiveBridge, error_payload, reply_bridge, start_bridge,
     workspace_files_payload,
@@ -44,13 +45,6 @@ pub(crate) async fn open_plain_bridge(
             eprintln!("{}", t!(bridge::CONNECT_FAILED, error = error));
             None
         }
-    }
-}
-
-pub(crate) async fn recv_bridge(bridge: &mut Option<LiveBridge>) -> Option<BridgeCommand> {
-    match bridge {
-        Some(active) => active.commands.recv().await,
-        None => std::future::pending().await,
     }
 }
 
