@@ -149,6 +149,7 @@ impl LocalEventStore {
         if self.data_dir.is_none() {
             return;
         }
+        let _ = self.flush_pending_writes().await;
         let _guard = self.writer.lock().await;
         let mut db = self.db.clone();
         let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
