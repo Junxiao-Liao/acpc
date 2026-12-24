@@ -1,4 +1,5 @@
 pub mod bottom_bar;
+pub mod cli_progress;
 pub mod commands;
 pub mod connect_tiers;
 pub mod forms;

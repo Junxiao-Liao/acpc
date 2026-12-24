@@ -1,0 +1,234 @@
+use super::support::*;
+
+fn copied_update_binary(world: &AcpcWorld, name: &str) -> anyhow::Result<std::path::PathBuf> {
+    let install_dir = world.path(name);
+    std::fs::create_dir_all(&install_dir)?;
+    let copied = install_dir.join("acpc");
+    std::fs::copy(acpc_e2e::resolve_acpc_bin(), &copied)?;
+    Ok(copied)
+}
+
+fn update_env(server: &ChunkedHttpServer) -> Vec<(String, String)> {
+    vec![
+        (
+            "ACPC_RELEASE_API_URL".into(),
+            format!("{}/releases", server.url),
+        ),
+        (
+            "ACPC_RELEASE_DOWNLOAD_URL".into(),
+            format!("{}/download", server.url),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn update_tty_renders_live_single_line_download_progress() -> anyhow::Result<()> {
+    let Some(asset_name) = crate::onboarding::self_update::update_asset_name() else {
+        return Ok(());
+    };
+    let world = AcpcWorld::new();
+    let copied = copied_update_binary(&world, "tty-update-bin")?;
+    let archive_bytes = noisy_tar_archive(&world, asset_name, 512 * 1024)?;
+    let server = ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 20)).await?;
+    let env = update_env(&server);
+    let args = vec![
+        "update".to_owned(),
+        "--version".to_owned(),
+        "9.9.9-test".to_owned(),
+    ];
+    let pty = PtySession::spawn_sized(
+        copied.to_str().expect("UTF-8 binary"),
+        &args,
+        &env,
+        &world.workspace,
+        110,
+        32,
+    )?;
+    let outcome = pty.wait_exit(20).await?;
+    let raw = String::from_utf8_lossy(&outcome.output).into_owned();
+    assert!(
+        outcome.status.success(),
+        "TTY update failed; output:\n{raw}"
+    );
+    for marker in ["[2/5]", "Downloading", "%", "█", "░", "✓"] {
+        assert!(
+            raw.contains(marker),
+            "TTY update output missing {marker:?}:\n{raw}"
+        );
+    }
+    assert!(
+        raw.contains("KB/s") || raw.contains("MB/s"),
+        "TTY update output missing throughput:\n{raw}"
+    );
+    assert!(
+        raw.contains('\r') && raw.contains("\x1b[K"),
+        "TTY update did not redraw and clear one status line:\n{raw}"
+    );
+    assert!(
+        percent_below_100(&raw),
+        "TTY update output had no intermediate percentage:\n{raw}"
+    );
+
+    let mut verify_command = tokio::process::Command::new(&copied);
+    verify_command
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let verify = run_capture(&mut verify_command, 10).await;
+    assert!(
+        verify.success() && verify.stdout.contains("acpc 9.9.9-test"),
+        "TTY-updated binary was not replaced: {} {}",
+        verify.stdout,
+        verify.stderr
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_tty_no_color_disables_redraws() -> anyhow::Result<()> {
+    let Some(asset_name) = crate::onboarding::self_update::update_asset_name() else {
+        return Ok(());
+    };
+    let world = AcpcWorld::new();
+    let copied = copied_update_binary(&world, "no-color-update-bin")?;
+    let archive_bytes = noisy_tar_archive(&world, asset_name, 64 * 1024)?;
+    let server = ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 2)).await?;
+    let mut env = update_env(&server);
+    env.push(("NO_COLOR".into(), "1".into()));
+    let args = vec![
+        "update".to_owned(),
+        "--version".to_owned(),
+        "9.9.9-test".to_owned(),
+    ];
+    let pty = PtySession::spawn_sized(
+        copied.to_str().expect("UTF-8 binary"),
+        &args,
+        &env,
+        &world.workspace,
+        110,
+        32,
+    )?;
+    let outcome = pty.wait_exit(20).await?;
+    let raw = String::from_utf8_lossy(&outcome.output).into_owned();
+    assert!(
+        outcome.status.success(),
+        "NO_COLOR TTY update failed; output:\n{raw}"
+    );
+    for marker in ["[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"] {
+        assert!(
+            raw.contains(marker),
+            "NO_COLOR TTY update missing stage {marker:?}:\n{raw}"
+        );
+    }
+    assert!(
+        !raw.contains('\r') && !raw.contains("\x1b["),
+        "NO_COLOR TTY update emitted redraw or ANSI noise:\n{raw}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_piped_no_color_uses_clean_stage_lines() -> anyhow::Result<()> {
+    let Some(asset_name) = crate::onboarding::self_update::update_asset_name() else {
+        return Ok(());
+    };
+    let world = AcpcWorld::new();
+    let copied = copied_update_binary(&world, "piped-update-bin")?;
+    let archive_bytes = noisy_tar_archive(&world, asset_name, 64 * 1024)?;
+    let server = ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 2)).await?;
+    let mut command = tokio::process::Command::new(&copied);
+    command
+        .arg("update")
+        .arg("--version")
+        .arg("9.9.9-test")
+        .env("ACPC_RELEASE_API_URL", format!("{}/releases", server.url))
+        .env(
+            "ACPC_RELEASE_DOWNLOAD_URL",
+            format!("{}/download", server.url),
+        )
+        .env("NO_COLOR", "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let updated = run_capture(&mut command, 20).await;
+    assert!(
+        updated.success(),
+        "piped update failed: {}\nstdout: {}",
+        updated.stderr,
+        updated.stdout
+    );
+    for marker in ["[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"] {
+        assert!(
+            updated.stderr.contains(marker),
+            "piped update missing stage {marker:?}; stderr:\n{}\nstdout:\n{}",
+            updated.stderr,
+            updated.stdout
+        );
+    }
+    assert!(
+        !updated.stderr.contains('\r') && !updated.stderr.contains("\x1b["),
+        "piped update emitted redraw or ANSI spam:\n{}",
+        updated.stderr
+    );
+    assert!(
+        !updated.stdout.contains("[2/5]") && !updated.stdout.contains('█'),
+        "update progress leaked into stdout:\n{}",
+        updated.stdout
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_rejects_oversized_archive_mid_stream() -> anyhow::Result<()> {
+    let Some(asset_name) = crate::onboarding::self_update::update_asset_name() else {
+        return Ok(());
+    };
+    let world = AcpcWorld::new();
+    let copied = copied_update_binary(&world, "oversize-update-bin")?;
+    let total = 80 * 1024 * 1024;
+    let server = ChunkedHttpServer::start(vec![ChunkedRoute {
+        path: format!("/download/9.9.9-test/{asset_name}"),
+        body: ChunkedBody::Zeros { len: total },
+        chunk_size: 128 * 1024,
+        chunk_delay_ms: 2,
+        send_content_length: false,
+    }])
+    .await?;
+    let mut command = tokio::process::Command::new(&copied);
+    command
+        .arg("update")
+        .arg("--version")
+        .arg("9.9.9-test")
+        .env("ACPC_RELEASE_API_URL", format!("{}/releases", server.url))
+        .env(
+            "ACPC_RELEASE_DOWNLOAD_URL",
+            format!("{}/download", server.url),
+        )
+        .env("NO_COLOR", "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let updated = run_capture(&mut command, 20).await;
+    assert!(
+        !updated.success(),
+        "oversized archive unexpectedly updated successfully:\n{}\n{}",
+        updated.stdout,
+        updated.stderr
+    );
+    assert!(
+        updated.stderr.contains("downloaded asset exceeds size limit"),
+        "oversized archive error missing size-limit detail:\n{}",
+        updated.stderr
+    );
+    settle(150).await;
+    let written = server.written_bytes();
+    assert!(
+        written < 72 * 1024 * 1024,
+        "client consumed the whole oversized archive before failing: {written} bytes written"
+    );
+    Ok(())
+}
