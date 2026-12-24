@@ -143,17 +143,28 @@ pub(super) fn push_other_row(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct OptionLineSpec<'a> {
+    pub idx: usize,
+    pub glyph: &'a str,
+    pub label: &'a str,
+    pub description: Option<&'a str>,
+    pub focused: bool,
+    pub picked: bool,
+}
+
 pub(super) fn push_option_lines(
     lines: &mut Vec<(Line<'static>, Option<HitTarget>)>,
-    idx: usize,
-    glyph: &str,
-    label: &str,
-    description: Option<&str>,
-    focused: bool,
-    picked: bool,
+    spec: OptionLineSpec<'_>,
     w: usize,
 ) {
+    let OptionLineSpec {
+        idx,
+        glyph,
+        label,
+        description,
+        focused,
+        picked,
+    } = spec;
     let bg = if focused {
         question_focus_bg()
     } else {

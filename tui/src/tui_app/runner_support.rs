@@ -1,0 +1,68 @@
+use std::sync::Arc;
+
+use acpc_core::EventSubscription;
+use acpc_core::harness_login::HarnessLoginAttempt;
+use acpc_protocol::events::SessionEvent;
+use crossterm::event::Event as TermEvent;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{broadcast, mpsc};
+use uuid::Uuid;
+
+use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::session_ops::ActiveSession;
+use crate::tui_app::state::TuiState;
+use crate::tui_app::terminal_events::push_coalesced;
+
+pub(super) fn drain_and_coalesce_events(
+    first: TermEvent,
+    events: &mut mpsc::Receiver<TermEvent>,
+) -> Vec<TermEvent> {
+    let mut batch = Vec::with_capacity(8);
+    push_coalesced(&mut batch, first);
+    while batch.len() < 64 {
+        let Ok(next) = events.try_recv() else {
+            break;
+        };
+        push_coalesced(&mut batch, next);
+    }
+    batch
+}
+
+pub(super) async fn poll_login(attempt: &mut Option<HarnessLoginAttempt>, state: &mut TuiState) -> bool {
+    let Some(active) = attempt.as_ref() else {
+        return false;
+    };
+    let status = active.status().await;
+    if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
+        && let Some((_, shown)) = connect.login.as_mut()
+        && *shown != status
+    {
+        *shown = status;
+        return true;
+    }
+    false
+}
+
+pub(super) async fn next_history_batch(
+    subscription: &mut Option<(Uuid, EventSubscription)>,
+) -> anyhow::Result<Arc<[SessionEvent]>> {
+    match subscription {
+        Some((_, subscription)) => subscription.next_batch().await,
+        None => std::future::pending().await,
+    }
+}
+
+pub(super) async fn auto_open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
+    if !state.overlay.pending_forms.is_empty() && state.overlay.overlay.is_none() && !state.overlay.form_minimized {
+        crate::tui_app::session_ops::open_pending_form(active, state).await;
+    }
+}
+
+pub(super) async fn next_decision_event(
+    subscription: &mut Option<(Uuid, broadcast::Receiver<SessionEvent>)>,
+) -> Result<SessionEvent, RecvError> {
+    match subscription {
+        Some((_, subscription)) => subscription.recv().await,
+        None => std::future::pending().await,
+    }
+}

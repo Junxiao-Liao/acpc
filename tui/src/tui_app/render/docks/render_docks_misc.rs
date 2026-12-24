@@ -21,17 +21,25 @@ use crate::tui_app::ui_chrome::{
     styled_field_row,
 };
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SessionsDockView<'a> {
+    pub selected: usize,
+    pub scroll: usize,
+    pub query: &'a TextInput,
+}
+
 pub(crate) fn render_sessions_dock(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,
     sessions: &[LocalSessionSummary],
-    selected: usize,
-    scroll: usize,
-    query: &TextInput,
+    view: SessionsDockView<'_>,
     hit_map: &mut HitMap,
 ) {
+    let SessionsDockView {
+        selected,
+        scroll,
+        query,
+    } = view;
     let filtered: Vec<_> = sessions
         .iter()
         .filter(|item| session_matches(item, query.value()))

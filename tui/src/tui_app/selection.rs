@@ -436,16 +436,12 @@ pub fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(usize, 
     Some((cells[first].0, cells[last].1))
 }
 
-pub fn line_selection(rendered: &RenderedLine) -> Option<(usize, usize)> {
-    let width = rendered.visible_width();
-    (width > 0).then_some((0, width))
-}
+pub fn line_selection(rendered: &RenderedLine) -> Option<(usize, usize)> { (rendered.visible_width() > 0).then_some((0, rendered.visible_width())) }
 
 pub fn trim_copied_edges(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
-    let first = lines.iter().position(|line| !line.trim().is_empty());
-    let last = lines.iter().rposition(|line| !line.trim().is_empty());
-    match (first, last) {
+    let nonempty = |line: &&str| !line.trim().is_empty();
+    match (lines.iter().position(nonempty), lines.iter().rposition(nonempty)) {
         (Some(start), Some(end)) => lines[start..=end]
             .iter()
             .map(|line| line.trim_end())
@@ -455,9 +451,7 @@ pub fn trim_copied_edges(text: &str) -> String {
     }
 }
 
-fn is_word_char(ch: char) -> bool {
-    ch.is_alphanumeric() || matches!(ch, '_' | '-' | '/' | '.')
-}
+fn is_word_char(ch: char) -> bool { ch.is_alphanumeric() || matches!(ch, '_' | '-' | '/' | '.') }
 
 fn highlight_line(line: &Line<'static>, from: usize, to: usize) -> Line<'static> {
     if from >= to {

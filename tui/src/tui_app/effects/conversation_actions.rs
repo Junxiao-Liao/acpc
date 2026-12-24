@@ -7,7 +7,9 @@ use crate::remote_bridge::LiveBridge;
 use crate::strings::app;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::history_actions;
-use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, spawn_fork_session};
+use crate::tui_app::session_ops::{
+    ActiveSession, ForkSessionRequest, SessionBgResult, spawn_fork_session,
+};
 use crate::tui_app::state::{ToastKind, TuiState};
 
 pub async fn fork_session(
@@ -34,13 +36,15 @@ pub async fn fork_session(
         t!(app::OP_FORKING).into_owned(),
     );
     spawn_fork_session(
-        op_id,
-        store.clone(),
-        source,
-        up_to_seq,
-        cwd,
-        state.session.orchestration.clone(),
-        None,
+        ForkSessionRequest {
+            op_id,
+            store: store.clone(),
+            source_session_id: source,
+            up_to_seq,
+            local_cwd: cwd,
+            orchestration: state.session.orchestration.clone(),
+            initial_prompt: None,
+        },
         cancel,
         sess_tx.clone(),
     );

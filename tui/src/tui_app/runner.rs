@@ -1,5 +1,4 @@
-use std::sync::Arc;
-
+use super::runner_support;
 use acpc_core::EventSubscription;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_protocol::events::{Event, SessionEvent};
@@ -199,12 +198,14 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             t!(app::OP_RESUMING).into_owned(),
         );
         crate::tui_app::session_ops::spawn_resume_session(
-            op_id,
-            store.clone(),
-            id,
-            model_override.clone(),
-            initial_orch.clone(),
-            None,
+            crate::tui_app::session_ops::ResumeSessionRequest {
+                op_id,
+                store: store.clone(),
+                logical_session_id: id,
+                model_override: model_override.clone(),
+                orchestration: initial_orch.clone(),
+                initial_prompt: None,
+            },
             cancel,
             sess_tx.clone(),
         );
@@ -283,7 +284,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                 }
             }
         }
-        if login_attempt.is_some() && poll_login(&mut login_attempt, &mut state).await {
+        if login_attempt.is_some() && runner_support::poll_login(&mut login_attempt, &mut state).await {
             dirty = true;
         }
         let driver_stopped = match active.as_ref() {
@@ -340,14 +341,14 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                 state.viewport.tick = state.viewport.tick.wrapping_add(1);
                 dirty = true;
             }
-            batch = next_history_batch(&mut event_subscription) => {
+            batch = runner_support::next_history_batch(&mut event_subscription) => {
                 match batch {
                     Ok(batch) => {
                         for event in batch.iter() {
                             state.session.session_history.remember_live(event);
                             state.apply_event(event);
                         }
-                        auto_open_pending_form(active.as_ref(), &mut state).await;
+                        runner_support::auto_open_pending_form(active.as_ref(), &mut state).await;
                     }
                     Err(error) => {
                         if let Some((id, _)) = event_subscription.take() {
@@ -358,7 +359,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                 }
                 dirty = true;
             }
-            decision_event = next_decision_event(&mut decision_subscription) => {
+            decision_event = runner_support::next_decision_event(&mut decision_subscription) => {
                 let refresh_form = match decision_event {
                     Ok(event) => matches!(event.event, Event::ElicitationRequested { .. }),
                     Err(RecvError::Lagged(_)) => true,
@@ -368,7 +369,7 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                     }
                 };
                 if refresh_form {
-                    auto_open_pending_form(active.as_ref(), &mut state).await;
+                    runner_support::auto_open_pending_form(active.as_ref(), &mut state).await;
                 }
                 dirty = true;
             }
@@ -382,19 +383,21 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
             Some(sess_res) = sess_rx.recv() => {
                 apply_session_bg_result(
                     sess_res,
-                    &mut active,
-                    &mut bridge,
-                    &bridge_config,
-                    &store,
-                    &local_cwd,
-                    &bg_tx,
-                    &mut state,
+                    crate::tui_app::session_bg_results::SessionBgContext {
+                        active: &mut active,
+                        bridge: &mut bridge,
+                        bridge_config: &bridge_config,
+                        store: &store,
+                        local_cwd: &local_cwd,
+                        bg_tx: &bg_tx,
+                        state: &mut state,
+                    },
                 )
                 .await;
                 dirty = true;
             }
             first_ev = next_terminal_event(&mut event_rx) => {
-                let batch = drain_and_coalesce_events(first_ev, &mut event_rx);
+                let batch = runner_support::drain_and_coalesce_events(first_ev, &mut event_rx);
                 for ev in batch {
                     let (action, changed) = match ev {
                         TermEvent::Resize(_, _) | TermEvent::FocusGained => {
@@ -419,17 +422,19 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
                     if !matches!(action, UiAction::None) {
                         apply_idle_action(
                             action,
-                            &mut active,
-                            &store,
-                            &local_cwd,
-                            &mut bridge,
-                            &mut bridge_config,
-                            &mut login_attempt,
-                            &bg_tx,
-                            &sess_tx,
-                            &mut state,
-                            &last_metrics,
-                            &mut quitting,
+                            crate::tui_app::actions::IdleActionContext {
+                                active: &mut active,
+                                store: &store,
+                                local_cwd: &local_cwd,
+                                bridge: &mut bridge,
+                                bridge_config: &mut bridge_config,
+                                login_attempt: &mut login_attempt,
+                                bg_tx: &bg_tx,
+                                sess_tx: &sess_tx,
+                                state: &mut state,
+                                metrics: &last_metrics,
+                                quitting: &mut quitting,
+                            },
                         )
                         .await;
                         dirty = true;
@@ -467,56 +472,3 @@ pub async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     result
 }
 
-pub(super) fn drain_and_coalesce_events(
-    first: TermEvent,
-    events: &mut mpsc::Receiver<TermEvent>,
-) -> Vec<TermEvent> {
-    let mut batch = Vec::with_capacity(8);
-    push_coalesced(&mut batch, first);
-    while batch.len() < 64 {
-        let Ok(next) = events.try_recv() else {
-            break;
-        };
-        push_coalesced(&mut batch, next);
-    }
-    batch
-}
-
-async fn poll_login(attempt: &mut Option<HarnessLoginAttempt>, state: &mut TuiState) -> bool {
-    let Some(active) = attempt.as_ref() else {
-        return false;
-    };
-    let status = active.status().await;
-    if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
-        && let Some((_, shown)) = connect.login.as_mut()
-        && *shown != status
-    {
-        *shown = status;
-        return true;
-    }
-    false
-}
-
-async fn next_history_batch(
-    subscription: &mut Option<(Uuid, EventSubscription)>,
-) -> anyhow::Result<Arc<[SessionEvent]>> {
-    match subscription {
-        Some((_, subscription)) => subscription.next_batch().await,
-        None => std::future::pending().await,
-    }
-}
-
-async fn auto_open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
-    if !state.overlay.pending_forms.is_empty() && state.overlay.overlay.is_none() && !state.overlay.form_minimized {
-        crate::tui_app::session_ops::open_pending_form(active, state).await;
-    }
-}
-
-async fn next_decision_event(
-    subscription: &mut Option<(Uuid, broadcast::Receiver<SessionEvent>)>,
-) -> Result<SessionEvent, RecvError> {
-    match subscription {
-        Some((_, subscription)) => subscription.recv().await,
-        None => std::future::pending().await,
-    }
-}

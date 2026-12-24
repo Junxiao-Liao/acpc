@@ -23,26 +23,39 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::preference_actions::{apply_mode, apply_set_theme, open_mode_picker};
 use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, SwitchHarnessRequest, open_pending_form,
-    orchestration_from_apply, spawn_resume_session, spawn_switch_harness,
+    ResumeSessionRequest, orchestration_from_apply, spawn_resume_session, spawn_switch_harness,
 };
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::tiers_actions::{open_tiers, spawn_picker_probe};
 
-#[allow(clippy::too_many_arguments)]
-pub async fn apply_idle_action(
-    action: UiAction,
-    active: &mut Option<ActiveSession>,
-    store: &LocalEventStore,
-    local_cwd: &Path,
-    bridge: &mut Option<LiveBridge>,
-    bridge_config: &mut Option<(String, String)>,
-    login_attempt: &mut Option<HarnessLoginAttempt>,
-    bg_tx: &mpsc::UnboundedSender<BgResult>,
-    sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
-    state: &mut TuiState,
-    metrics: &RenderMetrics,
-    quitting: &mut bool,
-) {
+pub struct IdleActionContext<'a> {
+    pub active: &'a mut Option<ActiveSession>,
+    pub store: &'a LocalEventStore,
+    pub local_cwd: &'a Path,
+    pub bridge: &'a mut Option<LiveBridge>,
+    pub bridge_config: &'a mut Option<(String, String)>,
+    pub login_attempt: &'a mut Option<HarnessLoginAttempt>,
+    pub bg_tx: &'a mpsc::UnboundedSender<BgResult>,
+    pub sess_tx: &'a mpsc::UnboundedSender<SessionBgResult>,
+    pub state: &'a mut TuiState,
+    pub metrics: &'a RenderMetrics,
+    pub quitting: &'a mut bool,
+}
+
+pub async fn apply_idle_action(action: UiAction, ctx: IdleActionContext<'_>) {
+    let IdleActionContext {
+        active,
+        store,
+        local_cwd,
+        bridge,
+        bridge_config,
+        login_attempt,
+        bg_tx,
+        sess_tx,
+        state,
+        metrics,
+        quitting,
+    } = ctx;
     match action {
         UiAction::None | UiAction::OpenFormModelPicker => {}
         UiAction::CancelTurn => {
@@ -283,12 +296,14 @@ pub async fn apply_idle_action(
                 t!(app::OP_RESUMING).into_owned(),
             );
             spawn_resume_session(
-                op_id,
-                store.clone(),
-                id,
-                None,
-                state.session.orchestration.clone(),
-                None,
+                ResumeSessionRequest {
+                    op_id,
+                    store: store.clone(),
+                    logical_session_id: id,
+                    model_override: None,
+                    orchestration: state.session.orchestration.clone(),
+                    initial_prompt: None,
+                },
                 cancel,
                 sess_tx.clone(),
             );
@@ -364,13 +379,15 @@ pub async fn apply_idle_action(
             enable_bridge(
                 origin,
                 token,
-                active,
-                store,
-                local_cwd,
-                bridge,
-                bridge_config,
-                sess_tx,
-                state,
+                crate::tui_app::bridge_actions::EnableBridgeContext {
+                    active,
+                    store,
+                    local_cwd,
+                    bridge,
+                    bridge_config,
+                    sess_tx,
+                    state,
+                },
             )
             .await;
         }

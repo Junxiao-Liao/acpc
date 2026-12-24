@@ -239,12 +239,14 @@ fn render_question_body(
                 let glyph = if picked { "●" } else { "○" };
                 push_option_lines(
                     &mut lines,
-                    idx,
-                    glyph,
-                    opt.label.as_str(),
-                    opt.description.as_deref(),
-                    focused,
-                    picked,
+                    crate::tui_app::render_form_question_parts::OptionLineSpec {
+                        idx,
+                        glyph,
+                        label: opt.label.as_str(),
+                        description: opt.description.as_deref(),
+                        focused,
+                        picked,
+                    },
                     w,
                 );
             }
@@ -266,12 +268,14 @@ fn render_question_body(
                 let glyph = if picked { "☑" } else { "☐" };
                 push_option_lines(
                     &mut lines,
-                    idx,
-                    glyph,
-                    opt.label.as_str(),
-                    opt.description.as_deref(),
-                    focused,
-                    picked,
+                    crate::tui_app::render_form_question_parts::OptionLineSpec {
+                        idx,
+                        glyph,
+                        label: opt.label.as_str(),
+                        description: opt.description.as_deref(),
+                        focused,
+                        picked,
+                    },
                     w,
                 );
             }

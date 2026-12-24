@@ -48,18 +48,30 @@ pub async fn open_bridge_overlay(
     state.overlay.overlay = Some(Overlay::Bridge(overlay));
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct EnableBridgeContext<'a> {
+    pub active: &'a Option<ActiveSession>,
+    pub store: &'a LocalEventStore,
+    pub local_cwd: &'a Path,
+    pub bridge: &'a mut Option<LiveBridge>,
+    pub bridge_config: &'a mut Option<(String, String)>,
+    pub sess_tx: &'a mpsc::UnboundedSender<SessionBgResult>,
+    pub state: &'a mut TuiState,
+}
+
 pub async fn enable_bridge(
     origin: String,
     token: Option<String>,
-    active: &Option<ActiveSession>,
-    store: &LocalEventStore,
-    local_cwd: &Path,
-    bridge: &mut Option<LiveBridge>,
-    bridge_config: &mut Option<(String, String)>,
-    sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
-    state: &mut TuiState,
+    ctx: EnableBridgeContext<'_>,
 ) {
+    let EnableBridgeContext {
+        active,
+        store,
+        local_cwd,
+        bridge,
+        bridge_config,
+        sess_tx,
+        state,
+    } = ctx;
     let token = match token {
         Some(token) if !token.is_empty() => Some(token),
         _ => match bridge_config.as_ref().map(|(_, saved)| saved.clone()) {

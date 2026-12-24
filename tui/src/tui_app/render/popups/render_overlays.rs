@@ -63,7 +63,16 @@ pub fn render_overlay(
             selected,
             scroll,
         } => render_mode_picker_dock(
-            frame, area, state, modes, *native, *selected, *scroll, hit_map,
+            frame,
+            area,
+            state,
+            modes,
+            crate::tui_app::render_docks::ModePickerView {
+                native: *native,
+                selected: *selected,
+                scroll: *scroll,
+            },
+            hit_map,
         ),
         Overlay::Sessions {
             sessions,
@@ -71,7 +80,16 @@ pub fn render_overlay(
             scroll,
             query,
         } => render_sessions_dock(
-            frame, area, state, sessions, *selected, *scroll, query, hit_map,
+            frame,
+            area,
+            state,
+            sessions,
+            crate::tui_app::render_docks_misc::SessionsDockView {
+                selected: *selected,
+                scroll: *scroll,
+                query,
+            },
+            hit_map,
         ),
         Overlay::Bridge(ov) => render_bridge_dock(frame, area, ov, hit_map),
         Overlay::Form(form) => render_form_dock(

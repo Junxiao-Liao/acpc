@@ -114,17 +114,38 @@ pub fn spawn_start_session(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct ResumeSessionRequest {
+    pub op_id: u64,
+    pub store: LocalEventStore,
+    pub logical_session_id: Uuid,
+    pub model_override: Option<String>,
+    pub orchestration: Option<ActiveOrchestration>,
+    pub initial_prompt: Option<String>,
+}
+
+pub struct ForkSessionRequest {
+    pub op_id: u64,
+    pub store: LocalEventStore,
+    pub source_session_id: Uuid,
+    pub up_to_seq: Option<i64>,
+    pub local_cwd: PathBuf,
+    pub orchestration: Option<ActiveOrchestration>,
+    pub initial_prompt: Option<String>,
+}
+
 pub fn spawn_resume_session(
-    op_id: u64,
-    store: LocalEventStore,
-    logical_session_id: Uuid,
-    model_override: Option<String>,
-    orchestration: Option<ActiveOrchestration>,
-    initial_prompt: Option<String>,
+    req: ResumeSessionRequest,
     cancel: CancellationToken,
     tx: mpsc::UnboundedSender<SessionBgResult>,
 ) {
+    let ResumeSessionRequest {
+        op_id,
+        store,
+        logical_session_id,
+        model_override,
+        orchestration,
+        initial_prompt,
+    } = req;
     tokio::spawn(async move {
         let short = logical_session_id.to_string()[..8].to_owned();
         let outcome = if cancel.is_cancelled() {
@@ -151,18 +172,20 @@ pub fn spawn_resume_session(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn spawn_fork_session(
-    op_id: u64,
-    store: LocalEventStore,
-    source_session_id: Uuid,
-    up_to_seq: Option<i64>,
-    local_cwd: PathBuf,
-    orchestration: Option<ActiveOrchestration>,
-    initial_prompt: Option<String>,
+    req: ForkSessionRequest,
     cancel: CancellationToken,
     tx: mpsc::UnboundedSender<SessionBgResult>,
 ) {
+    let ForkSessionRequest {
+        op_id,
+        store,
+        source_session_id,
+        up_to_seq,
+        local_cwd,
+        orchestration,
+        initial_prompt,
+    } = req;
     tokio::spawn(async move {
         let outcome: Result<(Box<StartedOutcome>, String), String> = if cancel.is_cancelled() {
             Err(t!(app::FORK_CANCELLED).into_owned())

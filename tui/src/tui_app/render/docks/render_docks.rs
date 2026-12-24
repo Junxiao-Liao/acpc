@@ -12,17 +12,25 @@ use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, full_row, render_dock_chrome, render_scrollbar,
 };
 
-#[allow(clippy::too_many_arguments)]
+pub struct ModePickerView {
+    pub native: bool,
+    pub selected: usize,
+    pub scroll: usize,
+}
+
 pub fn render_mode_picker_dock(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,
     modes: &[SessionConfigChoice],
-    native: bool,
-    selected: usize,
-    scroll: usize,
+    view: ModePickerView,
     hit_map: &mut HitMap,
 ) {
+    let ModePickerView {
+        native,
+        selected,
+        scroll,
+    } = view;
     let desired = (modes.len().clamp(3, 10) + 2) as u16;
     let title = if native {
         t!(overlays::MODE_TITLE_NATIVE)

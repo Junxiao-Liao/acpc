@@ -13,17 +13,26 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, finalize_active};
 use crate::tui_app::state::{ToastKind, TuiState};
 
-#[allow(clippy::too_many_arguments)]
-pub async fn apply_session_bg_result(
-    result: SessionBgResult,
-    active: &mut Option<ActiveSession>,
-    bridge: &mut Option<LiveBridge>,
-    bridge_config: &Option<(String, String)>,
-    store: &LocalEventStore,
-    local_cwd: &Path,
-    bg_tx: &mpsc::UnboundedSender<BgResult>,
-    state: &mut TuiState,
-) {
+pub struct SessionBgContext<'a> {
+    pub active: &'a mut Option<ActiveSession>,
+    pub bridge: &'a mut Option<LiveBridge>,
+    pub bridge_config: &'a Option<(String, String)>,
+    pub store: &'a LocalEventStore,
+    pub local_cwd: &'a Path,
+    pub bg_tx: &'a mpsc::UnboundedSender<BgResult>,
+    pub state: &'a mut TuiState,
+}
+
+pub async fn apply_session_bg_result(result: SessionBgResult, ctx: SessionBgContext<'_>) {
+    let SessionBgContext {
+        active,
+        bridge,
+        bridge_config,
+        store,
+        local_cwd,
+        bg_tx,
+        state,
+    } = ctx;
     match result {
         SessionBgResult::Started {
             op_id,

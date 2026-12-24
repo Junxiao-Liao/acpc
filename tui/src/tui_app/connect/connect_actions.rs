@@ -8,7 +8,7 @@ use rust_i18n::t;
 use crate::strings::connect;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::session_ops::{
-    SessionBgResult, StartSessionRequest, spawn_resume_session, spawn_start_session,
+    ResumeSessionRequest, SessionBgResult, StartSessionRequest, spawn_resume_session, spawn_start_session,
 };
 use crate::tui_app::state::TuiState;
 
@@ -26,12 +26,14 @@ pub fn spawn_connect_current(
             t!(connect::CONNECTING_SESSION),
         );
         spawn_resume_session(
-            op_id,
-            store.clone(),
-            id,
-            model_id,
-            state.session.orchestration.clone(),
-            initial_prompt,
+            ResumeSessionRequest {
+                op_id,
+                store: store.clone(),
+                logical_session_id: id,
+                model_override: model_id,
+                orchestration: state.session.orchestration.clone(),
+                initial_prompt,
+            },
             cancel,
             sess_tx.clone(),
         );
