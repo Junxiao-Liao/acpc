@@ -229,7 +229,7 @@ pub(crate) fn spawn_sync_registry(
             _ = cancel.cancelled() => Err(t!(app::REGISTRY_SYNC_CANCELLED).into_owned()),
             res = sync_official_registry(&store) => match res {
                 Ok(catalog) => {
-                    let snapshot = load_setup_snapshot(&store).await;
+                    let snapshot = Box::pin(load_setup_snapshot(&store)).await;
                     Ok((catalog, snapshot))
                 }
                 Err(error) => Err(error.to_string()),
@@ -421,7 +421,7 @@ pub(crate) fn spawn_save_harness(
             }
             Err(error) => Some(error.to_string()),
         };
-        let snapshot = load_setup_snapshot(&store).await;
+        let snapshot = Box::pin(load_setup_snapshot(&store)).await;
         let _ = tx.send(BgResult::HarnessSaved {
             op_id,
             id,
@@ -440,7 +440,7 @@ pub(crate) fn spawn_delete_harness(
 ) {
     tokio::spawn(async move {
         let error = store.delete_harness(&id).await.err().map(|e| e.to_string());
-        let snapshot = load_setup_snapshot(&store).await;
+        let snapshot = Box::pin(load_setup_snapshot(&store)).await;
         let _ = tx.send(BgResult::HarnessDeleted {
             op_id,
             id,
@@ -456,7 +456,7 @@ pub(crate) fn spawn_reload_setup(
     tx: mpsc::UnboundedSender<BgResult>,
 ) {
     tokio::spawn(async move {
-        let snapshot = load_setup_snapshot(&store).await;
+        let snapshot = Box::pin(load_setup_snapshot(&store)).await;
         let _ = tx.send(BgResult::SetupLoaded { op_id, snapshot });
     });
 }

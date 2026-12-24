@@ -92,7 +92,7 @@ pub(crate) fn spawn_start_session(
         let outcome = if cancel.is_cancelled() {
             Err(t!(app::CONNECTION_CANCELLED).into_owned())
         } else {
-            started_outcome(
+            Box::pin(started_outcome(
                 store.clone(),
                 start_new_session_raw(
                     &store,
@@ -102,7 +102,7 @@ pub(crate) fn spawn_start_session(
                     orchestration,
                 )
                 .await,
-            )
+            ))
             .await
         };
         let _ = tx.send(SessionBgResult::Started {
@@ -151,7 +151,7 @@ pub(crate) fn spawn_resume_session(
         let outcome = if cancel.is_cancelled() {
             Err(t!(app::RESUME_CANCELLED).into_owned())
         } else {
-            started_outcome(
+            Box::pin(started_outcome(
                 store.clone(),
                 resume_existing_raw(
                     &store,
@@ -160,7 +160,7 @@ pub(crate) fn spawn_resume_session(
                     orchestration,
                 )
                 .await,
-            )
+            ))
             .await
         };
         let _ = tx.send(SessionBgResult::Started {
@@ -190,7 +190,7 @@ pub(crate) fn spawn_fork_session(
         let outcome: Result<(Box<StartedOutcome>, String), String> = if cancel.is_cancelled() {
             Err(t!(app::FORK_CANCELLED).into_owned())
         } else {
-            let result: anyhow::Result<(Uuid, launch_session::LaunchedSession)> = async {
+            let result: anyhow::Result<(Uuid, launch_session::LaunchedSession)> = Box::pin(async {
                 let head = match up_to_seq {
                     Some(seq) => seq,
                     None => store.head(source_session_id).await?,
@@ -216,7 +216,7 @@ pub(crate) fn spawn_fork_session(
                     .await
                     .map(|binding| binding.harness_id)
                     .ok();
-                let launched = launch_session::fork_launch(
+                let launched = Box::pin(launch_session::fork_launch(
                     launch_session::LaunchInput {
                         registry: &registry,
                         store: &store,
@@ -229,15 +229,15 @@ pub(crate) fn spawn_fork_session(
                     },
                     fork_id,
                     Some(prefix),
-                )
+                ))
                 .await?;
                 anyhow::Ok((fork_id, launched))
-            }
+            })
             .await;
             match result {
                 Ok((fork_id, launched)) => {
                     let short = fork_id.to_string()[..8].to_owned();
-                    let outcome = started_outcome(store.clone(), Ok(launched)).await;
+                    let outcome = Box::pin(started_outcome(store.clone(), Ok(launched))).await;
                     outcome.map(|boxed| (boxed, t!(app::FORKED_NOTICE, short = short).into_owned()))
                 }
                 Err(error) => Err(error.to_string()),
@@ -344,7 +344,7 @@ pub(crate) async fn start_new_session_raw(
         }
     });
     let orchestration = orchestration_override;
-    launch_session::start(LaunchInput {
+    Box::pin(launch_session::start(LaunchInput {
         registry: &registry,
         store,
         cwd: Some(local_cwd),
@@ -353,7 +353,7 @@ pub(crate) async fn start_new_session_raw(
         resume: None,
         forms: true,
         orchestration: orchestration.as_ref(),
-    })
+    }))
     .await
 }
 
@@ -365,7 +365,7 @@ pub(crate) async fn resume_existing_raw(
 ) -> anyhow::Result<launch_session::LaunchedSession> {
     let registry = store.load_registry().await?;
     let orchestration = orchestration_override;
-    launch_session::start(LaunchInput {
+    Box::pin(launch_session::start(LaunchInput {
         registry: &registry,
         store,
         cwd: None,
@@ -374,7 +374,7 @@ pub(crate) async fn resume_existing_raw(
         resume: Some(logical_session_id),
         forms: true,
         orchestration: orchestration.as_ref(),
-    })
+    }))
     .await
 }
 
@@ -392,7 +392,7 @@ pub(crate) async fn finalize_active(
     match history {
         Ok(page) => crate::tui_app::history_view::apply_latest_page(state, page),
         Err(error) => {
-            state.notifications.notice = t!(app::HISTORY_LOAD_FAILED, error = error).into_owned()
+            state.notifications.notice = t!(app::HISTORY_LOAD_FAILED, error = error).into_owned();
         }
     }
     state.session.session_connected = true;
